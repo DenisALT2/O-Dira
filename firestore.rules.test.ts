@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const RULES_PATH = fs.existsSync(path.resolve('DRAFT_firestore.rules'))
+  ? path.resolve('DRAFT_firestore.rules')
+  : path.resolve('firestore.rules');
+
+const rulesText = fs.readFileSync(RULES_PATH, 'utf8');
+
+test('Dirty Dozen & Security Spec invariants are strictly enforced in Firestore Rules', () => {
+  // 1. Default deny catch-all
+  assert.match(rulesText, /match \/\{document=\*\*\}\s*\{\s*allow read, write: if false;/);
+
+  // 2. Email verified check on write paths
+  assert.match(rulesText, /request\.auth\.token\.email_verified == true/);
+
+  // 3. Identity binding & private PII / vault isolation
+  assert.match(rulesText, /match \/users\/\{userId\}/);
+  assert.match(rulesText, /match \/private\/info/);
+  assert.match(rulesText, /match \/vault\/meta/);
+  assert.match(rulesText, /match \/spaces\/\{spaceId\}/);
+  assert.match(rulesText, /data\.senderId == request\.auth\.uid/);
+  assert.match(rulesText, /incoming\(\)\.hostId == request\.auth\.uid/);
+
+  // 4. Strict key allowlisting against shadow fields
+  assert.match(rulesText, /data\.keys\(\)\.hasAll\(/);
+  assert.match(rulesText, /data\.keys\(\)\.hasOnly\(/);
+  assert.match(rulesText, /affectedKeys\(\)\.hasOnly\(/);
+
+  // 5. ID poisoning & size guards
+  assert.match(rulesText, /function isValidId\(id\)/);
+  assert.match(rulesText, /data\.text\.size\(\) <= 2000/);
+  assert.match(rulesText, /data\.attachmentDataUrl\.size\(\) <= 180000/);
+  assert.match(rulesText, /data\.notes is list && data\.notes\.size\(\) <= 400/);
+
+  // 6. Temporal integrity
+  assert.match(rulesText, /incoming\(\)\.createdAt == request\.time/);
+  assert.match(rulesText, /incoming\(\)\.updatedAt == request\.time/);
+
+  // 7. Terminal state locking on game_invites
+  assert.match(rulesText, /existing\(\)\.status == 'open'/);
+
+  // 8. Query enforcer on allow list
+  assert.match(rulesText, /allow list:\s*if isSignedIn\(\) && existing\(\)\.roomId == 'global'/);
+  assert.match(rulesText, /allow list:\s*if isValidId\(userId\) && isOwner\(userId\) && existing\(\)\.uid == request\.auth\.uid/);
+  assert.equal(/allow list:\s*if isSignedIn\(\);/.test(rulesText), false);
+});

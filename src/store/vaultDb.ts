@@ -1,0 +1,383 @@
+import type { AppSettings, Universe, VaultDatabase } from '../types/vault';
+import { createEmptyVault, mergeSettings } from '../data/settingsDefaults';
+import { getUniverseModules, resolveAutoSpaceIcon } from '../data/workspaceFormats';
+import { normalizeWorkspaceKind } from '../utils/calendarLogic';
+
+const DB_NAME = 'cosmografo_local_vault';
+const DB_VERSION = 1;
+const STORE_NAME = 'vault_state';
+const RECORD_KEY = 'primary';
+const LS_FALLBACK_KEY = 'cosmografo_vault_fallback_v2';
+const LEGACY_LS_KEY = 'cosmografo_vault_fallback_v1';
+const DRIVE_ONLY_PREF_KEY = 'cosmografo_drive_only_mode';
+const DRIVE_FOLDER_PREF_KEY = 'cosmografo_drive_folder_name';
+const SETTINGS_LS_KEY = 'cosmografo_preferences_v2';
+const LAST_SECTION_KEY = 'cosmografo_active_section';
+const LAST_UNIV_KEY = 'cosmografo_active_universe';
+
+export function getRawStoredSettings(): Partial<AppSettings> | null {
+  try {
+    const raw = localStorage.getItem(SETTINGS_LS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        return parsed as Partial<AppSettings>;
+      }
+    }
+  } catch {
+    // Ignore parse error
+  }
+  return null;
+}
+
+export function getStoredSettings(): AppSettings {
+  const raw = getRawStoredSettings();
+  return raw ? mergeSettings(raw) : mergeSettings();
+}
+
+export function saveStoredSettings(settings: AppSettings): void {
+  try {
+    localStorage.setItem(SETTINGS_LS_KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore storage quota error
+  }
+}
+
+export function getStoredActiveSection(): string | null {
+  try {
+    return localStorage.getItem(LAST_SECTION_KEY) || sessionStorage.getItem(LAST_SECTION_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredActiveSection(section: string): void {
+  try {
+    localStorage.setItem(LAST_SECTION_KEY, section);
+    sessionStorage.setItem(LAST_SECTION_KEY, section);
+  } catch {
+    // Ignore
+  }
+}
+
+export function getStoredActiveUniverseId(): string | null {
+  try {
+    return localStorage.getItem(LAST_UNIV_KEY) || sessionStorage.getItem(LAST_UNIV_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredActiveUniverseId(univId: string): void {
+  try {
+    localStorage.setItem(LAST_UNIV_KEY, univId);
+    sessionStorage.setItem(LAST_UNIV_KEY, univId);
+  } catch {
+    // Ignore
+  }
+}
+
+export function getDriveOnlyPreference(): boolean {
+  try {
+    return localStorage.getItem(DRIVE_ONLY_PREF_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setDriveOnlyPreference(enabled: boolean): void {
+  try {
+    if (enabled) {
+      localStorage.setItem(DRIVE_ONLY_PREF_KEY, '1');
+    } else {
+      localStorage.removeItem(DRIVE_ONLY_PREF_KEY);
+    }
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+export function getDriveFolderPreference(): string {
+  try {
+    const raw = localStorage.getItem(DRIVE_FOLDER_PREF_KEY);
+    if (!raw || !raw.trim() || raw.trim() === "Tugu'ra O-Dirã") {
+      return 'O-Dirã';
+    }
+    return raw.trim().slice(0, 80);
+  } catch {
+    return 'O-Dirã';
+  }
+}
+
+export function setDriveFolderPreference(name: string): void {
+  try {
+    const clean = name.trim().slice(0, 80);
+    if (clean) {
+      localStorage.setItem(DRIVE_FOLDER_PREF_KEY, clean);
+    } else {
+      localStorage.removeItem(DRIVE_FOLDER_PREF_KEY);
+    }
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+const MAX_LS_FALLBACK_CHARS = 3_800_000;
+let cachedVaultDbPromise: Promise<IDBDatabase> | null = null;
+let didRequestPersist = false;
+
+export function requestPersistentStorageOnce(): void {
+  if (didRequestPersist) return;
+  didRequestPersist = true;
+  try {
+    if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
+      void navigator.storage.persist().catch(() => undefined);
+    }
+  } catch {
+    // Ignore unsupported environments
+  }
+}
+
+function openIdb(): Promise<IDBDatabase> {
+  if (cachedVaultDbPromise) return cachedVaultDbPromise;
+  cachedVaultDbPromise = new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      cachedVaultDbPromise = null;
+      reject(new Error('IndexedDB indisponível'));
+      return;
+    }
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME);
+      }
+    };
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        db.close();
+        cachedVaultDbPromise = null;
+      };
+      db.onclose = () => {
+        cachedVaultDbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      cachedVaultDbPromise = null;
+      reject(req.error || new Error('Falha ao abrir IndexedDB'));
+    };
+  });
+  return cachedVaultDbPromise;
+}
+
+function migrateUniverseRecord(u: Universe): { universe: Universe; changed: boolean } {
+  const nk = normalizeWorkspaceKind(u.kind);
+  const modules = getUniverseModules({ kind: nk, modules: u.modules });
+  const autoIcon = u.autoIcon || resolveAutoSpaceIcon(modules);
+  const changed =
+    u.kind !== nk ||
+    !u.modules ||
+    u.modules.length !== modules.length ||
+    u.autoIcon !== autoIcon;
+  if (!changed) return { universe: u, changed: false };
+  return {
+    universe: {
+      ...u,
+      kind: nk,
+      modules,
+      autoIcon,
+    },
+    changed: true,
+  };
+}
+
+function migrateVaultIfNeeded(record: VaultDatabase): { vault: VaultDatabase; changed: boolean } {
+  let changed = false;
+  const legacyCleaned = record as VaultDatabase & {
+    passwordData?: unknown;
+    financeData?: unknown;
+    programmingData?: unknown;
+  };
+  if (
+    legacyCleaned.passwordData !== undefined ||
+    legacyCleaned.financeData !== undefined ||
+    legacyCleaned.programmingData !== undefined
+  ) {
+    changed = true;
+  }
+
+  const keptUniversesRaw = (record.universes || []).filter((u) => u.id !== 'univ_vespera');
+  if (keptUniversesRaw.length !== (record.universes || []).length) changed = true;
+
+  const migratedUniverses = keptUniversesRaw.map((u) => {
+    const res = migrateUniverseRecord(u);
+    if (res.changed) changed = true;
+    return res.universe;
+  });
+  const keptIds = new Set(migratedUniverses.map((u) => u.id));
+
+  const next: VaultDatabase = {
+    ...createEmptyVault(mergeSettings(record.settings)),
+    version: 4,
+    activeUniverseId: keptIds.has(record.activeUniverseId)
+      ? record.activeUniverseId
+      : migratedUniverses[0]?.id || '',
+    universes: migratedUniverses,
+    folders: Array.isArray(record.folders) ? record.folders : [],
+    locations: Array.isArray(record.locations) ? record.locations : [],
+    characterAvatars: Array.isArray(record.characterAvatars) ? record.characterAvatars : [],
+    notes: (record.notes || []).filter((n) => keptIds.has(n.universeId)),
+    timelineEvents: (record.timelineEvents || []).filter((e) => keptIds.has(e.universeId)),
+    maps: (record.maps || []).filter((m) => keptIds.has(m.universeId)),
+    genealogyTrees: (record.genealogyTrees || []).filter((t) => keptIds.has(t.universeId)),
+    whiteboards: (record.whiteboards || []).filter((b) => keptIds.has(b.universeId)),
+    standaloneTasks: (record.standaloneTasks || []).filter((t) => keptIds.has(t.universeId)),
+    inboxItems: (record.inboxItems || []).filter((i) => keptIds.has(i.universeId)),
+    visualData: record.visualData || {},
+    musicData: record.musicData || {},
+    casualData: record.casualData || {},
+    calendarData: record.calendarData || {},
+    libraryData: record.libraryData || {},
+    figData: record.figData || {},
+    studioData: record.studioData || {},
+    galleryData: record.galleryData || {},
+    arkanyamonData: record.arkanyamonData || {},
+    settings: mergeSettings(record.settings),
+  };
+
+  if (!record.settings || !record.version || record.version < 4) changed = true;
+  return { vault: next, changed };
+}
+
+export async function clearLocalVaultStorage(): Promise<void> {
+  try {
+    const db = await openIdb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    cachedVaultDbPromise = null;
+  }
+
+  try {
+    localStorage.removeItem(LS_FALLBACK_KEY);
+    localStorage.removeItem(LEGACY_LS_KEY);
+  } catch {
+    // Ignore localStorage failure
+  }
+}
+
+export async function loadVaultFromStorage(): Promise<VaultDatabase> {
+  requestPersistentStorageOnce();
+  const rawStoredSettings = getRawStoredSettings();
+  const fallbackSettings = rawStoredSettings ? mergeSettings(rawStoredSettings) : mergeSettings();
+
+  if (getDriveOnlyPreference()) {
+    return createEmptyVault(fallbackSettings);
+  }
+
+  try {
+    const db = await openIdb();
+    const record = await new Promise<VaultDatabase | undefined>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).get(RECORD_KEY);
+      req.onsuccess = () => resolve(req.result as VaultDatabase | undefined);
+      req.onerror = () => reject(req.error);
+    });
+    if (record && Array.isArray(record.universes)) {
+      const { vault, changed } = migrateVaultIfNeeded(record);
+      // Only prefer localStorage settings if they were explicitly written
+      vault.settings = rawStoredSettings
+        ? mergeSettings({ ...vault.settings, ...rawStoredSettings })
+        : mergeSettings(vault.settings);
+      if (changed) {
+        await saveVaultToStorage(vault);
+      }
+      return vault;
+    }
+  } catch {
+    cachedVaultDbPromise = null;
+    // Fallback to localStorage below
+  }
+
+  try {
+    const raw = localStorage.getItem(LS_FALLBACK_KEY) || localStorage.getItem(LEGACY_LS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as VaultDatabase;
+      if (parsed && Array.isArray(parsed.universes)) {
+        const { vault, changed } = migrateVaultIfNeeded(parsed);
+        vault.settings = rawStoredSettings
+          ? mergeSettings({ ...vault.settings, ...rawStoredSettings })
+          : mergeSettings(vault.settings);
+        if (changed) {
+          await saveVaultToStorage(vault);
+          try {
+            localStorage.removeItem(LEGACY_LS_KEY);
+          } catch {
+            // ignore
+          }
+        }
+        return vault;
+      }
+    }
+  } catch {
+    // Ignore parse error and build empty vault
+  }
+
+  const empty = createEmptyVault(fallbackSettings);
+  await saveVaultToStorage(empty);
+  return empty;
+}
+
+export async function saveVaultToStorage(vault: VaultDatabase): Promise<void> {
+  if (vault.settings) {
+    saveStoredSettings(vault.settings);
+  }
+  if (vault.activeUniverseId) {
+    setStoredActiveUniverseId(vault.activeUniverseId);
+  }
+
+  if (getDriveOnlyPreference()) {
+    return;
+  }
+
+  // Write localStorage fallback synchronously when within safe quota (survives instant reload)
+  try {
+    const serialized = JSON.stringify(vault);
+    if (serialized.length <= MAX_LS_FALLBACK_CHARS) {
+      localStorage.setItem(LS_FALLBACK_KEY, serialized);
+    }
+  } catch {
+    // Quota exceeded (e.g., large cover data URLs) — IndexedDB handles big payloads below
+  }
+
+  try {
+    const db = await openIdb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).put(vault, RECORD_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    cachedVaultDbPromise = null;
+    // localStorage fallback already written above when within quota
+  }
+}
+
+export function triggerFileDownload(filename: string, content: string, mimeType: string): void {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}

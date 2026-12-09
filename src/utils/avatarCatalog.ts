@@ -1,0 +1,1699 @@
+import type { CharacterAvatarConfig } from '../types/vault';
+
+export interface AvatarOption {
+  id: string;
+  label: string;
+}
+
+export const AVATAR_RENDER_STYLES: AvatarOption[] = [
+  { id: 'semi_realista', label: 'Semi-realista' },
+  { id: 'ilustrado', label: 'Ilustrado' },
+  { id: 'suave', label: 'Pintado Suave' },
+  { id: 'hq', label: 'HQ / Graphic' },
+  { id: 'chibi_gacha', label: 'Chibi / Gacha 2' },
+  { id: 'sketch_traco', label: 'Esboço / Traço' },
+  { id: 'anime_nitido', label: 'Anime Nítido' },
+];
+
+export const AVATAR_BODY_TYPES: AvatarOption[] = [
+  { id: 'esguio', label: 'Esguio' },
+  { id: 'padrao', label: 'Equilibrado' },
+  { id: 'atletico', label: 'Atlético' },
+  { id: 'robusto', label: 'Robusto' },
+];
+
+export const AVATAR_BODY_POSES: AvatarOption[] = [
+  { id: 'padrao', label: 'Em pé' },
+  { id: 'confiante', label: 'Mãos na cintura' },
+  { id: 'relaxada', label: 'Relaxada' },
+  { id: 'acao', label: 'Combate' },
+  { id: 'cruzada', label: 'Braços cruzados' },
+  { id: 'dinamica', label: 'Dinâmica / Salto' },
+  { id: 'sentada', label: 'Sentada' },
+  { id: 'vitoria', label: 'Vitória / Aceno' },
+];
+
+export const AVATAR_BOTTOM_OUTFITS: AvatarOption[] = [
+  { id: 'calca_reta', label: 'Calça Reta' },
+  { id: 'calca_cargo', label: 'Calça Cargo' },
+  { id: 'legging', label: 'Legging' },
+  { id: 'shorts', label: 'Shorts' },
+  { id: 'saia_curta', label: 'Saia Curta' },
+  { id: 'saia_longa', label: 'Saia Longa' },
+  { id: 'vestido_longo', label: 'Vestido Longo' },
+  { id: 'armadura_perna', label: 'Armadura' },
+  { id: 'meia_calca_saia', label: 'Saia + Meia 7/8' },
+  { id: 'calca_larga', label: 'Calça Larga' },
+  { id: 'bermuda_cargo', label: 'Bermuda Cargo' },
+  { id: 'saia_assimetrica', label: 'Saia Assimétrica' },
+  { id: 'calca_rasgada', label: 'Calça Rasgada' },
+  { id: 'capa_saia', label: 'Saia c/ Sobrecapa' },
+];
+
+export const AVATAR_SHOES: AvatarOption[] = [
+  { id: 'botas', label: 'Botas' },
+  { id: 'botas_altas', label: 'Botas Altas' },
+  { id: 'tenis', label: 'Tênis' },
+  { id: 'grevas', label: 'Grevas' },
+  { id: 'salto', label: 'Salto' },
+  { id: 'descalco', label: 'Descalço' },
+  { id: 'mocassim', label: 'Mocassim' },
+  { id: 'sandalia', label: 'Sandália' },
+  { id: 'sapatilha', label: 'Sapatilha' },
+  { id: 'plataforma', label: 'Plataforma' },
+  { id: 'botas_combate', label: 'Coturno' },
+  { id: 'patins', label: 'Patins' },
+];
+
+export const AVATAR_LIGHT_DIRS: AvatarOption[] = [
+  { id: 'esquerda', label: 'Esquerda' },
+  { id: 'direita', label: 'Direita' },
+  { id: 'topo', label: 'Topo' },
+  { id: 'frontal', label: 'Frontal' },
+  { id: 'baixo', label: 'Dramática' },
+];
+
+export const AVATAR_EYE_GAZES: AvatarOption[] = [
+  { id: 'centro', label: 'Centro' },
+  { id: 'esquerda', label: 'Esquerda' },
+  { id: 'direita', label: 'Direita' },
+  { id: 'cima', label: 'Acima' },
+  { id: 'baixo', label: 'Abaixo' },
+];
+
+export const AVATAR_AGE_DETAILS: AvatarOption[] = [
+  { id: 'nenhum', label: 'Lisa' },
+  { id: 'jovem', label: 'Expressiva' },
+  { id: 'olheiras', label: 'Olheiras' },
+  { id: 'sulco_suave', label: 'Marcada' },
+  { id: 'maduro', label: 'Madura' },
+  { id: 'veterano', label: 'Veterano' },
+];
+
+export const AVATAR_POSES: AvatarOption[] = [
+  { id: 'neutro', label: 'Neutro' },
+  { id: 'inclinado_esq', label: 'Inclinado Esq.' },
+  { id: 'inclinado_dir', label: 'Inclinado Dir.' },
+  { id: 'heroico', label: 'Heroico' },
+  { id: 'timido', label: 'Tímido' },
+  { id: 'pensativo', label: 'Pensativo' },
+  { id: 'aceno', label: 'Descontraído' },
+  { id: 'mistico', label: 'Flutuando' },
+  { id: 'altivo', label: 'Altivo' },
+  { id: 'espreita', label: 'À Espreita' },
+];
+
+export const AVATAR_FACE_SHAPES: AvatarOption[] = [
+  { id: 'oval', label: 'Oval' },
+  { id: 'suave', label: 'Suave' },
+  { id: 'anime', label: 'Afilado' },
+  { id: 'diamante', label: 'Diamante' },
+  { id: 'angular', label: 'Esculpido' },
+  { id: 'quadrado', label: 'Firme' },
+  { id: 'coracao', label: 'Coração' },
+  { id: 'redondo', label: 'Redondo' },
+  { id: 'alongado', label: 'Alongado' },
+  { id: 'chibi', label: 'Estilizado' },
+  { id: 'gacha_redondo', label: 'Gacha Fofo' },
+  { id: 'felino_afiado', label: 'Felino Afiado' },
+  { id: 'suave_longo', label: 'Editorial Longo' },
+  { id: 'robusto_firme', label: 'Heroico Largo' },
+];
+
+export const AVATAR_EARS: AvatarOption[] = [
+  { id: 'humano', label: 'Humano' },
+  { id: 'elfo', label: 'Elfo' },
+  { id: 'elfo_longo', label: 'Alto Elfo' },
+  { id: 'caido', label: 'Elfo Caído' },
+  { id: 'gato', label: 'Gato' },
+  { id: 'lobo', label: 'Lobo' },
+  { id: 'raposa', label: 'Raposa' },
+  { id: 'coelho', label: 'Coelho' },
+  { id: 'morcego', label: 'Morcego' },
+  { id: 'draconico', label: 'Dracônico' },
+  { id: 'cibernetico', label: 'Cibernético' },
+  { id: 'oculto', label: 'Oculto' },
+];
+
+export const AVATAR_HAIR_BACK: AvatarOption[] = [
+  { id: 'nenhum', label: 'Careca' },
+  { id: 'curto', label: 'Curto Clássico' },
+  { id: 'undercut', label: 'Undercut' },
+  { id: 'bob', label: 'Bob' },
+  { id: 'ondulado_curto', label: 'Ondulado Curto' },
+  { id: 'medio', label: 'Médio' },
+  { id: 'mullet', label: 'Mullet' },
+  { id: 'wolfcut', label: 'Wolf Cut' },
+  { id: 'longo_liso', label: 'Longo Liso' },
+  { id: 'longo_camadas', label: 'Em Camadas' },
+  { id: 'longo_ondulado', label: 'Ondulado Longo' },
+  { id: 'cachos', label: 'Cacheado' },
+  { id: 'afro', label: 'Afro Volumoso' },
+  { id: 'dreads', label: 'Dreadlocks' },
+  { id: 'trancas_box', label: 'Box Braids' },
+  { id: 'rabo_alto', label: 'Rabo Alto' },
+  { id: 'rabo_baixo', label: 'Rabo Baixo' },
+  { id: 'rabo_trancado', label: 'Rabo Trançado' },
+  { id: 'maria_chiquinha', label: 'Duplo Alto' },
+  { id: 'coque_alto', label: 'Coque Alto' },
+  { id: 'coques_duplos', label: 'Coques Duplos' },
+  { id: 'tranca_longa', label: 'Trança Lateral' },
+  { id: 'viking', label: 'Trança Viking' },
+  { id: 'espetado', label: 'Espetado' },
+];
+
+export const AVATAR_HAIR_FRONT: AvatarOption[] = [
+  { id: 'nenhum', label: 'Sem Franja' },
+  { id: 'buzz', label: 'Raspado' },
+  { id: 'penteado_tras', label: 'Para Trás' },
+  { id: 'reta', label: 'Reta' },
+  { id: 'cortina', label: 'Cortina' },
+  { id: 'lateral_esq', label: 'Lateral Esq.' },
+  { id: 'lateral_dir', label: 'Lateral Dir.' },
+  { id: 'desfiada', label: 'Desfiada' },
+  { id: 'baguncada', label: 'Bagunçada' },
+  { id: 'repartida', label: 'Repartida' },
+  { id: 'mecha_central', label: 'Mecha Central' },
+  { id: 'franja_pluma', label: 'Em Pluma' },
+  { id: 'espetada', label: 'Espetada' },
+  { id: 'emo', label: 'Cobrindo Olho' },
+  { id: 'topete', label: 'Topete' },
+  { id: 'cachinhos', label: 'Cachinhos' },
+  { id: 'dreads_frente', label: 'Dreads Frontais' },
+  { id: 'hime', label: 'Hime Cut' },
+  { id: 'curta_v', label: 'Em V' },
+  { id: 'ondas', label: 'Ondas Suaves' },
+  { id: 'arco', label: 'Arqueada' },
+  { id: 'mista', label: 'Assimétrica' },
+];
+
+export const AVATAR_HAIR_SIDE: AvatarOption[] = [
+  { id: 'nenhum', label: 'Nenhum' },
+  { id: 'fino', label: 'Mechas Finas' },
+  { id: 'longo', label: 'Mechas Longas' },
+  { id: 'desfiado_lat', label: 'Desfiado' },
+  { id: 'ondulado_lat', label: 'Ondas Laterais' },
+  { id: 'enrolado', label: 'Cachos Laterais' },
+  { id: 'dreads_lat', label: 'Dreads Laterais' },
+  { id: 'hime', label: 'Corte Hime' },
+  { id: 'trancas', label: 'Trancinhas' },
+  { id: 'curto_ponta', label: 'Pontas Curtas' },
+  { id: 'volumoso', label: 'Volumoso' },
+  { id: 'aberto', label: 'Aberto' },
+  { id: 'assimetrico', label: 'Assimétrico' },
+  { id: 'mecha_unica', label: 'Mecha Única' },
+  { id: 'presilhas', label: 'Com Fitas' },
+  { id: 'pluma', label: 'Em Pluma' },
+];
+
+export const AVATAR_HAIR_AHOGE: AvatarOption[] = [
+  { id: 'nenhum', label: 'Nenhum' },
+  { id: 'curvo', label: 'Curvo' },
+  { id: 'duplo', label: 'Duplo' },
+  { id: 'coracao', label: 'Coração' },
+  { id: 'raio', label: 'Raio' },
+  { id: 'folha', label: 'Broto' },
+  { id: 'espiga', label: 'Espiga' },
+  { id: 'antena', label: 'Fio Solto' },
+];
+
+export const AVATAR_HAIR_STREAKS: AvatarOption[] = [
+  { id: 'nenhum', label: 'Nenhuma' },
+  { id: 'mecha_esq', label: 'Mecha Esq.' },
+  { id: 'mecha_dir', label: 'Mecha Dir.' },
+  { id: 'frontal_dupla', label: 'Frontal Dupla' },
+  { id: 'bicolor', label: 'Meio a Meio' },
+  { id: 'grisalho', label: 'Têmporas' },
+];
+
+export const AVATAR_EYES: AvatarOption[] = [
+  { id: 'realista', label: 'Amendoado' },
+  { id: 'brilhante', label: 'Expressivo' },
+  { id: 'suave', label: 'Suave' },
+  { id: 'intenso', label: 'Intenso' },
+  { id: 'encapuzado', label: 'Encapuzado' },
+  { id: 'felino', label: 'Felino' },
+  { id: 'determinado', label: 'Firme' },
+  { id: 'duro', label: 'Afiado' },
+  { id: 'sereno', label: 'Sereno' },
+  { id: 'sonolento', label: 'Sonolento' },
+  { id: 'melancolico', label: 'Melancólico' },
+  { id: 'meigo', label: 'Doce' },
+  { id: 'cilios', label: 'Cílios Longos' },
+  { id: 'grande_gacha', label: 'Estilizado' },
+  { id: 'estreito', label: 'Místico' },
+  { id: 'surpreso', label: 'Surpreso' },
+  { id: 'alegre', label: 'Sorridente' },
+  { id: 'piscando', label: 'Piscando' },
+  { id: 'fechado', label: 'Fechado' },
+  { id: 'arco', label: 'Arqueado' },
+  { id: 'vazio', label: 'Espectral' },
+  { id: 'redondo', label: 'Botão' },
+  { id: 'gacha_brilho', label: 'Gacha Brilhante' },
+  { id: 'gacha_estrela', label: 'Gacha Radiante' },
+  { id: 'anime_foco', label: 'Anime Focado' },
+  { id: 'picrew_doce', label: 'Picrew Doce' },
+  { id: 'fechado_feliz', label: 'Sorrindo Curvo' },
+  { id: 'olho_clinico', label: 'Olho Clínico' },
+  { id: 'hetero_brilho', label: 'Luminoso' },
+  { id: 'semicerrado', label: 'Semicerrado' },
+];
+
+export const AVATAR_PUPILS: AvatarOption[] = [
+  { id: 'padrao', label: 'Natural' },
+  { id: 'brilho', label: 'Estrelado' },
+  { id: 'gato', label: 'Fenda Felina' },
+  { id: 'fenda_dragao', label: 'Dragão' },
+  { id: 'estrela', label: 'Estrela' },
+  { id: 'coracao', label: 'Coração' },
+  { id: 'diamante', label: 'Losango' },
+  { id: 'anel', label: 'Anel' },
+  { id: 'duplo_anel', label: 'Duplo Anel' },
+  { id: 'cruz', label: 'Cruz' },
+  { id: 'mira', label: 'Mira Cyber' },
+  { id: 'floral', label: 'Floral' },
+  { id: 'espiral', label: 'Espiral' },
+  { id: 'nenhum', label: 'Cego / Pálido' },
+  { id: 'lua', label: 'Lua Crescente' },
+  { id: 'sol', label: 'Sol Radiante' },
+  { id: 'engrenagem', label: 'Engrenagem' },
+  { id: 'infinito', label: 'Infinito' },
+  { id: 'gota', label: 'Gota Cristalina' },
+  { id: 'chama', label: 'Chama' },
+];
+
+export const AVATAR_EYEBROWS: AvatarOption[] = [
+  { id: 'realista', label: 'Natural' },
+  { id: 'suave', label: 'Suave' },
+  { id: 'reta', label: 'Reta' },
+  { id: 'arqueada', label: 'Arqueada' },
+  { id: 'levantada', label: 'Cética' },
+  { id: 'brava', label: 'Firme' },
+  { id: 'triste', label: 'Preocupada' },
+  { id: 'ondulada', label: 'Expressiva' },
+  { id: 'grossa', label: 'Espessa' },
+  { id: 'fina', label: 'Fina' },
+  { id: 'curta', label: 'Curta' },
+  { id: 'corte', label: 'Com Corte' },
+  { id: 'duplo_corte', label: 'Duplo Corte' },
+  { id: 'nenhuma', label: 'Oculta' },
+  { id: 'picrew_curta', label: 'Picrew Curta' },
+  { id: 'gacha_alta', label: 'Gacha Alta' },
+  { id: 'dupla_fina', label: 'Elegante Fina' },
+  { id: 'serena_reta', label: 'Serena Reta' },
+  { id: 'dramatica', label: 'Dramática' },
+  { id: 'corte_triplo', label: 'Triplo Corte' },
+];
+
+export const AVATAR_NOSES: AvatarOption[] = [
+  { id: 'classico', label: 'Clássico' },
+  { id: 'suave', label: 'Suave' },
+  { id: 'fino', label: 'Afilado' },
+  { id: 'curvo', label: 'Arrebitado' },
+  { id: 'aquilino', label: 'Aquilino' },
+  { id: 'romano', label: 'Marcante' },
+  { id: 'largo', label: 'Largo' },
+  { id: 'botao', label: 'Botão' },
+  { id: 'sombra', label: 'Sombra' },
+  { id: 'traco', label: 'Minimalista' },
+  { id: 'ponto', label: 'Delicado' },
+  { id: 'nenhum', label: 'Oculto' },
+  { id: 'anime_sombra', label: 'Anime Sombra' },
+  { id: 'gacha_min', label: 'Gacha Mínimo' },
+  { id: 'sculpt_largo', label: 'Esculpido Largo' },
+  { id: 'pontudo', label: 'Pontudo' },
+];
+
+export const AVATAR_MOUTHS: AvatarOption[] = [
+  { id: 'meio_sorriso', label: 'Meio Sorriso' },
+  { id: 'sorriso', label: 'Sorriso' },
+  { id: 'confiante', label: 'Confiante' },
+  { id: 'sereno_labios', label: 'Lábios Cheios' },
+  { id: 'neutro', label: 'Neutro' },
+  { id: 'calmo', label: 'Calmo' },
+  { id: 'serio', label: 'Sério' },
+  { id: 'determinado', label: 'Cerrado' },
+  { id: 'ladino', label: 'De Lado' },
+  { id: 'batom', label: 'Marcado' },
+  { id: 'aberto', label: 'Radiante' },
+  { id: 'risada', label: 'Gargalhada' },
+  { id: 'presa', label: 'Com Presa' },
+  { id: 'triste', label: 'Melancólico' },
+  { id: 'surpreso', label: 'Surpreso' },
+  { id: 'beicinho', label: 'Beicinho' },
+  { id: 'gato', label: 'Gatinho :3' },
+  { id: 'lingua', label: 'Língua' },
+  { id: 'ondulado', label: 'Nervoso' },
+  { id: 'assobio', label: 'Assobio' },
+  { id: 'sorriso_gacha', label: 'Gacha Alegre' },
+  { id: 'sorriso_dente', label: 'Sorriso Largo' },
+  { id: 'beijo', label: 'Beijo' },
+  { id: 'bocejo', label: 'Bocejo' },
+  { id: 'sorriso_suave', label: 'Sorriso Suave' },
+  { id: 'mordida', label: 'Mordendo Lábio' },
+  { id: 'dupla_presa', label: 'Dupla Presa' },
+  { id: 'chibi_o', label: 'Chibi Surpreso' },
+];
+
+export const AVATAR_FACIAL_HAIR: AvatarOption[] = [
+  { id: 'nenhum', label: 'Nenhuma' },
+  { id: 'por_fazer', label: 'Por Fazer' },
+  { id: 'costeletas', label: 'Costeletas' },
+  { id: 'bigode_fino', label: 'Bigode Fino' },
+  { id: 'bigode_cheio', label: 'Bigode Cheio' },
+  { id: 'cavanhaque', label: 'Cavanhaque' },
+  { id: 'mosqueteiro', label: 'Mosqueteiro' },
+  { id: 'barba_curta', label: 'Barba Curta' },
+  { id: 'barba_cheia', label: 'Barba Cheia' },
+  { id: 'barba_pontuda', label: 'Barba Real' },
+  { id: 'barba_lenhador', label: 'Lenhador' },
+  { id: 'tranca_barba', label: 'Barba Nórdica' },
+  { id: 'bigode_curvo', label: 'Bigode Curvo' },
+  { id: 'cavanhaque_duplo', label: 'Cavanhaque Duplo' },
+  { id: 'costeletas_longas', label: 'Costeletas Longas' },
+  { id: 'barba_aparada', label: 'Barba Aparada' },
+];
+
+export const AVATAR_MAKEUP: AvatarOption[] = [
+  { id: 'nenhum', label: 'Nenhuma' },
+  { id: 'delineado', label: 'Delineado' },
+  { id: 'esfumado', label: 'Esfumado' },
+  { id: 'sombra_suave', label: 'Sombra Suave' },
+  { id: 'sombra_dourada', label: 'Iluminada' },
+  { id: 'gotico', label: 'Gótico' },
+  { id: 'glitter', label: 'Brilho Facial' },
+  { id: 'pintura_guerra', label: 'Guerra' },
+  { id: 'tribal', label: 'Tribal' },
+  { id: 'teatral', label: 'Arlequim' },
+  { id: 'lagrima_dourada', label: 'Lágrima Ouro' },
+  { id: 'cyber_linhas', label: 'Implantes' },
+  { id: 'blush_gacha', label: 'Blush Gacha' },
+  { id: 'delineado_asa', label: 'Gatinho Longo' },
+  { id: 'sombra_neon', label: 'Sombra Néon' },
+  { id: 'estrela_olho', label: 'Estrela Orbital' },
+];
+
+export const AVATAR_FACE_MARKS: AvatarOption[] = [
+  { id: 'nenhum', label: 'Nenhum' },
+  { id: 'sardas', label: 'Sardas' },
+  { id: 'cicatriz_olho', label: 'Cicatriz Olho' },
+  { id: 'cicatriz_nariz', label: 'Cicatriz Nariz' },
+  { id: 'cicatriz_labio', label: 'Cicatriz Lábio' },
+  { id: 'cicatriz_bochecha', label: 'Cicatriz Rosto' },
+  { id: 'cicatriz_x', label: 'Cicatriz X' },
+  { id: 'bandaid', label: 'Curativo Nariz' },
+  { id: 'vitiligo', label: 'Vitiligo' },
+  { id: 'pinta_olho', label: 'Pinta Olho' },
+  { id: 'pinta_boca', label: 'Pinta Boca' },
+  { id: 'runas', label: 'Runas Arcanas' },
+  { id: 'lua_testa', label: 'Lua na Testa' },
+  { id: 'olho_terceiro', label: 'Terceiro Olho' },
+  { id: 'escamas', label: 'Escamas' },
+  { id: 'rachaduras', label: 'Fissuras' },
+  { id: 'coracao_bochecha', label: 'Coração' },
+  { id: 'estrela_bochecha', label: 'Estrela' },
+  { id: 'lagrimas', label: 'Lágrimas' },
+  { id: 'blush_coracao', label: 'Adesivo Coração' },
+  { id: 'blush_fita', label: 'Curativo Bochecha' },
+  { id: 'tatuagem_tribo', label: 'Marca Tribal' },
+  { id: 'garras', label: 'Marcas de Garra' },
+  { id: 'estrelinhas', label: 'Constelação' },
+  { id: 'borboleta', label: 'Símbolo Solar' },
+];
+
+export const AVATAR_FACE_DETAILS: AvatarOption[] = [
+  { id: 'nenhum', label: 'Nenhum' },
+  { id: 'sardas_leves', label: 'Sardas Leves' },
+  { id: 'sardas_intensas', label: 'Sardas Cheias' },
+  { id: 'rubor_nariz', label: 'Rubor Nariz' },
+  { id: 'pinta_olho', label: 'Pinta Olho' },
+  { id: 'pinta_boca', label: 'Pinta Lábio' },
+  { id: 'pinta_pescoco', label: 'Pinta Pescoço' },
+  { id: 'tatuagem_pescoco', label: 'Tattoo Pescoço' },
+  { id: 'piercing_nariz', label: 'Piercing Nariz' },
+  { id: 'piercing_septo', label: 'Septo' },
+  { id: 'piercing_sobrancelha', label: 'Sobrancelha' },
+  { id: 'piercing_labio', label: 'Piercing Lábio' },
+  { id: 'sardas_douradas', label: 'Sardas Douradas' },
+  { id: 'piercing_duplo', label: 'Labret Duplo' },
+  { id: 'piercing_ponte', label: 'Bridge Nariz' },
+  { id: 'pinta_testa', label: 'Bindi / Joia' },
+  { id: 'rubor_bochecha', label: 'Brilho Bochecha' },
+  { id: 'brilho_nariz', label: 'Iluminador Nariz' },
+];
+
+export const AVATAR_OUTFITS: AvatarOption[] = [
+  { id: 'camiseta', label: 'Camiseta' },
+  { id: 'camisa_aberta', label: 'Camisa Social' },
+  { id: 'gola_alta', label: 'Gola Alta' },
+  { id: 'sueter', label: 'Suéter Tricô' },
+  { id: 'moletom', label: 'Moletom' },
+  { id: 'jaqueta', label: 'Jaqueta' },
+  { id: 'couro', label: 'Casaco Couro' },
+  { id: 'trench', label: 'Sobretudo' },
+  { id: 'blazer', label: 'Blazer' },
+  { id: 'colegial', label: 'Colegial' },
+  { id: 'esportivo', label: 'Esportivo' },
+  { id: 'regata', label: 'Regata' },
+  { id: 'vestido', label: 'Vestido' },
+  { id: 'gotico', label: 'Vitoriano' },
+  { id: 'realeza', label: 'Realeza' },
+  { id: 'mago', label: 'Manto Arcano' },
+  { id: 'sacerdote', label: 'Clérigo' },
+  { id: 'tunica', label: 'Túnica' },
+  { id: 'armadura', label: 'Armadura' },
+  { id: 'paladino', label: 'Paladino' },
+  { id: 'assassino', label: 'Assassino' },
+  { id: 'pirata', label: 'Corsário' },
+  { id: 'militar', label: 'Oficial' },
+  { id: 'kimono', label: 'Kimono' },
+  { id: 'samurai', label: 'Samurai' },
+  { id: 'cyber', label: 'Cyber Tech' },
+];
+
+export const AVATAR_COLLARS: AvatarOption[] = [
+  { id: 'nenhum', label: 'Nenhum' },
+  { id: 'capa', label: 'Capa Longa' },
+  { id: 'corrente_capa', label: 'Capa c/ Broche' },
+  { id: 'capuz', label: 'Capuz Baixo' },
+  { id: 'manto_pele', label: 'Gola de Pele' },
+  { id: 'manto_dragao', label: 'Gola Alta Real' },
+  { id: 'cachecol', label: 'Cachecol' },
+  { id: 'cachecol_tricot', label: 'Cachecol Grosso' },
+  { id: 'xale', label: 'Xale' },
+  { id: 'estola', label: 'Estola Rúnica' },
+  { id: 'cinto_peito', label: 'Bandoleira' },
+  { id: 'ombreira', label: 'Ombreiras' },
+  { id: 'gargantilha_laco', label: 'Jabô' },
+  { id: 'laco', label: 'Laço' },
+  { id: 'gravata', label: 'Gravata' },
+  { id: 'bandana', label: 'Bandana' },
+];
+
+export const AVATAR_HAND_PROPS: AvatarOption[] = [
+  { id: 'nenhum', label: 'Nenhum' },
+  { id: 'espada', label: 'Espada' },
+  { id: 'adaga', label: 'Adaga' },
+  { id: 'foice', label: 'Lâmina Lunar' },
+  { id: 'arco', label: 'Arco' },
+  { id: 'cajado', label: 'Cajado' },
+  { id: 'pistola_arcane', label: 'Pistola Arcana' },
+  { id: 'livro', label: 'Grimório' },
+  { id: 'orbe', label: 'Orbe Mágico' },
+  { id: 'cristal', label: 'Cristal' },
+  { id: 'lanterna', label: 'Lanterna' },
+  { id: 'mascara', label: 'Máscara' },
+  { id: 'carta', label: 'Carta Tarô' },
+  { id: 'flor', label: 'Rosa' },
+  { id: 'cafe', label: 'Xícara' },
+  { id: 'violino', label: 'Flauta' },
+  { id: 'pincel', label: 'Pincel' },
+  { id: 'corvo', label: 'Corvo' },
+];
+
+export const AVATAR_GLASSES: AvatarOption[] = [
+  { id: 'nenhum', label: 'Nenhum' },
+  { id: 'redondo_fino', label: 'Redondo Fino' },
+  { id: 'redondo', label: 'Redondo' },
+  { id: 'retangular', label: 'Retangular' },
+  { id: 'octagonal', label: 'Octagonal' },
+  { id: 'meia_armacao', label: 'Meia Armação' },
+  { id: 'gatinho', label: 'Gatinho' },
+  { id: 'aviador', label: 'Aviador' },
+  { id: 'escuro', label: 'Sol Escuro' },
+  { id: 'monoculo', label: 'Monóculo' },
+  { id: 'oculos_testa', label: 'Steampunk' },
+  { id: 'visor', label: 'Visor Cyber' },
+  { id: 'tapa_olho', label: 'Tapa-Olho' },
+  { id: 'meia_mascara', label: 'Meia Máscara' },
+  { id: 'coracao', label: 'Coração' },
+];
+
+export const AVATAR_HEADGEAR: AvatarOption[] = [
+  { id: 'nenhum', label: 'Nenhum' },
+  { id: 'tiara', label: 'Diadema Lunar' },
+  { id: 'coroa', label: 'Coroa Real' },
+  { id: 'coroa_espinhos', label: 'Coroa Espinhos' },
+  { id: 'aureola', label: 'Auréola' },
+  { id: 'flores', label: 'Coroa Flores' },
+  { id: 'veus', label: 'Véu Etéreo' },
+  { id: 'chifres_demo', label: 'Chifres Curvos' },
+  { id: 'chifres_oni', label: 'Chifres Oni' },
+  { id: 'chifres_cervo', label: 'Galhada' },
+  { id: 'capuz_erguido', label: 'Capuz' },
+  { id: 'elmo_aberto', label: 'Elmo Aberto' },
+  { id: 'chapeu_bruxa', label: 'Chapéu Bruxa' },
+  { id: 'chapeu_vaqueiro', label: 'Aba Larga' },
+  { id: 'cartola', label: 'Cartola' },
+  { id: 'boina', label: 'Boina' },
+  { id: 'touca', label: 'Touca' },
+  { id: 'bandana_testa', label: 'Faixa Testa' },
+  { id: 'fone', label: 'Headphone' },
+  { id: 'orelhas_cyber', label: 'Antenas Cyber' },
+  { id: 'laco_topo', label: 'Laço Grande' },
+  { id: 'presas_presilha', label: 'Presilhas X' },
+];
+
+export const AVATAR_EARRINGS: AvatarOption[] = [
+  { id: 'nenhum', label: 'Nenhum' },
+  { id: 'argola', label: 'Argolas' },
+  { id: 'argola_dupla', label: 'Argola Dupla' },
+  { id: 'ponto', label: 'Pérolas' },
+  { id: 'gota', label: 'Gota' },
+  { id: 'cristal', label: 'Cristais' },
+  { id: 'ear_cuff', label: 'Ear Cuff' },
+  { id: 'estrela', label: 'Estrelas' },
+  { id: 'lua', label: 'Luas' },
+  { id: 'cruz', label: 'Cruzes' },
+  { id: 'pena', label: 'Penas' },
+  { id: 'corrente', label: 'Piercings' },
+];
+
+export const AVATAR_NECKLACES: AvatarOption[] = [
+  { id: 'nenhum', label: 'Nenhum' },
+  { id: 'choker', label: 'Choker' },
+  { id: 'gargantilha_renda', label: 'Renda' },
+  { id: 'pingente', label: 'Pingente Gema' },
+  { id: 'medalhao', label: 'Medalhão' },
+  { id: 'runa', label: 'Pedra Rúnica' },
+  { id: 'lua', label: 'Amuleto Lunar' },
+  { id: 'perolas', label: 'Pérolas' },
+  { id: 'corrente', label: 'Corrente' },
+  { id: 'dogtag', label: 'Dog Tag' },
+  { id: 'colar_presas', label: 'Presas' },
+  { id: 'gravata_bolo', label: 'Bolo Tie' },
+];
+
+export const AVATAR_BACK_ACCESSORIES: AvatarOption[] = [
+  { id: 'nenhum', label: 'Nenhum' },
+  { id: 'asas_anjo', label: 'Asas de Anjo' },
+  { id: 'asas_corvo', label: 'Asas de Corvo' },
+  { id: 'asas_demo', label: 'Asas Morcego' },
+  { id: 'asas_dragao', label: 'Asas Dragão' },
+  { id: 'asas_fada', label: 'Asas de Fada' },
+  { id: 'asas_cyber', label: 'Asas Cyber' },
+  { id: 'cauda_gato', label: 'Cauda Gato' },
+  { id: 'cauda_raposa', label: 'Caudas Raposa' },
+  { id: 'cauda_demo', label: 'Cauda Demon' },
+  { id: 'capa_esvoacante', label: 'Manto ao Vento' },
+  { id: 'estante_armas', label: 'Espada Costas' },
+  { id: 'circulo_magico', label: 'Círculo Arcano' },
+  { id: 'halo_solar', label: 'Halo Solar' },
+  { id: 'lua_crescente', label: 'Lua Crescente' },
+  { id: 'espadas_flutuantes', label: 'Lâminas' },
+  { id: 'galhos', label: 'Galhos Místicos' },
+  { id: 'chamas', label: 'Aura Etérea' },
+];
+
+export const AVATAR_BACKDROPS: AvatarOption[] = [
+  { id: 'estudio', label: 'Estúdio' },
+  { id: 'gradiente', label: 'Gradiente' },
+  { id: 'solido', label: 'Sólido' },
+  { id: 'estrelas', label: 'Céu Estrelado' },
+  { id: 'aurora', label: 'Aurora' },
+  { id: 'lua_cheia', label: 'Lua Cheia' },
+  { id: 'sol_poente', label: 'Horizonte' },
+  { id: 'nevoa', label: 'Névoa Suave' },
+  { id: 'montanhas', label: 'Montanhas' },
+  { id: 'floresta', label: 'Bosque' },
+  { id: 'catedral', label: 'Catedral' },
+  { id: 'vitral', label: 'Vitral' },
+  { id: 'pergaminho', label: 'Pergaminho' },
+  { id: 'neon_cidade', label: 'Cidade Neon' },
+  { id: 'grade_cyber', label: 'Grade Cyber' },
+  { id: 'nuvens', label: 'Nuvens' },
+  { id: 'circulos', label: 'Bokeh' },
+  { id: 'raios', label: 'Raios' },
+  { id: 'xadrez', label: 'Xadrez' },
+  { id: 'listras', label: 'Diagonais' },
+  { id: 'transparente', label: 'Transparente' },
+];
+
+export const AVATAR_EFFECTS: AvatarOption[] = [
+  { id: 'nenhum', label: 'Nenhum' },
+  { id: 'poeira_luz', label: 'Poeira de Luz' },
+  { id: 'luz_lateral', label: 'Feixe de Luz' },
+  { id: 'vinheta', label: 'Vinheta' },
+  { id: 'brilhos', label: 'Brilhos' },
+  { id: 'brasas', label: 'Brasas' },
+  { id: 'petalas', label: 'Pétalas' },
+  { id: 'folhas', label: 'Folhas' },
+  { id: 'neve', label: 'Neve' },
+  { id: 'chuva', label: 'Chuva' },
+  { id: 'raios_energia', label: 'Faíscas' },
+  { id: 'bolhas', label: 'Bolhas' },
+  { id: 'coracoes', label: 'Corações' },
+];
+
+export const AVATAR_FRAMES: AvatarOption[] = [
+  { id: 'nenhum', label: 'Sem Moldura' },
+  { id: 'fina', label: 'Linha Fina' },
+  { id: 'retrato_ouro', label: 'Retrato Nobre' },
+  { id: 'carta', label: 'Carta Arcana' },
+  { id: 'cantos', label: 'Cantos Dourados' },
+  { id: 'moldura_rpg', label: 'Token RPG' },
+  { id: 'circular', label: 'Medalhão' },
+  { id: 'cinema', label: 'Cinemático' },
+  { id: 'hq', label: 'Quadrinho' },
+  { id: 'polaroid', label: 'Polaroid' },
+];
+
+export const EXPRESSION_PRESETS: Array<{
+  id: string;
+  label: string;
+  patch: Partial<CharacterAvatarConfig>;
+}> = [
+  {
+    id: 'sereno',
+    label: 'Sereno',
+    patch: { eyes: 'realista', eyebrows: 'realista', mouth: 'meio_sorriso', eyebrowOffsetY: 0, eyebrowTilt: 0, eyeTilt: 0 },
+  },
+  {
+    id: 'alegre',
+    label: 'Alegre',
+    patch: { eyes: 'brilhante', eyebrows: 'suave', mouth: 'aberto', eyebrowOffsetY: -2, eyebrowTilt: -2, eyeTilt: 0 },
+  },
+  {
+    id: 'confiante',
+    label: 'Confiante',
+    patch: { eyes: 'intenso', eyebrows: 'levantada', mouth: 'confiante', eyebrowOffsetY: -1, eyebrowTilt: 2, eyeTilt: -2 },
+  },
+  {
+    id: 'serio',
+    label: 'Sério',
+    patch: { eyes: 'determinado', eyebrows: 'brava', mouth: 'serio', eyebrowOffsetY: 2, eyebrowTilt: 4, eyeTilt: -2 },
+  },
+  {
+    id: 'melancolico',
+    label: 'Triste',
+    patch: { eyes: 'melancolico', eyebrows: 'triste', mouth: 'triste', eyebrowOffsetY: -1, eyebrowTilt: -4, eyeTilt: 3 },
+  },
+  {
+    id: 'surpreso',
+    label: 'Surpreso',
+    patch: { eyes: 'surpreso', eyebrows: 'arqueada', mouth: 'surpreso', eyebrowOffsetY: -5, eyebrowTilt: 0, eyeTilt: 0 },
+  },
+  {
+    id: 'mistico',
+    label: 'Místico',
+    patch: { eyes: 'sereno', eyebrows: 'suave', mouth: 'calmo', eyebrowOffsetY: 0, eyebrowTilt: 0, eyeTilt: 0 },
+  },
+  {
+    id: 'piscando',
+    label: 'Piscando',
+    patch: { eyes: 'piscando', eyebrows: 'arqueada', mouth: 'ladino', eyebrowOffsetY: -1, eyebrowTilt: 0, eyeTilt: 0 },
+  },
+];
+
+export const SKIN_PALETTE = [
+  // Realistic undertones (porcelain -> olive -> warm brown -> deep espresso)
+  { skin: '#fcf0e8', shade: '#e2c2b2' },
+  { skin: '#f7dfd0', shade: '#d9b098' },
+  { skin: '#f2cfa9', shade: '#d19b70' },
+  { skin: '#e8bc96', shade: '#c48d65' },
+  { skin: '#dfb186', shade: '#b88255' },
+  { skin: '#d19e73', shade: '#a66f46' },
+  { skin: '#c0875c', shade: '#925b37' },
+  { skin: '#a96f47', shade: '#7b4829' },
+  { skin: '#8d5736', shade: '#63381f' },
+  { skin: '#724227', shade: '#4c2916' },
+  { skin: '#57311d', shade: '#371d10' },
+  { skin: '#3d2215', shade: '#24120a' },
+  // Fantasy & stylized skins
+  { skin: '#d6e3f5', shade: '#9db4d8' },
+  { skin: '#c9e8dc', shade: '#8ab8a8' },
+  { skin: '#dfd8f5', shade: '#a99dd1' },
+  { skin: '#f2d3e2', shade: '#c797b0' },
+  { skin: '#c4ccd6', shade: '#8d99a8' },
+  { skin: '#e08e88', shade: '#ad5855' },
+  { skin: '#4b5568', shade: '#2d3544' },
+  { skin: '#2a303c', shade: '#171b24' },
+  { skin: '#fde68a', shade: '#d4ad55' },
+  { skin: '#bae6fd', shade: '#7dd3fc' },
+  { skin: '#a7f3d0', shade: '#34d399' },
+  { skin: '#ddd6fe', shade: '#a78bfa' },
+  { skin: '#fecdd3', shade: '#fb7185' },
+  { skin: '#fed7aa', shade: '#f97316' },
+  { skin: '#94a3b8', shade: '#475569' },
+  { skin: '#1e293b', shade: '#0f172a' },
+];
+
+export const HAIR_PALETTE = [
+  '#14151a', '#242329', '#2e1d14', '#462819', '#5e341e', '#7c4524', '#9e5c2b', '#ba7a3e',
+  '#d4a059', '#e8c78b', '#efe8dc', '#d5dbe3', '#8b95a5', '#525b6b',
+  '#4c161d', '#7f1d27', '#a82a34', '#c95050', '#d97b8a', '#be4b7a',
+  '#2d1d4f', '#4e2d7f', '#7246a8', '#9f7be0',
+  '#162447', '#1f3f7a', '#2d68b0', '#5ca9d6',
+  '#14403c', '#1e6b5c', '#3d8f6d', '#789e5c',
+  '#ffffff', '#f472b6', '#ec4899', '#fb7185', '#f97316', '#facc15', '#a3e635', '#22d3ee',
+  '#38bdf8', '#818cf8', '#c084fc', '#e879f9', '#2dd4bf', '#34d399', '#94a3b8', '#475569',
+];
+
+export const EYE_PALETTE = [
+  '#1e2430', '#382215', '#5c361f', '#8a5429', '#b87d32', '#d9a441',
+  '#3e6b48', '#2d8a64', '#2e8b82', '#338fa8', '#469ad4', '#3165b8',
+  '#4f59b8', '#7358c7', '#9c68d4', '#c75b91', '#c94959', '#b5282e',
+  '#d7e0eb', '#f1e5c8',
+  '#22d3ee', '#34d399', '#f472b6', '#facc15', '#fb923c', '#a855f7',
+  '#e11d48', '#2563eb', '#14b8a6', '#84cc16', '#f8fafc', '#475569',
+];
+
+export const LIP_PALETTE = [
+  '#b86d67', '#a65352', '#8f393e', '#6e2329', '#c97b74', '#d48d84',
+  '#9e4b66', '#6b2944', '#7a4a3a', '#593327', '#3b242a', '#241b24',
+  '#f43f5e', '#ec4899', '#d946ef', '#8b5cf6', '#ef4444', '#f97316',
+  '#38bdf8', '#10b981',
+];
+
+export const OUTFIT_PALETTE = [
+  '#12151e', '#1d2432', '#2f394a', '#525f75', '#8c99ad', '#d8dfe8', '#f0ede6',
+  '#361217', '#611922', '#8f242c', '#b34232', '#995224', '#b88332', '#d4ad55',
+  '#163024', '#1f4d3a', '#1b5755', '#1b496b', '#1e3a6e', '#262b5c',
+  '#392259', '#5a2e7d', '#6e2448', '#4f3222',
+  '#0f172a', '#334155', '#64748b', '#991b1b', '#c2410c', '#b45309', '#15803d', '#0f766e',
+  '#0369a1', '#1d4ed8', '#6d28d9', '#a21caf', '#be185d', '#f43f5e', '#10b981', '#eab308',
+];
+
+export const RIM_LIGHT_PALETTE = [
+  '#93c5fd', '#7dd3fc', '#fde68a', '#fdba74', '#fda4af', '#c4b5fd', '#86efac', '#f8fafc',
+  '#22d3ee', '#f472b6', '#facc15', '#fb7185', '#a78bfa', '#34d399',
+];
+
+export function createDefaultAvatarConfig(): CharacterAvatarConfig {
+  return {
+    pose: 'neutro',
+    bodyScale: 1,
+    headScale: 1,
+    skinColor: '#e8bc96',
+    skinShadeColor: '#c48d65',
+    blushColor: '#d96b6b',
+    blushIntensity: 0.28,
+    faceShape: 'suave',
+    ears: 'elfo',
+    hairBack: 'longo_ondulado',
+    hairFront: 'cortina',
+    hairSide: 'ondulado_lat',
+    hairAhoge: 'curvo',
+    hairColor: '#262b5c',
+    hairTipColor: '#5ca9d6',
+    hairHighlightColor: '#a8d1f0',
+    hairUseGradient: true,
+    hairOffsetY: 0,
+    eyes: 'realista',
+    pupil: 'brilho',
+    eyeColorLeft: '#469ad4',
+    eyeColorRight: '#9c68d4',
+    heterochromia: false,
+    eyeOffsetY: 0,
+    eyeSpacing: 0,
+    eyeScale: 1,
+    eyeTilt: 0,
+    eyebrows: 'realista',
+    eyebrowColor: '#1d2247',
+    eyebrowOffsetY: 0,
+    nose: 'classico',
+    mouth: 'meio_sorriso',
+    mouthOffsetY: 0,
+    mouthColor: '#a65352',
+    faceMark: 'nenhum',
+    faceMarkColor: '#e8c78b',
+    outfit: 'mago',
+    outfitColor: '#1d2432',
+    outfitAccent: '#d4ad55',
+    collar: 'corrente_capa',
+    collarColor: '#262b5c',
+    handProp: 'orbe',
+    handPropColor: '#5ca9d6',
+    glasses: 'nenhum',
+    glassesColor: '#d4ad55',
+    headgear: 'tiara',
+    headgearColor: '#d4ad55',
+    earrings: 'gota',
+    earringsColor: '#d4ad55',
+    necklace: 'pingente',
+    necklaceColor: '#d4ad55',
+    backAccessory: 'circulo_magico',
+    backAccessoryColor: '#7dd3fc',
+    backdrop: 'catedral',
+    backdropColorA: '#0f1422',
+    backdropColorB: '#263459',
+    effect: 'poeira_luz',
+    frame: 'retrato_ouro',
+    speechBubble: '',
+    nameplate: false,
+    outlineColor: '#16141f',
+    outlineWidth: 1.6,
+    renderStyle: 'semi_realista',
+    bodyType: 'padrao',
+    jawWidth: 0,
+    faceLength: 0,
+    ageDetail: 'jovem',
+    lightDir: 'esquerda',
+    rimLight: true,
+    rimLightColor: '#7dd3fc',
+    rimLightIntensity: 0.58,
+    eyeGaze: 'centro',
+    eyebrowTilt: 0,
+    noseScale: 1,
+    noseOffsetY: 0,
+    mouthScale: 1,
+    lipIntensity: 0.55,
+    facialHair: 'nenhum',
+    facialHairColor: '#262b5c',
+    makeup: 'delineado',
+    makeupColor: '#1d2432',
+    makeupIntensity: 0.45,
+    faceDetail: 'nenhum',
+    faceDetailColor: '#8d5531',
+    hairShine: 0.65,
+    hairStreak: 'nenhum',
+    hairStreakColor: '#93c5fd',
+    zoom: 1,
+    offsetY: 0,
+    flipX: false,
+  };
+}
+
+/** Merge any legacy/partial avatar config safely with all current semi-realistic defaults */
+export function normalizeAvatarConfig(raw: Partial<CharacterAvatarConfig>): CharacterAvatarConfig {
+  const def = createDefaultAvatarConfig();
+  return {
+    ...def,
+    ...raw,
+    renderStyle: raw.renderStyle || def.renderStyle,
+    bodyType: raw.bodyType || def.bodyType,
+    jawWidth: raw.jawWidth ?? 0,
+    faceLength: raw.faceLength ?? 0,
+    ageDetail: raw.ageDetail || 'jovem',
+    lightDir: raw.lightDir || 'esquerda',
+    rimLight: raw.rimLight ?? true,
+    rimLightColor: raw.rimLightColor || def.rimLightColor,
+    rimLightIntensity: raw.rimLightIntensity ?? 0.5,
+    eyeGaze: raw.eyeGaze || 'centro',
+    eyebrowTilt: raw.eyebrowTilt ?? 0,
+    noseScale: raw.noseScale ?? 1,
+    noseOffsetY: raw.noseOffsetY ?? 0,
+    mouthScale: raw.mouthScale ?? 1,
+    lipIntensity: raw.lipIntensity ?? 0.5,
+    facialHair: raw.facialHair || 'nenhum',
+    facialHairColor: raw.facialHairColor || raw.hairColor || def.hairColor,
+    makeup: raw.makeup || 'nenhum',
+    makeupColor: raw.makeupColor || '#241b24',
+    makeupIntensity: raw.makeupIntensity ?? 0.5,
+    faceDetail: raw.faceDetail || 'nenhum',
+    faceDetailColor: raw.faceDetailColor || raw.skinShadeColor || def.skinShadeColor,
+    hairShine: raw.hairShine ?? 0.65,
+    hairStreak: raw.hairStreak || 'nenhum',
+    hairStreakColor: raw.hairStreakColor || raw.hairTipColor || def.hairTipColor,
+    necklaceColor: raw.necklaceColor || raw.earringsColor || '#d4ad55',
+    zoom: raw.zoom ?? 1,
+    offsetY: raw.offsetY ?? 0,
+    flipX: Boolean(raw.flipX),
+  };
+}
+
+export const AVATAR_STYLE_PRESETS: Array<{
+  id: string;
+  label: string;
+  patch: Partial<CharacterAvatarConfig>;
+}> = [
+  {
+    id: 'arcano',
+    label: 'Arcana',
+    patch: createDefaultAvatarConfig(),
+  },
+  {
+    id: 'paladino',
+    label: 'Paladino',
+    patch: {
+      bodyType: 'atletico',
+      faceShape: 'angular',
+      jawWidth: 4,
+      ears: 'humano',
+      skinColor: '#d19e73',
+      skinShadeColor: '#a66f46',
+      blushIntensity: 0.14,
+      hairBack: 'curto',
+      hairFront: 'penteado_tras',
+      hairSide: 'curto_ponta',
+      hairAhoge: 'nenhum',
+      hairColor: '#462819',
+      hairUseGradient: false,
+      hairStreak: 'grisalho',
+      hairStreakColor: '#d5dbe3',
+      eyes: 'intenso',
+      pupil: 'padrao',
+      eyeColorLeft: '#b87d32',
+      eyebrows: 'grossa',
+      eyebrowColor: '#3a2013',
+      nose: 'romano',
+      mouth: 'serio',
+      lipIntensity: 0.22,
+      facialHair: 'barba_curta',
+      facialHairColor: '#462819',
+      ageDetail: 'sulco_suave',
+      faceMark: 'cicatriz_nariz',
+      makeup: 'nenhum',
+      outfit: 'paladino',
+      outfitColor: '#2f394a',
+      outfitAccent: '#d4ad55',
+      collar: 'manto_pele',
+      collarColor: '#f0ede6',
+      headgear: 'nenhum',
+      earrings: 'nenhum',
+      necklace: 'medalhao',
+      backAccessory: 'halo_solar',
+      backAccessoryColor: '#d4ad55',
+      handProp: 'espada',
+      handPropColor: '#d8dfe8',
+      backdrop: 'montanhas',
+      backdropColorA: '#1d2432',
+      backdropColorB: '#7a5230',
+      rimLightColor: '#fde68a',
+      rimLightIntensity: 0.68,
+      effect: 'luz_lateral',
+      frame: 'retrato_ouro',
+    },
+  },
+  {
+    id: 'cyber',
+    label: 'Cyberpunk',
+    patch: {
+      bodyType: 'esguio',
+      faceShape: 'diamante',
+      ears: 'cibernetico',
+      skinColor: '#f2cfa9',
+      skinShadeColor: '#d19b70',
+      hairBack: 'wolfcut',
+      hairFront: 'mista',
+      hairSide: 'desfiado_lat',
+      hairAhoge: 'raio',
+      hairColor: '#14151a',
+      hairTipColor: '#338fa8',
+      hairUseGradient: true,
+      hairStreak: 'mecha_esq',
+      hairStreakColor: '#be4b7a',
+      eyes: 'determinado',
+      pupil: 'mira',
+      eyeColorLeft: '#469ad4',
+      eyeColorRight: '#c75b91',
+      heterochromia: true,
+      eyebrows: 'corte',
+      nose: 'fino',
+      mouth: 'confiante',
+      mouthColor: '#8f393e',
+      lipIntensity: 0.65,
+      makeup: 'cyber_linhas',
+      makeupColor: '#7dd3fc',
+      makeupIntensity: 0.8,
+      faceMark: 'bandaid',
+      faceDetail: 'piercing_labio',
+      outfit: 'cyber',
+      outfitColor: '#12151e',
+      outfitAccent: '#c75b91',
+      collar: 'bandana',
+      collarColor: '#1b5755',
+      glasses: 'visor',
+      glassesColor: '#7dd3fc',
+      headgear: 'fone',
+      headgearColor: '#be4b7a',
+      earrings: 'ear_cuff',
+      earringsColor: '#7dd3fc',
+      necklace: 'dogtag',
+      backAccessory: 'asas_cyber',
+      backAccessoryColor: '#7dd3fc',
+      handProp: 'pistola_arcane',
+      handPropColor: '#7dd3fc',
+      backdrop: 'neon_cidade',
+      backdropColorA: '#0b0e18',
+      backdropColorB: '#1b3b5a',
+      lightDir: 'direita',
+      rimLightColor: '#fda4af',
+      rimLightIntensity: 0.78,
+      effect: 'chuva',
+      frame: 'cinema',
+    },
+  },
+  {
+    id: 'celestial',
+    label: 'Celestial',
+    patch: {
+      bodyType: 'esguio',
+      faceShape: 'oval',
+      skinColor: '#fcf0e8',
+      skinShadeColor: '#e2c2b2',
+      ears: 'elfo_longo',
+      hairBack: 'longo_camadas',
+      hairFront: 'ondas',
+      hairSide: 'longo',
+      hairAhoge: 'nenhum',
+      hairColor: '#efe8dc',
+      hairTipColor: '#e8c78b',
+      hairUseGradient: true,
+      eyes: 'sereno',
+      pupil: 'brilho',
+      eyeColorLeft: '#d9a441',
+      eyebrows: 'suave',
+      eyebrowColor: '#ba7a3e',
+      nose: 'suave',
+      mouth: 'calmo',
+      mouthColor: '#c97b74',
+      lipIntensity: 0.55,
+      makeup: 'sombra_dourada',
+      makeupColor: '#d4ad55',
+      faceMark: 'lua_testa',
+      faceMarkColor: '#d4ad55',
+      outfit: 'realeza',
+      outfitColor: '#f0ede6',
+      outfitAccent: '#d4ad55',
+      collar: 'xale',
+      collarColor: '#d8dfe8',
+      headgear: 'aureola',
+      headgearColor: '#fde68a',
+      earrings: 'pena',
+      earringsColor: '#d4ad55',
+      necklace: 'perolas',
+      backAccessory: 'asas_anjo',
+      backAccessoryColor: '#f0ede6',
+      handProp: 'cajado',
+      handPropColor: '#d4ad55',
+      backdrop: 'aurora',
+      backdropColorA: '#171c36',
+      backdropColorB: '#6b4e2e',
+      lightDir: 'topo',
+      rimLightColor: '#fde68a',
+      rimLightIntensity: 0.72,
+      effect: 'poeira_luz',
+      frame: 'cantos',
+    },
+  },
+  {
+    id: 'sombrio',
+    label: 'Vampiro',
+    patch: {
+      bodyType: 'esguio',
+      faceShape: 'anime',
+      skinColor: '#c4ccd6',
+      skinShadeColor: '#8d99a8',
+      blushIntensity: 0.1,
+      ears: 'elfo',
+      hairBack: 'medio',
+      hairFront: 'lateral_esq',
+      hairSide: 'fino',
+      hairAhoge: 'nenhum',
+      hairColor: '#14151a',
+      hairTipColor: '#7f1d27',
+      hairUseGradient: true,
+      eyes: 'felino',
+      pupil: 'gato',
+      eyeColorLeft: '#b5282e',
+      eyebrows: 'arqueada',
+      eyebrowColor: '#14151a',
+      nose: 'fino',
+      mouth: 'presa',
+      mouthColor: '#6e2329',
+      lipIntensity: 0.65,
+      ageDetail: 'olheiras',
+      makeup: 'gotico',
+      makeupColor: '#361217',
+      faceMark: 'cicatriz_olho',
+      outfit: 'gotico',
+      outfitColor: '#12151e',
+      outfitAccent: '#8f242c',
+      collar: 'gargantilha_laco',
+      collarColor: '#611922',
+      headgear: 'chifres_demo',
+      headgearColor: '#2a1216',
+      earrings: 'cruz',
+      earringsColor: '#d8dfe8',
+      necklace: 'gargantilha_renda',
+      backAccessory: 'asas_corvo',
+      backAccessoryColor: '#191b24',
+      handProp: 'flor',
+      handPropColor: '#8f242c',
+      backdrop: 'vitral',
+      backdropColorA: '#0b0a10',
+      backdropColorB: '#3f1219',
+      rimLightColor: '#fda4af',
+      rimLightIntensity: 0.62,
+      effect: 'brasas',
+      frame: 'carta',
+    },
+  },
+  {
+    id: 'corsario',
+    label: 'Corsária',
+    patch: {
+      bodyType: 'atletico',
+      faceShape: 'coracao',
+      ears: 'humano',
+      skinColor: '#a96f47',
+      skinShadeColor: '#7b4829',
+      hairBack: 'dreads',
+      hairFront: 'dreads_frente',
+      hairSide: 'dreads_lat',
+      hairAhoge: 'nenhum',
+      hairColor: '#242329',
+      hairTipColor: '#b88332',
+      hairUseGradient: true,
+      eyes: 'duro',
+      pupil: 'padrao',
+      eyeColorLeft: '#2d8a64',
+      eyebrows: 'duplo_corte',
+      eyebrowColor: '#1b1615',
+      nose: 'largo',
+      mouth: 'ladino',
+      mouthColor: '#7a4a3a',
+      lipIntensity: 0.45,
+      makeup: 'esfumado',
+      makeupColor: '#2e1d14',
+      faceDetail: 'piercing_septo',
+      faceMark: 'cicatriz_bochecha',
+      outfit: 'pirata',
+      outfitColor: '#611922',
+      outfitAccent: '#d4ad55',
+      collar: 'cinto_peito',
+      collarColor: '#4f3222',
+      glasses: 'tapa_olho',
+      glassesColor: '#241b16',
+      headgear: 'bandana_testa',
+      headgearColor: '#611922',
+      earrings: 'argola_dupla',
+      earringsColor: '#d4ad55',
+      necklace: 'corrente',
+      backAccessory: 'capa_esvoacante',
+      backAccessoryColor: '#1d2432',
+      handProp: 'adaga',
+      handPropColor: '#d8dfe8',
+      backdrop: 'sol_poente',
+      backdropColorA: '#1f1621',
+      backdropColorB: '#8f4726',
+      rimLightColor: '#fdba74',
+      rimLightIntensity: 0.7,
+      effect: 'vinheta',
+      frame: 'moldura_rpg',
+    },
+  },
+  {
+    id: 'druida',
+    label: 'Druida',
+    patch: {
+      bodyType: 'padrao',
+      faceShape: 'suave',
+      ears: 'elfo',
+      skinColor: '#8d5736',
+      skinShadeColor: '#63381f',
+      hairBack: 'afro',
+      hairFront: 'cachinhos',
+      hairSide: 'enrolado',
+      hairAhoge: 'folha',
+      hairColor: '#2e1d14',
+      hairTipColor: '#3d8f6d',
+      hairUseGradient: false,
+      eyes: 'meigo',
+      pupil: 'floral',
+      eyeColorLeft: '#3d8f6d',
+      eyebrows: 'suave',
+      eyebrowColor: '#241710',
+      nose: 'largo',
+      mouth: 'sereno_labios',
+      mouthColor: '#8f4a45',
+      lipIntensity: 0.5,
+      faceMark: 'runas',
+      faceMarkColor: '#86efac',
+      faceDetail: 'sardas_leves',
+      makeup: 'glitter',
+      makeupColor: '#fde68a',
+      outfit: 'tunica',
+      outfitColor: '#1f4d3a',
+      outfitAccent: '#b88332',
+      collar: 'xale',
+      collarColor: '#4f3222',
+      headgear: 'chifres_cervo',
+      headgearColor: '#5e341e',
+      earrings: 'pena',
+      earringsColor: '#86efac',
+      necklace: 'runa',
+      backAccessory: 'galhos',
+      backAccessoryColor: '#3e6b48',
+      handProp: 'lanterna',
+      handPropColor: '#fde68a',
+      backdrop: 'floresta',
+      backdropColorA: '#0d1f18',
+      backdropColorB: '#285240',
+      rimLightColor: '#86efac',
+      rimLightIntensity: 0.65,
+      effect: 'folhas',
+      frame: 'circular',
+    },
+  },
+  {
+    id: 'detetive',
+    label: 'Noir',
+    patch: {
+      renderStyle: 'hq',
+      bodyType: 'padrao',
+      faceShape: 'quadrado',
+      jawWidth: 3,
+      ears: 'humano',
+      skinColor: '#f7dfd0',
+      skinShadeColor: '#d9b098',
+      blushIntensity: 0.08,
+      hairBack: 'undercut',
+      hairFront: 'baguncada',
+      hairSide: 'curto_ponta',
+      hairAhoge: 'nenhum',
+      hairColor: '#242329',
+      hairUseGradient: false,
+      eyes: 'encapuzado',
+      pupil: 'padrao',
+      eyeColorLeft: '#525f75',
+      eyebrows: 'reta',
+      eyebrowColor: '#1b1a1f',
+      nose: 'aquilino',
+      mouth: 'neutro',
+      lipIntensity: 0.18,
+      facialHair: 'por_fazer',
+      facialHairColor: '#242329',
+      ageDetail: 'olheiras',
+      makeup: 'nenhum',
+      faceMark: 'nenhum',
+      outfit: 'trench',
+      outfitColor: '#4f3222',
+      outfitAccent: '#1d2432',
+      collar: 'gravata',
+      collarColor: '#611922',
+      glasses: 'redondo_fino',
+      glassesColor: '#d4ad55',
+      headgear: 'chapeu_vaqueiro',
+      headgearColor: '#2f221b',
+      earrings: 'nenhum',
+      necklace: 'nenhum',
+      backAccessory: 'nenhum',
+      handProp: 'cafe',
+      handPropColor: '#f0ede6',
+      backdrop: 'nevoa',
+      backdropColorA: '#111319',
+      backdropColorB: '#2f394a',
+      lightDir: 'esquerda',
+      rimLightColor: '#fdba74',
+      rimLightIntensity: 0.52,
+      effect: 'chuva',
+      frame: 'hq',
+    },
+  },
+  {
+    id: 'samurai',
+    label: 'Ronin',
+    patch: {
+      bodyType: 'atletico',
+      faceShape: 'alongado',
+      ears: 'humano',
+      skinColor: '#dfb186',
+      skinShadeColor: '#b88255',
+      blushIntensity: 0.12,
+      hairBack: 'rabo_baixo',
+      hairFront: 'desfiada',
+      hairSide: 'mecha_unica',
+      hairAhoge: 'nenhum',
+      hairColor: '#14151a',
+      hairUseGradient: false,
+      eyes: 'estreito',
+      pupil: 'padrao',
+      eyeColorLeft: '#382215',
+      eyebrows: 'brava',
+      eyebrowColor: '#14151a',
+      nose: 'classico',
+      mouth: 'determinado',
+      lipIntensity: 0.25,
+      facialHair: 'cavanhaque',
+      facialHairColor: '#14151a',
+      ageDetail: 'maduro',
+      faceMark: 'cicatriz_olho',
+      makeup: 'nenhum',
+      outfit: 'samurai',
+      outfitColor: '#1d2432',
+      outfitAccent: '#8f242c',
+      collar: 'cachecol',
+      collarColor: '#8f242c',
+      headgear: 'nenhum',
+      earrings: 'nenhum',
+      necklace: 'nenhum',
+      backAccessory: 'lua_crescente',
+      backAccessoryColor: '#f0ede6',
+      handProp: 'foice',
+      handPropColor: '#d8dfe8',
+      backdrop: 'sol_poente',
+      backdropColorA: '#171115',
+      backdropColorB: '#6e2329',
+      rimLightColor: '#fda4af',
+      rimLightIntensity: 0.65,
+      effect: 'petalas',
+      frame: 'fina',
+    },
+  },
+  {
+    id: 'kitsune',
+    label: 'Kitsune',
+    patch: {
+      bodyType: 'esguio',
+      faceShape: 'coracao',
+      skinColor: '#f7dfd0',
+      skinShadeColor: '#d9b098',
+      ears: 'raposa',
+      hairBack: 'rabo_alto',
+      hairFront: 'hime',
+      hairSide: 'trancas',
+      hairColor: '#a82a34',
+      hairTipColor: '#e8c78b',
+      hairUseGradient: true,
+      eyes: 'felino',
+      pupil: 'estrela',
+      eyeColorLeft: '#d9a441',
+      eyebrows: 'suave',
+      eyebrowColor: '#7f1d27',
+      nose: 'botao',
+      mouth: 'meio_sorriso',
+      mouthColor: '#a82a34',
+      lipIntensity: 0.72,
+      makeup: 'delineado',
+      makeupColor: '#8f242c',
+      faceMark: 'runas',
+      faceMarkColor: '#a82a34',
+      outfit: 'kimono',
+      outfitColor: '#611922',
+      outfitAccent: '#d4ad55',
+      collar: 'laco',
+      collarColor: '#f0ede6',
+      headgear: 'flores',
+      headgearColor: '#d97b8a',
+      earrings: 'lua',
+      earringsColor: '#d4ad55',
+      necklace: 'lua',
+      backAccessory: 'cauda_raposa',
+      backAccessoryColor: '#a82a34',
+      handProp: 'mascara',
+      handPropColor: '#f0ede6',
+      backdrop: 'lua_cheia',
+      backdropColorA: '#1f1017',
+      backdropColorB: '#7a2f1d',
+      rimLightColor: '#fde68a',
+      rimLightIntensity: 0.6,
+      effect: 'petalas',
+      frame: 'circular',
+    },
+  },
+  {
+    id: 'nobre',
+    label: 'Nobre',
+    patch: {
+      bodyType: 'robusto',
+      faceShape: 'quadrado',
+      jawWidth: 4,
+      ears: 'humano',
+      skinColor: '#57311d',
+      skinShadeColor: '#371d10',
+      blushIntensity: 0.12,
+      hairBack: 'trancas_box',
+      hairFront: 'penteado_tras',
+      hairSide: 'nenhum',
+      hairAhoge: 'nenhum',
+      hairColor: '#14151a',
+      hairUseGradient: false,
+      eyes: 'realista',
+      pupil: 'padrao',
+      eyeColorLeft: '#8a5429',
+      eyebrows: 'realista',
+      eyebrowColor: '#14151a',
+      nose: 'largo',
+      mouth: 'confiante',
+      mouthColor: '#593327',
+      lipIntensity: 0.4,
+      facialHair: 'barba_pontuda',
+      facialHairColor: '#14151a',
+      ageDetail: 'maduro',
+      makeup: 'lagrima_dourada',
+      makeupColor: '#d4ad55',
+      outfit: 'realeza',
+      outfitColor: '#392259',
+      outfitAccent: '#d4ad55',
+      collar: 'manto_dragao',
+      collarColor: '#392259',
+      headgear: 'coroa',
+      headgearColor: '#d4ad55',
+      earrings: 'argola',
+      earringsColor: '#d4ad55',
+      necklace: 'medalhao',
+      backAccessory: 'capa_esvoacante',
+      backAccessoryColor: '#262b5c',
+      handProp: 'livro',
+      handPropColor: '#d4ad55',
+      backdrop: 'estudio',
+      backdropColorA: '#161124',
+      backdropColorB: '#392259',
+      rimLightColor: '#fde68a',
+      rimLightIntensity: 0.68,
+      effect: 'poeira_luz',
+      frame: 'retrato_ouro',
+    },
+  },
+  {
+    id: 'gacha_cozy',
+    label: 'Estudante',
+    patch: {
+      renderStyle: 'suave',
+      bodyType: 'padrao',
+      faceShape: 'redondo',
+      skinColor: '#c0875c',
+      skinShadeColor: '#925b37',
+      blushIntensity: 0.36,
+      ears: 'humano',
+      hairBack: 'cachos',
+      hairFront: 'cachinhos',
+      hairSide: 'enrolado',
+      hairAhoge: 'curvo',
+      hairColor: '#462819',
+      hairTipColor: '#9e5c2b',
+      hairUseGradient: true,
+      eyes: 'brilhante',
+      pupil: 'brilho',
+      eyeColorLeft: '#2d8a64',
+      eyebrows: 'suave',
+      eyebrowColor: '#3a2013',
+      nose: 'botao',
+      mouth: 'aberto',
+      mouthColor: '#a65352',
+      lipIntensity: 0.45,
+      faceMark: 'sardas',
+      faceDetail: 'rubor_nariz',
+      makeup: 'nenhum',
+      outfit: 'sueter',
+      outfitColor: '#1b5755',
+      outfitAccent: '#d4ad55',
+      collar: 'cachecol_tricot',
+      collarColor: '#b88332',
+      glasses: 'octagonal',
+      glassesColor: '#d4ad55',
+      headgear: 'boina',
+      headgearColor: '#4f3222',
+      earrings: 'ponto',
+      earringsColor: '#f0ede6',
+      necklace: 'nenhum',
+      backAccessory: 'nenhum',
+      handProp: 'cafe',
+      handPropColor: '#f0ede6',
+      backdrop: 'nuvens',
+      backdropColorA: '#1d2432',
+      backdropColorB: '#1b5755',
+      rimLightColor: '#fde68a',
+      rimLightIntensity: 0.5,
+      effect: 'poeira_luz',
+      frame: 'polaroid',
+    },
+  },
+];
+
+export type AvatarCategoryKey =
+  | 'corpo'
+  | 'cabelo'
+  | 'rosto'
+  | 'detalhes'
+  | 'roupa'
+  | 'acessorios'
+  | 'cena';
+
+function pick<T>(arr: readonly T[], rng: () => number): T {
+  return arr[Math.floor(rng() * arr.length)];
+}
+
+function pickMaybeNone(arr: readonly AvatarOption[], noneChance: number, rng: () => number): string {
+  if (rng() < noneChance && arr.some((o) => o.id === 'nenhum')) return 'nenhum';
+  const nonNone = arr.filter((o) => o.id !== 'nenhum');
+  return pick(nonNone.length ? nonNone : arr, rng).id;
+}
+
+const HARMONIOUS_THEMES = [
+  { a: '#1d2432', b: '#d4ad55', rim: '#fde68a', bgA: '#0f1420', bgB: '#263452' },
+  { a: '#611922', b: '#d4ad55', rim: '#fda4af', bgA: '#140b0e', bgB: '#3f1620' },
+  { a: '#1f4d3a', b: '#b88332', rim: '#86efac', bgA: '#0c1c16', bgB: '#234a3a' },
+  { a: '#262b5c', b: '#5ca9d6', rim: '#7dd3fc', bgA: '#0e1124', bgB: '#26315e' },
+  { a: '#392259', b: '#d4ad55', rim: '#c4b5fd', bgA: '#130d1f', bgB: '#352254' },
+  { a: '#4f3222', b: '#d8dfe8', rim: '#fdba74', bgA: '#17110e', bgB: '#3d2a1f' },
+  { a: '#12151e', b: '#c75b91', rim: '#7dd3fc', bgA: '#0a0c14', bgB: '#1b354d' },
+  { a: '#f0ede6', b: '#b88332', rim: '#fde68a', bgA: '#1c1f2e', bgB: '#594531' },
+];
+
+export function randomizeAvatarConfig(
+  current: CharacterAvatarConfig,
+  locked: Partial<Record<AvatarCategoryKey, boolean>> = {},
+  onlyCategory?: AvatarCategoryKey,
+  rng: () => number = Math.random
+): CharacterAvatarConfig {
+  const next = normalizeAvatarConfig(current);
+  const should = (cat: AvatarCategoryKey) =>
+    onlyCategory ? onlyCategory === cat : !locked[cat];
+  const palette = pick(HARMONIOUS_THEMES, rng);
+
+  if (should('corpo')) {
+    const tone = pick(SKIN_PALETTE.slice(0, rng() < 0.82 ? 12 : SKIN_PALETTE.length), rng);
+    next.pose = pick(AVATAR_POSES, rng).id;
+    next.bodyType = pick(AVATAR_BODY_TYPES, rng).id as CharacterAvatarConfig['bodyType'];
+    next.faceShape = pick(AVATAR_FACE_SHAPES, rng).id;
+    next.ears = rng() < 0.52 ? 'humano' : pick(AVATAR_EARS.filter((e) => e.id !== 'oculto'), rng).id;
+    next.skinColor = tone.skin;
+    next.skinShadeColor = tone.shade;
+    next.blushIntensity = Number((0.12 + rng() * 0.34).toFixed(2));
+    next.jawWidth = Math.round((rng() - 0.5) * 10);
+    next.faceLength = Math.round((rng() - 0.5) * 8);
+    next.ageDetail = rng() < 0.55 ? 'jovem' : pick(AVATAR_AGE_DETAILS, rng).id;
+  }
+
+  if (should('cabelo')) {
+    const naturalPool = HAIR_PALETTE.slice(0, 14);
+    const hc = pick(rng() < 0.65 ? naturalPool : HAIR_PALETTE, rng);
+    next.hairBack = pick(AVATAR_HAIR_BACK, rng).id;
+    next.hairFront = pick(AVATAR_HAIR_FRONT, rng).id;
+    next.hairSide = pickMaybeNone(AVATAR_HAIR_SIDE, 0.25, rng);
+    next.hairAhoge = pickMaybeNone(AVATAR_HAIR_AHOGE, 0.58, rng);
+    next.hairColor = hc;
+    next.hairTipColor = pick(HAIR_PALETTE, rng);
+    next.hairUseGradient = rng() < 0.45;
+    next.hairStreak = pickMaybeNone(AVATAR_HAIR_STREAKS, 0.72, rng);
+    next.hairStreakColor = pick(HAIR_PALETTE.slice(8), rng);
+    next.eyebrowColor = hc;
+    next.facialHairColor = hc;
+  }
+
+  if (should('rosto')) {
+    const realisticEyes = AVATAR_EYES.filter((e) => e.id !== 'redondo' && e.id !== 'fechado');
+    next.eyes = pick(realisticEyes, rng).id;
+    next.pupil = rng() < 0.6 ? pick(['padrao', 'brilho'], rng) : pick(AVATAR_PUPILS, rng).id;
+    next.eyeColorLeft = pick(EYE_PALETTE, rng);
+    next.eyeColorRight = pick(EYE_PALETTE, rng);
+    next.heterochromia = rng() < 0.16;
+    next.eyeGaze = rng() < 0.72 ? 'centro' : (pick(AVATAR_EYE_GAZES, rng).id as CharacterAvatarConfig['eyeGaze']);
+    next.eyebrows = pick(AVATAR_EYEBROWS.filter((b) => b.id !== 'nenhuma'), rng).id;
+    next.nose = pick(AVATAR_NOSES.filter((n) => n.id !== 'nenhum'), rng).id;
+    next.mouth = pick(AVATAR_MOUTHS, rng).id;
+    next.mouthColor = pick(LIP_PALETTE, rng);
+    next.lipIntensity = Number((0.2 + rng() * 0.55).toFixed(2));
+  }
+
+  if (should('detalhes')) {
+    next.facialHair = pickMaybeNone(AVATAR_FACIAL_HAIR, 0.7, rng);
+    next.facialHairColor = next.hairColor;
+    next.makeup = pickMaybeNone(AVATAR_MAKEUP, 0.58, rng);
+    next.makeupColor = pick(['#1d2432', '#611922', '#392259', '#d4ad55', '#2e1d14', '#7dd3fc'], rng);
+    next.makeupIntensity = Number((0.35 + rng() * 0.45).toFixed(2));
+    next.faceMark = pickMaybeNone(AVATAR_FACE_MARKS, 0.52, rng);
+    next.faceMarkColor = pick(['#d4ad55', '#a82a34', '#7dd3fc', '#86efac', '#e8c78b'], rng);
+    next.faceDetail = pickMaybeNone(AVATAR_FACE_DETAILS, 0.55, rng);
+  }
+
+  if (should('roupa')) {
+    next.outfit = pick(AVATAR_OUTFITS, rng).id;
+    next.outfitColor = palette.a;
+    next.outfitAccent = palette.b;
+    next.collar = pickMaybeNone(AVATAR_COLLARS, 0.35, rng);
+    next.collarColor = rng() < 0.5 ? palette.a : pick(OUTFIT_PALETTE, rng);
+    next.handProp = pickMaybeNone(AVATAR_HAND_PROPS, 0.52, rng);
+    next.handPropColor = palette.b;
+  }
+
+  if (should('acessorios')) {
+    next.glasses = pickMaybeNone(AVATAR_GLASSES, 0.68, rng);
+    next.glassesColor = pick(['#d4ad55', '#d8dfe8', '#1d2432', '#4f3222', '#7dd3fc'], rng);
+    next.headgear = pickMaybeNone(AVATAR_HEADGEAR, 0.48, rng);
+    next.headgearColor = rng() < 0.55 ? palette.b : palette.a;
+    next.earrings = pickMaybeNone(AVATAR_EARRINGS, 0.45, rng);
+    next.earringsColor = pick(['#d4ad55', '#d8dfe8', '#d97b8a', '#7dd3fc'], rng);
+    next.necklace = pickMaybeNone(AVATAR_NECKLACES, 0.5, rng);
+    next.necklaceColor = next.earringsColor;
+    next.backAccessory = pickMaybeNone(AVATAR_BACK_ACCESSORIES, 0.52, rng);
+    next.backAccessoryColor = rng() < 0.5 ? palette.b : palette.a;
+  }
+
+  if (should('cena')) {
+    next.backdrop = pick(AVATAR_BACKDROPS.filter((b) => b.id !== 'transparente'), rng).id;
+    next.backdropColorA = palette.bgA;
+    next.backdropColorB = palette.bgB;
+    next.lightDir = pick(AVATAR_LIGHT_DIRS, rng).id as CharacterAvatarConfig['lightDir'];
+    next.rimLight = rng() < 0.85;
+    next.rimLightColor = palette.rim;
+    next.rimLightIntensity = Number((0.4 + rng() * 0.35).toFixed(2));
+    next.effect = pickMaybeNone(AVATAR_EFFECTS, 0.3, rng);
+    next.frame = pickMaybeNone(AVATAR_FRAMES, 0.35, rng);
+  }
+
+  return next;
+}
+
+export function countTotalAvatarOptions(): number {
+  return (
+    AVATAR_RENDER_STYLES.length +
+    AVATAR_BODY_TYPES.length +
+    AVATAR_BODY_POSES.length +
+    AVATAR_BOTTOM_OUTFITS.length +
+    AVATAR_SHOES.length +
+    AVATAR_LIGHT_DIRS.length +
+    AVATAR_EYE_GAZES.length +
+    AVATAR_AGE_DETAILS.length +
+    AVATAR_POSES.length +
+    AVATAR_FACE_SHAPES.length +
+    AVATAR_EARS.length +
+    AVATAR_HAIR_BACK.length +
+    AVATAR_HAIR_FRONT.length +
+    AVATAR_HAIR_SIDE.length +
+    AVATAR_HAIR_AHOGE.length +
+    AVATAR_HAIR_STREAKS.length +
+    AVATAR_EYES.length +
+    AVATAR_PUPILS.length +
+    AVATAR_EYEBROWS.length +
+    AVATAR_NOSES.length +
+    AVATAR_MOUTHS.length +
+    AVATAR_FACIAL_HAIR.length +
+    AVATAR_MAKEUP.length +
+    AVATAR_FACE_MARKS.length +
+    AVATAR_FACE_DETAILS.length +
+    AVATAR_OUTFITS.length +
+    AVATAR_COLLARS.length +
+    AVATAR_HAND_PROPS.length +
+    AVATAR_GLASSES.length +
+    AVATAR_HEADGEAR.length +
+    AVATAR_EARRINGS.length +
+    AVATAR_NECKLACES.length +
+    AVATAR_BACK_ACCESSORIES.length +
+    AVATAR_BACKDROPS.length +
+    AVATAR_EFFECTS.length +
+    AVATAR_FRAMES.length +
+    EXPRESSION_PRESETS.length +
+    AVATAR_STYLE_PRESETS.length +
+    SKIN_PALETTE.length +
+    HAIR_PALETTE.length +
+    EYE_PALETTE.length +
+    LIP_PALETTE.length +
+    OUTFIT_PALETTE.length +
+    RIM_LIGHT_PALETTE.length
+  );
+}
+

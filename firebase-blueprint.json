@@ -1,0 +1,272 @@
+{
+  "entities": {
+    "PublicUser": {
+      "title": "PublicUser",
+      "description": "Perfil público mínimo de criador conectado ao O-Dirã para exibição no Chat Global.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "photoURL", "createdAt", "updatedAt"]
+    },
+    "PrivateUserInfo": {
+      "title": "PrivateUserInfo",
+      "description": "Dados sensíveis isolados do usuário (e-mail) acessíveis exclusivamente pelo próprio titular.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "UserVaultMeta": {
+      "title": "UserVaultMeta",
+      "description": "Metadados e preferências globais do cofre do usuário sincronizados no Firebase.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "activeUniverseId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "spaceOrder": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "settings": {
+          "type": "object"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "activeUniverseId", "spaceOrder", "settings", "updatedAt"]
+    },
+    "UserSpaceRecord": {
+      "title": "UserSpaceRecord",
+      "description": "Dados estruturados de um Espaço criativo (módulos habilitados, notas, avatares e vínculos).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "spaceId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "modules": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "universe": {
+          "type": "object"
+        },
+        "notes": {
+          "type": "array",
+          "items": { "type": "object" }
+        },
+        "avatars": {
+          "type": "array",
+          "items": { "type": "object" }
+        },
+        "crossLinks": {
+          "type": "array",
+          "items": { "type": "object" }
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "spaceId", "name", "modules", "universe", "notes", "avatars", "crossLinks", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Mensagem do Chat Global com texto, compartilhamento de arquivo/criação ou convite para jogo casual.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "enum": ["global"]
+        },
+        "senderId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "senderPhoto": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["text", "file", "game_invite"]
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "attachmentName": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "attachmentModule": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "attachmentSummary": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "attachmentDataUrl": {
+          "type": "string",
+          "maxLength": 180000
+        },
+        "inviteId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "inviteGameId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["roomId", "senderId", "senderName", "senderPhoto", "kind", "text", "createdAt"]
+    },
+    "GameInvite": {
+      "title": "GameInvite",
+      "description": "Convite em tempo real para jogar módulos Casuais entre amigos no Chat Global.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "enum": ["global"]
+        },
+        "gameId": {
+          "type": "string",
+          "enum": ["arkanyamon", "xadrez", "snake", "dino", "velha", "memoria", "tower_defense"]
+        },
+        "gameLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "hostId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "guestId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "guestName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "accepted", "cancelled"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["roomId", "gameId", "gameLabel", "hostId", "hostName", "guestId", "guestName", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/PublicUser" },
+      "description": "Perfil público sem PII de cada conta autenticada."
+    },
+    "/users/{userId}/private/info": {
+      "schema": { "$ref": "#/entities/PrivateUserInfo" },
+      "description": "Documento privado com e-mail acessível apenas ao próprio usuário."
+    },
+    "/users/{userId}/vault/meta": {
+      "schema": { "$ref": "#/entities/UserVaultMeta" },
+      "description": "Configurações globais, espaço ativo e ordem de espaços do cofre do usuário."
+    },
+    "/users/{userId}/spaces/{spaceId}": {
+      "schema": { "$ref": "#/entities/UserSpaceRecord" },
+      "description": "Registro estruturado de cada espaço criativo e seus dados modulares."
+    },
+    "/chat_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Mensagens, anexos compartilhados e convites no Chat Global."
+    },
+    "/game_invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/GameInvite" },
+      "description": "Estado de convites para partidas Casuais."
+    }
+  }
+}

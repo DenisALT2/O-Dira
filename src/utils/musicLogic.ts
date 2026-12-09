@@ -1,0 +1,524 @@
+import type { SfxIconId } from '../types/vault';
+import { encodePcmToWav } from './craftLogic';
+
+export interface SfxIconMeta {
+  id: SfxIconId;
+  label: string;
+  color: string;
+}
+
+export const SFX_ICON_OPTIONS: SfxIconMeta[] = [
+  { id: 'explosion', label: 'Explosão', color: '#EF4444' },
+  { id: 'sword', label: 'Espada / Combate', color: '#F97316' },
+  { id: 'spark', label: 'Faísca / Energia', color: '#FACC15' },
+  { id: 'wind', label: 'Vento / Atmosfera', color: '#38BDF8' },
+  { id: 'footstep', label: 'Passos', color: '#A3A3A3' },
+  { id: 'water', label: 'Água / Chuva', color: '#0EA5E9' },
+  { id: 'fire', label: 'Fogo', color: '#FB923C' },
+  { id: 'thunder', label: 'Trovão', color: '#A855F7' },
+  { id: 'bell', label: 'Sino / Alarme', color: '#FBBF24' },
+  { id: 'magic', label: 'Magia', color: '#C084FC' },
+  { id: 'laser', label: 'Laser / Sci-Fi', color: '#22D3EE' },
+  { id: 'click', label: 'Interface / Clique', color: '#34D399' },
+  { id: 'heart', label: 'Cura / Batida', color: '#F472B6' },
+  { id: 'skull', label: 'Sombrio / Impacto', color: '#94A3B8' },
+  { id: 'music', label: 'Nota / Acorde', color: '#60A5FA' },
+];
+
+export type OnlineSfxCategory =
+  | 'Impactos'
+  | 'Magia'
+  | 'Natureza'
+  | 'Interface'
+  | 'Combate'
+  | 'Atmosfera'
+  | 'Sci-Fi';
+
+export interface OnlineSfxCatalogItem {
+  id: string;
+  name: string;
+  category: OnlineSfxCategory;
+  iconId: SfxIconId;
+  color: string;
+  durationSec: number;
+  description: string;
+  sourceLabel: string;
+  externalSearchUrl: string;
+  synthKind:
+    | 'explosion'
+    | 'sword'
+    | 'magic'
+    | 'thunder'
+    | 'laser'
+    | 'click'
+    | 'bell'
+    | 'water'
+    | 'wind'
+    | 'fire'
+    | 'footstep'
+    | 'heal'
+    | 'dark_boom'
+    | 'chime'
+    | 'whoosh';
+}
+
+export const SFX_ONLINE_CATALOG: OnlineSfxCatalogItem[] = [
+  {
+    id: 'sfx_cat_explosion',
+    name: 'Explosão Cinematográfica',
+    category: 'Impactos',
+    iconId: 'explosion',
+    color: '#EF4444',
+    durationSec: 1.4,
+    description: 'Sub-grave impactante com cauda de ruído filtrado.',
+    sourceLabel: 'Freesound CC0 · Banco O-Dirã',
+    externalSearchUrl: 'https://freesound.org/search/?q=explosion+cc0&f=license:%22Creative+Commons+0%22',
+    synthKind: 'explosion',
+  },
+  {
+    id: 'sfx_cat_sword',
+    name: 'Lâmina Desembainhada',
+    category: 'Combate',
+    iconId: 'sword',
+    color: '#F97316',
+    durationSec: 0.55,
+    description: 'Raspagem metálica aguda ideal para ação e RPG.',
+    sourceLabel: 'OpenGameArt CC0 · Banco O-Dirã',
+    externalSearchUrl: 'https://freesound.org/search/?q=sword+slash+cc0',
+    synthKind: 'sword',
+  },
+  {
+    id: 'sfx_cat_magic',
+    name: 'Feitiço Arcano Brilhante',
+    category: 'Magia',
+    iconId: 'magic',
+    color: '#C084FC',
+    durationSec: 1.2,
+    description: 'Arpejo cristalino ascendente com shimmer harmônico.',
+    sourceLabel: 'Wikimedia / O-Dirã Synth',
+    externalSearchUrl: 'https://freesound.org/search/?q=magic+spell+sparkle+cc0',
+    synthKind: 'magic',
+  },
+  {
+    id: 'sfx_cat_thunder',
+    name: 'Trovão Distante',
+    category: 'Natureza',
+    iconId: 'thunder',
+    color: '#A855F7',
+    durationSec: 2.1,
+    description: 'Estrondo atmosférico profundo de tempestade.',
+    sourceLabel: 'BBC Sound Effects / O-Dirã',
+    externalSearchUrl: 'https://sound-effects.bbcrewind.co.uk/search?q=thunder',
+    synthKind: 'thunder',
+  },
+  {
+    id: 'sfx_cat_laser',
+    name: 'Disparo Plasma Sci-Fi',
+    category: 'Sci-Fi',
+    iconId: 'laser',
+    color: '#22D3EE',
+    durationSec: 0.42,
+    description: 'Varredura rápida de frequência sintética futurista.',
+    sourceLabel: 'Kenney CC0 · Banco O-Dirã',
+    externalSearchUrl: 'https://freesound.org/search/?q=laser+sci-fi+cc0',
+    synthKind: 'laser',
+  },
+  {
+    id: 'sfx_cat_click',
+    name: 'Clique Tátil de Interface',
+    category: 'Interface',
+    iconId: 'click',
+    color: '#34D399',
+    durationSec: 0.14,
+    description: 'Pulso limpo e preciso para menus e botões.',
+    sourceLabel: 'Freesound CC0 · Banco O-Dirã',
+    externalSearchUrl: 'https://freesound.org/search/?q=ui+click+cc0',
+    synthKind: 'click',
+  },
+  {
+    id: 'sfx_cat_bell',
+    name: 'Sino de Santuário',
+    category: 'Atmosfera',
+    iconId: 'bell',
+    color: '#FBBF24',
+    durationSec: 1.8,
+    description: 'Badalada metálica com ressonância longa.',
+    sourceLabel: 'Wikimedia Commons CC0',
+    externalSearchUrl: 'https://freesound.org/search/?q=church+bell+cc0',
+    synthKind: 'bell',
+  },
+  {
+    id: 'sfx_cat_water',
+    name: 'Gota & Ressonância Aquática',
+    category: 'Natureza',
+    iconId: 'water',
+    color: '#0EA5E9',
+    durationSec: 0.65,
+    description: 'Gota cristalina em caverna ou superfície líquida.',
+    sourceLabel: 'Pixabay / O-Dirã Synth',
+    externalSearchUrl: 'https://freesound.org/search/?q=water+drop+cc0',
+    synthKind: 'water',
+  },
+  {
+    id: 'sfx_cat_wind',
+    name: 'Vento Ártico Soprando',
+    category: 'Atmosfera',
+    iconId: 'wind',
+    color: '#38BDF8',
+    durationSec: 2.4,
+    description: 'Brisa filtrada com modulação contínua suave.',
+    sourceLabel: 'BBC Sound Effects / O-Dirã',
+    externalSearchUrl: 'https://sound-effects.bbcrewind.co.uk/search?q=wind',
+    synthKind: 'wind',
+  },
+  {
+    id: 'sfx_cat_fire',
+    name: 'Labareda / Fogueira',
+    category: 'Natureza',
+    iconId: 'fire',
+    color: '#FB923C',
+    durationSec: 1.5,
+    description: 'Crepitação orgânica e calor sonoro.',
+    sourceLabel: 'Freesound CC0 · Banco O-Dirã',
+    externalSearchUrl: 'https://freesound.org/search/?q=fire+crackling+cc0',
+    synthKind: 'fire',
+  },
+  {
+    id: 'sfx_cat_footstep',
+    name: 'Passos em Pedra',
+    category: 'Combate',
+    iconId: 'footstep',
+    color: '#A3A3A3',
+    durationSec: 0.9,
+    description: 'Sequência cadenciada de 3 passos firmes.',
+    sourceLabel: 'OpenGameArt CC0 · Banco O-Dirã',
+    externalSearchUrl: 'https://freesound.org/search/?q=footsteps+stone+cc0',
+    synthKind: 'footstep',
+  },
+  {
+    id: 'sfx_cat_heal',
+    name: 'Aura de Cura & Vitória',
+    category: 'Magia',
+    iconId: 'heart',
+    color: '#F472B6',
+    durationSec: 1.0,
+    description: 'Acorde ascendente cálido de restauração.',
+    sourceLabel: 'Kenney CC0 · Banco O-Dirã',
+    externalSearchUrl: 'https://freesound.org/search/?q=heal+chime+cc0',
+    synthKind: 'heal',
+  },
+  {
+    id: 'sfx_cat_dark',
+    name: 'Impacto Sombrio Sub-Bass',
+    category: 'Impactos',
+    iconId: 'skull',
+    color: '#94A3B8',
+    durationSec: 1.5,
+    description: 'Batida grave dramática para trailers e cenas tensas.',
+    sourceLabel: 'Freesound CC0 · Banco O-Dirã',
+    externalSearchUrl: 'https://freesound.org/search/?q=cinematic+boom+cc0',
+    synthKind: 'dark_boom',
+  },
+  {
+    id: 'sfx_cat_chime',
+    name: 'Sinos de Cristal',
+    category: 'Interface',
+    iconId: 'spark',
+    color: '#FACC15',
+    durationSec: 0.95,
+    description: 'Notificação delicada de item desbloqueado.',
+    sourceLabel: 'O-Dirã Synth Lab',
+    externalSearchUrl: 'https://freesound.org/search/?q=crystal+chime+cc0',
+    synthKind: 'chime',
+  },
+  {
+    id: 'sfx_cat_whoosh',
+    name: 'Transição Whoosh Rápido',
+    category: 'Atmosfera',
+    iconId: 'wind',
+    color: '#60A5FA',
+    durationSec: 0.55,
+    description: 'Passagem de ar ideal para cortes de vídeo e cenas.',
+    sourceLabel: 'O-Dirã Synth Lab',
+    externalSearchUrl: 'https://freesound.org/search/?q=whoosh+transition+cc0',
+    synthKind: 'whoosh',
+  },
+];
+
+export const SFX_DATABASE_PORTALS = [
+  {
+    name: 'Freesound (CC0)',
+    url: 'https://freesound.org/search/?q=&f=license:%22Creative+Commons+0%22',
+    desc: 'Maior biblioteca colaborativa de SFX em domínio público.',
+  },
+  {
+    name: 'BBC Sound Effects',
+    url: 'https://sound-effects.bbcrewind.co.uk/',
+    desc: 'Mais de 33.000 gravações históricas, urbanas e naturais.',
+  },
+  {
+    name: 'OpenGameArt Audio',
+    url: 'https://opengameart.org/art-search-advanced?field_art_type_tid%5B%5D=13',
+    desc: 'Efeitos sonoros e trilhas open-source para jogos e animações.',
+  },
+  {
+    name: 'Kenney Audio Assets',
+    url: 'https://kenney.nl/assets?q=audio',
+    desc: 'Pacotes CC0 completos de UI, impacto, passos e RPG.',
+  },
+];
+
+function computeWaveformBars(samples: Float32Array, barCount = 32): number[] {
+  const step = Math.max(1, Math.floor(samples.length / barCount));
+  const bars: number[] = [];
+  for (let i = 0; i < barCount; i++) {
+    let peak = 0;
+    const start = i * step;
+    const end = Math.min(samples.length, start + step);
+    for (let j = start; j < end; j++) {
+      const v = Math.abs(samples[j]);
+      if (v > peak) peak = v;
+    }
+    bars.push(Math.max(0.08, Math.min(1, peak)));
+  }
+  return bars;
+}
+
+/**
+ * Generates real PCM audio & encodes as a WAV Blob for any catalog SFX preset.
+ */
+export function renderProceduralSfxWav(
+  synthKind: OnlineSfxCatalogItem['synthKind'],
+  durationSec = 1.2,
+  sampleRate = 22050
+): { blob: Blob; duration: number; waveformBars: number[] } {
+  const len = Math.max(2048, Math.round(durationSec * sampleRate));
+  const data = new Float32Array(len);
+
+  let noiseSeed = 1234567;
+  const nextNoise = () => {
+    noiseSeed = (noiseSeed * 1664525 + 1013904223) >>> 0;
+    return (noiseSeed / 0xffffffff) * 2 - 1;
+  };
+
+  let lowpass = 0;
+  for (let i = 0; i < len; i++) {
+    const t = i / sampleRate;
+    const p = i / len;
+    const white = nextNoise();
+    let sample = 0;
+
+    switch (synthKind) {
+      case 'explosion': {
+        const env = Math.exp(-t * 3.4);
+        const sub = Math.sin(2 * Math.PI * (95 * Math.exp(-t * 2.5) + 28) * t) * 0.65;
+        lowpass = lowpass * 0.86 + white * 0.14;
+        sample = (sub + lowpass * 1.1) * env;
+        break;
+      }
+      case 'sword': {
+        const env = Math.sin(Math.min(1, p * 4) * Math.PI * 0.5) * Math.exp(-t * 6.5);
+        const ring =
+          Math.sin(2 * Math.PI * (1850 + t * 900) * t) * 0.35 +
+          Math.sin(2 * Math.PI * 3120 * t) * 0.2;
+        sample = (ring + white * 0.35) * env;
+        break;
+      }
+      case 'magic': {
+        const env = Math.exp(-t * 2.2) * Math.min(1, t * 25);
+        const step = Math.floor(t * 10);
+        const freqs = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98];
+        const f = freqs[step % freqs.length];
+        sample =
+          (Math.sin(2 * Math.PI * f * t) * 0.45 +
+            Math.sin(2 * Math.PI * f * 2 * t) * 0.25 +
+            Math.sin(2 * Math.PI * (f + 4) * t) * 0.18) *
+          env;
+        break;
+      }
+      case 'thunder': {
+        const env = Math.sin(Math.min(1, p * 2.5) * Math.PI * 0.5) * Math.exp(-t * 1.45);
+        lowpass = lowpass * 0.94 + white * 0.06;
+        const rumble = Math.sin(2 * Math.PI * 42 * t) * 0.35;
+        sample = (lowpass * 1.8 + rumble) * env;
+        break;
+      }
+      case 'laser': {
+        const env = Math.exp(-t * 8.0);
+        const f = 1400 * Math.exp(-t * 5.8) + 120;
+        sample = Math.sin(2 * Math.PI * f * t) * 0.7 * env;
+        break;
+      }
+      case 'click': {
+        const env = Math.exp(-t * 45);
+        sample = (Math.sin(2 * Math.PI * 1200 * t) * 0.5 + white * 0.25) * env;
+        break;
+      }
+      case 'bell': {
+        const env = Math.exp(-t * 1.9);
+        sample =
+          (Math.sin(2 * Math.PI * 440 * t) * 0.45 +
+            Math.sin(2 * Math.PI * 880 * t) * 0.25 +
+            Math.sin(2 * Math.PI * 1318 * t) * 0.15 +
+            Math.sin(2 * Math.PI * 1760 * t) * 0.08) *
+          env;
+        break;
+      }
+      case 'water': {
+        const env = Math.exp(-t * 7.5);
+        const f = 420 + t * 1450;
+        sample = Math.sin(2 * Math.PI * f * t) * 0.7 * env;
+        break;
+      }
+      case 'wind': {
+        const swell = 0.4 + 0.6 * Math.sin(Math.PI * p);
+        lowpass = lowpass * 0.92 + white * 0.08;
+        sample = lowpass * 1.3 * swell;
+        break;
+      }
+      case 'fire': {
+        const env = Math.sin(Math.PI * p);
+        lowpass = lowpass * 0.8 + white * 0.2;
+        const pop = Math.abs(white) > 0.95 ? white * 0.7 : 0;
+        sample = (lowpass * 0.6 + pop) * env;
+        break;
+      }
+      case 'footstep': {
+        const localT = t % 0.3;
+        const env = Math.exp(-localT * 28);
+        lowpass = lowpass * 0.75 + white * 0.25;
+        sample = (Math.sin(2 * Math.PI * 110 * localT) * 0.45 + lowpass * 0.5) * env;
+        break;
+      }
+      case 'heal': {
+        const env = Math.exp(-t * 2.4) * Math.min(1, t * 20);
+        sample =
+          (Math.sin(2 * Math.PI * 523.25 * t) * 0.35 +
+            Math.sin(2 * Math.PI * 659.25 * t) * 0.3 +
+            Math.sin(2 * Math.PI * 783.99 * t) * 0.25) *
+          env;
+        break;
+      }
+      case 'dark_boom': {
+        const env = Math.exp(-t * 2.2);
+        const f = 110 * Math.exp(-t * 3.0) + 34;
+        sample = Math.tanh(Math.sin(2 * Math.PI * f * t) * 1.8) * 0.75 * env;
+        break;
+      }
+      case 'chime': {
+        const env = Math.exp(-t * 3.8);
+        sample =
+          (Math.sin(2 * Math.PI * 1046.5 * t) * 0.4 +
+            Math.sin(2 * Math.PI * 1567.98 * t) * 0.3 +
+            Math.sin(2 * Math.PI * 2093 * t) * 0.2) *
+          env;
+        break;
+      }
+      case 'whoosh': {
+        const env = Math.sin(Math.PI * p);
+        lowpass = lowpass * (0.95 - p * 0.25) + white * (0.05 + p * 0.25);
+        sample = lowpass * 1.4 * env;
+        break;
+      }
+    }
+    data[i] = Math.max(-0.98, Math.min(0.98, sample));
+  }
+
+  const wavBuffer = encodePcmToWav([data], sampleRate);
+  const blob = new Blob([wavBuffer], { type: 'audio/wav' });
+  return {
+    blob,
+    duration: Number((len / sampleRate).toFixed(2)),
+    waveformBars: computeWaveformBars(data),
+  };
+}
+
+/**
+ * Generates a short musical synth chord/beat loop WAV from BPM and step toggles.
+ */
+export function renderBeatPatternWav(
+  steps: boolean[][],
+  bpm = 110,
+  sampleRate = 22050
+): { blob: Blob; duration: number } {
+  const totalSteps = Math.max(8, steps[0]?.length || 16);
+  const stepDur = 60 / Math.max(60, Math.min(200, bpm)) / 4; // 16th notes
+  const totalSec = totalSteps * stepDur + 0.25;
+  const len = Math.round(totalSec * sampleRate);
+  const out = new Float32Array(len);
+
+  const rowFreqs = [65, 190, 392, 523.25, 659.25]; // Kick, Snare-ish, Hat/Bass, C5, E5
+
+  for (let s = 0; s < totalSteps; s++) {
+    const startIdx = Math.round(s * stepDur * sampleRate);
+    for (let r = 0; r < steps.length; r++) {
+      if (!steps[r]?.[s]) continue;
+      const voiceLen = Math.min(len - startIdx, Math.round(0.28 * sampleRate));
+      const baseF = rowFreqs[r] || 440;
+      for (let k = 0; k < voiceLen; k++) {
+        const t = k / sampleRate;
+        const env = Math.exp(-t * (r === 0 ? 14 : r === 1 ? 18 : 9));
+        let v = 0;
+        if (r === 0) {
+          v = Math.sin(2 * Math.PI * (baseF + 80 * Math.exp(-t * 25)) * t) * 0.65;
+        } else if (r === 1) {
+          v = (Math.sin(2 * Math.PI * baseF * t) * 0.35 + ((Math.sin(k * 91.7) % 1) * 0.35));
+        } else {
+          v = Math.sin(2 * Math.PI * baseF * t) * 0.32;
+        }
+        out[startIdx + k] = Math.max(-0.95, Math.min(0.95, out[startIdx + k] + v * env));
+      }
+    }
+  }
+
+  const wavBuffer = encodePcmToWav([out], sampleRate);
+  return {
+    blob: new Blob([wavBuffer], { type: 'audio/wav' }),
+    duration: Number(totalSec.toFixed(2)),
+  };
+}
+
+export function buildStreamingSearchUrl(
+  provider: 'spotify' | 'youtube_music',
+  query: string
+): string {
+  const q = encodeURIComponent(query.trim() || 'trilha sonora instrumental');
+  return provider === 'spotify'
+    ? `https://open.spotify.com/search/${q}`
+    : `https://music.youtube.com/search?q=${q}`;
+}
+
+export function extractSpotifyEmbedUrl(rawUrl: string): string | null {
+  try {
+    const u = new URL(rawUrl.trim());
+    if (!u.hostname.includes('spotify.com')) return null;
+    const parts = u.pathname.split('/').filter(Boolean);
+    const kinds = ['track', 'album', 'playlist', 'artist'];
+    for (let i = 0; i < parts.length - 1; i++) {
+      if (kinds.includes(parts[i])) {
+        return `https://open.spotify.com/embed/${parts[i]}/${parts[i + 1]}`;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function extractYouTubeEmbedUrl(rawUrl: string): string | null {
+  try {
+    const u = new URL(rawUrl.trim());
+    let vid = '';
+    if (u.hostname.includes('youtu.be')) {
+      vid = u.pathname.replace('/', '').split('/')[0];
+    } else if (u.hostname.includes('youtube.com')) {
+      vid = u.searchParams.get('v') || '';
+      if (!vid && u.pathname.startsWith('/embed/')) {
+        vid = u.pathname.split('/')[2] || '';
+      }
+    }
+    return vid ? `https://www.youtube.com/embed/${encodeURIComponent(vid)}` : null;
+  } catch {
+    return null;
+  }
+}

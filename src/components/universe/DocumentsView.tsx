@@ -1,0 +1,404 @@
+import { useMemo, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronRight,
+  FilePlus2,
+  FileText,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  Search,
+  Trash2,
+} from 'lucide-react';
+import type { NoteBlock, VaultFolder, VaultNote } from '../../types/vault';
+import { getFolderChildren } from '../../utils/folderLogic';
+import { WordCraftEditor } from '../wordcraft/WordCraftEditor';
+
+interface DocumentsViewProps {
+  notes: VaultNote[];
+  folders: VaultFolder[];
+  activeNoteId: string | null;
+  onSelectNote: (id: string) => void;
+  onCreateDocument: (folderId?: string | null) => void;
+  onUpdateNote: (id: string, patch: Partial<VaultNote>) => void;
+  onDeleteNote: (id: string) => void;
+  onCreateFolder: (name: string, parentId?: string | null) => void;
+  onDeleteFolder: (folderId: string) => void;
+  onExportNoteMd: (id: string) => void;
+  onNotify: (msg: string) => void;
+}
+
+export function DocumentsView({
+  notes,
+  folders,
+  activeNoteId,
+  onSelectNote,
+  onCreateDocument,
+  onUpdateNote,
+  onDeleteNote,
+  onCreateFolder,
+  onDeleteFolder,
+  onExportNoteMd,
+  onNotify,
+}: DocumentsViewProps) {
+  const [query, setQuery] = useState('');
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
+  const [creatingFolderParent, setCreatingFolderParent] = useState<string | null | undefined>(
+    undefined
+  );
+  const [folderDraft, setFolderDraft] = useState('');
+
+  const docs = useMemo(
+    () =>
+      notes
+        .filter((n) => n.type !== 'personagem' && n.noteStyle !== 'livre')
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    [notes]
+  );
+
+  const filteredDocs = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return docs;
+    return docs.filter(
+      (d) =>
+        d.title.toLowerCase().includes(q) ||
+        d.summary.toLowerCase().includes(q) ||
+        d.blocks.some((b) => b.content.toLowerCase().includes(q))
+    );
+  }, [docs, query]);
+
+  const activeDoc = useMemo(
+    () => docs.find((d) => d.id === activeNoteId) || docs[0] || null,
+    [docs, activeNoteId]
+  );
+
+  const sortedFolders = useMemo(
+    () => [...folders].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, 'pt-BR')),
+    [folders]
+  );
+
+  const validFolderIds = useMemo(() => new Set(sortedFolders.map((f) => f.id)), [sortedFolders]);
+
+  const submitFolder = () => {
+    const name = folderDraft.trim();
+    if (name) {
+      const parentId = creatingFolderParent ?? null;
+      onCreateFolder(name, parentId);
+      if (parentId) setExpanded((p) => ({ ...p, [parentId]: true }));
+    }
+    setFolderDraft('');
+    setCreatingFolderParent(undefined);
+  };
+
+  const renderFolderTree = (parentId: string | null, depth: number) => {
+    const children = getFolderChildren(sortedFolders, parentId);
+    return children.map((folder) => {
+      const isOpen = expanded[folder.id] ?? true;
+      const folderDocs = filteredDocs.filter((d) => d.folderId === folder.id);
+      const subFolders = getFolderChildren(sortedFolders, folder.id);
+      const isSelectedFolder = selectedFolderId === folder.id;
+
+      return (
+        <div key={folder.id}>
+          <div
+            style={{ paddingLeft: `${8 + depth * 12}px` }}
+            className={`group flex items-center gap-1 pr-1.5 py-1 rounded-md text-xs transition-colors ${
+              isSelectedFolder
+                ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-ink)]'
+                : 'text-[var(--cg-ink-muted)] hover:bg-white/[0.04] hover:text-[var(--cg-ink)]'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => setExpanded((p) => ({ ...p, [folder.id]: !isOpen }))}
+              className="p-0.5 opacity-70 hover:opacity-100"
+              aria-label={isOpen ? 'Recolher pasta' : 'Expandir pasta'}
+            >
+              {isOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedFolderId(isSelectedFolder ? null : folder.id)}
+              className="flex items-center gap-1.5 flex-1 min-w-0 text-left"
+            >
+              {isOpen ? (
+                <FolderOpen className="w-3.5 h-3.5 shrink-0" style={{ color: folder.color || '#60A5FA' }} />
+              ) : (
+                <Folder className="w-3.5 h-3.5 shrink-0" style={{ color: folder.color || '#60A5FA' }} />
+              )}
+              <span className="truncate font-medium">{folder.name}</span>
+              <span className="ml-auto font-mono text-[10px] opacity-60">{folderDocs.length}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCreatingFolderParent(folder.id);
+                setExpanded((p) => ({ ...p, [folder.id]: true }));
+              }}
+              title="Nova subpasta"
+              className="opacity-0 group-hover:opacity-100 p-0.5 hover:text-[var(--cg-accent-text)]"
+            >
+              <FolderPlus className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onCreateDocument(folder.id)}
+              title="Novo documento nesta pasta"
+              className="opacity-0 group-hover:opacity-100 p-0.5 hover:text-[var(--cg-accent-text)]"
+            >
+              <FilePlus2 className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onDeleteFolder(folder.id)}
+              title="Excluir pasta"
+              className="opacity-0 group-hover:opacity-100 p-0.5 hover:text-rose-400"
+            >
+              <Trash2 className="w-3 h-3" />
+            </button>
+          </div>
+
+          {creatingFolderParent === folder.id && (
+            <div style={{ paddingLeft: `${22 + depth * 12}px` }} className="pr-2 py-1">
+              <input
+                type="text"
+                autoFocus
+                value={folderDraft}
+                onChange={(e) => setFolderDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') submitFolder();
+                  if (e.key === 'Escape') setCreatingFolderParent(undefined);
+                }}
+                onBlur={submitFolder}
+                placeholder="Nome da subpasta..."
+                className="w-full px-2 py-1 text-xs rounded bg-[var(--cg-bg)] border border-[var(--cg-accent)] text-[var(--cg-ink)] focus:outline-none"
+              />
+            </div>
+          )}
+
+          {isOpen && (
+            <div>
+              {subFolders.length > 0 && renderFolderTree(folder.id, depth + 1)}
+              {folderDocs.map((doc) => {
+                const isActive = activeDoc?.id === doc.id;
+                return (
+                  <div
+                    key={doc.id}
+                    style={{ paddingLeft: `${22 + depth * 12}px` }}
+                    className={`group flex items-center gap-1.5 pr-1.5 py-1 rounded-md text-xs transition-colors ${
+                      isActive
+                        ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                        : 'text-[var(--cg-ink-muted)] hover:bg-white/[0.03] hover:text-[var(--cg-ink)]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSelectNote(doc.id)}
+                      className="flex items-center gap-1.5 flex-1 min-w-0 text-left"
+                    >
+                      <FileText className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                      <span className="truncate">{doc.title || 'Sem título'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteNote(doc.id)}
+                      title="Excluir documento"
+                      className="opacity-0 group-hover:opacity-100 p-0.5 hover:text-rose-400"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      );
+    });
+  };
+
+  const rootDocs = filteredDocs.filter((d) => !d.folderId || !validFolderIds.has(d.folderId));
+
+  return (
+    <div className="flex h-full min-h-0 bg-[var(--cg-bg)]">
+      {/* Left folder & document tree */}
+      <aside className="w-64 shrink-0 border-r border-[var(--cg-border)] bg-[var(--cg-sidebar)] flex flex-col min-h-0">
+        <div className="p-3 border-b border-[var(--cg-border)] space-y-2">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-xs font-semibold text-[var(--cg-ink)]">Documentos</span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setCreatingFolderParent(selectedFolderId)}
+                title="Nova pasta / subpasta"
+                className="p-1.5 rounded-md text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.05]"
+              >
+                <FolderPlus className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onCreateDocument(selectedFolderId)}
+                title="Novo documento"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)]"
+              >
+                <FilePlus2 className="w-3.5 h-3.5" />
+                <span>Novo</span>
+              </button>
+            </div>
+          </div>
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--cg-ink-muted)]" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Filtrar documentos..."
+              className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+            />
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
+          {creatingFolderParent === null && (
+            <div className="px-1 py-1">
+              <input
+                type="text"
+                autoFocus
+                value={folderDraft}
+                onChange={(e) => setFolderDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') submitFolder();
+                  if (e.key === 'Escape') setCreatingFolderParent(undefined);
+                }}
+                onBlur={submitFolder}
+                placeholder="Nome da pasta..."
+                className="w-full px-2 py-1 text-xs rounded bg-[var(--cg-bg)] border border-[var(--cg-accent)] text-[var(--cg-ink)] focus:outline-none"
+              />
+            </div>
+          )}
+
+          {renderFolderTree(null, 0)}
+
+          {rootDocs.length > 0 && (
+            <div className="pt-1 space-y-0.5">
+              {sortedFolders.length > 0 && (
+                <div className="px-2 py-1 text-[10px] uppercase tracking-wider text-[var(--cg-ink-muted)] opacity-70">
+                  Raiz
+                </div>
+              )}
+              {rootDocs.map((doc) => {
+                const isActive = activeDoc?.id === doc.id;
+                return (
+                  <div
+                    key={doc.id}
+                    className={`group flex items-center gap-1.5 px-2 py-1.5 rounded-md text-xs transition-colors ${
+                      isActive
+                        ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                        : 'text-[var(--cg-ink-muted)] hover:bg-white/[0.03] hover:text-[var(--cg-ink)]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSelectNote(doc.id)}
+                      className="flex items-center gap-1.5 flex-1 min-w-0 text-left"
+                    >
+                      <FileText className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                      <span className="truncate">{doc.title || 'Sem título'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteNote(doc.id)}
+                      title="Excluir documento"
+                      className="opacity-0 group-hover:opacity-100 p-0.5 hover:text-rose-400"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {docs.length === 0 && sortedFolders.length === 0 && (
+            <div className="px-3 py-8 text-center text-xs text-[var(--cg-ink-muted)] space-y-2">
+              <p>Nenhum documento em prosa ainda.</p>
+              <button
+                type="button"
+                onClick={() => onCreateDocument(null)}
+                className="px-3 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white text-xs font-medium"
+              >
+                Criar primeiro documento
+              </button>
+            </div>
+          )}
+        </div>
+      </aside>
+
+      {/* Main Google Docs-like prose editor */}
+      <div className="flex-1 min-w-0 h-full overflow-hidden flex flex-col">
+        {activeDoc ? (
+          <>
+            {sortedFolders.length > 0 && (
+              <div className="px-4 py-1.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between text-xs text-[var(--cg-ink-muted)]">
+                <div className="flex items-center gap-2">
+                  <Folder className="w-3.5 h-3.5 opacity-70" />
+                  <select
+                    aria-label="Pasta do documento"
+                    value={activeDoc.folderId && validFolderIds.has(activeDoc.folderId) ? activeDoc.folderId : ''}
+                    onChange={(e) =>
+                      onUpdateNote(activeDoc.id, { folderId: e.target.value || undefined })
+                    }
+                    className="bg-transparent text-xs text-[var(--cg-ink)] focus:outline-none cursor-pointer"
+                  >
+                    <option value="" className="bg-[#161B22]">Sem pasta (Raiz)</option>
+                    {sortedFolders.map((f) => (
+                      <option key={f.id} value={f.id} className="bg-[#161B22]">
+                        {f.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <span className="text-[11px] opacity-70">Prosa · Modo Documento</span>
+              </div>
+            )}
+            <div className="flex-1 min-h-0">
+              <WordCraftEditor
+                title={activeDoc.title}
+                subtitle={activeDoc.summary}
+                blocks={
+                  activeDoc.blocks.length > 0
+                    ? activeDoc.blocks
+                    : [{ id: `blk_${activeDoc.id}`, type: 'paragraph', content: '', indent: 0 }]
+                }
+                onChangeTitle={(nextTitle) => onUpdateNote(activeDoc.id, { title: nextTitle })}
+                onChangeBlocks={(nextBlocks: NoteBlock[]) =>
+                  onUpdateNote(activeDoc.id, { blocks: nextBlocks })
+                }
+                onExportMd={() => onExportNoteMd(activeDoc.id)}
+                onNotify={onNotify}
+              />
+            </div>
+          </>
+        ) : (
+          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3">
+            <FileText className="w-10 h-10 text-[var(--cg-ink-muted)] opacity-40" />
+            <div className="text-sm font-medium text-[var(--cg-ink)]">
+              Crie ou selecione um documento
+            </div>
+            <p className="text-xs text-[var(--cg-ink-muted)] max-w-sm">
+              Escreva capítulos, contos e registros em prosa organizados em pastas e subpastas.
+            </p>
+            <button
+              type="button"
+              onClick={() => onCreateDocument(null)}
+              className="px-4 py-2 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium"
+            >
+              Novo documento
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

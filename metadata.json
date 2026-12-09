@@ -1,0 +1,6 @@
+{
+  "name": "O-Dirã",
+  "description": "O-Dirã — A Coletânea Mais Completa e Dinâmica de Ferramentas Para Produzir Arte Humana!",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

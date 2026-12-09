@@ -1,0 +1,2614 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent,
+} from 'react';
+import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignHorizontalDistributeCenter,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  AlignVerticalDistributeCenter,
+  ArrowDown,
+  ArrowDownToLine,
+  ArrowUp,
+  ArrowUpToLine,
+  Circle,
+  Copy,
+  Download,
+  Eye,
+  EyeOff,
+  FlipHorizontal2,
+  FlipVertical2,
+  Grid3X3,
+  Hand,
+  Hexagon,
+  Layers,
+  Lock,
+  Magnet,
+  Minus,
+  MousePointer2,
+  PenLine,
+  PenTool,
+  Redo2,
+  RotateCcw,
+  SlidersHorizontal,
+  Spline,
+  Square,
+  Star,
+  Trash2,
+  Type,
+  Undo2,
+  Unlock,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import type {
+  StudioProject,
+  StudioVectorKind,
+  StudioVectorShape,
+} from '../../types/vault';
+import {
+  buildPolygonPoints,
+  buildVectorPathD,
+  getStrokeDashArray,
+  serializeVectorShapesToSvg,
+} from '../../utils/craftLogic';
+import {
+  computeAlignedDeltas,
+  computeDistributeDeltas,
+  computeSnapGuides,
+  flipVectorShape,
+  recomputePathBounds,
+  reorderById,
+  resizeVectorShape,
+  simplifyPathPoints,
+  translateVectorShape,
+  type AlignMode,
+  type ResizeHandle,
+  type SnapGuide,
+} from '../../utils/studioLogic';
+import { triggerFileDownload } from '../../store/vaultDb';
+import { triggerBlobDownload } from '../../store/blobDb';
+import { generateId } from '../../utils/vaultLogic';
+import { useContextMenu, type ContextMenuEntry } from '../ContextMenu';
+
+interface VectorCraftTabProps {
+  project: StudioProject;
+  onUpdate: (patch: Partial<StudioProject>) => void;
+  onNotify: (msg: string) => void;
+}
+
+type VTool = 'select' | 'pan' | 'pen' | 'freehand' | Exclude<StudioVectorKind, 'path'>;
+
+const HANDLES: Array<{ id: ResizeHandle; cursor: string; getPos: (s: StudioVectorShape) => { x: number; y: number } }> = [
+  { id: 'nw', cursor: 'nwse-resize', getPos: (s) => ({ x: s.x, y: s.y }) },
+  { id: 'n', cursor: 'ns-resize', getPos: (s) => ({ x: s.x + s.width / 2, y: s.y }) },
+  { id: 'ne', cursor: 'nesw-resize', getPos: (s) => ({ x: s.x + s.width, y: s.y }) },
+  { id: 'e', cursor: 'ew-resize', getPos: (s) => ({ x: s.x + s.width, y: s.y + s.height / 2 }) },
+  { id: 'se', cursor: 'nwse-resize', getPos: (s) => ({ x: s.x + s.width, y: s.y + s.height }) },
+  { id: 's', cursor: 'ns-resize', getPos: (s) => ({ x: s.x + s.width / 2, y: s.y + s.height }) },
+  { id: 'sw', cursor: 'nesw-resize', getPos: (s) => ({ x: s.x, y: s.y + s.height }) },
+  { id: 'w', cursor: 'ew-resize', getPos: (s) => ({ x: s.x, y: s.y + s.height / 2 }) },
+];
+
+const KIND_LABELS: Record<StudioVectorKind, string> = {
+  rect: 'Retângulo',
+  ellipse: 'Elipse',
+  star: 'Estrela',
+  polygon: 'Polígono',
+  line: 'Linha',
+  path: 'Caminho',
+  text: 'Texto',
+};
+
+export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabProps) {
+  const { openMenu } = useContextMenu();
+  const [tool, setTool] = useState<VTool>('select');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [editingPathId, setEditingPathId] = useState<string | null>(null);
+  const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const [renamingLayerId, setRenamingLayerId] = useState<string | null>(null);
+  const [activeColor, setActiveColor] = useState(project.vectorSwatches[0] || '#3B82F6');
+  const [liveFreehand, setLiveFreehand] = useState<Array<{ x: number; y: number }> | null>(null);
+  const [penPoints, setPenPoints] = useState<Array<{ x: number; y: number }>>([]);
+  const [penCursor, setPenCursor] = useState<{ x: number; y: number } | null>(null);
+  const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const [snapGuides, setSnapGuides] = useState<SnapGuide[]>([]);
+  const [showGrid, setShowGrid] = useState(false);
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [spaceDown, setSpaceDown] = useState(false);
+  const [rightTab, setRightTab] = useState<'style' | 'layers'>('style');
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [dragLayerId, setDragLayerId] = useState<string | null>(null);
+  const [dropLayerId, setDropLayerId] = useState<string | null>(null);
+
+  const [history, setHistory] = useState<StudioVectorShape[][]>([]);
+  const [future, setFuture] = useState<StudioVectorShape[][]>([]);
+  const clipboardRef = useRef<StudioVectorShape[]>([]);
+
+  const svgRef = useRef<SVGSVGElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const artboardHostRef = useRef<HTMLDivElement>(null);
+  const [hostSize, setHostSize] = useState<{ w: number; h: number }>({ w: 620, h: 560 });
+  const shapesRef = useRef(project.vectorShapes);
+  shapesRef.current = project.vectorShapes;
+
+  useEffect(() => {
+    const el = artboardHostRef.current;
+    if (!el) return;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        setHostSize({ w: r.width, h: r.height });
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const fitSize = useMemo(() => {
+    const pad = hostSize.w < 460 ? 14 : 28;
+    const availW = Math.max(120, hostSize.w - pad * 2);
+    const availH = Math.max(120, hostSize.h - pad * 2);
+    const pw = Math.max(1, project.width);
+    const ph = Math.max(1, project.height);
+    const scale = Math.min(availW / pw, availH / ph);
+    return {
+      w: Math.max(100, Math.floor(pw * scale)),
+      h: Math.max(100, Math.floor(ph * scale)),
+    };
+  }, [hostSize.w, hostSize.h, project.width, project.height]);
+
+  const dragRef = useRef<
+    | {
+        mode: 'move';
+        startX: number;
+        startY: number;
+        origShapes: Record<string, StudioVectorShape>;
+      }
+    | {
+        mode: 'resize';
+        handle: ResizeHandle;
+        startX: number;
+        startY: number;
+        orig: StudioVectorShape;
+      }
+    | {
+        mode: 'rotate';
+        cx: number;
+        cy: number;
+        startAngle: number;
+        origRotation: number;
+        id: string;
+      }
+    | {
+        mode: 'draw';
+        kind: Exclude<StudioVectorKind, 'path'>;
+        startX: number;
+        startY: number;
+        id: string;
+        moved: boolean;
+      }
+    | {
+        mode: 'node';
+        shapeId: string;
+        pointIndex: number;
+      }
+    | {
+        mode: 'marquee';
+        startX: number;
+        startY: number;
+      }
+    | {
+        mode: 'pan';
+        clientX: number;
+        clientY: number;
+        origPan: { x: number; y: number };
+      }
+    | null
+  >(null);
+
+  const shapes = project.vectorShapes;
+  const primaryId = selectedIds[selectedIds.length - 1] || null;
+  const selected = useMemo(
+    () => shapes.find((s) => s.id === primaryId) || null,
+    [shapes, primaryId]
+  );
+  const selectedShapes = useMemo(
+    () => shapes.filter((s) => selectedIds.includes(s.id)),
+    [shapes, selectedIds]
+  );
+
+  // Clean up stale selection when switching projects
+  useEffect(() => {
+    setSelectedIds((prev) => prev.filter((id) => shapes.some((s) => s.id === id)));
+    if (editingPathId && !shapes.some((s) => s.id === editingPathId)) setEditingPathId(null);
+    if (editingTextId && !shapes.some((s) => s.id === editingTextId)) setEditingTextId(null);
+  }, [project.id, shapes, editingPathId, editingTextId]);
+
+  const pushHistory = useCallback((snapshot: StudioVectorShape[]) => {
+    setHistory((h) => [...h.slice(-39), snapshot]);
+    setFuture([]);
+  }, []);
+
+  const commitShapes = useCallback(
+    (next: StudioVectorShape[], record = true) => {
+      if (record) pushHistory(shapesRef.current);
+      onUpdate({ vectorShapes: next });
+    },
+    [onUpdate, pushHistory]
+  );
+
+  const updateShape = useCallback(
+    (id: string, patch: Partial<StudioVectorShape>, record = false) => {
+      if (record) pushHistory(shapesRef.current);
+      onUpdate({
+        vectorShapes: shapesRef.current.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+      });
+    },
+    [onUpdate, pushHistory]
+  );
+
+  const undo = useCallback(() => {
+    if (history.length === 0) return;
+    const prev = history[history.length - 1];
+    setHistory((h) => h.slice(0, -1));
+    setFuture((f) => [shapesRef.current, ...f.slice(0, 39)]);
+    onUpdate({ vectorShapes: prev });
+  }, [history, onUpdate]);
+
+  const redo = useCallback(() => {
+    if (future.length === 0) return;
+    const next = future[0];
+    setFuture((f) => f.slice(1));
+    setHistory((h) => [...h.slice(-39), shapesRef.current]);
+    onUpdate({ vectorShapes: next });
+  }, [future, onUpdate]);
+
+  const toSvgPt = useCallback(
+    (clientX: number, clientY: number) => {
+      const rect = svgRef.current?.getBoundingClientRect();
+      if (!rect || rect.width === 0 || rect.height === 0) {
+        return { x: project.width / 2, y: project.height / 2 };
+      }
+      return {
+        x: ((clientX - rect.left) / rect.width) * project.width,
+        y: ((clientY - rect.top) / rect.height) * project.height,
+      };
+    },
+    [project.width, project.height]
+  );
+
+  const makeDefaultShape = useCallback(
+    (kind: Exclude<StudioVectorKind, 'path'>, x: number, y: number, w?: number, h?: number): StudioVectorShape => {
+      const def = Math.round(Math.min(project.width, project.height) * 0.22);
+      const width = w ?? (kind === 'text' ? Math.round(def * 1.4) : def);
+      const height = h ?? (kind === 'line' ? 0 : kind === 'text' ? Math.round(def * 0.34) : def);
+      return {
+        id: generateId('vec'),
+        name: KIND_LABELS[kind],
+        kind,
+        x: Math.round(x),
+        y: Math.round(y),
+        width: Math.round(width),
+        height: Math.round(height),
+        fill: kind === 'line' ? 'none' : activeColor,
+        stroke: kind === 'line' ? activeColor : '#FFFFFF',
+        strokeWidth: kind === 'line' ? 8 : 0,
+        radius: kind === 'rect' ? 16 : 0,
+        opacity: 1,
+        rotation: 0,
+        visible: true,
+        locked: false,
+        dash: 'solid',
+        sides: kind === 'star' ? 5 : kind === 'polygon' ? 6 : undefined,
+        innerRadius: kind === 'star' ? 0.45 : undefined,
+        text: kind === 'text' ? 'Vetor' : undefined,
+        fontSize: kind === 'text' ? Math.max(24, Math.round(def * 0.32)) : undefined,
+        fontWeight: kind === 'text' ? 700 : undefined,
+      };
+    },
+    [activeColor, project.height, project.width]
+  );
+
+  const addQuickShape = useCallback(
+    (kind: Exclude<StudioVectorKind, 'path'>, cx = project.width / 2, cy = project.height / 2) => {
+      const def = Math.round(Math.min(project.width, project.height) * 0.22);
+      const offset = (shapesRef.current.length % 5) * 18 - 36;
+      const s = makeDefaultShape(kind, cx - def / 2 + offset, cy - def / 2 + offset);
+      commitShapes([...shapesRef.current, s]);
+      setSelectedIds([s.id]);
+      setEditingPathId(null);
+      setTool('select');
+    },
+    [commitShapes, makeDefaultShape, project.height, project.width]
+  );
+
+  const finishPenPath = useCallback(
+    (closed = false) => {
+      if (penPoints.length >= 2) {
+        const base: StudioVectorShape = {
+          id: generateId('vec'),
+          name: closed ? 'Forma livre' : 'Caminho',
+          kind: 'path',
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 10,
+          fill: closed ? activeColor : 'none',
+          stroke: activeColor,
+          strokeWidth: closed ? 0 : 8,
+          opacity: 1,
+          rotation: 0,
+          visible: true,
+          locked: false,
+          closed,
+          smooth: true,
+          dash: 'solid',
+          points: penPoints,
+        };
+        const created = recomputePathBounds(base, penPoints);
+        commitShapes([...shapesRef.current, created]);
+        setSelectedIds([created.id]);
+        setEditingPathId(null);
+      }
+      setPenPoints([]);
+      setPenCursor(null);
+      setTool('select');
+    },
+    [activeColor, commitShapes, penPoints]
+  );
+
+  const deleteSelected = useCallback(
+    (ids?: string[]) => {
+      const targets = new Set(ids ?? selectedIds);
+      if (targets.size === 0) return;
+      const next = shapesRef.current.filter((s) => !targets.has(s.id) || s.locked);
+      if (next.length === shapesRef.current.length) return;
+      commitShapes(next);
+      setSelectedIds((prev) => prev.filter((id) => !targets.has(id)));
+      if (editingPathId && targets.has(editingPathId)) setEditingPathId(null);
+    },
+    [commitShapes, editingPathId, selectedIds]
+  );
+
+  const duplicateIds = useCallback(
+    (ids: string[]) => {
+      const items = shapesRef.current.filter((s) => ids.includes(s.id));
+      if (items.length === 0) return;
+      const clones = items.map((s) =>
+        translateVectorShape(
+          {
+            ...s,
+            id: generateId('vec'),
+            name: `${s.name} cópia`,
+            locked: false,
+            points: s.points ? s.points.map((p) => ({ ...p })) : undefined,
+          },
+          32,
+          32
+        )
+      );
+      commitShapes([...shapesRef.current, ...clones]);
+      setSelectedIds(clones.map((c) => c.id));
+    },
+    [commitShapes]
+  );
+
+  const reorderStep = useCallback(
+    (id: string, mode: 'up' | 'down' | 'top' | 'bottom') => {
+      const list = [...shapesRef.current];
+      const idx = list.findIndex((s) => s.id === id);
+      if (idx < 0) return;
+      const [item] = list.splice(idx, 1);
+      if (mode === 'up') list.splice(Math.min(list.length, idx + 1), 0, item);
+      else if (mode === 'down') list.splice(Math.max(0, idx - 1), 0, item);
+      else if (mode === 'top') list.push(item);
+      else list.unshift(item);
+      commitShapes(list);
+    },
+    [commitShapes]
+  );
+
+  const applyAlign = useCallback(
+    (mode: AlignMode) => {
+      const movable = selectedShapes.filter((s) => !s.locked);
+      if (movable.length === 0) return;
+      const deltas = computeAlignedDeltas(
+        movable.map((s) => ({ id: s.id, x: s.x, y: s.y, width: s.width, height: s.height })),
+        mode,
+        { x: 0, y: 0, width: project.width, height: project.height }
+      );
+      commitShapes(
+        shapesRef.current.map((s) => {
+          const d = deltas[s.id];
+          return d ? translateVectorShape(s, d.dx, d.dy) : s;
+        })
+      );
+    },
+    [commitShapes, project.height, project.width, selectedShapes]
+  );
+
+  const applyDistribute = useCallback(
+    (axis: 'x' | 'y') => {
+      const movable = selectedShapes.filter((s) => !s.locked);
+      if (movable.length < 3) return;
+      const deltas = computeDistributeDeltas(
+        movable.map((s) => ({ id: s.id, x: s.x, y: s.y, width: s.width, height: s.height })),
+        axis
+      );
+      commitShapes(
+        shapesRef.current.map((s) => {
+          const d = deltas[s.id];
+          return d ? translateVectorShape(s, d.dx, d.dy) : s;
+        })
+      );
+    },
+    [commitShapes, selectedShapes]
+  );
+
+  // Full keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const mod = e.metaKey || e.ctrlKey;
+      const key = e.key.toLowerCase();
+
+      if (e.code === 'Space' && !e.repeat) {
+        e.preventDefault();
+        setSpaceDown(true);
+        return;
+      }
+      if (mod && key === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+        return;
+      }
+      if (mod && key === 'y') {
+        e.preventDefault();
+        redo();
+        return;
+      }
+      if (mod && key === 'a') {
+        e.preventDefault();
+        setSelectedIds(shapesRef.current.filter((s) => s.visible !== false && !s.locked).map((s) => s.id));
+        return;
+      }
+      if (mod && key === 'c' && selectedIds.length > 0) {
+        e.preventDefault();
+        clipboardRef.current = shapesRef.current
+          .filter((s) => selectedIds.includes(s.id))
+          .map((s) => ({ ...s, points: s.points ? s.points.map((p) => ({ ...p })) : undefined }));
+        onNotify(`${clipboardRef.current.length} forma(s) copiada(s).`);
+        return;
+      }
+      if (mod && key === 'v' && clipboardRef.current.length > 0) {
+        e.preventDefault();
+        const pasted = clipboardRef.current.map((s) =>
+          translateVectorShape(
+            {
+              ...s,
+              id: generateId('vec'),
+              locked: false,
+              points: s.points ? s.points.map((p) => ({ ...p })) : undefined,
+            },
+            36,
+            36
+          )
+        );
+        clipboardRef.current = pasted;
+        commitShapes([...shapesRef.current, ...pasted]);
+        setSelectedIds(pasted.map((p) => p.id));
+        return;
+      }
+      if (mod && key === 'd' && selectedIds.length > 0) {
+        e.preventDefault();
+        duplicateIds(selectedIds);
+        return;
+      }
+      if (mod && e.key === ']' && primaryId) {
+        e.preventDefault();
+        reorderStep(primaryId, e.shiftKey ? 'top' : 'up');
+        return;
+      }
+      if (mod && e.key === '[' && primaryId) {
+        e.preventDefault();
+        reorderStep(primaryId, e.shiftKey ? 'bottom' : 'down');
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIds.length > 0 && !editingTextId) {
+        e.preventDefault();
+        deleteSelected();
+        return;
+      }
+      if (e.key === 'Enter' && tool === 'pen' && penPoints.length >= 2) {
+        e.preventDefault();
+        finishPenPath(false);
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (tool === 'pen' && penPoints.length >= 2) {
+          finishPenPath(false);
+        } else {
+          setPenPoints([]);
+          setPenCursor(null);
+          setEditingPathId(null);
+          setEditingTextId(null);
+          setTool('select');
+          if (tool === 'select') setSelectedIds([]);
+        }
+        return;
+      }
+      if (
+        (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') &&
+        selectedIds.length > 0 &&
+        !editingTextId
+      ) {
+        e.preventDefault();
+        const step = e.shiftKey ? 16 : 2;
+        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        commitShapes(
+          shapesRef.current.map((s) =>
+            selectedIds.includes(s.id) && !s.locked ? translateVectorShape(s, dx, dy) : s
+          )
+        );
+        return;
+      }
+      if (!mod && !e.altKey) {
+        if (key === 'v') setTool('select');
+        else if (key === 'h') setTool('pan');
+        else if (key === 'r') setTool('rect');
+        else if (key === 'o') setTool('ellipse');
+        else if (key === 's') setTool('star');
+        else if (key === 'g') setTool('polygon');
+        else if (key === 'l') setTool('line');
+        else if (key === 'n') setTool('pen');
+        else if (key === 'p') setTool('freehand');
+        else if (key === 't') setTool('text');
+        else if (key === '0') {
+          setZoom(1);
+          setPan({ x: 0, y: 0 });
+        }
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') setSpaceDown(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [
+    commitShapes,
+    deleteSelected,
+    duplicateIds,
+    editingTextId,
+    finishPenPath,
+    onNotify,
+    penPoints.length,
+    primaryId,
+    redo,
+    reorderStep,
+    selectedIds,
+    tool,
+    undo,
+  ]);
+
+  const handleExportSvg = () => {
+    const svg = serializeVectorShapesToSvg(shapes, project.width, project.height, project.bgColor);
+    triggerFileDownload(`${project.name || 'vetor'}.svg`, svg, 'image/svg+xml;charset=utf-8');
+    onNotify('SVG exportado.');
+  };
+
+  const handleExportPng = () => {
+    const svg = serializeVectorShapesToSvg(shapes, project.width, project.height, project.bgColor);
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = project.width;
+      c.height = project.height;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(img, 0, 0);
+        c.toBlob((png) => {
+          if (png) triggerBlobDownload(`${project.name || 'vetor'}.png`, png);
+        }, 'image/png');
+      }
+      URL.revokeObjectURL(url);
+      onNotify('PNG exportado.');
+    };
+    img.onerror = () => URL.revokeObjectURL(url);
+    img.src = url;
+  };
+
+  const openShapeMenu = (e: ReactMouseEvent, shape: StudioVectorShape) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const activeSet = selectedIds.includes(shape.id) ? selectedIds : [shape.id];
+    if (!selectedIds.includes(shape.id)) setSelectedIds([shape.id]);
+
+    const entries: ContextMenuEntry[] = [
+      ...(shape.kind === 'path' && !shape.locked
+        ? [
+            {
+              id: 'edit_nodes',
+              label: editingPathId === shape.id ? 'Concluir nós' : 'Editar nós do caminho',
+              icon: <Spline className="w-3.5 h-3.5" />,
+              onSelect: () => setEditingPathId(editingPathId === shape.id ? null : shape.id),
+            },
+            { type: 'divider' as const, id: 'd_nodes' },
+          ]
+        : []),
+      ...(shape.kind === 'text' && !shape.locked
+        ? [
+            {
+              id: 'edit_txt',
+              label: 'Editar texto',
+              icon: <Type className="w-3.5 h-3.5" />,
+              onSelect: () => setEditingTextId(shape.id),
+            },
+          ]
+        : []),
+      {
+        id: 'dup',
+        label: activeSet.length > 1 ? `Duplicar (${activeSet.length})` : 'Duplicar',
+        icon: <Copy className="w-3.5 h-3.5" />,
+        shortcut: 'Ctrl+D',
+        onSelect: () => duplicateIds(activeSet),
+      },
+      {
+        id: 'copy',
+        label: 'Copiar',
+        shortcut: 'Ctrl+C',
+        onSelect: () => {
+          clipboardRef.current = shapesRef.current
+            .filter((s) => activeSet.includes(s.id))
+            .map((s) => ({ ...s, points: s.points ? s.points.map((p) => ({ ...p })) : undefined }));
+          onNotify('Copiado.');
+        },
+      },
+      { type: 'divider', id: 'd_order' },
+      {
+        id: 'top',
+        label: 'Trazer ao topo',
+        icon: <ArrowUpToLine className="w-3.5 h-3.5" />,
+        onSelect: () => reorderStep(shape.id, 'top'),
+      },
+      {
+        id: 'up',
+        label: 'Trazer para frente',
+        icon: <ArrowUp className="w-3.5 h-3.5" />,
+        shortcut: 'Ctrl+]',
+        onSelect: () => reorderStep(shape.id, 'up'),
+      },
+      {
+        id: 'down',
+        label: 'Enviar para trás',
+        icon: <ArrowDown className="w-3.5 h-3.5" />,
+        shortcut: 'Ctrl+[',
+        onSelect: () => reorderStep(shape.id, 'down'),
+      },
+      {
+        id: 'bottom',
+        label: 'Enviar ao fundo',
+        icon: <ArrowDownToLine className="w-3.5 h-3.5" />,
+        onSelect: () => reorderStep(shape.id, 'bottom'),
+      },
+      { type: 'divider', id: 'd_xf' },
+      {
+        id: 'flip_h',
+        label: 'Inverter horizontal',
+        icon: <FlipHorizontal2 className="w-3.5 h-3.5" />,
+        onSelect: () =>
+          commitShapes(
+            shapesRef.current.map((s) => (s.id === shape.id ? flipVectorShape(s, 'h') : s))
+          ),
+      },
+      {
+        id: 'flip_v',
+        label: 'Inverter vertical',
+        icon: <FlipVertical2 className="w-3.5 h-3.5" />,
+        onSelect: () =>
+          commitShapes(
+            shapesRef.current.map((s) => (s.id === shape.id ? flipVectorShape(s, 'v') : s))
+          ),
+      },
+      {
+        id: 'center_canvas',
+        label: 'Centralizar na tela',
+        icon: <AlignCenterHorizontal className="w-3.5 h-3.5" />,
+        onSelect: () => {
+          const dx = Math.round(project.width / 2 - (shape.x + shape.width / 2));
+          const dy = Math.round(project.height / 2 - (shape.y + shape.height / 2));
+          commitShapes(
+            shapesRef.current.map((s) =>
+              s.id === shape.id ? translateVectorShape(s, dx, dy) : s
+            )
+          );
+        },
+      },
+      { type: 'divider', id: 'd_state' },
+      {
+        id: 'lock',
+        label: shape.locked ? 'Destravar' : 'Travar',
+        icon: shape.locked ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />,
+        onSelect: () => updateShape(shape.id, { locked: !shape.locked }, true),
+      },
+      {
+        id: 'vis',
+        label: shape.visible === false ? 'Mostrar' : 'Ocultar',
+        icon: shape.visible === false ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />,
+        onSelect: () => updateShape(shape.id, { visible: shape.visible === false }, true),
+      },
+      { type: 'divider', id: 'd_del' },
+      {
+        id: 'del',
+        label: activeSet.length > 1 ? `Excluir (${activeSet.length})` : 'Excluir',
+        icon: <Trash2 className="w-3.5 h-3.5" />,
+        shortcut: 'Del',
+        danger: true,
+        onSelect: () => deleteSelected(activeSet),
+      },
+    ];
+    openMenu(e, entries, shape.name);
+  };
+
+  const openCanvasMenu = (e: ReactMouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const pt = toSvgPt(e.clientX, e.clientY);
+    const entries: ContextMenuEntry[] = [
+      ...(clipboardRef.current.length > 0
+        ? [
+            {
+              id: 'paste',
+              label: 'Colar',
+              shortcut: 'Ctrl+V',
+              onSelect: () => {
+                const base = clipboardRef.current[0];
+                const dx = Math.round(pt.x - (base.x + base.width / 2));
+                const dy = Math.round(pt.y - (base.y + base.height / 2));
+                const pasted = clipboardRef.current.map((s) =>
+                  translateVectorShape(
+                    {
+                      ...s,
+                      id: generateId('vec'),
+                      locked: false,
+                      points: s.points ? s.points.map((p) => ({ ...p })) : undefined,
+                    },
+                    dx,
+                    dy
+                  )
+                );
+                commitShapes([...shapesRef.current, ...pasted]);
+                setSelectedIds(pasted.map((p) => p.id));
+              },
+            },
+            { type: 'divider' as const, id: 'd_paste' },
+          ]
+        : []),
+      { id: 'add_r', label: 'Retângulo', icon: <Square className="w-3.5 h-3.5" />, onSelect: () => addQuickShape('rect', pt.x, pt.y) },
+      { id: 'add_o', label: 'Elipse', icon: <Circle className="w-3.5 h-3.5" />, onSelect: () => addQuickShape('ellipse', pt.x, pt.y) },
+      { id: 'add_s', label: 'Estrela', icon: <Star className="w-3.5 h-3.5" />, onSelect: () => addQuickShape('star', pt.x, pt.y) },
+      { id: 'add_t', label: 'Texto', icon: <Type className="w-3.5 h-3.5" />, onSelect: () => addQuickShape('text', pt.x, pt.y) },
+      { type: 'divider', id: 'd_sel' },
+      {
+        id: 'sel_all',
+        label: 'Selecionar tudo',
+        shortcut: 'Ctrl+A',
+        onSelect: () => setSelectedIds(shapes.filter((s) => s.visible !== false && !s.locked).map((s) => s.id)),
+      },
+      {
+        id: 'grid',
+        label: showGrid ? 'Ocultar grade' : 'Mostrar grade',
+        icon: <Grid3X3 className="w-3.5 h-3.5" />,
+        active: showGrid,
+        onSelect: () => setShowGrid((v) => !v),
+      },
+      {
+        id: 'reset_z',
+        label: 'Ajustar zoom',
+        shortcut: '0',
+        icon: <RotateCcw className="w-3.5 h-3.5" />,
+        onSelect: () => {
+          setZoom(1);
+          setPan({ x: 0, y: 0 });
+        },
+      },
+      { type: 'divider', id: 'd_exp' },
+      { id: 'exp_svg', label: 'Exportar SVG', icon: <Download className="w-3.5 h-3.5" />, onSelect: handleExportSvg },
+      { id: 'exp_png', label: 'Exportar PNG', icon: <Download className="w-3.5 h-3.5" />, onSelect: handleExportPng },
+    ];
+    openMenu(e, entries, 'VectorCraft');
+  };
+
+  const handleSvgPointerDown = (e: PointerEvent<SVGSVGElement>) => {
+    if (e.button === 2) return;
+    if (tool === 'pan' || spaceDown || e.button === 1) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      dragRef.current = {
+        mode: 'pan',
+        clientX: e.clientX,
+        clientY: e.clientY,
+        origPan: { ...pan },
+      };
+      return;
+    }
+
+    const pt = toSvgPt(e.clientX, e.clientY);
+
+    if (tool === 'pen') {
+      // Close if clicking near first point
+      if (penPoints.length >= 3) {
+        const first = penPoints[0];
+        if (Math.hypot(pt.x - first.x, pt.y - first.y) < Math.max(14, project.width * 0.02)) {
+          finishPenPath(true);
+          return;
+        }
+      }
+      setPenPoints((prev) => [...prev, { x: Math.round(pt.x), y: Math.round(pt.y) }]);
+      return;
+    }
+
+    if (tool === 'freehand') {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setLiveFreehand([pt]);
+      return;
+    }
+
+    if (tool !== 'select') {
+      // Click-and-drag shape creation
+      e.currentTarget.setPointerCapture(e.pointerId);
+      const created = makeDefaultShape(tool, pt.x, pt.y, 4, 4);
+      pushHistory(shapesRef.current);
+      onUpdate({ vectorShapes: [...shapesRef.current, created] });
+      setSelectedIds([created.id]);
+      dragRef.current = {
+        mode: 'draw',
+        kind: tool,
+        startX: pt.x,
+        startY: pt.y,
+        id: created.id,
+        moved: false,
+      };
+      return;
+    }
+
+    // Empty artboard click -> start marquee box select
+    if (e.target === e.currentTarget || (e.target as SVGElement).dataset?.bg === '1') {
+      if (!e.shiftKey) setSelectedIds([]);
+      setEditingPathId(null);
+      setEditingTextId(null);
+      e.currentTarget.setPointerCapture(e.pointerId);
+      dragRef.current = { mode: 'marquee', startX: pt.x, startY: pt.y };
+      setMarquee({ x: pt.x, y: pt.y, w: 0, h: 0 });
+    }
+  };
+
+  const handleSvgPointerMove = (e: PointerEvent<SVGSVGElement>) => {
+    const pt = toSvgPt(e.clientX, e.clientY);
+
+    if (tool === 'pen') {
+      setPenCursor(pt);
+    }
+
+    if (tool === 'freehand' && liveFreehand) {
+      const last = liveFreehand[liveFreehand.length - 1];
+      if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 3) {
+        setLiveFreehand((prev) => (prev ? [...prev, pt] : null));
+      }
+      return;
+    }
+
+    const drag = dragRef.current;
+    if (!drag) return;
+
+    if (drag.mode === 'pan') {
+      setPan({
+        x: drag.origPan.x + (e.clientX - drag.clientX),
+        y: drag.origPan.y + (e.clientY - drag.clientY),
+      });
+      return;
+    }
+
+    if (drag.mode === 'marquee') {
+      const x = Math.min(drag.startX, pt.x);
+      const y = Math.min(drag.startY, pt.y);
+      const w = Math.abs(pt.x - drag.startX);
+      const h = Math.abs(pt.y - drag.startY);
+      setMarquee({ x, y, w, h });
+      if (w > 6 || h > 6) {
+        const hits = shapesRef.current
+          .filter(
+            (s) =>
+              s.visible !== false &&
+              !s.locked &&
+              s.x + s.width >= x &&
+              s.x <= x + w &&
+              s.y + s.height >= y &&
+              s.y <= y + h
+          )
+          .map((s) => s.id);
+        setSelectedIds(hits);
+      }
+      return;
+    }
+
+    if (drag.mode === 'draw') {
+      let dx = pt.x - drag.startX;
+      let dy = pt.y - drag.startY;
+      if (Math.hypot(dx, dy) > 8) drag.moved = true;
+      if (e.shiftKey && drag.kind !== 'line') {
+        const side = Math.max(Math.abs(dx), Math.abs(dy));
+        dx = dx < 0 ? -side : side;
+        dy = dy < 0 ? -side : side;
+      }
+      if (drag.kind === 'line') {
+        updateShape(drag.id, { width: Math.round(dx), height: Math.round(dy) });
+      } else {
+        const nx = dx < 0 ? drag.startX + dx : drag.startX;
+        const ny = dy < 0 ? drag.startY + dy : drag.startY;
+        const nw = Math.max(8, Math.abs(dx));
+        const nh = Math.max(8, Math.abs(dy));
+        updateShape(drag.id, {
+          x: Math.round(nx),
+          y: Math.round(ny),
+          width: Math.round(nw),
+          height: Math.round(nh),
+          ...(drag.kind === 'text' ? { fontSize: Math.max(16, Math.round(nh * 0.72)) } : {}),
+        });
+      }
+      return;
+    }
+
+    if (drag.mode === 'move') {
+      let dx = pt.x - drag.startX;
+      let dy = pt.y - drag.startY;
+      const movedIds = Object.keys(drag.origShapes);
+      const movedOrig = Object.values(drag.origShapes);
+      if (snapEnabled && !e.altKey && movedOrig.length > 0) {
+        const minX = Math.min(...movedOrig.map((s) => s.x)) + dx;
+        const minY = Math.min(...movedOrig.map((s) => s.y)) + dy;
+        const maxX = Math.max(...movedOrig.map((s) => s.x + s.width)) + dx;
+        const maxY = Math.max(...movedOrig.map((s) => s.y + s.height)) + dy;
+        const targets = [
+          { x: 0, y: 0, width: project.width, height: project.height },
+          ...shapesRef.current
+            .filter((s) => !movedIds.includes(s.id) && s.visible !== false)
+            .map((s) => ({ x: s.x, y: s.y, width: s.width, height: s.height })),
+        ];
+        const snap = computeSnapGuides(
+          { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
+          targets,
+          Math.max(8, project.width * 0.012)
+        );
+        dx += snap.x - minX;
+        dy += snap.y - minY;
+        setSnapGuides(snap.guides);
+      } else {
+        setSnapGuides([]);
+      }
+      onUpdate({
+        vectorShapes: shapesRef.current.map((s) => {
+          const orig = drag.origShapes[s.id];
+          return orig ? translateVectorShape(orig, dx, dy) : s;
+        }),
+      });
+      return;
+    }
+
+    if (drag.mode === 'resize') {
+      const dx = pt.x - drag.startX;
+      const dy = pt.y - drag.startY;
+      const resized = resizeVectorShape(drag.orig, drag.handle, dx, dy, e.shiftKey);
+      onUpdate({
+        vectorShapes: shapesRef.current.map((s) => (s.id === resized.id ? resized : s)),
+      });
+      return;
+    }
+
+    if (drag.mode === 'rotate') {
+      const angle = (Math.atan2(pt.y - drag.cy, pt.x - drag.cx) * 180) / Math.PI;
+      let nextRot = Math.round(drag.origRotation + (angle - drag.startAngle));
+      if (e.shiftKey) nextRot = Math.round(nextRot / 15) * 15;
+      while (nextRot > 180) nextRot -= 360;
+      while (nextRot < -180) nextRot += 360;
+      updateShape(drag.id, { rotation: nextRot });
+      return;
+    }
+
+    if (drag.mode === 'node') {
+      onUpdate({
+        vectorShapes: shapesRef.current.map((s) => {
+          if (s.id !== drag.shapeId || !s.points) return s;
+          const nextPts = s.points.map((p, i) =>
+            i === drag.pointIndex ? { x: Math.round(pt.x), y: Math.round(pt.y) } : p
+          );
+          return recomputePathBounds(s, nextPts);
+        }),
+      });
+    }
+  };
+
+  const handleSvgPointerUp = () => {
+    if (tool === 'freehand' && liveFreehand && liveFreehand.length > 1) {
+      const simplified = simplifyPathPoints(liveFreehand, Math.max(4, project.width * 0.005));
+      const base: StudioVectorShape = {
+        id: generateId('vec'),
+        name: 'Traço',
+        kind: 'path',
+        x: 0,
+        y: 0,
+        width: 10,
+        height: 10,
+        fill: 'none',
+        stroke: activeColor,
+        strokeWidth: 8,
+        opacity: 1,
+        rotation: 0,
+        visible: true,
+        locked: false,
+        smooth: true,
+        closed: false,
+        dash: 'solid',
+        points: simplified,
+      };
+      const created = recomputePathBounds(base, simplified);
+      commitShapes([...shapesRef.current, created]);
+      setSelectedIds([created.id]);
+    }
+    setLiveFreehand(null);
+
+    const drag = dragRef.current;
+    if (drag?.mode === 'draw') {
+      // Single click without drag -> expand to clean default size!
+      if (!drag.moved) {
+        const def = Math.round(Math.min(project.width, project.height) * 0.22);
+        const w = drag.kind === 'text' ? Math.round(def * 1.4) : def;
+        const h = drag.kind === 'line' ? 0 : drag.kind === 'text' ? Math.round(def * 0.34) : def;
+        updateShape(drag.id, {
+          x: Math.round(drag.startX - w / 2),
+          y: Math.round(drag.startY - h / 2),
+          width: w,
+          height: h,
+          ...(drag.kind === 'text' ? { fontSize: Math.max(24, Math.round(def * 0.32)) } : {}),
+        });
+      }
+      if (drag.kind === 'text') setEditingTextId(drag.id);
+      setTool('select');
+    }
+
+    setMarquee(null);
+    setSnapGuides([]);
+    dragRef.current = null;
+  };
+
+  const handleLayerDrop = (e: DragEvent, targetId: string) => {
+    e.preventDefault();
+    if (!dragLayerId || dragLayerId === targetId) {
+      setDragLayerId(null);
+      setDropLayerId(null);
+      return;
+    }
+    // Layers list is displayed reversed (topmost first)
+    const rev = [...shapes].reverse();
+    const reordered = reorderById(rev, dragLayerId, targetId, 'before').reverse();
+    commitShapes(reordered);
+    setDragLayerId(null);
+    setDropLayerId(null);
+  };
+
+  const handleSize = Math.max(10, Math.round((project.width / 80) / Math.max(0.5, zoom)));
+  const strokeUi = Math.max(2, Math.round((project.width / 420) / Math.max(0.5, zoom)));
+
+  const TOOLS: Array<{ id: VTool; icon: typeof Square; title: string }> = [
+    { id: 'select', icon: MousePointer2, title: 'Selecionar (V)' },
+    { id: 'pan', icon: Hand, title: 'Mover tela (H / Espaço)' },
+    { id: 'rect', icon: Square, title: 'Retângulo (R)' },
+    { id: 'ellipse', icon: Circle, title: 'Elipse (O)' },
+    { id: 'star', icon: Star, title: 'Estrela (S)' },
+    { id: 'polygon', icon: Hexagon, title: 'Polígono (G)' },
+    { id: 'line', icon: Minus, title: 'Linha (L)' },
+    { id: 'pen', icon: PenTool, title: 'Caneta de nós (N)' },
+    { id: 'freehand', icon: PenLine, title: 'Mão livre (P)' },
+    { id: 'text', icon: Type, title: 'Texto (T)' },
+  ];
+
+  const inspector = (
+    <div className="space-y-3.5 text-xs">
+      {/* Mini Style / Layers switcher */}
+      <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[#0E1116] border border-[var(--cg-border)]">
+        <button
+          type="button"
+          onClick={() => setRightTab('style')}
+          className={`flex items-center justify-center gap-1 py-1 rounded-md text-[11px] font-medium ${
+            rightTab === 'style'
+              ? 'bg-[var(--cg-surface)] text-[var(--cg-ink)] border border-[var(--cg-border)]'
+              : 'text-[var(--cg-ink-muted)] hover:text-white'
+          }`}
+        >
+          <SlidersHorizontal className="w-3 h-3" />
+          <span>Estilo</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setRightTab('layers')}
+          className={`flex items-center justify-center gap-1 py-1 rounded-md text-[11px] font-medium ${
+            rightTab === 'layers'
+              ? 'bg-[var(--cg-surface)] text-[var(--cg-ink)] border border-[var(--cg-border)]'
+              : 'text-[var(--cg-ink-muted)] hover:text-white'
+          }`}
+        >
+          <Layers className="w-3 h-3" />
+          <span>Camadas ({shapes.length})</span>
+        </button>
+      </div>
+
+      {rightTab === 'layers' ? (
+        <div className="space-y-1 max-h-[55vh] overflow-y-auto pr-0.5">
+          {shapes.length === 0 ? (
+            <div className="py-8 text-center text-[11px] font-mono text-[var(--cg-ink-muted)]">—</div>
+          ) : (
+            [...shapes].reverse().map((s) => {
+              const active = selectedIds.includes(s.id);
+              const isDrop = dropLayerId === s.id && dragLayerId !== s.id;
+              return (
+                <div
+                  key={s.id}
+                  draggable
+                  onDragStart={() => setDragLayerId(s.id)}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDropLayerId(s.id);
+                  }}
+                  onDragLeave={() => setDropLayerId(null)}
+                  onDrop={(e) => handleLayerDrop(e, s.id)}
+                  onDragEnd={() => {
+                    setDragLayerId(null);
+                    setDropLayerId(null);
+                  }}
+                  onClick={(e) => {
+                    if (e.shiftKey) {
+                      setSelectedIds((prev) =>
+                        prev.includes(s.id) ? prev.filter((id) => id !== s.id) : [...prev, s.id]
+                      );
+                    } else {
+                      setSelectedIds([s.id]);
+                    }
+                  }}
+                  onDoubleClick={() => setRenamingLayerId(s.id)}
+                  onContextMenu={(e) => openShapeMenu(e, s)}
+                  className={`group flex items-center gap-1.5 px-2 py-1.5 rounded-md cursor-grab active:cursor-grabbing border ${
+                    isDrop
+                      ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)]/50'
+                      : active
+                      ? 'border-[var(--cg-accent)]/50 bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                      : 'border-transparent text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04]'
+                  }`}
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-sm shrink-0 border border-white/20"
+                    style={{
+                      backgroundColor: s.fill && s.fill !== 'none' ? s.fill : s.stroke,
+                    }}
+                  />
+                  {renamingLayerId === s.id ? (
+                    <input
+                      autoFocus
+                      type="text"
+                      value={s.name}
+                      onChange={(e) => updateShape(s.id, { name: e.target.value })}
+                      onBlur={() => setRenamingLayerId(null)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === 'Escape') setRenamingLayerId(null);
+                      }}
+                      onClick={(e) => e.stopPropagation()}
+                      className="flex-1 min-w-0 bg-[#0E1116] px-1 rounded text-xs text-white focus:outline-none"
+                    />
+                  ) : (
+                    <span className={`truncate flex-1 ${s.visible === false ? 'opacity-40 line-through' : ''}`}>
+                      {s.name}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      updateShape(s.id, { visible: s.visible === false }, true);
+                    }}
+                    title={s.visible === false ? 'Mostrar' : 'Ocultar'}
+                    aria-label="Alternar visibilidade"
+                    className={`p-0.5 hover:text-white ${s.visible === false ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
+                  >
+                    {s.visible === false ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      updateShape(s.id, { locked: !s.locked }, true);
+                    }}
+                    title={s.locked ? 'Destravar' : 'Travar'}
+                    aria-label="Alternar trava"
+                    className={`p-0.5 hover:text-white ${s.locked ? 'opacity-100 text-[#FBBF24]' : 'opacity-0 group-hover:opacity-100'}`}
+                  >
+                    {s.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </div>
+      ) : (
+        <>
+          {/* Global Swatches */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] text-[var(--cg-ink-muted)]">
+              <span>Paleta</span>
+              <label className="flex items-center gap-1 cursor-pointer" title="Cor de fundo">
+                <span className="text-[10px]">Fundo</span>
+                <input
+                  type="color"
+                  value={project.bgColor || '#121720'}
+                  onChange={(e) => onUpdate({ bgColor: e.target.value })}
+                  className="w-5 h-4 bg-transparent border-0 cursor-pointer"
+                />
+              </label>
+            </div>
+            <div className="grid grid-cols-5 gap-2 w-fit">
+              {project.vectorSwatches.map((hex) => (
+                <button
+                  key={hex}
+                  type="button"
+                  onClick={() => {
+                    setActiveColor(hex);
+                    if (selectedIds.length > 0) {
+                      commitShapes(
+                        shapesRef.current.map((s) => {
+                          if (!selectedIds.includes(s.id) || s.locked) return s;
+                          return s.kind === 'line' || (s.kind === 'path' && !s.closed)
+                            ? { ...s, stroke: hex }
+                            : { ...s, fill: hex };
+                        })
+                      );
+                    }
+                  }}
+                  aria-label={`Cor ${hex}`}
+                  className={`w-6 h-6 rounded-full border-2 transition-transform ${
+                    activeColor === hex ? 'border-white scale-110' : 'border-white/15'
+                  }`}
+                  style={{ backgroundColor: hex }}
+                />
+              ))}
+            </div>
+          </div>
+
+          {/* Alignment strip when 1+ selected */}
+          {selectedShapes.length > 0 && (
+            <div className="pt-2.5 border-t border-[var(--cg-border)] flex items-center justify-between gap-0.5">
+              {(
+                [
+                  ['left', AlignStartVertical, 'Alinhar à esquerda'],
+                  ['centerX', AlignCenterVertical, 'Centralizar horizontal'],
+                  ['right', AlignEndVertical, 'Alinhar à direita'],
+                  ['top', AlignStartHorizontal, 'Alinhar ao topo'],
+                  ['centerY', AlignCenterHorizontal, 'Centralizar vertical'],
+                  ['bottom', AlignEndHorizontal, 'Alinhar à base'],
+                ] as Array<[AlignMode, typeof AlignStartVertical, string]>
+              ).map(([m, Icon, lbl]) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => applyAlign(m)}
+                  title={lbl}
+                  aria-label={lbl}
+                  className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.06]"
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                </button>
+              ))}
+              {selectedShapes.length >= 3 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => applyDistribute('x')}
+                    title="Distribuir horizontal"
+                    aria-label="Distribuir horizontal"
+                    className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.06]"
+                  >
+                    <AlignHorizontalDistributeCenter className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyDistribute('y')}
+                    title="Distribuir vertical"
+                    aria-label="Distribuir vertical"
+                    className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.06]"
+                  >
+                    <AlignVerticalDistributeCenter className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+
+          {selected ? (
+            <div className="space-y-3 border-t border-[var(--cg-border)] pt-3">
+              <div className="flex items-center justify-between gap-1">
+                <input
+                  type="text"
+                  value={selected.name}
+                  onChange={(e) => updateShape(selected.id, { name: e.target.value })}
+                  aria-label="Nome da forma"
+                  className="font-medium bg-transparent truncate min-w-0 flex-1 focus:outline-none focus:bg-[#0E1116] px-1 rounded"
+                />
+                <div className="flex items-center gap-0.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => reorderStep(selected.id, 'up')}
+                    title="Trazer para frente (Ctrl+])"
+                    aria-label="Trazer para frente"
+                    className="p-1 text-[var(--cg-ink-muted)] hover:text-white"
+                  >
+                    <ArrowUp className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => reorderStep(selected.id, 'down')}
+                    title="Enviar para trás (Ctrl+[)"
+                    aria-label="Enviar para trás"
+                    className="p-1 text-[var(--cg-ink-muted)] hover:text-white"
+                  >
+                    <ArrowDown className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => duplicateIds(selectedIds)}
+                    title="Duplicar (Ctrl+D)"
+                    aria-label="Duplicar forma"
+                    className="p-1 text-[var(--cg-ink-muted)] hover:text-white"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteSelected()}
+                    title="Excluir (Del)"
+                    aria-label="Excluir forma"
+                    className="p-1 text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {selected.kind === 'text' && (
+                <div className="space-y-2">
+                  <input
+                    type="text"
+                    value={selected.text || ''}
+                    onChange={(e) => updateShape(selected.id, { text: e.target.value })}
+                    aria-label="Conteúdo do texto"
+                    className="w-full px-2.5 py-1.5 rounded bg-[#0E1116] border border-[var(--cg-border)]"
+                  />
+                  <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px]">
+                    <label className="flex items-center gap-1 px-2 py-1 rounded bg-[#0E1116] border border-[var(--cg-border)]">
+                      <span className="text-[var(--cg-ink-muted)]">Tam</span>
+                      <input
+                        type="number"
+                        min={10}
+                        max={360}
+                        value={selected.fontSize || 48}
+                        onChange={(e) =>
+                          updateShape(selected.id, { fontSize: Math.max(10, Number(e.target.value) || 24) })
+                        }
+                        className="w-full bg-transparent text-right focus:outline-none"
+                      />
+                    </label>
+                    <select
+                      value={selected.fontWeight || 700}
+                      onChange={(e) => updateShape(selected.id, { fontWeight: Number(e.target.value) })}
+                      aria-label="Peso da fonte"
+                      className="px-2 py-1 rounded bg-[#0E1116] border border-[var(--cg-border)]"
+                    >
+                      <option value={400}>Regular</option>
+                      <option value={600}>Semi</option>
+                      <option value={700}>Negrito</option>
+                      <option value={800}>Extra</option>
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              {/* X / Y / L / A */}
+              <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px]">
+                <label className="flex items-center gap-1 px-2 py-1 rounded bg-[#0E1116] border border-[var(--cg-border)]">
+                  <span className="text-[var(--cg-ink-muted)]">X</span>
+                  <input
+                    type="number"
+                    value={Math.round(selected.x)}
+                    onChange={(e) => {
+                      const nx = Number(e.target.value) || 0;
+                      commitShapes(
+                        shapes.map((s) =>
+                          s.id === selected.id ? translateVectorShape(s, nx - s.x, 0) : s
+                        ),
+                        false
+                      );
+                    }}
+                    className="w-full bg-transparent text-right focus:outline-none"
+                  />
+                </label>
+                <label className="flex items-center gap-1 px-2 py-1 rounded bg-[#0E1116] border border-[var(--cg-border)]">
+                  <span className="text-[var(--cg-ink-muted)]">Y</span>
+                  <input
+                    type="number"
+                    value={Math.round(selected.y)}
+                    onChange={(e) => {
+                      const ny = Number(e.target.value) || 0;
+                      commitShapes(
+                        shapes.map((s) =>
+                          s.id === selected.id ? translateVectorShape(s, 0, ny - s.y) : s
+                        ),
+                        false
+                      );
+                    }}
+                    className="w-full bg-transparent text-right focus:outline-none"
+                  />
+                </label>
+                <label className="flex items-center gap-1 px-2 py-1 rounded bg-[#0E1116] border border-[var(--cg-border)]">
+                  <span className="text-[var(--cg-ink-muted)]">L</span>
+                  <input
+                    type="number"
+                    value={Math.round(selected.width)}
+                    onChange={(e) => {
+                      const nw = Math.max(8, Number(e.target.value) || 8);
+                      const resized = resizeVectorShape(selected, 'e', nw - selected.width, 0);
+                      commitShapes(shapes.map((s) => (s.id === selected.id ? resized : s)), false);
+                    }}
+                    className="w-full bg-transparent text-right focus:outline-none"
+                  />
+                </label>
+                <label className="flex items-center gap-1 px-2 py-1 rounded bg-[#0E1116] border border-[var(--cg-border)]">
+                  <span className="text-[var(--cg-ink-muted)]">A</span>
+                  <input
+                    type="number"
+                    value={Math.round(selected.height)}
+                    onChange={(e) => {
+                      const nh = Math.max(0, Number(e.target.value) || 0);
+                      const resized = resizeVectorShape(selected, 's', 0, nh - selected.height);
+                      commitShapes(shapes.map((s) => (s.id === selected.id ? resized : s)), false);
+                    }}
+                    className="w-full bg-transparent text-right focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              {/* Fill (including transparent toggle!) */}
+              {selected.kind !== 'line' && (selected.kind !== 'path' || selected.closed) && (
+                <div className="flex items-center justify-between text-[11px] text-[var(--cg-ink-muted)]">
+                  <span>Preenchimento</span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateShape(
+                          selected.id,
+                          { fill: selected.fill === 'none' ? activeColor : 'none' },
+                          true
+                        )
+                      }
+                      title={selected.fill === 'none' ? 'Ativar preenchimento' : 'Sem preenchimento'}
+                      className={`px-1.5 py-0.5 text-[10px] rounded border ${
+                        selected.fill === 'none'
+                          ? 'border-[var(--cg-accent)] text-[var(--cg-accent-text)]'
+                          : 'border-[var(--cg-border)] hover:text-white'
+                      }`}
+                    >
+                      {selected.fill === 'none' ? 'Vazio' : 'Cor'}
+                    </button>
+                    {selected.fill !== 'none' && (
+                      <input
+                        type="color"
+                        value={selected.fill.startsWith('#') ? selected.fill : '#3B82F6'}
+                        onChange={(e) => updateShape(selected.id, { fill: e.target.value })}
+                        className="w-7 h-5 bg-transparent border-0 cursor-pointer"
+                      />
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Stroke + width + dash */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] text-[var(--cg-ink-muted)]">
+                  <span>Contorno</span>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="color"
+                      value={selected.stroke.startsWith('#') ? selected.stroke : '#FFFFFF'}
+                      onChange={(e) => updateShape(selected.id, { stroke: e.target.value })}
+                      className="w-7 h-5 bg-transparent border-0 cursor-pointer"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      max={64}
+                      value={selected.strokeWidth}
+                      onChange={(e) =>
+                        updateShape(selected.id, { strokeWidth: Math.max(0, Number(e.target.value) || 0) })
+                      }
+                      className="w-12 px-1.5 py-0.5 text-right font-mono rounded bg-[#0E1116] border border-[var(--cg-border)]"
+                    />
+                  </div>
+                </div>
+                {selected.strokeWidth > 0 && selected.kind !== 'text' && (
+                  <div className="grid grid-cols-3 gap-1">
+                    {(
+                      [
+                        ['solid', 'Sólido'],
+                        ['dashed', 'Traço'],
+                        ['dotted', 'Ponto'],
+                      ] as const
+                    ).map(([id, lbl]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => updateShape(selected.id, { dash: id }, true)}
+                        className={`py-1 text-[10px] rounded border ${
+                          (selected.dash || 'solid') === id
+                            ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                            : 'border-[var(--cg-border)] bg-[#0E1116] text-[var(--cg-ink-muted)]'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Corner radius for rect */}
+              {selected.kind === 'rect' && (
+                <label className="block space-y-1">
+                  <div className="flex justify-between text-[11px]">
+                    <span className="text-[var(--cg-ink-muted)]">Canto</span>
+                    <span className="font-mono">{selected.radius || 0}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={Math.round(Math.min(selected.width, selected.height) / 2)}
+                    value={selected.radius || 0}
+                    onChange={(e) => updateShape(selected.id, { radius: Number(e.target.value) })}
+                    className="w-full accent-[var(--cg-accent)]"
+                  />
+                </label>
+              )}
+
+              {/* Path editing options */}
+              {selected.kind === 'path' && (
+                <div className="space-y-1.5 pt-1 border-t border-[var(--cg-border)]">
+                  <div className="grid grid-cols-3 gap-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingPathId(editingPathId === selected.id ? null : selected.id)
+                      }
+                      className={`py-1 text-[10px] rounded border ${
+                        editingPathId === selected.id
+                          ? 'border-[var(--cg-accent)] bg-[var(--cg-accent)] text-white'
+                          : 'border-[var(--cg-border)] bg-[#0E1116] text-[var(--cg-ink-muted)] hover:text-white'
+                      }`}
+                    >
+                      Nós ({selected.points?.length || 0})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateShape(selected.id, { smooth: !selected.smooth }, true)}
+                      className={`py-1 text-[10px] rounded border ${
+                        selected.smooth
+                          ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                          : 'border-[var(--cg-border)] bg-[#0E1116] text-[var(--cg-ink-muted)]'
+                      }`}
+                    >
+                      Suave
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateShape(
+                          selected.id,
+                          {
+                            closed: !selected.closed,
+                            fill: !selected.closed && selected.fill === 'none' ? selected.stroke : selected.fill,
+                          },
+                          true
+                        )
+                      }
+                      className={`py-1 text-[10px] rounded border ${
+                        selected.closed
+                          ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                          : 'border-[var(--cg-border)] bg-[#0E1116] text-[var(--cg-ink-muted)]'
+                      }`}
+                    >
+                      Fechar
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {(selected.kind === 'star' || selected.kind === 'polygon') && (
+                <>
+                  <label className="block space-y-1">
+                    <div className="flex justify-between text-[11px]">
+                      <span className="text-[var(--cg-ink-muted)]">Pontas / Lados</span>
+                      <span className="font-mono">{selected.sides || 5}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={3}
+                      max={16}
+                      value={selected.sides || 5}
+                      onChange={(e) => updateShape(selected.id, { sides: Number(e.target.value) })}
+                      className="w-full accent-[var(--cg-accent)]"
+                    />
+                  </label>
+                  {selected.kind === 'star' && (
+                    <label className="block space-y-1">
+                      <div className="flex justify-between text-[11px]">
+                        <span className="text-[var(--cg-ink-muted)]">Raio interno</span>
+                        <span className="font-mono">{Math.round((selected.innerRadius ?? 0.45) * 100)}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={15}
+                        max={85}
+                        value={Math.round((selected.innerRadius ?? 0.45) * 100)}
+                        onChange={(e) =>
+                          updateShape(selected.id, { innerRadius: Number(e.target.value) / 100 })
+                        }
+                        className="w-full accent-[var(--cg-accent)]"
+                      />
+                    </label>
+                  )}
+                </>
+              )}
+
+              {/* Flip + Rotation + Opacity */}
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    commitShapes(
+                      shapes.map((s) => (s.id === selected.id ? flipVectorShape(s, 'h') : s))
+                    )
+                  }
+                  className="inline-flex items-center justify-center gap-1 py-1 text-[11px] rounded bg-[#0E1116] border border-[var(--cg-border)] hover:border-white/25"
+                >
+                  <FlipHorizontal2 className="w-3 h-3" />
+                  <span>Espelhar H</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    commitShapes(
+                      shapes.map((s) => (s.id === selected.id ? flipVectorShape(s, 'v') : s))
+                    )
+                  }
+                  className="inline-flex items-center justify-center gap-1 py-1 text-[11px] rounded bg-[#0E1116] border border-[var(--cg-border)] hover:border-white/25"
+                >
+                  <FlipVertical2 className="w-3 h-3" />
+                  <span>Espelhar V</span>
+                </button>
+              </div>
+
+              <label className="block space-y-1">
+                <div className="flex justify-between text-[11px]">
+                  <span className="text-[var(--cg-ink-muted)]">Rotação</span>
+                  <span className="font-mono">{selected.rotation}°</span>
+                </div>
+                <input
+                  type="range"
+                  min={-180}
+                  max={180}
+                  value={selected.rotation}
+                  onChange={(e) => updateShape(selected.id, { rotation: Number(e.target.value) })}
+                  className="w-full accent-[var(--cg-accent)]"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <div className="flex justify-between text-[11px]">
+                  <span className="text-[var(--cg-ink-muted)]">Opacidade</span>
+                  <span className="font-mono">{Math.round(selected.opacity * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={5}
+                  max={100}
+                  value={Math.round(selected.opacity * 100)}
+                  onChange={(e) => updateShape(selected.id, { opacity: Number(e.target.value) / 100 })}
+                  className="w-full accent-[var(--cg-accent)]"
+                />
+              </label>
+            </div>
+          ) : (
+            <div className="py-5 text-center text-[11px] font-mono text-[var(--cg-ink-muted)] border-t border-[var(--cg-border)]">
+              {shapes.length} {shapes.length === 1 ? 'forma' : 'formas'}
+            </div>
+          )}
+        </>
+      )}
+
+      <div className="pt-3 border-t border-[var(--cg-border)] grid grid-cols-2 gap-1.5">
+        <button
+          type="button"
+          onClick={handleExportSvg}
+          className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white font-medium"
+        >
+          <Download className="w-3.5 h-3.5" />
+          <span>SVG</span>
+        </button>
+        <button
+          type="button"
+          onClick={handleExportPng}
+          className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] hover:border-[var(--cg-accent)]"
+        >
+          <Download className="w-3.5 h-3.5" />
+          <span>PNG</span>
+        </button>
+      </div>
+    </div>
+  );
+
+  const cursorClass =
+    tool === 'pan' || spaceDown
+      ? 'cursor-grab active:cursor-grabbing'
+      : tool === 'select'
+      ? 'cursor-default'
+      : 'cursor-crosshair';
+
+  return (
+    <div className="flex-1 flex min-h-0 overflow-hidden relative select-none">
+      {/* Center Interactive SVG Stage */}
+      <div
+        ref={stageRef}
+        onContextMenu={openCanvasMenu}
+        onWheel={(e) => {
+          if (e.ctrlKey || e.metaKey) {
+            e.preventDefault();
+            setZoom((z) => Math.max(0.25, Math.min(3, +(z - e.deltaY * 0.002).toFixed(2))));
+          } else if (zoom > 1) {
+            setPan((p) => ({ x: p.x - e.deltaX, y: p.y - e.deltaY }));
+          }
+        }}
+        className="flex-1 flex flex-col items-center justify-between p-3 sm:p-4 bg-[#090C10] relative overflow-hidden"
+      >
+        {/* Top floating vector tool dock */}
+        <div className="z-10 flex items-center gap-0.5 p-1 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-border)] shadow-lg overflow-x-auto max-w-full">
+          {TOOLS.map(({ id, icon: Icon, title }) => (
+            <button
+              key={id}
+              type="button"
+              title={title}
+              aria-label={title}
+              onClick={() => {
+                if (tool === 'pen' && penPoints.length >= 2 && id !== 'pen') {
+                  finishPenPath(false);
+                }
+                setTool(id);
+                if (id !== 'select') setEditingPathId(null);
+              }}
+              onDoubleClick={() => {
+                if (id !== 'select' && id !== 'pan' && id !== 'pen' && id !== 'freehand') {
+                  addQuickShape(id);
+                }
+              }}
+              className={`p-2 rounded-lg transition-colors shrink-0 ${
+                tool === id
+                  ? 'bg-[var(--cg-accent)] text-white'
+                  : 'text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.05]'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+            </button>
+          ))}
+
+          <div className="w-px h-5 bg-[var(--cg-border)] mx-0.5 shrink-0" />
+
+          <button
+            type="button"
+            disabled={history.length === 0}
+            onClick={undo}
+            title="Desfazer (Ctrl+Z)"
+            aria-label="Desfazer"
+            className="p-2 rounded-lg text-[var(--cg-ink-muted)] hover:text-white disabled:opacity-30 shrink-0"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={future.length === 0}
+            onClick={redo}
+            title="Refazer (Ctrl+Shift+Z)"
+            aria-label="Refazer"
+            className="p-2 rounded-lg text-[var(--cg-ink-muted)] hover:text-white disabled:opacity-30 shrink-0"
+          >
+            <Redo2 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowGrid((v) => !v)}
+            title="Grade"
+            aria-label="Alternar grade"
+            aria-pressed={showGrid}
+            className={`hidden sm:inline-flex p-2 rounded-lg shrink-0 ${
+              showGrid
+                ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                : 'text-[var(--cg-ink-muted)] hover:text-white'
+            }`}
+          >
+            <Grid3X3 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setSnapEnabled((v) => !v)}
+            title="Alinhamento magnético"
+            aria-label="Alternar alinhamento magnético"
+            aria-pressed={snapEnabled}
+            className={`hidden sm:inline-flex p-2 rounded-lg shrink-0 ${
+              snapEnabled
+                ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                : 'text-[var(--cg-ink-muted)] hover:text-white'
+            }`}
+          >
+            <Magnet className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            title="Propriedades"
+            aria-label="Propriedades"
+            className="md:hidden p-2 rounded-lg text-[var(--cg-accent-text)] shrink-0"
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Pen tool mini action hint only while placing points */}
+        {tool === 'pen' && penPoints.length > 0 && (
+          <div className="z-10 mt-1.5 flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#161B22] border border-[var(--cg-border)] text-[11px]">
+            <span className="font-mono text-[var(--cg-ink-muted)]">{penPoints.length} nós</span>
+            <button
+              type="button"
+              onClick={() => finishPenPath(false)}
+              className="px-2 py-0.5 rounded bg-[var(--cg-accent)] text-white"
+            >
+              Concluir
+            </button>
+            {penPoints.length >= 3 && (
+              <button
+                type="button"
+                onClick={() => finishPenPath(true)}
+                className="px-2 py-0.5 rounded bg-white/10 text-white"
+              >
+                Fechar
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setPenPoints([]);
+                setPenCursor(null);
+              }}
+              aria-label="Cancelar caminho"
+              className="p-0.5 text-[var(--cg-ink-muted)] hover:text-white"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+        )}
+
+        {/* Zoomable Artboard Container */}
+        <div
+          ref={artboardHostRef}
+          className="flex-1 w-full flex items-center justify-center overflow-hidden min-h-0 my-1"
+        >
+          <div
+            style={{
+              width: `${fitSize.w}px`,
+              height: `${fitSize.h}px`,
+              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+              transformOrigin: 'center center',
+            }}
+            className="relative shrink-0"
+          >
+            <svg
+              ref={svgRef}
+              width={fitSize.w}
+              height={fitSize.h}
+              viewBox={`0 0 ${project.width} ${project.height}`}
+              onPointerDown={handleSvgPointerDown}
+              onPointerMove={handleSvgPointerMove}
+              onPointerUp={handleSvgPointerUp}
+              onDoubleClick={() => {
+                if (tool === 'pen' && penPoints.length >= 2) finishPenPath(false);
+              }}
+              className={`block w-full h-full rounded-xl border border-white/15 shadow-2xl touch-none overflow-visible ${cursorClass}`}
+              style={{
+                backgroundColor: project.bgColor,
+              }}
+            >
+              {/* Background grid pattern */}
+              <defs>
+                <pattern
+                  id={`vec_grid_${project.id}`}
+                  width={Math.round(project.width / 16)}
+                  height={Math.round(project.width / 16)}
+                  patternUnits="userSpaceOnUse"
+                >
+                  <path
+                    d={`M ${Math.round(project.width / 16)} 0 L 0 0 0 ${Math.round(project.width / 16)}`}
+                    fill="none"
+                    stroke="rgba(148,163,184,0.14)"
+                    strokeWidth={1.5}
+                  />
+                </pattern>
+                <clipPath id={`vec_clip_${project.id}`}>
+                  <rect x={0} y={0} width={project.width} height={project.height} />
+                </clipPath>
+              </defs>
+
+              <rect
+                data-bg="1"
+                x={0}
+                y={0}
+                width={project.width}
+                height={project.height}
+                fill={project.bgColor}
+              />
+              {showGrid && (
+                <rect
+                  data-bg="1"
+                  x={0}
+                  y={0}
+                  width={project.width}
+                  height={project.height}
+                  fill={`url(#vec_grid_${project.id})`}
+                />
+              )}
+
+              {/* Shapes layer clipped to artboard */}
+              <g clipPath={`url(#vec_clip_${project.id})`}>
+                {shapes.map((s) => {
+                  if (s.visible === false) return null;
+                  const cx = s.x + s.width / 2;
+                  const cy = s.y + s.height / 2;
+                  const transform = s.rotation ? `rotate(${s.rotation} ${cx} ${cy})` : undefined;
+                  const dash = getStrokeDashArray(s.dash, s.strokeWidth);
+
+                  const onShapeDown = (e: PointerEvent<SVGElement>) => {
+                    if (e.button === 2 || tool !== 'select' || spaceDown) return;
+                    e.stopPropagation();
+                    let nextSel = selectedIds;
+                    if (e.shiftKey) {
+                      nextSel = selectedIds.includes(s.id)
+                        ? selectedIds.filter((id) => id !== s.id)
+                        : [...selectedIds, s.id];
+                      setSelectedIds(nextSel);
+                    } else if (!selectedIds.includes(s.id)) {
+                      nextSel = [s.id];
+                      setSelectedIds(nextSel);
+                    }
+                    if (s.locked) return;
+                    svgRef.current?.setPointerCapture(e.pointerId);
+                    const pt = toSvgPt(e.clientX, e.clientY);
+                    const origShapes: Record<string, StudioVectorShape> = {};
+                    for (const item of shapesRef.current) {
+                      if (nextSel.includes(item.id) && !item.locked) {
+                        origShapes[item.id] = {
+                          ...item,
+                          points: item.points ? item.points.map((p) => ({ ...p })) : undefined,
+                        };
+                      }
+                    }
+                    pushHistory(shapesRef.current);
+                    dragRef.current = {
+                      mode: 'move',
+                      startX: pt.x,
+                      startY: pt.y,
+                      origShapes,
+                    };
+                  };
+
+                  return (
+                    <g
+                      key={s.id}
+                      opacity={s.opacity}
+                      transform={transform}
+                      onPointerDown={onShapeDown}
+                      onContextMenu={(e) => openShapeMenu(e, s)}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        if (s.locked) return;
+                        if (s.kind === 'text') setEditingTextId(s.id);
+                        else if (s.kind === 'path') {
+                          setSelectedIds([s.id]);
+                          setEditingPathId(editingPathId === s.id ? null : s.id);
+                        }
+                      }}
+                      className={tool === 'select' && !s.locked ? 'cursor-move' : undefined}
+                    >
+                      {s.kind === 'rect' && (
+                        <rect
+                          x={s.x}
+                          y={s.y}
+                          width={s.width}
+                          height={s.height}
+                          rx={s.radius || 0}
+                          fill={s.fill}
+                          stroke={s.stroke}
+                          strokeWidth={s.strokeWidth}
+                          strokeDasharray={dash}
+                        />
+                      )}
+                      {s.kind === 'ellipse' && (
+                        <ellipse
+                          cx={cx}
+                          cy={cy}
+                          rx={s.width / 2}
+                          ry={s.height / 2}
+                          fill={s.fill}
+                          stroke={s.stroke}
+                          strokeWidth={s.strokeWidth}
+                          strokeDasharray={dash}
+                        />
+                      )}
+                      {s.kind === 'star' && (
+                        <polygon
+                          points={buildPolygonPoints(
+                            cx,
+                            cy,
+                            s.width / 2,
+                            s.height / 2,
+                            s.sides || 5,
+                            true,
+                            s.innerRadius ?? 0.45
+                          )}
+                          fill={s.fill}
+                          stroke={s.stroke}
+                          strokeWidth={s.strokeWidth}
+                          strokeLinejoin="round"
+                          strokeDasharray={dash}
+                        />
+                      )}
+                      {s.kind === 'polygon' && (
+                        <polygon
+                          points={buildPolygonPoints(cx, cy, s.width / 2, s.height / 2, s.sides || 6, false)}
+                          fill={s.fill}
+                          stroke={s.stroke}
+                          strokeWidth={s.strokeWidth}
+                          strokeLinejoin="round"
+                          strokeDasharray={dash}
+                        />
+                      )}
+                      {s.kind === 'line' && (
+                        <>
+                          {/* Generous invisible hit stroke */}
+                          <line
+                            x1={s.x}
+                            y1={s.y}
+                            x2={s.x + s.width}
+                            y2={s.y + s.height}
+                            stroke="transparent"
+                            strokeWidth={Math.max(24, s.strokeWidth + 18)}
+                            strokeLinecap="round"
+                          />
+                          <line
+                            x1={s.x}
+                            y1={s.y}
+                            x2={s.x + s.width}
+                            y2={s.y + s.height}
+                            stroke={s.stroke}
+                            strokeWidth={Math.max(2, s.strokeWidth)}
+                            strokeLinecap="round"
+                            strokeDasharray={dash}
+                          />
+                        </>
+                      )}
+                      {s.kind === 'path' && s.points && s.points.length > 1 && (
+                        <>
+                          <path
+                            d={buildVectorPathD(s.points, Boolean(s.smooth), Boolean(s.closed))}
+                            fill={s.closed ? 'transparent' : 'none'}
+                            stroke="transparent"
+                            strokeWidth={Math.max(24, s.strokeWidth + 18)}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                          <path
+                            d={buildVectorPathD(s.points, Boolean(s.smooth), Boolean(s.closed))}
+                            fill={s.closed && s.fill && s.fill !== 'none' ? s.fill : 'none'}
+                            stroke={s.stroke}
+                            strokeWidth={Math.max(0, s.strokeWidth)}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeDasharray={dash}
+                          />
+                        </>
+                      )}
+                      {s.kind === 'text' && (
+                        <text
+                          x={s.x}
+                          y={s.y + (s.fontSize || 48)}
+                          fill={s.fill === 'none' ? '#FFFFFF' : s.fill}
+                          fontSize={s.fontSize || 48}
+                          fontWeight={s.fontWeight || 700}
+                          fontFamily="Plus Jakarta Sans, sans-serif"
+                        >
+                          {s.text || 'Vetor'}
+                        </text>
+                      )}
+                    </g>
+                  );
+                })}
+              </g>
+
+              {/* Smart Snap Guides */}
+              {snapGuides.map((g, idx) =>
+                g.axis === 'x' ? (
+                  <line
+                    key={`gx_${idx}`}
+                    x1={g.pos}
+                    y1={0}
+                    x2={g.pos}
+                    y2={project.height}
+                    stroke={g.kind === 'center' ? '#F472B6' : '#38BDF8'}
+                    strokeWidth={strokeUi}
+                    strokeDasharray={`${strokeUi * 4} ${strokeUi * 3}`}
+                    pointerEvents="none"
+                  />
+                ) : (
+                  <line
+                    key={`gy_${idx}`}
+                    x1={0}
+                    y1={g.pos}
+                    x2={project.width}
+                    y2={g.pos}
+                    stroke={g.kind === 'center' ? '#F472B6' : '#38BDF8'}
+                    strokeWidth={strokeUi}
+                    strokeDasharray={`${strokeUi * 4} ${strokeUi * 3}`}
+                    pointerEvents="none"
+                  />
+                )
+              )}
+
+              {/* Selection outlines + 8 Resize Handles + Rotation Knob */}
+              {selectedShapes.map((s) => {
+                if (s.visible === false) return null;
+                const cx = s.x + s.width / 2;
+                const cy = s.y + s.height / 2;
+                const transform = s.rotation ? `rotate(${s.rotation} ${cx} ${cy})` : undefined;
+                const single = selectedShapes.length === 1 && !s.locked;
+                const isNodeEdit = editingPathId === s.id && s.kind === 'path' && s.points;
+
+                if (isNodeEdit && s.points) {
+                  return (
+                    <g key={`nodes_${s.id}`} transform={transform}>
+                      <path
+                        d={buildVectorPathD(s.points, false, Boolean(s.closed))}
+                        fill="none"
+                        stroke="#60A5FA"
+                        strokeWidth={strokeUi * 0.8}
+                        strokeDasharray={`${strokeUi * 3} ${strokeUi * 2}`}
+                        pointerEvents="none"
+                      />
+                      {/* Midpoint insert handles */}
+                      {s.points.map((p, i) => {
+                        const nextIdx = i + 1;
+                        if (nextIdx >= s.points!.length && !s.closed) return null;
+                        const q = s.points![nextIdx % s.points!.length];
+                        const mx = (p.x + q.x) / 2;
+                        const my = (p.y + q.y) / 2;
+                        return (
+                          <circle
+                            key={`mid_${i}`}
+                            cx={mx}
+                            cy={my}
+                            r={handleSize * 0.36}
+                            fill="#0E1116"
+                            stroke="#93C5FD"
+                            strokeWidth={strokeUi * 0.8}
+                            className="cursor-pointer opacity-75 hover:opacity-100"
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                              const nextPts = [...s.points!];
+                              nextPts.splice(i + 1, 0, { x: Math.round(mx), y: Math.round(my) });
+                              commitShapes(
+                                shapesRef.current.map((it) =>
+                                  it.id === s.id ? recomputePathBounds(it, nextPts) : it
+                                )
+                              );
+                            }}
+                          />
+                        );
+                      })}
+                      {/* Draggable anchor nodes */}
+                      {s.points.map((p, i) => (
+                        <circle
+                          key={`pt_${i}`}
+                          cx={p.x}
+                          cy={p.y}
+                          r={handleSize * 0.56}
+                          fill="#FFFFFF"
+                          stroke="#3B82F6"
+                          strokeWidth={strokeUi}
+                          className="cursor-move"
+                          onPointerDown={(e) => {
+                            if (e.button === 2) return;
+                            e.stopPropagation();
+                            svgRef.current?.setPointerCapture(e.pointerId);
+                            pushHistory(shapesRef.current);
+                            dragRef.current = { mode: 'node', shapeId: s.id, pointIndex: i };
+                          }}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (s.points!.length <= 2) return;
+                            openMenu(
+                              e,
+                              [
+                                {
+                                  id: 'rm_pt',
+                                  label: 'Remover nó',
+                                  icon: <Trash2 className="w-3.5 h-3.5" />,
+                                  danger: true,
+                                  onSelect: () => {
+                                    const nextPts = s.points!.filter((_, idx) => idx !== i);
+                                    commitShapes(
+                                      shapesRef.current.map((it) =>
+                                        it.id === s.id ? recomputePathBounds(it, nextPts) : it
+                                      )
+                                    );
+                                  },
+                                },
+                              ],
+                              `Nó ${i + 1}`
+                            );
+                          }}
+                        />
+                      ))}
+                    </g>
+                  );
+                }
+
+                if (s.kind === 'line') {
+                  return (
+                    <g key={`sel_${s.id}`} transform={transform}>
+                      <line
+                        x1={s.x}
+                        y1={s.y}
+                        x2={s.x + s.width}
+                        y2={s.y + s.height}
+                        stroke="#60A5FA"
+                        strokeWidth={strokeUi}
+                        pointerEvents="none"
+                      />
+                      {single && (
+                        <>
+                          <circle
+                            cx={s.x}
+                            cy={s.y}
+                            r={handleSize * 0.55}
+                            fill="#FFFFFF"
+                            stroke="#3B82F6"
+                            strokeWidth={strokeUi}
+                            className="cursor-move"
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                              svgRef.current?.setPointerCapture(e.pointerId);
+                              const pt = toSvgPt(e.clientX, e.clientY);
+                              pushHistory(shapesRef.current);
+                              dragRef.current = {
+                                mode: 'resize',
+                                handle: 'w',
+                                startX: pt.x,
+                                startY: pt.y,
+                                orig: { ...s },
+                              };
+                            }}
+                          />
+                          <circle
+                            cx={s.x + s.width}
+                            cy={s.y + s.height}
+                            r={handleSize * 0.55}
+                            fill="#FFFFFF"
+                            stroke="#3B82F6"
+                            strokeWidth={strokeUi}
+                            className="cursor-move"
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                              svgRef.current?.setPointerCapture(e.pointerId);
+                              const pt = toSvgPt(e.clientX, e.clientY);
+                              pushHistory(shapesRef.current);
+                              dragRef.current = {
+                                mode: 'resize',
+                                handle: 'e',
+                                startX: pt.x,
+                                startY: pt.y,
+                                orig: { ...s },
+                              };
+                            }}
+                          />
+                        </>
+                      )}
+                    </g>
+                  );
+                }
+
+                const rotKnobY = s.y - handleSize * 2.8;
+                return (
+                  <g key={`sel_${s.id}`} transform={transform}>
+                    <rect
+                      x={s.x}
+                      y={s.y}
+                      width={Math.max(4, s.width)}
+                      height={Math.max(4, s.height)}
+                      fill="none"
+                      stroke={s.locked ? '#FBBF24' : '#3B82F6'}
+                      strokeWidth={strokeUi}
+                      pointerEvents="none"
+                    />
+                    {single && (
+                      <>
+                        {/* Rotation stem & knob */}
+                        <line
+                          x1={cx}
+                          y1={s.y}
+                          x2={cx}
+                          y2={rotKnobY}
+                          stroke="#3B82F6"
+                          strokeWidth={strokeUi}
+                          pointerEvents="none"
+                        />
+                        <circle
+                          cx={cx}
+                          cy={rotKnobY}
+                          r={handleSize * 0.52}
+                          fill="#FFFFFF"
+                          stroke="#3B82F6"
+                          strokeWidth={strokeUi}
+                          className="cursor-grab active:cursor-grabbing"
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            svgRef.current?.setPointerCapture(e.pointerId);
+                            const pt = toSvgPt(e.clientX, e.clientY);
+                            pushHistory(shapesRef.current);
+                            dragRef.current = {
+                              mode: 'rotate',
+                              cx,
+                              cy,
+                              startAngle: (Math.atan2(pt.y - cy, pt.x - cx) * 180) / Math.PI,
+                              origRotation: s.rotation,
+                              id: s.id,
+                            };
+                          }}
+                        />
+
+                        {/* 8 Resize handles */}
+                        {HANDLES.map((h) => {
+                          const pos = h.getPos(s);
+                          return (
+                            <rect
+                              key={h.id}
+                              x={pos.x - handleSize / 2}
+                              y={pos.y - handleSize / 2}
+                              width={handleSize}
+                              height={handleSize}
+                              rx={handleSize * 0.18}
+                              fill="#FFFFFF"
+                              stroke="#3B82F6"
+                              strokeWidth={strokeUi}
+                              style={{ cursor: h.cursor }}
+                              onPointerDown={(e) => {
+                                e.stopPropagation();
+                                svgRef.current?.setPointerCapture(e.pointerId);
+                                const pt = toSvgPt(e.clientX, e.clientY);
+                                pushHistory(shapesRef.current);
+                                dragRef.current = {
+                                  mode: 'resize',
+                                  handle: h.id,
+                                  startX: pt.x,
+                                  startY: pt.y,
+                                  orig: {
+                                    ...s,
+                                    points: s.points ? s.points.map((p) => ({ ...p })) : undefined,
+                                  },
+                                };
+                              }}
+                            />
+                          );
+                        })}
+                      </>
+                    )}
+                  </g>
+                );
+              })}
+
+              {/* Live freehand trail */}
+              {liveFreehand && liveFreehand.length > 1 && (
+                <path
+                  d={buildVectorPathD(liveFreehand, true, false)}
+                  fill="none"
+                  stroke={activeColor}
+                  strokeWidth={8}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  pointerEvents="none"
+                />
+              )}
+
+              {/* Live pen polyline preview */}
+              {tool === 'pen' && penPoints.length > 0 && (
+                <g pointerEvents="none">
+                  <path
+                    d={buildVectorPathD(
+                      penCursor ? [...penPoints, penCursor] : penPoints,
+                      false,
+                      false
+                    )}
+                    fill="none"
+                    stroke={activeColor}
+                    strokeWidth={Math.max(3, strokeUi * 1.5)}
+                    strokeDasharray={`${strokeUi * 4} ${strokeUi * 2}`}
+                  />
+                  {penPoints.map((p, i) => (
+                    <circle
+                      key={i}
+                      cx={p.x}
+                      cy={p.y}
+                      r={handleSize * 0.5}
+                      fill={i === 0 ? '#60A5FA' : '#FFFFFF'}
+                      stroke="#1D4ED8"
+                      strokeWidth={strokeUi}
+                    />
+                  ))}
+                </g>
+              )}
+
+              {/* Marquee box select */}
+              {marquee && (marquee.w > 2 || marquee.h > 2) && (
+                <rect
+                  x={marquee.x}
+                  y={marquee.y}
+                  width={marquee.w}
+                  height={marquee.h}
+                  fill="rgba(59,130,246,0.14)"
+                  stroke="#60A5FA"
+                  strokeWidth={strokeUi}
+                  pointerEvents="none"
+                />
+              )}
+            </svg>
+
+            {/* Inline double-click text overlay input */}
+            {editingTextId &&
+              (() => {
+                const tShape = shapes.find((s) => s.id === editingTextId && s.kind === 'text');
+                if (!tShape) return null;
+                return (
+                  <input
+                    autoFocus
+                    type="text"
+                    value={tShape.text || ''}
+                    onChange={(e) => updateShape(tShape.id, { text: e.target.value })}
+                    onBlur={() => setEditingTextId(null)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === 'Escape') setEditingTextId(null);
+                    }}
+                    style={{
+                      left: `${(tShape.x / project.width) * 100}%`,
+                      top: `${(tShape.y / project.height) * 100}%`,
+                      minWidth: '120px',
+                    }}
+                    className="absolute z-20 px-2 py-1 text-sm font-bold rounded bg-[#0E1116]/95 border border-[var(--cg-accent)] text-white shadow-xl focus:outline-none"
+                  />
+                );
+              })()}
+          </div>
+        </div>
+
+        {/* Bottom compact zoom & selection bar */}
+        <div className="z-10 flex items-center gap-2 text-[11px] font-mono text-[var(--cg-ink-muted)]">
+          <div className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)]">
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.max(0.25, +(z - 0.15).toFixed(2)))}
+              title="Diminuir zoom"
+              aria-label="Diminuir zoom"
+              className="p-1 hover:text-white"
+            >
+              <ZoomOut className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setZoom(1);
+                setPan({ x: 0, y: 0 });
+              }}
+              title="Ajustar (0)"
+              className="px-1.5 tabular-nums hover:text-white"
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.min(3, +(z + 0.15).toFixed(2)))}
+              title="Aumentar zoom"
+              aria-label="Aumentar zoom"
+              className="p-1 hover:text-white"
+            >
+              <ZoomIn className="w-3 h-3" />
+            </button>
+          </div>
+          {selectedIds.length > 0 && (
+            <span className="hidden sm:inline tabular-nums">
+              {selectedIds.length} sel.
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Desktop inspector */}
+      <aside className="hidden md:block w-72 shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-y-auto p-3.5">
+        {inspector}
+      </aside>
+
+      {/* Mobile slide-up inspector */}
+      {drawerOpen && (
+        <div
+          className="md:hidden fixed inset-0 z-40 bg-black/50 flex items-end"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setDrawerOpen(false);
+          }}
+        >
+          <div className="w-full max-h-[75vh] overflow-y-auto bg-[var(--cg-surface)] border-t border-[var(--cg-border)] rounded-t-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold">VectorCraft</span>
+              <button type="button" onClick={() => setDrawerOpen(false)} aria-label="Fechar">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {inspector}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

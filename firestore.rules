@@ -1,0 +1,256 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPublicUser(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.photoURL is string && data.photoURL.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateUserInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.email is string && data.email.size() <= 200
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserVaultMeta(data, userId) {
+      return data.keys().hasAll(['uid', 'activeUniverseId', 'spaceOrder', 'settings', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'activeUniverseId', 'spaceOrder', 'settings', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.activeUniverseId is string && data.activeUniverseId.size() <= 128
+        && data.spaceOrder is list && data.spaceOrder.size() <= 100
+        && data.settings is map
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserSpaceRecord(data, userId, spaceId) {
+      return data.keys().hasAll([
+          'uid', 'spaceId', 'name', 'modules', 'universe', 'notes', 'avatars', 'crossLinks', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'spaceId', 'name', 'modules', 'universe', 'notes', 'avatars', 'crossLinks', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.spaceId is string && data.spaceId == spaceId && isValidId(data.spaceId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.modules is list && data.modules.size() >= 1 && data.modules.size() <= 10
+        && data.universe is map
+        && data.notes is list && data.notes.size() <= 400
+        && data.avatars is list && data.avatars.size() <= 100
+        && data.crossLinks is list && data.crossLinks.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['roomId', 'senderId', 'senderName', 'senderPhoto', 'kind', 'text', 'createdAt'])
+        && data.keys().hasOnly([
+          'roomId', 'senderId', 'senderName', 'senderPhoto', 'kind', 'text',
+          'attachmentName', 'attachmentModule', 'attachmentSummary', 'attachmentDataUrl',
+          'inviteId', 'inviteGameId', 'createdAt'
+        ])
+        && data.roomId is string && data.roomId == 'global'
+        && data.senderId is string && data.senderId.size() <= 128 && data.senderId == request.auth.uid
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
+        && data.senderPhoto is string && data.senderPhoto.size() <= 500
+        && data.kind is string && (data.kind in ['text', 'file', 'game_invite'])
+        && data.text is string && data.text.size() <= 2000
+        && (!('attachmentName' in data) || (data.attachmentName is string && data.attachmentName.size() <= 140))
+        && (!('attachmentModule' in data) || (data.attachmentModule is string && data.attachmentModule.size() <= 40))
+        && (!('attachmentSummary' in data) || (data.attachmentSummary is string && data.attachmentSummary.size() <= 300))
+        && (!('attachmentDataUrl' in data) || (data.attachmentDataUrl is string && data.attachmentDataUrl.size() <= 180000))
+        && (!('inviteId' in data) || (data.inviteId is string && data.inviteId.size() <= 128))
+        && (!('inviteGameId' in data) || (data.inviteGameId is string && data.inviteGameId.size() <= 40))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidGameInvite(data) {
+      return data.keys().hasAll([
+          'roomId', 'gameId', 'gameLabel', 'hostId', 'hostName',
+          'guestId', 'guestName', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'gameId', 'gameLabel', 'hostId', 'hostName',
+          'guestId', 'guestName', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.roomId is string && data.roomId == 'global'
+        && data.gameId is string && (data.gameId in ['arkanyamon', 'xadrez', 'snake', 'dino', 'velha', 'memoria', 'tower_defense'])
+        && data.gameLabel is string && data.gameLabel.size() >= 1 && data.gameLabel.size() <= 60
+        && data.hostId is string && isValidId(data.hostId)
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 80
+        && data.guestId is string && data.guestId.size() <= 128
+        && data.guestName is string && data.guestName.size() <= 80
+        && data.status is string && (data.status in ['open', 'accepted', 'cancelled'])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if isSignedIn() && existing().uid == request.auth.uid;
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidPublicUser(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidPublicUser(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']);
+      allow delete: if false;
+
+      match /private/info {
+        allow get: if isValidId(userId) && isOwner(userId);
+        allow list: if false;
+        allow create: if isValidId(userId)
+          && isVerifiedUser()
+          && isOwner(userId)
+          && isValidPrivateUserInfo(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isVerifiedUser()
+          && isOwner(userId)
+          && isValidPrivateUserInfo(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /vault/meta {
+        allow get: if isValidId(userId) && isOwner(userId);
+        allow list: if false;
+        allow create: if isValidId(userId)
+          && isVerifiedUser()
+          && isOwner(userId)
+          && isValidUserVaultMeta(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isVerifiedUser()
+          && isOwner(userId)
+          && isValidUserVaultMeta(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['activeUniverseId', 'spaceOrder', 'settings', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /spaces/{spaceId} {
+        allow get: if isValidId(userId) && isValidId(spaceId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && existing().uid == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(spaceId)
+          && isVerifiedUser()
+          && isOwner(userId)
+          && isValidUserSpaceRecord(incoming(), userId, spaceId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(spaceId)
+          && isVerifiedUser()
+          && isOwner(userId)
+          && isValidUserSpaceRecord(incoming(), userId, spaceId)
+          && incoming().uid == existing().uid
+          && incoming().spaceId == existing().spaceId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'modules', 'universe', 'notes', 'avatars', 'crossLinks', 'updatedAt']);
+        allow delete: if isValidId(userId)
+          && isValidId(spaceId)
+          && isVerifiedUser()
+          && isOwner(userId);
+      }
+    }
+
+    match /chat_messages/{messageId} {
+      allow get: if isValidId(messageId) && isSignedIn() && existing().roomId == 'global';
+      allow list: if isSignedIn() && existing().roomId == 'global';
+      allow create: if isValidId(messageId)
+        && isVerifiedUser()
+        && isValidChatMessage(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(messageId)
+        && isVerifiedUser()
+        && existing().senderId == request.auth.uid;
+    }
+
+    match /game_invites/{inviteId} {
+      allow get: if isValidId(inviteId) && isSignedIn() && existing().roomId == 'global';
+      allow list: if isSignedIn() && existing().roomId == 'global';
+      allow create: if isValidId(inviteId)
+        && isVerifiedUser()
+        && isValidGameInvite(incoming())
+        && incoming().hostId == request.auth.uid
+        && incoming().guestId == ''
+        && incoming().guestName == ''
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(inviteId)
+        && isVerifiedUser()
+        && isValidGameInvite(incoming())
+        && existing().status == 'open'
+        && incoming().hostId == existing().hostId
+        && incoming().roomId == existing().roomId
+        && incoming().gameId == existing().gameId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            incoming().status == 'accepted'
+            && incoming().guestId == request.auth.uid
+            && incoming().guestName.size() >= 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['guestId', 'guestName', 'status', 'updatedAt'])
+          ) || (
+            existing().hostId == request.auth.uid
+            && incoming().status == 'cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(inviteId)
+        && isVerifiedUser()
+        && existing().hostId == request.auth.uid;
+    }
+  }
+}

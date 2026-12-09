@@ -1,0 +1,1854 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AudioLines,
+  Bell,
+  Bomb,
+  Cloud,
+  Disc3,
+  Download,
+  ExternalLink,
+  Flame,
+  Folder,
+  FolderPlus,
+  Footprints,
+  Heart,
+  Link2,
+  ListMusic,
+  MousePointerClick,
+  Music2,
+  Pause,
+  Play,
+  Plus,
+  Search,
+  SkipBack,
+  SkipForward,
+  Skull,
+  Sparkles,
+  Square,
+  Swords,
+  Trash2,
+  Upload,
+  Wand2,
+  Waves,
+  Wind,
+  Zap,
+} from 'lucide-react';
+import type {
+  MusicAlbum,
+  MusicSubTool,
+  MusicTrack,
+  MusicWorkspaceData,
+  SfxAudioItem,
+  SfxIconId,
+  StudioProject,
+} from '../../types/vault';
+import { createStudioProject } from '../../utils/craftLogic';
+import {
+  buildStreamingSearchUrl,
+  extractSpotifyEmbedUrl,
+  extractYouTubeEmbedUrl,
+  renderBeatPatternWav,
+  renderProceduralSfxWav,
+  SFX_DATABASE_PORTALS,
+  SFX_ICON_OPTIONS,
+  SFX_ONLINE_CATALOG,
+  type OnlineSfxCatalogItem,
+  type OnlineSfxCategory,
+} from '../../utils/musicLogic';
+import { deleteBlob, getBlob, saveBlob, triggerBlobDownload } from '../../store/blobDb';
+import { generateId } from '../../utils/vaultLogic';
+import { SoundCraftTab } from '../studio/SoundCraftTab';
+
+interface MusicModuleViewProps {
+  data: MusicWorkspaceData;
+  activeTool: MusicSubTool;
+  connectedEmail?: string;
+  onChangeTool: (tool: MusicSubTool) => void;
+  onUpdateData: (updater: (prev: MusicWorkspaceData) => MusicWorkspaceData) => void;
+  onNotify: (msg: string) => void;
+  onMajorChange?: () => void;
+}
+
+const MUSIC_TABS: Array<{ id: MusicSubTool; label: string; icon: typeof AudioLines }> = [
+  { id: 'estudio', label: 'Estúdio', icon: AudioLines },
+  { id: 'banco_sfx', label: 'Banco de SFX Online', icon: Wand2 },
+  { id: 'streaming', label: 'Spotify & YT Music', icon: Music2 },
+  { id: 'albuns', label: 'Álbuns (Vinil)', icon: Disc3 },
+  { id: 'sfx_pasta', label: 'Pastas de SFX', icon: Folder },
+];
+
+const SFX_CATEGORIES: Array<'Todos' | OnlineSfxCategory> = [
+  'Todos',
+  'Impactos',
+  'Magia',
+  'Natureza',
+  'Interface',
+  'Combate',
+  'Atmosfera',
+  'Sci-Fi',
+];
+
+const VINYL_COLORS = ['#111827', '#1E1B4B', '#3F1D2B', '#0F2922', '#292524', '#172554'];
+const LABEL_COLORS = ['#F59E0B', '#EC4899', '#3B82F6', '#10B981', '#A855F7', '#EF4444'];
+
+export function renderSfxGlyph(iconId: SfxIconId, className = 'w-4 h-4') {
+  switch (iconId) {
+    case 'explosion':
+      return <Bomb className={className} />;
+    case 'sword':
+      return <Swords className={className} />;
+    case 'spark':
+      return <Sparkles className={className} />;
+    case 'wind':
+      return <Wind className={className} />;
+    case 'footstep':
+      return <Footprints className={className} />;
+    case 'water':
+      return <Waves className={className} />;
+    case 'fire':
+      return <Flame className={className} />;
+    case 'thunder':
+      return <Zap className={className} />;
+    case 'bell':
+      return <Bell className={className} />;
+    case 'magic':
+      return <Wand2 className={className} />;
+    case 'laser':
+      return <Zap className={className} />;
+    case 'click':
+      return <MousePointerClick className={className} />;
+    case 'heart':
+      return <Heart className={className} />;
+    case 'skull':
+      return <Skull className={className} />;
+    case 'music':
+    default:
+      return <Music2 className={className} />;
+  }
+}
+
+export function MusicModuleView({
+  data,
+  activeTool,
+  connectedEmail,
+  onChangeTool,
+  onUpdateData,
+  onNotify,
+  onMajorChange,
+}: MusicModuleViewProps) {
+  // Studio adapter project for SoundCraftTab
+  const [studioProj, setStudioProj] = useState<StudioProject>(() => {
+    const p = createStudioProject('music_studio_tmp', 'Estúdio Musical', '1:1');
+    return { ...p, activeTab: 'sound' };
+  });
+  const [bpm, setBpm] = useState(112);
+  const [beatGrid, setBeatGrid] = useState<boolean[][]>(() => [
+    [true, false, false, false, true, false, false, false, true, false, false, false, true, false, false, false],
+    [false, false, false, false, true, false, false, false, false, false, false, false, true, false, false, false],
+    [true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false],
+    [true, false, false, true, false, false, true, false, false, false, true, false, false, true, false, false],
+    [false, false, false, false, false, false, false, false, true, false, false, false, false, false, true, false],
+  ]);
+
+  // Save modals / targets
+  const [targetAlbumId, setTargetAlbumId] = useState<string>(data.albums[0]?.id || '');
+  const [saveTrackTitle, setSaveTrackTitle] = useState('Nova Composição');
+  const [saveTrackArtist, setSaveTrackArtist] = useState('Artista do Espaço');
+
+  // Banco SFX state
+  const [sfxQuery, setSfxQuery] = useState('');
+  const [sfxCat, setSfxCat] = useState<'Todos' | OnlineSfxCategory>('Todos');
+  const [sfxFolderTarget, setSfxFolderTarget] = useState<string | null>(data.sfxFolders[0]?.id || null);
+  const [sfxSaveIcon, setSfxSaveIcon] = useState<SfxIconId>('explosion');
+
+  // Streaming (Spotify & YouTube Music)
+  const [emailInput, setEmailInput] = useState(data.streamingEmail || connectedEmail || '');
+  const [streamSearch, setStreamSearch] = useState('');
+  const [streamProvider, setStreamProvider] = useState<'spotify' | 'youtube_music'>('spotify');
+  const [streamLinkUrl, setStreamLinkUrl] = useState('');
+  const [streamLinkTitle, setStreamLinkTitle] = useState('');
+  const [streamLinkArtist, setStreamLinkArtist] = useState('');
+  const [previewEmbedUrl, setPreviewEmbedUrl] = useState<string | null>(null);
+
+  // Albums & Vinyl state
+  const [selectedAlbumId, setSelectedAlbumId] = useState<string>(data.albums[0]?.id || '');
+  const [newAlbumOpen, setNewAlbumOpen] = useState(false);
+  const [newAlbumTitle, setNewAlbumTitle] = useState('');
+  const [newAlbumArtist, setNewAlbumArtist] = useState('');
+  const [newAlbumGenre, setNewAlbumGenre] = useState('Trilha Sonora');
+  const [newAlbumVinylColor, setNewAlbumVinylColor] = useState(VINYL_COLORS[0]);
+  const [newAlbumLabelColor, setNewAlbumLabelColor] = useState(LABEL_COLORS[0]);
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
+  const [newPlaylistName, setNewPlaylistName] = useState('');
+
+  // SFX folders & icon editor
+  const [activeSfxFolderId, setActiveSfxFolderId] = useState<string | null | 'todas'>('todas');
+  const [newSfxFolderName, setNewSfxFolderName] = useState('');
+  const [editingIconSfxId, setEditingIconSfxId] = useState<string | null>(null);
+
+  // Global Audio Player state
+  const [playingTrackId, setPlayingTrackId] = useState<string | null>(data.activePlayerTrackId || null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [activeAudioUrl, setActiveAudioUrl] = useState<string | null>(null);
+  const [activeEmbedUrl, setActiveEmbedUrl] = useState<string | null>(null);
+  const [progressSec, setProgressSec] = useState(0);
+  const [durationSec, setDurationSec] = useState(0);
+
+  const audioElRef = useRef<HTMLAudioElement | null>(null);
+  const sfxPreviewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const sfxUploadInputRef = useRef<HTMLInputElement | null>(null);
+  const trackUploadInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!targetAlbumId && data.albums[0]) setTargetAlbumId(data.albums[0].id);
+    if (!selectedAlbumId && data.albums[0]) setSelectedAlbumId(data.albums[0].id);
+  }, [data.albums, targetAlbumId, selectedAlbumId]);
+
+  useEffect(() => {
+    return () => {
+      if (activeAudioUrl) URL.revokeObjectURL(activeAudioUrl);
+    };
+  }, [activeAudioUrl]);
+
+  const stopPreviewAudio = useCallback(() => {
+    if (sfxPreviewAudioRef.current) {
+      sfxPreviewAudioRef.current.pause();
+      sfxPreviewAudioRef.current = null;
+    }
+  }, []);
+
+  const playBlobOnce = useCallback(
+    (blob: Blob) => {
+      stopPreviewAudio();
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      sfxPreviewAudioRef.current = audio;
+      audio.onended = () => URL.revokeObjectURL(url);
+      void audio.play().catch(() => {
+        URL.revokeObjectURL(url);
+      });
+    },
+    [stopPreviewAudio]
+  );
+
+  const playTrack = useCallback(
+    async (track: MusicTrack) => {
+      if (activeAudioUrl) {
+        URL.revokeObjectURL(activeAudioUrl);
+        setActiveAudioUrl(null);
+      }
+      setPlayingTrackId(track.id);
+      onUpdateData((prev) => ({ ...prev, activePlayerTrackId: track.id }));
+
+      if (track.blobId) {
+        const blob = await getBlob(track.blobId);
+        if (!blob) {
+          onNotify('Áudio local da faixa não encontrado neste navegador.');
+          setIsPlaying(false);
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        setActiveEmbedUrl(null);
+        setActiveAudioUrl(url);
+        setIsPlaying(true);
+        setTimeout(() => {
+          void audioElRef.current?.play().catch(() => {});
+        }, 30);
+        return;
+      }
+
+      if (track.externalUrl) {
+        const embed =
+          extractSpotifyEmbedUrl(track.externalUrl) || extractYouTubeEmbedUrl(track.externalUrl);
+        if (embed) {
+          setActiveEmbedUrl(embed);
+          setIsPlaying(true);
+          return;
+        }
+      }
+      onNotify('Faixa sem arquivo de áudio vinculado.');
+    },
+    [activeAudioUrl, onNotify, onUpdateData]
+  );
+
+  const togglePlayPause = () => {
+    const el = audioElRef.current;
+    if (!el || !activeAudioUrl) {
+      if (data.tracks[0]) void playTrack(data.tracks[0]);
+      return;
+    }
+    if (el.paused) {
+      void el.play().catch(() => {});
+      setIsPlaying(true);
+    } else {
+      el.pause();
+      setIsPlaying(false);
+    }
+  };
+
+  const stepQueue = (dir: 1 | -1) => {
+    if (data.tracks.length === 0) return;
+    const idx = data.tracks.findIndex((t) => t.id === playingTrackId);
+    const nextIdx = idx === -1 ? 0 : (idx + dir + data.tracks.length) % data.tracks.length;
+    void playTrack(data.tracks[nextIdx]);
+  };
+
+  // --- Estúdio & Sequenciador ---
+  const handlePreviewBeat = () => {
+    const { blob } = renderBeatPatternWav(beatGrid, bpm);
+    playBlobOnce(blob);
+  };
+
+  const handleLoadBeatIntoStudio = async () => {
+    const { blob, duration } = renderBeatPatternWav(beatGrid, bpm);
+    const blobId = generateId('audb');
+    await saveBlob(blobId, blob, { name: 'beat_sintetizado.wav', type: 'audio/wav' });
+    setStudioProj((prev) => ({
+      ...prev,
+      audioTrack: {
+        id: generateId('aud'),
+        name: `Batida ${bpm} BPM`,
+        blobId,
+        duration,
+        trimStart: 0,
+        trimEnd: duration,
+        gain: 1,
+        fadeIn: 0,
+        fadeOut: 0.05,
+        speed: 1,
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+        loop: false,
+      },
+    }));
+    onNotify('Batida carregada no editor de onda do Estúdio.');
+  };
+
+  const handleSaveStudioToAlbum = async () => {
+    if (!studioProj.audioTrack?.blobId) {
+      onNotify('Grave, importe ou carregue uma batida no Estúdio antes de salvar.');
+      return;
+    }
+    const albumId = targetAlbumId || data.albums[0]?.id;
+    if (!albumId) {
+      onNotify('Crie um álbum de vinil antes de salvar a música.');
+      return;
+    }
+    const newTrack: MusicTrack = {
+      id: generateId('trk'),
+      albumId,
+      title: saveTrackTitle.trim() || studioProj.audioTrack.name || 'Nova Faixa',
+      artist: saveTrackArtist.trim() || 'Artista do Espaço',
+      duration: Math.max(0.5, studioProj.audioTrack.trimEnd - studioProj.audioTrack.trimStart),
+      blobId: studioProj.audioTrack.blobId,
+      bpm,
+      source: 'estudio',
+      addedAt: new Date().toISOString(),
+    };
+    onUpdateData((prev) => ({
+      ...prev,
+      tracks: [newTrack, ...prev.tracks],
+      albums: prev.albums.map((a) =>
+        a.id === albumId ? { ...a, trackIds: [newTrack.id, ...a.trackIds] } : a
+      ),
+    }));
+    onMajorChange?.();
+    onNotify(`Faixa "${newTrack.title}" salva no disco de vinil.`);
+  };
+
+  const handleSaveStudioAsSfx = async () => {
+    if (!studioProj.audioTrack?.blobId) {
+      onNotify('Carregue ou grave um áudio no Estúdio primeiro.');
+      return;
+    }
+    const iconMeta = SFX_ICON_OPTIONS.find((o) => o.id === sfxSaveIcon) || SFX_ICON_OPTIONS[0];
+    const item: SfxAudioItem = {
+      id: generateId('sfx'),
+      name: saveTrackTitle.trim() || studioProj.audioTrack.name || 'Efeito Editado',
+      folderId: sfxFolderTarget,
+      iconId: iconMeta.id,
+      color: iconMeta.color,
+      blobId: studioProj.audioTrack.blobId,
+      duration: Math.max(0.2, studioProj.audioTrack.trimEnd - studioProj.audioTrack.trimStart),
+      source: 'estudio',
+      category: 'Estúdio',
+      createdAt: new Date().toISOString(),
+    };
+    onUpdateData((prev) => ({
+      ...prev,
+      sfxItems: [item, ...prev.sfxItems],
+    }));
+    onMajorChange?.();
+    onNotify(`Áudio "${item.name}" salvo em Pastas de SFX.`);
+  };
+
+  // --- Banco de SFX Online ---
+  const filteredCatalog = useMemo(() => {
+    const q = sfxQuery.trim().toLowerCase();
+    return SFX_ONLINE_CATALOG.filter((item) => {
+      if (sfxCat !== 'Todos' && item.category !== sfxCat) return false;
+      if (!q) return true;
+      return (
+        item.name.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q)
+      );
+    });
+  }, [sfxQuery, sfxCat]);
+
+  const handlePreviewCatalogSfx = (item: OnlineSfxCatalogItem) => {
+    const { blob } = renderProceduralSfxWav(item.synthKind, item.durationSec);
+    playBlobOnce(blob);
+  };
+
+  const handleDownloadCatalogSfx = (item: OnlineSfxCatalogItem) => {
+    const { blob } = renderProceduralSfxWav(item.synthKind, item.durationSec);
+    triggerBlobDownload(`${item.name.toLowerCase().replace(/\s+/g, '_')}.wav`, blob);
+    onNotify(`WAV "${item.name}" baixado.`);
+  };
+
+  const handleEditCatalogSfxInStudio = async (item: OnlineSfxCatalogItem) => {
+    const { blob, duration } = renderProceduralSfxWav(item.synthKind, item.durationSec);
+    const blobId = generateId('audb');
+    await saveBlob(blobId, blob, { name: `${item.name}.wav`, type: 'audio/wav' });
+    setStudioProj((prev) => ({
+      ...prev,
+      audioTrack: {
+        id: generateId('aud'),
+        name: item.name,
+        blobId,
+        duration,
+        trimStart: 0,
+        trimEnd: duration,
+        gain: 1,
+        fadeIn: 0,
+        fadeOut: 0.05,
+        speed: 1,
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+        loop: false,
+      },
+    }));
+    setSaveTrackTitle(item.name);
+    onChangeTool('estudio');
+    onNotify(`"${item.name}" aberto no Estúdio para edição.`);
+  };
+
+  const handleSaveCatalogSfxToFolder = async (item: OnlineSfxCatalogItem) => {
+    const { blob, duration, waveformBars } = renderProceduralSfxWav(item.synthKind, item.durationSec);
+    const blobId = generateId('sfx');
+    await saveBlob(blobId, blob, { name: `${item.name}.wav`, type: 'audio/wav' });
+    const created: SfxAudioItem = {
+      id: generateId('sfx'),
+      name: item.name,
+      folderId: sfxFolderTarget,
+      iconId: item.iconId,
+      color: item.color,
+      blobId,
+      duration,
+      source: 'banco_online',
+      category: item.category,
+      waveformBars,
+      createdAt: new Date().toISOString(),
+    };
+    onUpdateData((prev) => ({
+      ...prev,
+      sfxItems: [created, ...prev.sfxItems],
+    }));
+    onMajorChange?.();
+    onNotify(`"${item.name}" salvo em Pastas de SFX.`);
+  };
+
+  // --- Streaming Spotify & YT Music ---
+  const handleSaveStreamingEmail = () => {
+    onUpdateData((prev) => ({ ...prev, streamingEmail: emailInput.trim() }));
+    onNotify(
+      emailInput.trim()
+        ? `Conta conectada para busca: ${emailInput.trim()}`
+        : 'E-mail de streaming limpo.'
+    );
+  };
+
+  const handlePreviewStreamLink = () => {
+    const embed =
+      extractSpotifyEmbedUrl(streamLinkUrl) || extractYouTubeEmbedUrl(streamLinkUrl);
+    if (!embed) {
+      onNotify('Cole um link válido de faixa/álbum do Spotify ou YouTube/YT Music.');
+      return;
+    }
+    setPreviewEmbedUrl(embed);
+  };
+
+  const handleAddStreamTrackToAlbum = () => {
+    const url = streamLinkUrl.trim();
+    if (!url) {
+      onNotify('Informe o link do Spotify ou YouTube Music.');
+      return;
+    }
+    const albumId = targetAlbumId || data.albums[0]?.id;
+    if (!albumId) return;
+    const isSpotify = url.toLowerCase().includes('spotify');
+    const trk: MusicTrack = {
+      id: generateId('trk'),
+      albumId,
+      title: streamLinkTitle.trim() || (isSpotify ? 'Faixa do Spotify' : 'Faixa do YT Music'),
+      artist: streamLinkArtist.trim() || 'Streaming Conectado',
+      duration: 180,
+      source: isSpotify ? 'spotify' : 'youtube_music',
+      externalUrl: url,
+      addedAt: new Date().toISOString(),
+    };
+    onUpdateData((prev) => ({
+      ...prev,
+      tracks: [trk, ...prev.tracks],
+      albums: prev.albums.map((a) =>
+        a.id === albumId ? { ...a, trackIds: [trk.id, ...a.trackIds] } : a
+      ),
+    }));
+    setStreamLinkTitle('');
+    setStreamLinkArtist('');
+    setStreamLinkUrl('');
+    onMajorChange?.();
+    onNotify(`"${trk.title}" adicionada ao álbum de vinil.`);
+  };
+
+  // --- Álbuns & Uploads ---
+  const handleCreateAlbum = () => {
+    const title = newAlbumTitle.trim();
+    if (!title) return;
+    const created: MusicAlbum = {
+      id: generateId('alb'),
+      title,
+      artist: newAlbumArtist.trim() || 'Artista do Espaço',
+      vinylColor: newAlbumVinylColor,
+      labelColor: newAlbumLabelColor,
+      year: String(new Date().getFullYear()),
+      genre: newAlbumGenre.trim() || 'Original',
+      trackIds: [],
+      createdAt: new Date().toISOString(),
+    };
+    onUpdateData((prev) => ({ ...prev, albums: [created, ...prev.albums] }));
+    setSelectedAlbumId(created.id);
+    setTargetAlbumId(created.id);
+    setNewAlbumTitle('');
+    setNewAlbumArtist('');
+    setNewAlbumOpen(false);
+    onMajorChange?.();
+    onNotify(`Álbum "${created.title}" prensado em vinil.`);
+  };
+
+  const handleUploadTrackToAlbum = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const albumId = selectedAlbumId || data.albums[0]?.id;
+    if (!albumId) return;
+    const added: MusicTrack[] = [];
+    for (const file of Array.from(files)) {
+      const blobId = generateId('trk');
+      await saveBlob(blobId, file, { name: file.name, type: file.type || 'audio/mpeg' });
+      added.push({
+        id: generateId('trk'),
+        albumId,
+        title: file.name.replace(/\.[^.]+$/, ''),
+        artist: selectedAlbum?.artist || 'Importado',
+        duration: 120,
+        blobId,
+        source: 'upload',
+        addedAt: new Date().toISOString(),
+      });
+    }
+    onUpdateData((prev) => ({
+      ...prev,
+      tracks: [...added, ...prev.tracks],
+      albums: prev.albums.map((a) =>
+        a.id === albumId
+          ? { ...a, trackIds: [...added.map((t) => t.id), ...a.trackIds] }
+          : a
+      ),
+    }));
+    onMajorChange?.();
+    onNotify(`${added.length} faixa(s) adicionada(s) ao álbum.`);
+  };
+
+  const handleUploadSfxFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const folderId = activeSfxFolderId === 'todas' ? null : activeSfxFolderId;
+    const iconMeta = SFX_ICON_OPTIONS.find((o) => o.id === sfxSaveIcon) || SFX_ICON_OPTIONS[0];
+    const items: SfxAudioItem[] = [];
+    for (const f of Array.from(files)) {
+      const blobId = generateId('sfx');
+      await saveBlob(blobId, f, { name: f.name, type: f.type || 'audio/wav' });
+      items.push({
+        id: generateId('sfx'),
+        name: f.name.replace(/\.[^.]+$/, ''),
+        folderId,
+        iconId: iconMeta.id,
+        color: iconMeta.color,
+        blobId,
+        duration: 2.0,
+        source: 'upload',
+        category: 'Importado',
+        createdAt: new Date().toISOString(),
+      });
+    }
+    onUpdateData((prev) => ({ ...prev, sfxItems: [...items, ...prev.sfxItems] }));
+    onMajorChange?.();
+    onNotify(`${items.length} efeito(s) sonoro(s) adicionado(s).`);
+  };
+
+  const selectedAlbum = useMemo(
+    () => data.albums.find((a) => a.id === selectedAlbumId) || data.albums[0] || null,
+    [data.albums, selectedAlbumId]
+  );
+
+  const selectedPlaylist = useMemo(
+    () => (selectedPlaylistId ? data.playlists.find((p) => p.id === selectedPlaylistId) || null : null),
+    [data.playlists, selectedPlaylistId]
+  );
+
+  const displayedTracks = useMemo(() => {
+    if (selectedPlaylist) {
+      return selectedPlaylist.trackIds
+        .map((id) => data.tracks.find((t) => t.id === id))
+        .filter((t): t is MusicTrack => Boolean(t));
+    }
+    if (selectedAlbum) {
+      return data.tracks.filter((t) => t.albumId === selectedAlbum.id);
+    }
+    return data.tracks;
+  }, [data.tracks, selectedAlbum, selectedPlaylist]);
+
+  const currentPlayingTrack = useMemo(
+    () => data.tracks.find((t) => t.id === playingTrackId) || null,
+    [data.tracks, playingTrackId]
+  );
+
+  const filteredSfxItems = useMemo(() => {
+    if (activeSfxFolderId === 'todas') return data.sfxItems;
+    return data.sfxItems.filter((s) => (s.folderId ?? null) === activeSfxFolderId);
+  }, [data.sfxItems, activeSfxFolderId]);
+
+  const sameEmailAsAccount =
+    Boolean(connectedEmail && data.streamingEmail) &&
+    connectedEmail?.trim().toLowerCase() === data.streamingEmail?.trim().toLowerCase();
+
+  return (
+    <div className="h-full flex flex-col overflow-hidden bg-[var(--cg-bg)]">
+      {/* Top navigation bar */}
+      <div className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-sidebar)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2">
+          <div className="w-7 h-7 rounded-lg bg-[#EC4899]/15 text-[#EC4899] flex items-center justify-center">
+            <Music2 className="w-4 h-4" />
+          </div>
+          <h1 className="text-sm font-semibold text-[var(--cg-ink)]">Módulo Músico</h1>
+        </div>
+
+        <nav
+          aria-label="Sub-ferramentas do módulo Músico"
+          className="flex flex-wrap items-center gap-1 bg-[var(--cg-bg)] p-1 rounded-xl border border-[var(--cg-border)]"
+        >
+          {MUSIC_TABS.map(({ id, label, icon: Icon }) => {
+            const active = activeTool === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onChangeTool(id)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap transition-colors ${
+                  active
+                    ? 'bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] border border-[var(--cg-border)]'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-transparent'
+                }`}
+              >
+                <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#EC4899]' : ''}`} />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      {/* Main Content */}
+      <div className="flex-1 min-h-0 overflow-y-auto">
+        {activeTool === 'estudio' && (
+          <div className="h-full flex flex-col">
+            {/* Quick save & Sequencer Strip */}
+            <div className="p-4 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-semibold text-[var(--cg-ink)]">
+                    Sequenciador de Batidas & Estúdio SoundCraft
+                  </h2>
+                  <p className="text-xs text-[var(--cg-ink-muted)]">
+                    Crie ritmos sintetizados, grave microfone ou edite qualquer faixa com ganho, EQ e corte.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-xs text-[var(--cg-ink-muted)]">
+                    <span>BPM</span>
+                    <input
+                      type="number"
+                      min={60}
+                      max={200}
+                      value={bpm}
+                      onChange={(e) => setBpm(Number(e.target.value) || 112)}
+                      className="w-16 px-2 py-1 rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] text-xs font-mono"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handlePreviewBeat}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    Ouvir batida
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleLoadBeatIntoStudio()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)]"
+                  >
+                    <AudioLines className="w-3.5 h-3.5" />
+                    Carregar no editor
+                  </button>
+                </div>
+              </div>
+
+              {/* 5x16 Step Matrix */}
+              <div className="overflow-x-auto">
+                <div className="min-w-[540px] space-y-1">
+                  {['Bumbo', 'Caixa', 'Chimbal', 'Dó 5', 'Mi 5'].map((label, rIdx) => (
+                    <div key={label} className="flex items-center gap-1.5">
+                      <span className="w-16 text-[11px] font-medium text-[var(--cg-ink-muted)] shrink-0">
+                        {label}
+                      </span>
+                      <div className="grid grid-cols-16 gap-1 flex-1">
+                        {beatGrid[rIdx].map((active, cIdx) => (
+                          <button
+                            key={cIdx}
+                            type="button"
+                            aria-label={`${label} passo ${cIdx + 1}`}
+                            onClick={() =>
+                              setBeatGrid((prev) =>
+                                prev.map((row, r) =>
+                                  r === rIdx ? row.map((v, c) => (c === cIdx ? !v : v)) : row
+                                )
+                              )
+                            }
+                            className={`h-5 rounded transition-colors ${
+                              active
+                                ? 'bg-[#EC4899] border border-[#F472B6]'
+                                : cIdx % 4 === 0
+                                ? 'bg-[#1D2430] border border-[#2D3647]'
+                                : 'bg-[#12161E] border border-[#222936]'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Save output controls */}
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--cg-border)]">
+                <input
+                  type="text"
+                  value={saveTrackTitle}
+                  onChange={(e) => setSaveTrackTitle(e.target.value)}
+                  placeholder="Nome da faixa ou SFX"
+                  className="px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] w-44"
+                />
+                <input
+                  type="text"
+                  value={saveTrackArtist}
+                  onChange={(e) => setSaveTrackArtist(e.target.value)}
+                  placeholder="Artista"
+                  className="px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] w-36"
+                />
+                <select
+                  value={targetAlbumId}
+                  onChange={(e) => setTargetAlbumId(e.target.value)}
+                  aria-label="Álbum de destino"
+                  className="px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                >
+                  {data.albums.map((alb) => (
+                    <option key={alb.id} value={alb.id}>
+                      Vinil: {alb.title}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => void handleSaveStudioToAlbum()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[#EC4899] text-white hover:bg-[#DB2777]"
+                >
+                  <Disc3 className="w-3.5 h-3.5" />
+                  Salvar no Álbum (Vinil)
+                </button>
+                <select
+                  value={sfxSaveIcon}
+                  onChange={(e) => setSfxSaveIcon(e.target.value as SfxIconId)}
+                  aria-label="Ícone do SFX"
+                  className="px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                >
+                  {SFX_ICON_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      Ícone: {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => void handleSaveStudioAsSfx()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                >
+                  <Folder className="w-3.5 h-3.5" />
+                  Salvar como SFX
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 min-h-[420px]">
+              <SoundCraftTab
+                project={studioProj}
+                onUpdate={(patch) => setStudioProj((prev) => ({ ...prev, ...patch }))}
+                onNotify={onNotify}
+              />
+            </div>
+          </div>
+        )}
+
+        {activeTool === 'banco_sfx' && (
+          <div className="max-w-6xl mx-auto p-6 space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-semibold text-[var(--cg-ink)]">
+                  Banco de Efeitos Sonoros & Databases Online
+                </h2>
+                <p className="text-xs text-[var(--cg-ink-muted)]">
+                  Ouça efeitos prontos, edite no Estúdio, baixe em WAV para o PC ou salve com ícone nas pastas do Espaço.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <select
+                  value={sfxFolderTarget || ''}
+                  onChange={(e) => setSfxFolderTarget(e.target.value || null)}
+                  aria-label="Pasta de destino para salvar SFX"
+                  className="px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                >
+                  <option value="">Sem pasta (raiz)</option>
+                  {data.sfxFolders.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      Pasta: {f.name}
+                    </option>
+                  ))}
+                </select>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[var(--cg-ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={sfxQuery}
+                    onChange={(e) => setSfxQuery(e.target.value)}
+                    placeholder="Buscar SFX..."
+                    className="pl-8 pr-3 py-1.5 text-xs rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)] w-52"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Category filter */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {SFX_CATEGORIES.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setSfxCat(c)}
+                  className={`px-3 py-1 text-xs rounded-lg border transition-colors ${
+                    sfxCat === c
+                      ? 'bg-[#EC4899]/15 border-[#EC4899] text-[#F472B6] font-medium'
+                      : 'bg-[var(--cg-surface)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  }`}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+
+            {/* Synthesized Ready-to-Use & Editable SFX Grid */}
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {filteredCatalog.map((item) => (
+                <div
+                  key={item.id}
+                  className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-4 space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
+                        style={{ backgroundColor: `${item.color}22`, color: item.color }}
+                      >
+                        {renderSfxGlyph(item.iconId, 'w-4 h-4')}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-[var(--cg-ink)] truncate">
+                          {item.name}
+                        </div>
+                        <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
+                          {item.category} · {item.durationSec.toFixed(1)}s · {item.sourceLabel}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-[var(--cg-ink-muted)] leading-relaxed">
+                    {item.description}
+                  </p>
+
+                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--cg-border)]">
+                    <button
+                      type="button"
+                      onClick={() => handlePreviewCatalogSfx(item)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)]"
+                    >
+                      <Play className="w-3 h-3" />
+                      Ouvir
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveCatalogSfxToFolder(item)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                    >
+                      <Plus className="w-3 h-3" />
+                      Salvar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleEditCatalogSfxInStudio(item)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                    >
+                      <AudioLines className="w-3 h-3" />
+                      Editar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadCatalogSfx(item)}
+                      title="Baixar WAV para o PC"
+                      className="p-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                    </button>
+                    <a
+                      href={item.externalSearchUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      title="Explorar variações online"
+                      className="p-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] ml-auto"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* External Sound Databases */}
+            <section className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-5 space-y-3">
+              <h3 className="text-sm font-semibold text-[var(--cg-ink)]">
+                Portais externos com milhares de áudios gratuitos (CC0)
+              </h3>
+              <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {SFX_DATABASE_PORTALS.map((portal) => (
+                  <a
+                    key={portal.name}
+                    href={portal.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] p-3.5 hover:border-[#EC4899] transition-colors block space-y-1"
+                  >
+                    <div className="flex items-center justify-between text-xs font-semibold text-[var(--cg-ink)]">
+                      <span>{portal.name}</span>
+                      <ExternalLink className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
+                    </div>
+                    <p className="text-[11px] text-[var(--cg-ink-muted)]">{portal.desc}</p>
+                  </a>
+                ))}
+              </div>
+            </section>
+          </div>
+        )}
+
+        {activeTool === 'streaming' && (
+          <div className="max-w-5xl mx-auto p-6 space-y-6">
+            <section className="rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-5 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-semibold text-[var(--cg-ink)]">
+                    Conexão Spotify & YouTube Music
+                  </h2>
+                  <p className="text-xs text-[var(--cg-ink-muted)]">
+                    Conecte o e-mail da sua conta para pesquisar faixas e importar referências musicais diretamente para os discos de vinil do Espaço.
+                  </p>
+                </div>
+                {sameEmailAsAccount && (
+                  <span className="inline-flex items-center gap-1.5 text-xs text-[#4ADE80]">
+                    <Cloud className="w-3.5 h-3.5" />
+                    Mesmo e-mail da conta conectada
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="email"
+                  value={emailInput}
+                  onChange={(e) => setEmailInput(e.target.value)}
+                  placeholder={connectedEmail || 'seu-email@gmail.com'}
+                  className="flex-1 min-w-[220px] px-3 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                />
+                {connectedEmail && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmailInput(connectedEmail);
+                      onUpdateData((prev) => ({ ...prev, streamingEmail: connectedEmail }));
+                      onNotify(`Vinculado ao e-mail ${connectedEmail}.`);
+                    }}
+                    className="px-3 py-2 text-xs rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                  >
+                    Usar e-mail do login
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleSaveStreamingEmail}
+                  className="px-4 py-2 text-xs font-medium rounded-lg bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)]"
+                >
+                  Conectar conta
+                </button>
+              </div>
+            </section>
+
+            {/* Pesquisar no Spotify / YouTube Music */}
+            <section className="rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-5 space-y-4">
+              <h3 className="text-sm font-semibold text-[var(--cg-ink)]">
+                Pesquisar músicas no Spotify ou YouTube Music
+              </h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1 p-1 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)]">
+                  <button
+                    type="button"
+                    onClick={() => setStreamProvider('spotify')}
+                    className={`px-3 py-1 text-xs rounded-md font-medium ${
+                      streamProvider === 'spotify'
+                        ? 'bg-[#1DB954] text-black'
+                        : 'text-[var(--cg-ink-muted)]'
+                    }`}
+                  >
+                    Spotify
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStreamProvider('youtube_music')}
+                    className={`px-3 py-1 text-xs rounded-md font-medium ${
+                      streamProvider === 'youtube_music'
+                        ? 'bg-[#EF4444] text-white'
+                        : 'text-[var(--cg-ink-muted)]'
+                    }`}
+                  >
+                    YouTube Music
+                  </button>
+                </div>
+
+                <input
+                  type="text"
+                  value={streamSearch}
+                  onChange={(e) => setStreamSearch(e.target.value)}
+                  placeholder="Nome da música, trilha, álbum ou artista..."
+                  className="flex-1 min-w-[200px] px-3 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                />
+                <a
+                  href={buildStreamingSearchUrl(streamProvider, streamSearch)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg bg-[#EC4899] text-white hover:bg-[#DB2777]"
+                >
+                  <Search className="w-3.5 h-3.5" />
+                  Pesquisar no {streamProvider === 'spotify' ? 'Spotify' : 'YT Music'}
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+            </section>
+
+            {/* Incorporar & Salvar faixa externa no disco */}
+            <section className="rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-5 space-y-4">
+              <h3 className="text-sm font-semibold text-[var(--cg-ink)]">
+                Incorporar & usar faixa/álbum no Espaço
+              </h3>
+              <div className="grid sm:grid-cols-2 gap-3">
+                <input
+                  type="url"
+                  value={streamLinkUrl}
+                  onChange={(e) => setStreamLinkUrl(e.target.value)}
+                  placeholder="Cole URL do Spotify (open.spotify.com/track/...) ou YouTube Music"
+                  className="sm:col-span-2 px-3 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                />
+                <input
+                  type="text"
+                  value={streamLinkTitle}
+                  onChange={(e) => setStreamLinkTitle(e.target.value)}
+                  placeholder="Título da música"
+                  className="px-3 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                />
+                <input
+                  type="text"
+                  value={streamLinkArtist}
+                  onChange={(e) => setStreamLinkArtist(e.target.value)}
+                  placeholder="Artista / Compositor"
+                  className="px-3 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handlePreviewStreamLink}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)]"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  Pré-visualizar player
+                </button>
+                <select
+                  value={targetAlbumId}
+                  onChange={(e) => setTargetAlbumId(e.target.value)}
+                  aria-label="Álbum de destino para faixa"
+                  className="px-2.5 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                >
+                  {data.albums.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      Álbum: {a.title}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={handleAddStreamTrackToAlbum}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)]"
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  Salvar no Disco de Vinil
+                </button>
+              </div>
+
+              {previewEmbedUrl && (
+                <div className="pt-2">
+                  <iframe
+                    src={previewEmbedUrl}
+                    title="Player incorporado"
+                    width="100%"
+                    height="152"
+                    allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+                    className="rounded-xl border border-[var(--cg-border)]"
+                  />
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {activeTool === 'albuns' && (
+          <div className="max-w-6xl mx-auto p-6 space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-semibold text-[var(--cg-ink)]">
+                  Discos de Vinil & Playlists
+                </h2>
+                <p className="text-xs text-[var(--cg-ink-muted)]">
+                  Organize suas músicas em álbuns com estética de vinil giratório e playlists estilo Spotify.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => trackUploadInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  Importar MP3/WAV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNewAlbumOpen((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg bg-[#EC4899] text-white hover:bg-[#DB2777]"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Novo Disco de Vinil
+                </button>
+                <input
+                  ref={trackUploadInputRef}
+                  type="file"
+                  accept="audio/*"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    void handleUploadTrackToAlbum(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+              </div>
+            </div>
+
+            {newAlbumOpen && (
+              <div className="rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-4 space-y-3">
+                <div className="grid sm:grid-cols-3 gap-3">
+                  <input
+                    type="text"
+                    value={newAlbumTitle}
+                    onChange={(e) => setNewAlbumTitle(e.target.value)}
+                    placeholder="Título do álbum..."
+                    className="px-3 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                  />
+                  <input
+                    type="text"
+                    value={newAlbumArtist}
+                    onChange={(e) => setNewAlbumArtist(e.target.value)}
+                    placeholder="Artista / Projeto..."
+                    className="px-3 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                  />
+                  <input
+                    type="text"
+                    value={newAlbumGenre}
+                    onChange={(e) => setNewAlbumGenre(e.target.value)}
+                    placeholder="Gênero (ex: Synthwave, RPG)"
+                    className="px-3 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-4 text-xs text-[var(--cg-ink-muted)]">
+                    <div className="flex items-center gap-1.5">
+                      <span>Cor do vinil:</span>
+                      {VINYL_COLORS.map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() => setNewAlbumVinylColor(c)}
+                          className={`w-5 h-5 rounded-full border-2 ${
+                            newAlbumVinylColor === c ? 'border-white scale-110' : 'border-transparent'
+                          }`}
+                          style={{ backgroundColor: c }}
+                          aria-label={`Cor do vinil ${c}`}
+                        />
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span>Rótulo:</span>
+                      {LABEL_COLORS.map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() => setNewAlbumLabelColor(c)}
+                          className={`w-5 h-5 rounded-full border-2 ${
+                            newAlbumLabelColor === c ? 'border-white scale-110' : 'border-transparent'
+                          }`}
+                          style={{ backgroundColor: c }}
+                          aria-label={`Cor do rótulo ${c}`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCreateAlbum}
+                    className="px-4 py-1.5 text-xs font-medium rounded-lg bg-[var(--cg-accent)] text-white"
+                  >
+                    Criar Disco
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Vinyl Disc Shelf */}
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {data.albums.map((alb) => {
+                const active = !selectedPlaylist && selectedAlbum?.id === alb.id;
+                const isThisAlbumPlaying =
+                  isPlaying && currentPlayingTrack?.albumId === alb.id;
+                const count = data.tracks.filter((t) => t.albumId === alb.id).length;
+                return (
+                  <button
+                    key={alb.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedPlaylistId(null);
+                      setSelectedAlbumId(alb.id);
+                    }}
+                    className={`group text-left rounded-2xl border p-4 transition-all ${
+                      active
+                        ? 'border-[#EC4899] bg-[var(--cg-surface)] shadow-lg'
+                        : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)]'
+                    }`}
+                  >
+                    {/* Vinyl record graphic */}
+                    <div className="relative mx-auto w-32 h-32 mb-3 flex items-center justify-center">
+                      <div
+                        className={`w-32 h-32 rounded-full shadow-xl border border-white/10 flex items-center justify-center transition-transform ${
+                          isThisAlbumPlaying ? 'animate-spin' : 'group-hover:rotate-12'
+                        }`}
+                        style={{
+                          animationDuration: isThisAlbumPlaying ? '4s' : undefined,
+                          background: `repeating-radial-gradient(circle at center, ${alb.vinylColor} 0px, ${alb.vinylColor} 3px, rgba(255,255,255,0.06) 4px, ${alb.vinylColor} 6px)`,
+                        }}
+                      >
+                        <div
+                          className="w-12 h-12 rounded-full border-2 border-black/40 flex items-center justify-center shadow-inner"
+                          style={{ backgroundColor: alb.labelColor }}
+                        >
+                          <div className="w-3 h-3 rounded-full bg-[#0E1116] border border-white/30" />
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-sm font-semibold text-[var(--cg-ink)] truncate">
+                      {alb.title}
+                    </div>
+                    <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
+                      {alb.artist} · {count} {count === 1 ? 'faixa' : 'faixas'}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Playlists + Tracklist */}
+            <div className="grid lg:grid-cols-[260px_1fr] gap-5">
+              {/* Playlists column */}
+              <aside className="rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-4 space-y-3">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[var(--cg-ink)]">
+                  <ListMusic className="w-4 h-4 text-[#1DB954]" />
+                  Playlists (Estilo Spotify)
+                </div>
+                <div className="space-y-1">
+                  {data.playlists.map((pl) => (
+                    <button
+                      key={pl.id}
+                      type="button"
+                      onClick={() => setSelectedPlaylistId(pl.id)}
+                      className={`w-full text-left px-3 py-2 rounded-lg text-xs flex items-center justify-between ${
+                        selectedPlaylistId === pl.id
+                          ? 'bg-[#1DB954]/15 text-[#4ADE80] font-medium'
+                          : 'text-[var(--cg-ink-muted)] hover:bg-[var(--cg-surface-soft)] hover:text-[var(--cg-ink)]'
+                      }`}
+                    >
+                      <span className="truncate">{pl.name}</span>
+                      <span className="font-mono text-[10px] opacity-75">{pl.trackIds.length}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1.5 pt-2 border-t border-[var(--cg-border)]">
+                  <input
+                    type="text"
+                    value={newPlaylistName}
+                    onChange={(e) => setNewPlaylistName(e.target.value)}
+                    placeholder="Nova playlist..."
+                    className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newPlaylistName.trim()) return;
+                      const created = {
+                        id: generateId('pl'),
+                        name: newPlaylistName.trim(),
+                        trackIds: [],
+                        createdAt: new Date().toISOString(),
+                      };
+                      onUpdateData((prev) => ({
+                        ...prev,
+                        playlists: [...prev.playlists, created],
+                      }));
+                      setSelectedPlaylistId(created.id);
+                      setNewPlaylistName('');
+                    }}
+                    className="p-1.5 rounded-lg bg-[var(--cg-accent)] text-white"
+                    aria-label="Criar playlist"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </aside>
+
+              {/* Tracklist */}
+              <div className="rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-base font-semibold text-[var(--cg-ink)]">
+                      {selectedPlaylist
+                        ? `Playlist: ${selectedPlaylist.name}`
+                        : selectedAlbum?.title || 'Todas as faixas'}
+                    </h3>
+                    <p className="text-xs text-[var(--cg-ink-muted)]">
+                      {selectedPlaylist
+                        ? `${displayedTracks.length} faixa(s) na fila`
+                        : `${selectedAlbum?.artist || ''} · ${selectedAlbum?.genre || ''}`}
+                    </p>
+                  </div>
+                </div>
+
+                {displayedTracks.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-[var(--cg-ink-muted)]">
+                    Nenhuma faixa neste disco ainda. Crie no Estúdio, importe MP3/WAV ou conecte faixas do Spotify / YouTube Music.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-[var(--cg-border)]">
+                    {displayedTracks.map((trk, idx) => {
+                      const active = playingTrackId === trk.id;
+                      return (
+                        <div
+                          key={trk.id}
+                          className={`py-2.5 px-2 flex items-center justify-between gap-3 rounded-lg transition-colors ${
+                            active ? 'bg-[#EC4899]/10' : 'hover:bg-[var(--cg-surface-soft)]'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => void playTrack(trk)}
+                              className="w-8 h-8 rounded-full bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] flex items-center justify-center text-[var(--cg-ink)] hover:border-[#EC4899] shrink-0"
+                              aria-label={`Tocar ${trk.title}`}
+                            >
+                              {active && isPlaying ? (
+                                <Pause className="w-3.5 h-3.5 text-[#EC4899]" />
+                              ) : (
+                                <Play className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-[var(--cg-ink)] truncate">
+                                {idx + 1}. {trk.title}
+                              </div>
+                              <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
+                                {trk.artist} ·{' '}
+                                {trk.source === 'spotify'
+                                  ? 'Spotify'
+                                  : trk.source === 'youtube_music'
+                                  ? 'YouTube Music'
+                                  : trk.source === 'estudio'
+                                  ? 'Estúdio O-Dirã'
+                                  : 'Arquivo local'}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {data.playlists[0] && (
+                              <button
+                                type="button"
+                                title="Adicionar à playlist"
+                                onClick={() => {
+                                  const targetPlId = selectedPlaylistId || data.playlists[0].id;
+                                  onUpdateData((prev) => ({
+                                    ...prev,
+                                    playlists: prev.playlists.map((p) =>
+                                      p.id === targetPlId && !p.trackIds.includes(trk.id)
+                                        ? { ...p, trackIds: [...p.trackIds, trk.id] }
+                                        : p
+                                    ),
+                                  }));
+                                  onNotify('Faixa adicionada à playlist.');
+                                }}
+                                className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[#4ADE80]"
+                              >
+                                <Heart className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              title="Remover faixa"
+                              onClick={() => {
+                                if (trk.blobId) void deleteBlob(trk.blobId);
+                                onUpdateData((prev) => ({
+                                  ...prev,
+                                  tracks: prev.tracks.filter((t) => t.id !== trk.id),
+                                  albums: prev.albums.map((a) => ({
+                                    ...a,
+                                    trackIds: a.trackIds.filter((id) => id !== trk.id),
+                                  })),
+                                  playlists: prev.playlists.map((p) => ({
+                                    ...p,
+                                    trackIds: p.trackIds.filter((id) => id !== trk.id),
+                                  })),
+                                }));
+                              }}
+                              className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTool === 'sfx_pasta' && (
+          <div className="max-w-6xl mx-auto p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-semibold text-[var(--cg-ink)]">
+                  Pastas & Efeitos Sonoros (com Ícone Escolhível)
+                </h2>
+                <p className="text-xs text-[var(--cg-ink-muted)]">
+                  Organize efeitos que não são música em pastas ou soltos, escolhendo um ícone representativo para cada áudio (explosão, espada, vento, etc.).
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={newSfxFolderName}
+                  onChange={(e) => setNewSfxFolderName(e.target.value)}
+                  placeholder="Nova pasta SFX..."
+                  className="px-3 py-1.5 text-xs rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)] w-40"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newSfxFolderName.trim()) return;
+                    const f = {
+                      id: generateId('sf'),
+                      name: newSfxFolderName.trim(),
+                      parentId: null,
+                      color: '#38BDF8',
+                      createdAt: new Date().toISOString(),
+                    };
+                    onUpdateData((prev) => ({
+                      ...prev,
+                      sfxFolders: [...prev.sfxFolders, f],
+                    }));
+                    setActiveSfxFolderId(f.id);
+                    setNewSfxFolderName('');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                >
+                  <FolderPlus className="w-3.5 h-3.5" />
+                  Criar pasta
+                </button>
+                <button
+                  type="button"
+                  onClick={() => sfxUploadInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)]"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  Importar SFX
+                </button>
+                <input
+                  ref={sfxUploadInputRef}
+                  type="file"
+                  accept="audio/*"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    void handleUploadSfxFiles(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* Folder bar */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveSfxFolderId('todas')}
+                className={`px-3 py-1.5 text-xs rounded-lg border ${
+                  activeSfxFolderId === 'todas'
+                    ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                    : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)]'
+                }`}
+              >
+                Todos ({data.sfxItems.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveSfxFolderId(null)}
+                className={`px-3 py-1.5 text-xs rounded-lg border ${
+                  activeSfxFolderId === null
+                    ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                    : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)]'
+                }`}
+              >
+                Soltos (sem pasta)
+              </button>
+              {data.sfxFolders.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setActiveSfxFolderId(f.id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border ${
+                    activeSfxFolderId === f.id
+                      ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                      : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)]'
+                  }`}
+                >
+                  <Folder className="w-3.5 h-3.5" style={{ color: f.color }} />
+                  <span>{f.name}</span>
+                </button>
+              ))}
+            </div>
+
+            {filteredSfxItems.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[var(--cg-border)] py-14 text-center space-y-2">
+                <p className="text-sm text-[var(--cg-ink-muted)]">
+                  Nenhum efeito sonoro nesta pasta ainda.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onChangeTool('banco_sfx')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg bg-[var(--cg-accent)] text-white"
+                >
+                  <Wand2 className="w-3.5 h-3.5" />
+                  Explorar Banco de SFX Online
+                </button>
+              </div>
+            ) : (
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {filteredSfxItems.map((sfx) => (
+                  <div
+                    key={sfx.id}
+                    className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-4 space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingIconSfxId((cur) => (cur === sfx.id ? null : sfx.id))
+                        }
+                        title="Trocar ícone deste SFX"
+                        className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border border-white/10 hover:scale-105 transition-transform"
+                        style={{ backgroundColor: `${sfx.color}22`, color: sfx.color }}
+                      >
+                        {renderSfxGlyph(sfx.iconId, 'w-5 h-5')}
+                      </button>
+
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm font-semibold text-[var(--cg-ink)] truncate">
+                          {sfx.name}
+                        </div>
+                        <div className="text-[11px] text-[var(--cg-ink-muted)]">
+                          {sfx.category} · {sfx.duration.toFixed(1)}s
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (sfx.blobId) {
+                            const blob = await getBlob(sfx.blobId);
+                            if (blob) playBlobOnce(blob);
+                          }
+                        }}
+                        className="p-2 rounded-lg bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)]"
+                        aria-label={`Ouvir ${sfx.name}`}
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    {editingIconSfxId === sfx.id && (
+                      <div className="p-2 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] grid grid-cols-5 gap-1">
+                        {SFX_ICON_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            title={opt.label}
+                            onClick={() => {
+                              onUpdateData((prev) => ({
+                                ...prev,
+                                sfxItems: prev.sfxItems.map((it) =>
+                                  it.id === sfx.id
+                                    ? { ...it, iconId: opt.id, color: opt.color }
+                                    : it
+                                ),
+                              }));
+                              setEditingIconSfxId(null);
+                            }}
+                            className={`p-1.5 rounded flex items-center justify-center hover:bg-[var(--cg-surface-soft)] ${
+                              sfx.iconId === opt.id ? 'ring-1 ring-[var(--cg-accent)]' : ''
+                            }`}
+                            style={{ color: opt.color }}
+                          >
+                            {renderSfxGlyph(opt.id, 'w-4 h-4')}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--cg-border)]">
+                      <select
+                        value={sfx.folderId || ''}
+                        onChange={(e) => {
+                          const nextFolder = e.target.value || null;
+                          onUpdateData((prev) => ({
+                            ...prev,
+                            sfxItems: prev.sfxItems.map((it) =>
+                              it.id === sfx.id ? { ...it, folderId: nextFolder } : it
+                            ),
+                          }));
+                        }}
+                        aria-label={`Pasta de ${sfx.name}`}
+                        className="px-2 py-1 text-[11px] rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] max-w-[140px]"
+                      >
+                        <option value="">Sem pasta</option>
+                        {data.sfxFolders.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.name}
+                          </option>
+                        ))}
+                      </select>
+
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          title="Baixar áudio"
+                          onClick={async () => {
+                            if (!sfx.blobId) return;
+                            const blob = await getBlob(sfx.blobId);
+                            if (blob) triggerBlobDownload(`${sfx.name}.wav`, blob);
+                          }}
+                          className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Excluir SFX"
+                          onClick={() => {
+                            if (sfx.blobId) void deleteBlob(sfx.blobId);
+                            onUpdateData((prev) => ({
+                              ...prev,
+                              sfxItems: prev.sfxItems.filter((it) => it.id !== sfx.id),
+                            }));
+                          }}
+                          className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Persistent Spotify-like Bottom Audio Player Bar */}
+      {(currentPlayingTrack || activeEmbedUrl) && (
+        <div className="border-t border-[var(--cg-border)] bg-[#0E1116] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <audio
+            ref={audioElRef}
+            src={activeAudioUrl || undefined}
+            onTimeUpdate={(e) => setProgressSec(e.currentTarget.currentTime)}
+            onLoadedMetadata={(e) => setDurationSec(e.currentTarget.duration || 0)}
+            onEnded={() => setIsPlaying(false)}
+          />
+
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className={`w-9 h-9 rounded-full bg-[#111827] border border-[#EC4899]/60 flex items-center justify-center shrink-0 ${
+                isPlaying ? 'animate-spin' : ''
+              }`}
+              style={{ animationDuration: '4s' }}
+            >
+              <Disc3 className="w-4 h-4 text-[#EC4899]" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-white truncate">
+                {currentPlayingTrack?.title || 'Player'}
+              </div>
+              <div className="text-[11px] text-[#94A3B8] truncate">
+                {currentPlayingTrack?.artist || ''}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => stepQueue(-1)}
+              className="p-1.5 text-[#94A3B8] hover:text-white"
+              aria-label="Faixa anterior"
+            >
+              <SkipBack className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={togglePlayPause}
+              className="w-8 h-8 rounded-full bg-white text-black flex items-center justify-center hover:scale-105 transition-transform"
+              aria-label={isPlaying ? 'Pausar' : 'Tocar'}
+            >
+              {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => stepQueue(1)}
+              className="p-1.5 text-[#94A3B8] hover:text-white"
+              aria-label="Próxima faixa"
+            >
+              <SkipForward className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                audioElRef.current?.pause();
+                setIsPlaying(false);
+                setPlayingTrackId(null);
+                setActiveEmbedUrl(null);
+              }}
+              className="p-1.5 text-[#94A3B8] hover:text-white"
+              aria-label="Parar reprodução"
+            >
+              <Square className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {activeAudioUrl && durationSec > 0 && (
+            <div className="flex items-center gap-2 text-[11px] font-mono text-[#94A3B8] min-w-[160px]">
+              <span>{Math.floor(progressSec)}s</span>
+              <input
+                type="range"
+                min={0}
+                max={durationSec}
+                value={progressSec}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  setProgressSec(val);
+                  if (audioElRef.current) audioElRef.current.currentTime = val;
+                }}
+                className="w-28 accent-[#EC4899]"
+              />
+              <span>{Math.floor(durationSec)}s</span>
+            </div>
+          )}
+
+          {activeEmbedUrl && (
+            <div className="w-full pt-1">
+              <iframe
+                src={activeEmbedUrl}
+                title="Stream ativo"
+                width="100%"
+                height="80"
+                allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+                className="rounded-lg border border-[var(--cg-border)]"
+              />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,2391 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type FormEvent,
+  type PointerEvent,
+} from 'react';
+import {
+  Box,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Film,
+  Folder,
+  FolderPlus,
+  GitFork,
+  Heart,
+  Image as ImageIcon,
+  LayoutGrid,
+  Link2,
+  List,
+  Loader2,
+  Maximize2,
+  Pencil,
+  Play,
+  Plus,
+  RotateCw,
+  Search,
+  SlidersHorizontal,
+  Star,
+  Tag,
+  Trash2,
+  Upload,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
+import type {
+  ArtModuleId,
+  GalleryFolder,
+  GalleryMediaItem,
+  GalleryWorkspaceData,
+  GenealogyMember,
+  GenealogyRelation,
+  LifeStatus,
+  MuseumGallery,
+  RelationKind,
+} from '../../types/vault';
+import { ART_MODULES } from '../../data/workspaceFormats';
+import { canRestore3DFromGalleryItem } from '../../utils/visualLogic';
+import { deleteBlob, getBlob, saveBlob, triggerBlobDownload } from '../../store/blobDb';
+import {
+  ensureGalleryFolderPath,
+  isSupportedGalleryFile,
+} from '../../utils/workspaceExtrasLogic';
+import {
+  canMoveFolder,
+  FOLDER_COLORS,
+  getFolderChildren,
+  getFolderDescendantIds,
+  getFolderPath,
+} from '../../utils/folderLogic';
+import { formatBytesPt } from '../../utils/formatters';
+import { generateId } from '../../utils/vaultLogic';
+import { MediaImportModal } from '../MediaImportModal';
+
+export type GalleryTab = 'midia' | 'pessoas' | 'arvore';
+
+interface GalleryViewProps {
+  data: GalleryWorkspaceData;
+  activeTab?: GalleryTab;
+  onChangeTab?: (tab: GalleryTab) => void;
+  activeFolderId?: string | null;
+  onSelectFolder?: (id: string | null) => void;
+  onUpdateData: (updater: (prev: GalleryWorkspaceData) => GalleryWorkspaceData) => void;
+  onNotify: (msg: string) => void;
+  onEditInVisual?: (item: GalleryMediaItem) => void;
+  onOpenIn3D?: (item: GalleryMediaItem) => void;
+  onMajorChange?: () => void;
+}
+
+async function generateImageThumb(
+  blob: Blob,
+  maxDim = 360
+): Promise<{ dataUrl?: string; width?: number; height?: number }> {
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new window.Image();
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = url;
+    });
+    const w = img.naturalWidth || 1;
+    const h = img.naturalHeight || 1;
+    const scale = Math.min(1, maxDim / Math.max(w, h));
+    const cw = Math.max(1, Math.round(w * scale));
+    const ch = Math.max(1, Math.round(h * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = cw;
+    canvas.height = ch;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return { width: w, height: h };
+    ctx.drawImage(img, 0, 0, cw, ch);
+    return { dataUrl: canvas.toDataURL('image/jpeg', 0.72), width: w, height: h };
+  } catch {
+    return {};
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function generateVideoThumb(
+  blob: Blob
+): Promise<{ dataUrl?: string; duration?: number; width?: number; height?: number }> {
+  const url = URL.createObjectURL(blob);
+  const video = document.createElement('video');
+  try {
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'metadata';
+    video.src = url;
+    await new Promise<void>((resolve, reject) => {
+      const timer = window.setTimeout(resolve, 2500);
+      video.onloadeddata = () => {
+        window.clearTimeout(timer);
+        resolve();
+      };
+      video.onerror = () => {
+        window.clearTimeout(timer);
+        reject(new Error('video err'));
+      };
+    });
+    if (video.duration && Number.isFinite(video.duration) && video.duration > 0.5) {
+      video.currentTime = Math.min(1, video.duration * 0.2);
+      await new Promise<void>((resolve) => {
+        const timer = window.setTimeout(resolve, 900);
+        video.onseeked = () => {
+          window.clearTimeout(timer);
+          resolve();
+        };
+      });
+    }
+    const w = video.videoWidth || 320;
+    const h = video.videoHeight || 180;
+    const scale = Math.min(1, 360 / Math.max(w, h));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(w * scale));
+    canvas.height = Math.max(1, Math.round(h * scale));
+    const ctx = canvas.getContext('2d');
+    let dataUrl: string | undefined;
+    if (ctx && video.videoWidth > 0) {
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+    }
+    return {
+      dataUrl,
+      duration: Number.isFinite(video.duration) ? Math.round(video.duration) : undefined,
+      width: video.videoWidth || undefined,
+      height: video.videoHeight || undefined,
+    };
+  } catch {
+    return {};
+  } finally {
+    video.onloadeddata = null;
+    video.onerror = null;
+    video.onseeked = null;
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+    URL.revokeObjectURL(url);
+  }
+}
+
+interface DroppedFileEntry {
+  file: File;
+  relativePath: string;
+}
+
+type FsEntry = {
+  isFile: boolean;
+  isDirectory: boolean;
+  name: string;
+  file?: (cb: (f: File) => void, err?: () => void) => void;
+  createReader?: () => {
+    readEntries: (cb: (entries: FsEntry[]) => void, err?: () => void) => void;
+  };
+};
+
+async function collectEntriesRecursive(entry: FsEntry, prefix = ''): Promise<DroppedFileEntry[]> {
+  if (entry.isFile && entry.file) {
+    return new Promise((resolve) => {
+      entry.file!(
+        (f) => resolve([{ file: f, relativePath: prefix ? `${prefix}/${f.name}` : f.name }]),
+        () => resolve([])
+      );
+    });
+  }
+  if (entry.isDirectory && entry.createReader) {
+    const reader = entry.createReader();
+    const allChildren: FsEntry[] = [];
+    while (true) {
+      const batch = await new Promise<FsEntry[]>((resolve) => {
+        reader.readEntries(
+          (res) => resolve(res),
+          () => resolve([])
+        );
+      });
+      if (batch.length === 0) break;
+      allChildren.push(...batch);
+    }
+    const nextPrefix = prefix ? `${prefix}/${entry.name}` : entry.name;
+    const nested: DroppedFileEntry[] = [];
+    for (const child of allChildren) {
+      const sub = await collectEntriesRecursive(child, nextPrefix);
+      nested.push(...sub);
+    }
+    return nested;
+  }
+  return [];
+}
+
+function formatDuration(sec?: number): string {
+  if (!sec || !Number.isFinite(sec)) return '0:00';
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+const RELATION_STYLES: Record<RelationKind, { label: string; color: string; dashed?: boolean }> = {
+  filiacao: { label: 'Filiação', color: '#60a5fa' },
+  uniao: { label: 'União', color: '#fb7185' },
+  adocao: { label: 'Adoção', color: '#34d399', dashed: true },
+  alianca: { label: 'Vínculo', color: '#fbbf24', dashed: true },
+};
+
+const PERSON_COLORS = [
+  '#38bdf8',
+  '#818cf8',
+  '#34d399',
+  '#fb7185',
+  '#fbbf24',
+  '#c084fc',
+  '#f97316',
+  '#94a3b8',
+];
+
+export function GalleryView({
+  data,
+  activeTab: controlledTab,
+  onChangeTab,
+  activeFolderId: controlledFolderId,
+  onSelectFolder,
+  onUpdateData,
+  onNotify,
+  onEditInVisual,
+  onOpenIn3D,
+  onMajorChange,
+}: GalleryViewProps) {
+  const [internalTab, setInternalTab] = useState<GalleryTab>('midia');
+  const [internalFolderId, setInternalFolderId] = useState<string | null>(null);
+  const tab = controlledTab ?? internalTab;
+  const setTab = onChangeTab ?? setInternalTab;
+  const currentFolderId = controlledFolderId !== undefined ? controlledFolderId : internalFolderId;
+  const setCurrentFolderId = onSelectFolder ?? setInternalFolderId;
+
+  const [query, setQuery] = useState('');
+  const [kindFilter, setKindFilter] = useState<'all' | 'image' | 'video'>('all');
+  const [personFilter, setPersonFilter] = useState<string>('all');
+  const [onlyFav, setOnlyFav] = useState(false);
+  const [includeSubfolders, setIncludeSubfolders] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+  const [uploading, setUploading] = useState<{ done: number; total: number } | null>(null);
+  const [lightboxId, setLightboxId] = useState<string | null>(null);
+  const [mediaModalOpen, setMediaModalOpen] = useState(false);
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('');
+  const [creatingGallery, setCreatingGallery] = useState(false);
+  const [newGalleryName, setNewGalleryName] = useState('');
+  const [editingPerson, setEditingPerson] = useState<GenealogyMember | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
+  const viewMode = data.viewMode || 'grid';
+  const galleries = useMemo(() => data.galleries || [], [data.galleries]);
+  const activeGalleryId = data.activeGalleryId ?? null;
+
+  const setActiveGalleryId = (gid: string | null) => {
+    onUpdateData((prev) => ({ ...prev, activeGalleryId: gid }));
+    setCurrentFolderId(null);
+  };
+
+  const handleCreateGallery = () => {
+    const clean = newGalleryName.trim();
+    if (!clean) {
+      setCreatingGallery(false);
+      return;
+    }
+    const created: MuseumGallery = {
+      id: generateId('mgal'),
+      name: clean,
+      createdAt: new Date().toISOString(),
+    };
+    onUpdateData((prev) => ({
+      ...prev,
+      galleries: [...(prev.galleries || []), created],
+      activeGalleryId: created.id,
+    }));
+    setCurrentFolderId(null);
+    setNewGalleryName('');
+    setCreatingGallery(false);
+    onNotify(`Galeria "${clean}" criada no Museu.`);
+  };
+
+  const handleDeleteGallery = (gid: string) => {
+    onUpdateData((prev) => ({
+      ...prev,
+      galleries: (prev.galleries || []).filter((g) => g.id !== gid),
+      activeGalleryId: prev.activeGalleryId === gid ? null : prev.activeGalleryId,
+      items: prev.items.map((i) => (i.galleryId === gid ? { ...i, galleryId: null } : i)),
+      folders: prev.folders.map((f) => (f.galleryId === gid ? { ...f, galleryId: null } : f)),
+    }));
+    setCurrentFolderId(null);
+  };
+
+  const scopedFolders = useMemo(
+    () =>
+      activeGalleryId
+        ? data.folders.filter((f) => f.galleryId === activeGalleryId)
+        : data.folders,
+    [data.folders, activeGalleryId]
+  );
+
+  const breadcrumb = useMemo(
+    () => getFolderPath(scopedFolders, currentFolderId),
+    [scopedFolders, currentFolderId]
+  );
+
+  const childFolders = useMemo(
+    () => getFolderChildren(scopedFolders, currentFolderId),
+    [scopedFolders, currentFolderId]
+  );
+
+  const visibleItems = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const isFiltering = Boolean(q || kindFilter !== 'all' || personFilter !== 'all' || onlyFav || includeSubfolders);
+    const allowedFolders =
+      currentFolderId === null
+        ? null
+        : includeSubfolders || personFilter !== 'all' || q
+          ? new Set([currentFolderId, ...getFolderDescendantIds(scopedFolders, currentFolderId)])
+          : new Set([currentFolderId]);
+
+    return data.items
+      .filter((it) => {
+        if (activeGalleryId && it.galleryId !== activeGalleryId) return false;
+        if (currentFolderId === null) {
+          if (!isFiltering && it.folderId !== null) return false;
+        } else if (allowedFolders && !allowedFolders.has(it.folderId || '')) {
+          return false;
+        }
+        if (kindFilter !== 'all' && it.kind !== kindFilter) return false;
+        if (onlyFav && !it.favorite) return false;
+        if (personFilter !== 'all' && !it.personIds.includes(personFilter)) return false;
+        if (q) {
+          const hay = `${it.name} ${it.relativePath} ${it.description || ''} ${it.location || ''} ${it.tags.join(' ')}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => (b.takenAt || b.addedAt).localeCompare(a.takenAt || a.addedAt));
+  }, [
+    activeGalleryId,
+    currentFolderId,
+    scopedFolders,
+    data.items,
+    includeSubfolders,
+    kindFilter,
+    onlyFav,
+    personFilter,
+    query,
+  ]);
+
+  const countFolderItems = useCallback(
+    (folderId: string) => {
+      const ids = getFolderDescendantIds(data.folders, folderId);
+      ids.add(folderId);
+      return data.items.filter((i) => i.folderId && ids.has(i.folderId)).length;
+    },
+    [data.folders, data.items]
+  );
+
+  const ingestEntries = useCallback(
+    async (entries: DroppedFileEntry[], baseFolderId: string | null) => {
+      const valid = entries
+        .map((e) => ({ ...e, kind: isSupportedGalleryFile(e.file) }))
+        .filter((e): e is DroppedFileEntry & { kind: 'image' | 'video' } => e.kind !== null);
+      if (valid.length === 0) {
+        onNotify('Nenhuma foto ou vídeo compatível encontrado.');
+        return;
+      }
+
+      setUploading({ done: 0, total: valid.length });
+      let workingFolders = [...data.folders];
+      const createdItems: GalleryMediaItem[] = [];
+      const toUpload: Array<{ itemId: string; blobId: string; file: File; name: string }> = [];
+
+      try {
+        for (let i = 0; i < valid.length; i++) {
+          const entry = valid[i];
+          setUploading({ done: i, total: valid.length });
+          try {
+            const prevFolderIds = new Set(workingFolders.map((f) => f.id));
+            const pathRes = ensureGalleryFolderPath(
+              workingFolders,
+              baseFolderId,
+              entry.relativePath
+            );
+            workingFolders = pathRes.folders.map((f) =>
+              !prevFolderIds.has(f.id) && activeGalleryId
+                ? { ...f, galleryId: activeGalleryId }
+                : f
+            );
+            const itemId = generateId('gm');
+            const blobId = `gal_${itemId}`;
+            const mime =
+              entry.file.type || (entry.kind === 'video' ? 'video/mp4' : 'image/jpeg');
+            await saveBlob(blobId, entry.file, { name: pathRes.fileName, type: mime });
+
+            const meta =
+              entry.kind === 'image'
+                ? await generateImageThumb(entry.file)
+                : await generateVideoThumb(entry.file);
+
+            const takenAt = entry.file.lastModified
+              ? new Date(entry.file.lastModified).toISOString()
+              : new Date().toISOString();
+
+            createdItems.push({
+              id: itemId,
+              galleryId: activeGalleryId,
+              folderId: pathRes.folderId,
+              name: pathRes.fileName,
+              relativePath: entry.relativePath,
+              kind: entry.kind,
+              mimeType: mime,
+              size: entry.file.size,
+              blobId,
+              thumbDataUrl: meta.dataUrl,
+              width: meta.width,
+              height: meta.height,
+              duration:
+                'duration' in meta && typeof meta.duration === 'number' ? meta.duration : undefined,
+              takenAt,
+              tags: [],
+              personIds: personFilter !== 'all' ? [personFilter] : [],
+              favorite: false,
+              addedAt: new Date().toISOString(),
+            });
+            toUpload.push({ itemId, blobId, file: entry.file, name: pathRes.fileName });
+          } catch {
+            // Skip broken file without aborting entire folder upload
+          }
+        }
+
+        if (createdItems.length > 0) {
+          const finalFolders = workingFolders;
+          onUpdateData((prev) => {
+            const knownIds = new Set(prev.folders.map((f) => f.id));
+            const newFolders = finalFolders.filter((f) => !knownIds.has(f.id));
+            return {
+              ...prev,
+              folders: [...prev.folders, ...newFolders],
+              items: [...createdItems, ...prev.items],
+            };
+          });
+          onMajorChange?.();
+          onNotify(
+            createdItems.length === 1
+              ? `"${createdItems[0].name}" adicionado à galeria.`
+              : `${createdItems.length} arquivo(s) importado(s) preservando pastas.`
+          );
+        }
+      } finally {
+        setUploading(null);
+      }
+    },
+    [data.folders, onMajorChange, onNotify, onUpdateData, personFilter]
+  );
+
+  const handleDrop = async (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragActive(false);
+    const draggedItemId = e.dataTransfer.getData('application/x-gallery-item');
+    if (draggedItemId) return;
+
+    const dtItems = e.dataTransfer.items;
+    if (dtItems && dtItems.length > 0) {
+      const entries: DroppedFileEntry[] = [];
+      let usedEntryApi = false;
+      for (let i = 0; i < dtItems.length; i++) {
+        const it = dtItems[i] as DataTransferItem & { webkitGetAsEntry?: () => FsEntry | null };
+        const fsEntry = it.webkitGetAsEntry?.();
+        if (fsEntry) {
+          usedEntryApi = true;
+          const found = await collectEntriesRecursive(fsEntry);
+          entries.push(...found);
+        }
+      }
+      if (usedEntryApi && entries.length > 0) {
+        await ingestEntries(entries, currentFolderId);
+        return;
+      }
+    }
+
+    if (e.dataTransfer.files?.length) {
+      const files = Array.from(e.dataTransfer.files).map((f) => ({
+        file: f,
+        relativePath: (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name,
+      }));
+      await ingestEntries(files, currentFolderId);
+    }
+  };
+
+  const handleCreateFolder = (e: FormEvent) => {
+    e.preventDefault();
+    const clean = newFolderName.trim();
+    if (!clean) return;
+    const folder: GalleryFolder = {
+      id: generateId('gf'),
+      galleryId: activeGalleryId,
+      name: clean,
+      parentId: currentFolderId,
+      createdAt: new Date().toISOString(),
+    };
+    onUpdateData((prev) => ({ ...prev, folders: [...prev.folders, folder] }));
+    onMajorChange?.();
+    setNewFolderName('');
+    setNewFolderOpen(false);
+  };
+
+  const handleDeleteFolder = async (folder: GalleryFolder) => {
+    const desc = getFolderDescendantIds(data.folders, folder.id);
+    desc.add(folder.id);
+    const victimItems = data.items.filter((i) => i.folderId && desc.has(i.folderId));
+    for (const v of victimItems) {
+      await deleteBlob(v.blobId);
+    }
+    onUpdateData((prev) => ({
+      ...prev,
+      folders: prev.folders.filter((f) => !desc.has(f.id)),
+      items: prev.items.filter((i) => !i.folderId || !desc.has(i.folderId)),
+    }));
+    if (currentFolderId && desc.has(currentFolderId)) setCurrentFolderId(folder.parentId);
+    onMajorChange?.();
+    onNotify(`Pasta "${folder.name}" removida.`);
+  };
+
+  const handleDeleteItem = async (item: GalleryMediaItem) => {
+    await deleteBlob(item.blobId);
+    if (lightboxId === item.id) setLightboxId(null);
+    onUpdateData((prev) => ({
+      ...prev,
+      items: prev.items.filter((i) => i.id !== item.id),
+    }));
+    onNotify(`"${item.name}" removido.`);
+  };
+
+  const handleMoveItemToFolder = (itemId: string, targetFolderId: string | null) => {
+    onUpdateData((prev) => ({
+      ...prev,
+      items: prev.items.map((i) => (i.id === itemId ? { ...i, folderId: targetFolderId } : i)),
+    }));
+  };
+
+  const handleMoveFolder = (folderId: string, targetParentId: string | null) => {
+    if (!canMoveFolder(data.folders, folderId, targetParentId)) return;
+    onUpdateData((prev) => ({
+      ...prev,
+      folders: prev.folders.map((f) =>
+        f.id === folderId ? { ...f, parentId: targetParentId } : f
+      ),
+    }));
+  };
+
+  // Timeline grouping
+  const timelineGroups = useMemo(() => {
+    const map = new Map<string, GalleryMediaItem[]>();
+    for (const item of visibleItems) {
+      const iso = item.takenAt || item.addedAt;
+      const dt = new Date(iso);
+      const label = Number.isFinite(dt.getTime())
+        ? new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(dt)
+        : 'Sem data';
+      const arr = map.get(label);
+      if (arr) arr.push(item);
+      else map.set(label, [item]);
+    }
+    return Array.from(map.entries());
+  }, [visibleItems]);
+
+  const lightboxIndex = useMemo(
+    () => (lightboxId ? visibleItems.findIndex((i) => i.id === lightboxId) : -1),
+    [lightboxId, visibleItems]
+  );
+
+  return (
+    <div
+      className="h-full flex flex-col overflow-hidden bg-[var(--cg-bg)] relative"
+      onDragOver={(e) => {
+        if (tab !== 'midia') return;
+        e.preventDefault();
+        if (!dragActive && !e.dataTransfer.types.includes('application/x-gallery-item')) {
+          setDragActive(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDragActive(false);
+      }}
+      onDrop={(e) => {
+        if (tab === 'midia') void handleDrop(e);
+      }}
+    >
+      {/* Hidden inputs */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept="image/*,video/*"
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files?.length) {
+            const list = Array.from(e.target.files).map((f) => ({
+              file: f,
+              relativePath: f.name,
+            }));
+            void ingestEntries(list, currentFolderId);
+          }
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={folderInputRef}
+        type="file"
+        multiple
+        {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files?.length) {
+            const list = Array.from(e.target.files).map((f) => ({
+              file: f,
+              relativePath:
+                (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name,
+            }));
+            void ingestEntries(list, currentFolderId);
+          }
+          e.target.value = '';
+        }}
+      />
+
+      {/* Museu: Galerias Strip */}
+      <div className="px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)]/60 flex items-center gap-1.5 overflow-x-auto shrink-0">
+        <button
+          type="button"
+          onClick={() => setActiveGalleryId(null)}
+          className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+            activeGalleryId === null
+              ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/35'
+              : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04] border border-transparent'
+          }`}
+        >
+          Todas as galerias ({data.items.length})
+        </button>
+        {galleries.map((g) => {
+          const count = data.items.filter((i) => i.galleryId === g.id).length;
+          const active = activeGalleryId === g.id;
+          return (
+            <div key={g.id} className="inline-flex items-center group">
+              <button
+                type="button"
+                onClick={() => setActiveGalleryId(g.id)}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+                  active
+                    ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/35'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04] border border-transparent'
+                }`}
+              >
+                {g.name} <span className="font-mono text-[10px] opacity-65">({count})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDeleteGallery(g.id)}
+                title="Remover galeria"
+                className="opacity-0 group-hover:opacity-100 p-0.5 text-[var(--cg-ink-muted)] hover:text-rose-400"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          );
+        })}
+        {creatingGallery ? (
+          <input
+            type="text"
+            autoFocus
+            value={newGalleryName}
+            onChange={(e) => setNewGalleryName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleCreateGallery();
+              if (e.key === 'Escape') {
+                setCreatingGallery(false);
+                setNewGalleryName('');
+              }
+            }}
+            onBlur={handleCreateGallery}
+            placeholder="Nome da galeria..."
+            className="px-2 py-1 text-xs rounded-md bg-[var(--cg-bg)] border border-[var(--cg-accent)] text-[var(--cg-ink)] focus:outline-none w-36"
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={() => setCreatingGallery(true)}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04] whitespace-nowrap"
+          >
+            <Plus className="w-3 h-3" />
+            <span>Nova galeria</span>
+          </button>
+        )}
+      </div>
+
+      {/* Top Navigation & Controls */}
+      <div className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center gap-2 shrink-0">
+        {/* Sub-mode switcher: Fotos (raiz), Pessoas, Árvore */}
+        <div className="flex items-center bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] rounded-lg p-0.5">
+          <button
+            type="button"
+            onClick={() => setTab('midia')}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium ${
+              tab === 'midia'
+                ? 'bg-[var(--cg-accent)] text-white'
+                : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+            }`}
+          >
+            <ImageIcon className="w-3.5 h-3.5" />
+            <span>Mídia</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('pessoas')}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium ${
+              tab === 'pessoas'
+                ? 'bg-[var(--cg-accent)] text-white'
+                : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>Pessoas</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('arvore')}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium ${
+              tab === 'arvore'
+                ? 'bg-[var(--cg-accent)] text-white'
+                : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+            }`}
+          >
+            <GitFork className="w-3.5 h-3.5" />
+            <span>Árvore</span>
+          </button>
+        </div>
+
+        {tab === 'midia' && (
+          <>
+            <div className="relative flex-1 min-w-[140px] max-w-xs">
+              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--cg-ink-muted)]" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Buscar fotos e vídeos..."
+                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+              />
+            </div>
+
+            <select
+              value={kindFilter}
+              onChange={(e) => setKindFilter(e.target.value as 'all' | 'image' | 'video')}
+              aria-label="Tipo de mídia"
+              className="px-2 py-1.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+            >
+              <option value="all">Tudo</option>
+              <option value="image">Fotos</option>
+              <option value="video">Vídeos</option>
+            </select>
+
+            {data.people.length > 0 && (
+              <select
+                value={personFilter}
+                onChange={(e) => setPersonFilter(e.target.value)}
+                aria-label="Filtrar por pessoa"
+                className="px-2 py-1.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] max-w-[140px]"
+              >
+                <option value="all">Todas pessoas</option>
+                {data.people.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <div className="ml-auto flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setOnlyFav((v) => !v)}
+                title="Favoritos"
+                className={`p-1.5 rounded-lg border ${
+                  onlyFav
+                    ? 'border-[var(--cg-accent)] text-[#fbbf24] bg-[var(--cg-accent-soft)]'
+                    : 'border-transparent text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                <Star className="w-3.5 h-3.5" fill={onlyFav ? 'currentColor' : 'none'} />
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateData((prev) => ({
+                    ...prev,
+                    viewMode:
+                      viewMode === 'grid'
+                        ? 'timeline'
+                        : viewMode === 'timeline'
+                          ? 'list'
+                          : 'grid',
+                  }))
+                }
+                title={`Modo: ${viewMode}`}
+                className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+              >
+                {viewMode === 'timeline' ? (
+                  <Calendar className="w-3.5 h-3.5" />
+                ) : viewMode === 'list' ? (
+                  <List className="w-3.5 h-3.5" />
+                ) : (
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setNewFolderOpen(true)}
+                title="Nova pasta"
+                className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+              >
+                <FolderPlus className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setMediaModalOpen(true)}
+                title="Importar por URL / Pinterest ou arquivo"
+                className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => folderInputRef.current?.click()}
+                title="Enviar pasta inteira (mantém subpastas)"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+              >
+                <Folder className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Pasta</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                title="Enviar fotos ou vídeos"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Enviar</span>
+              </button>
+            </div>
+          </>
+        )}
+
+        {tab === 'pessoas' && (
+          <div className="ml-auto flex items-center gap-2">
+            <span className="text-xs font-mono text-[var(--cg-ink-muted)] tabular-nums">
+              {data.people.length} pessoa(s)
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setEditingPerson({
+                  id: generateId('person'),
+                  name: '',
+                  epithet: '',
+                  house: '',
+                  birthYear: '',
+                  deathYear: '',
+                  status: 'vivo',
+                  generation: 0,
+                  x: 160 + (data.people.length % 5) * 210,
+                  y: 120 + Math.floor(data.people.length / 5) * 160,
+                  color: PERSON_COLORS[data.people.length % PERSON_COLORS.length],
+                  notes: '',
+                })
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white text-xs font-medium"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>Cadastrar pessoa</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Upload Progress Strip */}
+      {uploading && (
+        <div className="px-4 py-1.5 border-b border-[var(--cg-border)] bg-[var(--cg-accent-soft)] flex items-center gap-3 text-xs">
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--cg-accent-text)]" />
+          <span className="text-[var(--cg-ink)] font-mono tabular-nums">
+            Importando {uploading.done}/{uploading.total}...
+          </span>
+          <div className="flex-1 h-1.5 rounded-full bg-black/30 overflow-hidden">
+            <div
+              className="h-full bg-[var(--cg-accent)] transition-all"
+              style={{
+                width: `${Math.round((uploading.done / Math.max(1, uploading.total)) * 100)}%`,
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* TAB 1: MEDIA & NESTED FOLDERS */}
+      {tab === 'midia' && (
+        <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+          {/* Folder Breadcrumb */}
+          <div className="px-4 py-2 border-b border-[var(--cg-border)]/70 flex items-center gap-1 text-xs overflow-x-auto shrink-0 bg-[var(--cg-surface)]/40">
+            <button
+              type="button"
+              onClick={() => setCurrentFolderId(null)}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                const iid = e.dataTransfer.getData('application/x-gallery-item');
+                const fid = e.dataTransfer.getData('application/x-gallery-folder');
+                if (iid) handleMoveItemToFolder(iid, null);
+                if (fid) handleMoveFolder(fid, null);
+              }}
+              className={`px-2 py-0.5 rounded hover:bg-[var(--cg-surface-soft)] ${
+                currentFolderId === null
+                  ? 'text-[var(--cg-ink)] font-medium'
+                  : 'text-[var(--cg-ink-muted)]'
+              }`}
+            >
+              Raiz
+            </button>
+            {breadcrumb.map((f) => (
+              <div key={f.id} className="inline-flex items-center gap-1 shrink-0">
+                <ChevronRight className="w-3 h-3 text-[var(--cg-ink-muted)]" />
+                <button
+                  type="button"
+                  onClick={() => setCurrentFolderId(f.id)}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    const iid = e.dataTransfer.getData('application/x-gallery-item');
+                    const fid = e.dataTransfer.getData('application/x-gallery-folder');
+                    if (iid) handleMoveItemToFolder(iid, f.id);
+                    if (fid) handleMoveFolder(fid, f.id);
+                  }}
+                  className={`px-2 py-0.5 rounded hover:bg-[var(--cg-surface-soft)] ${
+                    f.id === currentFolderId
+                      ? 'text-[var(--cg-ink)] font-medium'
+                      : 'text-[var(--cg-ink-muted)]'
+                  }`}
+                >
+                  {f.name}
+                </button>
+              </div>
+            ))}
+
+            <div className="ml-auto flex items-center gap-2 shrink-0 text-[11px] text-[var(--cg-ink-muted)]">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeSubfolders}
+                  onChange={(e) => setIncludeSubfolders(e.target.checked)}
+                  className="accent-[var(--cg-accent)]"
+                />
+                <span>Incluir subpastas</span>
+              </label>
+              <span className="font-mono tabular-nums">{visibleItems.length}</span>
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
+            {/* Inline new folder form */}
+            {newFolderOpen && (
+              <form
+                onSubmit={handleCreateFolder}
+                className="flex items-center gap-2 p-2.5 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-accent)]/50 max-w-md"
+              >
+                <FolderPlus className="w-4 h-4 text-[var(--cg-accent-text)]" />
+                <input
+                  autoFocus
+                  type="text"
+                  value={newFolderName}
+                  onChange={(e) => setNewFolderName(e.target.value)}
+                  placeholder="Nome da pasta..."
+                  className="flex-1 bg-transparent text-xs text-[var(--cg-ink)] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="px-2.5 py-1 rounded-lg bg-[var(--cg-accent)] text-white text-xs"
+                >
+                  Criar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNewFolderOpen(false)}
+                  className="p-1 text-[var(--cg-ink-muted)]"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </form>
+            )}
+
+            {/* Subfolders grid */}
+            {childFolders.length > 0 && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+                {childFolders.map((folder) => {
+                  const total = countFolderItems(folder.id);
+                  return (
+                    <div
+                      key={folder.id}
+                      draggable
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData('application/x-gallery-folder', folder.id);
+                      }}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={(e) => {
+                        e.stopPropagation();
+                        const iid = e.dataTransfer.getData('application/x-gallery-item');
+                        const fid = e.dataTransfer.getData('application/x-gallery-folder');
+                        if (iid) handleMoveItemToFolder(iid, folder.id);
+                        if (fid && fid !== folder.id) handleMoveFolder(fid, folder.id);
+                      }}
+                      onClick={() => setCurrentFolderId(folder.id)}
+                      className="group p-3 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[var(--cg-accent)] cursor-pointer transition-all flex items-center gap-2.5 relative"
+                    >
+                      <Folder
+                        className="w-5 h-5 shrink-0"
+                        style={{ color: folder.color || 'var(--cg-accent-text)' }}
+                        fill="currentColor"
+                        fillOpacity={0.2}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-medium text-[var(--cg-ink)] truncate">
+                          {folder.name}
+                        </div>
+                        <div className="text-[10px] font-mono tabular-nums text-[var(--cg-ink-muted)]">
+                          {total}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleDeleteFolder(folder);
+                        }}
+                        title="Excluir pasta"
+                        className="opacity-0 group-hover:opacity-100 p-1 rounded text-[var(--cg-ink-muted)] hover:text-[#FCA5A5] transition-opacity"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Empty state */}
+            {data.items.length === 0 && childFolders.length === 0 ? (
+              <div className="min-h-[340px] flex items-center justify-center">
+                <div className="flex flex-col items-center gap-4 p-8 rounded-2xl border border-dashed border-[var(--cg-border)] bg-[var(--cg-surface)]/50 max-w-md text-center">
+                  <div className="w-12 h-12 rounded-2xl bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] flex items-center justify-center">
+                    <ImageIcon className="w-6 h-6" />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => folderInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--cg-accent)] text-white text-xs font-medium hover:bg-[var(--cg-accent-hover)]"
+                    >
+                      <Folder className="w-4 h-4" />
+                      <span>Enviar pasta inteira</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                    >
+                      <Upload className="w-4 h-4" />
+                      <span>Arquivos</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMediaModalOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                    >
+                      <Link2 className="w-4 h-4" />
+                      <span>URL / Pinterest</span>
+                    </button>
+                  </div>
+                  <span className="text-[11px] font-mono text-[var(--cg-ink-muted)]">
+                    Arraste pastas ou arquivos · Fotos & Vídeos
+                  </span>
+                </div>
+              </div>
+            ) : visibleItems.length === 0 && childFolders.length === 0 ? (
+              <div className="py-16 text-center text-xs text-[var(--cg-ink-muted)]">—</div>
+            ) : viewMode === 'timeline' ? (
+              <div className="space-y-6">
+                {timelineGroups.map(([monthLabel, list]) => (
+                  <div key={monthLabel} className="space-y-2.5">
+                    <h4 className="text-xs font-semibold capitalize text-[var(--cg-ink-muted)] sticky top-0 bg-[var(--cg-bg)]/90 py-1 z-10">
+                      {monthLabel} ({list.length})
+                    </h4>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
+                      {list.map((item) => (
+                        <MediaTile
+                          key={item.id}
+                          item={item}
+                          people={data.people}
+                          onOpen={() => setLightboxId(item.id)}
+                          onToggleFav={() =>
+                            onUpdateData((prev) => ({
+                              ...prev,
+                              items: prev.items.map((x) =>
+                                x.id === item.id ? { ...x, favorite: !x.favorite } : x
+                              ),
+                            }))
+                          }
+                          onDelete={() => void handleDeleteItem(item)}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : viewMode === 'list' ? (
+              <div className="divide-y divide-[var(--cg-border)] border border-[var(--cg-border)] rounded-xl overflow-hidden bg-[var(--cg-surface)]">
+                {visibleItems.map((item) => (
+                  <div
+                    key={item.id}
+                    onClick={() => setLightboxId(item.id)}
+                    className="flex items-center gap-3 px-3.5 py-2 hover:bg-[var(--cg-surface-soft)] cursor-pointer text-xs"
+                  >
+                    <div className="w-10 h-10 rounded-lg overflow-hidden bg-black/40 border border-[var(--cg-border)] shrink-0 flex items-center justify-center">
+                      {item.thumbDataUrl ? (
+                        <img src={item.thumbDataUrl} alt="" className="w-full h-full object-cover" />
+                      ) : item.kind === 'video' ? (
+                        <Film className="w-4 h-4 text-[var(--cg-ink-muted)]" />
+                      ) : (
+                        <ImageIcon className="w-4 h-4 text-[var(--cg-ink-muted)]" />
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="font-medium text-[var(--cg-ink)] truncate">{item.name}</div>
+                      <div className="text-[11px] font-mono text-[var(--cg-ink-muted)] truncate">
+                        {item.kind === 'video' ? `Vídeo · ${formatDuration(item.duration)}` : 'Foto'} ·{' '}
+                        {formatBytesPt(item.size)}
+                        {item.personIds.length > 0 ? ` · ${item.personIds.length} pessoa(s)` : ''}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleDeleteItem(item);
+                      }}
+                      className="p-1.5 text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5">
+                {visibleItems.map((item) => (
+                  <MediaTile
+                    key={item.id}
+                    item={item}
+                    people={data.people}
+                    onOpen={() => setLightboxId(item.id)}
+                    onToggleFav={() =>
+                      onUpdateData((prev) => ({
+                        ...prev,
+                        items: prev.items.map((x) =>
+                          x.id === item.id ? { ...x, favorite: !x.favorite } : x
+                        ),
+                      }))
+                    }
+                    onDelete={() => void handleDeleteItem(item)}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: PEOPLE DIRECTORY */}
+      {tab === 'pessoas' && (
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+          {data.people.length === 0 ? (
+            <div className="h-full min-h-[300px] flex flex-col items-center justify-center gap-3 text-center">
+              <Users className="w-9 h-9 text-[var(--cg-ink-muted)] opacity-60" />
+              <button
+                type="button"
+                onClick={() =>
+                  setEditingPerson({
+                    id: generateId('person'),
+                    name: '',
+                    epithet: '',
+                    house: '',
+                    birthYear: '',
+                    deathYear: '',
+                    status: 'vivo',
+                    generation: 0,
+                    x: 200,
+                    y: 140,
+                    color: PERSON_COLORS[0],
+                    notes: '',
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--cg-accent)] text-white text-xs font-medium"
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>Cadastrar primeira pessoa</span>
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+              {data.people.map((person) => {
+                const photoCount = data.items.filter((i) => i.personIds.includes(person.id)).length;
+                return (
+                  <div
+                    key={person.id}
+                    className="group rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-hidden flex flex-col"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPersonFilter(person.id);
+                        setIncludeSubfolders(true);
+                        setTab('midia');
+                      }}
+                      title="Ver fotos desta pessoa"
+                      className="p-4 flex flex-col items-center gap-2.5 hover:bg-[var(--cg-surface-soft)]/70 transition-colors"
+                    >
+                      <div
+                        className="w-20 h-20 rounded-full overflow-hidden border-2 flex items-center justify-center text-xl font-semibold text-white shrink-0"
+                        style={{
+                          borderColor: person.color,
+                          backgroundColor: `${person.color}33`,
+                        }}
+                      >
+                        {person.portraitUrl ? (
+                          <img
+                            src={person.portraitUrl}
+                            alt={person.name}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          (person.name || '?').slice(0, 1).toUpperCase()
+                        )}
+                      </div>
+                      <div className="text-center min-w-0 w-full">
+                        <div className="text-sm font-medium text-[var(--cg-ink)] truncate">
+                          {person.name || 'Sem nome'}
+                        </div>
+                        {person.epithet && (
+                          <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
+                            {person.epithet}
+                          </div>
+                        )}
+                        <div className="text-[10px] font-mono tabular-nums text-[var(--cg-ink-muted)] mt-1">
+                          {photoCount} mídia(s)
+                          {person.birthYear ? ` · ${person.birthYear}` : ''}
+                        </div>
+                      </div>
+                    </button>
+                    <div className="px-3 py-1.5 border-t border-[var(--cg-border)] flex items-center justify-between text-[var(--cg-ink-muted)]">
+                      <span className="text-[10px] truncate">{person.house || '—'}</span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setEditingPerson(person)}
+                          title="Editar"
+                          className="p-1 hover:text-[var(--cg-ink)]"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateData((prev) => ({
+                              ...prev,
+                              people: prev.people.filter((p) => p.id !== person.id),
+                              relations: prev.relations.filter(
+                                (r) => r.fromId !== person.id && r.toId !== person.id
+                              ),
+                              items: prev.items.map((it) => ({
+                                ...it,
+                                personIds: it.personIds.filter((id) => id !== person.id),
+                              })),
+                            }))
+                          }
+                          title="Remover"
+                          className="p-1 hover:text-[#FCA5A5]"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: INTERACTIVE FAMILY TREE */}
+      {tab === 'arvore' && (
+        <FamilyTreeCanvas
+          people={data.people}
+          relations={data.relations}
+          items={data.items}
+          onChangePeople={(updater) =>
+            onUpdateData((prev) => ({ ...prev, people: updater(prev.people) }))
+          }
+          onChangeRelations={(updater) =>
+            onUpdateData((prev) => ({ ...prev, relations: updater(prev.relations) }))
+          }
+          onEditPerson={(p) => setEditingPerson(p)}
+          onFilterPhotos={(pid) => {
+            setPersonFilter(pid);
+            setIncludeSubfolders(true);
+            setTab('midia');
+          }}
+        />
+      )}
+
+      {/* Drag drop overlay */}
+      {dragActive && (
+        <div className="absolute inset-0 z-40 bg-[#0b0e14]/85 border-2 border-dashed border-[var(--cg-accent)] flex flex-col items-center justify-center gap-2 pointer-events-none">
+          <Upload className="w-8 h-8 text-[var(--cg-accent-text)]" />
+          <span className="text-sm font-medium text-[var(--cg-ink)]">
+            Solte fotos, vídeos ou pastas inteiras
+          </span>
+        </div>
+      )}
+
+      {/* Lightbox */}
+      {lightboxIndex >= 0 && visibleItems[lightboxIndex] && (
+        <GalleryLightbox
+          item={visibleItems[lightboxIndex]}
+          people={data.people}
+          folders={data.folders}
+          hasPrev={lightboxIndex > 0}
+          hasNext={lightboxIndex < visibleItems.length - 1}
+          onPrev={() => setLightboxId(visibleItems[lightboxIndex - 1].id)}
+          onNext={() => setLightboxId(visibleItems[lightboxIndex + 1].id)}
+          onClose={() => setLightboxId(null)}
+          onEditInVisual={
+            onEditInVisual
+              ? () => {
+                  const current = visibleItems[lightboxIndex];
+                  setLightboxId(null);
+                  onEditInVisual(current);
+                }
+              : undefined
+          }
+          onOpenIn3D={
+            onOpenIn3D && canRestore3DFromGalleryItem(visibleItems[lightboxIndex])
+              ? () => {
+                  const current = visibleItems[lightboxIndex];
+                  setLightboxId(null);
+                  onOpenIn3D(current);
+                }
+              : undefined
+          }
+          onUpdateItem={(fn) =>
+            onUpdateData((prev) => ({
+              ...prev,
+              items: prev.items.map((x) =>
+                x.id === visibleItems[lightboxIndex].id ? fn(x) : x
+              ),
+            }))
+          }
+          onDelete={() => void handleDeleteItem(visibleItems[lightboxIndex])}
+        />
+      )}
+
+      {/* Person editor modal */}
+      {editingPerson && (
+        <PersonEditModal
+          person={editingPerson}
+          onClose={() => setEditingPerson(null)}
+          onSave={(saved) => {
+            onUpdateData((prev) => {
+              const exists = prev.people.some((p) => p.id === saved.id);
+              return {
+                ...prev,
+                people: exists
+                  ? prev.people.map((p) => (p.id === saved.id ? saved : p))
+                  : [...prev.people, saved],
+              };
+            });
+            onMajorChange?.();
+            setEditingPerson(null);
+          }}
+        />
+      )}
+
+      {/* Pinterest / URL / Upload import modal */}
+      <MediaImportModal
+        open={mediaModalOpen}
+        onClose={() => setMediaModalOpen(false)}
+        multiple
+        includeVideos
+        title="Importar para Galeria"
+        onImport={async (imported) => {
+          const created: GalleryMediaItem[] = [];
+          for (const imp of imported) {
+            const itemId = generateId('gm');
+            const blobId = `gal_${itemId}`;
+            const kind: 'image' | 'video' = imp.mimeType.startsWith('video/') ? 'video' : 'image';
+            let size = 0;
+            let thumbDataUrl: string | undefined = kind === 'image' ? imp.dataUrl : undefined;
+            if (imp.blob) {
+              size = imp.blob.size;
+              await saveBlob(blobId, imp.blob, { name: imp.name, type: imp.mimeType });
+              if (kind === 'image') {
+                const t = await generateImageThumb(imp.blob);
+                if (t.dataUrl) thumbDataUrl = t.dataUrl;
+              } else {
+                const t = await generateVideoThumb(imp.blob);
+                if (t.dataUrl) thumbDataUrl = t.dataUrl;
+              }
+            }
+            created.push({
+              id: itemId,
+              folderId: currentFolderId,
+              name: imp.name,
+              relativePath: imp.name,
+              kind,
+              mimeType: imp.mimeType,
+              size,
+              blobId,
+              thumbDataUrl,
+              tags: imp.source === 'pinterest' ? ['pinterest'] : ['google'],
+              personIds: [],
+              addedAt: new Date().toISOString(),
+            });
+          }
+          if (created.length > 0) {
+            onUpdateData((prev) => ({ ...prev, items: [...created, ...prev.items] }));
+            onMajorChange?.();
+            onNotify(`${created.length} mídia(s) importada(s).`);
+          }
+        }}
+      />
+    </div>
+  );
+}
+
+function MediaTile({
+  item,
+  people,
+  onOpen,
+  onToggleFav,
+  onDelete,
+}: {
+  item: GalleryMediaItem;
+  people: GenealogyMember[];
+  onOpen: () => void;
+  onToggleFav: () => void;
+  onDelete: () => void;
+}) {
+  const taggedCount = item.personIds.filter((id) => people.some((p) => p.id === id)).length;
+  return (
+    <div
+      draggable
+      onDragStart={(e) => e.dataTransfer.setData('application/x-gallery-item', item.id)}
+      onClick={onOpen}
+      className="group relative aspect-square rounded-xl overflow-hidden border border-[var(--cg-border)] hover:border-[var(--cg-accent)] bg-[#11151d] cursor-pointer transition-all"
+    >
+      {item.thumbDataUrl ? (
+        <img
+          src={item.thumbDataUrl}
+          alt={item.name}
+          loading="lazy"
+          style={item.rotation ? { transform: `rotate(${item.rotation}deg)` } : undefined}
+          className="w-full h-full object-cover"
+        />
+      ) : (
+        <div className="w-full h-full flex items-center justify-center text-[var(--cg-ink-muted)]">
+          {item.kind === 'video' ? <Film className="w-7 h-7 opacity-50" /> : <ImageIcon className="w-7 h-7 opacity-50" />}
+        </div>
+      )}
+
+      {item.kind === 'video' && (
+        <div className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/75 text-[10px] font-mono text-white">
+          <Play className="w-2.5 h-2.5" fill="currentColor" />
+          <span>{formatDuration(item.duration)}</span>
+        </div>
+      )}
+
+      {taggedCount > 0 && (
+        <div className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-black/70 text-[10px] text-white/90">
+          <Users className="w-2.5 h-2.5" />
+          <span>{taggedCount}</span>
+        </div>
+      )}
+
+      <div className="absolute top-1.5 right-1.5 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleFav();
+          }}
+          className={`p-1 rounded-md bg-black/75 ${item.favorite ? 'text-[#fbbf24]' : 'text-white/80'}`}
+        >
+          <Star className="w-3 h-3" fill={item.favorite ? 'currentColor' : 'none'} />
+        </button>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onDelete();
+          }}
+          className="p-1 rounded-md bg-black/75 text-white/80 hover:text-[#fca5a5]"
+        >
+          <Trash2 className="w-3 h-3" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function GalleryLightbox({
+  item,
+  people,
+  folders,
+  hasPrev,
+  hasNext,
+  onPrev,
+  onNext,
+  onClose,
+  onEditInVisual,
+  onOpenIn3D,
+  onUpdateItem,
+  onDelete,
+}: {
+  item: GalleryMediaItem;
+  people: GenealogyMember[];
+  folders: GalleryFolder[];
+  hasPrev: boolean;
+  hasNext: boolean;
+  onPrev: () => void;
+  onNext: () => void;
+  onClose: () => void;
+  onEditInVisual?: () => void;
+  onOpenIn3D?: () => void;
+  onUpdateItem: (fn: (i: GalleryMediaItem) => GalleryMediaItem) => void;
+  onDelete: () => void;
+}) {
+  const [objectUrl, setObjectUrl] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [infoOpen, setInfoOpen] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    let url: string | null = null;
+    setLoading(true);
+    (async () => {
+      const blob = await getBlob(item.blobId);
+      if (active && blob) {
+        url = URL.createObjectURL(blob);
+        setObjectUrl(url);
+      } else if (active) {
+        setObjectUrl(item.thumbDataUrl || null);
+      }
+      if (active) setLoading(false);
+    })().catch(() => {
+      if (active) setLoading(false);
+    });
+    return () => {
+      active = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [item.blobId, item.thumbDataUrl]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'Escape') onClose();
+      if (e.key === 'ArrowLeft' && hasPrev) onPrev();
+      if (e.key === 'ArrowRight' && hasNext) onNext();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [hasNext, hasPrev, onClose, onNext, onPrev]);
+
+  const handleDownload = async () => {
+    const blob = await getBlob(item.blobId);
+    if (blob) triggerBlobDownload(item.name, blob);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/92 backdrop-blur-sm flex flex-col">
+      <div className="h-12 px-4 flex items-center justify-between border-b border-white/10 text-white shrink-0">
+        <span className="text-xs font-medium truncate max-w-md">{item.name}</span>
+        <div className="flex items-center gap-1.5">
+          {onOpenIn3D && (
+            <button
+              type="button"
+              onClick={onOpenIn3D}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[11px] font-medium"
+            >
+              <Box className="w-3.5 h-3.5" />
+              <span>Abrir em 3D</span>
+            </button>
+          )}
+          {onEditInVisual && item.kind === 'image' && (
+            <button
+              type="button"
+              onClick={onEditInVisual}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-medium"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Edição</span>
+            </button>
+          )}
+          {item.kind === 'image' && (
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateItem((x) => ({ ...x, rotation: ((x.rotation || 0) + 90) % 360 }))
+              }
+              title="Girar 90°"
+              className="p-1.5 rounded-lg hover:bg-white/10"
+            >
+              <RotateCw className="w-4 h-4" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onUpdateItem((x) => ({ ...x, favorite: !x.favorite }))}
+            title="Favoritar"
+            className={`p-1.5 rounded-lg hover:bg-white/10 ${item.favorite ? 'text-[#fbbf24]' : ''}`}
+          >
+            <Heart className="w-4 h-4" fill={item.favorite ? 'currentColor' : 'none'} />
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleDownload()}
+            title="Baixar original"
+            className="p-1.5 rounded-lg hover:bg-white/10"
+          >
+            <Download className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setInfoOpen((v) => !v)}
+            title="Detalhes, categorias e integração"
+            className="p-1.5 rounded-lg hover:bg-white/10"
+          >
+            <Tag className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onDelete}
+            title="Excluir"
+            className="p-1.5 rounded-lg hover:bg-white/10 hover:text-[#fca5a5]"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            title="Fechar (Esc)"
+            className="p-1.5 rounded-lg hover:bg-white/10"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        <div className="flex-1 relative flex items-center justify-center p-4 overflow-hidden">
+          {hasPrev && (
+            <button
+              type="button"
+              onClick={onPrev}
+              className="absolute left-3 z-10 p-2.5 rounded-full bg-black/60 text-white hover:bg-black/85"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+          )}
+          {loading ? (
+            <div className="flex items-center gap-2 text-xs text-white/70">
+              <Loader2 className="w-5 h-5 animate-spin" />
+            </div>
+          ) : !objectUrl ? (
+            <span className="text-xs text-white/60">Mídia indisponível.</span>
+          ) : item.kind === 'video' ? (
+            <video
+              src={objectUrl}
+              controls
+              autoPlay
+              className="max-w-full max-h-full rounded-lg shadow-2xl"
+            />
+          ) : (
+            <img
+              src={objectUrl}
+              alt={item.name}
+              style={item.rotation ? { transform: `rotate(${item.rotation}deg)` } : undefined}
+              className="max-w-full max-h-full object-contain rounded-lg transition-transform"
+            />
+          )}
+          {hasNext && (
+            <button
+              type="button"
+              onClick={onNext}
+              className="absolute right-3 z-10 p-2.5 rounded-full bg-black/60 text-white hover:bg-black/85"
+            >
+              <ChevronRight className="w-5 h-5" />
+            </button>
+          )}
+        </div>
+
+        {infoOpen && (
+          <aside className="w-80 shrink-0 border-l border-white/10 bg-[#11151d] p-4 overflow-y-auto space-y-3.5 text-xs text-[var(--cg-ink)]">
+            <div className="space-y-1">
+              <label className="text-[11px] text-[var(--cg-ink-muted)] block">Nome do arquivo</label>
+              <input
+                type="text"
+                value={item.name}
+                onChange={(e) => onUpdateItem((x) => ({ ...x, name: e.target.value }))}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-[#0b0e14] border border-white/10 text-white"
+              />
+              <div className="text-[11px] font-mono text-[var(--cg-ink-muted)] pt-0.5">
+                {formatBytesPt(item.size)}
+                {item.width && item.height ? ` · ${item.width}×${item.height}` : ''}
+                {item.mimeType ? ` · ${item.mimeType}` : ''}
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] text-[var(--cg-ink-muted)] block">Autoria</label>
+              <input
+                type="text"
+                value={item.author || ''}
+                onChange={(e) => onUpdateItem((x) => ({ ...x, author: e.target.value }))}
+                placeholder="Nome do artista / referência..."
+                className="w-full px-2.5 py-1.5 rounded-lg bg-[#0b0e14] border border-white/10 text-white"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] text-[var(--cg-ink-muted)] block">Categorias (separadas por vírgula)</label>
+              <input
+                type="text"
+                value={(item.categories || []).join(', ')}
+                onChange={(e) =>
+                  onUpdateItem((x) => ({
+                    ...x,
+                    categories: e.target.value
+                      .split(',')
+                      .map((s) => s.trim())
+                      .filter(Boolean),
+                  }))
+                }
+                placeholder="anatomia, paleta, cenário..."
+                className="w-full px-2.5 py-1.5 rounded-lg bg-[#0b0e14] border border-white/10 text-white"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] text-[var(--cg-ink-muted)] block">Integração com módulo</label>
+              <select
+                value={item.linkedModule || ''}
+                onChange={(e) =>
+                  onUpdateItem((x) => ({
+                    ...x,
+                    linkedModule: (e.target.value || undefined) as ArtModuleId | undefined,
+                  }))
+                }
+                className="w-full px-2.5 py-1.5 rounded-lg bg-[#0b0e14] border border-white/10 text-white"
+              >
+                <option value="">Sem vínculo direto</option>
+                {ART_MODULES.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] text-[var(--cg-ink-muted)] block">Pasta</label>
+              <select
+                value={item.folderId || ''}
+                onChange={(e) => onUpdateItem((x) => ({ ...x, folderId: e.target.value || null }))}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-[#0b0e14] border border-white/10 text-white"
+              >
+                <option value="">Raiz</option>
+                {folders.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] text-[var(--cg-ink-muted)] block">Descrição</label>
+              <textarea
+                rows={3}
+                value={item.description || ''}
+                onChange={(e) => onUpdateItem((x) => ({ ...x, description: e.target.value }))}
+                placeholder="Notas, observações ou referência..."
+                className="w-full px-2.5 py-1.5 rounded-lg bg-[#0b0e14] border border-white/10 text-white resize-none"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-[11px] text-[var(--cg-ink-muted)]">
+                Pessoas marcadas ({item.personIds.length})
+              </div>
+              {people.length === 0 ? (
+                <div className="text-[11px] text-[var(--cg-ink-muted)] opacity-75">
+                  Cadastre pessoas na aba Pessoas.
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {people.map((p) => {
+                    const active = item.personIds.includes(p.id);
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() =>
+                          onUpdateItem((x) => ({
+                            ...x,
+                            personIds: active
+                              ? x.personIds.filter((id) => id !== p.id)
+                              : [...x.personIds, p.id],
+                          }))
+                        }
+                        className={`px-2 py-1 rounded-lg border text-[11px] transition-colors ${
+                          active
+                            ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                            : 'border-white/10 bg-[#0b0e14] text-white/70 hover:text-white'
+                        }`}
+                      >
+                        {p.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </aside>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PersonEditModal({
+  person,
+  onClose,
+  onSave,
+}: {
+  person: GenealogyMember;
+  onClose: () => void;
+  onSave: (saved: GenealogyMember) => void;
+}) {
+  const [draft, setDraft] = useState<GenealogyMember>(person);
+  const photoRef = useRef<HTMLInputElement>(null);
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!draft.name.trim()) return;
+    onSave({ ...draft, name: draft.name.trim() });
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <form
+        onSubmit={handleSubmit}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] p-5 space-y-3.5 text-xs"
+      >
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-semibold text-[var(--cg-ink)]">Pessoa</h3>
+          <button type="button" onClick={onClose} className="p-1 text-[var(--cg-ink-muted)]">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => photoRef.current?.click()}
+            className="w-16 h-16 rounded-full overflow-hidden border-2 flex items-center justify-center shrink-0 text-white text-lg font-semibold"
+            style={{ borderColor: draft.color, backgroundColor: `${draft.color}30` }}
+            title="Enviar retrato"
+          >
+            {draft.portraitUrl ? (
+              <img src={draft.portraitUrl} alt="" className="w-full h-full object-cover" />
+            ) : (
+              (draft.name || '+').slice(0, 1).toUpperCase()
+            )}
+          </button>
+          <input
+            ref={photoRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              if (f) {
+                const t = await generateImageThumb(f, 220);
+                if (t.dataUrl) setDraft((d) => ({ ...d, portraitUrl: t.dataUrl }));
+              }
+              e.target.value = '';
+            }}
+          />
+          <div className="flex-1 flex flex-wrap gap-1.5">
+            {FOLDER_COLORS.map((hex) => (
+              <button
+                key={hex}
+                type="button"
+                onClick={() => setDraft((d) => ({ ...d, color: hex }))}
+                className={`w-5 h-5 rounded-full border-2 ${
+                  draft.color === hex ? 'border-white scale-110' : 'border-transparent'
+                }`}
+                style={{ backgroundColor: hex }}
+              />
+            ))}
+          </div>
+        </div>
+
+        <input
+          autoFocus
+          required
+          type="text"
+          value={draft.name}
+          onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+          placeholder="Nome completo"
+          className="w-full px-3 py-2 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+        />
+        <div className="grid grid-cols-2 gap-2">
+          <input
+            type="text"
+            value={draft.epithet}
+            onChange={(e) => setDraft((d) => ({ ...d, epithet: e.target.value }))}
+            placeholder="Apelido / parentesco"
+            className="px-3 py-2 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+          />
+          <input
+            type="text"
+            value={draft.house}
+            onChange={(e) => setDraft((d) => ({ ...d, house: e.target.value }))}
+            placeholder="Família / ramo"
+            className="px-3 py-2 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+          />
+        </div>
+        <div className="grid grid-cols-3 gap-2">
+          <input
+            type="text"
+            value={draft.birthYear}
+            onChange={(e) => setDraft((d) => ({ ...d, birthYear: e.target.value }))}
+            placeholder="Nascimento"
+            className="px-2.5 py-2 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+          />
+          <input
+            type="text"
+            value={draft.deathYear}
+            onChange={(e) => setDraft((d) => ({ ...d, deathYear: e.target.value }))}
+            placeholder="Falecimento"
+            className="px-2.5 py-2 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+          />
+          <select
+            value={draft.status}
+            onChange={(e) => setDraft((d) => ({ ...d, status: e.target.value as LifeStatus }))}
+            className="px-2 py-2 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+          >
+            <option value="vivo">Vivo(a)</option>
+            <option value="falecido">Falecido(a)</option>
+            <option value="desconhecido">Outro</option>
+          </select>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <label className="text-[var(--cg-ink-muted)]">Geração (0 = raiz)</label>
+          <input
+            type="number"
+            min={-5}
+            max={12}
+            value={draft.generation}
+            onChange={(e) => setDraft((d) => ({ ...d, generation: Number(e.target.value) || 0 }))}
+            className="w-20 px-2.5 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] font-mono"
+          />
+        </div>
+        <textarea
+          rows={2}
+          value={draft.notes}
+          onChange={(e) => setDraft((d) => ({ ...d, notes: e.target.value }))}
+          placeholder="Notas biográficas..."
+          className="w-full px-3 py-2 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] resize-none"
+        />
+
+        <div className="flex justify-end gap-2 pt-2 border-t border-[var(--cg-border)]">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3 py-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)]"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            className="px-3.5 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white font-medium"
+          >
+            Salvar
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function FamilyTreeCanvas({
+  people,
+  relations,
+  items,
+  onChangePeople,
+  onChangeRelations,
+  onEditPerson,
+  onFilterPhotos,
+}: {
+  people: GenealogyMember[];
+  relations: GenealogyRelation[];
+  items: GalleryMediaItem[];
+  onChangePeople: (fn: (prev: GenealogyMember[]) => GenealogyMember[]) => void;
+  onChangeRelations: (fn: (prev: GenealogyRelation[]) => GenealogyRelation[]) => void;
+  onEditPerson: (p: GenealogyMember) => void;
+  onFilterPhotos: (personId: string) => void;
+}) {
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [zoom, setZoom] = useState(1);
+  const [connectKind, setConnectKind] = useState<RelationKind>('filiacao');
+  const [connectFromId, setConnectFromId] = useState<string | null>(null);
+  const [dragNode, setDragNode] = useState<{
+    id: string;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  } | null>(null);
+  const [panDrag, setPanDrag] = useState<{
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  } | null>(null);
+
+  const autoLayout = () => {
+    const byGen = new Map<number, GenealogyMember[]>();
+    for (const p of people) {
+      const g = p.generation || 0;
+      const arr = byGen.get(g);
+      if (arr) arr.push(p);
+      else byGen.set(g, [p]);
+    }
+    const gens = Array.from(byGen.keys()).sort((a, b) => a - b);
+    const posMap = new Map<string, { x: number; y: number }>();
+    gens.forEach((g, gi) => {
+      const row = byGen.get(g)!;
+      const startX = 480 - ((row.length - 1) * 210) / 2;
+      row.forEach((p, pi) => {
+        posMap.set(p.id, { x: startX + pi * 210, y: 90 + gi * 170 });
+      });
+    });
+    onChangePeople((prev) =>
+      prev.map((p) => {
+        const pos = posMap.get(p.id);
+        return pos ? { ...p, x: pos.x, y: pos.y } : p;
+      })
+    );
+    setPan({ x: 0, y: 0 });
+  };
+
+  const handleStageDown = (e: PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('[data-tree-node="true"]')) return;
+    setPanDrag({ startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y });
+  };
+
+  const handleStageMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (dragNode) {
+      const dx = (e.clientX - dragNode.startX) / zoom;
+      const dy = (e.clientY - dragNode.startY) / zoom;
+      onChangePeople((prev) =>
+        prev.map((p) =>
+          p.id === dragNode.id ? { ...p, x: dragNode.origX + dx, y: dragNode.origY + dy } : p
+        )
+      );
+    } else if (panDrag) {
+      setPan({
+        x: panDrag.origX + (e.clientX - panDrag.startX),
+        y: panDrag.origY + (e.clientY - panDrag.startY),
+      });
+    }
+  };
+
+  const handleStageUp = () => {
+    setDragNode(null);
+    setPanDrag(null);
+  };
+
+  const CARD_W = 168;
+  const CARD_H = 74;
+
+  return (
+    <div className="flex-1 flex flex-col overflow-hidden relative">
+      {/* Floating toolbar */}
+      <div className="px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)]/80 flex flex-wrap items-center gap-2 text-xs z-10">
+        <button
+          type="button"
+          onClick={() =>
+            onEditPerson({
+              id: generateId('person'),
+              name: '',
+              epithet: '',
+              house: '',
+              birthYear: '',
+              deathYear: '',
+              status: 'vivo',
+              generation: 0,
+              x: 240 + (people.length % 4) * 190 - pan.x,
+              y: 140 + Math.floor(people.length / 4) * 140 - pan.y,
+              color: PERSON_COLORS[people.length % PERSON_COLORS.length],
+              notes: '',
+            })
+          }
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--cg-accent)] text-white font-medium"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>Pessoa</span>
+        </button>
+
+        <select
+          value={connectKind}
+          onChange={(e) => setConnectKind(e.target.value as RelationKind)}
+          aria-label="Tipo de vínculo"
+          className="px-2 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)]"
+        >
+          <option value="filiacao">Filiação (pai/mãe → filho)</option>
+          <option value="uniao">União / casal</option>
+          <option value="adocao">Adoção</option>
+          <option value="alianca">Vínculo</option>
+        </select>
+
+        {connectFromId && (
+          <button
+            type="button"
+            onClick={() => setConnectFromId(null)}
+            className="px-2 py-1 rounded-lg bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/40"
+          >
+            Clique no destino · Cancelar
+          </button>
+        )}
+
+        <div className="ml-auto flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={autoLayout}
+            title="Organizar por geração"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)]"
+          >
+            <Maximize2 className="w-3 h-3" />
+            <span>Auto-organizar</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.max(0.45, +(z - 0.1).toFixed(2)))}
+            className="px-2 py-1 rounded border border-[var(--cg-border)] font-mono"
+          >
+            -
+          </button>
+          <span className="font-mono text-[11px] w-10 text-center tabular-nums">
+            {Math.round(zoom * 100)}%
+          </span>
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.min(1.6, +(z + 0.1).toFixed(2)))}
+            className="px-2 py-1 rounded border border-[var(--cg-border)] font-mono"
+          >
+            +
+          </button>
+        </div>
+      </div>
+
+      {/* Interactive pan/drag board */}
+      <div
+        onPointerDown={handleStageDown}
+        onPointerMove={handleStageMove}
+        onPointerUp={handleStageUp}
+        className="flex-1 overflow-hidden relative cursor-grab active:cursor-grabbing select-none"
+        style={{
+          backgroundImage: 'radial-gradient(rgba(148,163,184,0.16) 1px, transparent 1px)',
+          backgroundSize: '24px 24px',
+        }}
+      >
+        <div
+          style={{
+            transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+            transformOrigin: '0 0',
+          }}
+          className="absolute inset-0"
+        >
+          {/* Relation SVG curves */}
+          <svg className="absolute inset-0 overflow-visible pointer-events-none" width="1" height="1">
+            {relations.map((rel) => {
+              const a = people.find((p) => p.id === rel.fromId);
+              const b = people.find((p) => p.id === rel.toId);
+              if (!a || !b) return null;
+              const style = RELATION_STYLES[rel.kind] || RELATION_STYLES.filiacao;
+              const ax = a.x + CARD_W / 2;
+              const ay = rel.kind === 'uniao' ? a.y + CARD_H / 2 : a.y + CARD_H;
+              const bx = b.x + CARD_W / 2;
+              const by = rel.kind === 'uniao' ? b.y + CARD_H / 2 : b.y;
+              const midY = (ay + by) / 2;
+              const d =
+                rel.kind === 'uniao'
+                  ? `M${ax},${ay} L${bx},${by}`
+                  : `M${ax},${ay} C${ax},${midY} ${bx},${midY} ${bx},${by}`;
+              return (
+                <g key={rel.id} className="pointer-events-auto cursor-pointer">
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke={style.color}
+                    strokeWidth={rel.kind === 'uniao' ? 2.5 : 2}
+                    strokeDasharray={style.dashed ? '6 5' : undefined}
+                    onClick={() =>
+                      onChangeRelations((prev) => prev.filter((r) => r.id !== rel.id))
+                    }
+                  >
+                    <title>{style.label} (clique para remover)</title>
+                  </path>
+                </g>
+              );
+            })}
+          </svg>
+
+          {/* Person Nodes */}
+          {people.map((person) => {
+            const count = items.filter((i) => i.personIds.includes(person.id)).length;
+            const isOrigin = connectFromId === person.id;
+            return (
+              <div
+                key={person.id}
+                data-tree-node="true"
+                onPointerDown={(e) => {
+                  if ((e.target as HTMLElement).closest('button')) return;
+                  e.stopPropagation();
+                  if (connectFromId && connectFromId !== person.id) {
+                    const exists = relations.some(
+                      (r) =>
+                        (r.fromId === connectFromId && r.toId === person.id && r.kind === connectKind) ||
+                        (connectKind === 'uniao' &&
+                          r.fromId === person.id &&
+                          r.toId === connectFromId &&
+                          r.kind === 'uniao')
+                    );
+                    if (!exists) {
+                      onChangeRelations((prev) => [
+                        ...prev,
+                        {
+                          id: generateId('rel'),
+                          fromId: connectFromId,
+                          toId: person.id,
+                          kind: connectKind,
+                        },
+                      ]);
+                    }
+                    setConnectFromId(null);
+                    return;
+                  }
+                  setDragNode({
+                    id: person.id,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    origX: person.x,
+                    origY: person.y,
+                  });
+                }}
+                onDoubleClick={() => onEditPerson(person)}
+                style={{
+                  left: person.x,
+                  top: person.y,
+                  width: CARD_W,
+                  height: CARD_H,
+                  borderColor: isOrigin ? 'var(--cg-accent)' : person.color,
+                }}
+                className={`absolute rounded-xl bg-[var(--cg-surface)] border-2 shadow-xl px-2.5 py-2 flex items-center gap-2 cursor-move ${
+                  isOrigin ? 'ring-2 ring-[var(--cg-accent)]/50' : ''
+                }`}
+              >
+                <div
+                  className="w-10 h-10 rounded-full overflow-hidden shrink-0 flex items-center justify-center text-xs font-semibold text-white"
+                  style={{ backgroundColor: `${person.color}44` }}
+                >
+                  {person.portraitUrl ? (
+                    <img src={person.portraitUrl} alt="" className="w-full h-full object-cover" />
+                  ) : (
+                    (person.name || '?').slice(0, 1).toUpperCase()
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-medium text-[var(--cg-ink)] truncate">
+                    {person.name || 'Sem nome'}
+                  </div>
+                  <div className="text-[10px] text-[var(--cg-ink-muted)] truncate">
+                    {person.birthYear
+                      ? `${person.birthYear}${person.deathYear ? `–${person.deathYear}` : ''}`
+                      : person.epithet || `G${person.generation}`}
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setConnectFromId(isOrigin ? null : person.id)}
+                      title="Conectar parentesco"
+                      className="text-[10px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-accent-text)]"
+                    >
+                      <Link2 className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onFilterPhotos(person.id)}
+                      title={`Ver ${count} mídia(s)`}
+                      className="text-[10px] font-mono text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] inline-flex items-center gap-0.5"
+                    >
+                      <ImageIcon className="w-2.5 h-2.5" />
+                      {count}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {people.length === 0 && (
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none text-xs text-[var(--cg-ink-muted)]">
+            Adicione pessoas para montar a árvore genealógica da família
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

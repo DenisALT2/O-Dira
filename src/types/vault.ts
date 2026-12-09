@@ -1,0 +1,1804 @@
+export type EntityType =
+  | 'mundo'
+  | 'personagem'
+  | 'historia'
+  | 'lugar'
+  | 'faccao'
+  | 'artefato'
+  | 'diario'
+  | 'nota';
+
+export type EditorialStatus = 'rascunho' | 'revisao' | 'canonico' | 'arquivado';
+
+export type EditorMode = 'documento' | 'outliner';
+
+export type BlockType =
+  | 'paragraph'
+  | 'h1'
+  | 'h2'
+  | 'h3'
+  | 'bullet'
+  | 'numbered'
+  | 'task'
+  | 'quote'
+  | 'callout'
+  | 'code'
+  | 'divider'
+  | 'table';
+
+export interface NoteBlock {
+  id: string;
+  type: BlockType;
+  content: string;
+  indent: number;
+  checked?: boolean;
+  collapsed?: boolean;
+  language?: string;
+  tableData?: string[][];
+}
+
+export interface NoteSnapshot {
+  id: string;
+  savedAt: string;
+  label: string;
+  title: string;
+  summary: string;
+  blocks: NoteBlock[];
+}
+
+export interface NoteProperties {
+  status: EditorialStatus;
+  mundoNome?: string;
+  era?: string;
+  ano?: number | null;
+  importancia?: number; // 1..5
+  papel?: string;
+  linhagem?: string;
+  localizacao?: string;
+  custom: Record<string, string | number | boolean>;
+}
+
+export interface FreeformCard {
+  id: string;
+  kind: 'heading' | 'text' | 'card' | 'quote' | 'checklist' | 'image' | 'divider';
+  title?: string;
+  content: string;
+  bgColor?: string;
+  accentColor?: string;
+  textColor?: string;
+  align?: 'left' | 'center' | 'right';
+  span?: 1 | 2;
+  fontSize?: 'sm' | 'md' | 'lg' | 'xl';
+  imageUrl?: string;
+  items?: Array<{ id: string; text: string; checked: boolean }>;
+}
+
+export interface CharacterTopic {
+  id: string;
+  title: string;
+  icon?: string;
+  color?: string;
+  collapsed?: boolean;
+  content: string;
+  fields?: Array<{ id: string; label: string; value: string }>;
+}
+
+export interface WorldLocation {
+  id: string;
+  universeId: string;
+  name: string;
+  region: string;
+  kind: string;
+  climate?: string;
+  population?: string;
+  government?: string;
+  summary: string;
+  lore: string;
+  coverImage?: string;
+  parentLocationId?: string | null;
+  linkedMapId?: string;
+  linkedNoteIds: string[];
+  tags: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VaultNote {
+  id: string;
+  universeId: string;
+  title: string;
+  aliases: string[];
+  type: EntityType;
+  supertags: string[];
+  summary: string;
+  coverImage?: string;
+  editorMode: EditorMode;
+  blocks: NoteBlock[];
+  properties: NoteProperties;
+  pinned?: boolean;
+  folderId?: string;
+  sortOrder?: number;
+  journalDate?: string;
+  noteStyle?: 'prosa' | 'livre';
+  freeformBg?: string;
+  freeformFont?: 'sans' | 'serif' | 'display' | 'mono';
+  freeformCards?: FreeformCard[];
+  characterTopics?: CharacterTopic[];
+  avatarId?: string;
+  customAvatarUrl?: string;
+  snapshots: NoteSnapshot[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VaultFolder {
+  id: string;
+  universeId: string;
+  name: string;
+  parentId?: string | null;
+  color?: string;
+  order: number;
+  createdAt: string;
+}
+
+export interface TimelineEra {
+  id: string;
+  name: string;
+  startYear: number;
+  endYear: number;
+  suffix: string;
+  color: string;
+  description: string;
+}
+
+export type TimelineCategory =
+  | 'politica'
+  | 'guerra'
+  | 'descoberta'
+  | 'biografia'
+  | 'catastrofe'
+  | 'historia';
+
+export interface TimelineEvent {
+  id: string;
+  universeId: string;
+  title: string;
+  year: number;
+  endYear?: number | null;
+  dateLabel: string;
+  eraId: string;
+  track: string;
+  category: TimelineCategory;
+  importance: number;
+  description: string;
+  linkedNoteIds: string[];
+}
+
+export type MapPinCategory =
+  | 'capital'
+  | 'cidade'
+  | 'porto'
+  | 'ruina'
+  | 'fortaleza'
+  | 'santuario'
+  | 'natureza'
+  | 'batalha';
+
+export interface MapPin {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  category: MapPinCategory;
+  region: string;
+  description: string;
+  linkedNoteId?: string;
+}
+
+export interface MapRoute {
+  id: string;
+  name: string;
+  kind: 'maritima' | 'terrestre' | 'fronteira';
+  points: Array<{ x: number; y: number }>;
+}
+
+export type MapPreset = 'blank' | 'archipelago' | 'citadel' | 'continent' | 'custom';
+export type MapPalette = 'nautico' | 'pergaminho' | 'botanico' | 'noturno';
+export type MapTerrainKind =
+  | 'terra'
+  | 'planalto'
+  | 'floresta'
+  | 'deserto'
+  | 'neve'
+  | 'agua'
+  | 'rio'
+  | 'estrada'
+  | 'fronteira';
+
+export interface MapShape {
+  id: string;
+  kind: MapTerrainKind;
+  points: Array<{ x: number; y: number }>;
+  closed: boolean;
+  strokeWidth?: number;
+}
+
+export type MapStampKind =
+  | 'montanha'
+  | 'pico'
+  | 'floresta'
+  | 'cidade'
+  | 'castelo'
+  | 'porto'
+  | 'farol'
+  | 'ruina'
+  | 'vulcao'
+  | 'navio'
+  | 'estrela';
+
+export interface MapStamp {
+  id: string;
+  kind: MapStampKind;
+  x: number;
+  y: number;
+  size: 'sm' | 'md' | 'lg';
+}
+
+export interface MapTextLabel {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+  size: 'sm' | 'md' | 'lg';
+  italic?: boolean;
+}
+
+export interface MapDrawing {
+  palette?: MapPalette;
+  shapes: MapShape[];
+  stamps: MapStamp[];
+  labels: MapTextLabel[];
+}
+
+export interface WorldMap {
+  id: string;
+  universeId: string;
+  name: string;
+  subtitle: string;
+  preset: MapPreset;
+  imageUrl?: string;
+  drawing?: MapDrawing;
+  scaleUnit: string;
+  scaleFactor: number;
+  pins: MapPin[];
+  routes: MapRoute[];
+  createdAt: string;
+}
+
+export type LifeStatus = 'vivo' | 'falecido' | 'desconhecido';
+
+export interface GenealogyMember {
+  id: string;
+  name: string;
+  epithet: string;
+  house: string;
+  birthYear: string;
+  deathYear: string;
+  status: LifeStatus;
+  generation: number;
+  x: number;
+  y: number;
+  color: string;
+  notes: string;
+  portraitUrl?: string;
+  linkedNoteId?: string;
+}
+
+export type RelationKind = 'filiacao' | 'uniao' | 'adocao' | 'alianca';
+
+export interface GenealogyRelation {
+  id: string;
+  fromId: string;
+  toId: string;
+  kind: RelationKind;
+  label?: string;
+}
+
+export interface GenealogyTree {
+  id: string;
+  universeId: string;
+  name: string;
+  description: string;
+  members: GenealogyMember[];
+  relations: GenealogyRelation[];
+}
+
+export type StickyTone = 'ivory' | 'ice' | 'sage' | 'ochre' | 'rose';
+export type BoardItemKind = 'sticky' | 'note' | 'shape' | 'text' | 'frame';
+
+export interface BoardItem {
+  id: string;
+  kind: BoardItemKind;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  text: string;
+  title?: string;
+  tone?: StickyTone;
+  shapeType?: 'rect' | 'ellipse';
+  linkedNoteId?: string;
+}
+
+export interface BoardConnector {
+  id: string;
+  fromId: string;
+  toId: string;
+  label?: string;
+  dashed?: boolean;
+}
+
+export interface BoardStroke {
+  id: string;
+  color: string;
+  width: number;
+  points: Array<{ x: number; y: number }>;
+}
+
+export interface Whiteboard {
+  id: string;
+  universeId: string;
+  name: string;
+  description: string;
+  items: BoardItem[];
+  connectors: BoardConnector[];
+  strokes: BoardStroke[];
+  updatedAt: string;
+}
+
+// --- O-Dirã: 6 Módulos das Artes ---
+
+export type ArtModuleId =
+  | 'visual'
+  | 'literario'
+  | 'musico'
+  | 'cinematico'
+  | 'casual'
+  | 'pontual';
+
+export type WorkspaceKind =
+  | ArtModuleId
+  | 'universo'
+  | 'arquivo'
+  | 'calendario'
+  | 'arte';
+
+export type LegacyWorkspaceKind =
+  | WorkspaceKind
+  | 'biblioteca'
+  | 'galeria'
+  | 'estudio'
+  | 'figcraft'
+  | 'cofre_senhas'
+  | 'programacao'
+  | 'gerenciador'
+  | 'arkanyamon';
+
+export type ArchiveSection = 'arq_inicio' | 'arq_biblioteca' | 'arq_museu';
+export type WorldBuildingSubTab = 'cronologia' | 'mapas' | 'locais';
+export type StudySubTab = 'horarios' | 'professores' | 'materiais' | 'lousa';
+
+export type VisualSubTool = 'inicio' | 'galeria' | 'moodboard' | 'novo' | 'edicao' | '3d';
+export type LiterarySubTool = 'biblioteca' | 'documentos' | 'worldbuilding' | 'personagens' | 'grafo';
+export type MusicSubTool = 'estudio' | 'banco_sfx' | 'streaming' | 'albuns' | 'sfx_pasta';
+export type CasualGameId =
+  | 'arkanyamon'
+  | 'xadrez'
+  | 'snake'
+  | 'dino'
+  | 'velha'
+  | 'memoria'
+  | 'tower_defense';
+
+// --- Visual Module (Galeria, MoodBoard Milanote, Novo Px/Vetor/Personagem, Edição, 3D) ---
+
+export type MoodCardKind = 'note' | 'column' | 'image' | 'link' | 'todo' | 'board' | 'heading';
+
+export interface MoodCard {
+  id: string;
+  kind: MoodCardKind;
+  columnId?: string | null;
+  x: number;
+  y: number;
+  width: number;
+  height?: number;
+  title: string;
+  content: string;
+  color: string;
+  imageUrl?: string;
+  linkUrl?: string;
+  todos?: Array<{ id: string; text: string; done: boolean }>;
+  nestedBoardId?: string;
+  linkedModule?: ArtModuleId;
+  linkedTargetId?: string;
+  order?: number;
+}
+
+export interface MoodConnector {
+  id: string;
+  fromId: string;
+  toId: string;
+  label?: string;
+  color?: string;
+  dashed?: boolean;
+}
+
+export interface MoodBoard {
+  id: string;
+  name: string;
+  description?: string;
+  parentBoardId?: string | null;
+  cards: MoodCard[];
+  connectors: MoodConnector[];
+  strokes: BoardStroke[];
+  updatedAt: string;
+}
+
+export interface VisualRecentFile {
+  id: string;
+  tool: Exclude<VisualSubTool, 'inicio'> | 'personagem';
+  targetId: string;
+  title: string;
+  mimeType?: string;
+  thumbUrl?: string;
+  openedAt: string;
+}
+
+export interface VisualPaintLayer {
+  id: string;
+  name: string;
+  visible: boolean;
+  opacity: number;
+  strokes: Array<{
+    id: string;
+    tool: 'brush' | 'eraser' | 'line' | 'rect' | 'circle';
+    color: string;
+    size: number;
+    opacity: number;
+    points: Array<{ x: number; y: number }>;
+  }>;
+}
+
+export interface VisualPaintProject {
+  id: string;
+  name: string;
+  mode: 'pixel' | 'vector';
+  width: number;
+  height: number;
+  bgColor: string;
+  layers: VisualPaintLayer[];
+  vectorShapes: StudioVectorShape[];
+  previewDataUrl?: string;
+  updatedAt: string;
+}
+
+export interface MannequinFingerCurl {
+  polegar: number; // 0..90 deg
+  indicador: number;
+  medio: number;
+  anelar: number;
+  minimo: number;
+}
+
+export interface Scene3DModelInstance {
+  id: string;
+  name: string;
+  kind: 'mannequin' | 'box' | 'sphere' | 'cylinder' | 'cone' | 'torus' | 'sword' | 'external';
+  position: [number, number, number];
+  rotation: [number, number, number]; // radians
+  scale: [number, number, number];
+  color: string;
+  mass?: {
+    torso: number; // 0.6..1.6
+    shoulders: number;
+    arms: number;
+    legs: number;
+    hips: number;
+    head: number;
+  };
+  joints?: Record<string, [number, number, number]>; // Euler XYZ radians for neck, spine, shoulders, elbows, wrists, hips, knees, ankles
+  leftFingers?: MannequinFingerCurl;
+  rightFingers?: MannequinFingerCurl;
+  externalFormat?: 'obj' | 'gltf' | 'glb';
+  externalBlobId?: string;
+  externalText?: string;
+}
+
+export interface Scene3DData {
+  id: string;
+  name: string;
+  bgColor: string;
+  lightAzimuth: number;
+  lightElevation: number;
+  lightIntensity: number;
+  cameraPosition: [number, number, number];
+  cameraTarget: [number, number, number];
+  models: Scene3DModelInstance[];
+  previewDataUrl?: string;
+  updatedAt: string;
+}
+
+export interface VisualWorkspaceData {
+  activeTool: VisualSubTool;
+  recentFiles: VisualRecentFile[];
+  moodboards: MoodBoard[];
+  activeMoodboardId: string;
+  paintProjects: VisualPaintProject[];
+  activePaintProjectId: string;
+  scenes3d: Scene3DData[];
+  activeScene3dId: string;
+}
+
+// --- Pontual / Calendário ---
+
+export type CalendarEventCategory =
+  | 'evento'
+  | 'aula'
+  | 'prova'
+  | 'trabalho'
+  | 'entrega'
+  | 'pessoal'
+  | 'feriado';
+
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  date: string;
+  endDate?: string;
+  allDay: boolean;
+  startTime?: string;
+  endTime?: string;
+  color: string;
+  category: CalendarEventCategory;
+  location?: string;
+  subject?: string;
+  professorId?: string;
+  sticker?: string;
+  notes?: string;
+}
+
+export interface CalendarTodo {
+  id: string;
+  text: string;
+  checked: boolean;
+  dueDate?: string;
+  dueTime?: string;
+  priority: 'alta' | 'media' | 'baixa';
+  subject?: string;
+  professorId?: string;
+  showOnCalendar?: boolean;
+  notes?: string;
+  createdAt: string;
+}
+
+export type TimetableWeekday = 'seg' | 'ter' | 'qua' | 'qui' | 'sex';
+
+export interface TimetableSlot {
+  id: string;
+  start: string;
+  end: string;
+  label?: string;
+  isBreak?: boolean;
+}
+
+export interface TimetableEntry {
+  id: string;
+  day: TimetableWeekday;
+  slotId: string;
+  subject: string;
+  room?: string;
+  professorId?: string;
+  color: string;
+  notes?: string;
+}
+
+export interface EvalMethod {
+  id: string;
+  name: string;
+  weight: number;
+  frequency?: string;
+  notes?: string;
+}
+
+export interface ProfessorProfile {
+  id: string;
+  name: string;
+  subject: string;
+  nickname?: string;
+  avatarColor: string;
+  avatarUrl?: string;
+  email?: string;
+  room?: string;
+  officeHours?: string;
+  workloadChance: number;
+  strictness: number;
+  attendanceStrictness: number;
+  evalMethods: EvalMethod[];
+  personality: string;
+  likes: string;
+  dislikes: string;
+  catchphrase?: string;
+  notes: string;
+  customFields: Record<string, string>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type StudyDocStatus = 'em_andamento' | 'revisar' | 'dominado';
+
+export interface StudyDocument {
+  id: string;
+  title: string;
+  subject: string;
+  professorId?: string;
+  date: string;
+  summary: string;
+  coverColor: string;
+  coverImage?: string;
+  icon?: string;
+  tags: string[];
+  status: StudyDocStatus;
+  pinned?: boolean;
+  blocks: NoteBlock[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BlackboardPhoto {
+  id: string;
+  title?: string;
+  caption?: string;
+  subject: string;
+  date: string;
+  notes?: string;
+  blobId?: string;
+  thumbDataUrl?: string;
+  createdAt: string;
+}
+
+export interface CalendarWorkspaceData {
+  events: CalendarEvent[];
+  todos: CalendarTodo[];
+  timeSlots: TimetableSlot[];
+  timetable: TimetableEntry[];
+  professors: ProfessorProfile[];
+  studyDocs: StudyDocument[];
+  blackboardPhotos?: BlackboardPhoto[];
+  firstDayOfWeek: 0 | 1;
+}
+
+export type CalendarSection =
+  | 'cal_inicio'
+  | 'cal_agenda'
+  | 'cal_tarefas'
+  | 'cal_estudos'
+  | 'cal_horarios'
+  | 'cal_professores';
+
+// --- Biblioteca (PdfCraft + EPUB / TXT / MD) ---
+
+export type LibraryFileFormat = 'pdf' | 'epub' | 'txt' | 'md';
+export type LibraryReadStatus = 'quero_ler' | 'lendo' | 'lido';
+export type LibraryReaderTheme = 'escuro' | 'invertido' | 'sepia' | 'original' | 'oled';
+export type LibraryPdfViewMode = 'single' | 'scroll' | 'spread';
+
+export interface PdfOverlayItem {
+  id: string;
+  page: number;
+  kind: 'text' | 'highlight' | 'redact' | 'ink' | 'stamp' | 'rect';
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  text?: string;
+  color: string;
+  fontSize?: number;
+  opacity?: number;
+  strokeWidth?: number;
+  points?: Array<{ x: number; y: number }>;
+}
+
+export interface LibraryBookmark {
+  id: string;
+  unit: number;
+  label: string;
+  createdAt: string;
+}
+
+export interface LibraryAnnotation {
+  id: string;
+  unit: number;
+  quote?: string;
+  note: string;
+  color: string;
+  createdAt: string;
+}
+
+export interface LibraryBookshelf {
+  id: string;
+  name: string;
+  woodTone?: 'carvalho' | 'nogueira' | 'ardosia' | 'ebano';
+  description?: string;
+  createdAt: string;
+}
+
+export interface LibraryBook {
+  id: string;
+  blobId?: string;
+  driveFileId?: string;
+  shelfId?: string | null;
+  convertedFrom?: string;
+  title: string;
+  author: string;
+  format: LibraryFileFormat;
+  fileName: string;
+  fileSize: number;
+  coverDataUrl?: string;
+  coverColor: string;
+  totalUnits: number;
+  currentUnit: number;
+  status: LibraryReadStatus;
+  collection: string;
+  tags: string[];
+  favorite?: boolean;
+  bookmarks: LibraryBookmark[];
+  annotations: LibraryAnnotation[];
+  pdfOverlays?: PdfOverlayItem[];
+  inlineText?: string;
+  addedAt: string;
+  lastReadAt?: string;
+}
+
+export interface LibraryWorkspaceData {
+  books: LibraryBook[];
+  shelves?: LibraryBookshelf[];
+  collections: string[];
+  readerTheme: LibraryReaderTheme;
+  readerFontSize: number;
+  readerFontFamily?: 'serif' | 'sans' | 'mono';
+  readerLineHeight?: number;
+  pdfViewMode?: LibraryPdfViewMode;
+}
+
+// --- FigCraft (retained inside Visual/Vetor compatibility) ---
+
+export type FigNodeKind = 'frame' | 'rect' | 'ellipse' | 'text' | 'button' | 'line' | 'image';
+
+export interface FigNode {
+  id: string;
+  name: string;
+  kind: FigNodeKind;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  fill: string;
+  stroke: string;
+  strokeWidth: number;
+  radius: number;
+  opacity: number;
+  rotation: number;
+  visible: boolean;
+  locked: boolean;
+  text?: string;
+  fontSize?: number;
+  fontWeight?: number;
+  textColor?: string;
+  textAlign?: 'left' | 'center' | 'right';
+  imageUrl?: string;
+  shadow?: boolean;
+  autoLayout?: 'none' | 'row' | 'column';
+  gap?: number;
+  padding?: number;
+  linkToFrameId?: string;
+}
+
+export interface FigPage {
+  id: string;
+  name: string;
+  nodes: FigNode[];
+}
+
+export interface FigWorkspaceData {
+  pages: FigPage[];
+  activePageId: string;
+}
+
+// --- Estúdio (PhotoCraft + VectorCraft + SoundCraft + FilmCraft + EffectCraft + AniCraft) ---
+
+export type StudioTab = 'photo' | 'vector' | 'sound' | 'film';
+export type StudioAspectPreset = '1:1' | '9:16' | '16:9' | '4:5' | 'A4';
+
+export interface StudioPhotoAdjustments {
+  brightness: number;
+  contrast: number;
+  saturate: number;
+  hue: number;
+  blur: number;
+  sepia: number;
+  grayscale: number;
+  vignette: number;
+  rotate: number;
+  flipH: boolean;
+  flipV: boolean;
+  zoom?: number;
+  panX?: number;
+  panY?: number;
+}
+
+export interface StudioPhotoOverlay {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+  size: number;
+  color: string;
+  weight: number;
+}
+
+export interface StudioPhotoStroke {
+  id: string;
+  color: string;
+  width: number;
+  points: Array<{ x: number; y: number }>;
+}
+
+export type StudioVectorKind =
+  | 'rect'
+  | 'ellipse'
+  | 'star'
+  | 'polygon'
+  | 'line'
+  | 'path'
+  | 'text';
+
+export interface StudioVectorShape {
+  id: string;
+  name: string;
+  kind: StudioVectorKind;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  fill: string;
+  stroke: string;
+  strokeWidth: number;
+  radius?: number;
+  opacity: number;
+  rotation: number;
+  points?: Array<{ x: number; y: number }>;
+  text?: string;
+  fontSize?: number;
+  fontWeight?: number;
+  sides?: number;
+  innerRadius?: number;
+  visible?: boolean;
+  locked?: boolean;
+  closed?: boolean;
+  smooth?: boolean;
+  dash?: 'solid' | 'dashed' | 'dotted';
+}
+
+export interface StudioAudioTrackMeta {
+  id: string;
+  name: string;
+  blobId?: string;
+  duration: number;
+  trimStart: number;
+  trimEnd: number;
+  gain: number;
+  fadeIn: number;
+  fadeOut: number;
+  speed: number;
+  eqLow: number;
+  eqMid: number;
+  eqHigh: number;
+  loop: boolean;
+}
+
+export type StudioFilmFilter = 'none' | 'bw' | 'warm' | 'cool' | 'cinematic' | 'vhs' | 'glitch' | 'neon';
+export type StudioFilmTransition = 'none' | 'fade' | 'dissolve' | 'slide';
+
+export interface StudioFilmKeyframe {
+  timeOffset: number; // 0..1 normalized within clip
+  x: number; // -50..50 %
+  y: number; // -50..50 %
+  scale: number; // 0.3..2.5
+  rotation: number; // -180..180 deg
+  opacity: number; // 0..1
+}
+
+export interface StudioFilmClip {
+  id: string;
+  name: string;
+  kind: 'video' | 'image' | 'title';
+  blobId?: string;
+  thumbUrl?: string;
+  duration: number;
+  trimStart: number;
+  trimEnd: number;
+  text?: string;
+  textColor?: string;
+  bgColor?: string;
+  filter: StudioFilmFilter;
+  speed: number;
+  volume?: number;
+  muted?: boolean;
+  brightness?: number;
+  contrast?: number;
+  saturate?: number;
+  opacity?: number;
+  scale?: number;
+  rotation?: number;
+  fit?: 'cover' | 'contain';
+  transition?: StudioFilmTransition;
+  transitionDuration?: number;
+  caption?: string;
+  captionPos?: 'top' | 'center' | 'bottom';
+  fontSize?: number;
+  effectVfx?: 'none' | 'particles' | 'shake' | 'vignette_pulse' | 'chroma' | 'rain';
+  keyframes?: StudioFilmKeyframe[];
+}
+
+export interface StudioProject {
+  id: string;
+  name: string;
+  aspect: StudioAspectPreset;
+  width: number;
+  height: number;
+  activeTab: StudioTab;
+  bgColor: string;
+  photoBlobId?: string;
+  photoPreviewUrl?: string;
+  photoAdjust: StudioPhotoAdjustments;
+  photoOverlays: StudioPhotoOverlay[];
+  photoStrokes: StudioPhotoStroke[];
+  vectorShapes: StudioVectorShape[];
+  vectorSwatches: string[];
+  audioTrack?: StudioAudioTrackMeta;
+  filmClips: StudioFilmClip[];
+  filmAudioBlobId?: string;
+  filmAudioName?: string;
+  filmTitleOverlay?: string;
+  updatedAt: string;
+}
+
+export interface StudioWorkspaceData {
+  projects: StudioProject[];
+  activeProjectId: string;
+}
+
+// --- Músico (Álbuns Vinil, Playlists Spotify-style, Pastas SFX c/ Ícones, DB Online, Spotify/YT) ---
+
+export type SfxIconId =
+  | 'explosion'
+  | 'sword'
+  | 'spark'
+  | 'wind'
+  | 'footstep'
+  | 'water'
+  | 'fire'
+  | 'thunder'
+  | 'bell'
+  | 'magic'
+  | 'laser'
+  | 'click'
+  | 'heart'
+  | 'skull'
+  | 'music';
+
+export interface MusicTrack {
+  id: string;
+  albumId: string;
+  title: string;
+  artist: string;
+  duration: number;
+  blobId?: string;
+  bpm?: number;
+  source: 'estudio' | 'upload' | 'synth' | 'spotify' | 'youtube_music';
+  externalUrl?: string;
+  addedAt: string;
+}
+
+export interface MusicAlbum {
+  id: string;
+  title: string;
+  artist: string;
+  vinylColor: string;
+  labelColor: string;
+  coverUrl?: string;
+  year: string;
+  genre: string;
+  trackIds: string[];
+  createdAt: string;
+}
+
+export interface SfxFolder {
+  id: string;
+  name: string;
+  parentId: string | null;
+  color: string;
+  createdAt: string;
+}
+
+export interface SfxAudioItem {
+  id: string;
+  name: string;
+  folderId: string | null;
+  iconId: SfxIconId;
+  color: string;
+  blobId?: string;
+  duration: number;
+  source: 'estudio' | 'banco_online' | 'upload' | 'synth';
+  category: string;
+  waveformBars?: number[];
+  createdAt: string;
+}
+
+export interface MusicPlaylist {
+  id: string;
+  name: string;
+  description?: string;
+  trackIds: string[];
+  createdAt: string;
+}
+
+export interface MusicWorkspaceData {
+  albums: MusicAlbum[];
+  tracks: MusicTrack[];
+  playlists: MusicPlaylist[];
+  sfxFolders: SfxFolder[];
+  sfxItems: SfxAudioItem[];
+  streamingEmail?: string;
+  activePlayerTrackId?: string | null;
+}
+
+// --- Casual Games ---
+
+export interface CasualWorkspaceData {
+  highScores: {
+    snake: number;
+    dino: number;
+    memoryBestMoves: number;
+    towerDefenseBestWave: number;
+    chessWins: number;
+    tttWins: number;
+  };
+  unlockedDinoSkins: string[];
+  selectedDinoSkin: string;
+}
+
+// --- WordCraft document comments ---
+
+export interface DocComment {
+  id: string;
+  blockId?: string;
+  text: string;
+  resolved?: boolean;
+  createdAt: string;
+}
+
+// --- Character Avatar Studio (Picrew + Gacha Life 2 — 666+ opções) ---
+
+export interface CharacterAvatarConfig {
+  pose: string;
+  bodyScale: number;
+  headScale: number;
+  skinColor: string;
+  skinShadeColor: string;
+  blushColor: string;
+  blushIntensity: number;
+  faceShape: string;
+  ears: string;
+  hairBack: string;
+  hairFront: string;
+  hairSide: string;
+  hairAhoge: string;
+  hairColor: string;
+  hairTipColor: string;
+  hairHighlightColor: string;
+  hairUseGradient: boolean;
+  hairOffsetY: number;
+  eyes: string;
+  pupil: string;
+  eyeColorLeft: string;
+  eyeColorRight: string;
+  heterochromia: boolean;
+  eyeOffsetY: number;
+  eyeSpacing: number;
+  eyeScale: number;
+  eyeTilt: number;
+  eyebrows: string;
+  eyebrowColor: string;
+  eyebrowOffsetY: number;
+  nose: string;
+  mouth: string;
+  mouthOffsetY: number;
+  mouthColor: string;
+  faceMark: string;
+  faceMarkColor: string;
+  outfit: string;
+  outfitColor: string;
+  outfitAccent: string;
+  collar: string;
+  collarColor: string;
+  handProp: string;
+  handPropColor: string;
+  glasses: string;
+  glassesColor: string;
+  headgear: string;
+  headgearColor: string;
+  earrings: string;
+  earringsColor: string;
+  necklace: string;
+  backAccessory: string;
+  backAccessoryColor: string;
+  backdrop: string;
+  backdropColorA: string;
+  backdropColorB: string;
+  effect: string;
+  frame: string;
+  speechBubble?: string;
+  nameplate?: boolean;
+  outlineColor: string;
+  outlineWidth: number;
+  renderStyle?: 'semi_realista' | 'ilustrado' | 'suave' | 'hq' | 'chibi_gacha' | 'sketch_traco' | 'anime_nitido';
+  bodyType?: 'esguio' | 'padrao' | 'atletico' | 'robusto';
+  jawWidth?: number;
+  faceLength?: number;
+  ageDetail?: string;
+  lightDir?: 'esquerda' | 'direita' | 'topo' | 'baixo' | 'frontal';
+  rimLight?: boolean;
+  rimLightColor?: string;
+  rimLightIntensity?: number;
+  eyeGaze?: 'centro' | 'esquerda' | 'direita' | 'cima' | 'baixo';
+  eyebrowTilt?: number;
+  noseScale?: number;
+  noseOffsetY?: number;
+  mouthScale?: number;
+  lipIntensity?: number;
+  facialHair?: string;
+  facialHairColor?: string;
+  makeup?: string;
+  makeupColor?: string;
+  makeupIntensity?: number;
+  faceDetail?: string;
+  faceDetailColor?: string;
+  hairShine?: number;
+  hairStreak?: string;
+  hairStreakColor?: string;
+  necklaceColor?: string;
+  zoom?: number;
+  offsetY?: number;
+  flipX?: boolean;
+  fullBody?: boolean;
+  bodyPose?: 'padrao' | 'confiante' | 'relaxada' | 'acao' | 'cruzada' | 'dinamica' | 'sentada' | 'vitoria';
+  bottomOutfit?: string;
+  bottomColor?: string;
+  shoes?: string;
+  shoesColor?: string;
+  legHeight?: number;
+}
+
+export interface CharacterAvatar {
+  id: string;
+  universeId: string;
+  name: string;
+  subtitle?: string;
+  linkedNoteId?: string;
+  config: CharacterAvatarConfig;
+  previewDataUrl?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// --- Galeria & Árvore Genealógica ---
+
+export interface MuseumGallery {
+  id: string;
+  name: string;
+  description?: string;
+  accentColor?: string;
+  createdAt: string;
+}
+
+export interface GalleryFolder {
+  id: string;
+  galleryId?: string | null;
+  name: string;
+  parentId: string | null;
+  color?: string;
+  coverItemId?: string;
+  createdAt: string;
+}
+
+export interface GalleryMediaItem {
+  id: string;
+  galleryId?: string | null;
+  folderId: string | null;
+  name: string;
+  relativePath: string;
+  kind: 'image' | 'video';
+  mimeType: string;
+  size: number;
+  blobId: string;
+  driveFileId?: string;
+  thumbDataUrl?: string;
+  width?: number;
+  height?: number;
+  duration?: number;
+  takenAt?: string;
+  location?: string;
+  description?: string;
+  author?: string;
+  categories?: string[];
+  linkedModule?: ArtModuleId;
+  linkedTargetId?: string;
+  scene3dData?: Scene3DData;
+  tags: string[];
+  personIds: string[];
+  favorite?: boolean;
+  rotation?: number;
+  addedAt: string;
+}
+
+export interface GalleryWorkspaceData {
+  galleries?: MuseumGallery[];
+  activeGalleryId?: string | null;
+  folders: GalleryFolder[];
+  items: GalleryMediaItem[];
+  people: GenealogyMember[];
+  relations: GenealogyRelation[];
+  viewMode?: 'grid' | 'masonry' | 'timeline' | 'list';
+}
+
+// --- Arkanyamon TCG ---
+
+export type ArkEssenceId =
+  | 'artifize'
+  | 'silicia'
+  | 'fervor'
+  | 'vetor'
+  | 'distincao'
+  | 'transicao';
+
+export type ArkFranchiseId =
+  | 'arkanis'
+  | 'pokemon'
+  | 'fnaf'
+  | 'steven_universo'
+  | 'my_little_pony'
+  | 'ordem_paranormal'
+  | 'miraculous'
+  | 'customizadas';
+
+export type ArkSupportId =
+  | 'leo'
+  | 'MEDO'
+  | 'ruth'
+  | 'hugo'
+  | 'monah'
+  | 'hannya'
+  | 'clara'
+  | 'araldo';
+
+export type ArkAbilityType = 'ativa' | 'passiva' | 'ofensiva' | 'defensiva';
+
+export type ArkAbilityEffect =
+  | 'cura'
+  | 'dano'
+  | 'escudo'
+  | 'bonus_atk'
+  | 'drenar'
+  | 'comprar'
+  | 'enfraquecer'
+  | 'essencia';
+
+export type ArkTcgRarity = 'BASICO' | 'ENTIDADE' | 'CUSTOM';
+
+export interface ArkEssenceCost {
+  tipo: ArkEssenceId;
+  qtd: number;
+}
+
+export interface ArkAccount {
+  id: string;
+  name: string;
+  handle: string;
+  title?: string;
+  bio?: string;
+  avatarUrl?: string;
+  avatarColor: string;
+  bannerColor: string;
+  trayColor?: string;
+  deckCardIds?: string[];
+  deckEssences?: ArkEssenceId[];
+  ownedCardIds: Record<string, number>;
+  createdAt: string;
+}
+
+export interface ArkCardAbility {
+  id: string;
+  name: string;
+  cost?: string;
+  description: string;
+}
+
+export interface ArkCardTrait {
+  id: string;
+  label: string;
+  value: string;
+}
+
+export interface ArkCard {
+  id: string;
+  tcgCode?: string;
+  franchise?: ArkFranchiseId;
+  name: string;
+  subtitle?: string;
+  element: string;
+  archetype: string;
+  rarity: string;
+  tcgRarity?: ArkTcgRarity;
+  creatorAccountId?: string;
+  artUrl?: string;
+  artSigil?: string;
+  soundUrl?: string;
+  colorPrimary: string;
+  colorSecondary: string;
+  corHp?: string;
+  borderStyle: 'classico' | 'ornamentado' | 'minimal' | 'prismático' | 'sombrio';
+  foil?: boolean;
+  customizada?: boolean;
+  hp?: number;
+  atk1?: number;
+  atk2?: number;
+  nomeAtk1?: string;
+  nomeAtk2?: string;
+  custo1?: ArkEssenceCost[];
+  custo2?: ArkEssenceCost[];
+  habNome?: string;
+  habTipo?: ArkAbilityType;
+  habCargaMax?: number;
+  habEfeito?: ArkAbilityEffect;
+  habValor?: number;
+  habDesc?: string;
+  traits: ArkCardTrait[];
+  abilities: ArkCardAbility[];
+  flavorText?: string;
+  lore?: string;
+  tags: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ArkDeck {
+  id: string;
+  accountId: string;
+  name: string;
+  description?: string;
+  coverColor: string;
+  cards: Array<{ cardId: string; count: number }>;
+  essences?: ArkEssenceId[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ArkanyamonWorkspaceData {
+  accounts: ArkAccount[];
+  activeAccountId: string;
+  player1AccountId?: string;
+  player2AccountId?: string;
+  cards: ArkCard[];
+  decks: ArkDeck[];
+  customElements: string[];
+  customRarities: string[];
+  audioEnabled?: boolean;
+  audioVolume?: number;
+  arenaAccent?: string;
+}
+
+export interface Universe {
+  id: string;
+  kind?: WorkspaceKind;
+  modules?: ArtModuleId[];
+  autoIcon?: string;
+  name: string;
+  tagline: string;
+  genre: string;
+  calendarName: string;
+  description: string;
+  eras: TimelineEra[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StandaloneTask {
+  id: string;
+  universeId: string;
+  text: string;
+  checked: boolean;
+  dueDate?: string;
+  priority: 'alta' | 'media' | 'baixa';
+  linkedNoteId?: string;
+  createdAt: string;
+}
+
+export type ThemePresetId =
+  | 'noturna'
+  | 'obsidiana'
+  | 'floresta'
+  | 'ameixa'
+  | 'ardosia'
+  | 'marinho'
+  | 'oled'
+  | 'carmesim'
+  | 'ouro'
+  | 'cyber';
+
+export type FontPairingId = 'editorial' | 'literario' | 'moderno' | 'tecnico';
+export type CornerStyleId = 'nitido' | 'suave' | 'arredondado' | 'acolhedor';
+export type DensityId = 'compacto' | 'equilibrado' | 'arejado';
+export type CanvasPatternId = 'pontos' | 'grade' | 'linhas' | 'liso';
+export type EditorWidthId = 'estreita' | 'media' | 'larga' | 'cheia';
+export type LineHeightId = 'compacto' | 'confortavel' | 'amplo';
+
+export interface CustomTemplate {
+  id: string;
+  label: string;
+  type: EntityType;
+  description: string;
+  supertags: string[];
+  headings: string[];
+}
+
+export interface AppSettings {
+  identity: {
+    brandName: string;
+    brandSubtitle: string;
+    brandIcon: string;
+    welcomeNote: string;
+  };
+  theme: {
+    preset: ThemePresetId;
+    accentColor: string;
+    useCustomAccent: boolean;
+    fontPairing: FontPairingId;
+    baseFontSize: number;
+    cornerStyle: CornerStyleId;
+    density: DensityId;
+    canvasPattern: CanvasPatternId;
+    editorWidth: EditorWidthId;
+    lineHeight: LineHeightId;
+    animations: boolean;
+    tabularNumbers: boolean;
+  };
+  icons: {
+    sections: Record<ActiveSection, string>;
+    entities: Record<EntityType, string>;
+    entityColors: Record<EntityType, string>;
+  };
+  labels: {
+    sections: Partial<Record<ActiveSection, string>>;
+    entitiesSingular: Partial<Record<EntityType, string>>;
+    entitiesPlural: Partial<Record<EntityType, string>>;
+    statuses: Partial<Record<EditorialStatus, string>>;
+  };
+  modules: Record<Exclude<ActiveSection, 'configuracoes'>, boolean>;
+  chrome: {
+    sidebarWidth: number;
+    sidebarPosition?: 'left' | 'right';
+    compactSidebar?: boolean;
+    reducedTransparency?: boolean;
+    defaultWorkspaceKind?: WorkspaceKind;
+    showArchiveTree: boolean;
+    showEntityCounts: boolean;
+    showEntityIconsInTree: boolean;
+    showSearchButton: boolean;
+    showQuickCapture: boolean;
+    showThemeToggle: boolean;
+    showBackupButton: boolean;
+    showBreadcrumb: boolean;
+    showHeaderNewNote: boolean;
+  };
+  home: {
+    showTagline: boolean;
+    showStats: boolean;
+    showPinned: boolean;
+    showRecent: boolean;
+    showStudios: boolean;
+    showTemplates: boolean;
+    showInbox: boolean;
+    showTasks: boolean;
+  };
+  editor: {
+    defaultMode: EditorMode;
+    defaultInspectorOpen: boolean;
+    showTabs: boolean;
+    showProperties: boolean;
+    showAliases: boolean;
+    showSupertags: boolean;
+    showWordCount: boolean;
+    showCoverButton: boolean;
+    showSplitButton: boolean;
+    showFocusButton: boolean;
+    showExportButton: boolean;
+    showDuplicateButton: boolean;
+    showBacklinks: boolean;
+    showUnlinkedMentions: boolean;
+    showLocalGraph: boolean;
+    showOutlineTab: boolean;
+    showHistoryTab: boolean;
+    enableSlashCommands: boolean;
+    enableWikilinkAutocomplete: boolean;
+    enableHoverPreview: boolean;
+    autoCreateWikilinks: boolean;
+    spellCheck: boolean;
+  };
+  databases: {
+    enableTable: boolean;
+    enableKanban: boolean;
+    enableGallery: boolean;
+    enableFormulas: boolean;
+    showColumnSummaries: boolean;
+  };
+  timeline: {
+    defaultView: 'trilhas' | 'cronica';
+    showImportance: boolean;
+    showCategories: boolean;
+  };
+  maps: {
+    defaultShowGrid: boolean;
+    defaultShowRoutes: boolean;
+    defaultShowLabels: boolean;
+    showCompass: boolean;
+    showScaleBar: boolean;
+    showCoordinates: boolean;
+    enableVisualCreator: boolean;
+    defaultScaleUnit: string;
+  };
+  genealogy: {
+    defaultHighlightLineage: boolean;
+    showDates: boolean;
+    showEpithet: boolean;
+    showPortraits: boolean;
+    showLegend: boolean;
+  };
+  whiteboard: {
+    dragGroupMovesChildren: boolean;
+    snapToGrid: boolean;
+    gridSize: number;
+    showFloatingDock: boolean;
+    showCounts: boolean;
+    enableFreehand: boolean;
+    enableConnectorLabels: boolean;
+  };
+  interaction: {
+    enableContextMenus: boolean;
+    enableKeyboardShortcuts: boolean;
+    showToasts: boolean;
+    confirmDeletes: boolean;
+    defaultCalendarName: string;
+    autoSaveMs?: number;
+    focusDimOpacity?: number;
+  };
+  cloud?: {
+    autoSyncMajorChanges: boolean;
+    autoSyncContinuous: boolean;
+    autoSyncDelaySec: number;
+    syncBinaryAssets: boolean;
+    confirmBeforeSync: boolean;
+  };
+  library?: {
+    defaultPdfViewMode: LibraryPdfViewMode;
+    autoUploadBooksToDrive: boolean;
+  };
+  customTemplates: CustomTemplate[];
+}
+
+export interface CrossModuleLink {
+  id: string;
+  fromModule: ArtModuleId;
+  fromId: string;
+  fromLabel: string;
+  toModule: ArtModuleId;
+  toId: string;
+  toLabel: string;
+  relation?: string;
+  createdAt: string;
+}
+
+export interface VaultDatabase {
+  version: number;
+  activeUniverseId: string;
+  universes: Universe[];
+  notes: VaultNote[];
+  folders?: VaultFolder[];
+  locations?: WorldLocation[];
+  characterAvatars?: CharacterAvatar[];
+  timelineEvents: TimelineEvent[];
+  maps: WorldMap[];
+  genealogyTrees: GenealogyTree[];
+  whiteboards: Whiteboard[];
+  standaloneTasks: StandaloneTask[];
+  inboxItems: Array<{
+    id: string;
+    universeId: string;
+    text: string;
+    createdAt: string;
+  }>;
+  crossLinks?: CrossModuleLink[];
+  visualData?: Record<string, VisualWorkspaceData>;
+  musicData?: Record<string, MusicWorkspaceData>;
+  casualData?: Record<string, CasualWorkspaceData>;
+  calendarData?: Record<string, CalendarWorkspaceData>;
+  libraryData?: Record<string, LibraryWorkspaceData>;
+  figData?: Record<string, FigWorkspaceData>;
+  studioData?: Record<string, StudioWorkspaceData>;
+  galleryData?: Record<string, GalleryWorkspaceData>;
+  arkanyamonData?: Record<string, ArkanyamonWorkspaceData>;
+  passwordData?: Record<string, any>;
+  programmingData?: Record<string, any>;
+  financeData?: Record<string, any>;
+  settings?: AppSettings;
+}
+
+export type ActiveSection =
+  | 'inicio'
+  | 'documentos'
+  | 'notas'
+  | 'quadro'
+  | 'worldbuilding'
+  | 'personagens'
+  | 'grafo'
+  | 'bases'
+  | 'avatar'
+  | 'cronologia'
+  | 'mapas'
+  | 'genealogia'
+  | 'diario'
+  | 'chat'
+  | 'configuracoes';
+
+export const ENTITY_TYPE_LABELS: Record<EntityType, string> = {
+  mundo: 'Mundo',
+  personagem: 'Personagem',
+  historia: 'História',
+  lugar: 'Lugar',
+  faccao: 'Facção',
+  artefato: 'Artefato',
+  diario: 'Diário',
+  nota: 'Nota',
+};
+
+export const ENTITY_TYPE_PLURALS: Record<EntityType, string> = {
+  mundo: 'Mundos',
+  personagem: 'Personagens',
+  historia: 'Histórias',
+  lugar: 'Lugares',
+  faccao: 'Facções',
+  artefato: 'Artefatos',
+  diario: 'Diário',
+  nota: 'Notas livres',
+};
+
+export const STATUS_LABELS: Record<EditorialStatus, string> = {
+  rascunho: 'Rascunho',
+  revisao: 'Em revisão',
+  canonico: 'Canônico',
+  arquivado: 'Arquivado',
+};
+
+export const TIMELINE_CATEGORY_LABELS: Record<TimelineCategory, string> = {
+  politica: 'Política',
+  guerra: 'Guerra',
+  descoberta: 'Descoberta',
+  biografia: 'Biografia',
+  catastrofe: 'Catástrofe',
+  historia: 'História',
+};
+
+export const PIN_CATEGORY_LABELS: Record<MapPinCategory, string> = {
+  capital: 'Capital',
+  cidade: 'Cidade',
+  porto: 'Porto',
+  ruina: 'Ruína',
+  fortaleza: 'Fortaleza',
+  santuario: 'Santuário',
+  natureza: 'Natureza',
+  batalha: 'Batalha',
+};
+
+export const CALENDAR_CATEGORY_LABELS: Record<CalendarEventCategory, string> = {
+  evento: 'Evento',
+  aula: 'Aula',
+  prova: 'Prova',
+  trabalho: 'Trabalho',
+  entrega: 'Entrega',
+  pessoal: 'Pessoal',
+  feriado: 'Feriado',
+};
+
+export const STUDY_STATUS_LABELS: Record<StudyDocStatus, string> = {
+  em_andamento: 'Em andamento',
+  revisar: 'Revisar',
+  dominado: 'Dominado',
+};
+
+export const TIMETABLE_WEEKDAYS: Array<{ id: TimetableWeekday; short: string; full: string; jsDay: number }> = [
+  { id: 'seg', short: 'Seg', full: 'Segunda', jsDay: 1 },
+  { id: 'ter', short: 'Ter', full: 'Terça', jsDay: 2 },
+  { id: 'qua', short: 'Qua', full: 'Quarta', jsDay: 3 },
+  { id: 'qui', short: 'Qui', full: 'Quinta', jsDay: 4 },
+  { id: 'sex', short: 'Sex', full: 'Sexta', jsDay: 5 },
+];
+
+export const CALENDAR_SECTION_LABELS: Record<CalendarSection, string> = {
+  cal_inicio: 'Início',
+  cal_agenda: 'Calendário',
+  cal_tarefas: 'Afazeres',
+  cal_estudos: 'Estudos',
+  cal_horarios: 'Horários',
+  cal_professores: 'Professores',
+};
+
+export const LIBRARY_STATUS_LABELS: Record<LibraryReadStatus, string> = {
+  quero_ler: 'Quero ler',
+  lendo: 'Lendo',
+  lido: 'Lido',
+};
+
+export const STUDIO_TAB_LABELS: Record<StudioTab, string> = {
+  photo: 'Photo',
+  vector: 'Vetor',
+  sound: 'Áudio',
+  film: 'Vídeo',
+};
+
+export const ARCHIVE_SECTION_LABELS: Record<ArchiveSection, string> = {
+  arq_inicio: 'Início',
+  arq_biblioteca: 'Biblioteca',
+  arq_museu: 'Museu',
+};
+
+export type ManagerSection = 'ger_inicio' | 'ger_tarefas' | 'ger_cofre' | 'ger_financas';
+export type ProgrammingSection = 'prog_inicio' | 'prog_editor' | 'prog_componentes' | 'prog_logs';
+
+export const MANAGER_SECTION_LABELS: Record<ManagerSection, string> = {
+  ger_inicio: 'Início',
+  ger_tarefas: 'Tarefas',
+  ger_cofre: 'Cofre',
+  ger_financas: 'Finanças',
+};
+
+export const PROGRAMMING_SECTION_LABELS: Record<ProgrammingSection, string> = {
+  prog_inicio: 'Início',
+  prog_editor: 'Editor',
+  prog_componentes: 'Componentes',
+  prog_logs: 'Logs',
+};
+
+export interface FinanceWorkspaceData {
+  accounts: Array<{ id: string; name: string; balance: number }>;
+  transactions: Array<{ id: string; title: string; amount: number; type: 'income' | 'expense'; date: string }>;
+}
+
+export interface PasswordVaultData {
+  items: Array<{ id: string; title: string; username: string; secret: string; category: string }>;
+}
+
+export interface ProgrammingWorkspaceData {
+  snippets: Array<{ id: string; title: string; code: string; language: string }>;
+}
+
+

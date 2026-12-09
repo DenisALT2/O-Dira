@@ -1,0 +1,2445 @@
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
+import {
+  ArrowLeft,
+  BookCopy,
+  Bookmark,
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  Cloud,
+  CloudDownload,
+  Columns2,
+  Download,
+  FileDown,
+  FilePenLine,
+  ImagePlus,
+  LayoutGrid,
+  List,
+  Loader2,
+  Maximize2,
+  MessageSquarePlus,
+  Moon,
+  PanelLeft,
+  PanelRight,
+  Pencil,
+  Plus,
+  RotateCw,
+  ScrollText,
+  Search,
+  Star,
+  Trash2,
+  Type,
+  Upload,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
+import {
+  LIBRARY_STATUS_LABELS,
+  type LibraryAnnotation,
+  type LibraryBook,
+  type LibraryBookshelf,
+  type LibraryFileFormat,
+  type LibraryPdfViewMode,
+  type LibraryReaderTheme,
+  type LibraryReadStatus,
+  type LibraryWorkspaceData,
+} from '../../types/vault';
+import { deleteBlob, getBlob, saveBlob, triggerBlobDownload } from '../../store/blobDb';
+import { triggerFileDownload } from '../../store/vaultDb';
+import {
+  compressImageBlobToCover,
+  extractPdfMetaAndCover,
+  loadPdfDocument,
+  parseEpubBlob,
+  parsePlainTextChapters,
+  type ParsedReaderChapter,
+} from '../../utils/bookParser';
+import { convertIncompatibleBookFile, type TargetBookFormat } from '../../utils/bookConverter';
+import {
+  computeBookProgress,
+  detectLibraryFormat,
+  LIBRARY_COVER_PALETTE,
+  serializeBookNotesToMarkdown,
+} from '../../utils/craftLogic';
+import { formatBytesPt } from '../../utils/formatters';
+import { generateId } from '../../utils/vaultLogic';
+import { useContextMenu } from '../ContextMenu';
+import { MediaImportModal } from '../MediaImportModal';
+const PdfEditorOverlay = lazy(() =>
+  import('./PdfEditorOverlay').then((m) => ({ default: m.PdfEditorOverlay }))
+);
+
+interface LibraryViewProps {
+  data: LibraryWorkspaceData;
+  activeBookId: string | null;
+  onSelectBook: (id: string | null) => void;
+  onUpdateData: (updater: (prev: LibraryWorkspaceData) => LibraryWorkspaceData) => void;
+  onNotify: (msg: string) => void;
+  uploadSignal?: number;
+  onMajorChange?: () => void;
+}
+
+const ANNOTATION_COLORS = ['#60A5FA', '#F59E0B', '#34D399', '#F472B6', '#A78BFA'];
+
+const READER_THEMES: Array<{ id: LibraryReaderTheme; label: string; title: string }> = [
+  { id: 'invertido', label: 'Noite', title: 'Inverte PDF branco para leitura escura suave' },
+  { id: 'oled', label: 'OLED', title: 'Preto puro para telas OLED' },
+  { id: 'escuro', label: 'Suave', title: 'Contraste reduzido escuro' },
+  { id: 'sepia', label: 'Sépia', title: 'Filtro sépia quente' },
+  { id: 'original', label: 'Original', title: 'Cores originais do arquivo' },
+];
+
+export function LibraryView({
+  data,
+  activeBookId,
+  onSelectBook,
+  onUpdateData,
+  onNotify,
+  uploadSignal = 0,
+  onMajorChange,
+}: LibraryViewProps) {
+  const { openMenu } = useContextMenu();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const lastSignalRef = useRef(uploadSignal);
+
+  const [query, setQuery] = useState('');
+  const [formatFilter, setFormatFilter] = useState<'all' | LibraryFileFormat>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | LibraryReadStatus>('all');
+  const [collectionFilter, setCollectionFilter] = useState('all');
+  const [activeShelfId, setActiveShelfId] = useState<string>('all');
+  const [creatingShelf, setCreatingShelf] = useState(false);
+  const [shelfNameDraft, setShelfNameDraft] = useState('');
+  const [convertTarget, setConvertTarget] = useState<TargetBookFormat>('pdf');
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [viewMode, setViewMode] = useState<'shelf' | 'grid' | 'list'>('shelf');
+  const [dragActive, setDragActive] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [editingBook, setEditingBook] = useState<LibraryBook | null>(null);
+
+  const shelves = useMemo(() => data.shelves || [], [data.shelves]);
+
+  const handleCreateShelf = () => {
+    const clean = shelfNameDraft.trim();
+    if (!clean) {
+      setCreatingShelf(false);
+      return;
+    }
+    const created: LibraryBookshelf = {
+      id: generateId('shelf'),
+      name: clean,
+      woodTone: 'nogueira',
+      createdAt: new Date().toISOString(),
+    };
+    onUpdateData((prev) => ({ ...prev, shelves: [...(prev.shelves || []), created] }));
+    setActiveShelfId(created.id);
+    setShelfNameDraft('');
+    setCreatingShelf(false);
+    onNotify(`Estante "${clean}" criada.`);
+  };
+
+  const handleDeleteShelf = (shelfId: string) => {
+    onUpdateData((prev) => ({
+      ...prev,
+      shelves: (prev.shelves || []).filter((s) => s.id !== shelfId),
+      books: prev.books.map((b) => (b.shelfId === shelfId ? { ...b, shelfId: null } : b)),
+    }));
+    if (activeShelfId === shelfId) setActiveShelfId('all');
+  };
+
+  useEffect(() => {
+    if (uploadSignal !== lastSignalRef.current) {
+      lastSignalRef.current = uploadSignal;
+      fileInputRef.current?.click();
+    }
+  }, [uploadSignal]);
+
+  const activeBook = useMemo(
+    () => data.books.find((b) => b.id === activeBookId) || null,
+    [data.books, activeBookId]
+  );
+
+  const allCollections = useMemo(() => {
+    const set = new Set<string>(data.collections.filter(Boolean));
+    for (const b of data.books) {
+      if (b.collection?.trim()) set.add(b.collection.trim());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }, [data.books, data.collections]);
+
+  const filteredBooks = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return [...data.books]
+      .filter((b) => {
+        if (activeShelfId !== 'all' && (b.shelfId || '') !== activeShelfId) return false;
+        if (formatFilter !== 'all' && b.format !== formatFilter) return false;
+        if (statusFilter !== 'all' && b.status !== statusFilter) return false;
+        if (collectionFilter !== 'all' && (b.collection || '') !== collectionFilter) return false;
+        if (onlyFavorites && !b.favorite) return false;
+        if (q) {
+          const hay = `${b.title} ${b.author} ${b.collection} ${b.fileName}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (Boolean(a.favorite) !== Boolean(b.favorite)) return a.favorite ? -1 : 1;
+        return (b.lastReadAt || b.addedAt).localeCompare(a.lastReadAt || a.addedAt);
+      });
+  }, [data.books, activeShelfId, formatFilter, statusFilter, collectionFilter, onlyFavorites, query]);
+
+  const handleImportFiles = useCallback(
+    async (fileList: FileList | File[]) => {
+      const files = Array.from(fileList);
+      if (files.length === 0) return;
+      setImporting(true);
+      const created: LibraryBook[] = [];
+      const toUpload: Array<{ bookId: string; blobId: string; blob: Blob; fileName: string }> = [];
+      let failedCount = 0;
+      let convertedCount = 0;
+
+      try {
+        for (const file of files) {
+          try {
+            const rawFmt = detectLibraryFormat(file.name, file.type);
+            let effectiveFmt: LibraryFileFormat;
+            let effectiveBlob: Blob = file;
+            let effectiveFileName = file.name;
+            let convertedFrom: string | undefined;
+            let convertedUnits: number | undefined;
+
+            // Natively support PDF & EPUB; convert incompatible files automatically to PDF or EPUB
+            if (rawFmt === 'pdf' || rawFmt === 'epub') {
+              effectiveFmt = rawFmt;
+            } else {
+              const conv = await convertIncompatibleBookFile(file, convertTarget);
+              effectiveFmt = conv.format;
+              effectiveBlob = conv.blob;
+              effectiveFileName = conv.fileName;
+              convertedFrom = conv.convertedFrom;
+              convertedUnits = conv.totalUnits;
+              convertedCount += 1;
+            }
+
+            const baseTitle =
+              effectiveFileName
+                .replace(/\.(pdf|epub|txt|md|markdown)$/i, '')
+                .replace(/[_-]+/g, ' ')
+                .trim() || 'Sem título';
+            const bookId = generateId('book');
+            const blobId = `lib_${bookId}`;
+            await saveBlob(blobId, effectiveBlob, {
+              name: effectiveFileName,
+              type: effectiveBlob.type || (effectiveFmt === 'pdf' ? 'application/pdf' : 'application/epub+zip'),
+            });
+
+            let title = baseTitle;
+            let author = '';
+            let totalUnits = convertedUnits || 1;
+            let coverDataUrl: string | undefined;
+            let inlineText: string | undefined;
+
+            try {
+              if (effectiveFmt === 'pdf') {
+                const meta = await extractPdfMetaAndCover(effectiveBlob, baseTitle);
+                title = meta.title || baseTitle;
+                author = meta.author || '';
+                totalUnits = Math.max(1, meta.totalUnits || totalUnits);
+                coverDataUrl = meta.coverDataUrl;
+              } else if (effectiveFmt === 'epub') {
+                const parsed = await parseEpubBlob(effectiveBlob, baseTitle);
+                title = parsed.meta.title || baseTitle;
+                author = parsed.meta.author || '';
+                totalUnits = Math.max(1, parsed.meta.totalUnits || totalUnits);
+                coverDataUrl = parsed.meta.coverDataUrl;
+              } else {
+                const text = await effectiveBlob.text();
+                const chs = parsePlainTextChapters(text, baseTitle);
+                totalUnits = Math.max(1, chs.length);
+                if (text.length <= 400_000) inlineText = text;
+              }
+            } catch {
+              // Keep safe fallback metadata even if cover extraction fails
+            }
+
+            const colorIndex = (data.books.length + created.length) % LIBRARY_COVER_PALETTE.length;
+            created.push({
+              id: bookId,
+              blobId,
+              shelfId: activeShelfId !== 'all' ? activeShelfId : null,
+              convertedFrom,
+              title,
+              author,
+              format: effectiveFmt,
+              fileName: effectiveFileName,
+              fileSize: effectiveBlob.size,
+              coverDataUrl,
+              coverColor: LIBRARY_COVER_PALETTE[colorIndex].hex,
+              totalUnits,
+              currentUnit: 1,
+              status: 'quero_ler',
+              collection: collectionFilter !== 'all' ? collectionFilter : '',
+              tags: [],
+              favorite: false,
+              bookmarks: [],
+              annotations: [],
+              pdfOverlays: [],
+              inlineText,
+              addedAt: new Date().toISOString(),
+            });
+            toUpload.push({ bookId, blobId, blob: effectiveBlob, fileName: effectiveFileName });
+          } catch {
+            failedCount += 1;
+          }
+        }
+
+        if (created.length > 0) {
+          onUpdateData((prev) => ({
+            ...prev,
+            books: [...created, ...prev.books],
+          }));
+          onMajorChange?.();
+          onNotify(
+            convertedCount > 0
+              ? `${created.length} livro(s) adicionado(s) (${convertedCount} convertido(s) para ${convertTarget.toUpperCase()}).`
+              : created.length === 1
+                ? `"${created[0].title}" adicionado.`
+                : `${created.length} livros adicionados.`
+          );
+        }
+        if (failedCount > 0) {
+          onNotify(`${failedCount} arquivo(s) falharam ao importar.`);
+        }
+      } finally {
+        setImporting(false);
+      }
+    },
+    [activeShelfId, collectionFilter, convertTarget, data.books.length, onMajorChange, onNotify, onUpdateData]
+  );
+
+  const updateBook = useCallback(
+    (bookId: string, updater: (book: LibraryBook) => LibraryBook) => {
+      onUpdateData((prev) => ({
+        ...prev,
+        books: prev.books.map((b) => (b.id === bookId ? updater(b) : b)),
+      }));
+    },
+    [onUpdateData]
+  );
+
+  const handleDeleteBook = useCallback(
+    async (book: LibraryBook) => {
+      if (book.blobId) await deleteBlob(book.blobId);
+      if (activeBookId === book.id) onSelectBook(null);
+      onUpdateData((prev) => ({
+        ...prev,
+        books: prev.books.filter((b) => b.id !== book.id),
+      }));
+      onNotify(`"${book.title}" removido.`);
+    },
+    [activeBookId, onNotify, onSelectBook, onUpdateData]
+  );
+
+  const handleDownloadBook = useCallback(
+    async (book: LibraryBook) => {
+      if (book.blobId) {
+        const blob = await getBlob(book.blobId);
+        if (blob) {
+          triggerBlobDownload(book.fileName || `${book.title}.${book.format}`, blob);
+          return;
+        }
+      }
+      if (book.inlineText !== undefined) {
+        triggerFileDownload(
+          book.fileName || `${book.title}.${book.format}`,
+          book.inlineText,
+          'text/plain;charset=utf-8'
+        );
+        return;
+      }
+      onNotify('Arquivo binário não encontrado neste dispositivo.');
+    },
+    [onNotify]
+  );
+
+  const handleExportBookNotes = useCallback((book: LibraryBook) => {
+    const md = serializeBookNotesToMarkdown(book);
+    triggerFileDownload(`${book.title}-notas.md`, md, 'text/markdown;charset=utf-8');
+  }, []);
+
+  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragActive(false);
+    if (e.dataTransfer.files?.length) {
+      void handleImportFiles(e.dataTransfer.files);
+    }
+  };
+
+  if (activeBook) {
+    return (
+      <BookReaderView
+        book={activeBook}
+        readerTheme={data.readerTheme}
+        readerFontSize={data.readerFontSize}
+        readerFontFamily={data.readerFontFamily || 'serif'}
+        readerLineHeight={data.readerLineHeight || 1.75}
+        pdfViewMode={data.pdfViewMode || 'single'}
+        onChangeTheme={(theme) =>
+          onUpdateData((prev) => ({ ...prev, readerTheme: theme }))
+        }
+        onChangeFontSize={(size) =>
+          onUpdateData((prev) => ({
+            ...prev,
+            readerFontSize: Math.max(12, Math.min(28, size)),
+          }))
+        }
+        onChangeFontFamily={(family) =>
+          onUpdateData((prev) => ({ ...prev, readerFontFamily: family }))
+        }
+        onChangeLineHeight={(lh) =>
+          onUpdateData((prev) => ({ ...prev, readerLineHeight: lh }))
+        }
+        onChangePdfViewMode={(mode) =>
+          onUpdateData((prev) => ({ ...prev, pdfViewMode: mode }))
+        }
+        onBack={() => onSelectBook(null)}
+        onUpdateBook={(fn) => updateBook(activeBook.id, fn)}
+        onDownload={() => void handleDownloadBook(activeBook)}
+        onExportNotes={() => handleExportBookNotes(activeBook)}
+        onEditMeta={() => setEditingBook(activeBook)}
+        onNotify={onNotify}
+        onMajorChange={onMajorChange}
+        onReattachFile={async (file) => {
+          const blobId = activeBook.blobId || `lib_${activeBook.id}`;
+          await saveBlob(blobId, file, { name: file.name, type: file.type });
+          updateBook(activeBook.id, (b) => ({
+            ...b,
+            blobId,
+            fileName: file.name,
+            fileSize: file.size,
+          }));
+          onMajorChange?.();
+          onNotify('Arquivo reanexado.');
+        }}
+      />
+    );
+  }
+
+  return (
+    <div
+      className="h-full flex flex-col overflow-hidden bg-[var(--cg-bg)] relative"
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (!dragActive) setDragActive(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDragActive(false);
+      }}
+      onDrop={handleDrop}
+      onContextMenu={(e) => {
+        if (e.defaultPrevented) return;
+        const target = e.target as HTMLElement;
+        if (target.closest('input, select, textarea')) return;
+        openMenu(
+          e,
+          [
+            {
+              id: 'lib_add',
+              label: 'Adicionar PDF / EPUB / TXT / MD',
+              icon: <Upload className="w-3.5 h-3.5" />,
+              onSelect: () => fileInputRef.current?.click(),
+            },
+            {
+              id: 'lib_toggle_view',
+              label: viewMode === 'grid' ? 'Ver como lista' : 'Ver como estante',
+              icon: viewMode === 'grid' ? <List className="w-3.5 h-3.5" /> : <LayoutGrid className="w-3.5 h-3.5" />,
+              onSelect: () => setViewMode((v) => (v === 'grid' ? 'list' : 'grid')),
+            },
+          ],
+          'Biblioteca'
+        );
+      }}
+    >
+      {/* Hidden multi-file input (accepts any format; incompatible files auto-convert to PDF/EPUB) */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept=".pdf,.epub,.txt,.md,.markdown,.html,.htm,.docx,.rtf,.csv,.json,.png,.jpg,.jpeg,application/pdf,application/epub+zip,text/*"
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files?.length) void handleImportFiles(e.target.files);
+          e.target.value = '';
+        }}
+      />
+
+      {/* Slim toolbar */}
+      <div className="px-4 sm:px-6 py-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 min-w-[160px] max-w-xs">
+          <Search className="w-3.5 h-3.5 text-[var(--cg-ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Buscar"
+            aria-label="Buscar na biblioteca"
+            className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+          />
+        </div>
+
+        <select
+          value={formatFilter}
+          onChange={(e) => setFormatFilter(e.target.value as 'all' | LibraryFileFormat)}
+          aria-label="Filtrar formato"
+          title="Formato"
+          className="px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+        >
+          <option value="all">Formato</option>
+          <option value="pdf">PDF</option>
+          <option value="epub">EPUB</option>
+          <option value="md">Markdown</option>
+          <option value="txt">TXT</option>
+        </select>
+
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value as 'all' | LibraryReadStatus)}
+          aria-label="Filtrar status"
+          title="Status de leitura"
+          className="px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+        >
+          <option value="all">Status</option>
+          <option value="lendo">Lendo</option>
+          <option value="quero_ler">Quero ler</option>
+          <option value="lido">Lido</option>
+        </select>
+
+        {allCollections.length > 0 && (
+          <select
+            value={collectionFilter}
+            onChange={(e) => setCollectionFilter(e.target.value)}
+            aria-label="Filtrar coleção"
+            title="Coleção"
+            className="px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+          >
+            <option value="all">Coleções</option>
+            {allCollections.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        )}
+
+        <div className="ml-auto flex items-center gap-1.5">
+          <div
+            className="hidden md:flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[11px] text-[var(--cg-ink-muted)]"
+            title="Formato de conversão automática para arquivos incompatíveis"
+          >
+            <span>Converter p/</span>
+            <select
+              aria-label="Formato de conversão"
+              value={convertTarget}
+              onChange={(e) => setConvertTarget(e.target.value as TargetBookFormat)}
+              className="bg-transparent font-mono font-semibold text-[var(--cg-ink)] focus:outline-none cursor-pointer"
+            >
+              <option value="pdf" className="bg-[#161B22]">PDF</option>
+              <option value="epub" className="bg-[#161B22]">EPUB</option>
+            </select>
+          </div>
+          <span className="hidden sm:inline text-[11px] font-mono tabular-nums text-[var(--cg-ink-muted)] mr-1">
+            {filteredBooks.length}
+          </span>
+          <button
+            type="button"
+            onClick={() => setOnlyFavorites((v) => !v)}
+            title="Favoritos"
+            aria-label="Filtrar favoritos"
+            aria-pressed={onlyFavorites}
+            className={`p-1.5 rounded-lg border transition-colors ${
+              onlyFavorites
+                ? 'border-[var(--cg-accent)] text-[#FBBF24] bg-[var(--cg-accent-soft)]'
+                : 'border-transparent text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04]'
+            }`}
+          >
+            <Star className="w-4 h-4" fill={onlyFavorites ? 'currentColor' : 'none'} />
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              setViewMode((v) => (v === 'shelf' ? 'grid' : v === 'grid' ? 'list' : 'shelf'))
+            }
+            title={viewMode === 'shelf' ? 'Grade' : viewMode === 'grid' ? 'Lista' : 'Estante'}
+            aria-label="Alternar visualização"
+            className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04]"
+          >
+            {viewMode === 'list' ? <LayoutGrid className="w-4 h-4" /> : <List className="w-4 h-4" />}
+          </button>
+          <button
+            type="button"
+            disabled={importing}
+            onClick={() => fileInputRef.current?.click()}
+            title="Upload de livro (PDF, EPUB ou outros formatos convertidos automaticamente)"
+            aria-label="Adicionar livro"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium transition-colors disabled:opacity-50"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Livro</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Estantes (Bookshelves) Strip */}
+      <div className="px-4 sm:px-6 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)]/50 flex items-center gap-1.5 overflow-x-auto">
+        <button
+          type="button"
+          onClick={() => setActiveShelfId('all')}
+          className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+            activeShelfId === 'all'
+              ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/35'
+              : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04] border border-transparent'
+          }`}
+        >
+          Todas as estantes ({data.books.length})
+        </button>
+        {shelves.map((shelf) => {
+          const count = data.books.filter((b) => b.shelfId === shelf.id).length;
+          const active = activeShelfId === shelf.id;
+          return (
+            <div key={shelf.id} className="inline-flex items-center group">
+              <button
+                type="button"
+                onClick={() => setActiveShelfId(shelf.id)}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+                  active
+                    ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/35'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04] border border-transparent'
+                }`}
+              >
+                {shelf.name} <span className="font-mono text-[10px] opacity-65">({count})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDeleteShelf(shelf.id)}
+                title="Remover estante"
+                className="opacity-0 group-hover:opacity-100 p-0.5 text-[var(--cg-ink-muted)] hover:text-rose-400"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          );
+        })}
+        {creatingShelf ? (
+          <input
+            type="text"
+            autoFocus
+            value={shelfNameDraft}
+            onChange={(e) => setShelfNameDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleCreateShelf();
+              if (e.key === 'Escape') {
+                setCreatingShelf(false);
+                setShelfNameDraft('');
+              }
+            }}
+            onBlur={handleCreateShelf}
+            placeholder="Nome da estante..."
+            className="px-2 py-1 text-xs rounded-md bg-[var(--cg-bg)] border border-[var(--cg-accent)] text-[var(--cg-ink)] focus:outline-none w-36"
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={() => setCreatingShelf(true)}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04] whitespace-nowrap"
+          >
+            <Plus className="w-3 h-3" />
+            <span>Nova estante</span>
+          </button>
+        )}
+      </div>
+
+      {/* Main Shelf */}
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5">
+        {data.books.length === 0 ? (
+          <div className="h-full min-h-[320px] flex items-center justify-center">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title="Importar livros — formatos incompatíveis são convertidos para PDF ou EPUB"
+              aria-label="Importar arquivos para a biblioteca"
+              className="group flex flex-col items-center justify-center gap-3 w-full max-w-sm py-12 px-6 rounded-2xl border border-dashed border-[var(--cg-border)] hover:border-[var(--cg-accent)] bg-[var(--cg-surface)]/60 transition-colors"
+            >
+              <div className="w-11 h-11 rounded-xl bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] flex items-center justify-center">
+                <Upload className="w-5 h-5" />
+              </div>
+              <span className="text-sm font-medium text-[var(--cg-ink)]">
+                {importing ? 'Convertendo e importando...' : 'Adicionar livros à estante'}
+              </span>
+              <span className="text-[11px] font-mono text-[var(--cg-ink-muted)]">
+                PDF · EPUB · (outros convertidos para {convertTarget.toUpperCase()})
+              </span>
+            </button>
+          </div>
+        ) : filteredBooks.length === 0 ? (
+          <div className="py-20 text-center text-xs text-[var(--cg-ink-muted)]">
+            Nenhum livro nesta estante. Clique em &quot;+ Livro&quot; para adicionar.
+          </div>
+        ) : viewMode === 'shelf' ? (
+          /* Minimalist Bookshelf visual rows */
+          <div className="space-y-8 max-w-6xl mx-auto">
+            {Array.from({ length: Math.ceil(filteredBooks.length / 6) }).map((_, rowIdx) => {
+              const rowBooks = filteredBooks.slice(rowIdx * 6, rowIdx * 6 + 6);
+              return (
+                <div key={rowIdx} className="space-y-0">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-4 px-3 items-end">
+                    {rowBooks.map((book) => {
+                      const pct =
+                        book.status === 'quero_ler' && book.currentUnit <= 1
+                          ? 0
+                          : computeBookProgress(book);
+                      return (
+                        <button
+                          key={book.id}
+                          type="button"
+                          onClick={() => {
+                            updateBook(book.id, (b) => ({
+                              ...b,
+                              lastReadAt: new Date().toISOString(),
+                              status: b.status === 'quero_ler' ? 'lendo' : b.status,
+                            }));
+                            onSelectBook(book.id);
+                          }}
+                          className="group text-left flex flex-col focus:outline-none"
+                        >
+                          <div
+                            className="relative w-full aspect-[2/3] rounded-t-md rounded-b-[2px] overflow-hidden border border-white/15 shadow-[0_6px_14px_rgba(0,0,0,0.45)] group-hover:-translate-y-1.5 transition-transform"
+                            style={{ backgroundColor: book.coverColor }}
+                          >
+                            {/* Subtle spine highlight */}
+                            <div className="absolute inset-y-0 left-0 w-2 bg-gradient-to-r from-black/35 via-white/15 to-transparent pointer-events-none z-10" />
+                            {book.coverDataUrl ? (
+                              <img
+                                src={book.coverDataUrl}
+                                alt={book.title}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <div className="p-3 h-full flex flex-col justify-between">
+                                <span className="text-[9px] font-mono uppercase tracking-wider text-white/60">
+                                  {book.format}
+                                </span>
+                                <div className="text-xs font-semibold text-white leading-snug line-clamp-4">
+                                  {book.title}
+                                </div>
+                                <div className="text-[10px] text-white/65 truncate">
+                                  {book.author || 'Biblioteca'}
+                                </div>
+                              </div>
+                            )}
+                            {pct > 0 && (
+                              <div className="absolute inset-x-0 bottom-0 h-1 bg-black/50">
+                                <div
+                                  className="h-full bg-[var(--cg-accent)]"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {/* Clean minimalist shelf ledge */}
+                  <div className="h-3 rounded-sm bg-gradient-to-b from-[#2b241d] via-[#1f1a15] to-[#13100d] border-t border-white/10 shadow-[0_8px_20px_rgba(0,0,0,0.45)]" />
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-4 px-3 pt-1.5">
+                    {rowBooks.map((book) => (
+                      <div key={book.id} className="min-w-0">
+                        <div className="text-[11px] font-medium text-[var(--cg-ink)] truncate">
+                          {book.title}
+                        </div>
+                        <div className="text-[10px] text-[var(--cg-ink-muted)] truncate">
+                          {book.format.toUpperCase()}
+                          {book.convertedFrom ? ` · de ${book.convertedFrom}` : ''}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : viewMode === 'grid' ? (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
+            {filteredBooks.map((book) => {
+              const pct =
+                book.status === 'quero_ler' && book.currentUnit <= 1
+                  ? 0
+                  : computeBookProgress(book);
+              return (
+                <div
+                  key={book.id}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    openMenu(
+                      e,
+                      [
+                        {
+                          id: 'open',
+                          label: 'Ler',
+                          icon: <BookOpen className="w-3.5 h-3.5" />,
+                          onSelect: () => {
+                            updateBook(book.id, (b) => ({
+                              ...b,
+                              lastReadAt: new Date().toISOString(),
+                              status: b.status === 'quero_ler' ? 'lendo' : b.status,
+                            }));
+                            onSelectBook(book.id);
+                          },
+                        },
+                        {
+                          id: 'edit',
+                          label: 'Capa e detalhes',
+                          icon: <ImagePlus className="w-3.5 h-3.5" />,
+                          onSelect: () => setEditingBook(book),
+                        },
+                        {
+                          id: 'fav',
+                          label: book.favorite ? 'Remover favorito' : 'Favoritar',
+                          icon: <Star className="w-3.5 h-3.5" />,
+                          onSelect: () =>
+                            updateBook(book.id, (b) => ({ ...b, favorite: !b.favorite })),
+                        },
+                        { type: 'divider', id: 'd_status' },
+                        ...(['quero_ler', 'lendo', 'lido'] as LibraryReadStatus[]).map((st) => ({
+                          id: `st_${st}`,
+                          label: LIBRARY_STATUS_LABELS[st],
+                          active: book.status === st,
+                          onSelect: () => updateBook(book.id, (b) => ({ ...b, status: st })),
+                        })),
+                        { type: 'divider', id: 'd_exp' },
+                        {
+                          id: 'notes',
+                          label: 'Exportar anotações (.md)',
+                          icon: <FileDown className="w-3.5 h-3.5" />,
+                          onSelect: () => handleExportBookNotes(book),
+                        },
+                        {
+                          id: 'dl',
+                          label: 'Baixar original',
+                          icon: <Download className="w-3.5 h-3.5" />,
+                          onSelect: () => void handleDownloadBook(book),
+                        },
+                        { type: 'divider', id: 'd_del' },
+                        {
+                          id: 'del',
+                          label: 'Remover',
+                          icon: <Trash2 className="w-3.5 h-3.5" />,
+                          danger: true,
+                          onSelect: () => void handleDeleteBook(book),
+                        },
+                      ],
+                      book.title
+                    );
+                  }}
+                  className="group flex flex-col gap-2"
+                >
+                  <div
+                    onClick={() => {
+                      updateBook(book.id, (b) => ({
+                        ...b,
+                        lastReadAt: new Date().toISOString(),
+                        status: b.status === 'quero_ler' ? 'lendo' : b.status,
+                      }));
+                      onSelectBook(book.id);
+                    }}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onSelectBook(book.id);
+                      }
+                    }}
+                    className="relative aspect-[2/3] w-full rounded-xl overflow-hidden border border-[var(--cg-border)] hover:border-[var(--cg-accent)] cursor-pointer transition-all shadow-sm hover:shadow-lg bg-[#141820]"
+                  >
+                    {book.coverDataUrl ? (
+                      <img
+                        src={book.coverDataUrl}
+                        alt={book.title}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div
+                        className="w-full h-full p-3.5 flex flex-col justify-between relative"
+                        style={{
+                          background: `linear-gradient(155deg, ${book.coverColor} 0%, #0E1116 100%)`,
+                        }}
+                      >
+                        <div
+                          aria-hidden="true"
+                          className="absolute inset-y-0 left-0 w-2 bg-black/25"
+                        />
+                        <div className="pl-1.5 text-[10px] font-mono uppercase tracking-wider text-white/55">
+                          {book.format}
+                        </div>
+                        <div className="pl-1.5 space-y-1">
+                          <div className="font-editorial text-sm font-semibold text-white/95 leading-snug line-clamp-4">
+                            {book.title}
+                          </div>
+                          {book.author && (
+                            <div className="text-[11px] text-white/65 truncate">{book.author}</div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Quick hover actions */}
+                    <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                      <button
+                        type="button"
+                        title="Alterar capa"
+                        aria-label={`Alterar capa de ${book.title}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditingBook(book);
+                        }}
+                        className="p-1.5 rounded-lg bg-[#0E1116]/85 text-white/90 hover:text-white border border-white/15"
+                      >
+                        <ImagePlus className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        title={book.favorite ? 'Remover favorito' : 'Favoritar'}
+                        aria-label={`Favoritar ${book.title}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          updateBook(book.id, (b) => ({ ...b, favorite: !b.favorite }));
+                        }}
+                        className={`p-1.5 rounded-lg bg-[#0E1116]/85 border border-white/15 ${
+                          book.favorite ? 'text-[#FBBF24]' : 'text-white/80 hover:text-white'
+                        }`}
+                      >
+                        <Star className="w-3 h-3" fill={book.favorite ? 'currentColor' : 'none'} />
+                      </button>
+                    </div>
+
+                    {/* Progress edge line */}
+                    <div className="absolute inset-x-0 bottom-0 h-1 bg-black/45">
+                      <div
+                        className="h-full bg-[var(--cg-accent)] transition-all"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="px-0.5 min-w-0">
+                    <div
+                      title={book.title}
+                      className="text-xs font-medium text-[var(--cg-ink)] truncate"
+                    >
+                      {book.title}
+                    </div>
+                    <div className="text-[11px] font-mono tabular-nums text-[var(--cg-ink-muted)] truncate">
+                      {book.format.toUpperCase()} · {book.currentUnit}/{book.totalUnits} · {pct}%
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="divide-y divide-[var(--cg-border)] border border-[var(--cg-border)] rounded-xl overflow-hidden bg-[var(--cg-surface)]">
+            {filteredBooks.map((book) => {
+              const pct =
+                book.status === 'quero_ler' && book.currentUnit <= 1
+                  ? 0
+                  : computeBookProgress(book);
+              return (
+                <div
+                  key={book.id}
+                  onClick={() => onSelectBook(book.id)}
+                  className="flex items-center gap-3 px-4 py-2.5 hover:bg-white/[0.03] cursor-pointer"
+                >
+                  <div
+                    className="w-8 h-11 rounded overflow-hidden shrink-0 border border-[var(--cg-border)]"
+                    style={{ backgroundColor: book.coverColor }}
+                  >
+                    {book.coverDataUrl && (
+                      <img
+                        src={book.coverDataUrl}
+                        alt=""
+                        className="w-full h-full object-cover"
+                      />
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-medium text-[var(--cg-ink)] truncate">
+                      {book.title}
+                    </div>
+                    <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
+                      {[
+                        book.author,
+                        book.format.toUpperCase(),
+                        `${book.currentUnit}/${book.totalUnits}`,
+                        `${pct}%`,
+                        formatBytesPt(book.fileSize),
+                        LIBRARY_STATUS_LABELS[book.status],
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      title="Capa e detalhes"
+                      aria-label="Editar detalhes"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setEditingBook(book);
+                      }}
+                      className="p-1.5 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] rounded"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Remover"
+                      aria-label="Remover livro"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleDeleteBook(book);
+                      }}
+                      className="p-1.5 text-[var(--cg-ink-muted)] hover:text-[#FCA5A5] rounded"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Drag-and-drop overlay */}
+      {dragActive && (
+        <div className="absolute inset-0 z-30 bg-[#0E1116]/85 backdrop-blur-xs border-2 border-dashed border-[var(--cg-accent)] flex items-center justify-center pointer-events-none">
+          <div className="flex flex-col items-center gap-2 text-[var(--cg-ink)]">
+            <Upload className="w-8 h-8 text-[var(--cg-accent-text)]" />
+            <span className="text-sm font-medium">Solte PDF, EPUB, MD ou TXT</span>
+          </div>
+        </div>
+      )}
+
+      {/* Cover & metadata modal */}
+      {editingBook && (
+        <CoverEditModal
+          book={editingBook}
+          collections={allCollections}
+          onClose={() => setEditingBook(null)}
+          onSave={(updated) => {
+            updateBook(updated.id, () => updated);
+            setEditingBook(null);
+            onNotify('Atualizado.');
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// --- Edit & Custom Cover Modal ---
+
+function CoverEditModal({
+  book,
+  collections,
+  onClose,
+  onSave,
+}: {
+  book: LibraryBook;
+  collections: string[];
+  onClose: () => void;
+  onSave: (updated: LibraryBook) => void;
+}) {
+  const [title, setTitle] = useState(book.title);
+  const [author, setAuthor] = useState(book.author);
+  const [collection, setCollection] = useState(book.collection);
+  const [status, setStatus] = useState<LibraryReadStatus>(book.status);
+  const [coverColor, setCoverColor] = useState(book.coverColor);
+  const [coverDataUrl, setCoverDataUrl] = useState<string | undefined>(book.coverDataUrl);
+  const [mediaModalOpen, setMediaModalOpen] = useState(false);
+  const imgRef = useRef<HTMLInputElement>(null);
+
+  const handleUploadCover = async (file: File | Blob) => {
+    const dataUrl = await compressImageBlobToCover(file, 380);
+    if (dataUrl) setCoverDataUrl(dataUrl);
+  };
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    onSave({
+      ...book,
+      title: title.trim() || book.title,
+      author: author.trim(),
+      collection: collection.trim(),
+      status,
+      coverColor,
+      coverDataUrl,
+    });
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-black/55 backdrop-blur-[2px]"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <form
+        onSubmit={handleSubmit}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Capa e detalhes"
+        className="w-full max-w-md bg-[#161B22] border border-[#2A313D] rounded-xl shadow-2xl p-5 space-y-4"
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-semibold text-[#F1F5F9]">Capa e detalhes</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            title="Fechar"
+            aria-label="Fechar"
+            className="p-1 text-[#94A3B8] hover:text-white rounded"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex gap-4 items-start">
+          <div className="w-24 aspect-[2/3] rounded-lg overflow-hidden border border-[#2A313D] shrink-0 relative">
+            {coverDataUrl ? (
+              <img src={coverDataUrl} alt="" className="w-full h-full object-cover" />
+            ) : (
+              <div
+                className="w-full h-full p-2 flex items-end"
+                style={{ background: `linear-gradient(155deg, ${coverColor} 0%, #0E1116 100%)` }}
+              >
+                <span className="font-editorial text-[10px] text-white/90 line-clamp-3 leading-tight">
+                  {title || 'Capa'}
+                </span>
+              </div>
+            )}
+          </div>
+          <div className="flex-1 space-y-2.5">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => imgRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg bg-[#1E2430] border border-[#2F3746] text-[#F1F5F9] hover:border-[var(--cg-accent)]"
+              >
+                <ImagePlus className="w-3.5 h-3.5" />
+                <span>Capa</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMediaModalOpen(true)}
+                title="Importar capa do Google Photos ou Pinterest"
+                className="inline-flex items-center gap-1 px-2 py-1.5 text-xs rounded-lg bg-[#1E2430] border border-[#2F3746] text-[#CBD5E1] hover:border-[var(--cg-accent)]"
+              >
+                <Cloud className="w-3.5 h-3.5" />
+              </button>
+              {coverDataUrl && (
+                <button
+                  type="button"
+                  onClick={() => setCoverDataUrl(undefined)}
+                  title="Remover capa"
+                  aria-label="Remover capa"
+                  className="p-1.5 text-[#94A3B8] hover:text-[#FCA5A5] rounded-lg border border-[#2F3746]"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <input
+                ref={imgRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void handleUploadCover(f);
+                  e.target.value = '';
+                }}
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {LIBRARY_COVER_PALETTE.map((c) => (
+                <button
+                  key={c.hex}
+                  type="button"
+                  title={c.label}
+                  aria-label={c.label}
+                  onClick={() => {
+                    setCoverColor(c.hex);
+                    setCoverDataUrl(undefined);
+                  }}
+                  className={`w-6 h-6 rounded-full border-2 transition-transform ${
+                    !coverDataUrl && coverColor === c.hex
+                      ? 'border-white scale-110'
+                      : 'border-transparent'
+                  }`}
+                  style={{ backgroundColor: c.hex }}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-2.5">
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Título"
+            aria-label="Título"
+            className="w-full px-3 py-2 text-xs rounded-lg bg-[#0E1116] border border-[#2F3746] text-[#F1F5F9]"
+          />
+          <input
+            type="text"
+            value={author}
+            onChange={(e) => setAuthor(e.target.value)}
+            placeholder="Autor"
+            aria-label="Autor"
+            className="w-full px-3 py-2 text-xs rounded-lg bg-[#0E1116] border border-[#2F3746] text-[#F1F5F9]"
+          />
+          <div className="grid grid-cols-2 gap-2.5">
+            <input
+              type="text"
+              list="lib-collections-list"
+              value={collection}
+              onChange={(e) => setCollection(e.target.value)}
+              placeholder="Coleção"
+              aria-label="Coleção"
+              className="w-full px-3 py-2 text-xs rounded-lg bg-[#0E1116] border border-[#2F3746] text-[#F1F5F9]"
+            />
+            <datalist id="lib-collections-list">
+              {collections.map((c) => (
+                <option key={c} value={c} />
+              ))}
+            </datalist>
+            <select
+              value={status}
+              onChange={(e) => setStatus(e.target.value as LibraryReadStatus)}
+              aria-label="Status"
+              className="w-full px-2.5 py-2 text-xs rounded-lg bg-[#0E1116] border border-[#2F3746] text-[#F1F5F9]"
+            >
+              <option value="quero_ler">Quero ler</option>
+              <option value="lendo">Lendo</option>
+              <option value="lido">Lido</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2 pt-2 border-t border-[#2A313D]">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3.5 py-1.5 text-xs text-[#CBD5E1] hover:bg-[#1E242E] rounded-lg"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            className="px-3.5 py-1.5 text-xs font-medium text-white bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] rounded-lg"
+          >
+            Salvar
+          </button>
+        </div>
+      </form>
+      <MediaImportModal
+        open={mediaModalOpen}
+        onClose={() => setMediaModalOpen(false)}
+        title="Capa do livro"
+        onImport={async (items) => {
+          const first = items[0];
+          if (!first) return;
+          if (first.blob) {
+            await handleUploadCover(first.blob);
+          } else {
+            setCoverDataUrl(first.dataUrl);
+          }
+        }}
+      />
+    </div>
+  );
+}
+
+function PdfCanvasPage({
+  pdfDoc,
+  pageNumber,
+  zoom,
+  rotation,
+  filterClass,
+  onVisible,
+}: {
+  pdfDoc: PDFDocumentProxy;
+  pageNumber: number;
+  zoom: number;
+  rotation: number;
+  filterClass: string;
+  onVisible?: (page: number) => void;
+}) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [inView, setInView] = useState(true);
+
+  useEffect(() => {
+    const el = hostRef.current;
+    if (!el || !onVisible) return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          setInView(entry.isIntersecting);
+          if (entry.isIntersecting && entry.intersectionRatio > 0.4) {
+            onVisible(pageNumber);
+          }
+        }
+      },
+      { rootMargin: '600px 0px', threshold: [0, 0.45] }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [pageNumber, onVisible]);
+
+  useEffect(() => {
+    if (!inView) return;
+    const canvas = ref.current;
+    if (!canvas) return;
+    let active = true;
+    let renderTask: { cancel: () => void; promise: Promise<void> } | null = null;
+    (async () => {
+      const page = await pdfDoc.getPage(Math.min(pdfDoc.numPages, Math.max(1, pageNumber)));
+      if (!active) return;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const viewport = page.getViewport({ scale: zoom * dpr, rotation });
+      canvas.width = Math.max(1, Math.round(viewport.width));
+      canvas.height = Math.max(1, Math.round(viewport.height));
+      canvas.style.width = `${Math.round(viewport.width / dpr)}px`;
+      canvas.style.height = `${Math.round(viewport.height / dpr)}px`;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      renderTask = page.render({ canvasContext: ctx, viewport, canvas });
+      await renderTask.promise;
+    })().catch(() => undefined);
+    return () => {
+      active = false;
+      renderTask?.cancel();
+    };
+  }, [pdfDoc, pageNumber, zoom, rotation, inView]);
+
+  return (
+    <div
+      ref={hostRef}
+      data-pdf-page={pageNumber}
+      className="shadow-2xl rounded-lg overflow-hidden border border-white/10 bg-[#151922] min-h-[260px]"
+    >
+      <canvas ref={ref} className={`block transition-all ${filterClass}`} />
+    </div>
+  );
+}
+
+// --- Built-in PdfCraft & EPUB/TXT/MD Reader ---
+
+function BookReaderView({
+  book,
+  readerTheme,
+  readerFontSize,
+  readerFontFamily,
+  readerLineHeight,
+  pdfViewMode,
+  onChangeTheme,
+  onChangeFontSize,
+  onChangeFontFamily,
+  onChangeLineHeight,
+  onChangePdfViewMode,
+  onBack,
+  onUpdateBook,
+  onDownload,
+  onExportNotes,
+  onEditMeta,
+  onReattachFile,
+  onNotify,
+  onMajorChange,
+}: {
+  book: LibraryBook;
+  readerTheme: LibraryReaderTheme;
+  readerFontSize: number;
+  readerFontFamily: 'serif' | 'sans' | 'mono';
+  readerLineHeight: number;
+  pdfViewMode: LibraryPdfViewMode;
+  onChangeTheme: (t: LibraryReaderTheme) => void;
+  onChangeFontSize: (s: number) => void;
+  onChangeFontFamily: (f: 'serif' | 'sans' | 'mono') => void;
+  onChangeLineHeight: (lh: number) => void;
+  onChangePdfViewMode: (m: LibraryPdfViewMode) => void;
+  onBack: () => void;
+  onUpdateBook: (fn: (b: LibraryBook) => LibraryBook) => void;
+  onDownload: () => void;
+  onExportNotes: () => void;
+  onEditMeta: () => void;
+  onReattachFile: (file: File) => Promise<void>;
+  onNotify: (msg: string) => void;
+  onMajorChange?: () => void;
+}) {
+  const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
+  const [pdfBlob, setPdfBlob] = useState<Blob | null>(null);
+  const [chapters, setChapters] = useState<ParsedReaderChapter[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [missingBlob, setMissingBlob] = useState(false);
+  const [zoom, setZoom] = useState(1.2);
+  const [rotation, setRotation] = useState(0);
+  const [leftOpen, setLeftOpen] = useState(false);
+  const [rightOpen, setRightOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [searchHits, setSearchHits] = useState<Array<{ unit: number; snippet: string }>>([]);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [unitDraft, setUnitDraft] = useState(String(book.currentUnit || 1));
+  const [noteText, setNoteText] = useState('');
+  const [quoteText, setQuoteText] = useState('');
+  const [noteColor, setNoteColor] = useState(ANNOTATION_COLORS[0]);
+  const [reloadTick, setReloadTick] = useState(0);
+
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const reattachRef = useRef<HTMLInputElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const currentUnit = Math.max(1, Math.min(book.totalUnits || 1, book.currentUnit || 1));
+
+  useEffect(() => {
+    setUnitDraft(String(currentUnit));
+  }, [currentUnit]);
+
+  const resolveBookBlob = useCallback(async (): Promise<Blob | null> => {
+    if (!book.blobId) return null;
+    const local = await getBlob(book.blobId);
+    if (local) return local;
+    return null;
+  }, [book.blobId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let loadedPdf: PDFDocumentProxy | null = null;
+    setLoading(true);
+    setMissingBlob(false);
+
+    (async () => {
+      if (book.format === 'pdf') {
+        const blob = await resolveBookBlob();
+        if (!blob) {
+          if (!cancelled) {
+            setMissingBlob(true);
+            setLoading(false);
+          }
+          return;
+        }
+        const doc = await loadPdfDocument(blob);
+        loadedPdf = doc;
+        if (!cancelled) {
+          setPdfBlob(blob);
+          setPdfDoc(doc);
+          if (doc.numPages && doc.numPages !== book.totalUnits) {
+            onUpdateBook((b) => ({ ...b, totalUnits: doc.numPages }));
+          }
+          setLoading(false);
+        }
+      } else if (book.format === 'epub') {
+        const blob = await resolveBookBlob();
+        if (!blob) {
+          if (!cancelled) {
+            setMissingBlob(true);
+            setLoading(false);
+          }
+          return;
+        }
+        const parsed = await parseEpubBlob(blob, book.title);
+        if (!cancelled) {
+          setChapters(parsed.chapters);
+          if (parsed.chapters.length !== book.totalUnits) {
+            onUpdateBook((b) => ({ ...b, totalUnits: Math.max(1, parsed.chapters.length) }));
+          }
+          setLoading(false);
+        }
+      } else {
+        let text = book.inlineText;
+        if (text === undefined && book.blobId) {
+          const blob = await resolveBookBlob();
+          if (blob) text = await blob.text();
+        }
+        if (text === undefined) {
+          if (!cancelled) {
+            setMissingBlob(true);
+            setLoading(false);
+          }
+          return;
+        }
+        const parsed = parsePlainTextChapters(text, book.title);
+        if (!cancelled) {
+          setChapters(parsed);
+          if (parsed.length !== book.totalUnits) {
+            onUpdateBook((b) => ({ ...b, totalUnits: Math.max(1, parsed.length) }));
+          }
+          setLoading(false);
+        }
+      }
+    })().catch(() => {
+      if (!cancelled) setLoading(false);
+    });
+
+    return () => {
+      cancelled = true;
+      if (loadedPdf) {
+        void loadedPdf.cleanup(false).catch(() => undefined);
+        void (loadedPdf as { destroy?: () => Promise<void> }).destroy?.().catch(() => undefined);
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [book.id, book.blobId, book.format, reloadTick]);
+
+  const goToUnit = useCallback(
+    (next: number, scrollIntoView = true) => {
+      const clamped = Math.max(1, Math.min(book.totalUnits || 1, next));
+      onUpdateBook((b) => ({
+        ...b,
+        currentUnit: clamped,
+        lastReadAt: new Date().toISOString(),
+        status:
+          clamped >= b.totalUnits && b.totalUnits > 1
+            ? 'lido'
+            : b.status === 'quero_ler'
+              ? 'lendo'
+              : b.status,
+      }));
+      if (scrollIntoView && book.format === 'pdf' && pdfViewMode === 'scroll') {
+        const el = viewportRef.current?.querySelector(`[data-pdf-page="${clamped}"]`);
+        el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    },
+    [book.format, book.totalUnits, onUpdateBook, pdfViewMode]
+  );
+
+  const handleFitWidth = async () => {
+    if (!pdfDoc || !viewportRef.current) return;
+    try {
+      const page = await pdfDoc.getPage(currentUnit);
+      const vp = page.getViewport({ scale: 1, rotation });
+      const avail = viewportRef.current.clientWidth - 64;
+      const target = pdfViewMode === 'spread' ? (avail - 20) / (vp.width * 2) : avail / vp.width;
+      setZoom(Math.max(0.45, Math.min(2.6, Number(target.toFixed(2)))));
+    } catch {
+      // ignore
+    }
+  };
+
+  // Run Ctrl+F in-book search
+  const runSearch = async (e?: FormEvent) => {
+    e?.preventDefault();
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) {
+      setSearchHits([]);
+      return;
+    }
+    setSearching(true);
+    try {
+      const hits: Array<{ unit: number; snippet: string }> = [];
+      if (book.format === 'pdf' && pdfDoc) {
+        const maxScan = Math.min(pdfDoc.numPages, 250);
+        for (let p = 1; p <= maxScan; p++) {
+          const page = await pdfDoc.getPage(p);
+          const content = await page.getTextContent();
+          const text = content.items
+            .map((it) => ('str' in it ? it.str : ''))
+            .join(' ');
+          const idx = text.toLowerCase().indexOf(q);
+          if (idx !== -1) {
+            const start = Math.max(0, idx - 35);
+            const snippet = text.slice(start, start + 110).trim();
+            hits.push({ unit: p, snippet });
+            if (hits.length >= 60) break;
+          }
+        }
+      } else {
+        for (let i = 0; i < chapters.length; i++) {
+          const full = chapters[i].paragraphs.map((p) => p.text).join(' ');
+          const idx = full.toLowerCase().indexOf(q);
+          if (idx !== -1) {
+            const start = Math.max(0, idx - 35);
+            hits.push({ unit: i + 1, snippet: full.slice(start, start + 110).trim() });
+          }
+        }
+      }
+      setSearchHits(hits);
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (editorOpen) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setSearchOpen(true);
+        setTimeout(() => searchInputRef.current?.focus(), 30);
+        return;
+      }
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      const step = book.format === 'pdf' && pdfViewMode === 'spread' ? 2 : 1;
+      if (e.key === 'ArrowRight' || e.key === 'PageDown') goToUnit(currentUnit + step);
+      if (e.key === 'ArrowLeft' || e.key === 'PageUp') goToUnit(currentUnit - step);
+      if (e.key === '+' || e.key === '=') {
+        if (book.format === 'pdf') setZoom((z) => Math.min(2.6, +(z + 0.15).toFixed(2)));
+        else onChangeFontSize(readerFontSize + 1);
+      }
+      if (e.key === '-') {
+        if (book.format === 'pdf') setZoom((z) => Math.max(0.45, +(z - 0.15).toFixed(2)));
+        else onChangeFontSize(readerFontSize - 1);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [book.format, currentUnit, editorOpen, goToUnit, onChangeFontSize, pdfViewMode, readerFontSize]);
+
+  const isBookmarked = book.bookmarks.some((bm) => bm.unit === currentUnit);
+
+  const toggleBookmark = () => {
+    if (isBookmarked) {
+      onUpdateBook((b) => ({
+        ...b,
+        bookmarks: b.bookmarks.filter((bm) => bm.unit !== currentUnit),
+      }));
+    } else {
+      const label =
+        book.format === 'pdf'
+          ? `Página ${currentUnit}`
+          : chapters[currentUnit - 1]?.title || `Capítulo ${currentUnit}`;
+      onUpdateBook((b) => ({
+        ...b,
+        bookmarks: [
+          ...b.bookmarks,
+          { id: generateId('bm'), unit: currentUnit, label, createdAt: new Date().toISOString() },
+        ].sort((a, b2) => a.unit - b2.unit),
+      }));
+    }
+  };
+
+  const handleAddAnnotation = (e: FormEvent) => {
+    e.preventDefault();
+    if (!noteText.trim()) return;
+    const ann: LibraryAnnotation = {
+      id: generateId('ann'),
+      unit: currentUnit,
+      quote: quoteText.trim() || undefined,
+      note: noteText.trim(),
+      color: noteColor,
+      createdAt: new Date().toISOString(),
+    };
+    onUpdateBook((b) => ({ ...b, annotations: [ann, ...b.annotations] }));
+    setNoteText('');
+    setQuoteText('');
+  };
+
+  const pdfFilterClass =
+    readerTheme === 'oled'
+      ? 'invert-[0.98] hue-rotate-180 contrast-[1.06]'
+      : readerTheme === 'invertido'
+        ? 'invert-[0.88] hue-rotate-180 contrast-[0.94]'
+        : readerTheme === 'escuro'
+          ? 'brightness-[0.78] contrast-[0.96]'
+          : readerTheme === 'sepia'
+            ? 'sepia-[0.55] brightness-[0.82]'
+            : '';
+
+  const textSurfaceClass =
+    readerTheme === 'oled'
+      ? 'bg-[#000000] text-[#E5E7EB] border-white/10'
+      : readerTheme === 'sepia'
+        ? 'bg-[#1D1914] text-[#E9DFCE] border-[var(--cg-border)]'
+        : readerTheme === 'original'
+          ? 'bg-[#181C24] text-[#EDF2F7] border-[var(--cg-border)]'
+          : 'bg-[#11151C] text-[#E2E8F0] border-[var(--cg-border)]';
+
+  const fontClass =
+    readerFontFamily === 'mono'
+      ? 'font-mono'
+      : readerFontFamily === 'sans'
+        ? 'font-sans'
+        : 'font-editorial';
+
+  const cycleTheme = () => {
+    const idx = READER_THEMES.findIndex((t) => t.id === readerTheme);
+    const next = READER_THEMES[(idx + 1) % READER_THEMES.length];
+    onChangeTheme(next.id);
+  };
+
+  const cycleFontFamily = () => {
+    const order: Array<'serif' | 'sans' | 'mono'> = ['serif', 'sans', 'mono'];
+    const next = order[(order.indexOf(readerFontFamily) + 1) % order.length];
+    onChangeFontFamily(next);
+  };
+
+  const progressPct =
+    book.totalUnits > 0 ? Math.round((currentUnit / book.totalUnits) * 100) : 0;
+
+  const activeChapter = chapters[currentUnit - 1];
+
+  return (
+    <div
+      className={`h-full flex flex-col overflow-hidden ${
+        readerTheme === 'oled' ? 'bg-black' : 'bg-[#0B0E13]'
+      }`}
+    >
+      {/* Reader Toolbar */}
+      <div className="h-11 px-2.5 sm:px-4 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2 shrink-0 relative">
+        <div className="flex items-center gap-1 min-w-0">
+          <button
+            type="button"
+            onClick={onBack}
+            title="Voltar à estante"
+            aria-label="Voltar à estante"
+            className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.05]"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setLeftOpen((v) => !v)}
+            title={book.format === 'pdf' ? 'Páginas' : 'Sumário'}
+            aria-label="Alternar sumário"
+            className={`p-1.5 rounded-lg ${
+              leftOpen
+                ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+            }`}
+          >
+            <PanelLeft className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onEditMeta}
+            title="Editar capa e detalhes"
+            className="text-xs font-medium text-[var(--cg-ink)] truncate max-w-[120px] sm:max-w-[200px] px-1 hover:text-[var(--cg-accent-text)]"
+          >
+            {book.title}
+          </button>
+        </div>
+
+        {/* Unit navigator */}
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() =>
+              goToUnit(currentUnit - (book.format === 'pdf' && pdfViewMode === 'spread' ? 2 : 1))
+            }
+            disabled={currentUnit <= 1}
+            title="Anterior (←)"
+            aria-label="Página anterior"
+            className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-30"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const parsed = parseInt(unitDraft, 10);
+              if (Number.isFinite(parsed)) goToUnit(parsed);
+            }}
+            className="flex items-center gap-1 text-[11px] font-mono tabular-nums text-[var(--cg-ink-muted)]"
+          >
+            <input
+              type="text"
+              inputMode="numeric"
+              value={unitDraft}
+              onChange={(e) => setUnitDraft(e.target.value)}
+              aria-label="Ir para página ou capítulo"
+              className="w-10 text-center py-0.5 rounded bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+            />
+            <span>/ {book.totalUnits}</span>
+          </form>
+          <button
+            type="button"
+            onClick={() =>
+              goToUnit(currentUnit + (book.format === 'pdf' && pdfViewMode === 'spread' ? 2 : 1))
+            }
+            disabled={currentUnit >= book.totalUnits}
+            title="Próxima (→)"
+            aria-label="Próxima página"
+            className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-30"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Controls */}
+        <div className="flex items-center gap-0.5 shrink-0">
+          {book.format === 'pdf' ? (
+            <>
+              {pdfDoc && pdfBlob && (
+                <button
+                  type="button"
+                  onClick={() => setEditorOpen(true)}
+                  title="Editar PDF (PdfCraft: texto, marca-texto, tarja, caneta, carimbos, páginas e mesclar)"
+                  aria-label="Editar PDF"
+                  className="inline-flex items-center gap-1 px-2 py-1 mr-1 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-[11px] font-medium"
+                >
+                  <FilePenLine className="w-3.5 h-3.5" />
+                  <span className="hidden lg:inline">Editar PDF</span>
+                </button>
+              )}
+              <div className="hidden md:flex items-center bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] rounded-lg p-0.5 mr-1">
+                <button
+                  type="button"
+                  onClick={() => onChangePdfViewMode('single')}
+                  title="Página única"
+                  className={`p-1 rounded ${
+                    pdfViewMode === 'single'
+                      ? 'bg-[var(--cg-accent)] text-white'
+                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  }`}
+                >
+                  <BookCopy className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangePdfViewMode('scroll')}
+                  title="Rolagem contínua"
+                  className={`p-1 rounded ${
+                    pdfViewMode === 'scroll'
+                      ? 'bg-[var(--cg-accent)] text-white'
+                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  }`}
+                >
+                  <ScrollText className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangePdfViewMode('spread')}
+                  title="Páginas duplas"
+                  className={`p-1 rounded ${
+                    pdfViewMode === 'spread'
+                      ? 'bg-[var(--cg-accent)] text-white'
+                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  }`}
+                >
+                  <Columns2 className="w-3 h-3" />
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.max(0.45, +(z - 0.15).toFixed(2)))}
+                title="Diminuir zoom (-)"
+                aria-label="Diminuir zoom"
+                className="hidden sm:inline-flex p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <span className="hidden xl:inline text-[11px] font-mono tabular-nums text-[var(--cg-ink-muted)] w-9 text-center">
+                {Math.round(zoom * 100)}%
+              </span>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(2.6, +(z + 0.15).toFixed(2)))}
+                title="Aumentar zoom (+)"
+                aria-label="Aumentar zoom"
+                className="hidden sm:inline-flex p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleFitWidth()}
+                title="Ajustar à largura"
+                aria-label="Ajustar à largura"
+                className="hidden lg:inline-flex p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setRotation((r) => (r + 90) % 360)}
+                title="Girar 90°"
+                aria-label="Girar página"
+                className="hidden sm:inline-flex p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={cycleFontFamily}
+                title={`Fonte: ${readerFontFamily}`}
+                aria-label="Alternar família da fonte"
+                className="hidden sm:inline-flex p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+              >
+                <Type className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeLineHeight(readerLineHeight >= 2.0 ? 1.45 : +(readerLineHeight + 0.25).toFixed(2))
+                }
+                title={`Entrelinha: ${readerLineHeight}`}
+                className="hidden md:inline-flex px-1.5 py-1 text-[10px] font-mono rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+              >
+                ↕{readerLineHeight.toFixed(1)}
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeFontSize(readerFontSize - 1)}
+                title="Menor fonte (-)"
+                aria-label="Diminuir fonte"
+                className="hidden sm:inline-flex px-1.5 py-1 text-[11px] font-mono rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+              >
+                A-
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeFontSize(readerFontSize + 1)}
+                title="Maior fonte (+)"
+                aria-label="Aumentar fonte"
+                className="hidden sm:inline-flex px-1.5 py-1 text-[11px] font-mono rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+              >
+                A+
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setSearchOpen((v) => !v);
+              setTimeout(() => searchInputRef.current?.focus(), 30);
+            }}
+            title="Buscar no livro (Ctrl+F)"
+            aria-label="Buscar no livro"
+            className={`p-1.5 rounded ${
+              searchOpen
+                ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+            }`}
+          >
+            <Search className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={cycleTheme}
+            title={`Filtro visual: ${READER_THEMES.find((t) => t.id === readerTheme)?.label || 'Noite'}`}
+            aria-label="Trocar filtro visual"
+            className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+          >
+            <Moon className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleBookmark}
+            title={isBookmarked ? 'Remover marcador' : 'Marcar página'}
+            aria-label="Marcar página"
+            className={`p-1.5 rounded ${
+              isBookmarked
+                ? 'text-[var(--cg-accent-text)]'
+                : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+            }`}
+          >
+            <Bookmark className="w-3.5 h-3.5" fill={isBookmarked ? 'currentColor' : 'none'} />
+          </button>
+
+          <button
+            type="button"
+            onClick={onDownload}
+            title="Baixar arquivo"
+            aria-label="Baixar arquivo"
+            className="hidden sm:inline-flex p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+          >
+            <Download className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setRightOpen((v) => !v)}
+            title="Marcadores e anotações"
+            aria-label="Painel de anotações"
+            className={`p-1.5 rounded-lg ${
+              rightOpen
+                ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+            }`}
+          >
+            <PanelRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Reading progress hairline */}
+        <div className="absolute inset-x-0 bottom-0 h-[2px] bg-transparent pointer-events-none">
+          <div
+            className="h-full bg-[var(--cg-accent)] transition-all"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+      </div>
+
+      {/* Inline Search Bar */}
+      {searchOpen && (
+        <div className="px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)]/95 space-y-2 shrink-0">
+          <form onSubmit={(e) => void runSearch(e)} className="flex items-center gap-2">
+            <Search className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Buscar termo no documento..."
+              className="flex-1 px-2.5 py-1 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+            />
+            <button
+              type="submit"
+              disabled={searching}
+              className="px-2.5 py-1 text-xs rounded-lg bg-[var(--cg-accent)] text-white disabled:opacity-50"
+            >
+              {searching ? '...' : 'Buscar'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchOpen(false);
+                setSearchHits([]);
+              }}
+              className="p-1 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </form>
+          {searchHits.length > 0 && (
+            <div className="flex gap-1.5 overflow-x-auto pb-1">
+              {searchHits.map((hit, i) => (
+                <button
+                  key={`${hit.unit}_${i}`}
+                  type="button"
+                  onClick={() => goToUnit(hit.unit)}
+                  className="shrink-0 max-w-[240px] px-2.5 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-left"
+                >
+                  <div className="text-[10px] font-mono text-[var(--cg-accent-text)]">
+                    {book.format === 'pdf' ? `Pág. ${hit.unit}` : `Cap. ${hit.unit}`}
+                  </div>
+                  <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
+                    {hit.snippet}
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Reader Body */}
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        {leftOpen && (
+          <aside className="w-56 shrink-0 border-r border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-y-auto p-2 space-y-0.5">
+            {book.format === 'pdf'
+              ? Array.from({ length: book.totalUnits }, (_, i) => i + 1).map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => goToUnit(p)}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 text-xs rounded-md font-mono tabular-nums ${
+                      p === currentUnit
+                        ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                        : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    <span>Página {p}</span>
+                    {book.bookmarks.some((bm) => bm.unit === p) && (
+                      <Bookmark className="w-3 h-3" fill="currentColor" />
+                    )}
+                  </button>
+                ))
+              : chapters.map((ch, idx) => (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    onClick={() => goToUnit(idx + 1)}
+                    className={`w-full text-left px-2.5 py-1.5 text-xs rounded-md truncate ${
+                      idx + 1 === currentUnit
+                        ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                        : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    {ch.title}
+                  </button>
+                ))}
+          </aside>
+        )}
+
+        {/* Center Viewport */}
+        <div
+          ref={viewportRef}
+          className="flex-1 overflow-auto flex justify-center p-4 sm:p-8"
+        >
+          {loading ? (
+            <div className="self-center flex items-center gap-2 text-xs font-mono text-[var(--cg-ink-muted)]">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Carregando...</span>
+            </div>
+          ) : missingBlob ? (
+            <div className="self-center flex flex-col items-center gap-3 text-center max-w-xs">
+              <span className="text-xs text-[var(--cg-ink-muted)]">
+                Arquivo não armazenado neste navegador.
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => reattachRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-[var(--cg-accent)] text-white"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Reanexar</span>
+                </button>
+              </div>
+              <input
+                ref={reattachRef}
+                type="file"
+                accept={`.${book.format}`}
+                className="hidden"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (f) {
+                    await onReattachFile(f);
+                    setReloadTick((t) => t + 1);
+                  }
+                  e.target.value = '';
+                }}
+              />
+            </div>
+          ) : book.format === 'pdf' && pdfDoc ? (
+            pdfViewMode === 'scroll' ? (
+              <div className="flex flex-col items-center gap-5 pb-12 h-fit">
+                {Array.from({ length: pdfDoc.numPages }, (_, i) => i + 1).map((p) => (
+                  <PdfCanvasPage
+                    key={p}
+                    pdfDoc={pdfDoc}
+                    pageNumber={p}
+                    zoom={zoom}
+                    rotation={rotation}
+                    filterClass={pdfFilterClass}
+                    onVisible={(pg) => {
+                      if (pg !== currentUnit) goToUnit(pg, false);
+                    }}
+                  />
+                ))}
+              </div>
+            ) : pdfViewMode === 'spread' ? (
+              <div className="my-auto flex flex-wrap lg:flex-nowrap items-start justify-center gap-4">
+                <PdfCanvasPage
+                  pdfDoc={pdfDoc}
+                  pageNumber={currentUnit}
+                  zoom={zoom}
+                  rotation={rotation}
+                  filterClass={pdfFilterClass}
+                />
+                {currentUnit + 1 <= pdfDoc.numPages && (
+                  <PdfCanvasPage
+                    pdfDoc={pdfDoc}
+                    pageNumber={currentUnit + 1}
+                    zoom={zoom}
+                    rotation={rotation}
+                    filterClass={pdfFilterClass}
+                  />
+                )}
+              </div>
+            ) : (
+              <div className="my-auto">
+                <PdfCanvasPage
+                  pdfDoc={pdfDoc}
+                  pageNumber={currentUnit}
+                  zoom={zoom}
+                  rotation={rotation}
+                  filterClass={pdfFilterClass}
+                />
+              </div>
+            )
+          ) : (
+            <article
+              className={`w-full max-w-2xl h-fit rounded-2xl border px-6 sm:px-12 py-8 sm:py-12 space-y-4 ${textSurfaceClass} ${fontClass}`}
+              style={{ fontSize: `${readerFontSize}px`, lineHeight: readerLineHeight }}
+            >
+              {activeChapter?.paragraphs.map((p, i) => {
+                if (p.kind === 'h1') {
+                  return (
+                    <h1 key={i} className="font-editorial text-2xl font-semibold pt-2 pb-1">
+                      {p.text}
+                    </h1>
+                  );
+                }
+                if (p.kind === 'h2') {
+                  return (
+                    <h2 key={i} className="font-editorial text-xl font-semibold pt-3">
+                      {p.text}
+                    </h2>
+                  );
+                }
+                if (p.kind === 'h3') {
+                  return (
+                    <h3 key={i} className="font-semibold text-base pt-2">
+                      {p.text}
+                    </h3>
+                  );
+                }
+                if (p.kind === 'quote') {
+                  return (
+                    <blockquote
+                      key={i}
+                      className="pl-4 border-l border-white/20 italic opacity-85"
+                    >
+                      {p.text}
+                    </blockquote>
+                  );
+                }
+                return (
+                  <p key={i} className="whitespace-pre-line">
+                    {p.text}
+                  </p>
+                );
+              })}
+              <div className="pt-6 border-t border-white/10 flex items-center justify-between text-xs font-sans">
+                <button
+                  type="button"
+                  disabled={currentUnit <= 1}
+                  onClick={() => goToUnit(currentUnit - 1)}
+                  className="inline-flex items-center gap-1 text-[var(--cg-ink-muted)] hover:text-white disabled:opacity-30"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>Anterior</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={currentUnit >= book.totalUnits}
+                  onClick={() => goToUnit(currentUnit + 1)}
+                  className="inline-flex items-center gap-1 text-[var(--cg-ink-muted)] hover:text-white disabled:opacity-30"
+                >
+                  <span>Próximo</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </article>
+          )}
+        </div>
+
+        {/* Right Bookmarks & Annotations */}
+        {rightOpen && (
+          <aside className="w-72 shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-col overflow-hidden">
+            <div className="px-3 py-2.5 border-b border-[var(--cg-border)] flex items-center justify-between">
+              <span className="text-xs font-medium text-[var(--cg-ink)]">Anotações</span>
+              <button
+                type="button"
+                onClick={onExportNotes}
+                title="Exportar anotações (.md)"
+                aria-label="Exportar anotações"
+                className="p-1 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] rounded"
+              >
+                <FileDown className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleAddAnnotation}
+              className="p-3 border-b border-[var(--cg-border)] space-y-2"
+            >
+              <input
+                type="text"
+                value={quoteText}
+                onChange={(e) => setQuoteText(e.target.value)}
+                placeholder="Trecho (opcional)"
+                aria-label="Trecho citado"
+                className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+              />
+              <textarea
+                rows={2}
+                value={noteText}
+                onChange={(e) => setNoteText(e.target.value)}
+                placeholder={`Nota (${book.format === 'pdf' ? 'p.' : 'cap.'} ${currentUnit})`}
+                aria-label="Nova anotação"
+                className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] resize-none"
+              />
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1">
+                  {ANNOTATION_COLORS.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setNoteColor(c)}
+                      aria-label={`Cor ${c}`}
+                      className={`w-4 h-4 rounded-full border ${
+                        noteColor === c ? 'border-white scale-110' : 'border-transparent'
+                      }`}
+                      style={{ backgroundColor: c }}
+                    />
+                  ))}
+                </div>
+                <button
+                  type="submit"
+                  title="Salvar anotação"
+                  aria-label="Salvar anotação"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md bg-[var(--cg-accent)] text-white"
+                >
+                  <MessageSquarePlus className="w-3 h-3" />
+                  <span>Salvar</span>
+                </button>
+              </div>
+            </form>
+
+            <div className="flex-1 overflow-y-auto p-3 space-y-3">
+              {book.bookmarks.length > 0 && (
+                <div className="space-y-1">
+                  <div className="text-[11px] text-[var(--cg-ink-muted)] font-medium">
+                    Marcadores
+                  </div>
+                  {book.bookmarks.map((bm) => (
+                    <div
+                      key={bm.id}
+                      className="flex items-center justify-between gap-2 text-xs py-1 px-2 rounded hover:bg-white/[0.04]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => goToUnit(bm.unit)}
+                        className="truncate text-left text-[var(--cg-ink)] hover:text-[var(--cg-accent-text)]"
+                      >
+                        {bm.label}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateBook((b) => ({
+                            ...b,
+                            bookmarks: b.bookmarks.filter((x) => x.id !== bm.id),
+                          }))
+                        }
+                        aria-label="Remover marcador"
+                        className="text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {book.annotations.map((ann) => (
+                <div
+                  key={ann.id}
+                  className="p-2.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] space-y-1"
+                >
+                  <div className="flex items-center justify-between">
+                    <button
+                      type="button"
+                      onClick={() => goToUnit(ann.unit)}
+                      className="flex items-center gap-1.5 text-[11px] font-mono text-[var(--cg-ink-muted)] hover:text-[var(--cg-accent-text)]"
+                    >
+                      <span
+                        className="w-2 h-2 rounded-full"
+                        style={{ backgroundColor: ann.color }}
+                      />
+                      <span>
+                        {book.format === 'pdf' ? 'p.' : 'cap.'} {ann.unit}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateBook((b) => ({
+                          ...b,
+                          annotations: b.annotations.filter((x) => x.id !== ann.id),
+                        }))
+                      }
+                      aria-label="Excluir anotação"
+                      className="text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                  {ann.quote && (
+                    <div className="text-[11px] italic text-[var(--cg-ink-muted)] line-clamp-2">
+                      “{ann.quote}”
+                    </div>
+                  )}
+                  <div className="text-xs text-[var(--cg-ink)] whitespace-pre-wrap">
+                    {ann.note}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </aside>
+        )}
+      </div>
+
+      {/* PdfCraft Interactive Binary Editor */}
+      {editorOpen && book.format === 'pdf' && pdfDoc && pdfBlob && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm">
+              <div className="w-6 h-6 rounded-full border-2 border-[var(--cg-border)] border-t-[var(--cg-accent)] animate-spin" />
+            </div>
+          }
+        >
+          <PdfEditorOverlay
+          bookTitle={book.title}
+          bookAuthor={book.author}
+          fileName={book.fileName}
+          sourceBlob={pdfBlob}
+          pdfDoc={pdfDoc}
+          initialPage={currentUnit}
+          initialOverlays={book.pdfOverlays || []}
+          onClose={() => setEditorOpen(false)}
+          onSaveDraftOverlays={(overlays) => {
+            onUpdateBook((b) => ({ ...b, pdfOverlays: overlays }));
+          }}
+          onDownloadBlob={(blob, name) => {
+            triggerBlobDownload(name, blob);
+            onNotify('PDF editado baixado.');
+          }}
+          onNotify={onNotify}
+          onSaveBakedPdf={async (newBlob, newPageCount) => {
+            const blobId = book.blobId || `lib_${book.id}`;
+            await saveBlob(blobId, newBlob, {
+              name: book.fileName,
+              type: 'application/pdf',
+            });
+            onUpdateBook((b) => ({
+              ...b,
+              blobId,
+              fileSize: newBlob.size,
+              totalUnits: newPageCount,
+              currentUnit: Math.min(b.currentUnit, newPageCount),
+              pdfOverlays: [],
+            }));
+            setPdfBlob(newBlob);
+            setReloadTick((t) => t + 1);
+            onMajorChange?.();
+            onNotify('PDF salvo na biblioteca.');
+          }}
+        />
+        </Suspense>
+      )}
+    </div>
+  );
+}

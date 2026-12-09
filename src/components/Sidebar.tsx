@@ -1,0 +1,905 @@
+import { useMemo, useState, type DragEvent } from 'react';
+import {
+  AudioLines,
+  BookMarked,
+  BookOpen,
+  Box,
+  CalendarDays,
+  Check,
+  CheckSquare,
+  ChevronDown,
+  Clapperboard,
+  Cloud,
+  Crown,
+  Disc3,
+  Download,
+  Folder,
+  FolderCheck,
+  Gamepad2,
+  Globe,
+  Grid3X3,
+  GripVertical,
+  HardDrive,
+  Home,
+  Image as ImageIcon,
+  LayoutDashboard,
+  MessageCircle,
+  Music2,
+  Network,
+  Palette,
+  PenTool,
+  Pin,
+  Plus,
+  Search,
+  Shield,
+  SlidersHorizontal,
+  Sparkles,
+  Swords,
+  Users,
+  Wand2,
+  X,
+} from 'lucide-react';
+import {
+  CALENDAR_SECTION_LABELS,
+  type ActiveSection,
+  type AppSettings,
+  type ArtModuleId,
+  type CalendarSection,
+  type CalendarWorkspaceData,
+  type CasualGameId,
+  type GalleryWorkspaceData,
+  type LibraryWorkspaceData,
+  type LiterarySubTool,
+  type MusicSubTool,
+  type MusicWorkspaceData,
+  type StudioWorkspaceData,
+  type Universe,
+  type VisualSubTool,
+} from '../types/vault';
+import {
+  ART_MODULES,
+  getArtModuleMeta,
+  getUniverseModules,
+  resolveAutoSpaceIcon,
+} from '../data/workspaceFormats';
+import { getSectionLabel } from '../data/settingsDefaults';
+import type { LocalFolderStatus } from '../store/localFolderDb';
+import { DynamicIcon } from './IconRegistry';
+import { useContextMenu, type ContextMenuEntry } from './ContextMenu';
+
+interface SidebarProps {
+  universes: Universe[];
+  activeUniverse: Universe | null;
+  activeSection: ActiveSection;
+  activeArtModule: ArtModuleId;
+  mobileOpen: boolean;
+  settings: AppSettings;
+  onCloseMobile: () => void;
+  onSwitchUniverse: (id: string) => void;
+  onOpenNewUniverse: () => void;
+  onSelectArtModule: (modId: ArtModuleId) => void;
+  onToggleSpaceModule: (modId: ArtModuleId) => void;
+  onNavigate: (section: ActiveSection) => void;
+  onOpenSearch: () => void;
+  onExportJson: () => void;
+  onOpenSettings: () => void;
+  onReorderUniverses?: (sourceId: string, targetId: string) => void;
+  driveStatus?: {
+    connected: boolean;
+    hasPending: boolean;
+    needsReauth: boolean;
+    syncing: boolean;
+  };
+  onOpenDrive?: () => void;
+  localFolderStatus: LocalFolderStatus;
+  onPickLocalFolder: (forceNew?: boolean) => void;
+  // Sub-tools per module
+  visualTool: VisualSubTool;
+  onSelectVisualTool: (tool: VisualSubTool) => void;
+  literaryTool: LiterarySubTool;
+  onSelectLiteraryTool: (tool: LiterarySubTool) => void;
+  libraryData?: LibraryWorkspaceData;
+  activeBookId?: string | null;
+  onSelectBook?: (id: string | null) => void;
+  musicTool: MusicSubTool;
+  onSelectMusicTool: (tool: MusicSubTool) => void;
+  musicData?: MusicWorkspaceData;
+  studioData?: StudioWorkspaceData;
+  galleryData?: GalleryWorkspaceData;
+  activeCasualGame: CasualGameId | null;
+  onSelectCasualGame: (gameId: CasualGameId | null) => void;
+  calendarSection?: CalendarSection;
+  calendarData?: CalendarWorkspaceData;
+  activeProfessorId?: string | null;
+  activeStudyDocId?: string | null;
+  onNavigateCalendar?: (section: CalendarSection) => void;
+  onSelectProfessor?: (id: string) => void;
+  onSelectStudyDoc?: (id: string) => void;
+}
+
+const VISUAL_NAV: Array<{ id: VisualSubTool; label: string; icon: typeof Home }> = [
+  { id: 'inicio', label: 'Início', icon: Home },
+  { id: 'galeria', label: 'Galeria', icon: ImageIcon },
+  { id: 'moodboard', label: 'MoodBoard', icon: LayoutDashboard },
+  { id: 'novo', label: 'Novo', icon: PenTool },
+  { id: 'edicao', label: 'Edição', icon: SlidersHorizontal },
+  { id: '3d', label: '3D', icon: Box },
+];
+
+const LITERARY_NAV: Array<{ id: LiterarySubTool; label: string; icon: typeof BookOpen }> = [
+  { id: 'biblioteca', label: 'Biblioteca', icon: BookMarked },
+  { id: 'documentos', label: 'Documentos & Livros', icon: BookOpen },
+  { id: 'worldbuilding', label: 'WorldBuilding', icon: Globe },
+  { id: 'personagens', label: 'Personagens', icon: Users },
+  { id: 'grafo', label: 'Grafo', icon: Network },
+];
+
+const MUSIC_NAV: Array<{ id: MusicSubTool; label: string; icon: typeof Music2 }> = [
+  { id: 'estudio', label: 'Estúdio', icon: AudioLines },
+  { id: 'banco_sfx', label: 'Banco de SFX Online', icon: Wand2 },
+  { id: 'streaming', label: 'Spotify & YT Music', icon: Music2 },
+  { id: 'albuns', label: 'Álbuns (Vinil)', icon: Disc3 },
+  { id: 'sfx_pasta', label: 'Pastas de SFX', icon: Folder },
+];
+
+const CASUAL_NAV: Array<{ id: CasualGameId; label: string; icon: typeof Gamepad2 }> = [
+  { id: 'arkanyamon', label: 'Arkanyamon', icon: Sparkles },
+  { id: 'xadrez', label: 'Xadrez', icon: Crown },
+  { id: 'snake', label: 'Snake Game', icon: Gamepad2 },
+  { id: 'dino', label: 'Dino Run', icon: Swords },
+  { id: 'velha', label: 'Jogo da Velha', icon: Grid3X3 },
+  { id: 'memoria', label: 'Jogo da Memória', icon: Gamepad2 },
+  { id: 'tower_defense', label: 'Tower Defense', icon: Shield },
+];
+
+function BrainIcon({ className }: { className?: string }) {
+  return <Sparkles className={className} />;
+}
+
+const CALENDAR_NAV: Array<{ id: CalendarSection; icon: typeof CalendarDays }> = [
+  { id: 'cal_inicio', icon: Home },
+  { id: 'cal_agenda', icon: CalendarDays },
+  { id: 'cal_tarefas', icon: CheckSquare },
+  { id: 'cal_estudos', icon: BookOpen },
+];
+
+export function Sidebar({
+  universes,
+  activeUniverse,
+  activeSection,
+  activeArtModule,
+  mobileOpen,
+  settings,
+  onCloseMobile,
+  onSwitchUniverse,
+  onOpenNewUniverse,
+  onSelectArtModule,
+  onToggleSpaceModule,
+  onNavigate,
+  onOpenSearch,
+  onExportJson,
+  onOpenSettings,
+  onReorderUniverses,
+  driveStatus,
+  onOpenDrive,
+  localFolderStatus,
+  onPickLocalFolder,
+  visualTool,
+  onSelectVisualTool,
+  literaryTool,
+  onSelectLiteraryTool,
+  libraryData,
+  activeBookId,
+  onSelectBook,
+  musicTool,
+  onSelectMusicTool,
+  musicData,
+  studioData,
+  galleryData,
+  activeCasualGame,
+  onSelectCasualGame,
+  calendarSection = 'cal_inicio',
+  calendarData,
+  activeProfessorId,
+  activeStudyDocId,
+  onNavigateCalendar,
+  onSelectProfessor,
+  onSelectStudyDoc,
+}: SidebarProps) {
+  const { openMenu } = useContextMenu();
+  const [universeMenuOpen, setUniverseMenuOpen] = useState(false);
+  const [modulePickerOpen, setModulePickerOpen] = useState(false);
+  const [dragUnivId, setDragUnivId] = useState<string | null>(null);
+  const [dropUnivId, setDropUnivId] = useState<string | null>(null);
+
+  const isRightSide = settings.chrome.sidebarPosition === 'right';
+  const sidebarWidth = Math.max(220, Math.min(340, settings.chrome.sidebarWidth || 256));
+  const enabledModules = useMemo(() => getUniverseModules(activeUniverse), [activeUniverse]);
+  const activeSpaceIcon = activeUniverse
+    ? activeUniverse.autoIcon || resolveAutoSpaceIcon(enabledModules)
+    : 'compass';
+  const activeModMeta = getArtModuleMeta(activeArtModule);
+  const isChatOpen = activeSection === 'chat';
+  const isSettingsOpen = activeSection === 'configuracoes';
+
+  const handleUnivDragStart = (e: DragEvent, id: string) => {
+    e.stopPropagation();
+    setDragUnivId(id);
+    e.dataTransfer.setData('text/plain', id);
+    e.dataTransfer.effectAllowed = 'move';
+  };
+
+  const openSidebarBgMenu = (e: React.MouseEvent) => {
+    const entries: ContextMenuEntry[] = [
+      {
+        id: 'sb_new_univ',
+        label: 'Novo espaço',
+        icon: <Plus className="w-3.5 h-3.5" />,
+        onSelect: onOpenNewUniverse,
+      },
+      {
+        id: 'sb_chat',
+        label: 'Abrir Chat Global',
+        icon: <MessageCircle className="w-3.5 h-3.5" />,
+        onSelect: () => onNavigate('chat'),
+      },
+      { type: 'divider', id: 'sb_div' },
+      {
+        id: 'sb_settings',
+        label: 'Configurações',
+        icon: <SlidersHorizontal className="w-3.5 h-3.5" />,
+        onSelect: onOpenSettings,
+      },
+    ];
+    openMenu(e, entries, settings.identity.brandName || 'O-Dirã');
+  };
+
+  const sidebarContent = (
+    <aside
+      onContextMenu={openSidebarBgMenu}
+      style={{ width: `${sidebarWidth}px` }}
+      className={`flex flex-col h-full bg-[#141820] ${
+        isRightSide ? 'border-l' : 'border-r'
+      } border-[#242A35] select-none`}
+    >
+      {/* Topo: Marca + Seletor de Espaço */}
+      <div className="px-3.5 pt-3.5 pb-2.5 border-b border-[#242A35] space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              onNavigate('inicio');
+              if (activeArtModule === 'visual') onSelectVisualTool('inicio');
+              onCloseMobile();
+            }}
+            className="flex items-center gap-2 min-w-0 text-left"
+          >
+            <DynamicIcon
+              name={settings.identity.brandIcon || 'compass'}
+              className="w-4 h-4 text-[var(--cg-accent-text)] shrink-0"
+            />
+            <div className="min-w-0">
+              <div className="font-editorial text-base font-semibold tracking-tight text-[#F1F5F9] truncate leading-tight">
+                {settings.identity.brandName || 'O-Dirã'}
+              </div>
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            aria-label="Fechar menu lateral"
+            className="lg:hidden p-1 text-[#94A3B8] hover:text-white rounded shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="relative">
+          {activeUniverse ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setUniverseMenuOpen((v) => !v);
+                  setModulePickerOpen(false);
+                }}
+                aria-expanded={universeMenuOpen}
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-[#1B202A] border border-[#2B3240] text-[#F1F5F9] hover:border-[#3D4759] transition-colors"
+              >
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <DynamicIcon
+                    name={activeSpaceIcon}
+                    className="w-3.5 h-3.5 text-[var(--cg-accent-text)] shrink-0"
+                  />
+                  <span className="truncate">{activeUniverse.name}</span>
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 text-[#94A3B8] shrink-0" />
+              </button>
+
+              {universeMenuOpen && (
+                <div className="absolute left-0 right-0 mt-1 z-30 bg-[#1B202A] border border-[#2B3240] rounded-lg shadow-xl py-1">
+                  {universes.map((u) => {
+                    const mods = getUniverseModules(u);
+                    const uIcon = u.autoIcon || resolveAutoSpaceIcon(mods);
+                    return (
+                      <button
+                        key={u.id}
+                        type="button"
+                        draggable={Boolean(onReorderUniverses)}
+                        onDragStart={(e) => handleUnivDragStart(e, u.id)}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          if (dropUnivId !== u.id) setDropUnivId(u.id);
+                        }}
+                        onDragLeave={() => {
+                          if (dropUnivId === u.id) setDropUnivId(null);
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          const src = dragUnivId || e.dataTransfer.getData('text/plain');
+                          if (src && src !== u.id) onReorderUniverses?.(src, u.id);
+                          setDragUnivId(null);
+                          setDropUnivId(null);
+                        }}
+                        onDragEnd={() => {
+                          setDragUnivId(null);
+                          setDropUnivId(null);
+                        }}
+                        onClick={() => {
+                          onSwitchUniverse(u.id);
+                          setUniverseMenuOpen(false);
+                          onCloseMobile();
+                        }}
+                        className={`w-full flex items-center gap-2 text-left px-3 py-1.5 text-xs transition-colors border-t-2 ${
+                          dropUnivId === u.id && dragUnivId !== u.id
+                            ? 'border-[var(--cg-accent)]'
+                            : 'border-transparent'
+                        } ${
+                          u.id === activeUniverse.id
+                            ? 'bg-[#232D3F] text-[#93C5FD] font-medium'
+                            : 'text-[#CBD5E1] hover:bg-[#242B37]'
+                        }`}
+                      >
+                        <DynamicIcon name={uIcon} className="w-3.5 h-3.5 opacity-80 shrink-0" />
+                        <span className="truncate flex-1">{u.name}</span>
+                        {onReorderUniverses && universes.length > 1 && (
+                          <GripVertical className="w-3 h-3 opacity-35 shrink-0" />
+                        )}
+                      </button>
+                    );
+                  })}
+                  <div className="my-1 border-t border-[#2B3240]" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUniverseMenuOpen(false);
+                      onOpenNewUniverse();
+                    }}
+                    className="w-full flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#60A5FA] hover:bg-[#242B37]"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Novo espaço
+                  </button>
+                </div>
+              )}
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenNewUniverse();
+                onCloseMobile();
+              }}
+              className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-[#1B202A] border border-dashed border-[#334155] text-[#94A3B8] hover:text-[#60A5FA] hover:border-[#60A5FA] transition-colors"
+            >
+              <span className="truncate">Criar Espaço 1</span>
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Busca rápida quando houver espaço */}
+      {activeUniverse && settings.chrome.showSearchButton && (
+        <div className="px-3 pt-2.5 pb-1">
+          <button
+            type="button"
+            onClick={() => {
+              onOpenSearch();
+              onCloseMobile();
+            }}
+            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs text-[#94A3B8] bg-[#1B202A] border border-[#2B3240] rounded-lg hover:text-white transition-colors"
+          >
+            <span className="flex items-center gap-1.5">
+              <Search className="w-3.5 h-3.5" />
+              <span>Buscar</span>
+            </span>
+            {settings.interaction.enableKeyboardShortcuts && (
+              <span className="font-mono text-[10px] opacity-65">Ctrl K</span>
+            )}
+          </button>
+        </div>
+      )}
+
+      {/* Conteúdo rolável: Módulos do Espaço + Ferramentas + Chat Global */}
+      <div className="flex-1 overflow-y-auto px-2.5 py-2 space-y-4">
+        {activeUniverse && (
+          <>
+            {/* Módulos das Artes habilitados no Espaço */}
+            <div className="space-y-1.5 relative">
+              <div className="flex items-center justify-between px-1.5">
+                <span className="text-[11px] font-medium text-[#64748B]">
+                  Módulos do Espaço
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setModulePickerOpen((v) => !v)}
+                  className="text-[11px] text-[#60A5FA] hover:underline whitespace-nowrap"
+                >
+                  + Módulos
+                </button>
+              </div>
+
+              {modulePickerOpen && (
+                <div className="p-2 rounded-xl bg-[#0E1116] border border-[#2B3240] space-y-1">
+                  {ART_MODULES.map((mod) => {
+                    const checked = enabledModules.includes(mod.id);
+                    const Icon = mod.icon;
+                    return (
+                      <button
+                        key={mod.id}
+                        type="button"
+                        onClick={() => onToggleSpaceModule(mod.id)}
+                        className="w-full flex items-center gap-2 px-2 py-1 rounded-md text-xs text-left hover:bg-[#1C222D] text-[#CBD5E1]"
+                      >
+                        <Icon className="w-3.5 h-3.5 shrink-0" style={{ color: mod.accentColor }} />
+                        <span className="flex-1 truncate">{mod.label}</span>
+                        {checked && <Check className="w-3.5 h-3.5 text-[#4ADE80]" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="space-y-0.5">
+                {enabledModules.map((modId) => {
+                  const meta = getArtModuleMeta(modId);
+                  const Icon = meta.icon;
+                  const active = !isChatOpen && !isSettingsOpen && activeArtModule === modId;
+                  return (
+                    <button
+                      key={modId}
+                      type="button"
+                      onClick={() => {
+                        onSelectArtModule(modId);
+                        onNavigate('inicio');
+                        onCloseMobile();
+                      }}
+                      className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] rounded-lg transition-colors whitespace-nowrap ${
+                        active
+                          ? 'bg-[#1E2430] text-[#F8FAFC] font-semibold border border-[#2D3545]'
+                          : 'text-[#9CA3AF] hover:text-white hover:bg-white/[0.04] border border-transparent'
+                      }`}
+                    >
+                      <Icon
+                        className="w-4 h-4 shrink-0"
+                        style={active ? { color: meta.accentColor } : undefined}
+                      />
+                      <span className="truncate">{meta.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Navegação contextual do módulo ativo */}
+            <div className="pt-2 border-t border-[#242A35] space-y-1.5">
+              <div className="px-1.5 text-[11px] font-medium text-[#64748B]">
+                {activeModMeta.label}
+              </div>
+
+              {activeArtModule === 'visual' && (
+                <nav aria-label="Ferramentas de Visual" className="space-y-0.5">
+                  {VISUAL_NAV.map(({ id, label, icon: Icon }) => {
+                    const active = !isChatOpen && !isSettingsOpen && visualTool === id;
+                    const count =
+                      id === 'galeria' ? galleryData?.items.length || 0 : 0;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => {
+                          onNavigate('inicio');
+                          onSelectVisualTool(id);
+                          onCloseMobile();
+                        }}
+                        className={`w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-md transition-colors whitespace-nowrap ${
+                          active
+                            ? 'bg-[#1E293B] text-[#93C5FD] font-medium'
+                            : 'text-[#94A3B8] hover:text-white hover:bg-white/[0.03]'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                        <span className="truncate">{label}</span>
+                        {count > 0 && (
+                          <span className="ml-auto font-mono text-[10px] tabular-nums opacity-65">
+                            {count}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </nav>
+              )}
+
+              {activeArtModule === 'literario' && (
+                <div className="space-y-2">
+                  <nav aria-label="Ferramentas Literárias" className="space-y-0.5">
+                    {LITERARY_NAV.map(({ id, label, icon: Icon }) => {
+                      const active = !isChatOpen && !isSettingsOpen && literaryTool === id;
+                      const count = id === 'biblioteca' ? libraryData?.books.length || 0 : 0;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => {
+                            onNavigate('inicio');
+                            onSelectLiteraryTool(id);
+                            if (id === 'biblioteca') onSelectBook?.(null);
+                            onCloseMobile();
+                          }}
+                          className={`w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-md transition-colors whitespace-nowrap ${
+                            active
+                              ? 'bg-[#1E293B] text-[#93C5FD] font-medium'
+                              : 'text-[#94A3B8] hover:text-white hover:bg-white/[0.03]'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                          <span className="truncate">{label}</span>
+                          {count > 0 && (
+                            <span className="ml-auto font-mono text-[10px] tabular-nums opacity-65">
+                              {count}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </nav>
+
+                  {literaryTool === 'biblioteca' && libraryData && libraryData.books.length > 0 && (
+                    <div className="space-y-0.5 pt-1 border-t border-[#242A35]/60">
+                      <div className="px-2 text-[10px] font-medium text-[#64748B]">Estante</div>
+                      {libraryData.books.slice(0, 6).map((b) => (
+                        <button
+                          key={b.id}
+                          type="button"
+                          onClick={() => {
+                            onNavigate('inicio');
+                            onSelectLiteraryTool('biblioteca');
+                            onSelectBook?.(b.id);
+                            onCloseMobile();
+                          }}
+                          className={`w-full flex items-center gap-2 px-2 py-1 text-xs rounded text-left ${
+                            activeBookId === b.id
+                              ? 'bg-[#1E293B] text-[#93C5FD] font-medium'
+                              : 'text-[#94A3B8] hover:text-white'
+                          }`}
+                        >
+                          <BookOpen className="w-3 h-3 shrink-0 opacity-65" />
+                          <span className="truncate">{b.title}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {activeArtModule === 'musico' && (
+                <nav aria-label="Ferramentas de Músico" className="space-y-0.5">
+                  {MUSIC_NAV.map(({ id, label, icon: Icon }) => {
+                    const active = !isChatOpen && !isSettingsOpen && musicTool === id;
+                    const count =
+                      id === 'albuns'
+                        ? musicData?.albums.length || 0
+                        : id === 'sfx_pasta'
+                        ? musicData?.sfxItems.length || 0
+                        : 0;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => {
+                          onNavigate('inicio');
+                          onSelectMusicTool(id);
+                          onCloseMobile();
+                        }}
+                        className={`w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-md transition-colors whitespace-nowrap ${
+                          active
+                            ? 'bg-[#1E293B] text-[#93C5FD] font-medium'
+                            : 'text-[#94A3B8] hover:text-white hover:bg-white/[0.03]'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                        <span className="truncate">{label}</span>
+                        {count > 0 && (
+                          <span className="ml-auto font-mono text-[10px] tabular-nums opacity-65">
+                            {count}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </nav>
+              )}
+
+              {activeArtModule === 'cinematico' && (
+                <div className="space-y-1 text-xs">
+                  <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-md bg-[#1E293B] text-[#93C5FD] font-medium">
+                    <Clapperboard className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">Estúdio de Vídeo & VFX</span>
+                  </div>
+                  {studioData?.projects.slice(0, 5).map((pr) => (
+                    <div
+                      key={pr.id}
+                      className="flex items-center justify-between px-2.5 py-1 text-[#94A3B8]"
+                    >
+                      <span className="truncate">{pr.name}</span>
+                      <span className="font-mono text-[10px] opacity-65">
+                        {pr.filmClips.length}c
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {activeArtModule === 'casual' && (
+                <nav aria-label="Jogos Casuais" className="space-y-0.5">
+                  {CASUAL_NAV.map(({ id, label, icon: Icon }) => {
+                    const active = !isChatOpen && !isSettingsOpen && activeCasualGame === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => {
+                          onNavigate('inicio');
+                          onSelectCasualGame(id);
+                          onCloseMobile();
+                        }}
+                        className={`w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-md transition-colors whitespace-nowrap ${
+                          active
+                            ? 'bg-[#1E293B] text-[#93C5FD] font-medium'
+                            : 'text-[#94A3B8] hover:text-white hover:bg-white/[0.03]'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                        <span className="truncate">{label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+              )}
+
+              {activeArtModule === 'pontual' && (
+                <div className="space-y-2">
+                  <nav aria-label="Seções de Pontual" className="space-y-0.5">
+                    {CALENDAR_NAV.map(({ id, icon: Icon }) => {
+                      const label = CALENDAR_SECTION_LABELS[id];
+                      const isEstudosMatch =
+                        id === 'cal_estudos' &&
+                        (calendarSection === 'cal_estudos' ||
+                          calendarSection === 'cal_horarios' ||
+                          calendarSection === 'cal_professores');
+                      const active =
+                        !isChatOpen &&
+                        !isSettingsOpen &&
+                        (calendarSection === id || isEstudosMatch);
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => {
+                            onNavigate('inicio');
+                            onNavigateCalendar?.(id);
+                            onCloseMobile();
+                          }}
+                          className={`w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-md transition-colors whitespace-nowrap ${
+                            active
+                              ? 'bg-[#1E293B] text-[#93C5FD] font-medium'
+                              : 'text-[#94A3B8] hover:text-white hover:bg-white/[0.03]'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                          <span className="truncate">{label}</span>
+                        </button>
+                      );
+                    })}
+                  </nav>
+
+                  {calendarData && calendarData.professors.length > 0 && (
+                    <div className="pt-1 border-t border-[#242A35] space-y-0.5">
+                      <div className="px-2 text-[10px] font-medium text-[#64748B]">
+                        Professores
+                      </div>
+                      {calendarData.professors.slice(0, 4).map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => {
+                            onNavigate('inicio');
+                            onSelectProfessor?.(p.id);
+                            onCloseMobile();
+                          }}
+                          className={`w-full flex items-center gap-2 px-2 py-1 text-xs rounded text-left ${
+                            activeProfessorId === p.id
+                              ? 'bg-[#1E293B] text-[#93C5FD]'
+                              : 'text-[#94A3B8] hover:text-white'
+                          }`}
+                        >
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: p.avatarColor }}
+                          />
+                          <span className="truncate">{p.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {calendarData && calendarData.studyDocs.length > 0 && (
+                    <div className="pt-1 border-t border-[#242A35] space-y-0.5">
+                      <div className="px-2 text-[10px] font-medium text-[#64748B]">
+                        Materiais
+                      </div>
+                      {calendarData.studyDocs.slice(0, 4).map((doc) => (
+                        <button
+                          key={doc.id}
+                          type="button"
+                          onClick={() => {
+                            onNavigate('inicio');
+                            onSelectStudyDoc?.(doc.id);
+                            onCloseMobile();
+                          }}
+                          className={`w-full flex items-center gap-2 px-2 py-1 text-xs rounded text-left ${
+                            activeStudyDocId === doc.id
+                              ? 'bg-[#1E293B] text-[#93C5FD]'
+                              : 'text-[#94A3B8] hover:text-white'
+                          }`}
+                        >
+                          <BookOpen className="w-3 h-3 shrink-0 opacity-65" />
+                          <span className="truncate">{doc.title}</span>
+                          {doc.pinned && <Pin className="w-2.5 h-2.5 ml-auto opacity-50" />}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
+        {/* Chat Global fixo */}
+        {settings.modules.chat !== false && (
+          <div className="pt-2 border-t border-[#242A35]">
+            <button
+              type="button"
+              onClick={() => {
+                onNavigate('chat');
+                onCloseMobile();
+              }}
+              aria-current={isChatOpen ? 'page' : undefined}
+              className={`w-full flex items-center gap-2.5 px-2.5 py-2 text-[13px] rounded-lg transition-colors whitespace-nowrap ${
+                isChatOpen
+                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-ink)] font-semibold border border-[var(--cg-accent)]/40'
+                  : 'text-[#CBD5E1] hover:text-white hover:bg-white/[0.04] border border-transparent'
+              }`}
+            >
+              <MessageCircle
+                className={`w-4 h-4 shrink-0 ${
+                  isChatOpen ? 'text-[var(--cg-accent-text)]' : 'opacity-80'
+                }`}
+              />
+              <span className="truncate">Chat Global</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Rodapé compacto: Configurações, Drive, Pasta Local, Backup JSON */}
+      <div className="px-2.5 py-2 border-t border-[#242A35] flex items-center justify-between gap-1">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              onOpenSettings();
+              onCloseMobile();
+            }}
+            title={getSectionLabel(settings, 'configuracoes')}
+            aria-label={getSectionLabel(settings, 'configuracoes')}
+            className={`p-2 rounded-md transition-colors ${
+              isSettingsOpen
+                ? 'bg-[#1E2430] text-[var(--cg-accent-text)] border border-[#2D3545]'
+                : 'text-[#9CA3AF] hover:text-white hover:bg-white/[0.04] border border-transparent'
+            }`}
+          >
+            <DynamicIcon
+              name={settings.icons.sections.configuracoes || 'sliders'}
+              className="w-4 h-4"
+            />
+          </button>
+
+          {onOpenDrive && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenDrive();
+                onCloseMobile();
+              }}
+              title={
+                driveStatus?.connected
+                  ? 'Firebase — conectado'
+                  : 'Conectar Firebase'
+              }
+              aria-label="Firebase"
+              className="p-2 rounded-md text-[#9CA3AF] hover:text-white hover:bg-white/[0.04] transition-colors"
+            >
+              <Cloud
+                className={`w-4 h-4 ${
+                  driveStatus?.connected ? 'text-[#4ADE80]' : ''
+                }`}
+              />
+            </button>
+          )}
+
+          {localFolderStatus.supported && (
+            <button
+              type="button"
+              onClick={() => onPickLocalFolder(!localFolderStatus.hasHandle)}
+              title={
+                localFolderStatus.hasHandle
+                  ? `Pasta Local: ${localFolderStatus.folderName || 'conectada'}`
+                  : 'Vincular Pasta Local no PC'
+              }
+              aria-label="Pasta Local no PC"
+              className="p-2 rounded-md text-[#9CA3AF] hover:text-white hover:bg-white/[0.04] transition-colors"
+            >
+              {localFolderStatus.hasHandle && localFolderStatus.permission === 'granted' ? (
+                <FolderCheck className="w-4 h-4 text-[#34D399]" />
+              ) : (
+                <HardDrive className="w-4 h-4" />
+              )}
+            </button>
+          )}
+        </div>
+
+        {settings.chrome.showBackupButton && (
+          <button
+            type="button"
+            onClick={onExportJson}
+            title="Exportar backup (.json)"
+            aria-label="Exportar backup local em JSON"
+            className="p-2 text-[#9CA3AF] hover:text-white rounded-md hover:bg-white/[0.04] transition-colors"
+          >
+            <Download className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+    </aside>
+  );
+
+  return (
+    <>
+      <div className="hidden lg:block shrink-0 h-full">{sidebarContent}</div>
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-40 lg:hidden flex bg-black/50"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) onCloseMobile();
+          }}
+        >
+          <div className="h-full shadow-2xl">{sidebarContent}</div>
+        </div>
+      )}
+    </>
+  );
+}

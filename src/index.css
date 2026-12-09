@@ -1,0 +1,248 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Fraunces", Georgia, Cambria, serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-ink: #111827;
+  --color-ink-muted: #525B6B;
+  --color-canvas: #F6F7F8;
+  --color-surface: #FFFFFF;
+  --color-sidebar: #F1F2F4;
+  --color-hairline: #E2E5EA;
+  --color-cobalt: #1D4ED8;
+  --color-cobalt-hover: #1E40AF;
+}
+
+:root {
+  color-scheme: dark;
+  --cg-bg: #0E1116;
+  --cg-sidebar: #141820;
+  --cg-surface: #161B22;
+  --cg-surface-soft: #1B212C;
+  --cg-border: #242A35;
+  --cg-ink: #EDF2F7;
+  --cg-ink-muted: #94A3B8;
+  --cg-accent: #3B82F6;
+  --cg-accent-hover: #2563EB;
+  --cg-accent-soft: #1E293B;
+  --cg-accent-text: #93C5FD;
+  --cg-base-size: 15px;
+  --cg-radius-card: 0.75rem;
+  --cg-radius-control: 0.5rem;
+  --cg-font-display: "Fraunces", Georgia, Cambria, serif;
+  --cg-font-body: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+/* Font pairings controlled seamlessly from Settings */
+:root[data-cg-font="literario"] {
+  --cg-font-display: "Fraunces", Georgia, serif;
+  --cg-font-body: Georgia, "Times New Roman", serif;
+}
+:root[data-cg-font="moderno"] {
+  --cg-font-display: "Plus Jakarta Sans", -apple-system, sans-serif;
+  --cg-font-body: "Plus Jakarta Sans", -apple-system, sans-serif;
+}
+:root[data-cg-font="tecnico"] {
+  --cg-font-display: "IBM Plex Mono", ui-monospace, monospace;
+  --cg-font-body: "Plus Jakarta Sans", -apple-system, sans-serif;
+}
+
+/* Corner radius styles */
+:root[data-cg-radius="nitido"] .rounded-xl { border-radius: 0.25rem; }
+:root[data-cg-radius="nitido"] .rounded-2xl { border-radius: 0.375rem; }
+:root[data-cg-radius="nitido"] .rounded-lg { border-radius: 0.2rem; }
+:root[data-cg-radius="suave"] .rounded-xl { border-radius: 0.5rem; }
+:root[data-cg-radius="suave"] .rounded-2xl { border-radius: 0.75rem; }
+:root[data-cg-radius="suave"] .rounded-lg { border-radius: 0.375rem; }
+:root[data-cg-radius="acolhedor"] .rounded-xl { border-radius: 1.15rem; }
+:root[data-cg-radius="acolhedor"] .rounded-2xl { border-radius: 1.45rem; }
+:root[data-cg-radius="acolhedor"] .rounded-lg { border-radius: 0.75rem; }
+
+/* Live theme & accent harmonization across all views */
+:root[data-cg-theme] .bg-\[\#F6F7F8\],
+:root[data-cg-theme].dark .dark\:bg-\[\#0E1116\] {
+  background-color: var(--cg-bg);
+}
+:root[data-cg-theme] .bg-\[\#F1F2F4\],
+:root[data-cg-theme].dark .dark\:bg-\[\#141820\] {
+  background-color: var(--cg-sidebar);
+}
+:root[data-cg-theme] .bg-white,
+:root[data-cg-theme].dark .dark\:bg-\[\#161B22\] {
+  background-color: var(--cg-surface);
+}
+:root[data-cg-theme] .bg-\[\#F8F9FA\],
+:root[data-cg-theme].dark .dark\:bg-\[\#1B202A\] {
+  background-color: var(--cg-surface-soft);
+}
+:root[data-cg-theme] .border-\[\#E2E5EA\],
+:root[data-cg-theme] .border-\[\#DDE1E7\],
+:root[data-cg-theme].dark .dark\:border-\[\#242A35\],
+:root[data-cg-theme].dark .dark\:border-\[\#2A313D\] {
+  border-color: var(--cg-border);
+}
+:root[data-cg-theme] .text-\[\#111827\],
+:root[data-cg-theme].dark .dark\:text-\[\#EDF2F7\],
+:root[data-cg-theme].dark .dark\:text-\[\#F8FAFC\],
+:root[data-cg-theme].dark .dark\:text-\[\#F1F5F9\] {
+  color: var(--cg-ink);
+}
+:root[data-cg-theme] .text-\[\#525B6B\],
+:root[data-cg-theme].dark .dark\:text-\[\#94A3B8\] {
+  color: var(--cg-ink-muted);
+}
+
+/* Primary accent color synchronization */
+:root[data-cg-theme] .bg-\[\#1D4ED8\] {
+  background-color: var(--cg-accent);
+}
+:root[data-cg-theme] .hover\:bg-\[\#1E40AF\]:hover {
+  background-color: var(--cg-accent-hover);
+}
+:root[data-cg-theme] .text-\[\#1D4ED8\],
+:root[data-cg-theme].dark .dark\:text-\[\#60A5FA\],
+:root[data-cg-theme].dark .dark\:text-\[\#93C5FD\] {
+  color: var(--cg-accent-text);
+}
+:root[data-cg-theme] .bg-\[\#EEF2FF\],
+:root[data-cg-theme].dark .dark\:bg-\[\#1E293B\],
+:root[data-cg-theme].dark .dark\:bg-\[\#232D3F\] {
+  background-color: var(--cg-accent-soft);
+}
+:root[data-cg-theme] .border-\[\#1D4ED8\] {
+  border-color: var(--cg-accent);
+}
+:root[data-cg-theme] .ring-\[\#1D4ED8\] {
+  --tw-ring-color: var(--cg-accent);
+}
+:root[data-cg-theme] .accent-\[\#1D4ED8\] {
+  accent-color: var(--cg-accent);
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    font-family: var(--cg-font-body);
+    scroll-behavior: smooth;
+    background-color: var(--cg-bg);
+    color: var(--cg-ink);
+  }
+
+  body {
+    letter-spacing: 0.008em;
+  }
+
+  h1, h2, .font-editorial {
+    font-family: var(--cg-font-display);
+    text-wrap: balance;
+  }
+
+  button, a, input, select, textarea {
+    outline-color: var(--cg-accent);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+:root[data-cg-tabular="off"] .tabular-nums {
+  font-variant-numeric: normal;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.28);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.48);
+}
+
+/* Canvas background patterns (switchable from Settings) */
+.board-grid-light {
+  background-image: radial-gradient(rgba(15, 23, 42, 0.14) 1px, transparent 1px);
+}
+.board-grid-dark {
+  background-image: radial-gradient(rgba(226, 232, 240, 0.15) 1px, transparent 1px);
+}
+:root[data-cg-pattern="grade"] .board-grid-light {
+  background-image:
+    linear-gradient(to right, rgba(15, 23, 42, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.07) 1px, transparent 1px);
+}
+:root[data-cg-pattern="grade"].dark .board-grid-dark {
+  background-image:
+    linear-gradient(to right, rgba(226, 232, 240, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(226, 232, 240, 0.08) 1px, transparent 1px);
+}
+:root[data-cg-pattern="linhas"] .board-grid-light {
+  background-image: linear-gradient(to bottom, rgba(15, 23, 42, 0.08) 1px, transparent 1px);
+}
+:root[data-cg-pattern="linhas"].dark .board-grid-dark {
+  background-image: linear-gradient(to bottom, rgba(226, 232, 240, 0.08) 1px, transparent 1px);
+}
+:root[data-cg-pattern="liso"] .board-grid-light,
+:root[data-cg-pattern="liso"].dark .board-grid-dark {
+  background-image: none;
+}
+
+/* Reduced motion toggle */
+:root[data-cg-motion="off"] *,
+:root[data-cg-motion="off"] *::before,
+:root[data-cg-motion="off"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+[data-reduced-transparency="true"] * {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Arkanyamon TCG Arena combat feedback */
+@keyframes ark-lunge-right {
+  0% { transform: translateX(0) scale(1); }
+  38% { transform: translateX(22px) scale(1.04) rotate(1.5deg); }
+  100% { transform: translateX(0) scale(1); }
+}
+@keyframes ark-lunge-left {
+  0% { transform: translateX(0) scale(1); }
+  38% { transform: translateX(-22px) scale(1.04) rotate(-1.5deg); }
+  100% { transform: translateX(0) scale(1); }
+}
+@keyframes ark-hit-shake {
+  0%, 100% { transform: translateX(0); filter: brightness(1); }
+  20% { transform: translateX(-8px) rotate(-1.5deg); filter: brightness(1.35) saturate(1.4); }
+  45% { transform: translateX(8px) rotate(1.5deg); filter: brightness(1.25); }
+  70% { transform: translateX(-5px); }
+}
+@keyframes ark-float-pop {
+  0% { opacity: 0; transform: translate(-50%, 6px) scale(0.75); }
+  22% { opacity: 1; transform: translate(-50%, -14px) scale(1.1); }
+  80% { opacity: 1; transform: translate(-50%, -32px) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -44px) scale(0.95); }
+}
+.ark-anim-avanco-dir { animation: ark-lunge-right 0.36s ease; }
+.ark-anim-avanco-esq { animation: ark-lunge-left 0.36s ease; }
+.ark-anim-dano { animation: ark-hit-shake 0.4s ease; }
+.ark-flutuante { animation: ark-float-pop 0.95s ease forwards; }
