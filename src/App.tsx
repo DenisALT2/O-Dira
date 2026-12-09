@@ -17,6 +17,8 @@ import {
   Search,
   Settings,
 } from 'lucide-react';
+import { CustomizationProvider } from './components/CustomizationProvider';
+import { resolveBackgroundStyles } from './utils/customizationLogic';
 import {
   type ActiveSection,
   type AppSettings,
@@ -83,7 +85,7 @@ import {
   writeVaultToLocalFolder,
   type LocalFolderStatus,
 } from './store/localFolderDb';
-import { pruneOrphanBlobs } from './store/blobDb';
+import { getBlob, pruneOrphanBlobs } from './store/blobDb';
 import {
   deleteSpaceFromFirestore,
   firebaseGoogleSignIn,
@@ -281,6 +283,9 @@ function collectReferencedBlobIds(vault: VaultDatabase): Set<string> {
     for (const bp of cal?.blackboardPhotos || []) {
       if (bp.blobId) ids.add(bp.blobId);
     }
+  }
+  if (vault.settings?.background?.imageBlobId) {
+    ids.add(vault.settings.background.imageBlobId);
   }
   return ids;
 }
@@ -1463,20 +1468,76 @@ function ODirãShellInner() {
     [handleUpdateCalendar]
   );
 
+  // Resolve custom wallpaper blob URL cleanly
+  const [bgBlobUrl, setBgBlobUrl] = useState<string | null>(null);
+  const bgBlobId = appSettings.background?.mode === 'image' ? appSettings.background.imageBlobId : undefined;
+  useEffect(() => {
+    let active = true;
+    let objectUrl: string | null = null;
+    if (!bgBlobId) {
+      setBgBlobUrl(null);
+      return;
+    }
+    void getBlob(bgBlobId).then((blob) => {
+      if (!active) return;
+      if (blob) {
+        objectUrl = URL.createObjectURL(blob);
+        setBgBlobUrl(objectUrl);
+      } else {
+        setBgBlobUrl(null);
+      }
+    });
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [bgBlobId]);
+
+  const resolvedBg = useMemo(
+    () => resolveBackgroundStyles(appSettings.background, bgBlobUrl),
+    [appSettings.background, bgBlobUrl]
+  );
+
   // Header metadata
   const themePreset = getThemePreset(appSettings.theme.preset);
   const activeModMeta = getArtModuleMeta(activeArtModule);
   const showEmptyHome = !activeUniverse && activeSection !== 'chat' && activeSection !== 'configuracoes';
 
   return (
-    <div
-      className="h-screen w-screen overflow-hidden flex bg-[var(--cg-bg)] text-[var(--cg-ink)]"
-      style={{
-        flexDirection:
-          appSettings.chrome.sidebarPosition === 'right' ? 'row-reverse' : 'row',
-      }}
-    >
-      {activeUniverse && (
+    <CustomizationProvider settings={appSettings} onUpdateSettings={handleUpdateSettings}>
+      <div
+        className="h-screen w-screen overflow-hidden flex bg-[var(--cg-bg)] text-[var(--cg-ink)] relative"
+        style={{
+          flexDirection:
+            appSettings.chrome.sidebarPosition === 'right' ? 'row-reverse' : 'row',
+        }}
+      >
+        {/* Custom Background Layer */}
+        {resolvedBg.hasCustomLayer && (
+          <div aria-hidden="true" className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
+            <div
+              className="absolute inset-0 transition-all duration-300"
+              style={{
+                ...resolvedBg.layerStyle,
+                filter: resolvedBg.blurPx > 0 ? `blur(${resolvedBg.blurPx}px)` : undefined,
+                transform: resolvedBg.blurPx > 0 ? 'scale(1.04)' : undefined,
+              }}
+            />
+            {resolvedBg.scrimOpacity > 0 && (
+              <div
+                className="absolute inset-0 bg-black"
+                style={{ opacity: resolvedBg.scrimOpacity }}
+              />
+            )}
+          </div>
+        )}
+
+        <div className="relative z-10 flex w-full h-full overflow-hidden"
+          style={{
+            flexDirection:
+              appSettings.chrome.sidebarPosition === 'right' ? 'row-reverse' : 'row',
+          }}
+        >
         <Sidebar
           universes={vault.universes}
           activeUniverse={activeUniverse}
@@ -1558,27 +1619,37 @@ function ODirãShellInner() {
             setCalendarSection('cal_estudos');
           }}
         />
-      )}
 
       {/* Main Content Shell */}
       <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
-        {/* Compact Topbar */}
-        <header className="h-11 shrink-0 px-3 sm:px-4 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2">
+        {/* Minimal Icon-First Topbar */}
+        <header className="h-10 shrink-0 px-3 sm:px-4 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            {activeUniverse && (
-              <button
-                type="button"
-                onClick={() => setMobileOpen(true)}
-                aria-label="Abrir menu"
-                className="lg:hidden p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.05]"
-              >
-                <Menu className="w-4 h-4" />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              aria-label="Abrir menu lateral"
+              title="Abrir menu lateral"
+              data-custom-id="hdr:menu"
+              data-custom-label="Menu"
+              data-custom-icon="layers"
+              className="lg:hidden p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.05]"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
 
             <button
               type="button"
               onClick={() => setActiveSection('inicio')}
+              aria-label={activeUniverse ? `Ir para início de ${activeUniverse.name}` : 'Ir para tela inicial'}
+              title={activeUniverse ? activeUniverse.name : appSettings.identity.brandName || 'O-Dirã'}
+              data-custom-id="hdr:brand"
+              data-custom-label={activeUniverse ? activeUniverse.name : appSettings.identity.brandName || 'O-Dirã'}
+              data-custom-icon={
+                activeUniverse
+                  ? activeUniverse.autoIcon || resolveAutoSpaceIcon(getUniverseModules(activeUniverse))
+                  : appSettings.identity.brandIcon || 'compass'
+              }
               className="flex items-center gap-2 min-w-0 text-left hover:opacity-90"
             >
               <DynamicIcon
@@ -1589,27 +1660,27 @@ function ODirãShellInner() {
                 }
                 className="w-4 h-4 text-[var(--cg-accent-text)] shrink-0"
               />
-              <span className="text-xs font-semibold truncate">
+              <span className="cg-legend text-xs font-semibold truncate">
                 {activeUniverse ? activeUniverse.name : appSettings.identity.brandName || 'O-Dirã'}
               </span>
             </button>
 
-            {activeUniverse && activeSection === 'inicio' && (
-              <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-[var(--cg-ink-muted)] truncate">
+            {appSettings.chrome.showBreadcrumb && activeUniverse && activeSection === 'inicio' && (
+              <span className="cg-legend hidden sm:inline-flex items-center gap-1.5 text-xs text-[var(--cg-ink-muted)] truncate">
                 <span className="opacity-40">/</span>
                 <span style={{ color: activeModMeta.accentColor }} className="font-medium">
                   {activeModMeta.label}
                 </span>
               </span>
             )}
-            {activeSection === 'chat' && (
-              <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-[var(--cg-accent-text)]">
+            {appSettings.chrome.showBreadcrumb && activeSection === 'chat' && (
+              <span className="cg-legend hidden sm:inline-flex items-center gap-1.5 text-xs text-[var(--cg-accent-text)]">
                 <span className="opacity-40">/</span>
                 <span>Chat Global</span>
               </span>
             )}
-            {activeSection === 'configuracoes' && (
-              <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-[var(--cg-ink-muted)]">
+            {appSettings.chrome.showBreadcrumb && activeSection === 'configuracoes' && (
+              <span className="cg-legend hidden sm:inline-flex items-center gap-1.5 text-xs text-[var(--cg-ink-muted)]">
                 <span className="opacity-40">/</span>
                 <span>Configurações</span>
               </span>
@@ -1621,11 +1692,14 @@ function ODirãShellInner() {
               <button
                 type="button"
                 onClick={() => setSearchOpen(true)}
-                title="Buscar (Ctrl+K)"
-                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] text-xs text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                title="Buscar no espaço (Ctrl+K)"
+                aria-label="Buscar no espaço (Ctrl+K)"
+                data-custom-id="hdr:search"
+                data-custom-label="Buscar"
+                data-custom-icon="compass"
+                className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors"
               >
                 <Search className="w-3.5 h-3.5" />
-                <span>Buscar</span>
               </button>
             )}
 
@@ -1633,15 +1707,17 @@ function ODirãShellInner() {
               type="button"
               onClick={() => setActiveSection('chat')}
               title="Chat Global"
-              aria-label="Abrir Chat Global"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition-colors ${
+              aria-label="Chat Global — conversar, compartilhar arquivos e convidar para jogos"
+              data-custom-id="hdr:chat"
+              data-custom-label="Chat Global"
+              data-custom-icon="message-circle"
+              className={`p-1.5 rounded-lg border transition-colors ${
                 activeSection === 'chat'
-                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
                   : 'border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
               }`}
             >
               <MessageCircle className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">Chat</span>
             </button>
 
             {localFolderStatus.supported && (
@@ -1650,22 +1726,24 @@ function ODirãShellInner() {
                 onClick={() => handlePickLocalFolder(!localFolderStatus.hasHandle)}
                 title={
                   localFolderStatus.hasHandle
-                    ? `Pasta local: ${localFolderStatus.folderName}`
-                    : 'Escolher pasta no PC'
+                    ? `Pasta local vinculada: ${localFolderStatus.folderName}`
+                    : 'Escolher pasta local no PC'
                 }
-                aria-label="Sincronização em pasta local"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] text-xs text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                aria-label={
+                  localFolderStatus.hasHandle
+                    ? `Pasta local: ${localFolderStatus.folderName}`
+                    : 'Escolher pasta local no PC'
+                }
+                data-custom-id="hdr:localfolder"
+                data-custom-label="Pasta Local"
+                data-custom-icon="folder"
+                className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] transition-colors"
               >
                 <HardDrive
                   className={`w-3.5 h-3.5 ${
                     localFolderStatus.permission === 'granted' ? 'text-[#34D399]' : ''
                   }`}
                 />
-                {localFolderStatus.folderName && (
-                  <span className="hidden xl:inline max-w-[110px] truncate text-[11px]">
-                    {localFolderStatus.folderName}
-                  </span>
-                )}
               </button>
             )}
 
@@ -1683,10 +1761,17 @@ function ODirãShellInner() {
                   ? firebasePending
                     ? 'Salvar alterações no Firebase'
                     : `Firebase conectado (${firebaseUser.email})`
-                  : 'Conectar com Firebase'
+                  : 'Entrar com Firebase (Google)'
               }
-              aria-label="Firebase Nuvem"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition-colors ${
+              aria-label={
+                firebaseUser
+                  ? `Firebase conectado (${firebaseUser.email})`
+                  : 'Entrar com Firebase (Google)'
+              }
+              data-custom-id="hdr:firebase"
+              data-custom-label="Firebase"
+              data-custom-icon="sparkles"
+              className={`p-1.5 rounded-lg border transition-colors ${
                 firebaseUser
                   ? 'border-[#166534] bg-[#14532D]/30 text-[#4ADE80]'
                   : 'border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
@@ -1697,9 +1782,6 @@ function ODirãShellInner() {
               ) : (
                 <Cloud className="w-3.5 h-3.5" />
               )}
-              <span className="hidden sm:inline">
-                {firebaseUser ? (firebaseSyncing ? 'Salvando...' : 'Firebase') : 'Entrar'}
-              </span>
             </button>
 
             <button
@@ -1708,9 +1790,16 @@ function ODirãShellInner() {
                 setSettingsInitialTab('aparencia');
                 setActiveSection('configuracoes');
               }}
-              title="Configurações"
-              aria-label="Configurações"
-              className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+              title="Configurações e personalização"
+              aria-label="Configurações e personalização"
+              data-custom-id="hdr:settings"
+              data-custom-label="Configurações"
+              data-custom-icon="settings"
+              className={`p-1.5 rounded-lg border transition-colors ${
+                activeSection === 'configuracoes'
+                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                  : 'border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+              }`}
             >
               <Settings className="w-3.5 h-3.5" />
             </button>
@@ -1718,7 +1807,7 @@ function ODirãShellInner() {
         </header>
 
         {/* Active Viewport */}
-        <main className="flex-1 min-h-0 overflow-hidden relative">
+        <main className="flex-1 min-h-0 overflow-hidden relative odira-bg-stage">
           <Suspense fallback={<ODirãLoadingFallback />}>
             {showEmptyHome && (
               <EmptyUniverseView
@@ -2298,7 +2387,9 @@ function ODirãShellInner() {
           {notice}
         </div>
       )}
-    </div>
+        </div>
+      </div>
+    </CustomizationProvider>
   );
 }
 

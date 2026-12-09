@@ -2,12 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   canRestore3DFromGalleryItem,
+  clampMannequinJoint,
   createMannequinInstance,
   deserializeScene3D,
   detectVisualFormatMode,
   findMoodBoardPath,
+  hexToHsv,
+  hsvToHex,
+  KRITA_BRUSH_PRESETS,
   pushVisualRecentFile,
   serializeScene3D,
+  smoothStrokePoints,
+  stabilizePoint,
 } from './visualLogic';
 import type { MoodBoard, Scene3DData } from '../types/vault';
 
@@ -61,4 +67,29 @@ test('pushVisualRecentFile deduplicates and limits recent entries', () => {
   list = pushVisualRecentFile(list, { tool: 'novo', targetId: 'p1', title: 'Arte 1 Atualizada' });
   assert.equal(list.length, 2);
   assert.equal(list[0].title, 'Arte 1 Atualizada');
+});
+
+test('Krita brush presets, stabilizer, smoothing, HSV and 3D joint clamps work deterministically', () => {
+  assert.ok(KRITA_BRUSH_PRESETS.length >= 8);
+  const stab = stabilizePoint({ x: 0, y: 0 }, { x: 100, y: 50 }, 80);
+  assert.ok(stab.x > 18 && stab.x < 22);
+  assert.ok(stab.y > 9 && stab.y < 11);
+
+  const smoothed = smoothStrokePoints(
+    [
+      { x: 0, y: 0 },
+      { x: 50, y: 100 },
+      { x: 100, y: 0 },
+    ],
+    1
+  );
+  assert.ok(smoothed.length > 3);
+
+  const hex = hsvToHex(210, 0.8, 0.9);
+  const roundTrip = hexToHsv(hex);
+  assert.ok(Math.abs(roundTrip.h - 210) < 3);
+
+  const clamped = clampMannequinJoint('leftElbow', [-5, 2, 2]);
+  assert.equal(clamped[0], -2.55);
+  assert.equal(clamped[1], 0.4);
 });

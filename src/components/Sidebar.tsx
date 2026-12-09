@@ -66,6 +66,7 @@ import { getSectionLabel } from '../data/settingsDefaults';
 import type { LocalFolderStatus } from '../store/localFolderDb';
 import { DynamicIcon } from './IconRegistry';
 import { useContextMenu, type ContextMenuEntry } from './ContextMenu';
+import { useCustomization } from './CustomizationProvider';
 
 interface SidebarProps {
   universes: Universe[];
@@ -207,14 +208,24 @@ export function Sidebar({
   onSelectStudyDoc,
 }: SidebarProps) {
   const { openMenu } = useContextMenu();
+  const customization = useCustomization();
   const [universeMenuOpen, setUniverseMenuOpen] = useState(false);
   const [modulePickerOpen, setModulePickerOpen] = useState(false);
   const [dragUnivId, setDragUnivId] = useState<string | null>(null);
   const [dropUnivId, setDropUnivId] = useState<string | null>(null);
+  const [dragModId, setDragModId] = useState<ArtModuleId | null>(null);
+  const [dropModId, setDropModId] = useState<ArtModuleId | null>(null);
 
   const isRightSide = settings.chrome.sidebarPosition === 'right';
   const sidebarWidth = Math.max(220, Math.min(340, settings.chrome.sidebarWidth || 256));
-  const enabledModules = useMemo(() => getUniverseModules(activeUniverse), [activeUniverse]);
+  const rawEnabledModules = useMemo(() => getUniverseModules(activeUniverse), [activeUniverse]);
+  const enabledModules = useMemo(
+    () =>
+      customization
+        ? customization.orderItems('sidebar_modules', rawEnabledModules, (m) => m)
+        : rawEnabledModules,
+    [customization, rawEnabledModules]
+  );
   const activeSpaceIcon = activeUniverse
     ? activeUniverse.autoIcon || resolveAutoSpaceIcon(enabledModules)
     : 'compass';
@@ -272,13 +283,18 @@ export function Sidebar({
               if (activeArtModule === 'visual') onSelectVisualTool('inicio');
               onCloseMobile();
             }}
+            aria-label={settings.identity.brandName || 'O-Dirã'}
+            title={settings.identity.brandName || 'O-Dirã'}
+            data-custom-id="sb:brand"
+            data-custom-label={settings.identity.brandName || 'O-Dirã'}
+            data-custom-icon={settings.identity.brandIcon || 'compass'}
             className="flex items-center gap-2 min-w-0 text-left"
           >
             <DynamicIcon
               name={settings.identity.brandIcon || 'compass'}
               className="w-4 h-4 text-[var(--cg-accent-text)] shrink-0"
             />
-            <div className="min-w-0">
+            <div className="min-w-0 cg-legend">
               <div className="font-editorial text-base font-semibold tracking-tight text-[#F1F5F9] truncate leading-tight">
                 {settings.identity.brandName || 'O-Dirã'}
               </div>
@@ -288,6 +304,7 @@ export function Sidebar({
             type="button"
             onClick={onCloseMobile}
             aria-label="Fechar menu lateral"
+            title="Fechar menu lateral"
             className="lg:hidden p-1 text-[#94A3B8] hover:text-white rounded shrink-0"
           >
             <X className="w-4 h-4" />
@@ -464,28 +481,76 @@ export function Sidebar({
               <div className="space-y-0.5">
                 {enabledModules.map((modId) => {
                   const meta = getArtModuleMeta(modId);
+                  const customMeta = customization?.getElementMeta(`sb_mod:${modId}`, {
+                    label: meta.label,
+                    icon: 'sparkles',
+                    description: meta.description,
+                  });
+                  if (customMeta?.hidden) return null;
                   const Icon = meta.icon;
                   const active = !isChatOpen && !isSettingsOpen && activeArtModule === modId;
                   return (
                     <button
                       key={modId}
                       type="button"
+                      draggable
+                      onDragStart={(e) => {
+                        setDragModId(modId);
+                        e.dataTransfer.setData('text/plain', modId);
+                        e.dataTransfer.effectAllowed = 'move';
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        if (dropModId !== modId) setDropModId(modId);
+                      }}
+                      onDragLeave={() => {
+                        if (dropModId === modId) setDropModId(null);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const src = (dragModId || e.dataTransfer.getData('text/plain')) as ArtModuleId;
+                        if (src && src !== modId) {
+                          customization?.reorderGroup('sidebar_modules', rawEnabledModules, src, modId);
+                        }
+                        setDragModId(null);
+                        setDropModId(null);
+                      }}
+                      onDragEnd={() => {
+                        setDragModId(null);
+                        setDropModId(null);
+                      }}
                       onClick={() => {
                         onSelectArtModule(modId);
                         onNavigate('inicio');
                         onCloseMobile();
                       }}
+                      aria-label={customMeta?.ariaTitle || meta.label}
+                      title={customMeta?.ariaTitle || meta.label}
+                      data-custom-id={`sb_mod:${modId}`}
+                      data-custom-label={meta.label}
+                      data-custom-icon="sparkles"
+                      style={customMeta?.style}
                       className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] rounded-lg transition-colors whitespace-nowrap ${
+                        dropModId === modId && dragModId !== modId ? 'ring-1 ring-[var(--cg-accent)]' : ''
+                      } ${
                         active
                           ? 'bg-[#1E2430] text-[#F8FAFC] font-semibold border border-[#2D3545]'
                           : 'text-[#9CA3AF] hover:text-white hover:bg-white/[0.04] border border-transparent'
                       }`}
                     >
-                      <Icon
-                        className="w-4 h-4 shrink-0"
-                        style={active ? { color: meta.accentColor } : undefined}
-                      />
-                      <span className="truncate">{meta.label}</span>
+                      {customMeta?.override?.icon ? (
+                        <DynamicIcon
+                          name={customMeta.override.icon}
+                          className="w-4 h-4 shrink-0"
+                          style={active ? { color: meta.accentColor } : undefined}
+                        />
+                      ) : (
+                        <Icon
+                          className="w-4 h-4 shrink-0"
+                          style={active ? { color: meta.accentColor } : undefined}
+                        />
+                      )}
+                      <span className="cg-legend truncate">{customMeta?.label || meta.label}</span>
                     </button>
                   );
                 })}
@@ -501,6 +566,8 @@ export function Sidebar({
               {activeArtModule === 'visual' && (
                 <nav aria-label="Ferramentas de Visual" className="space-y-0.5">
                   {VISUAL_NAV.map(({ id, label, icon: Icon }) => {
+                    const cMeta = customization?.getElementMeta(`sb_vis:${id}`, { label });
+                    if (cMeta?.hidden) return null;
                     const active = !isChatOpen && !isSettingsOpen && visualTool === id;
                     const count =
                       id === 'galeria' ? galleryData?.items.length || 0 : 0;
@@ -513,14 +580,24 @@ export function Sidebar({
                           onSelectVisualTool(id);
                           onCloseMobile();
                         }}
+                        aria-label={cMeta?.ariaTitle || label}
+                        title={cMeta?.ariaTitle || label}
+                        data-custom-id={`sb_vis:${id}`}
+                        data-custom-label={label}
+                        data-custom-icon="palette"
+                        style={cMeta?.style}
                         className={`w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-md transition-colors whitespace-nowrap ${
                           active
                             ? 'bg-[#1E293B] text-[#93C5FD] font-medium'
                             : 'text-[#94A3B8] hover:text-white hover:bg-white/[0.03]'
                         }`}
                       >
-                        <Icon className="w-3.5 h-3.5 shrink-0 opacity-80" />
-                        <span className="truncate">{label}</span>
+                        {cMeta?.override?.icon ? (
+                          <DynamicIcon name={cMeta.override.icon} className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                        ) : (
+                          <Icon className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                        )}
+                        <span className="cg-legend truncate">{cMeta?.label || label}</span>
                         {count > 0 && (
                           <span className="ml-auto font-mono text-[10px] tabular-nums opacity-65">
                             {count}
@@ -536,6 +613,8 @@ export function Sidebar({
                 <div className="space-y-2">
                   <nav aria-label="Ferramentas Literárias" className="space-y-0.5">
                     {LITERARY_NAV.map(({ id, label, icon: Icon }) => {
+                      const cMeta = customization?.getElementMeta(`sb_lit:${id}`, { label });
+                      if (cMeta?.hidden) return null;
                       const active = !isChatOpen && !isSettingsOpen && literaryTool === id;
                       const count = id === 'biblioteca' ? libraryData?.books.length || 0 : 0;
                       return (
@@ -548,14 +627,24 @@ export function Sidebar({
                             if (id === 'biblioteca') onSelectBook?.(null);
                             onCloseMobile();
                           }}
+                          aria-label={cMeta?.ariaTitle || label}
+                          title={cMeta?.ariaTitle || label}
+                          data-custom-id={`sb_lit:${id}`}
+                          data-custom-label={label}
+                          data-custom-icon="book-open"
+                          style={cMeta?.style}
                           className={`w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-md transition-colors whitespace-nowrap ${
                             active
                               ? 'bg-[#1E293B] text-[#93C5FD] font-medium'
                               : 'text-[#94A3B8] hover:text-white hover:bg-white/[0.03]'
                           }`}
                         >
-                          <Icon className="w-3.5 h-3.5 shrink-0 opacity-80" />
-                          <span className="truncate">{label}</span>
+                          {cMeta?.override?.icon ? (
+                            <DynamicIcon name={cMeta.override.icon} className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                          ) : (
+                            <Icon className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                          )}
+                          <span className="cg-legend truncate">{cMeta?.label || label}</span>
                           {count > 0 && (
                             <span className="ml-auto font-mono text-[10px] tabular-nums opacity-65">
                               {count}
@@ -579,6 +668,8 @@ export function Sidebar({
                             onSelectBook?.(b.id);
                             onCloseMobile();
                           }}
+                          title={b.title}
+                          aria-label={b.title}
                           className={`w-full flex items-center gap-2 px-2 py-1 text-xs rounded text-left ${
                             activeBookId === b.id
                               ? 'bg-[#1E293B] text-[#93C5FD] font-medium'
@@ -597,6 +688,8 @@ export function Sidebar({
               {activeArtModule === 'musico' && (
                 <nav aria-label="Ferramentas de Músico" className="space-y-0.5">
                   {MUSIC_NAV.map(({ id, label, icon: Icon }) => {
+                    const cMeta = customization?.getElementMeta(`sb_mus:${id}`, { label });
+                    if (cMeta?.hidden) return null;
                     const active = !isChatOpen && !isSettingsOpen && musicTool === id;
                     const count =
                       id === 'albuns'
@@ -613,14 +706,24 @@ export function Sidebar({
                           onSelectMusicTool(id);
                           onCloseMobile();
                         }}
+                        aria-label={cMeta?.ariaTitle || label}
+                        title={cMeta?.ariaTitle || label}
+                        data-custom-id={`sb_mus:${id}`}
+                        data-custom-label={label}
+                        data-custom-icon="music"
+                        style={cMeta?.style}
                         className={`w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-md transition-colors whitespace-nowrap ${
                           active
                             ? 'bg-[#1E293B] text-[#93C5FD] font-medium'
                             : 'text-[#94A3B8] hover:text-white hover:bg-white/[0.03]'
                         }`}
                       >
-                        <Icon className="w-3.5 h-3.5 shrink-0 opacity-80" />
-                        <span className="truncate">{label}</span>
+                        {cMeta?.override?.icon ? (
+                          <DynamicIcon name={cMeta.override.icon} className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                        ) : (
+                          <Icon className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                        )}
+                        <span className="cg-legend truncate">{cMeta?.label || label}</span>
                         {count > 0 && (
                           <span className="ml-auto font-mono text-[10px] tabular-nums opacity-65">
                             {count}
@@ -636,7 +739,7 @@ export function Sidebar({
                 <div className="space-y-1 text-xs">
                   <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-md bg-[#1E293B] text-[#93C5FD] font-medium">
                     <Clapperboard className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">Estúdio de Vídeo & VFX</span>
+                    <span className="cg-legend truncate">Estúdio de Vídeo & VFX</span>
                   </div>
                   {studioData?.projects.slice(0, 5).map((pr) => (
                     <div
@@ -655,6 +758,8 @@ export function Sidebar({
               {activeArtModule === 'casual' && (
                 <nav aria-label="Jogos Casuais" className="space-y-0.5">
                   {CASUAL_NAV.map(({ id, label, icon: Icon }) => {
+                    const cMeta = customization?.getElementMeta(`sb_cas:${id}`, { label });
+                    if (cMeta?.hidden) return null;
                     const active = !isChatOpen && !isSettingsOpen && activeCasualGame === id;
                     return (
                       <button
@@ -665,14 +770,24 @@ export function Sidebar({
                           onSelectCasualGame(id);
                           onCloseMobile();
                         }}
+                        aria-label={cMeta?.ariaTitle || label}
+                        title={cMeta?.ariaTitle || label}
+                        data-custom-id={`sb_cas:${id}`}
+                        data-custom-label={label}
+                        data-custom-icon="gamepad-2"
+                        style={cMeta?.style}
                         className={`w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-md transition-colors whitespace-nowrap ${
                           active
                             ? 'bg-[#1E293B] text-[#93C5FD] font-medium'
                             : 'text-[#94A3B8] hover:text-white hover:bg-white/[0.03]'
                         }`}
                       >
-                        <Icon className="w-3.5 h-3.5 shrink-0 opacity-80" />
-                        <span className="truncate">{label}</span>
+                        {cMeta?.override?.icon ? (
+                          <DynamicIcon name={cMeta.override.icon} className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                        ) : (
+                          <Icon className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                        )}
+                        <span className="cg-legend truncate">{cMeta?.label || label}</span>
                       </button>
                     );
                   })}
@@ -684,6 +799,8 @@ export function Sidebar({
                   <nav aria-label="Seções de Pontual" className="space-y-0.5">
                     {CALENDAR_NAV.map(({ id, icon: Icon }) => {
                       const label = CALENDAR_SECTION_LABELS[id];
+                      const cMeta = customization?.getElementMeta(`sb_cal:${id}`, { label });
+                      if (cMeta?.hidden) return null;
                       const isEstudosMatch =
                         id === 'cal_estudos' &&
                         (calendarSection === 'cal_estudos' ||
@@ -702,14 +819,24 @@ export function Sidebar({
                             onNavigateCalendar?.(id);
                             onCloseMobile();
                           }}
+                          aria-label={cMeta?.ariaTitle || label}
+                          title={cMeta?.ariaTitle || label}
+                          data-custom-id={`sb_cal:${id}`}
+                          data-custom-label={label}
+                          data-custom-icon="calendar"
+                          style={cMeta?.style}
                           className={`w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-md transition-colors whitespace-nowrap ${
                             active
                               ? 'bg-[#1E293B] text-[#93C5FD] font-medium'
                               : 'text-[#94A3B8] hover:text-white hover:bg-white/[0.03]'
                           }`}
                         >
-                          <Icon className="w-3.5 h-3.5 shrink-0 opacity-80" />
-                          <span className="truncate">{label}</span>
+                          {cMeta?.override?.icon ? (
+                            <DynamicIcon name={cMeta.override.icon} className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                          ) : (
+                            <Icon className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                          )}
+                          <span className="cg-legend truncate">{cMeta?.label || label}</span>
                         </button>
                       );
                     })}
@@ -788,6 +915,11 @@ export function Sidebar({
                 onCloseMobile();
               }}
               aria-current={isChatOpen ? 'page' : undefined}
+              aria-label="Chat Global"
+              title="Chat Global — conversar, compartilhar arquivos e convidar para jogos"
+              data-custom-id="sb:chat"
+              data-custom-label="Chat Global"
+              data-custom-icon="message-circle"
               className={`w-full flex items-center gap-2.5 px-2.5 py-2 text-[13px] rounded-lg transition-colors whitespace-nowrap ${
                 isChatOpen
                   ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-ink)] font-semibold border border-[var(--cg-accent)]/40'
@@ -799,7 +931,7 @@ export function Sidebar({
                   isChatOpen ? 'text-[var(--cg-accent-text)]' : 'opacity-80'
                 }`}
               />
-              <span className="truncate">Chat Global</span>
+              <span className="cg-legend truncate">Chat Global</span>
             </button>
           </div>
         )}

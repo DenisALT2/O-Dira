@@ -11,6 +11,7 @@ import {
   ENTITY_TYPE_PLURALS,
   STATUS_LABELS,
 } from '../types/vault';
+import { DEFAULT_BACKGROUND_CONFIG } from '../utils/customizationLogic';
 
 export interface ThemePresetMeta {
   id: ThemePresetId;
@@ -321,6 +322,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     sidebarPosition: 'left',
     compactSidebar: false,
     reducedTransparency: false,
+    showElementLegends: true,
     defaultWorkspaceKind: 'visual',
     showArchiveTree: true,
     showEntityCounts: true,
@@ -424,6 +426,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
     defaultPdfViewMode: 'single',
     autoUploadBooksToDrive: true,
   },
+  background: { ...DEFAULT_BACKGROUND_CONFIG },
+  customElements: {},
+  elementOrder: {},
   customTemplates: [],
 };
 
@@ -467,6 +472,9 @@ export function mergeSettings(partial?: Partial<AppSettings> | null): AppSetting
     interaction: { ...DEFAULT_SETTINGS.interaction, ...(partial.interaction || {}) },
     cloud: { ...DEFAULT_SETTINGS.cloud!, ...(partial.cloud || {}) },
     library: { ...DEFAULT_SETTINGS.library!, ...(partial.library || {}) },
+    background: { ...DEFAULT_BACKGROUND_CONFIG, ...(partial.background || {}) },
+    customElements: { ...(partial.customElements || {}) },
+    elementOrder: { ...(partial.elementOrder || {}) },
     customTemplates: Array.isArray(partial.customTemplates) ? partial.customTemplates : [],
   };
 }
@@ -549,6 +557,9 @@ export function applySettingsToDocument(settings: AppSettings): void {
   root.dataset.cgFont = settings.theme.fontPairing;
   root.dataset.cgMotion = settings.theme.animations ? 'on' : 'off';
   root.dataset.cgTabular = settings.theme.tabularNumbers ? 'on' : 'off';
+  root.dataset.cgLegends = settings.chrome.showElementLegends === false ? 'off' : 'on';
+  root.dataset.cgHasCustomBg =
+    settings.background && settings.background.mode !== 'preset' ? '1' : '0';
 
   root.style.setProperty('--cg-bg', preset.bg);
   root.style.setProperty('--cg-sidebar', preset.sidebar);

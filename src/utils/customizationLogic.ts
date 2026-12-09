@@ -1,0 +1,172 @@
+import type { CSSProperties } from 'react';
+import type { AppSettings } from '../types/vault';
+
+export type BackgroundConfig = NonNullable<AppSettings['background']>;
+export type CustomElementOverride = NonNullable<AppSettings['customElements']>[string];
+
+export interface GradientPreset {
+  id: string;
+  name: string;
+  type: 'linear' | 'radial';
+  angle: number;
+  stops: string[];
+}
+
+export const BACKGROUND_GRADIENT_PRESETS: GradientPreset[] = [
+  { id: 'crepusculo', name: 'Crepúsculo Índigo', type: 'linear', angle: 135, stops: ['#0F172A', '#1E1B4B', '#311042'] },
+  { id: 'esmeralda', name: 'Musgo Profundo', type: 'linear', angle: 145, stops: ['#071310', '#0D2920', '#163B30'] },
+  { id: 'ambar', name: 'Brasa & Âmbar', type: 'linear', angle: 120, stops: ['#170E0C', '#2D1610', '#4A2210'] },
+  { id: 'aurora', name: 'Aurora Glacial', type: 'radial', angle: 0, stops: ['#0C1D2E', '#0A1320', '#070A10'] },
+  { id: 'sakura', name: 'Meia-Noite Rubi', type: 'linear', angle: 160, stops: ['#160B14', '#2A1024', '#120D1D'] },
+  { id: 'grafite', name: 'Estúdio Grafite', type: 'linear', angle: 180, stops: ['#101216', '#181B22', '#0D0F14'] },
+];
+
+export const DEFAULT_BACKGROUND_CONFIG: BackgroundConfig = {
+  mode: 'preset',
+  solidColor: '#0E1116',
+  gradientType: 'linear',
+  gradientAngle: 135,
+  gradientStops: ['#0F172A', '#1E1B4B', '#311042'],
+  imageBlobId: undefined,
+  imageUrl: '',
+  blurPx: 0,
+  dimPercent: 35,
+  sizeMode: 'cover',
+};
+
+export function sanitizeHexColor(input: string | undefined, fallback = '#0E1116'): string {
+  if (!input) return fallback;
+  const trimmed = input.trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(trimmed) || /^#[0-9a-fA-F]{3}$/.test(trimmed)) {
+    return trimmed;
+  }
+  return fallback;
+}
+
+export function buildGradientCss(bg?: Partial<BackgroundConfig>): string {
+  const stops = Array.isArray(bg?.gradientStops) && bg.gradientStops.length >= 2
+    ? bg.gradientStops.map((c) => sanitizeHexColor(c, '#0E1116'))
+    : DEFAULT_BACKGROUND_CONFIG.gradientStops!;
+  const type = bg?.gradientType === 'radial' ? 'radial' : 'linear';
+  const angle = Number.isFinite(bg?.gradientAngle) ? Math.round(Number(bg?.gradientAngle)) : 135;
+  if (type === 'radial') {
+    return `radial-gradient(circle at 28% 22%, ${stops.join(', ')})`;
+  }
+  return `linear-gradient(${angle}deg, ${stops.join(', ')})`;
+}
+
+export function resolveBackgroundStyles(
+  bg?: Partial<BackgroundConfig> | null,
+  resolvedBlobUrl?: string | null
+): {
+  hasCustomLayer: boolean;
+  layerStyle: CSSProperties;
+  scrimOpacity: number;
+  blurPx: number;
+} {
+  if (!bg || bg.mode === 'preset') {
+    return { hasCustomLayer: false, layerStyle: {}, scrimOpacity: 0, blurPx: 0 };
+  }
+
+  const dimPercent = Math.min(90, Math.max(0, Number(bg.dimPercent ?? 35)));
+  const blurPx = Math.min(28, Math.max(0, Number(bg.blurPx ?? 0)));
+
+  if (bg.mode === 'solid') {
+    return {
+      hasCustomLayer: true,
+      layerStyle: { backgroundColor: sanitizeHexColor(bg.solidColor, '#0E1116') },
+      scrimOpacity: 0,
+      blurPx: 0,
+    };
+  }
+
+  if (bg.mode === 'gradient') {
+    return {
+      hasCustomLayer: true,
+      layerStyle: { backgroundImage: buildGradientCss(bg) },
+      scrimOpacity: dimPercent / 100,
+      blurPx: 0,
+    };
+  }
+
+  // Image mode
+  const src = resolvedBlobUrl || (bg.imageUrl ? bg.imageUrl.trim() : '');
+  if (!src) {
+    return { hasCustomLayer: false, layerStyle: {}, scrimOpacity: 0, blurPx: 0 };
+  }
+
+  const sizeMode = bg.sizeMode || 'cover';
+  const safeSrc = src.replace(/["\\]/g, '');
+  const layerStyle: CSSProperties = {
+    backgroundImage: `url("${safeSrc}")`,
+    backgroundPosition: 'center center',
+    backgroundRepeat: sizeMode === 'repeat' ? 'repeat' : 'no-repeat',
+    backgroundSize: sizeMode === 'repeat' ? 'auto' : sizeMode === 'contain' ? 'contain' : 'cover',
+  };
+
+  return {
+    hasCustomLayer: true,
+    layerStyle,
+    scrimOpacity: dimPercent / 100,
+    blurPx,
+  };
+}
+
+export function reorderIdList(ids: string[], sourceId: string, targetId: string): string[] {
+  if (sourceId === targetId) return [...ids];
+  const fromIdx = ids.indexOf(sourceId);
+  const toIdx = ids.indexOf(targetId);
+  if (fromIdx === -1 || toIdx === -1) return [...ids];
+  const next = [...ids];
+  const [moved] = next.splice(fromIdx, 1);
+  next.splice(toIdx, 0, moved);
+  return next;
+}
+
+export function applyCustomElementOrder<T>(
+  items: T[],
+  getId: (item: T) => string,
+  savedOrder?: string[] | null
+): T[] {
+  if (!Array.isArray(savedOrder) || savedOrder.length === 0) return items;
+  const orderMap = new Map<string, number>();
+  savedOrder.forEach((id, idx) => orderMap.set(id, idx));
+  return [...items].sort((a, b) => {
+    const idxA = orderMap.get(getId(a));
+    const idxB = orderMap.get(getId(b));
+    if (idxA !== undefined && idxB !== undefined) return idxA - idxB;
+    if (idxA !== undefined) return -1;
+    if (idxB !== undefined) return 1;
+    return 0;
+  });
+}
+
+export function resolveElementMeta(
+  id: string,
+  defaults: { label: string; icon?: string; description?: string },
+  customElements?: AppSettings['customElements'] | null
+): {
+  label: string;
+  icon?: string;
+  ariaTitle: string;
+  hidden: boolean;
+  style: CSSProperties;
+  override?: CustomElementOverride;
+} {
+  const override = customElements?.[id];
+  const label = override?.label?.trim() || defaults.label;
+  const icon = override?.icon?.trim() || defaults.icon;
+  const ariaTitle = defaults.description ? `${label} — ${defaults.description}` : label;
+  const style: CSSProperties = {};
+  if (override?.bgColor) style.backgroundColor = override.bgColor;
+  if (override?.textColor) style.color = override.textColor;
+  if (override?.accentColor) style.borderColor = override.accentColor;
+  return {
+    label,
+    icon,
+    ariaTitle,
+    hidden: Boolean(override?.hidden),
+    style,
+    override,
+  };
+}

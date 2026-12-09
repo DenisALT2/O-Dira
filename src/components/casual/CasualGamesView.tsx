@@ -1359,39 +1359,53 @@ export function CasualGamesView({
   onRequestGoogleSignIn,
   onMajorChange,
 }: CasualGamesViewProps) {
+  const activeGameMeta = GAME_LIST.find((g) => g.id === activeGame) || GAME_LIST[0];
   return (
     <div className="h-full flex flex-col overflow-hidden bg-[var(--cg-bg)]">
-      {/* Top Game Switcher Bar */}
-      <div className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-sidebar)] flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex flex-wrap items-center gap-1 bg-[var(--cg-bg)] p-1 rounded-xl border border-[var(--cg-border)]">
-          {GAME_LIST.map(({ id, label, icon: Icon }) => {
-            const active = activeGame === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => onSelectGame(id)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap transition-colors ${
-                  active
-                    ? 'bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] border border-[var(--cg-border)]'
-                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-transparent'
-                }`}
-              >
-                <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#F59E0B]' : ''}`} />
-                <span>{label}</span>
-              </button>
-            );
-          })}
+      {/* Slim contextual bar: mobile game selector + invite action */}
+      <div className="px-4 py-1.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)]/80 flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="hidden lg:flex items-center gap-2 text-xs font-semibold text-[var(--cg-ink)]">
+            {activeGameMeta && <activeGameMeta.icon className="w-3.5 h-3.5 text-[#F59E0B]" />}
+            <span>{activeGameMeta?.label}</span>
+          </div>
+          <div className="flex lg:hidden items-center gap-1 overflow-x-auto">
+            {GAME_LIST.map(({ id, label, icon: Icon }) => {
+              const active = activeGame === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => onSelectGame(id)}
+                  aria-label={label}
+                  title={label}
+                  className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-lg whitespace-nowrap transition-colors ${
+                    active
+                      ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span className="cg-legend">{label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {onInviteFriend && (
           <button
             type="button"
             onClick={() => onInviteFriend(activeGame)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+            title="Convidar amigo no Chat"
+            aria-label="Convidar amigo no Chat"
+            data-custom-id="cas:invite"
+            data-custom-label="Convidar"
+            data-custom-icon="message-circle"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] shrink-0"
           >
             <MessageCircle className="w-3.5 h-3.5 text-[#38BDF8]" />
-            <span>Convidar amigo no Chat</span>
+            <span className="cg-legend">Convidar</span>
           </button>
         )}
       </div>

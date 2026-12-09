@@ -635,18 +635,11 @@ export function MusicModuleView({
 
   return (
     <div className="h-full flex flex-col overflow-hidden bg-[var(--cg-bg)]">
-      {/* Top navigation bar */}
-      <div className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-sidebar)] flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-[#EC4899]/15 text-[#EC4899] flex items-center justify-center">
-            <Music2 className="w-4 h-4" />
-          </div>
-          <h1 className="text-sm font-semibold text-[var(--cg-ink)]">Módulo Músico</h1>
-        </div>
-
+      {/* Mobile-only navigation bar (desktop uses Sidebar) */}
+      <div className="lg:hidden px-3 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-sidebar)] flex flex-wrap items-center justify-between gap-2 shrink-0">
         <nav
           aria-label="Sub-ferramentas do módulo Músico"
-          className="flex flex-wrap items-center gap-1 bg-[var(--cg-bg)] p-1 rounded-xl border border-[var(--cg-border)]"
+          className="flex flex-wrap items-center gap-1"
         >
           {MUSIC_TABS.map(({ id, label, icon: Icon }) => {
             const active = activeTool === id;
@@ -655,14 +648,16 @@ export function MusicModuleView({
                 key={id}
                 type="button"
                 onClick={() => onChangeTool(id)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap transition-colors ${
+                aria-label={label}
+                title={label}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg whitespace-nowrap transition-colors ${
                   active
                     ? 'bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] border border-[var(--cg-border)]'
                     : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-transparent'
                 }`}
               >
                 <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#EC4899]' : ''}`} />
-                <span>{label}</span>
+                <span className="cg-legend">{label}</span>
               </button>
             );
           })}

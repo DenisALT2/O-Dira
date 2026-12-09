@@ -19,6 +19,7 @@ import {
 } from '../data/workspaceFormats';
 import type { LocalFolderStatus } from '../store/localFolderDb';
 import { DynamicIcon } from './IconRegistry';
+import { useCustomization } from './CustomizationProvider';
 
 export interface CreateWorkspacePayload {
   modules: ArtModuleId[];
@@ -60,7 +61,15 @@ export function EmptyUniverseView({
   onOpenSettings,
 }: EmptyUniverseViewProps) {
   const [selectedModules, setSelectedModules] = useState<ArtModuleId[]>([]);
+  const [dragModId, setDragModId] = useState<ArtModuleId | null>(null);
+  const [dropModId, setDropModId] = useState<ArtModuleId | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const customization = useCustomization();
+
+  const orderedModules = customization
+    ? customization.orderItems('empty_modules', ART_MODULES, (m) => m.id)
+    : ART_MODULES;
+  const defaultModIds = ART_MODULES.map((m) => m.id);
 
   const defaultName = nextDefaultSpaceName(existingUniverses);
 
@@ -136,13 +145,50 @@ export function EmptyUniverseView({
             </div>
 
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {ART_MODULES.map((mod) => {
+              {orderedModules.map((mod) => {
+                const cMeta = customization?.getElementMeta(`empty_mod:${mod.id}`, {
+                  label: mod.label,
+                  description: mod.description,
+                });
+                if (cMeta?.hidden) return null;
                 const Icon = mod.icon;
                 const checked = selectedModules.includes(mod.id);
                 return (
                   <div
                     key={mod.id}
+                    draggable
+                    onDragStart={(e) => {
+                      setDragModId(mod.id);
+                      e.dataTransfer.setData('text/plain', mod.id);
+                      e.dataTransfer.effectAllowed = 'move';
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      if (dropModId !== mod.id) setDropModId(mod.id);
+                    }}
+                    onDragLeave={() => {
+                      if (dropModId === mod.id) setDropModId(null);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const src = (dragModId || e.dataTransfer.getData('text/plain')) as ArtModuleId;
+                      if (src && src !== mod.id) {
+                        customization?.reorderGroup('empty_modules', defaultModIds, src, mod.id);
+                      }
+                      setDragModId(null);
+                      setDropModId(null);
+                    }}
+                    onDragEnd={() => {
+                      setDragModId(null);
+                      setDropModId(null);
+                    }}
+                    data-custom-id={`empty_mod:${mod.id}`}
+                    data-custom-label={mod.label}
+                    data-custom-icon="sparkles"
+                    style={cMeta?.style}
                     className={`group relative rounded-xl border transition-colors bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)] ${
+                      dropModId === mod.id && dragModId !== mod.id ? 'ring-2 ring-[var(--cg-accent)]' : ''
+                    } ${
                       checked
                         ? 'border-[var(--cg-accent)] ring-1 ring-[var(--cg-accent)]/40'
                         : 'border-[var(--cg-border)]'
@@ -151,7 +197,8 @@ export function EmptyUniverseView({
                     <button
                       type="button"
                       onClick={() => handleQuickCreateModule(mod.id)}
-                      aria-label={`Criar ${defaultName} com ${mod.label}`}
+                      aria-label={`Criar ${defaultName} com ${cMeta?.label || mod.label} — ${mod.description}`}
+                      title={`${cMeta?.label || mod.label} — ${mod.subtitle}`}
                       className="w-full h-full text-left p-3.5 pr-10 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cg-accent)]"
                     >
                       <div className="flex items-start gap-2.5 mb-2 min-w-0">
@@ -162,19 +209,23 @@ export function EmptyUniverseView({
                             color: mod.accentColor,
                           }}
                         >
-                          <Icon className="w-4 h-4" />
+                          {cMeta?.override?.icon ? (
+                            <DynamicIcon name={cMeta.override.icon} className="w-4 h-4" />
+                          ) : (
+                            <Icon className="w-4 h-4" />
+                          )}
                         </div>
                         <div className="min-w-0">
                           <div className="text-sm font-semibold text-[var(--cg-ink)]">
-                            {mod.label}
+                            {cMeta?.label || mod.label}
                           </div>
-                          <div className="text-[11px] text-[var(--cg-ink-muted)] leading-snug">
+                          <div className="cg-legend text-[11px] text-[var(--cg-ink-muted)] leading-snug">
                             {mod.subtitle}
                           </div>
                         </div>
                       </div>
 
-                      <p className="text-xs text-[var(--cg-ink-muted)] leading-relaxed">
+                      <p className="cg-legend text-xs text-[var(--cg-ink-muted)] leading-relaxed">
                         {mod.description}
                       </p>
                     </button>

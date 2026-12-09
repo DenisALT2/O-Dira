@@ -454,18 +454,37 @@ export interface VisualRecentFile {
   openedAt: string;
 }
 
+export type KritaBrushPresetId =
+  | 'hard_round'
+  | 'airbrush_soft'
+  | 'ink_pen'
+  | 'pencil_grain'
+  | 'marker_flat'
+  | 'watercolor_wet'
+  | 'glow_fx'
+  | 'smudge';
+
 export interface VisualPaintLayer {
   id: string;
   name: string;
   visible: boolean;
+  locked?: boolean;
   opacity: number;
+  blendMode?: GlobalCompositeOperation;
+  rasterDataUrl?: string;
   strokes: Array<{
     id: string;
-    tool: 'brush' | 'eraser' | 'line' | 'rect' | 'circle';
+    tool: 'brush' | 'eraser' | 'line' | 'rect' | 'circle' | 'smudge';
+    brushPreset?: KritaBrushPresetId;
     color: string;
     size: number;
     opacity: number;
-    points: Array<{ x: number; y: number }>;
+    hardness?: number;
+    flow?: number;
+    spacing?: number;
+    taper?: boolean;
+    mirrorMode?: 'none' | 'x' | 'y' | 'radial4';
+    points: Array<{ x: number; y: number; t?: number }>;
   }>;
 }
 
@@ -1500,6 +1519,7 @@ export interface AppSettings {
     sidebarPosition?: 'left' | 'right';
     compactSidebar?: boolean;
     reducedTransparency?: boolean;
+    showElementLegends?: boolean;
     defaultWorkspaceKind?: WorkspaceKind;
     showArchiveTree: boolean;
     showEntityCounts: boolean;
@@ -1603,6 +1623,30 @@ export interface AppSettings {
     defaultPdfViewMode: LibraryPdfViewMode;
     autoUploadBooksToDrive: boolean;
   };
+  background?: {
+    mode: 'preset' | 'solid' | 'gradient' | 'image';
+    solidColor?: string;
+    gradientType?: 'linear' | 'radial';
+    gradientAngle?: number;
+    gradientStops?: string[];
+    imageBlobId?: string;
+    imageUrl?: string;
+    blurPx?: number;
+    dimPercent?: number;
+    sizeMode?: 'cover' | 'contain' | 'repeat';
+  };
+  customElements?: Record<
+    string,
+    {
+      label?: string;
+      icon?: string;
+      bgColor?: string;
+      textColor?: string;
+      accentColor?: string;
+      hidden?: boolean;
+    }
+  >;
+  elementOrder?: Record<string, string[]>;
   customTemplates: CustomTemplate[];
 }
 

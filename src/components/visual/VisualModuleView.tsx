@@ -28,6 +28,8 @@ import { MoodBoardView } from './MoodBoardView';
 import { VisualNewView } from './VisualNewView';
 import { VisualEditView } from './VisualEditView';
 import { Visual3DView } from './Visual3DView';
+import { DynamicIcon } from '../IconRegistry';
+import { useCustomization } from '../CustomizationProvider';
 
 interface VisualModuleViewProps {
   universeId: string;
@@ -130,7 +132,15 @@ export function VisualModuleView({
   onMajorChange,
 }: VisualModuleViewProps) {
   const [editItem, setEditItem] = useState<GalleryMediaItem | null>(null);
+  const [dragCardId, setDragCardId] = useState<string | null>(null);
+  const [dropCardId, setDropCardId] = useState<string | null>(null);
+  const customization = useCustomization();
   const activeTool = visualData.activeTool || 'inicio';
+
+  const orderedToolCards = customization
+    ? customization.orderItems('visual_home_cards', TOOL_CARDS, (c) => c.id)
+    : TOOL_CARDS;
+  const defaultToolCardIds = TOOL_CARDS.map((c) => c.id);
 
   const setActiveTool = (tool: VisualSubTool) => {
     onUpdateVisual((prev) => ({ ...prev, activeTool: tool }));
@@ -235,36 +245,40 @@ export function VisualModuleView({
 
   return (
     <div className="h-full flex flex-col overflow-hidden bg-[var(--cg-bg)]">
-      {/* Top Sub-Navigation Bar */}
-      <div className="px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2 overflow-x-auto shrink-0">
+      {/* Mobile-only Sub-Navigation (Desktop uses Sidebar to prevent duplication) */}
+      <div className="lg:hidden px-3 py-1.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2 overflow-x-auto shrink-0">
         <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => setActiveTool('inicio')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+            aria-label="Início do módulo Visual"
+            title="Início do módulo Visual"
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
               activeTool === 'inicio'
                 ? 'bg-[var(--cg-accent)] text-white'
                 : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
             }`}
           >
             <Home className="w-3.5 h-3.5" />
-            <span>Início</span>
+            <span className="cg-legend">Início</span>
           </button>
-          {TOOL_CARDS.map((card) => {
+          {orderedToolCards.map((card) => {
             const Icon = card.icon;
             return (
               <button
                 key={card.id}
                 type="button"
                 onClick={() => setActiveTool(card.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                aria-label={`${card.label} — ${card.desc}`}
+                title={card.label}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                   activeTool === card.id
                     ? 'bg-[var(--cg-accent)] text-white'
                     : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
-                <span>{card.label}</span>
+                <span className="cg-legend">{card.label}</span>
               </button>
             );
           })}
@@ -287,26 +301,69 @@ export function VisualModuleView({
 
               {/* 5 Essential Visual Tools Grid */}
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {TOOL_CARDS.map((card) => {
+                {orderedToolCards.map((card) => {
+                  const cMeta = customization?.getElementMeta(`visual_card:${card.id}`, {
+                    label: card.label,
+                    description: card.desc,
+                  });
+                  if (cMeta?.hidden) return null;
                   const Icon = card.icon;
                   return (
                     <button
                       key={card.id}
                       type="button"
+                      draggable
+                      onDragStart={(e) => {
+                        setDragCardId(card.id);
+                        e.dataTransfer.setData('text/plain', card.id);
+                        e.dataTransfer.effectAllowed = 'move';
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        if (dropCardId !== card.id) setDropCardId(card.id);
+                      }}
+                      onDragLeave={() => {
+                        if (dropCardId === card.id) setDropCardId(null);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const src = dragCardId || e.dataTransfer.getData('text/plain');
+                        if (src && src !== card.id) {
+                          customization?.reorderGroup('visual_home_cards', defaultToolCardIds, src, card.id);
+                        }
+                        setDragCardId(null);
+                        setDropCardId(null);
+                      }}
+                      onDragEnd={() => {
+                        setDragCardId(null);
+                        setDropCardId(null);
+                      }}
                       onClick={() => setActiveTool(card.id)}
-                      className="text-left rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[var(--cg-accent)] p-5 transition-all group space-y-3"
+                      aria-label={cMeta?.ariaTitle || card.label}
+                      title={cMeta?.ariaTitle || card.label}
+                      data-custom-id={`visual_card:${card.id}`}
+                      data-custom-label={card.label}
+                      data-custom-icon="palette"
+                      style={cMeta?.style}
+                      className={`text-left rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[var(--cg-accent)] p-5 transition-all group space-y-3 ${
+                        dropCardId === card.id && dragCardId !== card.id ? 'ring-2 ring-[var(--cg-accent)]' : ''
+                      }`}
                     >
                       <div
                         className="w-10 h-10 rounded-xl flex items-center justify-center"
                         style={{ backgroundColor: `${card.accent}22`, color: card.accent }}
                       >
-                        <Icon className="w-5 h-5" />
+                        {cMeta?.override?.icon ? (
+                          <DynamicIcon name={cMeta.override.icon} className="w-5 h-5" />
+                        ) : (
+                          <Icon className="w-5 h-5" />
+                        )}
                       </div>
                       <div>
                         <div className="text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[var(--cg-accent-text)]">
-                          {card.label}
+                          {cMeta?.label || card.label}
                         </div>
-                        <p className="text-xs text-[var(--cg-ink-muted)] mt-1 leading-relaxed">
+                        <p className="cg-legend text-xs text-[var(--cg-ink-muted)] mt-1 leading-relaxed">
                           {card.desc}
                         </p>
                       </div>

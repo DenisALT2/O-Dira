@@ -246,3 +246,37 @@
 .ark-anim-avanco-esq { animation: ark-lunge-left 0.36s ease; }
 .ark-anim-dano { animation: ark-hit-shake 0.4s ease; }
 .ark-flutuante { animation: ark-float-pop 0.95s ease forwards; }
+
+/* Element legend visibility toggle (accessible labels stay on aria-label / title) */
+:root[data-cg-legends="off"] .cg-legend {
+  display: none !important;
+}
+
+/* Subtle Alt-key highlight for any element customizable via Alt + Click */
+:root[data-cg-alt="on"] [data-custom-id] {
+  outline: 1.5px dashed var(--cg-accent);
+  outline-offset: 2px;
+  cursor: alias !important;
+}
+:root[data-cg-alt="on"] [data-custom-id]:hover {
+  outline-style: solid;
+  box-shadow: 0 0 0 3px var(--cg-accent-soft);
+}
+
+/* Custom background transparency harmonization so chosen wallpapers/gradients show through */
+:root[data-cg-has-custom-bg="1"] main > div,
+:root[data-cg-has-custom-bg="1"] .odira-bg-stage {
+  background-color: transparent !important;
+}
+:root[data-cg-has-custom-bg="1"] header,
+:root[data-cg-has-custom-bg="1"] aside {
+  background-color: color-mix(in srgb, var(--cg-surface) 82%, transparent) !important;
+}
+:root[data-cg-has-custom-bg="1"] .bg-white,
+:root[data-cg-has-custom-bg="1"] .dark\:bg-\[\#161B22\] {
+  background-color: color-mix(in srgb, var(--cg-surface) 88%, transparent);
+}
+:root[data-cg-has-custom-bg="1"] .bg-\[\#F8F9FA\],
+:root[data-cg-has-custom-bg="1"] .dark\:bg-\[\#1B202A\] {
+  background-color: color-mix(in srgb, var(--cg-surface-soft) 84%, transparent);
+}

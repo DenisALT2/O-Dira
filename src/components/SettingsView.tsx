@@ -7,6 +7,7 @@ import {
   Database,
   Download,
   Heart,
+  Image as ImageIcon,
   Layers,
   Palette,
   Plus,
@@ -47,9 +48,13 @@ import {
 } from '../data/settingsDefaults';
 import { generateId } from '../utils/vaultLogic';
 import { triggerFileDownload } from '../store/vaultDb';
-import { getBlobStorageStats } from '../store/blobDb';
+import { getBlobStorageStats, saveBlob } from '../store/blobDb';
 import { formatBytesPt } from '../utils/formatters';
 import { DynamicIcon, IconPickerButton } from './IconRegistry';
+import {
+  BACKGROUND_GRADIENT_PRESETS,
+  DEFAULT_BACKGROUND_CONFIG,
+} from '../utils/customizationLogic';
 
 export type SettingsTab =
   | 'aparencia'
@@ -224,6 +229,30 @@ export function SettingsView({
 
   const importPrefsRef = useRef<HTMLInputElement>(null);
   const importVaultRef = useRef<HTMLInputElement>(null);
+  const bgFileInputRef = useRef<HTMLInputElement>(null);
+
+  const bgConfig = { ...DEFAULT_BACKGROUND_CONFIG, ...(settings.background || {}) };
+  const customizedCount = Object.keys(settings.customElements || {}).length;
+  const reorderedGroupCount = Object.keys(settings.elementOrder || {}).length;
+
+  const handleUploadBgImage = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const blobId = `bg_${Date.now()}`;
+    await saveBlob(blobId, file, { name: file.name, type: file.type });
+    onUpdateSettings((p) => ({
+      ...p,
+      background: {
+        ...DEFAULT_BACKGROUND_CONFIG,
+        ...(p.background || {}),
+        mode: 'image',
+        imageBlobId: blobId,
+        imageUrl: '',
+      },
+    }));
+    onNotify('Imagem de fundo aplicada e salva!');
+    e.target.value = '';
+  };
 
   const navTabs: Array<{ id: SettingsTab; label: string; desc: string; icon: typeof Palette }> = [
     { id: 'aparencia', label: 'Aparência & Temas', desc: 'Cores, fontes e clima', icon: Palette },
@@ -462,6 +491,15 @@ export function SettingsView({
       toggle: (v) =>
         onUpdateSettings((p) => ({ ...p, chrome: { ...p.chrome, reducedTransparency: v } })),
     },
+    {
+      key: 'legends',
+      label: 'Exibir legendas dos elementos (desative para modo só ícones)',
+      group: 'Barra lateral',
+      hint: 'Ao desativar, os textos de botões e barra superior ficam ocultos e aparecem ao passar o mouse.',
+      checked: settings.chrome.showElementLegends !== false,
+      toggle: (v) =>
+        onUpdateSettings((p) => ({ ...p, chrome: { ...p.chrome, showElementLegends: v } })),
+    },
     ...ALL_SECTIONS.map((sec) => ({
       key: `mod_${sec}`,
       label: `Módulo: ${DEFAULT_SECTION_LABELS[sec]}`,
@@ -677,6 +715,324 @@ export function SettingsView({
                       />
                       <span>Cor livre</span>
                     </label>
+                  </div>
+                </SectionCard>
+
+                <SectionCard
+                  title="Plano de fundo do site"
+                  subtitle="Use uma cor sólida, gradiente livre ou imagem pessoal atrás de todo o ateliê."
+                >
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {(
+                        [
+                          { id: 'preset', label: 'Tema padrão' },
+                          { id: 'solid', label: 'Cor sólida' },
+                          { id: 'gradient', label: 'Gradiente' },
+                          { id: 'image', label: 'Imagem' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            onUpdateSettings((p) => ({
+                              ...p,
+                              background: {
+                                ...DEFAULT_BACKGROUND_CONFIG,
+                                ...(p.background || {}),
+                                mode: opt.id,
+                              },
+                            }))
+                          }
+                          className={`px-3 py-2 rounded-xl border text-xs font-medium transition-colors ${
+                            bgConfig.mode === opt.id
+                              ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                              : 'border-[#E2E5EA] dark:border-[#242A35] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {bgConfig.mode === 'solid' && (
+                      <div className="flex items-center gap-3 pt-1">
+                        <input
+                          type="color"
+                          aria-label="Cor sólida de fundo"
+                          value={bgConfig.solidColor || '#0E1116'}
+                          onChange={(e) =>
+                            onUpdateSettings((p) => ({
+                              ...p,
+                              background: {
+                                ...DEFAULT_BACKGROUND_CONFIG,
+                                ...(p.background || {}),
+                                mode: 'solid',
+                                solidColor: e.target.value,
+                              },
+                            }))
+                          }
+                          className="w-10 h-9 rounded-lg border border-[var(--cg-border)] bg-transparent cursor-pointer"
+                        />
+                        <span className="text-xs font-mono text-[var(--cg-ink-muted)]">
+                          {bgConfig.solidColor || '#0E1116'}
+                        </span>
+                      </div>
+                    )}
+
+                    {bgConfig.mode === 'gradient' && (
+                      <div className="space-y-3 pt-1">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                          {BACKGROUND_GRADIENT_PRESETS.map((gp) => (
+                            <button
+                              key={gp.id}
+                              type="button"
+                              onClick={() =>
+                                onUpdateSettings((p) => ({
+                                  ...p,
+                                  background: {
+                                    ...DEFAULT_BACKGROUND_CONFIG,
+                                    ...(p.background || {}),
+                                    mode: 'gradient',
+                                    gradientType: gp.type,
+                                    gradientAngle: gp.angle,
+                                    gradientStops: [...gp.stops],
+                                  },
+                                }))
+                              }
+                              className="p-2 rounded-xl border border-[#E2E5EA] dark:border-[#242A35] hover:border-[var(--cg-accent)] text-left space-y-1.5"
+                            >
+                              <div
+                                className="h-6 rounded-md w-full"
+                                style={{
+                                  backgroundImage:
+                                    gp.type === 'radial'
+                                      ? `radial-gradient(circle at 28% 22%, ${gp.stops.join(', ')})`
+                                      : `linear-gradient(${gp.angle}deg, ${gp.stops.join(', ')})`,
+                                }}
+                              />
+                              <div className="text-[11px] font-medium truncate">{gp.name}</div>
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="grid sm:grid-cols-4 gap-3 pt-1 items-end">
+                          <div className="space-y-1">
+                            <span className="block text-[11px] text-[var(--cg-ink-muted)]">Tipo</span>
+                            <select
+                              value={bgConfig.gradientType || 'linear'}
+                              onChange={(e) =>
+                                onUpdateSettings((p) => ({
+                                  ...p,
+                                  background: {
+                                    ...DEFAULT_BACKGROUND_CONFIG,
+                                    ...(p.background || {}),
+                                    mode: 'gradient',
+                                    gradientType: e.target.value as 'linear' | 'radial',
+                                  },
+                                }))
+                              }
+                              className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
+                            >
+                              <option value="linear">Linear</option>
+                              <option value="radial">Radial</option>
+                            </select>
+                          </div>
+
+                          <div className="space-y-1">
+                            <span className="flex justify-between text-[11px] text-[var(--cg-ink-muted)]">
+                              <span>Ângulo</span>
+                              <span>{bgConfig.gradientAngle ?? 135}°</span>
+                            </span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={360}
+                              value={bgConfig.gradientAngle ?? 135}
+                              onChange={(e) =>
+                                onUpdateSettings((p) => ({
+                                  ...p,
+                                  background: {
+                                    ...DEFAULT_BACKGROUND_CONFIG,
+                                    ...(p.background || {}),
+                                    mode: 'gradient',
+                                    gradientAngle: Number(e.target.value),
+                                  },
+                                }))
+                              }
+                              className="w-full accent-[#1D4ED8]"
+                            />
+                          </div>
+
+                          <div className="space-y-1">
+                            <span className="block text-[11px] text-[var(--cg-ink-muted)]">Cor inicial</span>
+                            <input
+                              type="color"
+                              aria-label="Cor inicial do gradiente"
+                              value={bgConfig.gradientStops?.[0] || '#0F172A'}
+                              onChange={(e) =>
+                                onUpdateSettings((p) => {
+                                  const prevStops = [...(p.background?.gradientStops || ['#0F172A', '#311042'])];
+                                  prevStops[0] = e.target.value;
+                                  return {
+                                    ...p,
+                                    background: {
+                                      ...DEFAULT_BACKGROUND_CONFIG,
+                                      ...(p.background || {}),
+                                      mode: 'gradient',
+                                      gradientStops: prevStops,
+                                    },
+                                  };
+                                })
+                              }
+                              className="w-full h-8 rounded border border-[var(--cg-border)] bg-transparent cursor-pointer"
+                            />
+                          </div>
+
+                          <div className="space-y-1">
+                            <span className="block text-[11px] text-[var(--cg-ink-muted)]">Cor final</span>
+                            <input
+                              type="color"
+                              aria-label="Cor final do gradiente"
+                              value={bgConfig.gradientStops?.[bgConfig.gradientStops.length - 1] || '#311042'}
+                              onChange={(e) =>
+                                onUpdateSettings((p) => {
+                                  const prevStops = [...(p.background?.gradientStops || ['#0F172A', '#311042'])];
+                                  prevStops[prevStops.length - 1] = e.target.value;
+                                  return {
+                                    ...p,
+                                    background: {
+                                      ...DEFAULT_BACKGROUND_CONFIG,
+                                      ...(p.background || {}),
+                                      mode: 'gradient',
+                                      gradientStops: prevStops,
+                                    },
+                                  };
+                                })
+                              }
+                              className="w-full h-8 rounded border border-[var(--cg-border)] bg-transparent cursor-pointer"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {bgConfig.mode === 'image' && (
+                      <div className="space-y-3 pt-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => bgFileInputRef.current?.click()}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)]"
+                          >
+                            <ImageIcon className="w-3.5 h-3.5" />
+                            <span>Escolher imagem do PC</span>
+                          </button>
+                          <input
+                            ref={bgFileInputRef}
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={handleUploadBgImage}
+                          />
+                          <input
+                            type="url"
+                            value={bgConfig.imageUrl || ''}
+                            onChange={(e) =>
+                              onUpdateSettings((p) => ({
+                                ...p,
+                                background: {
+                                  ...DEFAULT_BACKGROUND_CONFIG,
+                                  ...(p.background || {}),
+                                  mode: 'image',
+                                  imageBlobId: undefined,
+                                  imageUrl: e.target.value,
+                                },
+                              }))
+                            }
+                            placeholder="Ou cole uma URL de imagem (https://...)"
+                            aria-label="URL da imagem de fundo"
+                            className="flex-1 min-w-[200px] px-3 py-2 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
+                          />
+                        </div>
+
+                        <div className="grid sm:grid-cols-3 gap-3">
+                          <div className="space-y-1">
+                            <span className="block text-[11px] text-[var(--cg-ink-muted)]">Enquadramento</span>
+                            <select
+                              value={bgConfig.sizeMode || 'cover'}
+                              onChange={(e) =>
+                                onUpdateSettings((p) => ({
+                                  ...p,
+                                  background: {
+                                    ...DEFAULT_BACKGROUND_CONFIG,
+                                    ...(p.background || {}),
+                                    mode: 'image',
+                                    sizeMode: e.target.value as 'cover' | 'contain' | 'repeat',
+                                  },
+                                }))
+                              }
+                              className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
+                            >
+                              <option value="cover">Preencher tela (Cover)</option>
+                              <option value="contain">Ajustar inteira (Contain)</option>
+                              <option value="repeat">Ladrilho (Repetir)</option>
+                            </select>
+                          </div>
+
+                          <div className="space-y-1">
+                            <span className="flex justify-between text-[11px] text-[var(--cg-ink-muted)]">
+                              <span>Desfoque</span>
+                              <span>{bgConfig.blurPx ?? 0}px</span>
+                            </span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={24}
+                              value={bgConfig.blurPx ?? 0}
+                              onChange={(e) =>
+                                onUpdateSettings((p) => ({
+                                  ...p,
+                                  background: {
+                                    ...DEFAULT_BACKGROUND_CONFIG,
+                                    ...(p.background || {}),
+                                    mode: 'image',
+                                    blurPx: Number(e.target.value),
+                                  },
+                                }))
+                              }
+                              className="w-full accent-[#1D4ED8]"
+                            />
+                          </div>
+
+                          <div className="space-y-1">
+                            <span className="flex justify-between text-[11px] text-[var(--cg-ink-muted)]">
+                              <span>Escurecimento</span>
+                              <span>{bgConfig.dimPercent ?? 35}%</span>
+                            </span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={85}
+                              value={bgConfig.dimPercent ?? 35}
+                              onChange={(e) =>
+                                onUpdateSettings((p) => ({
+                                  ...p,
+                                  background: {
+                                    ...DEFAULT_BACKGROUND_CONFIG,
+                                    ...(p.background || {}),
+                                    mode: 'image',
+                                    dimPercent: Number(e.target.value),
+                                  },
+                                }))
+                              }
+                              className="w-full accent-[#1D4ED8]"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </SectionCard>
 
@@ -1141,6 +1497,17 @@ export function SettingsView({
                     }
                   />
                   <SweetToggle
+                    label="Exibir legendas dos elementos"
+                    hint="Desative para manter só os ícones na barra superior e menu; descrições continuam visíveis ao passar o mouse."
+                    checked={settings.chrome.showElementLegends !== false}
+                    onChange={(v) =>
+                      onUpdateSettings((p) => ({
+                        ...p,
+                        chrome: { ...p.chrome, showElementLegends: v },
+                      }))
+                    }
+                  />
+                  <SweetToggle
                     label="Reduzir transparências e desfoque"
                     hint="Usa fundos totalmente sólidos em painéis e janelas."
                     checked={Boolean(settings.chrome.reducedTransparency)}
@@ -1226,6 +1593,43 @@ export function SettingsView({
                       }))
                     }
                   />
+                </SectionCard>
+
+                <SectionCard
+                  title="Edição direta (Alt + Clique) e Reordenação"
+                  subtitle="Segure Alt e clique em qualquer botão ou card para editar cor, ícone e texto, ou arraste módulos para reordenar."
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="text-xs text-[var(--cg-ink-muted)]">
+                      {customizedCount} elemento(s) editado(s) · {reorderedGroupCount} lista(s) reordenada(s)
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={customizedCount === 0}
+                        onClick={() => {
+                          onUpdateSettings((p) => ({ ...p, customElements: {} }));
+                          onNotify('Estilos personalizados de elementos restaurados.');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-[var(--cg-border)] hover:border-[var(--cg-accent)] disabled:opacity-40"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Limpar edições (Alt+Clique)</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={reorderedGroupCount === 0}
+                        onClick={() => {
+                          onUpdateSettings((p) => ({ ...p, elementOrder: {} }));
+                          onNotify('Ordem padrão dos elementos restaurada.');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-[var(--cg-border)] hover:border-[var(--cg-accent)] disabled:opacity-40"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Restaurar ordem</span>
+                      </button>
+                    </div>
+                  </div>
                 </SectionCard>
 
                 <SectionCard
