@@ -368,7 +368,7 @@ export function CalendarTodosView({
   const linkedTodo = pendingTodos.find((t) => t.id === linkedTodoId) || null;
 
   return (
-    <div className="h-full overflow-y-auto bg-[var(--cg-bg)]">
+    <div className="h-full overflow-y-auto bg-transparent">
       <div className="max-w-4xl mx-auto px-6 py-7 space-y-5">
         {/* Header */}
         <div className="flex items-end justify-between gap-4">

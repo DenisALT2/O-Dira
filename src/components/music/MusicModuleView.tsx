@@ -1023,7 +1023,7 @@ export function MusicModuleView({
     connectedEmail?.trim().toLowerCase() === data.streamingEmail?.trim().toLowerCase();
 
   return (
-    <div className="h-full flex flex-col overflow-hidden bg-[var(--cg-bg)]">
+    <div className="h-full flex flex-col overflow-hidden bg-transparent">
       {/* Mobile-only navigation bar (desktop uses Sidebar) */}
       <div className="lg:hidden px-3 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-sidebar)] flex flex-wrap items-center justify-between gap-2 shrink-0">
         <nav

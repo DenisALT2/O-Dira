@@ -506,7 +506,7 @@ export function GraphAuditView({
   }
 
   return (
-    <div className="h-full flex flex-col overflow-hidden bg-[var(--cg-bg)]">
+    <div className="h-full flex flex-col overflow-hidden bg-transparent">
       {/* Header + Segmented Tabs */}
       <div className="px-6 py-4 border-b border-[var(--cg-border)] bg-[var(--cg-sidebar)] flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-baseline gap-2.5">

@@ -271,7 +271,7 @@ export function StudyGalleryView({
     let numberedIdx = 0;
 
     return (
-      <div className="h-full flex flex-col bg-[var(--cg-bg)] overflow-hidden">
+      <div className="h-full flex flex-col bg-transparent overflow-hidden">
         {/* Top bar */}
         <div className="shrink-0 px-5 py-2.5 border-b border-[var(--cg-border)] flex items-center justify-between gap-2 bg-[var(--cg-bg)]">
           <div className="flex items-center gap-2 min-w-0">
@@ -823,7 +823,7 @@ export function StudyGalleryView({
 
   // Study Documents Gallery / List View
   return (
-    <div className="h-full overflow-y-auto bg-[var(--cg-bg)]">
+    <div className="h-full overflow-y-auto bg-transparent">
       <div className="max-w-6xl mx-auto px-6 py-7 space-y-6">
         {/* Header & Filters */}
         <div className="flex flex-wrap items-center justify-between gap-3">

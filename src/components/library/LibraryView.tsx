@@ -551,7 +551,7 @@ export function LibraryView({
 
   return (
     <div
-      className="h-full flex flex-col overflow-hidden bg-[var(--cg-bg)] relative"
+      className="h-full flex flex-col overflow-hidden bg-transparent relative"
       onDragOver={(e) => {
         e.preventDefault();
         if (!dragActive) setDragActive(true);

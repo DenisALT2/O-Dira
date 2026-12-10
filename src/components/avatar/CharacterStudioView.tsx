@@ -650,7 +650,7 @@ export function CharacterStudioView({
   const isTransparent = transparentExport || config.backdrop === 'transparente';
 
   return (
-    <div className="h-full flex flex-col lg:flex-row overflow-hidden bg-[var(--cg-bg)]">
+    <div className="h-full flex flex-col lg:flex-row overflow-hidden bg-transparent">
       {/* Left: Live Stage + Saved Avatars */}
       <div className="lg:w-[45%] xl:w-[43%] flex flex-col border-b lg:border-b-0 lg:border-r border-[var(--cg-border)] bg-[var(--cg-surface)]/40 shrink-0 min-w-0">
         {/* Top bar */}

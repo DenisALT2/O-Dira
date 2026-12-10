@@ -127,7 +127,7 @@ export function StudioView({
   if (!activeProject) return null;
 
   return (
-    <div className="h-full flex flex-col overflow-hidden bg-[#090C10]">
+    <div className="h-full flex flex-col overflow-hidden bg-transparent">
       {/* Top unified bar */}
       <div className="h-11 px-2.5 sm:px-4 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2 shrink-0">
         {/* Project switcher + rename */}

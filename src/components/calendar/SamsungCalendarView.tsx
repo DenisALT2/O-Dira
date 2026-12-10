@@ -530,7 +530,7 @@ export function SamsungCalendarView({
   const maxVisibleLanes = weekRows.length >= 6 ? 3 : 4;
 
   return (
-    <div className="h-full flex flex-col bg-[var(--cg-bg)] overflow-hidden select-none">
+    <div className="h-full flex flex-col bg-transparent overflow-hidden select-none">
       {/* Samsung One UI-inspired top bar */}
       <div className="shrink-0 px-5 py-3 flex items-center justify-between gap-3 border-b border-[var(--cg-border)] bg-[var(--cg-bg)]">
         <div className="flex items-center gap-2 relative">

@@ -296,7 +296,7 @@ export function CharactersView({
   }
 
   return (
-    <div className="flex h-full min-h-0 bg-[var(--cg-bg)]">
+    <div className="flex h-full min-h-0 bg-transparent">
       <input
         ref={uploadRef}
         type="file"

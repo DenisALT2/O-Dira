@@ -610,7 +610,7 @@ export function GalleryView({
 
   return (
     <div
-      className="h-full flex flex-col overflow-hidden bg-[var(--cg-bg)] relative"
+      className="h-full flex flex-col overflow-hidden bg-transparent relative"
       onDragOver={(e) => {
         if (tab !== 'midia') return;
         e.preventDefault();

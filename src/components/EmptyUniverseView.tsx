@@ -95,7 +95,7 @@ export function EmptyUniverseView({
   };
 
   return (
-    <div className="h-full overflow-y-auto bg-[var(--cg-bg)] flex items-center justify-center px-5 py-8">
+    <div className="h-full overflow-y-auto bg-transparent flex items-center justify-center px-5 py-8">
       <div className="w-full max-w-4xl space-y-6">
         {/* Cabeçalho editorial limpo */}
         <div className="text-center space-y-2">

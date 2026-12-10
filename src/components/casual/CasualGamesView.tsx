@@ -255,7 +255,7 @@ export function CasualGamesView({
   };
 
   return (
-    <div className="flex flex-col h-full bg-[var(--cg-bg)]">
+    <div className="flex flex-col h-full bg-transparent">
       {/* Unified Single Header Bar */}
       <div
         data-custom-id="cas:header"

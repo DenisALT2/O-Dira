@@ -1095,7 +1095,7 @@ export function BlackboardGalleryView({
   const dotSpacing = Math.max(10, 26 * zoom);
 
   return (
-    <div className="h-full flex flex-col bg-[var(--cg-bg)]">
+    <div className="h-full flex flex-col bg-transparent">
       {/* Top Mode Switcher: Quadro Infinito (Excalidraw) | Fotos da Lousa */}
       <div className="px-5 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
         <div className="inline-flex items-center gap-1 p-0.5 rounded-xl bg-[var(--cg-bg)] border border-[var(--cg-border)]">

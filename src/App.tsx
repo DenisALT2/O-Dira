@@ -36,7 +36,7 @@ const SettingsView = lazy(() =>
 
 function ODirãLoadingFallback() {
   return (
-    <div className="h-full flex items-center justify-center bg-[var(--cg-bg)] text-xs text-[var(--cg-ink-muted)]">
+    <div className="h-full flex items-center justify-center bg-transparent text-xs text-[var(--cg-ink-muted)]">
       Carregando módulo...
     </div>
   );
@@ -108,29 +108,8 @@ function ODirãShell() {
             app.appSettings.chrome.sidebarPosition === 'right' ? 'row-reverse' : 'row',
         }}
       >
-        {/* Custom Background Layer */}
-        {app.resolvedBg.hasCustomLayer && (
-          <div aria-hidden="true" className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
-            <div
-              className="absolute inset-0 transition-all duration-300"
-              style={{
-                ...app.resolvedBg.layerStyle,
-                filter:
-                  app.resolvedBg.blurPx > 0 ? `blur(${app.resolvedBg.blurPx}px)` : undefined,
-                transform: app.resolvedBg.blurPx > 0 ? 'scale(1.04)' : undefined,
-              }}
-            />
-            {app.resolvedBg.scrimOpacity > 0 && (
-              <div
-                className="absolute inset-0 bg-black"
-                style={{ opacity: app.resolvedBg.scrimOpacity }}
-              />
-            )}
-          </div>
-        )}
-
         <div
-          className="relative z-10 flex w-full h-full overflow-hidden"
+          className="relative flex w-full h-full overflow-hidden"
           style={{
             flexDirection:
               app.appSettings.chrome.sidebarPosition === 'right' ? 'row-reverse' : 'row',
@@ -235,19 +214,43 @@ function ODirãShell() {
               </button>
             </header>
 
-            <main className="flex-1 min-h-0 overflow-hidden relative odira-bg-stage">
-              {/* Discrete Pure SVG Thematic Background Pattern per Module/Context */}
+            {/* Layer 0: Base theme color inside isolated workspace stacking context */}
+            <main className="flex-1 min-h-0 overflow-hidden relative isolate bg-[var(--cg-bg)] odira-bg-stage">
+              {/* Layer 1: Custom Space/Module Background (solid color, gradient, or image) */}
+              {app.resolvedBg.hasCustomLayer && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 z-[1] overflow-hidden select-none"
+                >
+                  <div
+                    className="absolute inset-0 transition-all duration-300"
+                    style={{
+                      ...app.resolvedBg.layerStyle,
+                      filter:
+                        app.resolvedBg.blurPx > 0 ? `blur(${app.resolvedBg.blurPx}px)` : undefined,
+                      transform: app.resolvedBg.blurPx > 0 ? 'scale(1.04)' : undefined,
+                    }}
+                  />
+                  {app.resolvedBg.scrimOpacity > 0 && (
+                    <div
+                      className="absolute inset-0 bg-black"
+                      style={{ opacity: app.resolvedBg.scrimOpacity }}
+                    />
+                  )}
+                </div>
+              )}
+
+              {/* Layer 2: Discrete Pure SVG Thematic Background Pattern per Module/Context */}
               {app.activeUniverse && app.activeSection === 'inicio' && (
                 <ThematicBackground
                   context={app.thematicBgContext}
-                  enabled={
-                    app.appSettings.theme.canvasPattern !== 'liso' &&
-                    !app.resolvedBg.hasCustomLayer
-                  }
+                  enabled={app.appSettings.theme.canvasPattern !== 'liso'}
+                  hasCustomBackground={app.resolvedBg.hasCustomLayer}
                 />
               )}
 
-              <div className="relative z-10 h-full w-full overflow-hidden">
+              {/* Layer 3: Workspace Interactive Content */}
+              <div className="relative z-10 h-full w-full overflow-hidden bg-transparent odira-workspace-content">
                 <Suspense fallback={<ODirãLoadingFallback />}>
                   {app.showEmptyHome && (
                     <EmptyUniverseView
