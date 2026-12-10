@@ -22,6 +22,8 @@ interface StudiesHubViewProps {
   onCreateStudyDocForProfessor: (prof: ProfessorProfile) => void;
   onOpenCalendar: () => void;
   externalCreateTrigger?: number;
+  onExportBlackboardToGallery?: (name: string, blob: Blob) => Promise<void>;
+  onNotify?: (msg: string) => void;
 }
 
 const SUBTABS: Array<{ id: StudySubTab; label: string; icon: typeof Clock }> = [
@@ -44,6 +46,8 @@ export function StudiesHubView({
   onCreateStudyDocForProfessor,
   onOpenCalendar,
   externalCreateTrigger,
+  onExportBlackboardToGallery,
+  onNotify,
 }: StudiesHubViewProps) {
   return (
     <div className="h-full flex flex-col bg-[var(--cg-bg)]">
@@ -133,7 +137,12 @@ export function StudiesHubView({
         )}
 
         {subTab === 'lousa' && (
-          <BlackboardGalleryView data={data} onUpdateData={onUpdateData} />
+          <BlackboardGalleryView
+            data={data}
+            onUpdateData={onUpdateData}
+            onExportBlackboardToGallery={onExportBlackboardToGallery}
+            onNotify={onNotify}
+          />
         )}
       </div>
     </div>

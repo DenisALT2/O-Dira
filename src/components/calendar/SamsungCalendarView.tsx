@@ -10,6 +10,7 @@ import {
   Clock,
   Columns3,
   Copy,
+  Hourglass,
   List,
   MapPin,
   PanelRight,
@@ -58,6 +59,45 @@ function hexAlpha(hex: string, alpha: number): string {
   if (clean.length !== 6) return `rgba(59, 130, 246, ${alpha})`;
   const n = parseInt(clean, 16);
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
+function diffIsoDays(fromIso: string, toIso: string): number {
+  const a = parseIsoDate(fromIso);
+  const b = parseIsoDate(toIso);
+  return Math.round(
+    (Date.UTC(b.year, b.monthIndex, b.day) - Date.UTC(a.year, a.monthIndex, a.day)) / 86400000
+  );
+}
+
+function getCountdownBadge(ev: CalendarEvent, todayIso: string): {
+  label: string;
+  toneClass: string;
+} | null {
+  if (ev.category !== 'prova' && ev.category !== 'entrega') return null;
+  if (getEffectiveEndDate(ev) < todayIso) return null;
+  const daysLeft = Math.max(0, diffIsoDays(todayIso, ev.date));
+  if (daysLeft === 0) {
+    return {
+      label: 'Hoje!',
+      toneClass: 'bg-rose-500/18 text-rose-300 border-rose-400/35',
+    };
+  }
+  if (daysLeft === 1) {
+    return {
+      label: 'Amanhã',
+      toneClass: 'bg-amber-500/18 text-amber-300 border-amber-400/35',
+    };
+  }
+  if (daysLeft <= 3) {
+    return {
+      label: `Faltam ${daysLeft} dias`,
+      toneClass: 'bg-amber-500/12 text-amber-200 border-amber-400/25',
+    };
+  }
+  return {
+    label: `Faltam ${daysLeft} dias`,
+    toneClass: 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border-[var(--cg-accent)]/25',
+  };
 }
 
 interface SamsungCalendarViewProps {
@@ -347,11 +387,25 @@ export function SamsungCalendarView({
       const p = parseIsoDate(next);
       setCursorYear(p.year);
       setCursorMonth(p.monthIndex);
+    } else if (viewMode === 'lista') {
+      const next = shiftIsoDate(selectedIso, delta);
+      setSelectedIso(next);
+      const p = parseIsoDate(next);
+      setCursorYear(p.year);
+      setCursorMonth(p.monthIndex);
     } else {
       const shifted = shiftMonth(cursorYear, cursorMonth, delta);
       setCursorYear(shifted.year);
       setCursorMonth(shifted.monthIndex);
     }
+  };
+
+  const jumpToEvent = (ev: CalendarEvent) => {
+    const p = parseIsoDate(ev.date);
+    setCursorYear(p.year);
+    setCursorMonth(p.monthIndex);
+    setSelectedIso(ev.date);
+    setSheetOpen(true);
   };
 
   const openEventContextMenu = (e: React.MouseEvent, ev: CalendarEvent) => {
@@ -444,6 +498,35 @@ export function SamsungCalendarView({
     return Array.from(map.entries());
   }, [cursorYear, cursorMonth, data.events, data.todos, showTasksOnGrid]);
 
+  const upcomingCountdowns = useMemo(() => {
+    return data.events
+      .filter((ev) => (ev.category === 'prova' || ev.category === 'entrega') && getEffectiveEndDate(ev) >= todayIso)
+      .map((ev) => ({
+        ev,
+        daysLeft: Math.max(0, diffIsoDays(todayIso, ev.date)),
+        badge: getCountdownBadge(ev, todayIso),
+      }))
+      .sort(
+        (a, b) =>
+          a.daysLeft - b.daysLeft ||
+          a.ev.date.localeCompare(b.ev.date) ||
+          (a.ev.startTime || '').localeCompare(b.ev.startTime || '')
+      )
+      .slice(0, 5);
+  }, [data.events, todayIso]);
+
+  const weekBannerSpans = useMemo(() => {
+    const allDayOrMulti = data.events.filter(
+      (ev) => ev.allDay || getEffectiveEndDate(ev) > ev.date
+    );
+    return computeMonthWeekSpans(activeWeekDays, allDayOrMulti);
+  }, [activeWeekDays, data.events]);
+
+  const weekBannerLaneCount = useMemo(
+    () => weekBannerSpans.reduce((max, s) => Math.max(max, s.lane + 1), 0),
+    [weekBannerSpans]
+  );
+
   const maxVisibleLanes = weekRows.length >= 6 ? 3 : 4;
 
   return (
@@ -525,8 +608,20 @@ export function SamsungCalendarView({
             <button
               type="button"
               onClick={() => stepNav(-1)}
-              title={viewMode === 'semana' ? 'Semana anterior' : 'Mês anterior'}
-              aria-label={viewMode === 'semana' ? 'Semana anterior' : 'Mês anterior'}
+              title={
+                viewMode === 'semana'
+                  ? 'Semana anterior'
+                  : viewMode === 'lista'
+                  ? 'Dia anterior'
+                  : 'Mês anterior'
+              }
+              aria-label={
+                viewMode === 'semana'
+                  ? 'Semana anterior'
+                  : viewMode === 'lista'
+                  ? 'Dia anterior'
+                  : 'Mês anterior'
+              }
               className="w-8 h-8 inline-flex items-center justify-center rounded-xl text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.06] transition-colors"
             >
               <ChevronLeft className="w-4 h-4" />
@@ -534,8 +629,20 @@ export function SamsungCalendarView({
             <button
               type="button"
               onClick={() => stepNav(1)}
-              title={viewMode === 'semana' ? 'Próxima semana' : 'Próximo mês'}
-              aria-label={viewMode === 'semana' ? 'Próxima semana' : 'Próximo mês'}
+              title={
+                viewMode === 'semana'
+                  ? 'Próxima semana'
+                  : viewMode === 'lista'
+                  ? 'Próximo dia'
+                  : 'Próximo mês'
+              }
+              aria-label={
+                viewMode === 'semana'
+                  ? 'Próxima semana'
+                  : viewMode === 'lista'
+                  ? 'Próximo dia'
+                  : 'Próximo mês'
+              }
               className="w-8 h-8 inline-flex items-center justify-center rounded-xl text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.06] transition-colors"
             >
               <ChevronRight className="w-4 h-4" />
@@ -558,50 +665,39 @@ export function SamsungCalendarView({
             </span>
           </button>
 
-          {/* View switcher */}
-          <div className="flex items-center gap-0.5 p-0.5 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-border)]">
-            <button
-              type="button"
-              onClick={() => setViewMode('mes')}
-              title="Mês"
-              aria-label="Visualização mensal"
-              aria-pressed={viewMode === 'mes'}
-              className={`w-7 h-7 inline-flex items-center justify-center rounded-lg transition-colors ${
-                viewMode === 'mes'
-                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-              }`}
-            >
-              <CalendarDays className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('semana')}
-              title="Semana"
-              aria-label="Visualização semanal"
-              aria-pressed={viewMode === 'semana'}
-              className={`w-7 h-7 inline-flex items-center justify-center rounded-lg transition-colors ${
-                viewMode === 'semana'
-                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-              }`}
-            >
-              <Columns3 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('lista')}
-              title="Agenda"
-              aria-label="Visualização em lista"
-              aria-pressed={viewMode === 'lista'}
-              className={`w-7 h-7 inline-flex items-center justify-center rounded-lg transition-colors ${
-                viewMode === 'lista'
-                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-              }`}
-            >
-              <List className="w-3.5 h-3.5" />
-            </button>
+          {/* Smooth View Switcher: Mensal · Semanal · Agenda Diária */}
+          <div
+            role="tablist"
+            aria-label="Modo de visualização do calendário"
+            className="flex items-center gap-0.5 p-0.5 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-border)]"
+          >
+            {(
+              [
+                { id: 'mes', label: 'Mensal', icon: CalendarDays },
+                { id: 'semana', label: 'Semanal', icon: Columns3 },
+                { id: 'lista', label: 'Agenda Diária', icon: List },
+              ] as const
+            ).map(({ id, label, icon: Icon }) => {
+              const active = viewMode === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setViewMode(id)}
+                  title={label}
+                  className={`h-7 px-2.5 inline-flex items-center gap-1.5 rounded-lg text-[11px] font-medium transition-all duration-200 ${
+                    active
+                      ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] shadow-xs'
+                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">{label}</span>
+                </button>
+              );
+            })}
           </div>
 
           <button
@@ -664,6 +760,42 @@ export function SamsungCalendarView({
           </button>
         </div>
       </div>
+
+      {/* Subtle Contador Regressivo ribbon for upcoming Prova & Entrega */}
+      {upcomingCountdowns.length > 0 && (
+        <div className="shrink-0 px-5 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)]/70 flex items-center gap-2 overflow-x-auto">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--cg-ink-muted)] shrink-0">
+            <Hourglass className="w-3.5 h-3.5 text-[var(--cg-accent-text)]" />
+            <span>Próximos prazos</span>
+          </span>
+          <div className="flex items-center gap-1.5 min-w-0">
+            {upcomingCountdowns.map(({ ev, badge }) => (
+              <button
+                key={ev.id}
+                type="button"
+                onClick={() => jumpToEvent(ev)}
+                title={`${CALENDAR_CATEGORY_LABELS[ev.category]} · ${ev.title} (${formatDateShortPt(ev.date)})`}
+                className="inline-flex items-center gap-1.5 pl-2 pr-1.5 py-1 rounded-full bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] hover:border-[var(--cg-accent)]/50 transition-colors shrink-0 max-w-[240px]"
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{ backgroundColor: ev.color || '#EF4444' }}
+                />
+                <span className="text-[11px] font-medium text-[var(--cg-ink)] truncate">
+                  {ev.title}
+                </span>
+                {badge && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-mono font-semibold tabular-nums border shrink-0 ${badge.toneClass}`}
+                  >
+                    {badge.label}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Main Split: Calendar Surface + Samsung Day Sheet */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
@@ -781,7 +913,7 @@ export function SamsungCalendarView({
                       </div>
 
                       {/* Multi-day & Single-day Samsung-style Rounded Event Bars */}
-                      <div className="relative z-10 flex-1 min-h-0 px-0.5 space-y-[3px] pointer-events-none overflow-hidden">
+                      <div className="relative z-10 flex-1 min-h-0 px-0 space-y-[3px] pointer-events-none overflow-hidden">
                         {Array.from({ length: maxVisibleLanes }, (_, laneIdx) => {
                           const laneSpans = visibleSpans.filter((s) => s.lane === laneIdx);
                           if (laneSpans.length === 0) return null;
@@ -797,19 +929,23 @@ export function SamsungCalendarView({
                                   seg.continuesLeft && seg.continuesRight
                                     ? 'rounded-none'
                                     : seg.continuesLeft
-                                    ? 'rounded-r-[5px]'
+                                    ? 'rounded-r-[5px] rounded-l-none'
                                     : seg.continuesRight
-                                    ? 'rounded-l-[5px]'
+                                    ? 'rounded-l-[5px] rounded-r-none'
                                     : 'rounded-[5px]';
+                                const marginClass = `${seg.continuesLeft ? 'ml-0' : 'ml-[3px]'} ${
+                                  seg.continuesRight ? 'mr-0' : 'mr-[3px]'
+                                }`;
                                 return (
                                   <button
                                     key={`${ev.id}_${seg.startCol}`}
                                     type="button"
                                     style={{
+                                      gridRow: 1,
                                       gridColumn: `${seg.startCol + 1} / span ${seg.span}`,
                                       backgroundColor: isMulti
-                                        ? hexAlpha(ev.color, 0.28)
-                                        : hexAlpha(ev.color, 0.16),
+                                        ? hexAlpha(ev.color, 0.3)
+                                        : hexAlpha(ev.color, 0.17),
                                       color: '#F1F5F9',
                                     }}
                                     onClick={(e) => {
@@ -819,14 +955,16 @@ export function SamsungCalendarView({
                                     }}
                                     onContextMenu={(e) => openEventContextMenu(e, ev)}
                                     title={`${ev.title}${ev.startTime ? ` · ${ev.startTime}` : ''}`}
-                                    className={`pointer-events-auto h-[18px] mx-[2px] px-1.5 flex items-center gap-1 text-[10.5px] font-medium leading-none truncate text-left hover:brightness-125 transition-all ${radiusClass}`}
+                                    className={`pointer-events-auto h-[18px] px-1.5 flex items-center gap-1 text-[10.5px] font-medium leading-none truncate text-left hover:brightness-125 transition-all ${radiusClass} ${marginClass}`}
                                   >
-                                    <span
-                                      className="w-[3px] h-2.5 rounded-full shrink-0"
-                                      style={{ backgroundColor: ev.color }}
-                                      aria-hidden="true"
-                                    />
-                                    {ev.sticker && (
+                                    {!seg.continuesLeft && (
+                                      <span
+                                        className="w-[3px] h-2.5 rounded-full shrink-0"
+                                        style={{ backgroundColor: ev.color }}
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                    {ev.sticker && !seg.continuesLeft && (
                                       <span className="shrink-0 text-[10px] opacity-90">
                                         {ev.sticker}
                                       </span>
@@ -921,33 +1059,72 @@ export function SamsungCalendarView({
                 })}
               </div>
 
-              {/* All-day strip */}
-              <div className="grid grid-cols-[54px_repeat(7,1fr)] shrink-0 border-b border-[var(--cg-border)] bg-white/[0.015] min-h-[28px]">
-                <div className="px-2 py-1 text-[10px] text-[var(--cg-ink-muted)] flex items-center justify-end">
+              {/* Continuous Multi-day & All-day spanning strip */}
+              <div className="grid grid-cols-[54px_1fr] shrink-0 border-b border-[var(--cg-border)] bg-white/[0.015] min-h-[30px]">
+                <div className="px-2 py-1 text-[10px] text-[var(--cg-ink-muted)] flex items-center justify-end border-r border-white/[0.04]">
                   Dia
                 </div>
-                {activeWeekDays.map((cell) => {
-                  const allDayEvs = getEventsForDate(data.events, cell.iso).filter((e) => e.allDay);
-                  return (
-                    <div
-                      key={cell.iso}
-                      className="p-1 border-l border-white/[0.04] space-y-0.5"
-                    >
-                      {allDayEvs.map((ev) => (
-                        <button
-                          key={ev.id}
-                          type="button"
-                          onClick={() => openEditEventModal(ev)}
-                          onContextMenu={(e) => openEventContextMenu(e, ev)}
-                          style={{ backgroundColor: hexAlpha(ev.color, 0.28) }}
-                          className="w-full px-1.5 py-0.5 rounded-[5px] text-[10px] font-medium text-[#F1F5F9] truncate text-left"
-                        >
-                          {ev.title}
-                        </button>
-                      ))}
+                <div className="relative py-1">
+                  {/* Subtle day column dividers */}
+                  <div className="absolute inset-0 grid grid-cols-7 pointer-events-none">
+                    {activeWeekDays.map((cell, idx) => (
+                      <div
+                        key={cell.iso}
+                        className={idx > 0 ? 'border-l border-white/[0.04]' : ''}
+                      />
+                    ))}
+                  </div>
+                  {weekBannerLaneCount === 0 ? (
+                    <div className="h-[20px]" />
+                  ) : (
+                    <div className="relative z-10 space-y-1">
+                      {Array.from({ length: weekBannerLaneCount }, (_, laneIdx) => {
+                        const laneSpans = weekBannerSpans.filter((s) => s.lane === laneIdx);
+                        if (laneSpans.length === 0) return null;
+                        return (
+                          <div key={laneIdx} className="grid grid-cols-7 gap-x-0 h-[20px] items-center">
+                            {laneSpans.map((seg) => {
+                              const ev = seg.event;
+                              const radiusClass =
+                                seg.continuesLeft && seg.continuesRight
+                                  ? 'rounded-none'
+                                  : seg.continuesLeft
+                                  ? 'rounded-r-[5px] rounded-l-none'
+                                  : seg.continuesRight
+                                  ? 'rounded-l-[5px] rounded-r-none'
+                                  : 'rounded-[5px]';
+                              const marginClass = `${seg.continuesLeft ? 'ml-0' : 'ml-[3px]'} ${
+                                seg.continuesRight ? 'mr-0' : 'mr-[3px]'
+                              }`;
+                              return (
+                                <button
+                                  key={`${ev.id}_${seg.startCol}`}
+                                  type="button"
+                                  onClick={() => openEditEventModal(ev)}
+                                  onContextMenu={(e) => openEventContextMenu(e, ev)}
+                                  style={{
+                                    gridRow: 1,
+                                    gridColumn: `${seg.startCol + 1} / span ${seg.span}`,
+                                    backgroundColor: hexAlpha(ev.color, 0.3),
+                                  }}
+                                  className={`h-[19px] px-1.5 flex items-center gap-1 text-[10px] font-medium text-[#F1F5F9] truncate text-left hover:brightness-125 transition-all ${radiusClass} ${marginClass}`}
+                                >
+                                  {!seg.continuesLeft && (
+                                    <span
+                                      className="w-[3px] h-2.5 rounded-full shrink-0"
+                                      style={{ backgroundColor: ev.color }}
+                                    />
+                                  )}
+                                  <span className="truncate">{ev.title}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        );
+                      })}
                     </div>
-                  );
-                })}
+                  )}
+                </div>
               </div>
 
               {/* Hourly grid */}
@@ -1020,105 +1197,325 @@ export function SamsungCalendarView({
           )}
 
           {viewMode === 'lista' && (
-            <div className="flex-1 min-h-0 overflow-y-auto rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] p-5">
-              {monthAgendaGroups.length === 0 ? (
-                <div className="h-full flex items-center justify-center text-sm text-[var(--cg-ink-muted)]">
-                  —
-                </div>
-              ) : (
-                <div className="space-y-4 max-w-3xl mx-auto">
-                  {monthAgendaGroups.map(([iso, group]) => {
-                    const p = parseIsoDate(iso);
-                    const isToday = iso === todayIso;
-                    return (
-                      <div
-                        key={iso}
-                        className="flex gap-4 pb-4 border-b border-white/[0.05] last:border-b-0"
+            <div className="flex-1 min-h-0 flex flex-col rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] overflow-hidden">
+              {/* Interactive 7-day selector strip for Agenda Diária */}
+              <div className="shrink-0 grid grid-cols-7 border-b border-[var(--cg-border)] bg-white/[0.015]">
+                {activeWeekDays.map((cell) => {
+                  const selected = cell.iso === selectedIso;
+                  const dayCount = getEventsForDate(data.events, cell.iso).length;
+                  const tone =
+                    cell.weekday === 0
+                      ? 'text-[#F87171]'
+                      : cell.weekday === 6
+                      ? 'text-[#60A5FA]'
+                      : 'text-[var(--cg-ink-muted)]';
+                  return (
+                    <button
+                      key={cell.iso}
+                      type="button"
+                      onClick={() => {
+                        setSelectedIso(cell.iso);
+                        setCursorYear(cell.year);
+                        setCursorMonth(cell.monthIndex);
+                      }}
+                      className={`py-2.5 flex flex-col items-center gap-1 transition-colors ${
+                        selected
+                          ? 'bg-[var(--cg-accent)]/[0.1] border-b-2 border-[var(--cg-accent)]'
+                          : 'hover:bg-white/[0.03]'
+                      }`}
+                    >
+                      <span className={`text-[10px] font-semibold ${tone}`}>
+                        {WEEKDAY_SHORT_PT[cell.weekday]}
+                      </span>
+                      <span
+                        className={`w-7 h-7 rounded-full inline-flex items-center justify-center text-xs tabular-nums ${
+                          cell.isToday
+                            ? 'bg-[var(--cg-accent)] text-white font-semibold'
+                            : selected
+                            ? 'bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] font-semibold'
+                            : 'text-[var(--cg-ink)] font-medium'
+                        }`}
                       >
-                        <button
-                          type="button"
-                          onClick={() => setSelectedIso(iso)}
-                          className="w-14 shrink-0 text-center pt-0.5"
-                        >
-                          <div className="text-[10px] font-medium text-[var(--cg-ink-muted)]">
-                            {WEEKDAY_SHORT_PT[p.weekday]}
-                          </div>
-                          <div
-                            className={`mx-auto mt-0.5 w-8 h-8 rounded-full inline-flex items-center justify-center text-sm font-semibold tabular-nums ${
-                              isToday
-                                ? 'bg-[var(--cg-accent)] text-white'
-                                : 'text-[var(--cg-ink)]'
-                            }`}
-                          >
-                            {p.day}
-                          </div>
-                        </button>
-                        <div className="flex-1 min-w-0 space-y-1.5">
-                          {group.events.map((ev) => (
+                        {cell.day}
+                      </span>
+                      <span className="h-1 flex items-center gap-0.5">
+                        {dayCount > 0 && (
+                          <span className="w-1 h-1 rounded-full bg-[var(--cg-accent)]" />
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Focused Agenda Diária + Month Summary */}
+              <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-6">
+                <div className="max-w-3xl mx-auto space-y-6">
+                  {/* Selected Day Focus Block */}
+                  <div className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-bg)]/45 p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[10px] uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                          Agenda Diária{selectedIso === todayIso ? ' · Hoje' : ''}
+                        </div>
+                        <h2 className="font-editorial text-lg font-semibold text-[var(--cg-ink)]">
+                          {formatDateHeaderPt(selectedIso)}
+                        </h2>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openNewEventModal(selectedIso)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)] transition-colors"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Novo evento</span>
+                      </button>
+                    </div>
+
+                    {selectedDayEvents.length === 0 &&
+                    selectedDayClasses.length === 0 &&
+                    selectedDayTodos.length === 0 ? (
+                      <div className="py-6 text-center text-xs text-[var(--cg-ink-muted)]">
+                        Dia livre — nenhum compromisso, aula ou tarefa agendada.
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {selectedDayEvents.map((ev) => {
+                          const badge = getCountdownBadge(ev, todayIso);
+                          return (
                             <button
                               key={ev.id}
                               type="button"
                               onClick={() => openEditEventModal(ev)}
                               onContextMenu={(e) => openEventContextMenu(e, ev)}
-                              className="w-full flex items-center gap-3 px-3 py-2 rounded-xl bg-[var(--cg-surface-soft)] hover:bg-white/[0.06] transition-colors text-left"
+                              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl bg-[var(--cg-surface-soft)] hover:bg-white/[0.06] transition-colors text-left"
                             >
                               <span
-                                className="w-1 h-7 rounded-full shrink-0"
+                                className="w-1 h-8 rounded-full shrink-0"
                                 style={{ backgroundColor: ev.color }}
                               />
                               <div className="min-w-0 flex-1">
-                                <div className="text-sm font-medium text-[var(--cg-ink)] truncate">
-                                  {ev.sticker ? `${ev.sticker} ` : ''}
-                                  {ev.title}
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="text-sm font-medium text-[var(--cg-ink)] truncate">
+                                    {ev.sticker ? `${ev.sticker} ` : ''}
+                                    {ev.title}
+                                  </span>
+                                  {badge && (
+                                    <span
+                                      className={`shrink-0 px-1.5 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${badge.toneClass}`}
+                                    >
+                                      {badge.label}
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="text-xs text-[var(--cg-ink-muted)] truncate">
                                   {ev.allDay
                                     ? 'Dia todo'
                                     : `${ev.startTime || ''}${ev.endTime ? ` – ${ev.endTime}` : ''}`}
+                                  {ev.category !== 'evento'
+                                    ? ` · ${CALENDAR_CATEGORY_LABELS[ev.category]}`
+                                    : ''}
                                   {ev.subject ? ` · ${ev.subject}` : ''}
                                   {ev.location ? ` · ${ev.location}` : ''}
                                 </div>
                               </div>
                             </button>
-                          ))}
-                          {group.todos.map((td) => (
-                            <button
-                              key={td.id}
-                              type="button"
-                              onClick={() => toggleTodo(td.id)}
-                              className="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-xl hover:bg-white/[0.04] transition-colors text-left"
-                            >
-                              <span
-                                className={`w-4 h-4 rounded-md border inline-flex items-center justify-center shrink-0 ${
-                                  td.checked
-                                    ? 'bg-[var(--cg-accent)] border-[var(--cg-accent)] text-white'
-                                    : 'border-[var(--cg-border)]'
-                                }`}
+                          );
+                        })}
+
+                        {selectedDayClasses.length > 0 && (
+                          <div className="pt-2 space-y-1">
+                            <div className="text-[10.5px] font-medium uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                              Aulas do dia
+                            </div>
+                            <div className="grid sm:grid-cols-2 gap-1.5">
+                              {selectedDayClasses.map((cl) => {
+                                const sl = slotMap.get(cl.slotId);
+                                const prof = cl.professorId ? profMap.get(cl.professorId) : undefined;
+                                return (
+                                  <div
+                                    key={cl.id}
+                                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/[0.025] border border-white/[0.05]"
+                                  >
+                                    <span
+                                      className="w-2 h-2 rounded-full shrink-0"
+                                      style={{ backgroundColor: cl.color }}
+                                    />
+                                    <div className="min-w-0 flex-1">
+                                      <div className="text-xs font-medium text-[var(--cg-ink)] truncate">
+                                        {cl.subject}
+                                      </div>
+                                      <div className="text-[10.5px] font-mono tabular-nums text-[var(--cg-ink-muted)] truncate">
+                                        {sl ? `${sl.start}–${sl.end}` : ''}
+                                        {cl.room ? ` · ${cl.room}` : ''}
+                                        {prof ? ` · ${prof.name}` : ''}
+                                      </div>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {selectedDayTodos.length > 0 && (
+                          <div className="pt-2 space-y-1">
+                            <div className="text-[10.5px] font-medium uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                              Afazeres do dia
+                            </div>
+                            {selectedDayTodos.map((td) => (
+                              <button
+                                key={td.id}
+                                type="button"
+                                onClick={() => toggleTodo(td.id)}
+                                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.04] transition-colors text-left"
                               >
-                                {td.checked && <Check className="w-3 h-3" />}
-                              </span>
-                              <span
-                                className={`text-xs truncate ${
-                                  td.checked
-                                    ? 'line-through text-[var(--cg-ink-muted)]'
+                                <span
+                                  className={`w-4 h-4 rounded-md border inline-flex items-center justify-center shrink-0 ${
+                                    td.checked
+                                      ? 'bg-[var(--cg-accent)] border-[var(--cg-accent)] text-white'
+                                      : 'border-[var(--cg-border)]'
+                                  }`}
+                                >
+                                  {td.checked && <Check className="w-3 h-3" />}
+                                </span>
+                                <span
+                                  className={`text-xs truncate ${
+                                    td.checked
+                                      ? 'line-through text-[var(--cg-ink-muted)]'
+                                      : 'text-[var(--cg-ink)]'
+                                  }`}
+                                >
+                                  {td.text}
+                                </span>
+                                {td.subject && (
+                                  <span className="ml-auto text-[11px] text-[var(--cg-ink-muted)] shrink-0">
+                                    {td.subject}
+                                  </span>
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Full month agenda feed below */}
+                  {monthAgendaGroups.length > 0 && (
+                    <div className="space-y-4">
+                      <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                        Agenda de {MONTH_NAMES_PT[cursorMonth]}
+                      </div>
+                      {monthAgendaGroups.map(([iso, group]) => {
+                        const p = parseIsoDate(iso);
+                        const isToday = iso === todayIso;
+                        const isSelected = iso === selectedIso;
+                        return (
+                          <div
+                            key={iso}
+                            className="flex gap-4 pb-4 border-b border-white/[0.05] last:border-b-0"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setSelectedIso(iso)}
+                              className="w-14 shrink-0 text-center pt-0.5"
+                            >
+                              <div className="text-[10px] font-medium text-[var(--cg-ink-muted)]">
+                                {WEEKDAY_SHORT_PT[p.weekday]}
+                              </div>
+                              <div
+                                className={`mx-auto mt-0.5 w-8 h-8 rounded-full inline-flex items-center justify-center text-sm font-semibold tabular-nums ${
+                                  isToday
+                                    ? 'bg-[var(--cg-accent)] text-white'
+                                    : isSelected
+                                    ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
                                     : 'text-[var(--cg-ink)]'
                                 }`}
                               >
-                                {td.text}
-                              </span>
-                              {td.subject && (
-                                <span className="ml-auto text-[11px] text-[var(--cg-ink-muted)] shrink-0">
-                                  {td.subject}
-                                </span>
-                              )}
+                                {p.day}
+                              </div>
                             </button>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })}
+                            <div className="flex-1 min-w-0 space-y-1.5">
+                              {group.events.map((ev) => {
+                                const badge = getCountdownBadge(ev, todayIso);
+                                return (
+                                  <button
+                                    key={ev.id}
+                                    type="button"
+                                    onClick={() => openEditEventModal(ev)}
+                                    onContextMenu={(e) => openEventContextMenu(e, ev)}
+                                    className="w-full flex items-center gap-3 px-3 py-2 rounded-xl bg-[var(--cg-surface-soft)] hover:bg-white/[0.06] transition-colors text-left"
+                                  >
+                                    <span
+                                      className="w-1 h-7 rounded-full shrink-0"
+                                      style={{ backgroundColor: ev.color }}
+                                    />
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <span className="text-sm font-medium text-[var(--cg-ink)] truncate">
+                                          {ev.sticker ? `${ev.sticker} ` : ''}
+                                          {ev.title}
+                                        </span>
+                                        {badge && (
+                                          <span
+                                            className={`shrink-0 px-1.5 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${badge.toneClass}`}
+                                          >
+                                            {badge.label}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="text-xs text-[var(--cg-ink-muted)] truncate">
+                                        {ev.allDay
+                                          ? 'Dia todo'
+                                          : `${ev.startTime || ''}${ev.endTime ? ` – ${ev.endTime}` : ''}`}
+                                        {ev.subject ? ` · ${ev.subject}` : ''}
+                                        {ev.location ? ` · ${ev.location}` : ''}
+                                      </div>
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                              {group.todos.map((td) => (
+                                <button
+                                  key={td.id}
+                                  type="button"
+                                  onClick={() => toggleTodo(td.id)}
+                                  className="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-xl hover:bg-white/[0.04] transition-colors text-left"
+                                >
+                                  <span
+                                    className={`w-4 h-4 rounded-md border inline-flex items-center justify-center shrink-0 ${
+                                      td.checked
+                                        ? 'bg-[var(--cg-accent)] border-[var(--cg-accent)] text-white'
+                                        : 'border-[var(--cg-border)]'
+                                    }`}
+                                  >
+                                    {td.checked && <Check className="w-3 h-3" />}
+                                  </span>
+                                  <span
+                                    className={`text-xs truncate ${
+                                      td.checked
+                                        ? 'line-through text-[var(--cg-ink-muted)]'
+                                        : 'text-[var(--cg-ink)]'
+                                    }`}
+                                  >
+                                    {td.text}
+                                  </span>
+                                  {td.subject && (
+                                    <span className="ml-auto text-[11px] text-[var(--cg-ink-muted)] shrink-0">
+                                      {td.subject}
+                                    </span>
+                                  )}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-              )}
+              </div>
             </div>
           )}
         </div>
@@ -1155,6 +1552,7 @@ export function SamsungCalendarView({
                 ) : (
                   selectedDayEvents.map((ev) => {
                     const prof = ev.professorId ? profMap.get(ev.professorId) : undefined;
+                    const badge = getCountdownBadge(ev, todayIso);
                     return (
                       <div
                         key={ev.id}
@@ -1172,9 +1570,18 @@ export function SamsungCalendarView({
                           style={{ backgroundColor: ev.color }}
                         />
                         <div className="min-w-0 flex-1">
-                          <div className="text-xs font-medium text-[var(--cg-ink)] truncate">
-                            {ev.sticker ? `${ev.sticker} ` : ''}
-                            {ev.title}
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="text-xs font-medium text-[var(--cg-ink)] truncate">
+                              {ev.sticker ? `${ev.sticker} ` : ''}
+                              {ev.title}
+                            </span>
+                            {badge && (
+                              <span
+                                className={`shrink-0 px-1.5 py-0.5 rounded-full text-[9.5px] font-mono font-semibold border ${badge.toneClass}`}
+                              >
+                                {badge.label}
+                              </span>
+                            )}
                           </div>
                           <div className="mt-0.5 text-[11px] text-[var(--cg-ink-muted)] truncate">
                             {ev.allDay

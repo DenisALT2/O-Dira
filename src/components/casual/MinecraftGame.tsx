@@ -3,16 +3,20 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   Backpack,
+  Clock,
   Compass,
   Feather,
   Flame,
+  FolderOpen,
   Hammer,
   Moon,
   Pause,
   Play,
   RefreshCw,
+  Save,
   Sun,
   Sunrise,
+  Trash2,
   Volume2,
   VolumeX,
   X,
@@ -45,6 +49,58 @@ interface MinecraftGameProps {
 
 type DayPhase = 'dia' | 'por_do_sol' | 'noite';
 type GamePhase = 'title' | 'playing' | 'paused';
+
+const WORLDS_STORAGE_KEY = 'odira_minecraft_worlds_v1';
+
+interface SavedVoxelWorld {
+  id: string;
+  name: string;
+  seed: number;
+  savedAt: string;
+  blockCount: number;
+  blocksPlaced: number;
+  blocksBroken: number;
+  playerPos: [number, number, number];
+  voxels: Array<[string, BlockId]>;
+}
+
+function loadSavedWorlds(): SavedVoxelWorld[] {
+  try {
+    const raw = localStorage.getItem(WORLDS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (w): w is SavedVoxelWorld =>
+        Boolean(
+          w &&
+            typeof w === 'object' &&
+            typeof (w as SavedVoxelWorld).id === 'string' &&
+            typeof (w as SavedVoxelWorld).name === 'string' &&
+            Array.isArray((w as SavedVoxelWorld).voxels)
+        )
+    );
+  } catch {
+    return [];
+  }
+}
+
+function persistSavedWorlds(list: SavedVoxelWorld[]): boolean {
+  try {
+    localStorage.setItem(WORLDS_STORAGE_KEY, JSON.stringify(list));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function formatDayClock(dayTime: number): string {
+  // dayTime 0..1 where 0.0 = 06:00, 0.25 = 12:00, 0.5 = 18:00, 0.75 = 00:00
+  const totalMinutes = Math.floor(((dayTime + 0.25) % 1) * 24 * 60);
+  const hh = String(Math.floor(totalMinutes / 60) % 24).padStart(2, '0');
+  const mm = String(totalMinutes % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
 
 interface BurstParticle {
   mesh: THREE.Mesh;
@@ -290,8 +346,13 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
   const [selectedSlot, setSelectedSlot] = useState(0); // 0..8
   const [hotbarIds, setHotbarIds] = useState<BlockId[]>(() => HOTBAR_BLOCKS.map((b) => b.id));
   const [inventoryOpen, setInventoryOpen] = useState(false);
+  const [worldsModalOpen, setWorldsModalOpen] = useState(false);
+  const [savedWorlds, setSavedWorlds] = useState<SavedVoxelWorld[]>(() => loadSavedWorlds());
+  const [worldNameInput, setWorldNameInput] = useState('');
   const [flyMode, setFlyMode] = useState(false);
   const [dayPhase, setDayPhase] = useState<DayPhase>('dia');
+  const [dayCycleRunning, setDayCycleRunning] = useState(true);
+  const [dayClock, setDayClock] = useState('12:00');
   const [blocksPlaced, setBlocksPlaced] = useState(0);
   const [blocksBroken, setBlocksBroken] = useState(0);
   const [coords, setCoords] = useState<[number, number, number]>([0, 6, 4]);
@@ -302,25 +363,41 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const phaseRef = useRef<GamePhase>('title');
+  const seedRef = useRef(42);
   const selectedSlotRef = useRef(0);
   const hotbarIdsRef = useRef<BlockId[]>(HOTBAR_BLOCKS.map((b) => b.id));
   const inventoryOpenRef = useRef(false);
+  const worldsModalOpenRef = useRef(false);
   const flyModeRef = useRef(false);
   const dayPhaseRef = useRef<DayPhase>('dia');
+  const dayCycleRunningRef = useRef(true);
+  const dayTimeRef = useRef(0.25); // 0.0=06:00, 0.25=12:00, 0.5=18:00, 0.75=00:00
   const worldRef = useRef<Map<string, BlockId>>(generateVoxelWorld(42));
   const rebuildWorldMeshRef = useRef<(() => void) | null>(null);
   const resetPlayerRef = useRef<((newSeed: number) => void) | null>(null);
+  const loadWorldRef = useRef<((world: SavedVoxelWorld) => void) | null>(null);
+  const getPlayerPosRef = useRef<(() => [number, number, number]) | null>(null);
   const spawnPresetRef = useRef<((kind: StructurePresetKind) => void) | null>(null);
   const detonateNearestTntRef = useRef<(() => void) | null>(null);
   const bestBlocksRef = useRef(bestBlocksPlaced);
   const blocksPlacedRef = useRef(0);
+  const blocksBrokenRef = useRef(0);
   const onRecordBlocksPlacedRef = useRef(onRecordBlocksPlaced);
+  const toastTimerRef = useRef<number | null>(null);
 
   const flashToast = useCallback((msg: string) => {
     setToastMsg(msg);
-    window.setTimeout(() => {
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
       setToastMsg((cur) => (cur === msg ? null : cur));
+      toastTimerRef.current = null;
     }, 2200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    };
   }, []);
 
   useEffect(() => {
@@ -332,6 +409,10 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
       }
     };
   }, [phase]);
+
+  useEffect(() => {
+    seedRef.current = seed;
+  }, [seed]);
 
   useEffect(() => {
     selectedSlotRef.current = selectedSlot;
@@ -346,12 +427,20 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
   }, [inventoryOpen]);
 
   useEffect(() => {
+    worldsModalOpenRef.current = worldsModalOpen;
+  }, [worldsModalOpen]);
+
+  useEffect(() => {
     flyModeRef.current = flyMode;
   }, [flyMode]);
 
   useEffect(() => {
     dayPhaseRef.current = dayPhase;
   }, [dayPhase]);
+
+  useEffect(() => {
+    dayCycleRunningRef.current = dayCycleRunning;
+  }, [dayCycleRunning]);
 
   useEffect(() => {
     bestBlocksRef.current = bestBlocksPlaced;
@@ -392,8 +481,22 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
 
   const cycleDayPhase = useCallback(() => {
     casualSfx.click();
-    setDayPhase((prev) => (prev === 'dia' ? 'por_do_sol' : prev === 'por_do_sol' ? 'noite' : 'dia'));
+    setDayPhase((prev) => {
+      const next = prev === 'dia' ? 'por_do_sol' : prev === 'por_do_sol' ? 'noite' : 'dia';
+      dayTimeRef.current = next === 'dia' ? 0.25 : next === 'por_do_sol' ? 0.5 : 0.78;
+      setDayClock(formatDayClock(dayTimeRef.current));
+      return next;
+    });
   }, []);
+
+  const handleToggleDayCycle = useCallback(() => {
+    casualSfx.click();
+    setDayCycleRunning((prev) => {
+      const next = !prev;
+      flashToast(next ? 'Ciclo Dia/Noite retomado' : 'Ciclo Dia/Noite pausado');
+      return next;
+    });
+  }, [flashToast]);
 
   const handleToggleMute = useCallback(() => {
     const next = !muted;
@@ -407,10 +510,76 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
     const nextSeed = Math.floor(Math.random() * 9000) + 100;
     setSeed(nextSeed);
     blocksPlacedRef.current = 0;
+    blocksBrokenRef.current = 0;
     setBlocksPlaced(0);
     setBlocksBroken(0);
     resetPlayerRef.current?.(nextSeed);
   }, []);
+
+  const handleSaveCurrentWorld = useCallback(
+    (overwriteId?: string) => {
+      const trimmed = worldNameInput.trim();
+      const existing = overwriteId ? savedWorlds.find((w) => w.id === overwriteId) : undefined;
+      const name = existing?.name || trimmed || `Mundo #${savedWorlds.length + 1}`;
+      const pos = getPlayerPosRef.current?.() ?? [0, 7, 4];
+      const voxels = Array.from(worldRef.current.entries());
+      const entry: SavedVoxelWorld = {
+        id: existing?.id || `mc_world_${Date.now()}`,
+        name: name.slice(0, 28),
+        seed: seedRef.current,
+        savedAt: new Date().toISOString(),
+        blockCount: voxels.length,
+        blocksPlaced: blocksPlacedRef.current,
+        blocksBroken: blocksBrokenRef.current,
+        playerPos: [
+          Number(pos[0].toFixed(2)),
+          Number(pos[1].toFixed(2)),
+          Number(pos[2].toFixed(2)),
+        ],
+        voxels,
+      };
+      const nextList = existing
+        ? savedWorlds.map((w) => (w.id === existing.id ? entry : w))
+        : [entry, ...savedWorlds].slice(0, 8);
+      if (!persistSavedWorlds(nextList)) {
+        flashToast('Espaço local cheio — exclua um mundo antigo para salvar.');
+        return;
+      }
+      setSavedWorlds(nextList);
+      setWorldNameInput('');
+      casualSfx.match();
+      flashToast(`Mundo "${entry.name}" salvo (${entry.blockCount} blocos)!`);
+    },
+    [flashToast, savedWorlds, worldNameInput]
+  );
+
+  const handleLoadWorld = useCallback(
+    (world: SavedVoxelWorld) => {
+      loadWorldRef.current?.(world);
+      setSeed(world.seed);
+      blocksPlacedRef.current = world.blocksPlaced || 0;
+      blocksBrokenRef.current = world.blocksBroken || 0;
+      setBlocksPlaced(world.blocksPlaced || 0);
+      setBlocksBroken(world.blocksBroken || 0);
+      setWorldsModalOpen(false);
+      setPhase('playing');
+      casualSfx.match();
+      flashToast(`Mundo "${world.name}" carregado!`);
+    },
+    [flashToast]
+  );
+
+  const handleDeleteWorld = useCallback(
+    (worldId: string) => {
+      const target = savedWorlds.find((w) => w.id === worldId);
+      const nextList = savedWorlds.filter((w) => w.id !== worldId);
+      persistSavedWorlds(nextList);
+      setSavedWorlds(nextList);
+      casualSfx.click();
+      if (target) flashToast(`Mundo "${target.name}" removido.`);
+    },
+    [flashToast, savedWorlds]
+  );
 
   const startPlaying = useCallback(() => {
     casualSfx.match();

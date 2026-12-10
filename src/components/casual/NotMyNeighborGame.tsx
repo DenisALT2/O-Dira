@@ -296,18 +296,40 @@ export function NotMyNeighborGame({
   const [phoneLog, setPhoneLog] = useState<string | null>(null);
   const [dialogText, setDialogText] = useState<string | null>(null);
   const [checks, setChecks] = useState({ rosto: false, id: false, selo: false, lista: false });
+  const [stampState, setStampState] = useState<{ kind: 'APROVADO' | 'NEGADO'; seq: number } | null>(null);
+  const [comparedResidentId, setComparedResidentId] = useState<string | null>(null);
+  const [inspectLens, setInspectLens] = useState(false);
 
   const visitor = shift.visitors[shift.currentIndex];
   const floorResidents = useMemo(
     () => BUILDING_RESIDENTS.filter((r) => r.floor === selectedFloor),
     [selectedFloor]
   );
+  const comparedResident = useMemo(
+    () => BUILDING_RESIDENTS.find((r) => r.id === comparedResidentId) ?? null,
+    [comparedResidentId]
+  );
+
+  // Subtle visual clues derived deterministically from the presented document
+  const documentClues = useMemo(() => {
+    if (!visitor) return { hasInkSmudge: false, idPatternOdd: false, aptMismatch: false };
+    const hasInkSmudge = !visitor.document.hasValidSeal;
+    const idPatternOdd = !/^DDD-\d{4}$/.test(visitor.document.shownIdNumber);
+    const aptMismatch = comparedResident
+      ? comparedResident.apartment !== visitor.document.shownApartment ||
+        comparedResident.idNumber !== visitor.document.shownIdNumber ||
+        comparedResident.name !== visitor.document.shownName
+      : false;
+    return { hasInkSmudge, idPatternOdd, aptMismatch };
+  }, [visitor, comparedResident]);
 
   const startNewShift = (shiftNumber: number) => {
     const fresh = createShift(shiftNumber);
     setShift({ ...fresh, status: 'inspecting' });
     setPhoneLog(null);
     setChecks({ rosto: false, id: false, selo: false, lista: false });
+    setStampState(null);
+    setComparedResidentId(null);
     setDialogText(fresh.visitors[0]?.greeting || null);
     casualSfx.switch();
   };
@@ -328,6 +350,10 @@ export function NotMyNeighborGame({
 
   const handleDecision = (decision: 'allow' | 'ddd') => {
     if (!visitor || shift.status !== 'inspecting') return;
+    setStampState((prev) => ({
+      kind: decision === 'allow' ? 'APROVADO' : 'NEGADO',
+      seq: (prev?.seq ?? 0) + 1,
+    }));
     const next = evaluateVisitorDecision(shift, decision);
     setShift(next);
     if (next.status === 'jumpscare') {
@@ -345,6 +371,8 @@ export function NotMyNeighborGame({
     const next = advanceToNextVisitor(shift);
     setShift(next);
     setPhoneLog(null);
+    setStampState(null);
+    setComparedResidentId(null);
     setChecks({ rosto: false, id: false, selo: false, lista: false });
     if (next.status === 'shift_complete') {
       casualSfx.victory();
@@ -464,13 +492,51 @@ export function NotMyNeighborGame({
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-stretch">
                 {/* Glass Window */}
                 <div className="sm:col-span-5 flex flex-col items-center justify-center rounded-xl border-2 border-stone-700 bg-[#10130F] p-4 relative">
-                  <div className="text-[11px] font-mono text-stone-400 mb-2">JANELA DA PORTARIA</div>
+                  <div className="w-full flex items-center justify-between text-[10px] font-mono text-stone-400 mb-2">
+                    <span>JANELA DA PORTARIA</span>
+                    <button
+                      type="button"
+                      onClick={() => setInspectLens((v) => !v)}
+                      className={`px-2 py-0.5 rounded border text-[10px] font-semibold transition-colors cursor-pointer ${
+                        inspectLens
+                          ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                          : 'border-stone-700 bg-stone-900 text-stone-400 hover:text-stone-200'
+                      }`}
+                    >
+                      {inspectLens ? 'Lupa ON' : 'Lupa'}
+                    </button>
+                  </div>
                   {visitor && (
-                    <ResidentPortraitSvg
-                      appearance={visitor.appearance}
-                      size={164}
-                      dimmed={shift.status !== 'inspecting'}
-                    />
+                    <div className={`flex items-center justify-center gap-2 ${comparedResident ? 'flex-row' : 'flex-col'}`}>
+                      <div className="flex flex-col items-center">
+                        <ResidentPortraitSvg
+                          appearance={visitor.appearance}
+                          size={comparedResident ? 116 : 164}
+                          dimmed={shift.status !== 'inspecting'}
+                        />
+                        {comparedResident && (
+                          <span className="mt-1 text-[9px] font-mono text-stone-400">VISITANTE</span>
+                        )}
+                      </div>
+                      {comparedResident && (
+                        <div className="flex flex-col items-center">
+                          <div className="relative">
+                            <ResidentPortraitSvg appearance={comparedResident.appearance} size={116} />
+                            <button
+                              type="button"
+                              onClick={() => setComparedResidentId(null)}
+                              className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-stone-900 border border-stone-600 text-[10px] text-stone-200 hover:bg-rose-600 cursor-pointer"
+                              title="Fechar comparação"
+                            >
+                              ×
+                            </button>
+                          </div>
+                          <span className="mt-1 text-[9px] font-mono text-amber-300 truncate max-w-[116px]">
+                            FICHA: {comparedResident.name.split(' ')[0]}
+                          </span>
+                        </div>
+                      )}
+                    </div>
                   )}
                   {shift.status !== 'inspecting' && (
                     <div className="mt-2 text-xs font-semibold text-amber-300 text-center">
@@ -484,8 +550,39 @@ export function NotMyNeighborGame({
                 {/* Presented Documents */}
                 <div className="sm:col-span-7 flex flex-col justify-between gap-3">
                   {visitor && (
-                    <div className="rounded-xl border border-amber-900/50 bg-[#252118] p-4 space-y-2.5 text-stone-100">
-                      <div className="flex items-center justify-between border-b border-amber-800/40 pb-2">
+                    <div className="relative overflow-hidden rounded-xl border border-amber-900/50 bg-[#252118] p-4 space-y-2.5 text-stone-100">
+                      {/* Subtle Coffee/Ink Stain Clues on paper */}
+                      <div
+                        className="pointer-events-none absolute -top-4 -right-4 w-20 h-20 rounded-full border-4 border-amber-900/20 opacity-45"
+                        aria-hidden="true"
+                      />
+                      {documentClues.hasInkSmudge && (
+                        <div
+                          className="pointer-events-none absolute top-7 right-6 w-12 h-5 rounded-full bg-rose-950/60 blur-[2px] -rotate-6"
+                          title="Mancha suspeita sobre a área do selo"
+                          aria-hidden="true"
+                        />
+                      )}
+
+                      {/* Animated Physical Rubber Stamp */}
+                      {stampState && (
+                        <div
+                          key={stampState.seq}
+                          className={`pointer-events-none absolute inset-0 z-10 flex items-center justify-center`}
+                        >
+                          <div
+                            className={`px-5 py-2 rounded-lg border-4 font-mono font-black tracking-[0.22em] text-xl uppercase -rotate-12 shadow-lg transition-transform duration-200 scale-100 ${
+                              stampState.kind === 'APROVADO'
+                                ? 'border-emerald-400/90 text-emerald-300 bg-emerald-950/75 shadow-emerald-950/60'
+                                : 'border-rose-500/90 text-rose-300 bg-rose-950/80 shadow-rose-950/60'
+                            }`}
+                          >
+                            {stampState.kind}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between border-b border-amber-800/40 pb-2 relative">
                         <span className="text-xs font-mono tracking-wider text-amber-300">
                           IDENTIDADE APRESENTADA
                         </span>
@@ -498,7 +595,7 @@ export function NotMyNeighborGame({
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-y-2 text-xs">
+                      <div className="grid grid-cols-2 gap-y-2 text-xs relative">
                         <div>
                           <div className="text-stone-400">Nome</div>
                           <div className="font-semibold text-sm text-stone-50">
@@ -513,7 +610,13 @@ export function NotMyNeighborGame({
                         </div>
                         <div>
                           <div className="text-stone-400">Nº Registro</div>
-                          <div className="font-semibold font-mono text-stone-100">
+                          <div
+                            className={`font-semibold font-mono ${
+                              inspectLens && (documentClues.idPatternOdd || documentClues.aptMismatch)
+                                ? 'text-rose-300 underline decoration-wavy'
+                                : 'text-stone-100'
+                            }`}
+                          >
                             {visitor.document.shownIdNumber}
                           </div>
                         </div>
@@ -524,6 +627,42 @@ export function NotMyNeighborGame({
                           </div>
                         </div>
                       </div>
+
+                      {inspectLens && (
+                        <div className="pt-2 border-t border-amber-800/30 flex flex-wrap gap-1.5 text-[10px] font-mono">
+                          <span
+                            className={`px-2 py-0.5 rounded ${
+                              documentClues.hasInkSmudge
+                                ? 'bg-rose-950/80 text-rose-300 border border-rose-700/50'
+                                : 'bg-emerald-950/60 text-emerald-300'
+                            }`}
+                          >
+                            {documentClues.hasInkSmudge ? 'Pista: borrão no selo' : 'Selo nítido'}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded ${
+                              documentClues.idPatternOdd
+                                ? 'bg-rose-950/80 text-rose-300 border border-rose-700/50'
+                                : 'bg-stone-900 text-stone-300'
+                            }`}
+                          >
+                            {documentClues.idPatternOdd ? 'Pista: formato ID atípico' : 'Padrão ID DDD-####'}
+                          </span>
+                          {comparedResident && (
+                            <span
+                              className={`px-2 py-0.5 rounded ${
+                                documentClues.aptMismatch
+                                  ? 'bg-rose-950/80 text-rose-300 border border-rose-700/50'
+                                  : 'bg-emerald-950/60 text-emerald-300'
+                              }`}
+                            >
+                              {documentClues.aptMismatch
+                                ? 'Divergência c/ Ficha selecionada!'
+                                : 'Dados batem c/ Ficha'}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -696,33 +835,55 @@ export function NotMyNeighborGame({
               </div>
 
               <div className="flex-1 overflow-y-auto space-y-3 pr-1">
-                {floorResidents.map((res) => (
-                  <div
-                    key={res.id}
-                    className="flex items-center gap-3 p-3 rounded-xl border border-stone-800 bg-[#141813]"
-                  >
-                    <ResidentPortraitSvg appearance={res.appearance} size={86} />
-                    <div className="min-w-0 flex-1 space-y-1 text-xs">
-                      <div className="font-semibold text-sm text-stone-100 truncate">
-                        {res.name}
-                      </div>
-                      <div className="text-amber-300 font-mono">
-                        Apto {res.apartment} · {res.idNumber}
-                      </div>
-                      <div className="text-stone-400">{res.occupation}</div>
-                      <div className="text-[11px] text-stone-400">
-                        Acessório:{' '}
-                        <span className="text-stone-200">
-                          {ACCESSORY_LABEL[res.appearance.accessory]}
-                        </span>{' '}
-                        · Traço:{' '}
-                        <span className="text-stone-200">
-                          {FEATURE_LABEL[res.appearance.facialFeature]}
-                        </span>
+                {floorResidents.map((res) => {
+                  const isComparing = comparedResidentId === res.id;
+                  return (
+                    <div
+                      key={res.id}
+                      className={`flex items-center gap-3 p-3 rounded-xl border transition-colors ${
+                        isComparing
+                          ? 'border-amber-400/80 bg-amber-950/25'
+                          : 'border-stone-800 bg-[#141813]'
+                      }`}
+                    >
+                      <ResidentPortraitSvg appearance={res.appearance} size={86} />
+                      <div className="min-w-0 flex-1 space-y-1 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="font-semibold text-sm text-stone-100 truncate">
+                            {res.name}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setComparedResidentId((prev) => (prev === res.id ? null : res.id))
+                            }
+                            className={`px-2 py-0.5 rounded text-[10px] font-semibold border transition-colors cursor-pointer shrink-0 ${
+                              isComparing
+                                ? 'bg-amber-500 text-stone-950 border-amber-400'
+                                : 'bg-stone-900 text-amber-300 border-stone-700 hover:border-amber-500/60'
+                            }`}
+                          >
+                            {isComparing ? 'Comparando' : 'Comparar foto'}
+                          </button>
+                        </div>
+                        <div className="text-amber-300 font-mono">
+                          Apto {res.apartment} · {res.idNumber}
+                        </div>
+                        <div className="text-stone-400">{res.occupation}</div>
+                        <div className="text-[11px] text-stone-400">
+                          Acessório:{' '}
+                          <span className="text-stone-200">
+                            {ACCESSORY_LABEL[res.appearance.accessory]}
+                          </span>{' '}
+                          · Traço:{' '}
+                          <span className="text-stone-200">
+                            {FEATURE_LABEL[res.appearance.facialFeature]}
+                          </span>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </>
           ) : (

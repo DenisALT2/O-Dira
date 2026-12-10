@@ -110,7 +110,9 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
   const [recording, setRecording] = useState(false);
   const [playhead, setPlayhead] = useState(0);
   const [waveZoom, setWaveZoom] = useState(1);
-  const [hoverMode, setHoverMode] = useState<'scrub' | 'trimStart' | 'trimEnd'>('scrub');
+  const [hoverMode, setHoverMode] = useState<
+    'scrub' | 'trimStart' | 'trimEnd' | 'fadeIn' | 'fadeOut'
+  >('scrub');
   const [history, setHistory] = useState<StudioAudioTrackMeta[]>([]);
 
   const fileRef = useRef<HTMLInputElement>(null);
@@ -124,50 +126,111 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
     high: BiquadFilterNode;
   } | null>(null);
   const rafRef = useRef<number>(0);
-  const startClockRef = useRef<number>(0);
-  const startOffsetRef = useRef<number>(0);
+  const lastClockRef = useRef<number>(0);
+  const playheadRef = useRef<number>(0);
+  const liveSpeedRef = useRef<number>(1);
+  const liveLoopRef = useRef<boolean>(false);
+  const liveTrimRef = useRef<{ start: number; end: number }>({ start: 0, end: 1 });
   const recorderRef = useRef<MediaRecorder | null>(null);
-  const waveDragRef = useRef<'scrub' | 'trimStart' | 'trimEnd' | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const mountedRef = useRef<boolean>(true);
+  const waveDragRef = useRef<'scrub' | 'trimStart' | 'trimEnd' | 'fadeIn' | 'fadeOut' | null>(null);
 
   const track = project.audioTrack;
+  liveSpeedRef.current = track?.speed ?? 1;
+  liveLoopRef.current = Boolean(track?.loop);
+  liveTrimRef.current = {
+    start: track?.trimStart ?? 0,
+    end: track?.trimEnd ?? audioBuffer?.duration ?? 1,
+  };
 
   const ensureAudioCtx = () => {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!ctxRef.current) {
-      ctxRef.current = new AudioContext();
+      ctxRef.current = new AudioCtx();
     }
     if (ctxRef.current.state === 'suspended') {
-      void ctxRef.current.resume();
+      void ctxRef.current.resume().catch(() => {});
     }
     return ctxRef.current;
   };
 
   const stopPlayback = useCallback(() => {
-    cancelAnimationFrame(rafRef.current);
-    rafRef.current = 0;
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+    }
     if (sourceRef.current) {
       try {
         sourceRef.current.onended = null;
         sourceRef.current.stop();
         sourceRef.current.disconnect();
       } catch {
-        // ignore
+        // ignore already-stopped nodes
       }
       sourceRef.current = null;
     }
-    liveNodesRef.current = null;
+    if (liveNodesRef.current) {
+      try {
+        liveNodesRef.current.low.disconnect();
+        liveNodesRef.current.mid.disconnect();
+        liveNodesRef.current.high.disconnect();
+        liveNodesRef.current.gain.disconnect();
+      } catch {
+        // ignore
+      }
+      liveNodesRef.current = null;
+    }
     setPlaying(false);
   }, []);
 
-  // Close AudioContext and stop recorder cleanly on unmount
+  // Strict cleanup of AudioContext, AudioBufferSourceNode, MediaRecorder, MediaStream tracks & RAF on unmount
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
-      cancelAnimationFrame(rafRef.current);
-      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      mountedRef.current = false;
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = 0;
+      }
+      if (sourceRef.current) {
         try {
-          recorderRef.current.stop();
+          sourceRef.current.onended = null;
+          sourceRef.current.stop();
+          sourceRef.current.disconnect();
         } catch {
           // ignore
         }
+        sourceRef.current = null;
+      }
+      if (liveNodesRef.current) {
+        try {
+          liveNodesRef.current.low.disconnect();
+          liveNodesRef.current.mid.disconnect();
+          liveNodesRef.current.high.disconnect();
+          liveNodesRef.current.gain.disconnect();
+        } catch {
+          // ignore
+        }
+        liveNodesRef.current = null;
+      }
+      if (recorderRef.current) {
+        try {
+          recorderRef.current.ondataavailable = null;
+          recorderRef.current.onstop = null;
+          if (recorderRef.current.state !== 'inactive') {
+            recorderRef.current.stop();
+          }
+        } catch {
+          // ignore
+        }
+        recorderRef.current = null;
+      }
+      if (mediaStreamRef.current) {
+        mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current = null;
       }
       if (ctxRef.current) {
         void ctxRef.current.close().catch(() => {});
@@ -176,7 +239,7 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
     };
   }, []);
 
-  // Apply real-time gain / EQ / speed tweaks while playing
+  // Apply real-time gain / EQ / pitch-speed / loop tweaks while playing
   useEffect(() => {
     if (!playing || !track || !liveNodesRef.current) return;
     const { gain, low, mid, high } = liveNodesRef.current;
@@ -187,8 +250,22 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
     high.gain.setTargetAtTime(track.eqHigh, now, 0.02);
     if (sourceRef.current) {
       sourceRef.current.playbackRate.setTargetAtTime(track.speed, now, 0.02);
+      sourceRef.current.loop = track.loop;
+      sourceRef.current.loopStart = track.trimStart;
+      sourceRef.current.loopEnd = Math.max(track.trimStart + 0.05, track.trimEnd);
     }
-  }, [playing, track?.gain, track?.eqLow, track?.eqMid, track?.eqHigh, track?.speed, track]);
+  }, [
+    playing,
+    track?.gain,
+    track?.eqLow,
+    track?.eqMid,
+    track?.eqHigh,
+    track?.speed,
+    track?.loop,
+    track?.trimStart,
+    track?.trimEnd,
+    track,
+  ]);
 
   // Load saved blob
   useEffect(() => {
@@ -200,16 +277,19 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
     }
     (async () => {
       const blob = await getBlob(track.blobId!);
-      if (!blob || !active) return;
+      if (!blob || !active || !mountedRef.current) return;
       const arr = await blob.arrayBuffer();
+      if (!active || !mountedRef.current) return;
       const actx = ensureAudioCtx();
       const decoded = await actx.decodeAudioData(arr.slice(0));
-      if (active) {
+      if (active && mountedRef.current) {
         setAudioBuffer(decoded);
-        setPlayhead(track.trimStart || 0);
+        const startPos = track.trimStart || 0;
+        playheadRef.current = startPos;
+        setPlayhead(startPos);
       }
     })().catch(() => {
-      if (active) setAudioBuffer(null);
+      if (active && mountedRef.current) setAudioBuffer(null);
     });
     return () => {
       active = false;
@@ -218,7 +298,7 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [track?.blobId]);
 
-  // Draw waveform canvas
+  // Draw waveform canvas with trim handles & interactive Fade-In / Fade-Out curves
   useEffect(() => {
     const canvas = waveRef.current;
     if (!canvas) return;
@@ -244,6 +324,12 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
     const dur = Math.max(0.01, audioBuffer.duration);
     const startX = (track.trimStart / dur) * w;
     const endX = (track.trimEnd / dur) * w;
+    const trimSpanSec = Math.max(0.05, track.trimEnd - track.trimStart);
+    const maxFadeSrcSec = trimSpanSec * 0.5;
+    const fadeInSrcSec = Math.min(maxFadeSrcSec, Math.max(0, track.fadeIn * track.speed));
+    const fadeOutSrcSec = Math.min(maxFadeSrcSec, Math.max(0, track.fadeOut * track.speed));
+    const fadeInEndX = startX + (fadeInSrcSec / dur) * w;
+    const fadeOutStartX = endX - (fadeOutSrcSec / dur) * w;
 
     for (let x = 0; x < w; x++) {
       let min = 1;
@@ -255,25 +341,110 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
         if (v > max) max = v;
       }
       const inRange = x >= startX && x <= endX;
+      // Preview effective fade envelope directly on waveform bars
+      let fadeFactor = 1;
+      if (inRange && fadeInEndX > startX && x < fadeInEndX) {
+        fadeFactor *= Math.max(0.05, (x - startX) / (fadeInEndX - startX));
+      }
+      if (inRange && fadeOutStartX < endX && x > fadeOutStartX) {
+        fadeFactor *= Math.max(0.05, (endX - x) / (endX - fadeOutStartX));
+      }
       ctx.fillStyle = inRange ? '#60A5FA' : 'rgba(100,116,139,0.28)';
-      const yTop = mid - max * mid * 0.88 * Math.min(1.2, track.gain);
-      const yBot = mid - min * mid * 0.88 * Math.min(1.2, track.gain);
+      const ampScale = Math.min(1.25, track.gain) * fadeFactor;
+      const yTop = mid - max * mid * 0.88 * ampScale;
+      const yBot = mid - min * mid * 0.88 * ampScale;
       ctx.fillRect(x, Math.max(2, yTop), 1.5, Math.max(2, yBot - yTop));
     }
 
-    // Trim markers + draggable grab handles
-    ctx.fillStyle = 'rgba(59,130,246,0.12)';
+    // Active trimmed region highlight
+    ctx.fillStyle = 'rgba(59,130,246,0.11)';
     ctx.fillRect(startX, 0, Math.max(0, endX - startX), h);
+
+    // Shaded triangular Fade-In overlay + curve line
+    if (fadeInEndX > startX + 1) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(245,158,11,0.20)';
+      ctx.beginPath();
+      ctx.moveTo(startX, 0);
+      ctx.lineTo(fadeInEndX, 0);
+      ctx.lineTo(startX, h);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(startX, h);
+      ctx.lineTo(fadeInEndX, 0);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Shaded triangular Fade-Out overlay + curve line
+    if (fadeOutStartX < endX - 1) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(245,158,11,0.20)';
+      ctx.beginPath();
+      ctx.moveTo(fadeOutStartX, 0);
+      ctx.lineTo(endX, 0);
+      ctx.lineTo(endX, h);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(fadeOutStartX, 0);
+      ctx.lineTo(endX, h);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Trim markers + bottom grab tabs
     ctx.fillStyle = '#3B82F6';
     ctx.fillRect(startX, 0, 2.5, h);
     ctx.fillRect(Math.max(0, endX - 2.5), 0, 2.5, h);
 
-    // Top/bottom handle tabs for visual affordance
     ctx.fillStyle = '#60A5FA';
-    ctx.fillRect(startX, 0, 10, 14);
-    ctx.fillRect(startX, h - 14, 10, 14);
-    ctx.fillRect(Math.max(0, endX - 10), 0, 10, 14);
-    ctx.fillRect(Math.max(0, endX - 10), h - 14, 10, 14);
+    ctx.fillRect(startX, h - 16, 11, 16);
+    ctx.fillRect(Math.max(0, endX - 11), h - 16, 11, 16);
+
+    // Interactive Fade-In / Fade-Out top handles
+    const fadeInHandleX = Math.min(endX - 24, Math.max(startX + 13, fadeInEndX));
+    const fadeOutHandleX = Math.max(startX + 24, Math.min(endX - 13, fadeOutStartX));
+
+    const drawFadeHandle = (hx: number, active: boolean, label: string) => {
+      ctx.save();
+      ctx.fillStyle = active ? '#FBBF24' : '#F59E0B';
+      ctx.strokeStyle = '#0E1116';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(hx, 4);
+      ctx.lineTo(hx + 7, 11);
+      ctx.lineTo(hx, 18);
+      ctx.lineTo(hx - 7, 11);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FEF3C7';
+      ctx.font = '600 9px ui-monospace, SFMono-Regular, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, hx, 29);
+      ctx.restore();
+    };
+
+    if (endX - startX > 36) {
+      drawFadeHandle(
+        fadeInHandleX,
+        hoverMode === 'fadeIn' || waveDragRef.current === 'fadeIn',
+        track.fadeIn > 0 ? `${track.fadeIn.toFixed(1)}s` : 'FI'
+      );
+      drawFadeHandle(
+        fadeOutHandleX,
+        hoverMode === 'fadeOut' || waveDragRef.current === 'fadeOut',
+        track.fadeOut > 0 ? `${track.fadeOut.toFixed(1)}s` : 'FO'
+      );
+    }
 
     // Playhead
     const px = (playhead / dur) * w;
@@ -285,15 +456,19 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
     ctx.lineTo(px, 7);
     ctx.closePath();
     ctx.fill();
-  }, [audioBuffer, playhead, track, waveZoom]);
+  }, [audioBuffer, hoverMode, playhead, track, waveZoom]);
 
   const loadAudioBlob = async (blob: Blob, name: string) => {
+    if (!mountedRef.current) return;
     const actx = ensureAudioCtx();
     const arr = await blob.arrayBuffer();
+    if (!mountedRef.current) return;
     const decoded = await actx.decodeAudioData(arr.slice(0));
+    if (!mountedRef.current) return;
     const blobId = `audio_${project.id}_${Date.now()}`;
     if (track?.blobId) await deleteBlob(track.blobId);
     await saveBlob(blobId, blob);
+    if (!mountedRef.current) return;
     const meta: StudioAudioTrackMeta = {
       id: generateId('aud'),
       name,
@@ -311,6 +486,7 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
       loop: false,
     };
     setAudioBuffer(decoded);
+    playheadRef.current = 0;
     setPlayhead(0);
     onUpdate({ audioTrack: meta });
     onNotify(`"${name}" pronto.`);
@@ -337,6 +513,7 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
     [onUpdate, pushHistory, track]
   );
 
+  // Normalize peak amplitude of decoded AudioBuffer to -1 dBFS (~0.8913) without clipping
   const normalizePeak = useCallback(() => {
     if (!audioBuffer || !track) return;
     const sr = audioBuffer.sampleRate;
@@ -351,12 +528,15 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
       }
     }
     if (peak < 0.001) {
-      onNotify('Trecho silencioso.');
+      onNotify('Trecho silencioso — nada para normalizar.');
       return;
     }
-    const targetGain = Math.min(2, Math.max(0.1, +(0.96 / peak).toFixed(2)));
+    const targetPeakMinus1Db = Math.pow(10, -1 / 20); // -1.0 dBFS ≈ 0.89125
+    const rawGain = targetPeakMinus1Db / peak;
+    const targetGain = Math.min(2.5, Math.max(0.1, Number(rawGain.toFixed(2))));
+    const peakDb = (20 * Math.log10(peak)).toFixed(1);
     updateTrack({ gain: targetGain }, true);
-    onNotify(`Volume normalizado (${Math.round(targetGain * 100)}%).`);
+    onNotify(`Ganho normalizado para -1 dBFS (pico ${peakDb} dB → ${Math.round(targetGain * 100)}%).`);
   }, [audioBuffer, onNotify, track, updateTrack]);
 
   const removeTrack = useCallback(async () => {
@@ -413,8 +593,8 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
     }
 
     src.connect(low).connect(mid).connect(high).connect(gainNode).connect(actx.destination);
-    startClockRef.current = now;
-    startOffsetRef.current = offset;
+    lastClockRef.current = now;
+    playheadRef.current = offset;
     sourceRef.current = src;
     liveNodesRef.current = { gain: gainNode, low, mid, high };
     setPlaying(true);
@@ -424,22 +604,32 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
     } else {
       src.start(0, offset, Math.max(0.05, track.trimEnd - offset));
       src.onended = () => {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = 0;
+        if (rafRef.current) {
+          cancelAnimationFrame(rafRef.current);
+          rafRef.current = 0;
+        }
         sourceRef.current = null;
         liveNodesRef.current = null;
-        setPlaying(false);
-        setPlayhead(track.trimStart);
+        if (mountedRef.current) {
+          setPlaying(false);
+          playheadRef.current = liveTrimRef.current.start;
+          setPlayhead(liveTrimRef.current.start);
+        }
       };
     }
 
     const tick = () => {
-      if (!sourceRef.current) return;
-      const elapsed = (actx.currentTime - startClockRef.current) * track.speed;
-      const segLen = Math.max(0.05, track.trimEnd - track.trimStart);
-      const next = track.loop
-        ? track.trimStart + ((startOffsetRef.current - track.trimStart + elapsed) % segLen)
-        : Math.min(track.trimEnd, startOffsetRef.current + elapsed);
+      if (!sourceRef.current || !mountedRef.current) return;
+      const nowClock = actx.currentTime;
+      const dt = Math.max(0, nowClock - lastClockRef.current);
+      lastClockRef.current = nowClock;
+      const { start, end } = liveTrimRef.current;
+      const segLen = Math.max(0.05, end - start);
+      const rawNext = playheadRef.current + dt * liveSpeedRef.current;
+      const next = liveLoopRef.current
+        ? start + ((((rawNext - start) % segLen) + segLen) % segLen)
+        : Math.min(end, rawNext);
+      playheadRef.current = next;
       setPlayhead(next);
       rafRef.current = requestAnimationFrame(tick);
     };
@@ -454,6 +644,11 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      mediaStreamRef.current = stream;
       const chunks: BlobPart[] = [];
       const rec = new MediaRecorder(stream);
       rec.ondataavailable = (e) => {
@@ -461,6 +656,11 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
       };
       rec.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
+        if (mediaStreamRef.current === stream) {
+          mediaStreamRef.current = null;
+        }
+        recorderRef.current = null;
+        if (!mountedRef.current) return;
         const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
         void loadAudioBlob(blob, `Gravação ${new Date().toLocaleTimeString('pt-BR')}`);
       };
@@ -543,15 +743,21 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
       else startPlayback();
     } else if (e.key === 'Home') {
       e.preventDefault();
+      playheadRef.current = track.trimStart;
       setPlayhead(track.trimStart);
     } else if (e.key === 'End') {
       e.preventDefault();
+      playheadRef.current = track.trimEnd;
       setPlayhead(track.trimEnd);
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
       const step = e.shiftKey ? 5 : 1;
       const delta = e.key === 'ArrowLeft' ? -step : step;
-      setPlayhead((p) => Math.max(0, Math.min(audioBuffer.duration, +(p + delta).toFixed(2))));
+      setPlayhead((p) => {
+        const next = Math.max(0, Math.min(audioBuffer.duration, +(p + delta).toFixed(2)));
+        playheadRef.current = next;
+        return next;
+      });
     } else if (!mod && lower === 'i') {
       const next = Math.max(0, Math.min(track.trimEnd - 0.1, +playhead.toFixed(2)));
       updateTrack({ trimStart: next }, true);
@@ -569,16 +775,39 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const getWaveHit = (clientX: number, el: HTMLCanvasElement) => {
+  const getWaveHit = (clientX: number, clientY: number, el: HTMLCanvasElement) => {
     const rect = el.getBoundingClientRect();
     const relX = Math.max(0, Math.min(rect.width, clientX - rect.left));
+    const relY = Math.max(0, Math.min(rect.height, clientY - rect.top));
     const ratio = relX / Math.max(1, rect.width);
     const dur = Math.max(0.01, audioBuffer?.duration || 1);
     const time = ratio * dur;
     if (!track) return { mode: 'scrub' as const, time };
+
     const startPx = (track.trimStart / dur) * rect.width;
     const endPx = (track.trimEnd / dur) * rect.width;
-    const tol = 12;
+    const trimSpanSec = Math.max(0.05, track.trimEnd - track.trimStart);
+    const maxFadeSrcSec = trimSpanSec * 0.5;
+    const fadeInSrcSec = Math.min(maxFadeSrcSec, Math.max(0, track.fadeIn * track.speed));
+    const fadeOutSrcSec = Math.min(maxFadeSrcSec, Math.max(0, track.fadeOut * track.speed));
+    const fadeInPx = startPx + (fadeInSrcSec / dur) * rect.width;
+    const fadeOutPx = endPx - (fadeOutSrcSec / dur) * rect.width;
+
+    // Top fade handle hit zone (first 32px vertically)
+    if (relY <= 34 && endPx - startPx > 32) {
+      const fadeInHandlePx = Math.min(endPx - 20, Math.max(startPx + 12, fadeInPx));
+      const fadeOutHandlePx = Math.max(startPx + 20, Math.min(endPx - 12, fadeOutPx));
+      const distIn = Math.abs(relX - fadeInHandlePx);
+      const distOut = Math.abs(relX - fadeOutHandlePx);
+      if (distIn <= 14 && distIn <= distOut) {
+        return { mode: 'fadeIn' as const, time };
+      }
+      if (distOut <= 14) {
+        return { mode: 'fadeOut' as const, time };
+      }
+    }
+
+    const tol = 11;
     if (Math.abs(relX - startPx) <= tol && Math.abs(relX - startPx) <= Math.abs(relX - endPx)) {
       return { mode: 'trimStart' as const, time };
     }
@@ -590,12 +819,18 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
 
   const handleWavePointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
     if (e.button === 2 || !audioBuffer || !track) return;
-    const hit = getWaveHit(e.clientX, e.currentTarget);
+    const hit = getWaveHit(e.clientX, e.clientY, e.currentTarget);
     waveDragRef.current = hit.mode;
     e.currentTarget.setPointerCapture(e.pointerId);
-    if (hit.mode === 'trimStart' || hit.mode === 'trimEnd') {
+    if (
+      hit.mode === 'trimStart' ||
+      hit.mode === 'trimEnd' ||
+      hit.mode === 'fadeIn' ||
+      hit.mode === 'fadeOut'
+    ) {
       pushHistory();
     } else {
+      playheadRef.current = hit.time;
       setPlayhead(hit.time);
     }
   };
@@ -604,7 +839,7 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
     if (!audioBuffer || !track) return;
     const drag = waveDragRef.current;
     if (!drag) {
-      setHoverMode(getWaveHit(e.clientX, e.currentTarget).mode);
+      setHoverMode(getWaveHit(e.clientX, e.clientY, e.currentTarget).mode);
       return;
     }
     const rect = e.currentTarget.getBoundingClientRect();
@@ -613,12 +848,33 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
     if (drag === 'trimStart') {
       const next = Math.max(0, Math.min(track.trimEnd - 0.1, t));
       updateTrack({ trimStart: next });
-      if (playhead < next) setPlayhead(next);
+      if (playhead < next) {
+        playheadRef.current = next;
+        setPlayhead(next);
+      }
     } else if (drag === 'trimEnd') {
       const next = Math.min(audioBuffer.duration, Math.max(track.trimStart + 0.1, t));
       updateTrack({ trimEnd: next });
-      if (playhead > next) setPlayhead(next);
+      if (playhead > next) {
+        playheadRef.current = next;
+        setPlayhead(next);
+      }
+    } else if (drag === 'fadeIn') {
+      const maxFadeSec = Math.min(5, ((track.trimEnd - track.trimStart) / Math.max(0.5, track.speed)) * 0.5);
+      const nextFade = Math.max(
+        0,
+        Math.min(maxFadeSec, +((t - track.trimStart) / Math.max(0.5, track.speed)).toFixed(2))
+      );
+      updateTrack({ fadeIn: nextFade });
+    } else if (drag === 'fadeOut') {
+      const maxFadeSec = Math.min(5, ((track.trimEnd - track.trimStart) / Math.max(0.5, track.speed)) * 0.5);
+      const nextFade = Math.max(
+        0,
+        Math.min(maxFadeSec, +((track.trimEnd - t) / Math.max(0.5, track.speed)).toFixed(2))
+      );
+      updateTrack({ fadeOut: nextFade });
     } else {
+      playheadRef.current = t;
       setPlayhead(t);
     }
   };
@@ -719,11 +975,12 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
                 <button
                   type="button"
                   onClick={normalizePeak}
-                  title="Normalizar volume"
-                  aria-label="Normalizar volume"
-                  className="p-2 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-accent-text)]"
+                  title="Normalizar Ganho (-1 dBFS)"
+                  aria-label="Normalizar Ganho"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[11px] font-medium text-[var(--cg-ink)] hover:border-[var(--cg-accent)] hover:text-[var(--cg-accent-text)] cursor-pointer"
                 >
-                  <Activity className="w-3.5 h-3.5" />
+                  <Activity className="w-3.5 h-3.5 text-amber-400" />
+                  <span className="hidden sm:inline">Normalizar Ganho</span>
                 </button>
                 <button
                   type="button"
@@ -759,137 +1016,159 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
               </div>
             </div>
 
-            {/* Interactive Zoomable Waveform with Draggable Trim Handles */}
-            <div
-              onWheel={(e) => {
-                if (e.ctrlKey || e.metaKey) {
-                  e.preventDefault();
-                  setWaveZoom((z) =>
-                    Math.max(1, Math.min(4, +(z + (e.deltaY < 0 ? 0.5 : -0.5)).toFixed(1)))
-                  );
-                }
-              }}
-              className="overflow-x-auto rounded-xl border border-[var(--cg-border)] bg-[#0E1116]"
-            >
-              <canvas
-                ref={waveRef}
-                width={Math.round(900 * waveZoom)}
-                height={180}
-                onPointerDown={handleWavePointerDown}
-                onPointerMove={handleWavePointerMove}
-                onPointerUp={handleWavePointerUp}
-                onPointerCancel={handleWavePointerUp}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  const hit = getWaveHit(e.clientX, e.currentTarget);
-                  const t = +hit.time.toFixed(2);
-                  openMenu(
-                    e,
-                    [
-                      {
-                        id: 'in',
-                        label: `Definir início (${formatDuration(t)})`,
-                        icon: <Scissors className="w-3.5 h-3.5" />,
-                        shortcut: 'I',
-                        onSelect: () =>
-                          updateTrack(
-                            { trimStart: Math.max(0, Math.min(track.trimEnd - 0.1, t)) },
-                            true
-                          ),
-                      },
-                      {
-                        id: 'out',
-                        label: `Definir fim (${formatDuration(t)})`,
-                        icon: <Scissors className="w-3.5 h-3.5" />,
-                        shortcut: 'O',
-                        onSelect: () =>
-                          updateTrack(
-                            {
-                              trimEnd: Math.min(
-                                audioBuffer.duration,
-                                Math.max(track.trimStart + 0.1, t)
-                              ),
-                            },
-                            true
-                          ),
-                      },
-                      {
-                        id: 'reset_trim',
-                        label: 'Resetar corte',
-                        icon: <RotateCcw className="w-3.5 h-3.5" />,
-                        onSelect: () =>
-                          updateTrack({ trimStart: 0, trimEnd: audioBuffer.duration }, true),
-                      },
-                      { type: 'divider', id: 'd1' },
-                      {
-                        id: 'norm',
-                        label: 'Normalizar volume',
-                        icon: <Activity className="w-3.5 h-3.5" />,
-                        onSelect: normalizePeak,
-                      },
-                      {
-                        id: 'loop',
-                        label: track.loop ? 'Desativar loop' : 'Ativar loop',
-                        icon: <Repeat className="w-3.5 h-3.5" />,
-                        shortcut: 'L',
-                        onSelect: () => updateTrack({ loop: !track.loop }, true),
-                      },
-                      {
-                        id: 'wav',
-                        label: 'Exportar WAV',
-                        icon: <Download className="w-3.5 h-3.5" />,
-                        onSelect: () => void handleExportWav(),
-                      },
-                      { type: 'divider', id: 'd2' },
-                      {
-                        id: 'del',
-                        label: 'Remover faixa',
-                        icon: <Trash2 className="w-3.5 h-3.5" />,
-                        danger: true,
-                        onSelect: () => void removeTrack(),
-                      },
-                    ],
-                    track.name.slice(0, 24)
-                  );
+            {/* Interactive Zoomable Waveform with Draggable Trim & Fade-In/Out Handles */}
+            <div className="space-y-1">
+              <div
+                onWheel={(e) => {
+                  if (e.ctrlKey || e.metaKey) {
+                    e.preventDefault();
+                    setWaveZoom((z) =>
+                      Math.max(1, Math.min(4, +(z + (e.deltaY < 0 ? 0.5 : -0.5)).toFixed(1)))
+                    );
+                  }
                 }}
-                style={{ width: `${waveZoom * 100}%` }}
-                className={`block h-40 touch-none ${
-                  hoverMode === 'scrub' ? 'cursor-pointer' : 'cursor-ew-resize'
-                }`}
-              />
+                className="overflow-x-auto rounded-xl border border-[var(--cg-border)] bg-[#0E1116]"
+              >
+                <canvas
+                  ref={waveRef}
+                  width={Math.round(900 * waveZoom)}
+                  height={180}
+                  onPointerDown={handleWavePointerDown}
+                  onPointerMove={handleWavePointerMove}
+                  onPointerUp={handleWavePointerUp}
+                  onPointerCancel={handleWavePointerUp}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const hit = getWaveHit(e.clientX, e.clientY, e.currentTarget);
+                    const t = +hit.time.toFixed(2);
+                    openMenu(
+                      e,
+                      [
+                        {
+                          id: 'in',
+                          label: `Definir início (${formatDuration(t)})`,
+                          icon: <Scissors className="w-3.5 h-3.5" />,
+                          shortcut: 'I',
+                          onSelect: () =>
+                            updateTrack(
+                              { trimStart: Math.max(0, Math.min(track.trimEnd - 0.1, t)) },
+                              true
+                            ),
+                        },
+                        {
+                          id: 'out',
+                          label: `Definir fim (${formatDuration(t)})`,
+                          icon: <Scissors className="w-3.5 h-3.5" />,
+                          shortcut: 'O',
+                          onSelect: () =>
+                            updateTrack(
+                              {
+                                trimEnd: Math.min(
+                                  audioBuffer.duration,
+                                  Math.max(track.trimStart + 0.1, t)
+                                ),
+                              },
+                              true
+                            ),
+                        },
+                        {
+                          id: 'reset_trim',
+                          label: 'Resetar corte',
+                          icon: <RotateCcw className="w-3.5 h-3.5" />,
+                          onSelect: () =>
+                            updateTrack({ trimStart: 0, trimEnd: audioBuffer.duration }, true),
+                        },
+                        { type: 'divider', id: 'd1' },
+                        {
+                          id: 'norm',
+                          label: 'Normalizar Ganho (-1 dBFS)',
+                          icon: <Activity className="w-3.5 h-3.5" />,
+                          onSelect: normalizePeak,
+                        },
+                        {
+                          id: 'loop',
+                          label: track.loop ? 'Desativar Pré-escuta em Loop' : 'Ativar Pré-escuta em Loop',
+                          icon: <Repeat className="w-3.5 h-3.5" />,
+                          shortcut: 'L',
+                          onSelect: () => updateTrack({ loop: !track.loop }, true),
+                        },
+                        {
+                          id: 'wav',
+                          label: 'Exportar WAV',
+                          icon: <Download className="w-3.5 h-3.5" />,
+                          onSelect: () => void handleExportWav(),
+                        },
+                        { type: 'divider', id: 'd2' },
+                        {
+                          id: 'del',
+                          label: 'Remover faixa',
+                          icon: <Trash2 className="w-3.5 h-3.5" />,
+                          danger: true,
+                          onSelect: () => void removeTrack(),
+                        },
+                      ],
+                      track.name.slice(0, 24)
+                    );
+                  }}
+                  style={{ width: `${waveZoom * 100}%` }}
+                  className={`block h-40 touch-none ${
+                    hoverMode === 'scrub' ? 'cursor-pointer' : 'cursor-ew-resize'
+                  }`}
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[var(--cg-ink-muted)] px-1">
+                <span>
+                  Arraste as barras azuis para cortar (Início/Fim) e os losangos âmbar no topo (FI / FO) para ajustar Fade-In e Fade-Out.
+                </span>
+                <span className="font-mono tabular-nums">
+                  Trecho: {formatDuration(track.trimStart)} – {formatDuration(track.trimEnd)}
+                </span>
+              </div>
             </div>
 
             {/* Transport */}
-            <div className="flex items-center justify-center gap-2">
+            <div className="flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
                 onClick={() => updateTrack({ loop: !track.loop })}
-                title="Repetir trecho"
-                aria-label="Repetir"
-                className={`p-2.5 rounded-xl border ${
+                title="Pré-escuta em Loop do trecho selecionado (L)"
+                aria-label="Pré-escuta em Loop"
+                aria-pressed={track.loop}
+                className={`inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
                   track.loop
                     ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                    : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)]'
+                    : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
                 }`}
               >
                 <Repeat className="w-4 h-4" />
+                <span>Pré-escuta em Loop</span>
               </button>
               <button
                 type="button"
                 onClick={playing ? stopPlayback : startPlayback}
-                title={playing ? 'Pausar' : 'Reproduzir'}
+                title={playing ? 'Pausar (Espaço)' : 'Reproduzir (Espaço)'}
                 aria-label={playing ? 'Pausar' : 'Reproduzir'}
-                className="w-12 h-12 rounded-2xl bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white flex items-center justify-center shadow-lg"
+                className="w-12 h-12 rounded-2xl bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white flex items-center justify-center shadow-lg cursor-pointer"
               >
                 {playing ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
+              </button>
+              <button
+                type="button"
+                onClick={normalizePeak}
+                title="Analisar pico e normalizar para -1 dBFS sem clipping"
+                aria-label="Normalizar Ganho"
+                className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-border)] hover:border-amber-400 text-xs font-medium text-[var(--cg-ink)] cursor-pointer"
+              >
+                <Activity className="w-4 h-4 text-amber-400" />
+                <span>Normalizar -1 dB</span>
               </button>
               <button
                 type="button"
                 onClick={() => void handleExportWav()}
                 title="Exportar WAV"
                 aria-label="Exportar WAV"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-xs font-medium"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-xs font-medium cursor-pointer"
               >
                 <Download className="w-4 h-4" />
                 <span>WAV</span>
@@ -932,13 +1211,13 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
 
               <label className="space-y-1">
                 <div className="flex justify-between text-[11px]">
-                  <span className="text-[var(--cg-ink-muted)]">Volume</span>
+                  <span className="text-[var(--cg-ink-muted)]">Volume / Ganho</span>
                   <span className="font-mono">{Math.round(track.gain * 100)}%</span>
                 </div>
                 <input
                   type="range"
                   min={0}
-                  max={2}
+                  max={2.5}
                   step={0.05}
                   value={track.gain}
                   onChange={(e) => updateTrack({ gain: Number(e.target.value) })}
@@ -948,7 +1227,7 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
 
               <label className="space-y-1">
                 <div className="flex justify-between text-[11px]">
-                  <span className="text-[var(--cg-ink-muted)]">Velocidade</span>
+                  <span className="text-[var(--cg-ink-muted)]">Pitch / Velocidade</span>
                   <span className="font-mono">{track.speed.toFixed(2)}×</span>
                 </div>
                 <input

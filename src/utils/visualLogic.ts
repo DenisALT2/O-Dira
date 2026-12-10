@@ -351,13 +351,13 @@ export function findMoodBoardPath(boards: MoodBoard[], boardId: string): MoodBoa
 
 export function createMannequinInstance(
   name = 'Manequim',
-  usdzPreset: NonNullable<Scene3DModelInstance['usdzPreset']> = 'mannequin_female'
+  rigMode: 'procedural' = 'procedural'
 ): Scene3DModelInstance {
   return {
     id: `m3d_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     name,
     kind: 'mannequin',
-    usdzPreset,
+    usdzPreset: rigMode,
     position: [0, 0, 0],
     rotation: [0, 0, 0],
     scale: [1, 1, 1],

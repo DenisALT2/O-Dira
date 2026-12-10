@@ -1,10 +1,12 @@
-import { useMemo, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import {
   ArrowLeft,
   CheckSquare,
   ChevronRight,
   Columns,
   FolderKanban,
+  Frame,
+  Group,
   Hand,
   Heading2,
   ImagePlus,
@@ -14,6 +16,7 @@ import {
   Plus,
   Spline,
   StickyNote,
+  Tag,
   Trash2,
   ZoomIn,
   ZoomOut,
@@ -22,6 +25,7 @@ import type {
   ArtModuleId,
   GalleryMediaItem,
   MoodBoard,
+  MoodBoardSection,
   MoodCard,
   MoodCardKind,
   MoodConnector,
@@ -52,7 +56,32 @@ const CARD_TONES = [
   { id: '#2A1E3B', label: 'Ameixa' },
 ];
 
+const FRAME_TONES = [
+  { id: '#3B82F6', label: 'Azul' },
+  { id: '#10B981', label: 'Esmeralda' },
+  { id: '#F59E0B', label: 'Âmbar' },
+  { id: '#EC4899', label: 'Rosa' },
+  { id: '#8B5CF6', label: 'Violeta' },
+  { id: '#64748B', label: 'Ardósia' },
+];
+
 type ToolMode = 'select' | 'pan' | 'connect' | 'draw';
+
+interface SnapGuideLine {
+  axis: 'x' | 'y';
+  pos: number;
+}
+
+function estimateCardHeight(card: MoodCard): number {
+  if (card.height) return card.height;
+  if (card.kind === 'column') return 380;
+  if (card.kind === 'heading') return 44;
+  if (card.kind === 'image') return 220;
+  if (card.kind === 'todo') return 110 + (card.todos?.length || 0) * 26;
+  return 150;
+}
+
+const SNAP_THRESHOLD = 8;
 
 export function MoodBoardView({
   boards,
@@ -78,24 +107,114 @@ export function MoodBoardView({
   const [tool, setTool] = useState<ToolMode>('select');
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 40, y: 40 });
-  const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
+  const [selectedCardIds, setSelectedCardIds] = useState<string[]>([]);
+  const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null);
+  const [selectedConnectorId, setSelectedConnectorId] = useState<string | null>(null);
+  const [editingConnectorId, setEditingConnectorId] = useState<string | null>(null);
   const [connectFromId, setConnectFromId] = useState<string | null>(null);
   const [mediaOpen, setMediaOpen] = useState(false);
   const [galleryPickerOpen, setGalleryPickerOpen] = useState(false);
   const [drawColor, setDrawColor] = useState('#60A5FA');
   const [liveStroke, setLiveStroke] = useState<Array<{ x: number; y: number }> | null>(null);
   const [newBoardName, setNewBoardName] = useState('');
+  const [snapGuides, setSnapGuides] = useState<SnapGuideLine[]>([]);
+  const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(
+    null
+  );
+  const [spaceDown, setSpaceDown] = useState(false);
+  const [stageSize, setStageSize] = useState({ w: 960, h: 640 });
 
   const stageRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<
     | { kind: 'pan'; startX: number; startY: number; origX: number; origY: number }
-    | { kind: 'card'; cardId: string; startX: number; startY: number; origX: number; origY: number }
+    | {
+        kind: 'cards';
+        anchorCardId: string;
+        startX: number;
+        startY: number;
+        origPositions: Record<string, { x: number; y: number }>;
+      }
+    | {
+        kind: 'marquee';
+        startCanvasX: number;
+        startCanvasY: number;
+        additive: boolean;
+        baseSelection: string[];
+      }
+    | {
+        kind: 'frame_move';
+        frameId: string;
+        startX: number;
+        startY: number;
+        origX: number;
+        origY: number;
+        containedCards: Record<string, { x: number; y: number }>;
+      }
+    | {
+        kind: 'frame_resize';
+        frameId: string;
+        startX: number;
+        startY: number;
+        origW: number;
+        origH: number;
+      }
     | null
   >(null);
 
+  // Measure stage dimensions for accurate minimap viewport rectangle
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        setStageSize({ w: r.width, h: r.height });
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Space-to-pan + Delete selected shortcut (guarded against text inputs)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      const tag = el?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable) {
+        return;
+      }
+      if (e.code === 'Space' && !e.repeat) {
+        e.preventDefault();
+        setSpaceDown(true);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') setSpaceDown(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, []);
+
   if (!activeBoard) return null;
 
-  const selectedCard = activeBoard.cards.find((c) => c.id === selectedCardId) || null;
+  const frames = activeBoard.frames || [];
+  const selectedCard =
+    selectedCardIds.length === 1
+      ? activeBoard.cards.find((c) => c.id === selectedCardIds[0]) || null
+      : null;
+  const selectedFrame = selectedFrameId
+    ? frames.find((f) => f.id === selectedFrameId) || null
+    : null;
+  const selectedConnector = selectedConnectorId
+    ? activeBoard.connectors.find((cn) => cn.id === selectedConnectorId) || null
+    : null;
 
   const toCanvasCoords = (clientX: number, clientY: number) => {
     const rect = stageRef.current?.getBoundingClientRect();
@@ -119,8 +238,8 @@ export function MoodBoardView({
     const card: MoodCard = {
       id: generateId('mc'),
       kind,
-      x: baseX,
-      y: baseY,
+      x: extra?.x ?? baseX,
+      y: extra?.y ?? baseY,
       width: kind === 'column' ? 290 : kind === 'heading' ? 320 : 240,
       height: kind === 'column' ? 380 : undefined,
       title:
@@ -158,7 +277,68 @@ export function MoodBoardView({
       cards: [...b.cards, card],
       updatedAt: new Date().toISOString(),
     }));
-    setSelectedCardId(card.id);
+    setSelectedCardIds([card.id]);
+    setSelectedFrameId(null);
+    setSelectedConnectorId(null);
+  };
+
+  const addFrame = (custom?: Partial<MoodBoardSection>) => {
+    const count = frames.length;
+    const baseX = Math.round((100 - pan.x) / zoom + (count % 3) * 40);
+    const baseY = Math.round((80 - pan.y) / zoom + (count % 3) * 40);
+    const frame: MoodBoardSection = {
+      id: generateId('mfrm'),
+      title: custom?.title ?? `Seção ${count + 1}`,
+      x: custom?.x ?? baseX,
+      y: custom?.y ?? baseY,
+      width: custom?.width ?? 520,
+      height: custom?.height ?? 360,
+      color: custom?.color ?? FRAME_TONES[count % FRAME_TONES.length].id,
+    };
+    onUpdateBoard(activeBoard.id, (b) => ({
+      ...b,
+      frames: [...(b.frames || []), frame],
+      updatedAt: new Date().toISOString(),
+    }));
+    setSelectedFrameId(frame.id);
+    setSelectedCardIds([]);
+    setSelectedConnectorId(null);
+  };
+
+  const groupSelectionIntoFrame = () => {
+    const selCards = activeBoard.cards.filter((c) => selectedCardIds.includes(c.id));
+    if (selCards.length < 2) return;
+    const pad = 28;
+    const topPad = 48;
+    const minX = Math.min(...selCards.map((c) => c.x)) - pad;
+    const minY = Math.min(...selCards.map((c) => c.y)) - topPad;
+    const maxX = Math.max(...selCards.map((c) => c.x + c.width)) + pad;
+    const maxY = Math.max(...selCards.map((c) => c.y + estimateCardHeight(c))) + pad;
+    addFrame({
+      title: `Grupo (${selCards.length})`,
+      x: Math.round(minX),
+      y: Math.round(minY),
+      width: Math.max(260, Math.round(maxX - minX)),
+      height: Math.max(200, Math.round(maxY - minY)),
+    });
+    onNotify(`Grupo criado com ${selCards.length} cartões.`);
+  };
+
+  const updateFrame = (frameId: string, updater: (f: MoodBoardSection) => MoodBoardSection) => {
+    onUpdateBoard(activeBoard.id, (b) => ({
+      ...b,
+      frames: (b.frames || []).map((f) => (f.id === frameId ? updater(f) : f)),
+      updatedAt: new Date().toISOString(),
+    }));
+  };
+
+  const removeFrame = (frameId: string) => {
+    onUpdateBoard(activeBoard.id, (b) => ({
+      ...b,
+      frames: (b.frames || []).filter((f) => f.id !== frameId),
+      updatedAt: new Date().toISOString(),
+    }));
+    if (selectedFrameId === frameId) setSelectedFrameId(null);
   };
 
   const updateCard = (cardId: string, updater: (c: MoodCard) => MoodCard) => {
@@ -176,12 +356,47 @@ export function MoodBoardView({
       connectors: b.connectors.filter((cn) => cn.fromId !== cardId && cn.toId !== cardId),
       updatedAt: new Date().toISOString(),
     }));
-    if (selectedCardId === cardId) setSelectedCardId(null);
+    setSelectedCardIds((prev) => prev.filter((id) => id !== cardId));
+  };
+
+  const removeSelectedCards = () => {
+    if (selectedCardIds.length === 0) return;
+    const delSet = new Set(selectedCardIds);
+    onUpdateBoard(activeBoard.id, (b) => ({
+      ...b,
+      cards: b.cards.filter((c) => !delSet.has(c.id)),
+      connectors: b.connectors.filter((cn) => !delSet.has(cn.fromId) && !delSet.has(cn.toId)),
+      updatedAt: new Date().toISOString(),
+    }));
+    setSelectedCardIds([]);
+  };
+
+  const updateConnector = (connId: string, updater: (cn: MoodConnector) => MoodConnector) => {
+    onUpdateBoard(activeBoard.id, (b) => ({
+      ...b,
+      connectors: b.connectors.map((cn) => (cn.id === connId ? updater(cn) : cn)),
+      updatedAt: new Date().toISOString(),
+    }));
+  };
+
+  const removeConnector = (connId: string) => {
+    onUpdateBoard(activeBoard.id, (b) => ({
+      ...b,
+      connectors: b.connectors.filter((cn) => cn.id !== connId),
+      updatedAt: new Date().toISOString(),
+    }));
+    if (selectedConnectorId === connId) setSelectedConnectorId(null);
+    if (editingConnectorId === connId) setEditingConnectorId(null);
   };
 
   const handleStagePointerDown = (e: PointerEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
-    if (target.closest('[data-mood-card]') && tool !== 'pan') return;
+    if (target.closest('[data-minimap]')) return;
+    if (target.closest('[data-mood-connector]')) return;
+    if (target.closest('[data-mood-card]') && tool !== 'pan' && !spaceDown) return;
+    if (target.closest('[data-mood-frame-handle]') && tool !== 'pan' && !spaceDown) return;
+
+    setEditingConnectorId(null);
 
     if (tool === 'draw') {
       const pt = toCanvasCoords(e.clientX, e.clientY);
@@ -190,8 +405,7 @@ export function MoodBoardView({
       return;
     }
 
-    if (tool === 'pan' || e.button === 1 || !target.closest('[data-mood-card]')) {
-      setSelectedCardId(null);
+    if (tool === 'pan' || spaceDown || e.button === 1 || e.altKey) {
       setConnectFromId(null);
       dragRef.current = {
         kind: 'pan',
@@ -199,6 +413,29 @@ export function MoodBoardView({
         startY: e.clientY,
         origX: pan.x,
         origY: pan.y,
+      };
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
+
+    // In 'select' mode on empty background (or holding Shift) -> Marquee multi-selection drag box
+    if (tool === 'select') {
+      const pt = toCanvasCoords(e.clientX, e.clientY);
+      const additive = e.shiftKey;
+      const baseSelection = additive ? [...selectedCardIds] : [];
+      if (!additive) {
+        setSelectedCardIds([]);
+      }
+      setSelectedFrameId(null);
+      setSelectedConnectorId(null);
+      setConnectFromId(null);
+      setMarquee({ x: pt.x, y: pt.y, w: 0, h: 0 });
+      dragRef.current = {
+        kind: 'marquee',
+        startCanvasX: pt.x,
+        startCanvasY: pt.y,
+        additive,
+        baseSelection,
       };
       e.currentTarget.setPointerCapture(e.pointerId);
     }
@@ -212,18 +449,145 @@ export function MoodBoardView({
     }
     const dr = dragRef.current;
     if (!dr) return;
+
     if (dr.kind === 'pan') {
       setPan({
         x: dr.origX + (e.clientX - dr.startX),
         y: dr.origY + (e.clientY - dr.startY),
       });
-    } else if (dr.kind === 'card') {
-      const dx = (e.clientX - dr.startX) / zoom;
-      const dy = (e.clientY - dr.startY) / zoom;
-      updateCard(dr.cardId, (c) => ({
-        ...c,
-        x: Math.round(dr.origX + dx),
-        y: Math.round(dr.origY + dy),
+      return;
+    }
+
+    if (dr.kind === 'marquee') {
+      const pt = toCanvasCoords(e.clientX, e.clientY);
+      const x = Math.min(dr.startCanvasX, pt.x);
+      const y = Math.min(dr.startCanvasY, pt.y);
+      const w = Math.abs(pt.x - dr.startCanvasX);
+      const h = Math.abs(pt.y - dr.startCanvasY);
+      setMarquee({ x, y, w, h });
+      if (w > 4 || h > 4) {
+        const hits = activeBoard.cards
+          .filter((c) => {
+            const ch = estimateCardHeight(c);
+            return c.x + c.width >= x && c.x <= x + w && c.y + ch >= y && c.y <= y + h;
+          })
+          .map((c) => c.id);
+        const merged = dr.additive
+          ? Array.from(new Set([...dr.baseSelection, ...hits]))
+          : hits;
+        setSelectedCardIds(merged);
+      }
+      return;
+    }
+
+    if (dr.kind === 'cards') {
+      let dx = Math.round((e.clientX - dr.startX) / zoom);
+      let dy = Math.round((e.clientY - dr.startY) / zoom);
+
+      const anchorCard = activeBoard.cards.find((c) => c.id === dr.anchorCardId);
+      const anchorOrig = dr.origPositions[dr.anchorCardId];
+      const movingSet = new Set(Object.keys(dr.origPositions));
+      const guides: SnapGuideLine[] = [];
+
+      if (anchorCard && anchorOrig && !e.altKey) {
+        const aw = anchorCard.width;
+        const ah = estimateCardHeight(anchorCard);
+        const candX = anchorOrig.x + dx;
+        const candY = anchorOrig.y + dy;
+
+        const candXPoints = [
+          { val: candX, offset: 0 },
+          { val: candX + aw / 2, offset: aw / 2 },
+          { val: candX + aw, offset: aw },
+        ];
+        const candYPoints = [
+          { val: candY, offset: 0 },
+          { val: candY + ah / 2, offset: ah / 2 },
+          { val: candY + ah, offset: ah },
+        ];
+
+        let bestDxDiff = SNAP_THRESHOLD + 1;
+        let snapXLine: number | null = null;
+        let snapXAdjust = 0;
+
+        let bestDyDiff = SNAP_THRESHOLD + 1;
+        let snapYLine: number | null = null;
+        let snapYAdjust = 0;
+
+        for (const other of activeBoard.cards) {
+          if (movingSet.has(other.id)) continue;
+          const oh = estimateCardHeight(other);
+          const otherXs = [other.x, other.x + other.width / 2, other.x + other.width];
+          const otherYs = [other.y, other.y + oh / 2, other.y + oh];
+
+          for (const cx of candXPoints) {
+            for (const ox of otherXs) {
+              const diff = Math.abs(cx.val - ox);
+              if (diff <= SNAP_THRESHOLD && diff < bestDxDiff) {
+                bestDxDiff = diff;
+                snapXLine = ox;
+                snapXAdjust = ox - cx.val;
+              }
+            }
+          }
+          for (const cy of candYPoints) {
+            for (const oy of otherYs) {
+              const diff = Math.abs(cy.val - oy);
+              if (diff <= SNAP_THRESHOLD && diff < bestDyDiff) {
+                bestDyDiff = diff;
+                snapYLine = oy;
+                snapYAdjust = oy - cy.val;
+              }
+            }
+          }
+        }
+
+        if (snapXLine !== null) {
+          dx += Math.round(snapXAdjust);
+          guides.push({ axis: 'x', pos: snapXLine });
+        }
+        if (snapYLine !== null) {
+          dy += Math.round(snapYAdjust);
+          guides.push({ axis: 'y', pos: snapYLine });
+        }
+      }
+
+      setSnapGuides(guides);
+      onUpdateBoard(activeBoard.id, (b) => ({
+        ...b,
+        cards: b.cards.map((c) => {
+          const orig = dr.origPositions[c.id];
+          return orig ? { ...c, x: orig.x + dx, y: orig.y + dy } : c;
+        }),
+        updatedAt: new Date().toISOString(),
+      }));
+      return;
+    }
+
+    if (dr.kind === 'frame_move') {
+      const dx = Math.round((e.clientX - dr.startX) / zoom);
+      const dy = Math.round((e.clientY - dr.startY) / zoom);
+      onUpdateBoard(activeBoard.id, (b) => ({
+        ...b,
+        frames: (b.frames || []).map((f) =>
+          f.id === dr.frameId ? { ...f, x: dr.origX + dx, y: dr.origY + dy } : f
+        ),
+        cards: b.cards.map((c) => {
+          const orig = dr.containedCards[c.id];
+          return orig ? { ...c, x: orig.x + dx, y: orig.y + dy } : c;
+        }),
+        updatedAt: new Date().toISOString(),
+      }));
+      return;
+    }
+
+    if (dr.kind === 'frame_resize') {
+      const dx = Math.round((e.clientX - dr.startX) / zoom);
+      const dy = Math.round((e.clientY - dr.startY) / zoom);
+      updateFrame(dr.frameId, (f) => ({
+        ...f,
+        width: Math.max(220, dr.origW + dx),
+        height: Math.max(160, dr.origH + dy),
       }));
     }
   };
@@ -238,12 +602,15 @@ export function MoodBoardView({
       }));
     }
     setLiveStroke(null);
+    setMarquee(null);
+    setSnapGuides([]);
     dragRef.current = null;
   };
 
   const handleCardPointerDown = (e: PointerEvent<HTMLDivElement>, card: MoodCard) => {
     const tag = (e.target as HTMLElement).tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
+    if (tool === 'pan' || spaceDown) return;
     e.stopPropagation();
 
     if (tool === 'connect') {
@@ -255,27 +622,157 @@ export function MoodBoardView({
           fromId: connectFromId,
           toId: card.id,
           color: '#60A5FA',
+          label: '',
         };
         onUpdateBoard(activeBoard.id, (b) => ({
           ...b,
           connectors: [...b.connectors, conn],
           updatedAt: new Date().toISOString(),
         }));
+        setSelectedConnectorId(conn.id);
         setConnectFromId(null);
         setTool('select');
       }
       return;
     }
 
-    setSelectedCardId(card.id);
+    setSelectedFrameId(null);
+    setSelectedConnectorId(null);
+    setEditingConnectorId(null);
+
+    let nextSelected: string[];
+    if (e.shiftKey) {
+      nextSelected = selectedCardIds.includes(card.id)
+        ? selectedCardIds.filter((id) => id !== card.id)
+        : [...selectedCardIds, card.id];
+      setSelectedCardIds(nextSelected);
+    } else if (selectedCardIds.includes(card.id)) {
+      nextSelected = selectedCardIds;
+    } else {
+      nextSelected = [card.id];
+      setSelectedCardIds(nextSelected);
+    }
+
+    const origPositions: Record<string, { x: number; y: number }> = {};
+    for (const c of activeBoard.cards) {
+      if (nextSelected.includes(c.id)) {
+        origPositions[c.id] = { x: c.x, y: c.y };
+      }
+    }
+
     dragRef.current = {
-      kind: 'card',
-      cardId: card.id,
+      kind: 'cards',
+      anchorCardId: card.id,
       startX: e.clientX,
       startY: e.clientY,
-      origX: card.x,
-      origY: card.y,
+      origPositions,
     };
+  };
+
+  const handleFrameHeaderDown = (e: PointerEvent<HTMLDivElement>, frame: MoodBoardSection) => {
+    const tag = (e.target as HTMLElement).tagName;
+    if (tag === 'INPUT' || tag === 'BUTTON') return;
+    if (tool === 'pan' || spaceDown) return;
+    e.stopPropagation();
+
+    setSelectedFrameId(frame.id);
+    setSelectedCardIds([]);
+    setSelectedConnectorId(null);
+
+    // Move cards whose center sits inside the frame together with the frame
+    const containedCards: Record<string, { x: number; y: number }> = {};
+    for (const c of activeBoard.cards) {
+      const cx = c.x + c.width / 2;
+      const cy = c.y + estimateCardHeight(c) / 2;
+      if (
+        cx >= frame.x &&
+        cx <= frame.x + frame.width &&
+        cy >= frame.y &&
+        cy <= frame.y + frame.height
+      ) {
+        containedCards[c.id] = { x: c.x, y: c.y };
+      }
+    }
+
+    dragRef.current = {
+      kind: 'frame_move',
+      frameId: frame.id,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: frame.x,
+      origY: frame.y,
+      containedCards,
+    };
+  };
+
+  const handleFrameResizeDown = (e: PointerEvent<HTMLDivElement>, frame: MoodBoardSection) => {
+    e.stopPropagation();
+    setSelectedFrameId(frame.id);
+    setSelectedCardIds([]);
+    setSelectedConnectorId(null);
+    dragRef.current = {
+      kind: 'frame_resize',
+      frameId: frame.id,
+      startX: e.clientX,
+      startY: e.clientY,
+      origW: frame.width,
+      origH: frame.height,
+    };
+  };
+
+  // Minimap coordinate math
+  const minimapData = useMemo(() => {
+    const mapW = 192;
+    const mapH = 124;
+    const vpX = -pan.x / zoom;
+    const vpY = -pan.y / zoom;
+    const vpW = stageSize.w / zoom;
+    const vpH = stageSize.h / zoom;
+
+    const xs: number[] = [vpX, vpX + vpW];
+    const ys: number[] = [vpY, vpY + vpH];
+    for (const c of activeBoard.cards) {
+      xs.push(c.x, c.x + c.width);
+      ys.push(c.y, c.y + estimateCardHeight(c));
+    }
+    for (const f of frames) {
+      xs.push(f.x, f.x + f.width);
+      ys.push(f.y, f.y + f.height);
+    }
+
+    const pad = 140;
+    const minX = Math.min(...xs) - pad;
+    const minY = Math.min(...ys) - pad;
+    const maxX = Math.max(...xs) + pad;
+    const maxY = Math.max(...ys) + pad;
+    const worldW = Math.max(400, maxX - minX);
+    const worldH = Math.max(300, maxY - minY);
+    const scale = Math.min((mapW - 12) / worldW, (mapH - 12) / worldH);
+    const offX = (mapW - worldW * scale) / 2;
+    const offY = (mapH - worldH * scale) / 2;
+
+    const toMini = (wx: number, wy: number) => ({
+      x: offX + (wx - minX) * scale,
+      y: offY + (wy - minY) * scale,
+    });
+
+    const fromMini = (mx: number, my: number) => ({
+      x: minX + (mx - offX) / scale,
+      y: minY + (my - offY) / scale,
+    });
+
+    return { mapW, mapH, scale, vpX, vpY, vpW, vpH, toMini, fromMini };
+  }, [activeBoard.cards, frames, pan.x, pan.y, stageSize.h, stageSize.w, zoom]);
+
+  const jumpPanFromMinimap = (e: PointerEvent<SVGSVGElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const world = minimapData.fromMini(mx, my);
+    setPan({
+      x: Math.round(stageSize.w / 2 - world.x * zoom),
+      y: Math.round(stageSize.h / 2 - world.y * zoom),
+    });
   };
 
   return (
@@ -363,13 +860,75 @@ export function MoodBoardView({
           )}
         </div>
 
+        {/* Inline toolbar quick edit for selected connector or multi-select */}
+        {selectedConnector && (
+          <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-accent)]/50 text-xs">
+            <Tag className="w-3 h-3 text-[var(--cg-accent-text)]" />
+            <input
+              type="text"
+              value={selectedConnector.label || ''}
+              onChange={(e) =>
+                updateConnector(selectedConnector.id, (cn) => ({ ...cn, label: e.target.value }))
+              }
+              placeholder="Rótulo da seta..."
+              aria-label="Rótulo do conector"
+              className="w-32 bg-transparent text-xs text-[var(--cg-ink)] outline-none"
+            />
+            <button
+              type="button"
+              onClick={() =>
+                updateConnector(selectedConnector.id, (cn) => ({ ...cn, dashed: !cn.dashed }))
+              }
+              className={`px-1.5 py-0.5 rounded text-[10px] border ${
+                selectedConnector.dashed
+                  ? 'border-[var(--cg-accent)] text-[var(--cg-accent-text)]'
+                  : 'border-[var(--cg-border)] text-[var(--cg-ink-muted)]'
+              }`}
+            >
+              Tracejado
+            </button>
+            <button
+              type="button"
+              onClick={() => removeConnector(selectedConnector.id)}
+              title="Excluir conector"
+              className="p-0.5 text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
+            >
+              <Trash2 className="w-3 h-3" />
+            </button>
+          </div>
+        )}
+
+        {selectedCardIds.length >= 2 && (
+          <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[var(--cg-accent-soft)] border border-[var(--cg-accent)]/40 text-xs">
+            <span className="font-medium text-[var(--cg-accent-text)]">
+              {selectedCardIds.length} selecionados
+            </span>
+            <button
+              type="button"
+              onClick={groupSelectionIntoFrame}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--cg-accent)] text-white text-[11px]"
+            >
+              <Group className="w-3 h-3" />
+              <span>Agrupar</span>
+            </button>
+            <button
+              type="button"
+              onClick={removeSelectedCards}
+              title="Excluir selecionados"
+              className="p-0.5 text-[#FCA5A5] hover:text-white"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Tools & Zoom */}
         <div className="flex items-center gap-1.5">
           <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)]">
             {[
-              { id: 'select' as const, icon: MousePointer2, label: 'Selecionar e mover' },
-              { id: 'pan' as const, icon: Hand, label: 'Mover quadro infinito' },
-              { id: 'connect' as const, icon: Spline, label: 'Conectar cartões' },
+              { id: 'select' as const, icon: MousePointer2, label: 'Selecionar / Marquee (arraste no fundo)' },
+              { id: 'pan' as const, icon: Hand, label: 'Mover quadro infinito (ou Espaço)' },
+              { id: 'connect' as const, icon: Spline, label: 'Conectar cartões com seta' },
               { id: 'draw' as const, icon: PenTool, label: 'Traço livre' },
             ].map((t) => {
               const Icon = t.icon;
@@ -426,7 +985,7 @@ export function MoodBoardView({
         </div>
       </div>
 
-      {/* Main Split: Milanote Left Dock + Infinite Canvas + Card Inspector */}
+      {/* Main Split: Milanote Left Dock + Infinite Canvas + Card/Frame/Connector Inspector */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
         {/* Left Milanote Palette Dock */}
         <aside className="w-14 sm:w-44 shrink-0 border-r border-[var(--cg-border)] bg-[var(--cg-surface)] p-2 flex flex-col gap-1.5 overflow-y-auto">
@@ -455,6 +1014,16 @@ export function MoodBoardView({
               </button>
             );
           })}
+
+          <button
+            type="button"
+            onClick={() => addFrame()}
+            className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)] text-xs text-[var(--cg-ink)] transition-colors"
+            title="Adicionar Frame / Seção redimensionável"
+          >
+            <Frame className="w-4 h-4 text-[#A78BFA] shrink-0" />
+            <span className="hidden sm:inline truncate">Frame / Seção</span>
+          </button>
 
           <button
             type="button"
@@ -519,7 +1088,11 @@ export function MoodBoardView({
             }
           }}
           className={`flex-1 relative overflow-hidden select-none bg-[#0D1117] ${
-            tool === 'pan' ? 'cursor-grab' : tool === 'draw' ? 'cursor-crosshair' : 'cursor-default'
+            tool === 'pan' || spaceDown
+              ? 'cursor-grab'
+              : tool === 'draw'
+              ? 'cursor-crosshair'
+              : 'cursor-default'
           }`}
           style={{
             backgroundImage: 'radial-gradient(rgba(148,163,184,0.16) 1px, transparent 1px)',
@@ -537,8 +1110,130 @@ export function MoodBoardView({
             className="absolute inset-0 origin-top-left"
             style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
           >
-            {/* SVG Layer for Connectors & Freehand Strokes */}
+            {/* Resizable Frames / Sections (behind cards) */}
+            {frames.map((frame) => {
+              const isSelected = selectedFrameId === frame.id;
+              return (
+                <div
+                  key={frame.id}
+                  style={{
+                    left: frame.x,
+                    top: frame.y,
+                    width: frame.width,
+                    height: frame.height,
+                    borderColor: isSelected ? '#60A5FA' : `${frame.color}88`,
+                    backgroundColor: `${frame.color}14`,
+                  }}
+                  className={`absolute rounded-2xl border-2 transition-shadow ${
+                    isSelected ? 'ring-2 ring-[#60A5FA]/35 shadow-xl' : 'border-dashed'
+                  }`}
+                >
+                  {/* Draggable Frame Header */}
+                  <div
+                    data-mood-frame-handle
+                    onPointerDown={(e) => handleFrameHeaderDown(e, frame)}
+                    style={{ backgroundColor: `${frame.color}28` }}
+                    className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-t-[14px] border-b border-white/10 cursor-grab active:cursor-grabbing"
+                  >
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: frame.color }}
+                      />
+                      <input
+                        type="text"
+                        value={frame.title}
+                        onChange={(e) =>
+                          updateFrame(frame.id, (f) => ({ ...f, title: e.target.value }))
+                        }
+                        aria-label="Título da seção"
+                        className="flex-1 min-w-0 bg-transparent text-xs font-semibold text-white/95 outline-none"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => removeFrame(frame.id)}
+                      title="Remover seção"
+                      className="text-white/50 hover:text-[#FCA5A5] p-0.5"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+
+                  {/* Bottom-right corner resize handle */}
+                  <div
+                    data-mood-frame-handle
+                    onPointerDown={(e) => handleFrameResizeDown(e, frame)}
+                    title="Arraste para redimensionar seção"
+                    className="absolute bottom-0 right-0 w-5 h-5 cursor-nwse-resize flex items-end justify-end p-1"
+                  >
+                    <span
+                      className="block w-2.5 h-2.5 rounded-br-sm border-r-2 border-b-2"
+                      style={{ borderColor: frame.color }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* SVG Layer for Connectors, Snap Guides, Freehand Strokes & Marquee */}
             <svg className="overflow-visible absolute top-0 left-0 w-1 h-1 pointer-events-none">
+              <defs>
+                <marker
+                  id="mood-arrow-default"
+                  viewBox="0 0 10 10"
+                  refX="8"
+                  refY="5"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#60A5FA" />
+                </marker>
+                {FRAME_TONES.map((t) => (
+                  <marker
+                    key={t.id}
+                    id={`mood-arrow-${t.id.replace('#', '')}`}
+                    viewBox="0 0 10 10"
+                    refX="8"
+                    refY="5"
+                    markerWidth="6"
+                    markerHeight="6"
+                    orient="auto-start-reverse"
+                  >
+                    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill={t.id} />
+                  </marker>
+                ))}
+              </defs>
+
+              {/* Magnetic Snap Guides (dashed blue alignment lines) */}
+              {snapGuides.map((g, idx) =>
+                g.axis === 'x' ? (
+                  <line
+                    key={`snap-x-${idx}`}
+                    x1={g.pos}
+                    y1={-4000}
+                    x2={g.pos}
+                    y2={4000}
+                    stroke="#38BDF8"
+                    strokeWidth={1.5 / zoom}
+                    strokeDasharray={`${6 / zoom} ${4 / zoom}`}
+                  />
+                ) : (
+                  <line
+                    key={`snap-y-${idx}`}
+                    x1={-4000}
+                    y1={g.pos}
+                    x2={4000}
+                    y2={g.pos}
+                    stroke="#38BDF8"
+                    strokeWidth={1.5 / zoom}
+                    strokeDasharray={`${6 / zoom} ${4 / zoom}`}
+                  />
+                )
+              )}
+
+              {/* Connector Arrows */}
               {activeBoard.connectors.map((conn) => {
                 const from = activeBoard.cards.find((c) => c.id === conn.fromId);
                 const to = activeBoard.cards.find((c) => c.id === conn.toId);
@@ -547,22 +1242,54 @@ export function MoodBoardView({
                 const y1 = from.y + 44;
                 const x2 = to.x + to.width / 2;
                 const y2 = to.y + 44;
+                const col = conn.color || '#60A5FA';
+                const isSel = selectedConnectorId === conn.id;
+                const markerId = FRAME_TONES.some((t) => t.id === col)
+                  ? `url(#mood-arrow-${col.replace('#', '')})`
+                  : 'url(#mood-arrow-default)';
+
                 return (
-                  <g key={conn.id}>
+                  <g
+                    key={conn.id}
+                    data-mood-connector
+                    className="pointer-events-auto cursor-pointer"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      setSelectedConnectorId(conn.id);
+                      setSelectedCardIds([]);
+                      setSelectedFrameId(null);
+                    }}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedConnectorId(conn.id);
+                      setEditingConnectorId(conn.id);
+                    }}
+                  >
+                    {/* Generous invisible hit area */}
                     <line
                       x1={x1}
                       y1={y1}
                       x2={x2}
                       y2={y2}
-                      stroke={conn.color || '#60A5FA'}
-                      strokeWidth={2}
-                      strokeDasharray={conn.dashed ? '6 4' : undefined}
+                      stroke="transparent"
+                      strokeWidth={16}
                     />
-                    <circle cx={x2} cy={y2} r={4} fill={conn.color || '#60A5FA'} />
+                    <line
+                      x1={x1}
+                      y1={y1}
+                      x2={x2}
+                      y2={y2}
+                      stroke={isSel ? '#FBBF24' : col}
+                      strokeWidth={isSel ? 3 : 2}
+                      strokeDasharray={conn.dashed ? '6 4' : undefined}
+                      markerEnd={markerId}
+                    />
+                    <circle cx={x1} cy={y1} r={3.5} fill={isSel ? '#FBBF24' : col} />
                   </g>
                 );
               })}
 
+              {/* Freehand Strokes */}
               {activeBoard.strokes.map((st) => {
                 const d = st.points
                   .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x} ${p.y}`)
@@ -590,11 +1317,85 @@ export function MoodBoardView({
                   strokeLinejoin="round"
                 />
               )}
+
+              {/* Marquee Multi-Selection Drag Box */}
+              {marquee && (marquee.w > 2 || marquee.h > 2) && (
+                <rect
+                  x={marquee.x}
+                  y={marquee.y}
+                  width={marquee.w}
+                  height={marquee.h}
+                  fill="rgba(59, 130, 246, 0.14)"
+                  stroke="#60A5FA"
+                  strokeWidth={1.5 / zoom}
+                  strokeDasharray={`${5 / zoom} ${3 / zoom}`}
+                />
+              )}
             </svg>
+
+            {/* Connector Inline Editable Labels (HTML pills at midpoints) */}
+            {activeBoard.connectors.map((conn) => {
+              const from = activeBoard.cards.find((c) => c.id === conn.fromId);
+              const to = activeBoard.cards.find((c) => c.id === conn.toId);
+              if (!from || !to) return null;
+              const mx = (from.x + from.width / 2 + to.x + to.width / 2) / 2;
+              const my = (from.y + 44 + to.y + 44) / 2;
+              const isEditing = editingConnectorId === conn.id;
+              const isSel = selectedConnectorId === conn.id;
+              if (!isEditing && !isSel && !conn.label) return null;
+              return (
+                <div
+                  key={`lbl-${conn.id}`}
+                  data-mood-connector
+                  style={{ left: mx, top: my }}
+                  className="absolute -translate-x-1/2 -translate-y-1/2 z-10"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    setSelectedConnectorId(conn.id);
+                    setSelectedCardIds([]);
+                    setSelectedFrameId(null);
+                  }}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    setEditingConnectorId(conn.id);
+                  }}
+                >
+                  {isEditing ? (
+                    <input
+                      autoFocus
+                      type="text"
+                      value={conn.label || ''}
+                      onChange={(e) =>
+                        updateConnector(conn.id, (cn) => ({ ...cn, label: e.target.value }))
+                      }
+                      onBlur={() => setEditingConnectorId(null)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === 'Escape') setEditingConnectorId(null);
+                      }}
+                      placeholder="Rótulo..."
+                      className="px-2 py-0.5 text-[11px] rounded-full bg-[#0F172A] border border-[#60A5FA] text-white outline-none shadow-lg text-center min-w-[90px]"
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      onDoubleClick={() => setEditingConnectorId(conn.id)}
+                      title="Duplo clique para editar rótulo"
+                      className={`px-2 py-0.5 rounded-full text-[11px] border shadow-md whitespace-nowrap ${
+                        isSel
+                          ? 'bg-[#1E293B] border-[#FBBF24] text-white'
+                          : 'bg-[#0F172A]/90 border-white/15 text-white/90 hover:border-[#60A5FA]'
+                      }`}
+                    >
+                      {conn.label || '+ rótulo'}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
 
             {/* Cards */}
             {activeBoard.cards.map((card) => {
-              const isSelected = selectedCardId === card.id;
+              const isSelected = selectedCardIds.includes(card.id);
               const isConnectSource = connectFromId === card.id;
               return (
                 <div
@@ -782,6 +1583,93 @@ export function MoodBoardView({
               );
             })}
           </div>
+
+          {/* Bottom-Right Navigation Minimap */}
+          <div
+            data-minimap
+            className="absolute bottom-3 right-3 z-20 rounded-xl border border-white/15 bg-[#0B0F17]/92 shadow-2xl overflow-hidden"
+            title="Minimapa de navegação — clique para centralizar"
+          >
+            <div className="px-2 py-1 border-b border-white/10 flex items-center justify-between text-[10px] text-white/60">
+              <span>Minimapa</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setPan({ x: 40, y: 40 });
+                  setZoom(1);
+                }}
+                className="hover:text-white"
+              >
+                100%
+              </button>
+            </div>
+            <svg
+              width={minimapData.mapW}
+              height={minimapData.mapH}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                jumpPanFromMinimap(e);
+              }}
+              onPointerMove={(e) => {
+                if (e.buttons === 1) {
+                  e.stopPropagation();
+                  jumpPanFromMinimap(e);
+                }
+              }}
+              className="block cursor-pointer"
+            >
+              {/* Scaled Frames */}
+              {frames.map((f) => {
+                const pos = minimapData.toMini(f.x, f.y);
+                return (
+                  <rect
+                    key={`mm-f-${f.id}`}
+                    x={pos.x}
+                    y={pos.y}
+                    width={Math.max(4, f.width * minimapData.scale)}
+                    height={Math.max(4, f.height * minimapData.scale)}
+                    rx={2}
+                    fill={`${f.color}28`}
+                    stroke={f.color}
+                    strokeWidth={0.8}
+                  />
+                );
+              })}
+              {/* Scaled Cards */}
+              {activeBoard.cards.map((c) => {
+                const pos = minimapData.toMini(c.x, c.y);
+                const isSel = selectedCardIds.includes(c.id);
+                return (
+                  <rect
+                    key={`mm-c-${c.id}`}
+                    x={pos.x}
+                    y={pos.y}
+                    width={Math.max(3, c.width * minimapData.scale)}
+                    height={Math.max(3, estimateCardHeight(c) * minimapData.scale)}
+                    rx={1.5}
+                    fill={isSel ? '#60A5FA' : '#94A3B8'}
+                    opacity={isSel ? 0.95 : 0.65}
+                  />
+                );
+              })}
+              {/* Current Viewport Rectangle */}
+              {(() => {
+                const vpPos = minimapData.toMini(minimapData.vpX, minimapData.vpY);
+                return (
+                  <rect
+                    x={vpPos.x}
+                    y={vpPos.y}
+                    width={Math.max(10, minimapData.vpW * minimapData.scale)}
+                    height={Math.max(8, minimapData.vpH * minimapData.scale)}
+                    fill="rgba(59, 130, 246, 0.14)"
+                    stroke="#60A5FA"
+                    strokeWidth={1.2}
+                    rx={2}
+                  />
+                );
+              })()}
+            </svg>
+          </div>
         </div>
 
         {/* Selected Card Quick Style Inspector */}
@@ -830,6 +1718,143 @@ export function MoodBoardView({
               className="w-full py-1.5 rounded-lg border border-[#5C2327] text-[#FCA5A5] hover:bg-[#3B181C]"
             >
               Excluir cartão
+            </button>
+          </aside>
+        )}
+
+        {/* Selected Frame Inspector */}
+        {!selectedCard && selectedFrame && (
+          <aside className="w-60 shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] p-3.5 space-y-4 overflow-y-auto text-xs">
+            <div className="font-semibold text-[var(--cg-ink)]">Seção / Frame</div>
+            <div className="space-y-1">
+              <label className="text-[11px] text-[var(--cg-ink-muted)] block">Título</label>
+              <input
+                type="text"
+                value={selectedFrame.title}
+                onChange={(e) =>
+                  updateFrame(selectedFrame.id, (f) => ({ ...f, title: e.target.value }))
+                }
+                className="w-full px-2 py-1.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] text-[var(--cg-ink-muted)] block">Cor da seção</label>
+              <div className="flex flex-wrap gap-1.5">
+                {FRAME_TONES.map((tone) => (
+                  <button
+                    key={tone.id}
+                    type="button"
+                    title={tone.label}
+                    onClick={() => updateFrame(selectedFrame.id, (f) => ({ ...f, color: tone.id }))}
+                    className={`w-6 h-6 rounded-full border-2 ${
+                      selectedFrame.color === tone.id ? 'border-white' : 'border-white/20'
+                    }`}
+                    style={{ backgroundColor: tone.id }}
+                  />
+                ))}
+              </div>
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] text-[var(--cg-ink-muted)] flex justify-between">
+                <span>Largura</span>
+                <span className="font-mono">{selectedFrame.width}px</span>
+              </label>
+              <input
+                type="range"
+                min={220}
+                max={1200}
+                step={20}
+                value={selectedFrame.width}
+                onChange={(e) =>
+                  updateFrame(selectedFrame.id, (f) => ({ ...f, width: Number(e.target.value) }))
+                }
+                className="w-full accent-[var(--cg-accent)]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] text-[var(--cg-ink-muted)] flex justify-between">
+                <span>Altura</span>
+                <span className="font-mono">{selectedFrame.height}px</span>
+              </label>
+              <input
+                type="range"
+                min={160}
+                max={900}
+                step={20}
+                value={selectedFrame.height}
+                onChange={(e) =>
+                  updateFrame(selectedFrame.id, (f) => ({ ...f, height: Number(e.target.value) }))
+                }
+                className="w-full accent-[var(--cg-accent)]"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => removeFrame(selectedFrame.id)}
+              className="w-full py-1.5 rounded-lg border border-[#5C2327] text-[#FCA5A5] hover:bg-[#3B181C]"
+            >
+              Excluir seção
+            </button>
+          </aside>
+        )}
+
+        {/* Selected Connector Inspector */}
+        {!selectedCard && !selectedFrame && selectedConnector && (
+          <aside className="w-60 shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] p-3.5 space-y-4 overflow-y-auto text-xs">
+            <div className="font-semibold text-[var(--cg-ink)]">Conector / Seta</div>
+            <div className="space-y-1">
+              <label className="text-[11px] text-[var(--cg-ink-muted)] block">Rótulo</label>
+              <input
+                type="text"
+                value={selectedConnector.label || ''}
+                onChange={(e) =>
+                  updateConnector(selectedConnector.id, (cn) => ({ ...cn, label: e.target.value }))
+                }
+                placeholder="Ex: inspira, deriva de..."
+                className="w-full px-2 py-1.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] text-[var(--cg-ink-muted)] block">Cor da seta</label>
+              <div className="flex flex-wrap gap-1.5">
+                {FRAME_TONES.map((tone) => (
+                  <button
+                    key={tone.id}
+                    type="button"
+                    title={tone.label}
+                    onClick={() =>
+                      updateConnector(selectedConnector.id, (cn) => ({ ...cn, color: tone.id }))
+                    }
+                    className={`w-6 h-6 rounded-full border-2 ${
+                      (selectedConnector.color || '#60A5FA') === tone.id
+                        ? 'border-white'
+                        : 'border-white/20'
+                    }`}
+                    style={{ backgroundColor: tone.id }}
+                  />
+                ))}
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-xs text-[var(--cg-ink)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(selectedConnector.dashed)}
+                onChange={(e) =>
+                  updateConnector(selectedConnector.id, (cn) => ({
+                    ...cn,
+                    dashed: e.target.checked,
+                  }))
+                }
+                className="accent-[var(--cg-accent)]"
+              />
+              <span>Linha tracejada</span>
+            </label>
+            <button
+              type="button"
+              onClick={() => removeConnector(selectedConnector.id)}
+              className="w-full py-1.5 rounded-lg border border-[#5C2327] text-[#FCA5A5] hover:bg-[#3B181C]"
+            >
+              Excluir conector
             </button>
           </aside>
         )}
@@ -909,3 +1934,4 @@ export function MoodBoardView({
     </div>
   );
 }
+

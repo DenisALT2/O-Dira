@@ -1,13 +1,16 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import {
   ArrowLeft,
+  ArrowUpRight,
   BookCopy,
   Bookmark,
   BookOpen,
   ChevronLeft,
   ChevronRight,
   Cloud,
+  CloudCheck,
   CloudDownload,
+  CloudUpload,
   Columns2,
   Download,
   FileDown,
@@ -49,6 +52,11 @@ import {
 import { deleteBlob, getBlob, saveBlob, triggerBlobDownload } from '../../store/blobDb';
 import { triggerFileDownload } from '../../store/vaultDb';
 import {
+  deleteBookChunksFromFirestore,
+  downloadBookChunksFromFirestore,
+  uploadBookChunksToFirestore,
+} from '../../services/firebaseService';
+import {
   compressImageBlobToCover,
   extractPdfMetaAndCover,
   loadPdfDocument,
@@ -79,9 +87,19 @@ interface LibraryViewProps {
   onNotify: (msg: string) => void;
   uploadSignal?: number;
   onMajorChange?: () => void;
+  firebaseUid?: string | null;
+  onExtractExcerptToNote?: (bookTitle: string, excerpt: string) => void;
 }
 
 const ANNOTATION_COLORS = ['#60A5FA', '#F59E0B', '#34D399', '#F472B6', '#A78BFA'];
+
+const BOOKMARK_COLORS: Array<{ name: string; hex: string }> = [
+  { name: 'Âmbar', hex: '#F59E0B' },
+  { name: 'Cobalto', hex: '#3B82F6' },
+  { name: 'Esmeralda', hex: '#10B981' },
+  { name: 'Rubi', hex: '#EF4444' },
+  { name: 'Ametista', hex: '#8B5CF6' },
+];
 
 const READER_THEMES: Array<{ id: LibraryReaderTheme; label: string; title: string }> = [
   { id: 'invertido', label: 'Noite', title: 'Inverte PDF branco para leitura escura suave' },
@@ -99,6 +117,8 @@ export function LibraryView({
   onNotify,
   uploadSignal = 0,
   onMajorChange,
+  firebaseUid = null,
+  onExtractExcerptToNote,
 }: LibraryViewProps) {
   const { openMenu } = useContextMenu();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -117,6 +137,7 @@ export function LibraryView({
   const [dragActive, setDragActive] = useState(false);
   const [importing, setImporting] = useState(false);
   const [editingBook, setEditingBook] = useState<LibraryBook | null>(null);
+  const [syncProgress, setSyncProgress] = useState<Record<string, { done: number; total: number }>>({});
 
   const shelves = useMemo(() => data.shelves || [], [data.shelves]);
 
@@ -189,13 +210,73 @@ export function LibraryView({
       });
   }, [data.books, activeShelfId, formatFilter, statusFilter, collectionFilter, onlyFavorites, query]);
 
+  const updateBook = useCallback(
+    (bookId: string, updater: (book: LibraryBook) => LibraryBook) => {
+      onUpdateData((prev) => ({
+        ...prev,
+        books: prev.books.map((b) => (b.id === bookId ? updater(b) : b)),
+      }));
+    },
+    [onUpdateData]
+  );
+
+  const syncBookToCloud = useCallback(
+    async (book: LibraryBook, explicitBlob?: Blob, silent = false) => {
+      if (!firebaseUid) {
+        if (!silent) onNotify('Faça login com o Google para sincronizar livros na nuvem.');
+        return;
+      }
+      let blob: Blob | null = explicitBlob ?? null;
+      if (!blob && book.blobId) {
+        blob = await getBlob(book.blobId);
+      }
+      if (!blob && book.inlineText !== undefined) {
+        blob = new Blob([book.inlineText], { type: 'text/plain;charset=utf-8' });
+      }
+      if (!blob) {
+        if (!silent) onNotify('Arquivo local indisponível para envio à nuvem.');
+        return;
+      }
+
+      setSyncProgress((prev) => ({ ...prev, [book.id]: { done: 0, total: 1 } }));
+      try {
+        const res = await uploadBookChunksToFirestore(firebaseUid, book.id, blob, (done, total) => {
+          setSyncProgress((prev) => ({ ...prev, [book.id]: { done, total } }));
+        });
+        if (res) {
+          updateBook(book.id, (b) => ({
+            ...b,
+            cloudChunkCount: res.totalChunks,
+            cloudSyncedAt: res.syncedAt,
+          }));
+          onMajorChange?.();
+          if (!silent) {
+            onNotify(`"${book.title}" sincronizado na nuvem (${res.totalChunks} blocos).`);
+          }
+        } else if (!silent) {
+          onNotify('Verifique sua conta autenticada para sincronizar na nuvem.');
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Falha ao enviar livro para a nuvem.';
+        if (!silent) onNotify(msg);
+      } finally {
+        setSyncProgress((prev) => {
+          const next = { ...prev };
+          delete next[book.id];
+          return next;
+        });
+      }
+    },
+    [firebaseUid, onMajorChange, onNotify, updateBook]
+  );
+
   const handleImportFiles = useCallback(
     async (fileList: FileList | File[]) => {
       const files = Array.from(fileList);
       if (files.length === 0) return;
       setImporting(true);
       const created: LibraryBook[] = [];
-      const toUpload: Array<{ bookId: string; blobId: string; blob: Blob; fileName: string }> = [];
+      const toUpload: Array<{ book: LibraryBook; blob: Blob }> = [];
       let failedCount = 0;
       let convertedCount = 0;
 
@@ -264,7 +345,7 @@ export function LibraryView({
             }
 
             const colorIndex = (data.books.length + created.length) % LIBRARY_COVER_PALETTE.length;
-            created.push({
+            const newBook: LibraryBook = {
               id: bookId,
               blobId,
               shelfId: activeShelfId !== 'all' ? activeShelfId : null,
@@ -287,8 +368,9 @@ export function LibraryView({
               pdfOverlays: [],
               inlineText,
               addedAt: new Date().toISOString(),
-            });
-            toUpload.push({ bookId, blobId, blob: effectiveBlob, fileName: effectiveFileName });
+            };
+            created.push(newBook);
+            toUpload.push({ book: newBook, blob: effectiveBlob });
           } catch {
             failedCount += 1;
           }
@@ -307,6 +389,15 @@ export function LibraryView({
                 ? `"${created[0].title}" adicionado.`
                 : `${created.length} livros adicionados.`
           );
+
+          // Automatically upload imported book chunks to Firestore when signed in
+          if (firebaseUid && toUpload.length > 0) {
+            void (async () => {
+              for (const item of toUpload) {
+                await syncBookToCloud(item.book, item.blob, true);
+              }
+            })();
+          }
         }
         if (failedCount > 0) {
           onNotify(`${failedCount} arquivo(s) falharam ao importar.`);
@@ -315,22 +406,25 @@ export function LibraryView({
         setImporting(false);
       }
     },
-    [activeShelfId, collectionFilter, convertTarget, data.books.length, onMajorChange, onNotify, onUpdateData]
-  );
-
-  const updateBook = useCallback(
-    (bookId: string, updater: (book: LibraryBook) => LibraryBook) => {
-      onUpdateData((prev) => ({
-        ...prev,
-        books: prev.books.map((b) => (b.id === bookId ? updater(b) : b)),
-      }));
-    },
-    [onUpdateData]
+    [
+      activeShelfId,
+      collectionFilter,
+      convertTarget,
+      data.books.length,
+      firebaseUid,
+      onMajorChange,
+      onNotify,
+      onUpdateData,
+      syncBookToCloud,
+    ]
   );
 
   const handleDeleteBook = useCallback(
     async (book: LibraryBook) => {
       if (book.blobId) await deleteBlob(book.blobId);
+      if (firebaseUid && book.cloudChunkCount) {
+        void deleteBookChunksFromFirestore(firebaseUid, book.id).catch(() => undefined);
+      }
       if (activeBookId === book.id) onSelectBook(null);
       onUpdateData((prev) => ({
         ...prev,
@@ -338,7 +432,7 @@ export function LibraryView({
       }));
       onNotify(`"${book.title}" removido.`);
     },
-    [activeBookId, onNotify, onSelectBook, onUpdateData]
+    [activeBookId, firebaseUid, onNotify, onSelectBook, onUpdateData]
   );
 
   const handleDownloadBook = useCallback(
@@ -348,6 +442,23 @@ export function LibraryView({
         if (blob) {
           triggerBlobDownload(book.fileName || `${book.title}.${book.format}`, blob);
           return;
+        }
+      }
+      if (firebaseUid && book.cloudChunkCount) {
+        onNotify('Baixando livro da nuvem...');
+        try {
+          const remoteBlob = await downloadBookChunksFromFirestore(firebaseUid, book.id);
+          if (remoteBlob) {
+            const targetBlobId = book.blobId || `lib_${book.id}`;
+            await saveBlob(targetBlobId, remoteBlob, {
+              name: book.fileName || `${book.title}.${book.format}`,
+              type: remoteBlob.type,
+            });
+            triggerBlobDownload(book.fileName || `${book.title}.${book.format}`, remoteBlob);
+            return;
+          }
+        } catch {
+          // fallback below
         }
       }
       if (book.inlineText !== undefined) {
@@ -360,7 +471,7 @@ export function LibraryView({
       }
       onNotify('Arquivo binário não encontrado neste dispositivo.');
     },
-    [onNotify]
+    [firebaseUid, onNotify]
   );
 
   const handleExportBookNotes = useCallback((book: LibraryBook) => {
@@ -377,9 +488,14 @@ export function LibraryView({
   };
 
   if (activeBook) {
+    const activeSync = syncProgress[activeBook.id] || null;
     return (
       <BookReaderView
         book={activeBook}
+        firebaseUid={firebaseUid}
+        syncState={activeSync}
+        onSyncToCloud={() => void syncBookToCloud(activeBook)}
+        onExtractExcerptToNote={onExtractExcerptToNote}
         readerTheme={data.readerTheme}
         readerFontSize={data.readerFontSize}
         readerFontFamily={data.readerFontFamily || 'serif'}
@@ -421,6 +537,13 @@ export function LibraryView({
           }));
           onMajorChange?.();
           onNotify('Arquivo reanexado.');
+          if (firebaseUid) {
+            void syncBookToCloud(
+              { ...activeBook, blobId, fileName: file.name, fileSize: file.size },
+              file,
+              true
+            );
+          }
         }}
       />
     );
@@ -698,55 +821,94 @@ export function LibraryView({
                         book.status === 'quero_ler' && book.currentUnit <= 1
                           ? 0
                           : computeBookProgress(book);
+                      const syncing = syncProgress[book.id];
+                      const isSynced = Boolean(book.cloudChunkCount);
                       return (
-                        <button
-                          key={book.id}
-                          type="button"
-                          onClick={() => {
-                            updateBook(book.id, (b) => ({
-                              ...b,
-                              lastReadAt: new Date().toISOString(),
-                              status: b.status === 'quero_ler' ? 'lendo' : b.status,
-                            }));
-                            onSelectBook(book.id);
-                          }}
-                          className="group text-left flex flex-col focus:outline-none"
-                        >
-                          <div
-                            className="relative w-full aspect-[2/3] rounded-t-md rounded-b-[2px] overflow-hidden border border-white/15 shadow-[0_6px_14px_rgba(0,0,0,0.45)] group-hover:-translate-y-1.5 transition-transform"
-                            style={{ backgroundColor: book.coverColor }}
+                        <div key={book.id} className="group flex flex-col relative">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              updateBook(book.id, (b) => ({
+                                ...b,
+                                lastReadAt: new Date().toISOString(),
+                                status: b.status === 'quero_ler' ? 'lendo' : b.status,
+                              }));
+                              onSelectBook(book.id);
+                            }}
+                            className="text-left flex flex-col focus:outline-none"
                           >
-                            {/* Subtle spine highlight */}
-                            <div className="absolute inset-y-0 left-0 w-2 bg-gradient-to-r from-black/35 via-white/15 to-transparent pointer-events-none z-10" />
-                            {book.coverDataUrl ? (
-                              <img
-                                src={book.coverDataUrl}
-                                alt={book.title}
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <div className="p-3 h-full flex flex-col justify-between">
-                                <span className="text-[9px] font-mono uppercase tracking-wider text-white/60">
-                                  {book.format}
-                                </span>
-                                <div className="text-xs font-semibold text-white leading-snug line-clamp-4">
-                                  {book.title}
-                                </div>
-                                <div className="text-[10px] text-white/65 truncate">
-                                  {book.author || 'Biblioteca'}
-                                </div>
-                              </div>
-                            )}
-                            {pct > 0 && (
-                              <div className="absolute inset-x-0 bottom-0 h-1 bg-black/50">
-                                <div
-                                  className="h-full bg-[var(--cg-accent)]"
-                                  style={{ width: `${pct}%` }}
+                            <div
+                              className="relative w-full aspect-[2/3] rounded-t-md rounded-b-[2px] overflow-hidden border border-white/15 shadow-[0_6px_14px_rgba(0,0,0,0.45)] group-hover:-translate-y-1.5 transition-transform"
+                              style={{ backgroundColor: book.coverColor }}
+                            >
+                              {/* Subtle spine highlight */}
+                              <div className="absolute inset-y-0 left-0 w-2 bg-gradient-to-r from-black/35 via-white/15 to-transparent pointer-events-none z-10" />
+                              {book.coverDataUrl ? (
+                                <img
+                                  src={book.coverDataUrl}
+                                  alt={book.title}
+                                  className="w-full h-full object-cover"
                                 />
-                              </div>
-                            )}
-                          </div>
-                        </button>
+                              ) : (
+                                <div className="p-3 h-full flex flex-col justify-between">
+                                  <span className="text-[9px] font-mono uppercase tracking-wider text-white/60">
+                                    {book.format}
+                                  </span>
+                                  <div className="text-xs font-semibold text-white leading-snug line-clamp-4">
+                                    {book.title}
+                                  </div>
+                                  <div className="text-[10px] text-white/65 truncate">
+                                    {book.author || 'Biblioteca'}
+                                  </div>
+                                </div>
+                              )}
+                              {/* Cloud sync status indicator */}
+                              {(isSynced || syncing) && (
+                                <div
+                                  title={
+                                    syncing
+                                      ? `Sincronizando ${syncing.done}/${syncing.total}...`
+                                      : `Sincronizado na nuvem (${book.cloudChunkCount} blocos)`
+                                  }
+                                  className="absolute top-1.5 left-2.5 z-10 px-1.5 py-0.5 rounded bg-black/70 text-[9px] font-mono text-emerald-300 inline-flex items-center gap-1"
+                                >
+                                  {syncing ? (
+                                    <>
+                                      <Loader2 className="w-2.5 h-2.5 animate-spin text-sky-300" />
+                                      <span>
+                                        {syncing.done}/{syncing.total}
+                                      </span>
+                                    </>
+                                  ) : (
+                                    <CloudCheck className="w-3 h-3 text-emerald-400" />
+                                  )}
+                                </div>
+                              )}
+                              {pct > 0 && (
+                                <div className="absolute inset-x-0 bottom-0 h-1 bg-black/50">
+                                  <div
+                                    className="h-full bg-[var(--cg-accent)]"
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          </button>
+                          {firebaseUid && !syncing && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void syncBookToCloud(book);
+                              }}
+                              title={isSynced ? 'Re-sincronizar na nuvem' : 'Sincronizar na nuvem'}
+                              aria-label={`Sincronizar ${book.title} na nuvem`}
+                              className="absolute top-1.5 right-1.5 z-20 p-1.5 rounded-lg bg-[#0E1116]/85 border border-white/15 text-white/85 hover:text-white opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+                            >
+                              <CloudUpload className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
                       );
                     })}
                   </div>
@@ -761,6 +923,7 @@ export function LibraryView({
                         <div className="text-[10px] text-[var(--cg-ink-muted)] truncate">
                           {book.format.toUpperCase()}
                           {book.convertedFrom ? ` · de ${book.convertedFrom}` : ''}
+                          {book.cloudChunkCount ? ' · Nuvem' : ''}
                         </div>
                       </div>
                     ))}
@@ -776,6 +939,8 @@ export function LibraryView({
                 book.status === 'quero_ler' && book.currentUnit <= 1
                   ? 0
                   : computeBookProgress(book);
+              const syncing = syncProgress[book.id];
+              const isSynced = Boolean(book.cloudChunkCount);
               return (
                 <div
                   key={book.id}
@@ -804,6 +969,16 @@ export function LibraryView({
                           icon: <ImagePlus className="w-3.5 h-3.5" />,
                           onSelect: () => setEditingBook(book),
                         },
+                        ...(firebaseUid
+                          ? [
+                              {
+                                id: 'cloud_sync',
+                                label: isSynced ? 'Re-sincronizar na nuvem' : 'Sincronizar na nuvem',
+                                icon: <CloudUpload className="w-3.5 h-3.5" />,
+                                onSelect: () => void syncBookToCloud(book),
+                              },
+                            ]
+                          : []),
                         {
                           id: 'fav',
                           label: book.favorite ? 'Remover favorito' : 'Favoritar',
@@ -895,8 +1070,45 @@ export function LibraryView({
                       </div>
                     )}
 
+                    {(isSynced || syncing) && (
+                      <div
+                        title={
+                          syncing
+                            ? `Sincronizando ${syncing.done}/${syncing.total}...`
+                            : `Sincronizado na nuvem (${book.cloudChunkCount} blocos)`
+                        }
+                        className="absolute top-2 left-2 z-10 px-1.5 py-0.5 rounded-md bg-[#0E1116]/80 border border-white/15 text-[10px] font-mono text-emerald-300 inline-flex items-center gap-1"
+                      >
+                        {syncing ? (
+                          <>
+                            <Loader2 className="w-3 h-3 animate-spin text-sky-300" />
+                            <span>
+                              {syncing.done}/{syncing.total}
+                            </span>
+                          </>
+                        ) : (
+                          <CloudCheck className="w-3 h-3 text-emerald-400" />
+                        )}
+                      </div>
+                    )}
+
                     {/* Quick hover actions */}
                     <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                      {firebaseUid && (
+                        <button
+                          type="button"
+                          disabled={Boolean(syncing)}
+                          title={isSynced ? 'Re-sincronizar na nuvem' : 'Sincronizar na nuvem'}
+                          aria-label={`Sincronizar ${book.title} na nuvem`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void syncBookToCloud(book);
+                          }}
+                          className="p-1.5 rounded-lg bg-[#0E1116]/85 text-white/90 hover:text-white border border-white/15 disabled:opacity-50"
+                        >
+                          <CloudUpload className="w-3 h-3" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         title="Alterar capa"
@@ -956,6 +1168,8 @@ export function LibraryView({
                 book.status === 'quero_ler' && book.currentUnit <= 1
                   ? 0
                   : computeBookProgress(book);
+              const syncing = syncProgress[book.id];
+              const isSynced = Boolean(book.cloudChunkCount);
               return (
                 <div
                   key={book.id}
@@ -975,8 +1189,19 @@ export function LibraryView({
                     )}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="text-sm font-medium text-[var(--cg-ink)] truncate">
-                      {book.title}
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-sm font-medium text-[var(--cg-ink)] truncate">
+                        {book.title}
+                      </span>
+                      {isSynced && (
+                        <span
+                          title={`Sincronizado na nuvem (${book.cloudChunkCount} blocos)`}
+                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 text-[10px] font-mono shrink-0"
+                        >
+                          <CloudCheck className="w-3 h-3" />
+                          <span>Nuvem</span>
+                        </span>
+                      )}
                     </div>
                     <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
                       {[
@@ -992,6 +1217,35 @@ export function LibraryView({
                     </div>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
+                    {firebaseUid && (
+                      <button
+                        type="button"
+                        disabled={Boolean(syncing)}
+                        title={isSynced ? 'Re-sincronizar na nuvem' : 'Sincronizar na nuvem'}
+                        aria-label="Sincronizar na nuvem"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void syncBookToCloud(book);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-[var(--cg-border)] rounded-md disabled:opacity-50"
+                      >
+                        {syncing ? (
+                          <>
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                            <span className="font-mono">
+                              {syncing.done}/{syncing.total}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <CloudUpload className="w-3 h-3" />
+                            <span className="hidden md:inline">
+                              {isSynced ? 'Re-sinc.' : 'Nuvem'}
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    )}
                     <button
                       type="button"
                       title="Capa e detalhes"
@@ -1357,6 +1611,10 @@ function PdfCanvasPage({
 
 function BookReaderView({
   book,
+  firebaseUid,
+  syncState,
+  onSyncToCloud,
+  onExtractExcerptToNote,
   readerTheme,
   readerFontSize,
   readerFontFamily,
@@ -1377,6 +1635,10 @@ function BookReaderView({
   onMajorChange,
 }: {
   book: LibraryBook;
+  firebaseUid?: string | null;
+  syncState?: { done: number; total: number } | null;
+  onSyncToCloud?: () => void;
+  onExtractExcerptToNote?: (bookTitle: string, excerpt: string) => void;
   readerTheme: LibraryReaderTheme;
   readerFontSize: number;
   readerFontFamily: 'serif' | 'sans' | 'mono';
@@ -1400,6 +1662,7 @@ function BookReaderView({
   const [pdfBlob, setPdfBlob] = useState<Blob | null>(null);
   const [chapters, setChapters] = useState<ParsedReaderChapter[]>([]);
   const [loading, setLoading] = useState(true);
+  const [downloadingFromCloud, setDownloadingFromCloud] = useState(false);
   const [missingBlob, setMissingBlob] = useState(false);
   const [zoom, setZoom] = useState(1.2);
   const [rotation, setRotation] = useState(0);
@@ -1414,11 +1677,14 @@ function BookReaderView({
   const [noteText, setNoteText] = useState('');
   const [quoteText, setQuoteText] = useState('');
   const [noteColor, setNoteColor] = useState(ANNOTATION_COLORS[0]);
+  const [bookmarkMenuOpen, setBookmarkMenuOpen] = useState(false);
+  const [selectedExcerpt, setSelectedExcerpt] = useState('');
   const [reloadTick, setReloadTick] = useState(0);
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const reattachRef = useRef<HTMLInputElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const restoredScrollRef = useRef(false);
 
   const currentUnit = Math.max(1, Math.min(book.totalUnits || 1, book.currentUnit || 1));
 
@@ -1427,17 +1693,43 @@ function BookReaderView({
   }, [currentUnit]);
 
   const resolveBookBlob = useCallback(async (): Promise<Blob | null> => {
-    if (!book.blobId) return null;
-    const local = await getBlob(book.blobId);
-    if (local) return local;
+    if (book.blobId) {
+      const local = await getBlob(book.blobId);
+      if (local) return local;
+    }
+    if (firebaseUid && book.cloudChunkCount) {
+      setDownloadingFromCloud(true);
+      try {
+        const remoteBlob = await downloadBookChunksFromFirestore(firebaseUid, book.id);
+        if (remoteBlob) {
+          const targetBlobId = book.blobId || `lib_${book.id}`;
+          await saveBlob(targetBlobId, remoteBlob, {
+            name: book.fileName || `${book.title}.${book.format}`,
+            type:
+              remoteBlob.type ||
+              (book.format === 'pdf' ? 'application/pdf' : 'application/epub+zip'),
+          });
+          if (!book.blobId) {
+            onUpdateBook((b) => ({ ...b, blobId: targetBlobId }));
+          }
+          onNotify(`"${book.title}" restaurado da nuvem.`);
+          return remoteBlob;
+        }
+      } catch {
+        // Fallback to missingBlob UI
+      } finally {
+        setDownloadingFromCloud(false);
+      }
+    }
     return null;
-  }, [book.blobId]);
+  }, [book.blobId, book.cloudChunkCount, book.fileName, book.format, book.id, book.title, firebaseUid, onNotify, onUpdateBook]);
 
   useEffect(() => {
     let cancelled = false;
     let loadedPdf: PDFDocumentProxy | null = null;
     setLoading(true);
     setMissingBlob(false);
+    restoredScrollRef.current = false;
 
     (async () => {
       if (book.format === 'pdf') {
@@ -1455,7 +1747,13 @@ function BookReaderView({
           setPdfBlob(blob);
           setPdfDoc(doc);
           if (doc.numPages && doc.numPages !== book.totalUnits) {
-            onUpdateBook((b) => ({ ...b, totalUnits: doc.numPages }));
+            onUpdateBook((b) => ({
+              ...b,
+              totalUnits: doc.numPages,
+              lastReadAt: new Date().toISOString(),
+            }));
+          } else {
+            onUpdateBook((b) => ({ ...b, lastReadAt: new Date().toISOString() }));
           }
           setLoading(false);
         }
@@ -1471,14 +1769,16 @@ function BookReaderView({
         const parsed = await parseEpubBlob(blob, book.title);
         if (!cancelled) {
           setChapters(parsed.chapters);
-          if (parsed.chapters.length !== book.totalUnits) {
-            onUpdateBook((b) => ({ ...b, totalUnits: Math.max(1, parsed.chapters.length) }));
-          }
+          onUpdateBook((b) => ({
+            ...b,
+            totalUnits: Math.max(1, parsed.chapters.length),
+            lastReadAt: new Date().toISOString(),
+          }));
           setLoading(false);
         }
       } else {
         let text = book.inlineText;
-        if (text === undefined && book.blobId) {
+        if (text === undefined && (book.blobId || (firebaseUid && book.cloudChunkCount))) {
           const blob = await resolveBookBlob();
           if (blob) text = await blob.text();
         }
@@ -1492,9 +1792,11 @@ function BookReaderView({
         const parsed = parsePlainTextChapters(text, book.title);
         if (!cancelled) {
           setChapters(parsed);
-          if (parsed.length !== book.totalUnits) {
-            onUpdateBook((b) => ({ ...b, totalUnits: Math.max(1, parsed.length) }));
-          }
+          onUpdateBook((b) => ({
+            ...b,
+            totalUnits: Math.max(1, parsed.length),
+            lastReadAt: new Date().toISOString(),
+          }));
           setLoading(false);
         }
       }
@@ -1511,6 +1813,24 @@ function BookReaderView({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [book.id, book.blobId, book.format, reloadTick]);
+
+  // Restore saved page position when entering PDF scroll mode
+  useEffect(() => {
+    if (
+      !loading &&
+      book.format === 'pdf' &&
+      pdfDoc &&
+      pdfViewMode === 'scroll' &&
+      !restoredScrollRef.current &&
+      currentUnit > 1
+    ) {
+      restoredScrollRef.current = true;
+      requestAnimationFrame(() => {
+        const el = viewportRef.current?.querySelector(`[data-pdf-page="${currentUnit}"]`);
+        el?.scrollIntoView({ behavior: 'auto', block: 'start' });
+      });
+    }
+  }, [book.format, currentUnit, loading, pdfDoc, pdfViewMode]);
 
   const goToUnit = useCallback(
     (next: number, scrollIntoView = true) => {
@@ -1618,27 +1938,47 @@ function BookReaderView({
     return () => window.removeEventListener('keydown', onKey);
   }, [book.format, currentUnit, editorOpen, goToUnit, onChangeFontSize, pdfViewMode, readerFontSize]);
 
-  const isBookmarked = book.bookmarks.some((bm) => bm.unit === currentUnit);
+  const currentBookmark = book.bookmarks.find((bm) => bm.unit === currentUnit) || null;
+  const isBookmarked = Boolean(currentBookmark);
 
-  const toggleBookmark = () => {
-    if (isBookmarked) {
-      onUpdateBook((b) => ({
-        ...b,
-        bookmarks: b.bookmarks.filter((bm) => bm.unit !== currentUnit),
-      }));
-    } else {
-      const label =
-        book.format === 'pdf'
-          ? `Página ${currentUnit}`
-          : chapters[currentUnit - 1]?.title || `Capítulo ${currentUnit}`;
-      onUpdateBook((b) => ({
+  const upsertBookmarkWithColor = (hexColor: string) => {
+    const label =
+      book.format === 'pdf'
+        ? `Página ${currentUnit}`
+        : chapters[currentUnit - 1]?.title || `Capítulo ${currentUnit}`;
+    onUpdateBook((b) => {
+      const existing = b.bookmarks.find((bm) => bm.unit === currentUnit);
+      if (existing) {
+        return {
+          ...b,
+          bookmarks: b.bookmarks.map((bm) =>
+            bm.unit === currentUnit ? { ...bm, color: hexColor } : bm
+          ),
+        };
+      }
+      return {
         ...b,
         bookmarks: [
           ...b.bookmarks,
-          { id: generateId('bm'), unit: currentUnit, label, createdAt: new Date().toISOString() },
+          {
+            id: generateId('bm'),
+            unit: currentUnit,
+            label,
+            color: hexColor,
+            createdAt: new Date().toISOString(),
+          },
         ].sort((a, b2) => a.unit - b2.unit),
-      }));
-    }
+      };
+    });
+    setBookmarkMenuOpen(false);
+  };
+
+  const removeCurrentBookmark = () => {
+    onUpdateBook((b) => ({
+      ...b,
+      bookmarks: b.bookmarks.filter((bm) => bm.unit !== currentUnit),
+    }));
+    setBookmarkMenuOpen(false);
   };
 
   const handleAddAnnotation = (e: FormEvent) => {
@@ -1951,19 +2291,99 @@ function BookReaderView({
             <Moon className="w-3.5 h-3.5" />
           </button>
 
-          <button
-            type="button"
-            onClick={toggleBookmark}
-            title={isBookmarked ? 'Remover marcador' : 'Marcar página'}
-            aria-label="Marcar página"
-            className={`p-1.5 rounded ${
-              isBookmarked
-                ? 'text-[var(--cg-accent-text)]'
-                : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-            }`}
-          >
-            <Bookmark className="w-3.5 h-3.5" fill={isBookmarked ? 'currentColor' : 'none'} />
-          </button>
+          {firebaseUid && onSyncToCloud && (
+            <button
+              type="button"
+              disabled={Boolean(syncState)}
+              onClick={onSyncToCloud}
+              title={
+                syncState
+                  ? `Sincronizando ${syncState.done}/${syncState.total}...`
+                  : book.cloudChunkCount
+                  ? `Sincronizado na nuvem (${book.cloudChunkCount} blocos) — clique para re-sincronizar`
+                  : 'Sincronizar livro na nuvem'
+              }
+              aria-label="Sincronizar livro na nuvem"
+              className={`hidden sm:inline-flex items-center gap-1 p-1.5 rounded ${
+                book.cloudChunkCount
+                  ? 'text-emerald-400 hover:bg-white/[0.05]'
+                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+              }`}
+            >
+              {syncState ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" />
+              ) : book.cloudChunkCount ? (
+                <CloudCheck className="w-3.5 h-3.5" />
+              ) : (
+                <CloudUpload className="w-3.5 h-3.5" />
+              )}
+            </button>
+          )}
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setBookmarkMenuOpen((v) => !v)}
+              title={isBookmarked ? 'Editar cor ou remover marcador' : 'Marcar página com cor'}
+              aria-label="Marcar página"
+              aria-expanded={bookmarkMenuOpen}
+              style={isBookmarked ? { color: currentBookmark?.color || '#F59E0B' } : undefined}
+              className={`p-1.5 rounded ${
+                isBookmarked
+                  ? 'bg-white/[0.06]'
+                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+              }`}
+            >
+              <Bookmark className="w-3.5 h-3.5" fill={isBookmarked ? 'currentColor' : 'none'} />
+            </button>
+
+            {bookmarkMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Cor do marcador"
+                className="absolute right-0 top-full mt-1.5 z-40 w-48 rounded-xl border border-[var(--cg-border)] bg-[#161B22] shadow-2xl p-2 space-y-2"
+              >
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)] px-1">
+                  {isBookmarked ? 'Cor do marcador' : 'Marcar com cor'}
+                </div>
+                <div className="space-y-0.5">
+                  {BOOKMARK_COLORS.map((bc) => {
+                    const activeColor = (currentBookmark?.color || '') === bc.hex;
+                    return (
+                      <button
+                        key={bc.hex}
+                        type="button"
+                        onClick={() => upsertBookmarkWithColor(bc.hex)}
+                        className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs text-left transition-colors ${
+                          activeColor
+                            ? 'bg-white/[0.08] text-white font-medium'
+                            : 'text-[var(--cg-ink)] hover:bg-white/[0.05]'
+                        }`}
+                      >
+                        <span
+                          className="w-3 h-3 rounded-full shrink-0 border border-white/20"
+                          style={{ backgroundColor: bc.hex }}
+                        />
+                        <span className="flex-1">{bc.name}</span>
+                        {activeColor && (
+                          <span className="text-[10px] text-[var(--cg-ink-muted)]">ativo</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                {isBookmarked && (
+                  <button
+                    type="button"
+                    onClick={removeCurrentBookmark}
+                    className="w-full pt-1.5 mt-1 border-t border-[var(--cg-border)] text-[11px] text-rose-400 hover:text-rose-300 text-left px-2 py-1 rounded hover:bg-white/[0.04]"
+                  >
+                    Remover marcador desta página
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
 
           <button
             type="button"
@@ -2053,60 +2473,130 @@ function BookReaderView({
       )}
 
       {/* Reader Body */}
-      <div className="flex-1 flex min-h-0 overflow-hidden">
+      <div className="flex-1 flex min-h-0 overflow-hidden relative">
         {leftOpen && (
           <aside className="w-56 shrink-0 border-r border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-y-auto p-2 space-y-0.5">
             {book.format === 'pdf'
-              ? Array.from({ length: book.totalUnits }, (_, i) => i + 1).map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => goToUnit(p)}
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 text-xs rounded-md font-mono tabular-nums ${
-                      p === currentUnit
-                        ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
-                        : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04]'
-                    }`}
-                  >
-                    <span>Página {p}</span>
-                    {book.bookmarks.some((bm) => bm.unit === p) && (
-                      <Bookmark className="w-3 h-3" fill="currentColor" />
-                    )}
-                  </button>
-                ))
-              : chapters.map((ch, idx) => (
-                  <button
-                    key={ch.id}
-                    type="button"
-                    onClick={() => goToUnit(idx + 1)}
-                    className={`w-full text-left px-2.5 py-1.5 text-xs rounded-md truncate ${
-                      idx + 1 === currentUnit
-                        ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
-                        : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04]'
-                    }`}
-                  >
-                    {ch.title}
-                  </button>
-                ))}
+              ? Array.from({ length: book.totalUnits }, (_, i) => i + 1).map((p) => {
+                  const pageBm = book.bookmarks.find((bm) => bm.unit === p);
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => goToUnit(p)}
+                      className={`w-full flex items-center justify-between px-2.5 py-1.5 text-xs rounded-md font-mono tabular-nums ${
+                        p === currentUnit
+                          ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                          : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04]'
+                      }`}
+                    >
+                      <span>Página {p}</span>
+                      {pageBm && (
+                        <Bookmark
+                          className="w-3 h-3"
+                          style={{ color: pageBm.color || '#F59E0B' }}
+                          fill="currentColor"
+                        />
+                      )}
+                    </button>
+                  );
+                })
+              : chapters.map((ch, idx) => {
+                  const chBm = book.bookmarks.find((bm) => bm.unit === idx + 1);
+                  return (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      onClick={() => goToUnit(idx + 1)}
+                      className={`w-full flex items-center justify-between gap-2 text-left px-2.5 py-1.5 text-xs rounded-md ${
+                        idx + 1 === currentUnit
+                          ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                          : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04]'
+                      }`}
+                    >
+                      <span className="truncate">{ch.title}</span>
+                      {chBm && (
+                        <Bookmark
+                          className="w-3 h-3 shrink-0"
+                          style={{ color: chBm.color || '#F59E0B' }}
+                          fill="currentColor"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
           </aside>
         )}
 
         {/* Center Viewport */}
         <div
           ref={viewportRef}
-          className="flex-1 overflow-auto flex justify-center p-4 sm:p-8"
+          className="flex-1 overflow-auto flex justify-center p-4 sm:p-8 relative"
         >
+          {/* Floating selection action pill for text readers */}
+          {selectedExcerpt && (
+            <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#161C27] border border-[var(--cg-accent)]/50 shadow-2xl text-xs">
+              <span className="max-w-[180px] truncate italic text-[var(--cg-ink-muted)]">
+                “{selectedExcerpt}”
+              </span>
+              {onExtractExcerptToNote && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onExtractExcerptToNote(book.title, selectedExcerpt);
+                    setSelectedExcerpt('');
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--cg-accent)] text-white font-medium hover:bg-[var(--cg-accent-hover)]"
+                >
+                  <span>Extrair trecho para nota</span>
+                  <ArrowUpRight className="w-3 h-3" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setQuoteText(selectedExcerpt);
+                  setRightOpen(true);
+                  setSelectedExcerpt('');
+                }}
+                className="px-2 py-1 rounded-full bg-white/[0.06] text-[var(--cg-ink)] hover:bg-white/[0.12]"
+              >
+                Citar
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedExcerpt('')}
+                aria-label="Limpar seleção"
+                className="p-1 text-[var(--cg-ink-muted)] hover:text-white"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+
           {loading ? (
             <div className="self-center flex items-center gap-2 text-xs font-mono text-[var(--cg-ink-muted)]">
               <Loader2 className="w-4 h-4 animate-spin" />
-              <span>Carregando...</span>
+              <span>
+                {downloadingFromCloud ? 'Baixando blocos da nuvem...' : 'Carregando...'}
+              </span>
             </div>
           ) : missingBlob ? (
             <div className="self-center flex flex-col items-center gap-3 text-center max-w-xs">
               <span className="text-xs text-[var(--cg-ink-muted)]">
                 Arquivo não armazenado neste navegador.
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {firebaseUid && book.cloudChunkCount && (
+                  <button
+                    type="button"
+                    onClick={() => setReloadTick((t) => t + 1)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white"
+                  >
+                    <CloudDownload className="w-3.5 h-3.5" />
+                    <span>Baixar da nuvem</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => reattachRef.current?.click()}
@@ -2180,6 +2670,12 @@ function BookReaderView({
             )
           ) : (
             <article
+              onMouseUp={() => {
+                const sel = window.getSelection()?.toString().trim() || '';
+                if (sel.length >= 4) {
+                  setSelectedExcerpt(sel.slice(0, 600));
+                }
+              }}
               className={`w-full max-w-2xl h-fit rounded-2xl border px-6 sm:px-12 py-8 sm:py-12 space-y-4 ${textSurfaceClass} ${fontClass}`}
               style={{ fontSize: `${readerFontSize}px`, lineHeight: readerLineHeight }}
             >
@@ -2281,7 +2777,7 @@ function BookReaderView({
                 aria-label="Nova anotação"
                 className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] resize-none"
               />
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-1">
                 <div className="flex items-center gap-1">
                   {ANNOTATION_COLORS.map((c) => (
                     <button
@@ -2296,15 +2792,32 @@ function BookReaderView({
                     />
                   ))}
                 </div>
-                <button
-                  type="submit"
-                  title="Salvar anotação"
-                  aria-label="Salvar anotação"
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md bg-[var(--cg-accent)] text-white"
-                >
-                  <MessageSquarePlus className="w-3 h-3" />
-                  <span>Salvar</span>
-                </button>
+                <div className="flex items-center gap-1">
+                  {onExtractExcerptToNote && quoteText.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const combined = noteText.trim()
+                          ? `${quoteText.trim()}\n\n${noteText.trim()}`
+                          : quoteText.trim();
+                        onExtractExcerptToNote(book.title, combined);
+                      }}
+                      title="Extrair trecho para nota"
+                      className="px-2 py-1 text-[11px] rounded-md border border-[var(--cg-accent)]/40 text-[var(--cg-accent-text)] hover:bg-[var(--cg-accent-soft)]"
+                    >
+                      Nota
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    title="Salvar anotação"
+                    aria-label="Salvar anotação"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md bg-[var(--cg-accent)] text-white"
+                  >
+                    <MessageSquarePlus className="w-3 h-3" />
+                    <span>Salvar</span>
+                  </button>
+                </div>
               </div>
             </form>
 
@@ -2322,9 +2835,13 @@ function BookReaderView({
                       <button
                         type="button"
                         onClick={() => goToUnit(bm.unit)}
-                        className="truncate text-left text-[var(--cg-ink)] hover:text-[var(--cg-accent-text)]"
+                        className="flex items-center gap-2 min-w-0 truncate text-left text-[var(--cg-ink)] hover:text-[var(--cg-accent-text)]"
                       >
-                        {bm.label}
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: bm.color || '#F59E0B' }}
+                        />
+                        <span className="truncate">{bm.label}</span>
                       </button>
                       <button
                         type="button"
@@ -2335,7 +2852,7 @@ function BookReaderView({
                           }))
                         }
                         aria-label="Remover marcador"
-                        className="text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
+                        className="text-[var(--cg-ink-muted)] hover:text-[#FCA5A5] shrink-0"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -2344,49 +2861,68 @@ function BookReaderView({
                 </div>
               )}
 
-              {book.annotations.map((ann) => (
-                <div
-                  key={ann.id}
-                  className="p-2.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] space-y-1"
-                >
-                  <div className="flex items-center justify-between">
-                    <button
-                      type="button"
-                      onClick={() => goToUnit(ann.unit)}
-                      className="flex items-center gap-1.5 text-[11px] font-mono text-[var(--cg-ink-muted)] hover:text-[var(--cg-accent-text)]"
-                    >
-                      <span
-                        className="w-2 h-2 rounded-full"
-                        style={{ backgroundColor: ann.color }}
-                      />
-                      <span>
-                        {book.format === 'pdf' ? 'p.' : 'cap.'} {ann.unit}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onUpdateBook((b) => ({
-                          ...b,
-                          annotations: b.annotations.filter((x) => x.id !== ann.id),
-                        }))
-                      }
-                      aria-label="Excluir anotação"
-                      className="text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  </div>
-                  {ann.quote && (
-                    <div className="text-[11px] italic text-[var(--cg-ink-muted)] line-clamp-2">
-                      “{ann.quote}”
+              {book.annotations.map((ann) => {
+                const excerptPayload = ann.quote
+                  ? `${ann.quote}${ann.note ? `\n\nNota (${book.format === 'pdf' ? 'p.' : 'cap.'} ${ann.unit}): ${ann.note}` : ''}`
+                  : ann.note;
+                return (
+                  <div
+                    key={ann.id}
+                    className="p-2.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={() => goToUnit(ann.unit)}
+                        className="flex items-center gap-1.5 text-[11px] font-mono text-[var(--cg-ink-muted)] hover:text-[var(--cg-accent-text)]"
+                      >
+                        <span
+                          className="w-2 h-2 rounded-full"
+                          style={{ backgroundColor: ann.color }}
+                        />
+                        <span>
+                          {book.format === 'pdf' ? 'p.' : 'cap.'} {ann.unit}
+                        </span>
+                      </button>
+                      <div className="flex items-center gap-1">
+                        {onExtractExcerptToNote && (
+                          <button
+                            type="button"
+                            onClick={() => onExtractExcerptToNote(book.title, excerptPayload)}
+                            title="Extrair trecho para nota no WordCraft"
+                            aria-label="Extrair trecho para nota"
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium text-[var(--cg-accent-text)] hover:bg-[var(--cg-accent-soft)] transition-colors"
+                          >
+                            <span>Extrair</span>
+                            <ArrowUpRight className="w-3 h-3" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateBook((b) => ({
+                              ...b,
+                              annotations: b.annotations.filter((x) => x.id !== ann.id),
+                            }))
+                          }
+                          aria-label="Excluir anotação"
+                          className="text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
                     </div>
-                  )}
-                  <div className="text-xs text-[var(--cg-ink)] whitespace-pre-wrap">
-                    {ann.note}
+                    {ann.quote && (
+                      <div className="text-[11px] italic text-[var(--cg-ink-muted)] line-clamp-2">
+                        “{ann.quote}”
+                      </div>
+                    )}
+                    <div className="text-xs text-[var(--cg-ink)] whitespace-pre-wrap">
+                      {ann.note}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </aside>
         )}

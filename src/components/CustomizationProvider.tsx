@@ -488,7 +488,9 @@ export function CustomizationProvider({
                 <span className="block text-[var(--cg-ink-muted)] mb-1">Sombra / Efeito</span>
                 <select
                   value={draftBoxShadow}
-                  onChange={(e) => setDraftBoxShadow(e.target.value as any)}
+                  onChange={(e) =>
+                    setDraftBoxShadow(e.target.value as 'none' | 'soft' | 'glow' | 'deep')
+                  }
                   className="w-full px-2 py-1 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] text-[10px]"
                 >
                   <option value="none">Padrão</option>

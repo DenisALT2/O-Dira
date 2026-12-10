@@ -98,7 +98,7 @@ interface CharacterStudioViewProps {
   onNotify: (msg: string) => void;
 }
 
-type StudioTab = AvatarCategoryKey | 'presets';
+type StudioTab = AvatarCategoryKey | 'camadas' | 'presets';
 
 const TABS: Array<{ id: StudioTab; label: string }> = [
   { id: 'corpo', label: 'Corpo' },
@@ -107,8 +107,198 @@ const TABS: Array<{ id: StudioTab; label: string }> = [
   { id: 'detalhes', label: 'Detalhes' },
   { id: 'roupa', label: 'Roupas' },
   { id: 'acessorios', label: 'Acessórios' },
+  { id: 'camadas', label: 'Camadas' },
   { id: 'cena', label: 'Cena' },
   { id: 'presets', label: 'Presets' },
+];
+
+type LayerTargetKey = 'cabelo' | 'olhos' | 'acessorios' | 'chapeu' | 'oculos' | 'boca';
+
+const LAYER_TRANSFORM_TARGETS: Array<{ id: LayerTargetKey; label: string }> = [
+  { id: 'cabelo', label: 'Cabelo' },
+  { id: 'olhos', label: 'Olhos' },
+  { id: 'acessorios', label: 'Acessórios' },
+  { id: 'chapeu', label: 'Chapéu' },
+  { id: 'oculos', label: 'Óculos' },
+  { id: 'boca', label: 'Boca' },
+];
+
+interface HarmonicPalette {
+  id: string;
+  label: string;
+  swatches: [string, string, string, string, string];
+  patch: Partial<CharacterAvatarConfig>;
+}
+
+const HARMONIC_PALETTES: HarmonicPalette[] = [
+  {
+    id: 'crepusculo_arcano',
+    label: 'Crepúsculo Arcano',
+    swatches: ['#e8bc96', '#262b5c', '#469ad4', '#1d2432', '#d4ad55'],
+    patch: {
+      skinColor: '#e8bc96',
+      skinShadeColor: '#c48d65',
+      hairColor: '#262b5c',
+      hairTipColor: '#5ca9d6',
+      hairUseGradient: true,
+      eyebrowColor: '#1d2247',
+      eyeColorLeft: '#469ad4',
+      eyeColorRight: '#9c68d4',
+      outfitColor: '#1d2432',
+      outfitAccent: '#d4ad55',
+      collarColor: '#262b5c',
+      rimLightColor: '#7dd3fc',
+      backdropColorA: '#0f1422',
+      backdropColorB: '#263459',
+    },
+  },
+  {
+    id: 'solar_dourado',
+    label: 'Solar Dourado',
+    swatches: ['#d19e73', '#7c4524', '#d9a441', '#4f3222', '#d4ad55'],
+    patch: {
+      skinColor: '#d19e73',
+      skinShadeColor: '#a66f46',
+      hairColor: '#7c4524',
+      hairTipColor: '#e8c78b',
+      hairUseGradient: true,
+      eyebrowColor: '#5e341e',
+      eyeColorLeft: '#d9a441',
+      eyeColorRight: '#b87d32',
+      outfitColor: '#4f3222',
+      outfitAccent: '#d4ad55',
+      collarColor: '#b34232',
+      rimLightColor: '#fde68a',
+      backdropColorA: '#22170e',
+      backdropColorB: '#6e4621',
+    },
+  },
+  {
+    id: 'bosque_esmeralda',
+    label: 'Bosque Esmeralda',
+    swatches: ['#f2cfa9', '#14403c', '#2d8a64', '#163024', '#b88332'],
+    patch: {
+      skinColor: '#f2cfa9',
+      skinShadeColor: '#d19b70',
+      hairColor: '#14403c',
+      hairTipColor: '#3d8f6d',
+      hairUseGradient: true,
+      eyebrowColor: '#14403c',
+      eyeColorLeft: '#2d8a64',
+      eyeColorRight: '#34d399',
+      outfitColor: '#163024',
+      outfitAccent: '#b88332',
+      collarColor: '#1f4d3a',
+      rimLightColor: '#86efac',
+      backdropColorA: '#0c1d18',
+      backdropColorB: '#1f4d3a',
+    },
+  },
+  {
+    id: 'cyber_neon',
+    label: 'Cyber Neon',
+    swatches: ['#f7dfd0', '#14151a', '#22d3ee', '#0f172a', '#ec4899'],
+    patch: {
+      skinColor: '#f7dfd0',
+      skinShadeColor: '#d9b098',
+      hairColor: '#14151a',
+      hairTipColor: '#22d3ee',
+      hairUseGradient: true,
+      eyebrowColor: '#14151a',
+      eyeColorLeft: '#22d3ee',
+      eyeColorRight: '#f472b6',
+      outfitColor: '#0f172a',
+      outfitAccent: '#ec4899',
+      collarColor: '#1e3a6e',
+      rimLightColor: '#22d3ee',
+      backdropColorA: '#090b18',
+      backdropColorB: '#3b154c',
+    },
+  },
+  {
+    id: 'sakura_pastel',
+    label: 'Sakura Pastel',
+    swatches: ['#fcf0e8', '#d97b8a', '#9c68d4', '#f0ede6', '#be4b7a'],
+    patch: {
+      skinColor: '#fcf0e8',
+      skinShadeColor: '#e2c2b2',
+      hairColor: '#d97b8a',
+      hairTipColor: '#f472b6',
+      hairUseGradient: true,
+      eyebrowColor: '#be4b7a',
+      eyeColorLeft: '#9c68d4',
+      eyeColorRight: '#c75b91',
+      outfitColor: '#f0ede6',
+      outfitAccent: '#be4b7a',
+      collarColor: '#6e2448',
+      rimLightColor: '#fda4af',
+      backdropColorA: '#261425',
+      backdropColorB: '#6a3055',
+    },
+  },
+  {
+    id: 'obsidiana_rubi',
+    label: 'Obsidiana Rubi',
+    swatches: ['#8d5736', '#14151a', '#b5282e', '#12151e', '#8f242c'],
+    patch: {
+      skinColor: '#8d5736',
+      skinShadeColor: '#63381f',
+      hairColor: '#14151a',
+      hairTipColor: '#7f1d27',
+      hairUseGradient: true,
+      eyebrowColor: '#14151a',
+      eyeColorLeft: '#b5282e',
+      eyeColorRight: '#e11d48',
+      outfitColor: '#12151e',
+      outfitAccent: '#8f242c',
+      collarColor: '#611922',
+      rimLightColor: '#fb7185',
+      backdropColorA: '#14090d',
+      backdropColorB: '#4a121b',
+    },
+  },
+  {
+    id: 'artico_prata',
+    label: 'Ártico Prata',
+    swatches: ['#d6e3f5', '#d5dbe3', '#3165b8', '#2f394a', '#7dd3fc'],
+    patch: {
+      skinColor: '#d6e3f5',
+      skinShadeColor: '#9db4d8',
+      hairColor: '#d5dbe3',
+      hairTipColor: '#93c5fd',
+      hairUseGradient: true,
+      eyebrowColor: '#8b95a5',
+      eyeColorLeft: '#3165b8',
+      eyeColorRight: '#38bdf8',
+      outfitColor: '#2f394a',
+      outfitAccent: '#7dd3fc',
+      collarColor: '#1b496b',
+      rimLightColor: '#93c5fd',
+      backdropColorA: '#0b1628',
+      backdropColorB: '#284a70',
+    },
+  },
+  {
+    id: 'terracota_real',
+    label: 'Terracota Real',
+    swatches: ['#57311d', '#2e1d14', '#facc15', '#361217', '#d4ad55'],
+    patch: {
+      skinColor: '#57311d',
+      skinShadeColor: '#371d10',
+      hairColor: '#2e1d14',
+      hairTipColor: '#9e5c2b',
+      hairUseGradient: true,
+      eyebrowColor: '#242329',
+      eyeColorLeft: '#facc15',
+      eyeColorRight: '#d9a441',
+      outfitColor: '#361217',
+      outfitAccent: '#d4ad55',
+      collarColor: '#995224',
+      rimLightColor: '#fdba74',
+      backdropColorA: '#1c0f0c',
+      backdropColorB: '#5d2b18',
+    },
+  },
 ];
 
 async function rasterizeSvgToPngDataUrl(svgEl: SVGSVGElement, size = 1024): Promise<string> {
@@ -181,6 +371,7 @@ export function CharacterStudioView({
   const [history, setHistory] = useState<CharacterAvatarConfig[]>([initialCfg]);
   const [histIdx, setHistIdx] = useState(0);
   const [tab, setTab] = useState<StudioTab>('corpo');
+  const [activeLayerTarget, setActiveLayerTarget] = useState<LayerTargetKey>('cabelo');
   const [locks, setLocks] = useState<Partial<Record<AvatarCategoryKey, boolean>>>({});
   const [transparentExport, setTransparentExport] = useState(false);
   const [stageOpen, setStageOpen] = useState(false);
@@ -202,6 +393,74 @@ export function CharacterStudioView({
 
   const patch = (partial: Partial<CharacterAvatarConfig>) => {
     commitConfig({ ...config, ...partial });
+  };
+
+  const patchLayerTransform = (
+    layerKey: LayerTargetKey,
+    delta: Partial<{ dx: number; dy: number; scale: number; rotate: number; skewX: number; mirror: boolean }>
+  ) => {
+    const prevAll = config.layerTransforms || {};
+    const prevLayer = prevAll[layerKey] || {};
+    patch({
+      layerTransforms: {
+        ...prevAll,
+        [layerKey]: { ...prevLayer, ...delta },
+      },
+    });
+  };
+
+  const resetLayerTransform = (layerKey: LayerTargetKey) => {
+    const prevAll = { ...(config.layerTransforms || {}) };
+    delete prevAll[layerKey];
+    patch({ layerTransforms: prevAll });
+  };
+
+  const resetAllLayerTransforms = () => {
+    patch({ layerTransforms: {} });
+  };
+
+  const applyHarmonicPalette = (palette: HarmonicPalette) => {
+    patch(palette.patch);
+    onNotify(`Paleta harmônica "${palette.label}" aplicada.`);
+  };
+
+  const randomizeSmart = () => {
+    const pal = HARMONIC_PALETTES[Math.floor(Math.random() * HARMONIC_PALETTES.length)];
+    const randomized = randomizeAvatarConfig(config, locks);
+    const merged: CharacterAvatarConfig = {
+      ...randomized,
+      ...(!locks.corpo ? { skinColor: pal.patch.skinColor || randomized.skinColor, skinShadeColor: pal.patch.skinShadeColor || randomized.skinShadeColor } : {}),
+      ...(!locks.cabelo
+        ? {
+            hairColor: pal.patch.hairColor || randomized.hairColor,
+            hairTipColor: pal.patch.hairTipColor || randomized.hairTipColor,
+            hairUseGradient: true,
+          }
+        : {}),
+      ...(!locks.rosto
+        ? {
+            eyebrowColor: pal.patch.eyebrowColor || randomized.eyebrowColor,
+            eyeColorLeft: pal.patch.eyeColorLeft || randomized.eyeColorLeft,
+            eyeColorRight: pal.patch.eyeColorRight || randomized.eyeColorRight,
+          }
+        : {}),
+      ...(!locks.roupa
+        ? {
+            outfitColor: pal.patch.outfitColor || randomized.outfitColor,
+            outfitAccent: pal.patch.outfitAccent || randomized.outfitAccent,
+            collarColor: pal.patch.collarColor || randomized.collarColor,
+          }
+        : {}),
+      ...(!locks.cena
+        ? {
+            rimLightColor: pal.patch.rimLightColor || randomized.rimLightColor,
+            backdropColorA: pal.patch.backdropColorA || randomized.backdropColorA,
+            backdropColorB: pal.patch.backdropColorB || randomized.backdropColorB,
+          }
+        : {}),
+    };
+    commitConfig(merged);
+    onNotify(`Personagem harmônico gerado (${pal.label}).`);
   };
 
   const undo = useCallback(() => {
@@ -432,6 +691,15 @@ export function CharacterStudioView({
             className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors"
           >
             <Dices className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={randomizeSmart}
+            title="Aleatorizar Harmônico (cores coordenadas + travas)"
+            aria-label="Aleatorizar harmônico"
+            className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-accent-text)] hover:border-[var(--cg-accent)] transition-colors"
+          >
+            <Sparkles className="w-4 h-4" />
           </button>
           <button
             type="button"
@@ -721,7 +989,7 @@ export function CharacterStudioView({
           <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
             {TABS.map((t) => {
               const active = tab === t.id;
-              const isLocked = t.id !== 'presets' && Boolean(locks[t.id]);
+              const isLocked = t.id !== 'presets' && t.id !== 'camadas' && Boolean(locks[t.id]);
               return (
                 <button
                   key={t.id}
@@ -745,7 +1013,7 @@ export function CharacterStudioView({
         </div>
 
         {/* Per-category Lock & Randomize utility bar */}
-        {tab !== 'presets' && (
+        {tab !== 'presets' && tab !== 'camadas' && (
           <div className="px-5 py-2 border-b border-[var(--cg-border)]/70 bg-[var(--cg-surface)]/40 flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-[var(--cg-ink)]">
               {TABS.find((t) => t.id === tab)?.label}
@@ -1673,49 +1941,264 @@ export function CharacterStudioView({
             </>
           )}
 
-          {tab === 'presets' && (
-            <section className="space-y-3">
-              <p className="text-xs text-[var(--cg-ink-muted)]">
-                Escolha um arquétipo pronto como ponto de partida e personalize cada camada.
-              </p>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {AVATAR_STYLE_PRESETS.map((preset) => {
-                  const previewCfg = normalizeAvatarConfig({
-                    ...createDefaultAvatarConfig(),
-                    ...preset.patch,
-                  });
-                  return (
+          {tab === 'camadas' && (() => {
+            const cur = config.layerTransforms?.[activeLayerTarget] || {};
+            const hasAnyTransform = Object.values(config.layerTransforms || {}).some(
+              (t) =>
+                (t?.dx ?? 0) !== 0 ||
+                (t?.dy ?? 0) !== 0 ||
+                (t?.scale ?? 1) !== 1 ||
+                (t?.rotate ?? 0) !== 0 ||
+                (t?.skewX ?? 0) !== 0 ||
+                Boolean(t?.mirror)
+            );
+            return (
+              <section className="space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-semibold text-[var(--cg-ink)]">
+                      Ajuste Fino por Camada (Gacha / Picrew)
+                    </h3>
+                    <p className="text-[11px] text-[var(--cg-ink-muted)]">
+                      Desloque, escale, gire, incline ou espelhe camadas individualmente.
+                    </p>
+                  </div>
+                  {hasAnyTransform && (
                     <button
-                      key={preset.id}
                       type="button"
-                      onClick={() => {
-                        commitConfig(previewCfg);
-                        const isPlaceholderName =
-                          name === 'Novo Personagem' ||
-                          AVATAR_STYLE_PRESETS.some((p) => p.label === name);
-                        if (!selectedId && isPlaceholderName) {
-                          setName(preset.label);
-                        }
-                        onNotify(`Preset "${preset.label}" aplicado.`);
-                      }}
-                      className="group rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-hidden text-left hover:border-[var(--cg-accent)] transition-colors"
+                      onClick={resetAllLayerTransforms}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[var(--cg-border)] text-[11px] text-[var(--cg-ink-muted)] hover:text-white"
                     >
-                      <div className="aspect-square w-full overflow-hidden bg-[var(--cg-bg)]">
-                        <AvatarSvg config={previewCfg} name={preset.label} className="w-full h-full block group-hover:scale-[1.03] transition-transform duration-200" />
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Zerar todas</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Target Layer Selector */}
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                  {LAYER_TRANSFORM_TARGETS.map((layer) => {
+                    const active = activeLayerTarget === layer.id;
+                    const lt = config.layerTransforms?.[layer.id];
+                    const modified =
+                      lt &&
+                      ((lt.dx ?? 0) !== 0 ||
+                        (lt.dy ?? 0) !== 0 ||
+                        (lt.scale ?? 1) !== 1 ||
+                        (lt.rotate ?? 0) !== 0 ||
+                        (lt.skewX ?? 0) !== 0 ||
+                        Boolean(lt.mirror));
+                    return (
+                      <button
+                        key={layer.id}
+                        type="button"
+                        onClick={() => setActiveLayerTarget(layer.id)}
+                        className={`relative px-2 py-2 rounded-lg border text-[11px] font-medium transition-colors ${
+                          active
+                            ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                            : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                        }`}
+                      >
+                        <span>{layer.label}</span>
+                        {modified && (
+                          <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[var(--cg-accent)]" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Transform Controls for Active Layer */}
+                <div className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/60 p-4 space-y-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[var(--cg-ink)]">
+                      Camada: {LAYER_TRANSFORM_TARGETS.find((l) => l.id === activeLayerTarget)?.label}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[11px] text-[var(--cg-ink)] cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(cur.mirror)}
+                          onChange={(e) =>
+                            patchLayerTransform(activeLayerTarget, { mirror: e.target.checked })
+                          }
+                          className="accent-[var(--cg-accent)]"
+                        />
+                        <FlipHorizontal2 className="w-3 h-3 text-[var(--cg-accent-text)]" />
+                        <span>Espelhar assimétrico</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => resetLayerTransform(activeLayerTarget)}
+                        className="px-2 py-1 rounded-lg border border-[var(--cg-border)] text-[11px] text-[var(--cg-ink-muted)] hover:text-white"
+                      >
+                        Zerar
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <SliderField
+                      label="Deslocamento X (dx)"
+                      value={cur.dx ?? 0}
+                      min={-40}
+                      max={40}
+                      step={1}
+                      format={(v) => `${v > 0 ? '+' : ''}${v}px`}
+                      onChange={(v) => patchLayerTransform(activeLayerTarget, { dx: v })}
+                    />
+                    <SliderField
+                      label="Deslocamento Y (dy)"
+                      value={cur.dy ?? 0}
+                      min={-40}
+                      max={40}
+                      step={1}
+                      format={(v) => `${v > 0 ? '+' : ''}${v}px`}
+                      onChange={(v) => patchLayerTransform(activeLayerTarget, { dy: v })}
+                    />
+                    <SliderField
+                      label="Escala (scale)"
+                      value={cur.scale ?? 1}
+                      min={0.5}
+                      max={1.6}
+                      step={0.02}
+                      format={(v) => `${Math.round(v * 100)}%`}
+                      onChange={(v) => patchLayerTransform(activeLayerTarget, { scale: v })}
+                    />
+                    <SliderField
+                      label="Rotação (rotate)"
+                      value={cur.rotate ?? 0}
+                      min={-45}
+                      max={45}
+                      step={1}
+                      format={(v) => `${v}°`}
+                      onChange={(v) => patchLayerTransform(activeLayerTarget, { rotate: v })}
+                    />
+                    <SliderField
+                      label="Inclinação X (skewX)"
+                      value={cur.skewX ?? 0}
+                      min={-30}
+                      max={30}
+                      step={1}
+                      format={(v) => `${v}°`}
+                      onChange={(v) => patchLayerTransform(activeLayerTarget, { skewX: v })}
+                    />
+                  </div>
+                </div>
+              </section>
+            );
+          })()}
+
+          {tab === 'presets' && (
+            <section className="space-y-5">
+              {/* Smart Randomizer & Curated Harmonic Palettes */}
+              <div className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/60 p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-semibold text-[var(--cg-ink)]">
+                      Paletas Harmônicas (1 clique)
+                    </h3>
+                    <p className="text-[11px] text-[var(--cg-ink-muted)]">
+                      Coordena pele, cabelo, olhos, traje principal/secundário e iluminação.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={randomizeSmart}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-[11px] font-medium transition-colors"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Aleatorizar Harmônico</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {HARMONIC_PALETTES.map((pal) => (
+                    <button
+                      key={pal.id}
+                      type="button"
+                      onClick={() => applyHarmonicPalette(pal)}
+                      className="p-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[var(--cg-accent)] text-left space-y-1.5 transition-colors"
+                    >
+                      <div className="flex items-center gap-1">
+                        {pal.swatches.map((hex, i) => (
+                          <span
+                            key={`${pal.id}-${i}`}
+                            className="flex-1 h-4 rounded-sm border border-white/10"
+                            style={{ backgroundColor: hex }}
+                          />
+                        ))}
                       </div>
-                      <div className="px-2.5 py-1.5 flex items-center justify-between">
-                        <span className="text-xs font-medium text-[var(--cg-ink)]">{preset.label}</span>
-                        <span className="text-[10px] text-[var(--cg-ink-muted)]">
-                          {preset.patch.renderStyle === 'hq'
-                            ? 'HQ'
-                            : preset.patch.renderStyle === 'suave'
-                              ? 'Suave'
-                              : 'Semi-real'}
-                        </span>
+                      <div className="text-[11px] font-medium text-[var(--cg-ink)] truncate">
+                        {pal.label}
                       </div>
                     </button>
-                  );
-                })}
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-semibold text-[var(--cg-ink)]">
+                    Arquétipos &amp; Presets Rápidos
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => commitConfig(randomizeAvatarConfig(config, locks))}
+                    className="inline-flex items-center gap-1 text-[11px] text-[var(--cg-accent-text)] hover:underline"
+                  >
+                    <Dices className="w-3 h-3" />
+                    <span>Sortear livre</span>
+                  </button>
+                </div>
+                <p className="text-xs text-[var(--cg-ink-muted)]">
+                  Escolha um arquétipo pronto como ponto de partida e personalize cada camada.
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  {AVATAR_STYLE_PRESETS.map((preset) => {
+                    const previewCfg = normalizeAvatarConfig({
+                      ...createDefaultAvatarConfig(),
+                      ...preset.patch,
+                    });
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          commitConfig(previewCfg);
+                          const isPlaceholderName =
+                            name === 'Novo Personagem' ||
+                            AVATAR_STYLE_PRESETS.some((p) => p.label === name);
+                          if (!selectedId && isPlaceholderName) {
+                            setName(preset.label);
+                          }
+                          onNotify(`Preset "${preset.label}" aplicado.`);
+                        }}
+                        className="group rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-hidden text-left hover:border-[var(--cg-accent)] transition-colors"
+                      >
+                        <div className="aspect-square w-full overflow-hidden bg-[var(--cg-bg)]">
+                          <AvatarSvg
+                            config={previewCfg}
+                            name={preset.label}
+                            className="w-full h-full block group-hover:scale-[1.03] transition-transform duration-200"
+                          />
+                        </div>
+                        <div className="px-2.5 py-1.5 flex items-center justify-between">
+                          <span className="text-xs font-medium text-[var(--cg-ink)]">
+                            {preset.label}
+                          </span>
+                          <span className="text-[10px] text-[var(--cg-ink-muted)]">
+                            {preset.patch.renderStyle === 'hq'
+                              ? 'HQ'
+                              : preset.patch.renderStyle === 'suave'
+                                ? 'Suave'
+                                : 'Semi-real'}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </section>
           )}

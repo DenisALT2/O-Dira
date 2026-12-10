@@ -151,9 +151,27 @@ export const FnafGame: React.FC<FnafGameProps> = ({
   const [hoveredAnimatronic, setHoveredAnimatronic] = useState<AnimatronicId | null>(null);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [shift, setShift] = useState<FnafShiftState | null>(null);
+  const [camStaticBurst, setCamStaticBurst] = useState<number>(0);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
   const victoryReportedRef = useRef<boolean>(false);
+
+  // Release Web Audio context when unmounting to prevent audio leaks
+  useEffect(() => {
+    return () => {
+      if (audioCtxRef.current) {
+        audioCtxRef.current.close().catch(() => {});
+        audioCtxRef.current = null;
+      }
+    };
+  }, []);
+
+  // Decay CCTV static burst after camera switch
+  useEffect(() => {
+    if (camStaticBurst <= 0) return;
+    const t = window.setTimeout(() => setCamStaticBurst(0), 220);
+    return () => window.clearTimeout(t);
+  }, [camStaticBurst]);
 
   const handleSavePizzeria = useCallback((next: CustomPizzeriaConfig) => {
     setCustomPizzeria(next);
@@ -666,12 +684,52 @@ export const FnafGame: React.FC<FnafGameProps> = ({
             style={{ backgroundColor: activeTheme.accent }}
           />
           <span className="text-sm font-bold text-white">{shift.pizzeriaName}</span>
-          <span className="text-xs font-mono text-zinc-400">
+          <span className="text-xs font-mono text-amber-300/90">
             {shift.ucnPoints.toLocaleString('pt-BR')} PTS
           </span>
+          {bestCustomTotal > 0 && (
+            <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-mono text-zinc-400 bg-zinc-900 border border-zinc-800 px-2 py-0.5 rounded">
+              <Trophy className="w-3 h-3 text-amber-400" />
+              Recorde: {(bestCustomTotal * 10).toLocaleString('pt-BR')}
+            </span>
+          )}
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Active Power Drain Breakdown per System */}
+          <div className="hidden sm:flex items-center gap-1 text-[10px] font-mono">
+            <span
+              className={`px-1.5 py-0.5 rounded border ${
+                shift.leftDoorClosed || shift.rightDoorClosed
+                  ? 'border-rose-500/60 bg-rose-950/60 text-rose-300'
+                  : 'border-zinc-800 bg-zinc-900/70 text-zinc-500'
+              }`}
+              title="Drenagem por portas fechadas"
+            >
+              PORTAS:{(shift.leftDoorClosed ? 1 : 0) + (shift.rightDoorClosed ? 1 : 0)}
+            </span>
+            <span
+              className={`px-1.5 py-0.5 rounded border ${
+                shift.ventClosed
+                  ? 'border-amber-500/60 bg-amber-950/60 text-amber-300'
+                  : 'border-zinc-800 bg-zinc-900/70 text-zinc-500'
+              }`}
+              title="Drenagem do duto de ventilação"
+            >
+              DUTO:{shift.ventClosed ? 'ON' : 'OFF'}
+            </span>
+            <span
+              className={`px-1.5 py-0.5 rounded border ${
+                shift.monitorOpen
+                  ? 'border-sky-500/60 bg-sky-950/60 text-sky-300'
+                  : 'border-zinc-800 bg-zinc-900/70 text-zinc-500'
+              }`}
+              title="Drenagem do monitor de câmeras"
+            >
+              CAM:{shift.monitorOpen ? 'ON' : 'OFF'}
+            </span>
+          </div>
+
           <div className="flex items-center gap-2 font-mono text-xs">
             <Battery
               className={`w-4 h-4 ${
@@ -1006,6 +1064,30 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                 </span>
               </div>
 
+              {/* CCTV Static & CRT Scanlines Overlay */}
+              <div
+                className="pointer-events-none absolute inset-0 z-10"
+                style={{
+                  backgroundImage:
+                    'repeating-linear-gradient(0deg, rgba(255,255,255,0.035) 0px, rgba(255,255,255,0.035) 1px, transparent 1px, transparent 3px)',
+                }}
+                aria-hidden="true"
+              />
+              {camStaticBurst > 0 && (
+                <div
+                  className="pointer-events-none absolute inset-0 z-20 bg-zinc-200/25 mix-blend-screen flex items-center justify-center"
+                  style={{
+                    backgroundImage:
+                      'repeating-linear-gradient(0deg, rgba(255,255,255,0.35) 0px, rgba(0,0,0,0.4) 2px, rgba(255,255,255,0.2) 4px)',
+                  }}
+                  aria-hidden="true"
+                >
+                  <span className="font-mono text-xs font-black tracking-[0.3em] text-white/90 bg-black/60 px-3 py-1 rounded">
+                    SINCRONIZANDO SINAL...
+                  </span>
+                </div>
+              )}
+
               <div className="flex-1">
                 <FnafCameraFeedScene
                   roomName={currentCamMeta.name}
@@ -1023,7 +1105,7 @@ export const FnafGame: React.FC<FnafGameProps> = ({
 
               {/* Contextual Action Bar inside Monitor (Music Box & Vent Control) */}
               {(currentCamMeta.hasMusicBox || shift.ai.puppet > 0) && (
-                <div className="p-2.5 bg-zinc-900/95 border-t border-zinc-800 flex items-center justify-between gap-3">
+                <div className="p-2.5 bg-zinc-900/95 border-t border-zinc-800 flex items-center justify-between gap-3 relative z-20">
                   <div className="flex items-center gap-2.5 flex-1">
                     <Music className="w-4 h-4 text-purple-400 shrink-0" />
                     <div className="flex-1">
@@ -1077,9 +1159,10 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                     <button
                       key={room.id}
                       type="button"
-                      onClick={() =>
-                        setShift((s) => (s ? { ...s, activeCam: room.id as FnafRoomId } : s))
-                      }
+                      onClick={() => {
+                        setCamStaticBurst((n) => n + 1);
+                        setShift((s) => (s ? { ...s, activeCam: room.id as FnafRoomId } : s));
+                      }}
                       style={{
                         left: `${room.mapX}%`,
                         top: `${room.mapY}%`,

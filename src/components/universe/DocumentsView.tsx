@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  ArrowUpRight,
   ChevronDown,
   ChevronRight,
   FilePlus2,
@@ -7,10 +8,24 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  Link2,
   Search,
   Trash2,
 } from 'lucide-react';
-import type { NoteBlock, VaultFolder, VaultNote } from '../../types/vault';
+import type {
+  CrossModuleLink,
+  GalleryMediaItem,
+  LibraryBook,
+  NoteBlock,
+  VaultFolder,
+  VaultNote,
+  WorldLocation,
+} from '../../types/vault';
+import {
+  buildCrossModuleAssetList,
+  findBacklinksForTarget,
+  type BacklinkMatch,
+} from '../../services/crossModuleService';
 import { getFolderChildren } from '../../utils/folderLogic';
 import { WordCraftEditor } from '../wordcraft/WordCraftEditor';
 
@@ -26,6 +41,10 @@ interface DocumentsViewProps {
   onDeleteFolder: (folderId: string) => void;
   onExportNoteMd: (id: string) => void;
   onNotify: (msg: string) => void;
+  locations?: WorldLocation[];
+  galleryItems?: GalleryMediaItem[];
+  books?: LibraryBook[];
+  crossLinks?: CrossModuleLink[];
 }
 
 export function DocumentsView({
@@ -40,6 +59,10 @@ export function DocumentsView({
   onDeleteFolder,
   onExportNoteMd,
   onNotify,
+  locations = [],
+  galleryItems = [],
+  books = [],
+  crossLinks = [],
 }: DocumentsViewProps) {
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -48,6 +71,8 @@ export function DocumentsView({
     undefined
   );
   const [folderDraft, setFolderDraft] = useState('');
+  const [backlinksOpen, setBacklinksOpen] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
 
   const docs = useMemo(
     () =>
@@ -72,6 +97,45 @@ export function DocumentsView({
     () => docs.find((d) => d.id === activeNoteId) || docs[0] || null,
     [docs, activeNoteId]
   );
+
+  const wikiAssets = useMemo(
+    () =>
+      buildCrossModuleAssetList({
+        notes,
+        locations,
+        galleryItems,
+        books,
+      }),
+    [notes, locations, galleryItems, books]
+  );
+
+  const backlinks = useMemo<BacklinkMatch[]>(() => {
+    if (!activeDoc) return [];
+    const base = findBacklinksForTarget(notes, activeDoc.title, activeDoc.id, crossLinks);
+    const seen = new Set(base.map((m) => m.noteId));
+    const extras: BacklinkMatch[] = [];
+    for (const link of crossLinks) {
+      const otherId =
+        link.toId === activeDoc.id
+          ? link.fromId
+          : link.fromId === activeDoc.id
+          ? link.toId
+          : null;
+      if (!otherId || seen.has(otherId)) continue;
+      const otherNote = notes.find((n) => n.id === otherId);
+      if (otherNote) {
+        extras.push({
+          noteId: otherNote.id,
+          noteTitle: otherNote.title,
+          noteType: otherNote.type,
+          snippet: link.relation || 'Conexão intermodular',
+          matchKind: 'crosslink',
+        });
+        seen.add(otherId);
+      }
+    }
+    return [...base, ...extras];
+  }, [activeDoc, notes, crossLinks]);
 
   const sortedFolders = useMemo(
     () => [...folders].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, 'pt-BR')),
@@ -223,7 +287,11 @@ export function DocumentsView({
   return (
     <div className="flex h-full min-h-0 bg-[var(--cg-bg)]">
       {/* Left folder & document tree */}
-      <aside className="w-64 shrink-0 border-r border-[var(--cg-border)] bg-[var(--cg-sidebar)] flex flex-col min-h-0">
+      <aside
+        className={`w-64 shrink-0 border-r border-[var(--cg-border)] bg-[var(--cg-sidebar)] flex flex-col min-h-0 transition-opacity duration-200 ${
+          focusMode ? 'opacity-20 hover:opacity-100 focus-within:opacity-100' : 'opacity-100'
+        }`}
+      >
         <div className="p-3 border-b border-[var(--cg-border)] space-y-2">
           <div className="flex items-center justify-between gap-1">
             <span className="text-xs font-semibold text-[var(--cg-ink)]">Documentos</span>
@@ -340,7 +408,11 @@ export function DocumentsView({
         {activeDoc ? (
           <>
             {sortedFolders.length > 0 && (
-              <div className="px-4 py-1.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between text-xs text-[var(--cg-ink-muted)]">
+              <div
+                className={`px-4 py-1.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between text-xs text-[var(--cg-ink-muted)] transition-opacity duration-200 ${
+                  focusMode ? 'opacity-25 hover:opacity-100' : 'opacity-100'
+                }`}
+              >
                 <div className="flex items-center gap-2">
                   <Folder className="w-3.5 h-3.5 opacity-70" />
                   <select
@@ -362,7 +434,7 @@ export function DocumentsView({
                 <span className="text-[11px] opacity-70">Prosa · Modo Documento</span>
               </div>
             )}
-            <div className="flex-1 min-h-0">
+            <div className="flex-1 min-h-0 flex flex-col">
               <WordCraftEditor
                 title={activeDoc.title}
                 subtitle={activeDoc.summary}
@@ -377,7 +449,87 @@ export function DocumentsView({
                 }
                 onExportMd={() => onExportNoteMd(activeDoc.id)}
                 onNotify={onNotify}
+                wikiAssets={wikiAssets}
+                onFocusModeChange={setFocusMode}
               />
+            </div>
+
+            {/* Obsidian-style Backlinks Footer Panel */}
+            <div
+              className={`border-t border-[var(--cg-border)] bg-[var(--cg-surface)] shrink-0 transition-opacity duration-200 ${
+                focusMode ? 'opacity-25 hover:opacity-100' : 'opacity-100'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => setBacklinksOpen((v) => !v)}
+                aria-expanded={backlinksOpen}
+                className="w-full px-4 py-1.5 flex items-center justify-between text-xs hover:bg-white/[0.03] transition-colors"
+              >
+                <span className="inline-flex items-center gap-2 font-medium text-[var(--cg-ink)]">
+                  {backlinksOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
+                  )}
+                  <Link2 className="w-3.5 h-3.5 text-[var(--cg-accent-text)]" />
+                  <span>Backlinks</span>
+                  <span className="px-1.5 py-0.2 rounded-full bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] font-mono text-[10px] tabular-nums text-[var(--cg-ink-muted)]">
+                    {backlinks.length}
+                  </span>
+                </span>
+                <span className="text-[11px] text-[var(--cg-ink-muted)]">
+                  {backlinks.length === 0
+                    ? 'Nenhuma menção recebida'
+                    : backlinksOpen
+                    ? 'Ocultar menções'
+                    : 'Ver notas que citam este documento'}
+                </span>
+              </button>
+
+              {backlinksOpen && (
+                <div className="max-h-48 overflow-y-auto px-4 pb-3 pt-1 border-t border-[var(--cg-border)]/60">
+                  {backlinks.length === 0 ? (
+                    <p className="text-xs text-[var(--cg-ink-muted)] py-2">
+                      Nenhuma outra nota faz referência a{' '}
+                      <span className="font-mono text-[var(--cg-ink)]">
+                        [[{activeDoc.title || 'Sem título'}]]
+                      </span>{' '}
+                      ainda.
+                    </p>
+                  ) : (
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-1.5">
+                      {backlinks.map((match) => (
+                        <button
+                          key={`${match.noteId}_${match.matchKind}`}
+                          type="button"
+                          onClick={() => onSelectNote(match.noteId)}
+                          className="group text-left p-2.5 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] transition-colors space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-medium text-[var(--cg-ink)] group-hover:text-[var(--cg-accent-text)] truncate">
+                              {match.noteTitle || 'Sem título'}
+                            </span>
+                            <span className="inline-flex items-center gap-1 shrink-0">
+                              <span className="px-1.5 py-0.5 rounded text-[9px] font-mono uppercase bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)]">
+                                {match.matchKind === 'wikilink'
+                                  ? '[[Link]]'
+                                  : match.matchKind === 'crosslink'
+                                  ? 'Módulo'
+                                  : 'Menção'}
+                              </span>
+                              <ArrowUpRight className="w-3 h-3 text-[var(--cg-ink-muted)] group-hover:text-[var(--cg-accent-text)]" />
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[var(--cg-ink-muted)] line-clamp-2 leading-relaxed">
+                            {match.snippet}
+                          </p>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </>
         ) : (

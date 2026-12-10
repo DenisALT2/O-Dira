@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRightLeft,
+  Bot,
+  ChevronDown,
+  ChevronUp,
   Layers,
   RotateCcw,
+  ScrollText,
   Settings,
   Shield,
   Sparkles,
   Swords,
   UserPlus,
+  Users,
   Volume2,
   VolumeX,
   X,
@@ -35,6 +40,7 @@ import {
   migrateLegacyEssenceId,
   resolveCardBattleStats,
   safeHexColor,
+  suggestEssencesForCards,
 } from '../../data/arkanyamonCatalog';
 import {
   accountToBattleProfile,
@@ -112,6 +118,17 @@ export function ArkanyamonArena({
   );
 
   const [battle, setBattle] = useState<BattleState | null>(null);
+  const [vsBot, setVsBot] = useState(false);
+  const [turnLogOpen, setTurnLogOpen] = useState(true);
+  const [turnLog, setTurnLog] = useState<
+    Array<{
+      id: number;
+      rodada: number;
+      player: string;
+      text: string;
+      kind: 'atk' | 'hab' | 'sup' | 'swap' | 'turn' | 'info';
+    }>
+  >([]);
   const [mobileSide, setMobileSide] = useState<BattlePlayerNum>(1);
   const [banner, setBanner] = useState<string | null>(null);
   const [configOpen, setConfigOpen] = useState(false);
@@ -122,10 +139,38 @@ export function ArkanyamonArena({
   });
 
   const itemSeqRef = useRef(1);
+  const logSeqRef = useRef(1);
+  const logListRef = useRef<HTMLDivElement | null>(null);
   const nextItemId = useCallback(() => itemSeqRef.current++, []);
   const timersRef = useRef<number[]>([]);
   const bannerTimerRef = useRef<number | null>(null);
   const audioCacheRef = useRef<Map<string, HTMLAudioElement>>(new Map());
+  const botTurnStepRef = useRef<{ rodada: number; steps: number; drewItems: boolean }>({
+    rodada: 0,
+    steps: 0,
+    drewItems: false,
+  });
+
+  const pushLog = useCallback(
+    (
+      rodada: number,
+      player: string,
+      text: string,
+      kind: 'atk' | 'hab' | 'sup' | 'swap' | 'turn' | 'info'
+    ) => {
+      setTurnLog((prev) => [
+        ...prev.slice(-79),
+        { id: logSeqRef.current++, rodada, player, text, kind },
+      ]);
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (logListRef.current && turnLogOpen) {
+      logListRef.current.scrollTop = logListRef.current.scrollHeight;
+    }
+  }, [turnLog, turnLogOpen]);
 
   const schedule = useCallback((fn: () => void, ms: number) => {
     const id = window.setTimeout(() => {
@@ -253,19 +298,76 @@ export function ArkanyamonArena({
     [schedule]
   );
 
+  const buildBotAccount = useCallback((): ArkAccount | null => {
+    if (data.cards.length === 0) return null;
+    const pool = [...data.cards];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    const picked = pool.slice(0, ARK_MAX_DECK);
+    return {
+      id: 'ark_bot_tatico',
+      name: 'Bot Tático',
+      handle: '@bottatico',
+      bio: 'Oponente automático de treino',
+      avatarColor: '#8a0082',
+      bannerColor: '#28031a',
+      trayColor: '#251447',
+      deckCardIds: picked.map((c) => c.id),
+      deckEssences: suggestEssencesForCards(picked),
+      ownedCardIds: {},
+      createdAt: new Date().toISOString(),
+    };
+  }, [data.cards]);
+
   const startBattle = useCallback(
-    (acc1: ArkAccount, acc2: ArkAccount) => {
+    (acc1: ArkAccount, acc2: ArkAccount | null, botMode = vsBot) => {
+      const resolvedAcc2 = acc2 || (botMode ? buildBotAccount() : null);
+      if (!resolvedAcc2) {
+        onNotify('Selecione o segundo duelista ou ative o Modo Treino vs Bot.');
+        return;
+      }
       const valid1 = (acc1.deckCardIds || []).filter((id) => cardsById.has(id));
-      const valid2 = (acc2.deckCardIds || []).filter((id) => cardsById.has(id));
+      let valid2 = (resolvedAcc2.deckCardIds || []).filter((id) => cardsById.has(id));
+      let effAcc2 = resolvedAcc2;
+      if (valid2.length === 0 && botMode) {
+        const autoBot = buildBotAccount();
+        if (autoBot) {
+          effAcc2 = {
+            ...resolvedAcc2,
+            deckCardIds: autoBot.deckCardIds,
+            deckEssences: autoBot.deckEssences,
+          };
+          valid2 = autoBot.deckCardIds;
+        }
+      }
       if (valid1.length === 0 || valid2.length === 0) {
         onNotify('Monte ao menos 1 especialista no deck de cada jogador antes de duelar.');
         return;
       }
+      const p2Profile = {
+        ...accountToBattleProfile(effAcc2),
+        nome: botMode && !effAcc2.name.includes('Bot') ? `${effAcc2.name} (Bot)` : effAcc2.name,
+        cartasDeck: valid2,
+      };
       const next = createBattleState(
         { ...accountToBattleProfile(acc1), cartasDeck: valid1 },
-        { ...accountToBattleProfile(acc2), cartasDeck: valid2 }
+        p2Profile
       );
+      botTurnStepRef.current = { rodada: 0, steps: 0, drewItems: false };
       setBattle(next);
+      setTurnLog([
+        {
+          id: logSeqRef.current++,
+          rodada: 1,
+          player: 'Sistema',
+          text: botMode
+            ? `Treino vs Bot iniciado (${acc1.name} × ${p2Profile.nome}).`
+            : `Duelo iniciado (${acc1.name} × ${p2Profile.nome}).`,
+          kind: 'info',
+        },
+      ]);
       setFx({ 1: { ...EMPTY_FX }, 2: { ...EMPTY_FX } });
       setVictoryModalOpen(false);
       setConfigOpen(false);
@@ -273,212 +375,260 @@ export function ArkanyamonArena({
       playSound(ARK_SOUNDS.entrar);
       showBanner(`Duelo iniciado! ${acc1.name} começa — clique em +DECK.`);
     },
-    [cardsById, onNotify, playSound, showBanner]
+    [buildBotAccount, cardsById, onNotify, playSound, showBanner, vsBot]
   );
 
-  const handleDrawDeck = (num: BattlePlayerNum) => {
-    if (!battle || battle[num].deckSorteado) return;
-    const next = cloneBattleState(battle);
-    const side = next[num];
-    const pool = side.perfil.cartasDeck
-      .map((id) => cardsById.get(id))
-      .filter((c): c is ArkCard => Boolean(c));
-    const drawn = drawDeck3(pool);
-    side.banco = drawn.map((c) => (c ? instantiateBattleCard(c) : null));
-    side.deckSorteado = true;
-    setBattle(next);
-    playSound(ARK_SOUNDS.deck);
-    showBanner(`${side.perfil.nome} sorteou ${side.banco.filter(Boolean).length} especialista(s)!`);
-  };
+  const handleDrawDeck = useCallback(
+    (num: BattlePlayerNum) => {
+      if (!battle || battle[num].deckSorteado) return;
+      const next = cloneBattleState(battle);
+      const side = next[num];
+      const pool = side.perfil.cartasDeck
+        .map((id) => cardsById.get(id))
+        .filter((c): c is ArkCard => Boolean(c));
+      const drawn = drawDeck3(pool);
+      side.banco = drawn.map((c) => (c ? instantiateBattleCard(c) : null));
+      side.deckSorteado = true;
+      setBattle(next);
+      playSound(ARK_SOUNDS.deck);
+      const count = side.banco.filter(Boolean).length;
+      pushLog(next.rodada, side.perfil.nome, `sorteou ${count} especialista(s) do deck.`, 'info');
+      showBanner(`${side.perfil.nome} sorteou ${count} especialista(s)!`);
+    },
+    [battle, cardsById, playSound, pushLog, showBanner]
+  );
 
-  const handleSwapBench = (num: BattlePlayerNum, idx: number) => {
-    if (!battle) return;
-    const next = cloneBattleState(battle);
-    const res = swapActiveCardInTurn(next, num, idx);
-    if (!res.ok) {
-      playSound(ARK_SOUNDS.erro);
-      showBanner(res.erro);
-      return;
-    }
-    setBattle(next);
-    playSound(res.carta.soundUrl || ARK_SOUNDS.carta);
-    showBanner(
-      res.trocou
-        ? `${next[num].perfil.nome} trocou para ${res.carta.name}!`
-        : `${next[num].perfil.nome} enviou ${res.carta.name}!`
-    );
-  };
-
-  const handleDrawItems = (num: BattlePlayerNum, qty: number) => {
-    if (!battle) return;
-    const next = cloneBattleState(battle);
-    const turnCheck = checkMandatoryTurn(next, num);
-    if (!turnCheck.ok) {
-      playSound(ARK_SOUNDS.erro);
-      showBanner(turnCheck.erro);
-      return;
-    }
-    next[num].itens.push(...drawBattleItems(next[num].perfil.essenciasDeck, qty, nextItemId));
-    setBattle(next);
-    playSound(ARK_SOUNDS.carta);
-  };
-
-  const handleClearEssence = (num: BattlePlayerNum, essId: ArkEssenceId) => {
-    if (!battle) return;
-    const next = cloneBattleState(battle);
-    const turnCheck = checkMandatoryTurn(next, num);
-    if (!turnCheck.ok) {
-      playSound(ARK_SOUNDS.erro);
-      showBanner(turnCheck.erro);
-      return;
-    }
-    const before = next[num].itens.length;
-    next[num].itens = next[num].itens.filter(
-      (it) => !(it.categoria === 'essencia' && it.tipo === essId)
-    );
-    const removed = before - next[num].itens.length;
-    setBattle(next);
-    playSound(ARK_SOUNDS.carta);
-    if (removed > 0) {
-      showBanner(`${next[num].perfil.nome} removeu ${removed}× ${ARK_ESSENCE_MAP[essId]?.nome || essId}.`);
-    }
-  };
-
-  const handleToggleEssenceZone = (num: BattlePlayerNum, idItem: number) => {
-    if (!battle) return;
-    const next = cloneBattleState(battle);
-    const turnCheck = checkMandatoryTurn(next, num);
-    if (!turnCheck.ok) {
-      playSound(ARK_SOUNDS.erro);
-      showBanner(turnCheck.erro);
-      return;
-    }
-    const target = next[num].itens.find((i) => i.idItem === idItem && i.categoria === 'essencia');
-    if (!target) return;
-    target.zona = target.zona === 'mao' ? 'ativa' : 'mao';
-    setBattle(next);
-    playSound(ARK_SOUNDS.carta);
-  };
-
-  const handleDiscardItem = (num: BattlePlayerNum, idItem: number) => {
-    if (!battle) return;
-    const next = cloneBattleState(battle);
-    const turnCheck = checkMandatoryTurn(next, num);
-    if (!turnCheck.ok) {
-      playSound(ARK_SOUNDS.erro);
-      showBanner(turnCheck.erro);
-      return;
-    }
-    next[num].itens = next[num].itens.filter((i) => i.idItem !== idItem);
-    setBattle(next);
-    playSound(ARK_SOUNDS.carta);
-  };
-
-  const handleAttack = (num: BattlePlayerNum, attackNum: 1 | 2) => {
-    if (!battle) return;
-    const next = cloneBattleState(battle);
-    const res = executeAttack(next, num, attackNum, nextItemId);
-    if (!res.ok) {
-      playSound(ARK_SOUNDS.erro);
-      showBanner(res.erro);
-      return;
-    }
-    setBattle(next);
-    playSound(ARK_SOUNDS.dano);
-    triggerAnim(num, num === 1 ? 'ark-anim-avanco-dir' : 'ark-anim-avanco-esq', 360);
-    triggerAnim(res.numAlvo, 'ark-anim-dano', 400);
-    triggerFloat(res.numAlvo, {
-      texto: res.absorvido > 0 ? `-${res.dano} (${res.absorvido} esc)` : `-${res.dano}`,
-      cura: false,
-    });
-
-    if (res.vencedor) {
-      playSound(ARK_SOUNDS.vitoria);
-      showBanner(`${res.nomeGolpe} (-${res.dano}) — VITÓRIA!`);
-      setVictoryModalOpen(true);
-    } else if (res.abate) {
-      playSound(ARK_SOUNDS.morte);
-      showBanner(`${res.nomeGolpe} (-${res.dano}) — ESPECIALISTA ABATIDO!`);
-    } else if (res.passivaProximo) {
-      if (res.passivaProximo.flutuanteProprio) {
-        triggerFloat(next.turno, res.passivaProximo.flutuanteProprio);
+  const handleSwapBench = useCallback(
+    (num: BattlePlayerNum, idx: number) => {
+      if (!battle) return;
+      const next = cloneBattleState(battle);
+      const res = swapActiveCardInTurn(next, num, idx);
+      if (!res.ok) {
+        playSound(ARK_SOUNDS.erro);
+        showBanner(res.erro);
+        return;
       }
-      if (res.passivaProximo.flutuanteOponente) {
-        triggerFloat(res.passivaProximo.numOponente, res.passivaProximo.flutuanteOponente);
+      setBattle(next);
+      playSound(res.carta.soundUrl || ARK_SOUNDS.carta);
+      const msg = res.trocou
+        ? `trocou para ${res.carta.name}.`
+        : `enviou ${res.carta.name} para campo.`;
+      pushLog(next.rodada, next[num].perfil.nome, msg, 'swap');
+      showBanner(`${next[num].perfil.nome} ${msg}`);
+    },
+    [battle, playSound, pushLog, showBanner]
+  );
+
+  const handleDrawItems = useCallback(
+    (num: BattlePlayerNum, qty: number) => {
+      if (!battle) return;
+      const next = cloneBattleState(battle);
+      const turnCheck = checkMandatoryTurn(next, num);
+      if (!turnCheck.ok) {
+        playSound(ARK_SOUNDS.erro);
+        showBanner(turnCheck.erro);
+        return;
       }
-      showBanner(`${res.nomeGolpe}: -${res.dano} HP · ${res.passivaProximo.mensagem}`);
-    } else if (res.absorvido > 0) {
-      showBanner(`${res.nomeGolpe}: -${res.dano} HP (${res.absorvido} absorvido pelo escudo)!`);
-    } else {
-      showBanner(`${res.nomeGolpe}: -${res.dano} HP!`);
-    }
-  };
+      next[num].itens.push(...drawBattleItems(next[num].perfil.essenciasDeck, qty, nextItemId));
+      setBattle(next);
+      playSound(ARK_SOUNDS.carta);
+      pushLog(next.rodada, next[num].perfil.nome, `comprou +${qty} item(ns).`, 'info');
+    },
+    [battle, nextItemId, playSound, pushLog, showBanner]
+  );
 
-  const handleUseAbility = (num: BattlePlayerNum) => {
-    if (!battle) return;
-    const next = cloneBattleState(battle);
-    const res = useAbility(next, num, nextItemId);
-    if (!res.ok) {
-      playSound(ARK_SOUNDS.erro);
-      showBanner(res.erro);
-      return;
-    }
-    setBattle(next);
-    playSound(ARK_SOUNDS.entrar);
-    if (res.flutuanteProprio) triggerFloat(num, res.flutuanteProprio);
-    if (res.flutuanteOponente) {
-      triggerAnim(res.numOponente, 'ark-anim-dano', 400);
-      triggerFloat(res.numOponente, res.flutuanteOponente);
-    }
-    showBanner(res.mensagem);
-    if (res.vencedor) {
-      playSound(ARK_SOUNDS.vitoria);
-      setVictoryModalOpen(true);
-    } else if (res.abate) {
-      playSound(ARK_SOUNDS.morte);
-    }
-  };
+  const handleClearEssence = useCallback(
+    (num: BattlePlayerNum, essId: ArkEssenceId) => {
+      if (!battle) return;
+      const next = cloneBattleState(battle);
+      const turnCheck = checkMandatoryTurn(next, num);
+      if (!turnCheck.ok) {
+        playSound(ARK_SOUNDS.erro);
+        showBanner(turnCheck.erro);
+        return;
+      }
+      const before = next[num].itens.length;
+      next[num].itens = next[num].itens.filter(
+        (it) => !(it.categoria === 'essencia' && it.tipo === essId)
+      );
+      const removed = before - next[num].itens.length;
+      setBattle(next);
+      playSound(ARK_SOUNDS.carta);
+      if (removed > 0) {
+        const essNome = ARK_ESSENCE_MAP[essId]?.nome || essId;
+        pushLog(next.rodada, next[num].perfil.nome, `removeu ${removed}× ${essNome}.`, 'info');
+        showBanner(`${next[num].perfil.nome} removeu ${removed}× ${essNome}.`);
+      }
+    },
+    [battle, playSound, pushLog, showBanner]
+  );
 
-  const handleUseSupport = (num: BattlePlayerNum, idItem: number) => {
-    if (!battle) return;
-    const next = cloneBattleState(battle);
-    const res = executeSupport(next, num, idItem, nextItemId);
-    if (!res.ok) {
-      playSound(ARK_SOUNDS.erro);
-      showBanner(res.erro);
-      return;
-    }
-    setBattle(next);
-    playSound(res.suporte.som);
-    triggerSupportSplash(num, res.suporte.aura, res.suporte.img);
-    if (res.flutuanteProprio) triggerFloat(num, res.flutuanteProprio);
-    if (res.flutuanteOponente) {
-      triggerAnim(res.numOponente, 'ark-anim-dano', 400);
-      triggerFloat(res.numOponente, res.flutuanteOponente);
-    }
-    showBanner(res.mensagem);
-    if (res.vencedor) {
-      playSound(ARK_SOUNDS.vitoria);
-      setVictoryModalOpen(true);
-    } else if (res.abate) {
-      playSound(ARK_SOUNDS.morte);
-    }
-  };
+  const handleToggleEssenceZone = useCallback(
+    (num: BattlePlayerNum, idItem: number) => {
+      if (!battle) return;
+      const next = cloneBattleState(battle);
+      const turnCheck = checkMandatoryTurn(next, num);
+      if (!turnCheck.ok) {
+        playSound(ARK_SOUNDS.erro);
+        showBanner(turnCheck.erro);
+        return;
+      }
+      const target = next[num].itens.find((i) => i.idItem === idItem && i.categoria === 'essencia');
+      if (!target) return;
+      target.zona = target.zona === 'mao' ? 'ativa' : 'mao';
+      setBattle(next);
+      playSound(ARK_SOUNDS.carta);
+    },
+    [battle, playSound, showBanner]
+  );
 
-  const handlePassTurn = () => {
+  const handleDiscardItem = useCallback(
+    (num: BattlePlayerNum, idItem: number) => {
+      if (!battle) return;
+      const next = cloneBattleState(battle);
+      const turnCheck = checkMandatoryTurn(next, num);
+      if (!turnCheck.ok) {
+        playSound(ARK_SOUNDS.erro);
+        showBanner(turnCheck.erro);
+        return;
+      }
+      next[num].itens = next[num].itens.filter((i) => i.idItem !== idItem);
+      setBattle(next);
+      playSound(ARK_SOUNDS.carta);
+    },
+    [battle, playSound, showBanner]
+  );
+
+  const handleAttack = useCallback(
+    (num: BattlePlayerNum, attackNum: 1 | 2) => {
+      if (!battle) return;
+      const attackerName = battle[num].perfil.nome;
+      const next = cloneBattleState(battle);
+      const res = executeAttack(next, num, attackNum, nextItemId);
+      if (!res.ok) {
+        playSound(ARK_SOUNDS.erro);
+        showBanner(res.erro);
+        return;
+      }
+      setBattle(next);
+      playSound(ARK_SOUNDS.dano);
+      triggerAnim(num, num === 1 ? 'ark-anim-avanco-dir' : 'ark-anim-avanco-esq', 360);
+      triggerAnim(res.numAlvo, 'ark-anim-dano', 400);
+      triggerFloat(res.numAlvo, {
+        texto: res.absorvido > 0 ? `-${res.dano} (${res.absorvido} esc)` : `-${res.dano}`,
+        cura: false,
+      });
+
+      const shieldSuffix = res.absorvido > 0 ? ` (${res.absorvido} esc.)` : '';
+      const koSuffix = res.vencedor ? ' · VITÓRIA!' : res.abate ? ' · ABATE!' : '';
+      pushLog(
+        next.rodada,
+        attackerName,
+        `usou ${res.nomeGolpe} (-${res.dano} HP${shieldSuffix})${koSuffix}`,
+        'atk'
+      );
+
+      if (res.vencedor) {
+        playSound(ARK_SOUNDS.vitoria);
+        showBanner(`${res.nomeGolpe} (-${res.dano}) — VITÓRIA!`);
+        setVictoryModalOpen(true);
+      } else if (res.abate) {
+        playSound(ARK_SOUNDS.morte);
+        showBanner(`${res.nomeGolpe} (-${res.dano}) — ESPECIALISTA ABATIDO!`);
+      } else if (res.passivaProximo) {
+        if (res.passivaProximo.flutuanteProprio) {
+          triggerFloat(next.turno, res.passivaProximo.flutuanteProprio);
+        }
+        if (res.passivaProximo.flutuanteOponente) {
+          triggerFloat(res.passivaProximo.numOponente, res.passivaProximo.flutuanteOponente);
+        }
+        pushLog(next.rodada, next[next.turno].perfil.nome, `Passiva: ${res.passivaProximo.mensagem}`, 'hab');
+        showBanner(`${res.nomeGolpe}: -${res.dano} HP · ${res.passivaProximo.mensagem}`);
+      } else if (res.absorvido > 0) {
+        showBanner(`${res.nomeGolpe}: -${res.dano} HP (${res.absorvido} absorvido pelo escudo)!`);
+      } else {
+        showBanner(`${res.nomeGolpe}: -${res.dano} HP!`);
+      }
+    },
+    [battle, nextItemId, playSound, pushLog, showBanner, triggerAnim, triggerFloat]
+  );
+
+  const handleUseAbility = useCallback(
+    (num: BattlePlayerNum) => {
+      if (!battle) return;
+      const next = cloneBattleState(battle);
+      const res = useAbility(next, num, nextItemId);
+      if (!res.ok) {
+        playSound(ARK_SOUNDS.erro);
+        showBanner(res.erro);
+        return;
+      }
+      setBattle(next);
+      playSound(ARK_SOUNDS.entrar);
+      if (res.flutuanteProprio) triggerFloat(num, res.flutuanteProprio);
+      if (res.flutuanteOponente) {
+        triggerAnim(res.numOponente, 'ark-anim-dano', 400);
+        triggerFloat(res.numOponente, res.flutuanteOponente);
+      }
+      pushLog(next.rodada, next[num].perfil.nome, `Habilidade: ${res.mensagem}`, 'hab');
+      showBanner(res.mensagem);
+      if (res.vencedor) {
+        playSound(ARK_SOUNDS.vitoria);
+        setVictoryModalOpen(true);
+      } else if (res.abate) {
+        playSound(ARK_SOUNDS.morte);
+      }
+    },
+    [battle, nextItemId, playSound, pushLog, showBanner, triggerAnim, triggerFloat]
+  );
+
+  const handleUseSupport = useCallback(
+    (num: BattlePlayerNum, idItem: number) => {
+      if (!battle) return;
+      const next = cloneBattleState(battle);
+      const res = executeSupport(next, num, idItem, nextItemId);
+      if (!res.ok) {
+        playSound(ARK_SOUNDS.erro);
+        showBanner(res.erro);
+        return;
+      }
+      setBattle(next);
+      playSound(res.suporte.som);
+      triggerSupportSplash(num, res.suporte.aura, res.suporte.img);
+      if (res.flutuanteProprio) triggerFloat(num, res.flutuanteProprio);
+      if (res.flutuanteOponente) {
+        triggerAnim(res.numOponente, 'ark-anim-dano', 400);
+        triggerFloat(res.numOponente, res.flutuanteOponente);
+      }
+      pushLog(next.rodada, next[num].perfil.nome, `Suporte ${res.suporte.nome}: ${res.mensagem}`, 'sup');
+      showBanner(res.mensagem);
+      if (res.vencedor) {
+        playSound(ARK_SOUNDS.vitoria);
+        setVictoryModalOpen(true);
+      } else if (res.abate) {
+        playSound(ARK_SOUNDS.morte);
+      }
+    },
+    [battle, nextItemId, playSound, pushLog, showBanner, triggerAnim, triggerFloat, triggerSupportSplash]
+  );
+
+  const handlePassTurn = useCallback(() => {
     if (!battle) return;
+    const prevName = battle[battle.turno].perfil.nome;
     const next = cloneBattleState(battle);
     const res = passTurn(next, nextItemId);
     if (!res.ok) return;
     setBattle(next);
     playSound(ARK_SOUNDS.carta);
     const nextName = next[res.turno].perfil.nome;
+    pushLog(res.rodada, prevName, `passou a vez para ${nextName}.`, 'turn');
     if (res.passiva) {
       if (res.passiva.flutuanteProprio) triggerFloat(res.turno, res.passiva.flutuanteProprio);
       if (res.passiva.flutuanteOponente) {
         triggerAnim(res.passiva.numOponente, 'ark-anim-dano', 400);
         triggerFloat(res.passiva.numOponente, res.passiva.flutuanteOponente);
       }
+      pushLog(res.rodada, nextName, `Passiva: ${res.passiva.mensagem}`, 'hab');
       showBanner(`Passiva ativada! ${res.passiva.mensagem}`);
       if (res.passiva.vencedor) {
         playSound(ARK_SOUNDS.vitoria);
@@ -489,7 +639,201 @@ export function ArkanyamonArena({
     } else {
       showBanner(`Vez de ${nextName} (Rodada ${res.rodada})`);
     }
-  };
+  }, [battle, nextItemId, playSound, pushLog, showBanner, triggerAnim, triggerFloat]);
+
+  // --- SMART TACTICAL BOT FOR PLAYER 2 (Modo Treino vs Bot) ---
+  useEffect(() => {
+    if (!vsBot || !battle || battle.vencedor || configOpen) return;
+
+    const bot = battle[2];
+    const p1 = battle[1];
+    const botNeedsReplacement = bot.deckSorteado && !bot.ativa && bot.banco.some(Boolean);
+
+    // Immediate bench replacement if Player 1 knocked out Bot's active specialist
+    if (botNeedsReplacement && battle.turno === 1) {
+      const id = window.setTimeout(() => {
+        let bestIdx = -1;
+        let bestScore = -1;
+        bot.banco.forEach((inst, idx) => {
+          if (!inst) return;
+          const score = inst.hp + Math.max(inst.atk1, inst.atk2);
+          if (score > bestScore) {
+            bestScore = score;
+            bestIdx = idx;
+          }
+        });
+        if (bestIdx >= 0) handleSwapBench(2, bestIdx);
+      }, 550);
+      return () => window.clearTimeout(id);
+    }
+
+    if (battle.turno !== 2) return;
+
+    if (botTurnStepRef.current.rodada !== battle.rodada) {
+      botTurnStepRef.current = { rodada: battle.rodada, steps: 0, drewItems: false };
+    }
+
+    const timerId = window.setTimeout(() => {
+      const tracker = botTurnStepRef.current;
+      if (tracker.steps >= 14) {
+        handlePassTurn();
+        return;
+      }
+      tracker.steps += 1;
+
+      // 1. Draw deck if not yet drawn
+      if (!bot.deckSorteado) {
+        handleDrawDeck(2);
+        return;
+      }
+
+      // 2. Deploy best specialist if active slot is empty
+      if (!bot.ativa) {
+        let bestIdx = -1;
+        let bestScore = -1;
+        bot.banco.forEach((inst, idx) => {
+          if (!inst) return;
+          const score = inst.hp + Math.max(inst.atk1, inst.atk2);
+          if (score > bestScore) {
+            bestScore = score;
+            bestIdx = idx;
+          }
+        });
+        if (bestIdx >= 0) {
+          handleSwapBench(2, bestIdx);
+        } else {
+          handlePassTurn();
+        }
+        return;
+      }
+
+      // 3. Draw items once per turn if total items < 7
+      if (!tracker.drewItems && bot.itens.length < 7) {
+        tracker.drewItems = true;
+        handleDrawItems(2, 8);
+        return;
+      }
+
+      const activeStats = resolveCardBattleStats(bot.ativa.carta);
+
+      // 4. Use charged active ability when ready
+      if (activeStats.habTipo !== 'passiva' && isAbilityReady(bot.ativa)) {
+        const needHeal =
+          activeStats.habEfeito === 'cura' && bot.ativa.hp >= bot.ativa.maxHp * 0.9;
+        if (!needHeal) {
+          handleUseAbility(2);
+          return;
+        }
+      }
+
+      // 5. Play a beneficial support card from hand
+      const supportItem = bot.itens.find((it) => {
+        if (it.categoria !== 'suporte') return false;
+        const sid = it.tipo as ArkSupportId;
+        if (sid === 'cura' && bot.ativa && bot.ativa.hp >= bot.ativa.maxHp * 0.8) return false;
+        return true;
+      });
+      if (supportItem && p1.ativa) {
+        handleUseSupport(2, supportItem.idItem);
+        return;
+      }
+
+      // 6. Check if ready to attack (prefer Attack 2 if stronger & ready, else Attack 1)
+      if (p1.ativa) {
+        const canAtk2 =
+          bot.ativa.atk2 > 0 &&
+          activeStats.custo2.length > 0 &&
+          canPayCost(bot.itens, activeStats.custo2);
+        if (canAtk2) {
+          handleAttack(2, 2);
+          return;
+        }
+        const canAtk1 = canPayCost(bot.itens, activeStats.custo1);
+        if (canAtk1) {
+          handleAttack(2, 1);
+          return;
+        }
+
+        // 7. Activate needed essences from hand toward Attack 2 (if achievable) or Attack 1
+        const allCostOptions =
+          bot.ativa.atk2 > 0 && activeStats.custo2.length > 0
+            ? [activeStats.custo2, activeStats.custo1]
+            : [activeStats.custo1];
+
+        for (const cost of allCostOptions) {
+          // Check if hand + active combined can pay this cost
+          const combinedCounts: Partial<Record<ArkEssenceId, number>> = {};
+          const activeCounts: Partial<Record<ArkEssenceId, number>> = {};
+          for (const it of bot.itens) {
+            if (it.categoria !== 'essencia') continue;
+            const k = migrateLegacyEssenceId(it.tipo);
+            combinedCounts[k] = (combinedCounts[k] || 0) + 1;
+            if (it.zona === 'ativa') activeCounts[k] = (activeCounts[k] || 0) + 1;
+          }
+          const affordable = cost.every(
+            (c) => (combinedCounts[migrateLegacyEssenceId(c.tipo)] || 0) >= c.qtd
+          );
+          if (affordable) {
+            // Find the first missing essence in hand and activate it
+            for (const c of cost) {
+              const k = migrateLegacyEssenceId(c.tipo);
+              if ((activeCounts[k] || 0) < c.qtd) {
+                const handEss = bot.itens.find(
+                  (it) =>
+                    it.categoria === 'essencia' &&
+                    it.zona === 'mao' &&
+                    migrateLegacyEssenceId(it.tipo) === k
+                );
+                if (handEss) {
+                  handleToggleEssenceZone(2, handEss.idItem);
+                  return;
+                }
+              }
+            }
+          }
+        }
+
+        // Even if not fully affordable yet, charge one useful essence for next turn
+        const neededSet = new Set(
+          [...activeStats.custo1, ...activeStats.custo2].map((c) =>
+            migrateLegacyEssenceId(c.tipo)
+          )
+        );
+        const activeTotal = bot.itens.filter(
+          (i) => i.categoria === 'essencia' && i.zona === 'ativa'
+        ).length;
+        if (activeTotal < 5) {
+          const usefulHand = bot.itens.find(
+            (i) =>
+              i.categoria === 'essencia' &&
+              i.zona === 'mao' &&
+              neededSet.has(migrateLegacyEssenceId(i.tipo))
+          );
+          if (usefulHand) {
+            handleToggleEssenceZone(2, usefulHand.idItem);
+            return;
+          }
+        }
+      }
+
+      // 8. Pass turn cleanly
+      handlePassTurn();
+    }, 560);
+
+    return () => window.clearTimeout(timerId);
+  }, [
+    vsBot,
+    battle,
+    configOpen,
+    handleAttack,
+    handleDrawDeck,
+    handleDrawItems,
+    handlePassTurn,
+    handleSwapBench,
+    handleToggleEssenceZone,
+    handleUseAbility,
+    handleUseSupport,
+  ]);
 
   const setAccountTrayColor = (accountId: string, hex: string) => {
     onUpdateData((prev) => ({
@@ -502,9 +846,11 @@ export function ArkanyamonArena({
   if (!battle) {
     const p1DeckCount = (p1Account?.deckCardIds || []).filter((id) => cardsById.has(id)).length;
     const p2DeckCount = (p2Account?.deckCardIds || []).filter((id) => cardsById.has(id)).length;
-    const canStart = Boolean(
-      p1Account && p2Account && p1Account.id !== p2Account.id && p1DeckCount > 0 && p2DeckCount > 0
-    );
+    const canStart = vsBot
+      ? Boolean(p1Account && p1DeckCount > 0 && data.cards.length > 0)
+      : Boolean(
+          p1Account && p2Account && p1Account.id !== p2Account.id && p1DeckCount > 0 && p2DeckCount > 0
+        );
 
     return (
       <div
@@ -521,8 +867,36 @@ export function ArkanyamonArena({
               className="h-12 sm:h-14 object-contain drop-shadow-[0_4px_18px_rgba(216,0,76,0.45)]"
             />
             <p className="text-xs text-purple-200/75">
-              Duelo 2P local · 6 especialistas (3 em campo) · 9 essências & 8 suportes
+              Duelo 2P local ou Treino vs Bot · 6 especialistas (3 em campo) · 6 essências & 8 suportes
             </p>
+          </div>
+
+          {/* Mode Toggle: 2P Local vs Modo Treino vs Bot */}
+          <div className="flex items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => setVsBot(false)}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
+                !vsBot
+                  ? 'bg-gradient-to-r from-[#d8004c] to-[#8a0082] border-rose-400/70 text-white shadow-md'
+                  : 'bg-black/35 border-white/15 text-purple-200/75 hover:text-white'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              2P Local
+            </button>
+            <button
+              type="button"
+              onClick={() => setVsBot(true)}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
+                vsBot
+                  ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 border-fuchsia-400/70 text-white shadow-md'
+                  : 'bg-black/35 border-white/15 text-purple-200/75 hover:text-white'
+              }`}
+            >
+              <Bot className="w-3.5 h-3.5" />
+              Modo Treino vs Bot
+            </button>
           </div>
 
           {data.cards.length === 0 ? (
@@ -537,14 +911,16 @@ export function ArkanyamonArena({
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition-colors"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  Importar 27 especialistas oficiais
+                  Importar especialistas oficiais
                 </button>
               </div>
             </div>
-          ) : data.accounts.length < 2 ? (
+          ) : data.accounts.length < (vsBot ? 1 : 2) ? (
             <div className="rounded-xl bg-black/35 border border-white/15 p-5 text-center space-y-3">
               <p className="text-sm text-purple-100 font-medium">
-                Crie ao menos 2 contas para duelar ({data.accounts.length}/2 criadas).
+                {vsBot
+                  ? 'Crie ao menos 1 conta para treinar contra o Bot.'
+                  : `Crie ao menos 2 contas para duelar (${data.accounts.length}/2 criadas), ou ative o Modo Treino vs Bot.`}
               </p>
               <button
                 type="button"
@@ -562,7 +938,7 @@ export function ArkanyamonArena({
                   [
                     {
                       slot: 1 as const,
-                      label: 'Primeiro a jogar',
+                      label: 'Primeiro a jogar (Você)',
                       acc: p1Account,
                       deckCount: p1DeckCount,
                       otherId: p2Account?.id,
@@ -571,7 +947,7 @@ export function ArkanyamonArena({
                     },
                     {
                       slot: 2 as const,
-                      label: 'Desafiante',
+                      label: vsBot ? 'Oponente (Controlado pelo Bot)' : 'Desafiante',
                       acc: p2Account,
                       deckCount: p2DeckCount,
                       otherId: p1Account?.id,
@@ -582,10 +958,13 @@ export function ArkanyamonArena({
                 ).map(({ slot, label, acc, deckCount, otherId, onChange }) => (
                   <div
                     key={slot}
-                    className="rounded-xl bg-black/40 border border-white/15 p-4 space-y-2.5"
+                    className={`rounded-xl bg-black/40 border p-4 space-y-2.5 ${
+                      slot === 2 && vsBot ? 'border-fuchsia-500/45' : 'border-white/15'
+                    }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-purple-200/70">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-purple-200/70 inline-flex items-center gap-1">
+                        {slot === 2 && vsBot && <Bot className="w-3.5 h-3.5 text-fuchsia-400" />}
                         {label}
                       </span>
                       <span
@@ -594,22 +973,31 @@ export function ArkanyamonArena({
                         style={{ backgroundColor: safeHexColor(acc?.trayColor, ARK_TRAY_DEFAULT) }}
                       />
                     </div>
-                    <select
-                      value={acc?.id || ''}
-                      onChange={(e) => onChange(e.target.value)}
-                      className="w-full h-9 px-2.5 rounded-lg bg-[#1d0718] border border-white/20 text-sm text-white"
-                    >
-                      {data.accounts.map((a) => (
-                        <option key={a.id} value={a.id} disabled={a.id === otherId}>
-                          {a.name}
-                        </option>
-                      ))}
-                    </select>
+                    {slot === 2 && vsBot && !acc ? (
+                      <div className="h-9 px-3 rounded-lg bg-[#1d0718] border border-fuchsia-500/35 text-sm text-fuchsia-200 flex items-center justify-between">
+                        <span className="font-semibold">Bot Tático (Deck Automático)</span>
+                        <span className="text-[10px] font-mono text-fuchsia-300/80">6 cartas</span>
+                      </div>
+                    ) : (
+                      <select
+                        value={acc?.id || ''}
+                        onChange={(e) => onChange(e.target.value)}
+                        className="w-full h-9 px-2.5 rounded-lg bg-[#1d0718] border border-white/20 text-sm text-white"
+                      >
+                        {data.accounts.map((a) => (
+                          <option key={a.id} value={a.id} disabled={a.id === otherId}>
+                            {a.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                     <div className="flex items-center justify-between text-xs text-purple-200/75">
                       <span className="font-mono tabular-nums">
-                        Deck: {deckCount}/{ARK_MAX_DECK} · Ess: {(acc?.deckEssences || []).length || 6}/6
+                        {slot === 2 && vsBot && deckCount === 0
+                          ? 'Deck automático do Bot será sorteado'
+                          : `Deck: ${deckCount}/${ARK_MAX_DECK} · Ess: ${(acc?.deckEssences || []).length || 6}/6`}
                       </span>
-                      {acc && deckCount === 0 && (
+                      {acc && deckCount === 0 && !(slot === 2 && vsBot) && (
                         <button
                           type="button"
                           onClick={() => onQuickAutoDeck(acc.id)}
@@ -627,11 +1015,11 @@ export function ArkanyamonArena({
                 <button
                   type="button"
                   disabled={!canStart}
-                  onClick={() => p1Account && p2Account && startBattle(p1Account, p2Account)}
+                  onClick={() => p1Account && startBattle(p1Account, p2Account, vsBot)}
                   className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-bold text-white bg-gradient-to-r from-[#d8004c] to-[#8a0082] hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed shadow-lg transition-all"
                 >
-                  <Swords className="w-4 h-4" />
-                  Iniciar duelo
+                  {vsBot ? <Bot className="w-4 h-4" /> : <Swords className="w-4 h-4" />}
+                  {vsBot ? 'Iniciar treino vs Bot' : 'Iniciar duelo'}
                 </button>
                 <button
                   type="button"
@@ -665,16 +1053,18 @@ export function ArkanyamonArena({
     const opp = battle[num === 1 ? 2 : 1];
     const sideFx = fx[num];
     const isTurn = battle.turno === num;
+    const isBotSide = vsBot && num === 2;
+    const canHumanAct = isTurn && !isBotSide;
     const needsReplacement = side.deckSorteado && !side.ativa && side.banco.some(Boolean);
     const mirror = num === 2;
     const remaining = countRemainingCards(side);
 
     const activeStats = side.ativa ? resolveCardBattleStats(side.ativa.carta) : null;
     const ready1 = Boolean(
-      isTurn && side.ativa && opp.ativa && activeStats && canPayCost(side.itens, activeStats.custo1)
+      canHumanAct && side.ativa && opp.ativa && activeStats && canPayCost(side.itens, activeStats.custo1)
     );
     const ready2 = Boolean(
-      isTurn &&
+      canHumanAct &&
         side.ativa &&
         opp.ativa &&
         activeStats &&
@@ -717,7 +1107,7 @@ export function ArkanyamonArena({
                   <div key={item.idItem} className="relative shrink-0 group">
                     <button
                       type="button"
-                      disabled={!isTurn}
+                      disabled={!canHumanAct}
                       title={tooltip}
                       onClick={() =>
                         isEss
@@ -726,13 +1116,13 @@ export function ArkanyamonArena({
                       }
                       onContextMenu={(ev) => {
                         ev.preventDefault();
-                        if (isTurn) handleDiscardItem(num, item.idItem);
+                        if (canHumanAct) handleDiscardItem(num, item.idItem);
                       }}
                       className={`relative w-[46px] h-[62px] rounded-md overflow-hidden border transition-all select-none ${
                         isEss
                           ? 'border-white/25 hover:border-white'
                           : 'border-amber-300/80 shadow-[0_0_8px_rgba(252,211,77,0.3)] hover:scale-105'
-                      } ${!isTurn ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer hover:-translate-y-0.5'}`}
+                      } ${!canHumanAct ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer hover:-translate-y-0.5'}`}
                       style={
                         isEss && ess
                           ? {
@@ -764,7 +1154,7 @@ export function ArkanyamonArena({
                         {isEss ? ess?.sigla || item.tipo : 'SUP'}
                       </span>
                     </button>
-                    {isTurn && (
+                    {canHumanAct && (
                       <button
                         type="button"
                         onClick={(ev) => {
@@ -801,16 +1191,17 @@ export function ArkanyamonArena({
         {/* Header (no J1/J2 labels, ZERO levels, ZERO W/L score) */}
         <div className={`flex items-center justify-between gap-2 ${mirror ? 'flex-row-reverse text-right' : ''}`}>
           <div className={`flex items-center gap-2 flex-wrap ${mirror ? 'flex-row-reverse' : ''}`}>
-            <span className="text-base font-bold text-white tracking-tight">
+            <span className="text-base font-bold text-white tracking-tight inline-flex items-center gap-1.5">
+              {isBotSide && <Bot className="w-4 h-4 text-fuchsia-400 shrink-0" />}
               {side.perfil.nome}
             </span>
             {isTurn ? (
               <span className="text-[10px] font-extrabold uppercase tracking-wide px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/60 text-emerald-100">
-                Sua vez
+                {isBotSide ? 'Bot jogando...' : 'Sua vez'}
               </span>
             ) : (
               <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-white/10 border border-white/20 text-purple-100/75">
-                {needsReplacement ? 'Escolha carta' : 'Aguardando'}
+                {needsReplacement ? (isBotSide ? 'Bot escolhendo...' : 'Escolha carta') : 'Aguardando'}
               </span>
             )}
           </div>
@@ -832,7 +1223,7 @@ export function ArkanyamonArena({
                   atk1Override={inst.atk1}
                   atk2Override={inst.atk2}
                   showAttacks={false}
-                  disabled={!isTurn && Boolean(side.ativa)}
+                  disabled={isBotSide || (!isTurn && Boolean(side.ativa))}
                   onClick={() => handleSwapBench(num, idx)}
                   ariaLabel={`Colocar ${inst.carta.name} em campo (${side.perfil.nome})`}
                   className="hover:scale-[1.04]"
@@ -843,7 +1234,7 @@ export function ArkanyamonArena({
             )}
             <button
               type="button"
-              disabled={side.deckSorteado}
+              disabled={isBotSide || side.deckSorteado}
               onClick={() => handleDrawDeck(num)}
               aria-label={`+DECK ${side.perfil.nome}`}
               className="w-full h-8 rounded-lg text-[11px] font-extrabold tracking-wide text-white bg-gradient-to-r from-[#d8004c] to-[#8a0082] hover:brightness-110 disabled:opacity-45 disabled:cursor-default transition-all"
@@ -875,7 +1266,7 @@ export function ArkanyamonArena({
                     atk1Override={side.ativa.atk1}
                     atk2Override={side.ativa.atk2}
                     onAttack={(atkNum) => handleAttack(num, atkNum)}
-                    attacksDisabled={!isTurn}
+                    attacksDisabled={!canHumanAct}
                     attacksReady={{ 1: ready1, 2: ready2 }}
                     aura={sideFx.aura}
                   />
@@ -956,11 +1347,11 @@ export function ArkanyamonArena({
                       ) : (
                         <button
                           type="button"
-                          disabled={!full || !isTurn}
+                          disabled={!full || !canHumanAct}
                           onClick={() => handleUseAbility(num)}
                           aria-label={`Usar habilidade ${activeStats.habNome} (${side.perfil.nome})`}
                           className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 transition-all ${
-                            full && isTurn
+                            full && canHumanAct
                               ? 'bg-amber-400 text-black hover:bg-amber-300'
                               : 'bg-white/10 text-purple-100/50 cursor-not-allowed'
                           }`}
@@ -971,9 +1362,13 @@ export function ArkanyamonArena({
                     </div>
                   </div>
                   <span className="text-[10px] text-purple-100/55 text-center">
-                    {isTurn
-                      ? 'Clique em um golpe na carta para atacar'
-                      : `Aguardando turno de ${opp.perfil.nome}`}
+                    {isBotSide
+                      ? isTurn
+                        ? 'Bot executando jogada tática...'
+                        : 'Controlado pelo Bot Tático'
+                      : isTurn
+                        ? 'Clique em um golpe na carta para atacar'
+                        : `Aguardando turno de ${opp.perfil.nome}`}
                   </span>
                 </>
               );
@@ -991,7 +1386,7 @@ export function ArkanyamonArena({
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              disabled={!isTurn}
+              disabled={!canHumanAct}
               onClick={() => handleDrawItems(num, 8)}
               aria-label={`+8 ITENS ${side.perfil.nome}`}
               className="h-7 px-2.5 rounded-md text-[11px] font-extrabold text-white bg-gradient-to-r from-[#d8004c] to-[#8a0082] hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
@@ -1000,7 +1395,7 @@ export function ArkanyamonArena({
             </button>
             <button
               type="button"
-              disabled={!isTurn}
+              disabled={!canHumanAct}
               onClick={() => handleDrawItems(num, 1)}
               aria-label={`Comprar 1 item ${side.perfil.nome}`}
               className="h-7 px-2 rounded-md text-[11px] font-bold text-white bg-black/35 hover:bg-black/55 border border-white/25 disabled:opacity-40 disabled:cursor-not-allowed"
@@ -1008,7 +1403,7 @@ export function ArkanyamonArena({
               +1
             </button>
             <select
-              disabled={!isTurn}
+              disabled={!canHumanAct}
               value=""
               onChange={(e) => {
                 if (e.target.value) handleClearEssence(num, e.target.value as ArkEssenceId);
@@ -1074,12 +1469,15 @@ export function ArkanyamonArena({
           </button>
           <button
             type="button"
+            disabled={vsBot && battle.turno === 2}
             onClick={handlePassTurn}
-            className="h-8 px-3.5 rounded-lg text-xs font-bold text-white border border-rose-400/60 bg-gradient-to-r from-[#b80043] to-[#6b0068] hover:brightness-115 truncate inline-flex items-center gap-1.5 shadow-sm transition-all"
+            className="h-8 px-3.5 rounded-lg text-xs font-bold text-white border border-rose-400/60 bg-gradient-to-r from-[#b80043] to-[#6b0068] hover:brightness-115 disabled:opacity-50 truncate inline-flex items-center gap-1.5 shadow-sm transition-all"
           >
             <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">
-              Vez de {activePlayerName} · Passar
+              {vsBot && battle.turno === 2
+                ? `Bot jogando...`
+                : `Vez de ${activePlayerName} · Passar`}
             </span>
           </button>
           <span className="hidden sm:inline text-[11px] font-mono tabular-nums px-2 py-0.5 rounded bg-white/5 border border-white/10 text-purple-200/80">
@@ -1087,11 +1485,39 @@ export function ArkanyamonArena({
           </span>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setVsBot((v) => !v)}
+            title="Alternar controle automático do Jogador 2 pelo Bot"
+            className={`h-7 px-2.5 rounded-md text-[11px] font-semibold border inline-flex items-center gap-1 transition-colors ${
+              vsBot
+                ? 'bg-fuchsia-600/35 border-fuchsia-400/70 text-fuchsia-100'
+                : 'bg-white/5 border-white/15 text-purple-100/80 hover:text-white hover:bg-white/10'
+            }`}
+          >
+            <Bot className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">{vsBot ? 'Bot ON' : 'Bot OFF'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTurnLogOpen((o) => !o)}
+            title="Alternar Histórico de Jogadas"
+            className={`h-7 px-2.5 rounded-md text-[11px] font-semibold border inline-flex items-center gap-1 transition-colors ${
+              turnLogOpen
+                ? 'bg-rose-600/30 border-rose-400/60 text-rose-100'
+                : 'bg-white/5 border-white/15 text-purple-100/80 hover:text-white hover:bg-white/10'
+            }`}
+          >
+            <ScrollText className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Histórico</span>
+            <span className="font-mono text-[10px] opacity-80">({turnLog.length})</span>
+            {turnLogOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+          </button>
           <img
             src={ARK_TITLE_LOGO_IMG}
             alt="Arkanyamon"
-            className="h-6 object-contain hidden sm:block"
+            className="h-6 object-contain hidden lg:block ml-1"
           />
           <button
             type="button"
@@ -1106,6 +1532,49 @@ export function ArkanyamonArena({
           </button>
         </div>
       </div>
+
+      {/* Collapsible Compact Turn Log (Histórico Compacto de Jogadas) */}
+      {turnLogOpen && (
+        <div className="px-3 pt-2 shrink-0">
+          <div className="max-w-[1400px] mx-auto rounded-xl bg-[#11020d]/90 border border-white/15 overflow-hidden">
+            <div className="px-3 py-1.5 border-b border-white/10 flex items-center justify-between text-[10.5px] text-purple-200/80">
+              <span className="font-bold uppercase tracking-wider inline-flex items-center gap-1.5">
+                <ScrollText className="w-3 h-3 text-fuchsia-400" />
+                Histórico de Jogadas
+              </span>
+              <span className="font-mono tabular-nums opacity-75">
+                {turnLog.length} evento(s) · Rodada {battle.rodada}
+              </span>
+            </div>
+            <div
+              ref={logListRef}
+              className="max-h-20 overflow-y-auto px-3 py-1.5 space-y-1 text-[11px]"
+            >
+              {turnLog.map((entry) => {
+                const badgeColor =
+                  entry.kind === 'atk'
+                    ? 'text-rose-300'
+                    : entry.kind === 'hab'
+                      ? 'text-amber-300'
+                      : entry.kind === 'sup'
+                        ? 'text-fuchsia-300'
+                        : entry.kind === 'swap'
+                          ? 'text-sky-300'
+                          : 'text-purple-200/80';
+                return (
+                  <div key={entry.id} className="flex items-baseline gap-2 leading-snug">
+                    <span className="font-mono text-[10px] text-purple-300/60 shrink-0 tabular-nums">
+                      R{entry.rodada}
+                    </span>
+                    <span className={`font-bold shrink-0 ${badgeColor}`}>{entry.player}</span>
+                    <span className="text-purple-100/90">{entry.text}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Mobile player toggle */}
       <div className="flex lg:hidden gap-2 px-3 pt-2.5 shrink-0">
@@ -1175,7 +1644,7 @@ export function ArkanyamonArena({
               </button>
               <button
                 type="button"
-                onClick={() => p1Account && p2Account && startBattle(p1Account, p2Account)}
+                onClick={() => p1Account && startBattle(p1Account, p2Account, vsBot)}
                 className="h-9 rounded-lg text-xs font-semibold text-purple-100 bg-white/5 hover:bg-white/10 border border-white/15 inline-flex items-center justify-center gap-1.5"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -1307,7 +1776,7 @@ export function ArkanyamonArena({
             <div className="flex items-center justify-center gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => p1Account && p2Account && startBattle(p1Account, p2Account)}
+                onClick={() => p1Account && startBattle(p1Account, p2Account, vsBot)}
                 className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-gradient-to-r from-[#d8004c] to-[#8a0082] hover:brightness-110"
               >
                 Revanche

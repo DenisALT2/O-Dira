@@ -199,11 +199,13 @@ function migrateVaultIfNeeded(record: VaultDatabase): { vault: VaultDatabase; ch
     passwordData?: unknown;
     financeData?: unknown;
     programmingData?: unknown;
+    figData?: unknown;
   };
   if (
     legacyCleaned.passwordData !== undefined ||
     legacyCleaned.financeData !== undefined ||
-    legacyCleaned.programmingData !== undefined
+    legacyCleaned.programmingData !== undefined ||
+    legacyCleaned.figData !== undefined
   ) {
     changed = true;
   }
@@ -240,7 +242,6 @@ function migrateVaultIfNeeded(record: VaultDatabase): { vault: VaultDatabase; ch
     casualData: record.casualData || {},
     calendarData: record.calendarData || {},
     libraryData: record.libraryData || {},
-    figData: record.figData || {},
     studioData: record.studioData || {},
     galleryData: record.galleryData || {},
     arkanyamonData: record.arkanyamonData || {},

@@ -11,6 +11,7 @@ import {
   Camera,
   Crosshair,
   Download,
+  FlipHorizontal2,
   Hand,
   Image as ImageIcon,
   Move,
@@ -39,14 +40,6 @@ import {
 } from '../../utils/visualLogic';
 import { getBlob, saveBlob } from '../../store/blobDb';
 import { generateId } from '../../utils/vaultLogic';
-import {
-  buildUsdzMannequinObject,
-  loadUsdzTemplate,
-  parseUsdzBuffer,
-  USDZ_MODEL_PRESETS,
-  USDZ_PRESET_LIST,
-  type UsdzModelPresetId,
-} from '../../utils/visual3dUsdz';
 
 interface Visual3DViewProps {
   sceneData: Scene3DData;
@@ -73,6 +66,108 @@ interface SavedCameraSlot {
   position: [number, number, number];
   target: [number, number, number];
   fov: number;
+}
+
+const CAMERA_PRESETS: Array<{
+  id: string;
+  label: string;
+  position: [number, number, number];
+  target: [number, number, number];
+  fov: number;
+}> = [
+  { id: 'americano', label: 'Plano Americano', position: [0.35, 1.24, 2.75], target: [0, 1.12, 0], fov: 38 },
+  { id: 'closeup', label: 'Close-up', position: [0.16, 1.62, 1.12], target: [0, 1.56, 0], fov: 32 },
+  { id: 'contraplongee', label: 'Contra-plongée', position: [0.82, 0.44, 2.55], target: [0, 1.28, 0], fov: 54 },
+  { id: 'frontal', label: 'Frontal', position: [0, 1.08, 3.35], target: [0, 1.0, 0], fov: 36 },
+  { id: 'perfil34', label: 'Perfil 3/4', position: [2.15, 1.62, 2.45], target: [0, 1.05, 0], fov: 42 },
+];
+
+/** Convert Kelvin color temperature (2700K–9500K) to sRGB hex string */
+function kelvinToHex(kelvin: number): string {
+  const temp = Math.max(2700, Math.min(9500, kelvin)) / 100;
+  let r: number;
+  let g: number;
+  let b: number;
+
+  if (temp <= 66) {
+    r = 255;
+    g = 99.4708025861 * Math.log(temp) - 161.1195681661;
+    b = temp <= 19 ? 0 : 138.5177312231 * Math.log(temp - 10) - 305.0447927307;
+  } else {
+    r = 329.698727446 * Math.pow(temp - 60, -0.1332047592);
+    g = 288.1221695283 * Math.pow(temp - 60, -0.0755148492);
+    b = 255;
+  }
+
+  const ch = (v: number) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+  return `#${ch(r)}${ch(g)}${ch(b)}`;
+}
+
+/** Build 3-axis color-coded X/Y/Z interactive rotation gizmo rings centered on active joint */
+function createJointGizmo(): THREE.Group {
+  const group = new THREE.Group();
+  group.visible = false;
+  group.renderOrder = 999;
+
+  const makeRing = (axis: 'x' | 'y' | 'z', color: string, rot: [number, number, number]) => {
+    const geo = new THREE.TorusGeometry(0.155, 0.009, 10, 48);
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.9,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(geo, mat);
+    ring.rotation.set(rot[0], rot[1], rot[2]);
+    ring.renderOrder = 1000;
+    ring.userData = { isGizmoRing: true, gizmoAxis: axis };
+    return ring;
+  };
+
+  // X (Red) -> YZ plane, Y (Green) -> XZ plane, Z (Blue) -> XY plane
+  group.add(makeRing('x', '#EF4444', [0, Math.PI / 2, 0]));
+  group.add(makeRing('y', '#22C55E', [Math.PI / 2, 0, 0]));
+  group.add(makeRing('z', '#3B82F6', [0, 0, 0]));
+
+  const centerDot = new THREE.Mesh(
+    new THREE.SphereGeometry(0.022, 12, 10),
+    new THREE.MeshBasicMaterial({
+      color: '#FBBF24',
+      transparent: true,
+      opacity: 0.95,
+      depthTest: false,
+      depthWrite: false,
+    })
+  );
+  centerDot.renderOrder = 1001;
+  group.add(centerDot);
+
+  return group;
+}
+
+/** Recursively dispose geometries, materials, and non-shared textures on a Three.js Object3D */
+function disposeThreeObject(root: THREE.Object3D, protectedTextures?: Set<THREE.Texture>) {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.geometry && typeof mesh.geometry.dispose === 'function') {
+      mesh.geometry.dispose();
+    }
+    const mat = mesh.material;
+    if (mat) {
+      const mats = Array.isArray(mat) ? mat : [mat];
+      for (const m of mats) {
+        const std = m as THREE.MeshStandardMaterial;
+        const maps = [std.map, std.bumpMap, std.normalMap, std.roughnessMap, std.metalnessMap];
+        for (const tex of maps) {
+          if (tex && !protectedTextures?.has(tex)) {
+            tex.dispose();
+          }
+        }
+        m.dispose();
+      }
+    }
+  });
 }
 
 function computeMocapJoints(
@@ -305,6 +400,7 @@ function buildMannequinObject(
   const applyJoint = (obj: THREE.Object3D, key: string) => {
     const rot = joints[key] || [0, 0, 0];
     obj.rotation.set(rot[0], rot[1], rot[2]);
+    obj.userData = { isJointPivot: true, modelId: inst.id, jointKey: key };
   };
 
   // Pelvis anchor at hip height (0.95m)
@@ -809,12 +905,13 @@ export function Visual3DView({
   const [mocapPreset, setMocapPreset] = useState<MocapPreset>('none');
   const [mocapPlaying, setMocapPlaying] = useState(false);
   const [mocapPhase, setMocapPhase] = useState(0);
-  const [cameraFov, setCameraFov] = useState(42);
+  const [cameraFov, setCameraFov] = useState(() =>
+    Math.max(24, Math.min(85, sceneData.cameraFov ?? 42))
+  );
   const [savedCameras, setSavedCameras] = useState<SavedCameraSlot[]>([]);
   const [refPlaneUrl, setRefPlaneUrl] = useState<string | null>(null);
   const [refPlaneOpacity, setRefPlaneOpacity] = useState(0.85);
   const [exportKind, setExportKind] = useState<TechnicalExportKind>('png');
-  const [loadingUsdz, setLoadingUsdz] = useState(false);
 
   const [activeJointKey, setActiveJointKey] = useState<string | null>(null);
   const [hoveredJoint, setHoveredJoint] = useState<{ key: string; label: string } | null>(null);
@@ -825,6 +922,7 @@ export function Visual3DView({
     startX: number;
     startY: number;
     startRot: [number, number, number];
+    gizmoAxis?: 'x' | 'y' | 'z';
     parentKey?: string;
     parentStartRot?: [number, number, number];
   } | null>(null);
@@ -838,9 +936,13 @@ export function Visual3DView({
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const modelGroupRef = useRef<THREE.Group | null>(null);
+  const gizmoGroupRef = useRef<THREE.Group | null>(null);
   const refPlaneMeshRef = useRef<THREE.Mesh | null>(null);
   const dirLightRef = useRef<THREE.DirectionalLight | null>(null);
+  const fillLightRef = useRef<THREE.DirectionalLight | null>(null);
+  const rimLightRef = useRef<THREE.DirectionalLight | null>(null);
   const renderRequestedRef = useRef(false);
+  const rafIdRef = useRef<number | null>(null);
   const externalCacheRef = useRef<Map<string, THREE.Object3D>>(new Map());
 
   const selectedModel = useMemo(
@@ -848,9 +950,19 @@ export function Visual3DView({
     [sceneData.models, selectedModelId]
   );
 
+  // Keep local FOV state synced if sceneData.cameraFov updates externally
+  useEffect(() => {
+    if (typeof sceneData.cameraFov === 'number') {
+      const clamped = Math.max(24, Math.min(85, sceneData.cameraFov));
+      setCameraFov(clamped);
+    }
+  }, [sceneData.cameraFov]);
+
   const mocapPhaseRef = useRef(mocapPhase);
   const sceneDataRef = useRef(sceneData);
   const onUpdateSceneRef = useRef(onUpdateScene);
+  const activeJointKeyRef = useRef(activeJointKey);
+  const selectedModelIdRef = useRef(selectedModel?.id || '');
   useEffect(() => {
     mocapPhaseRef.current = mocapPhase;
   }, [mocapPhase]);
@@ -860,11 +972,18 @@ export function Visual3DView({
   useEffect(() => {
     onUpdateSceneRef.current = onUpdateScene;
   }, [onUpdateScene]);
+  useEffect(() => {
+    activeJointKeyRef.current = activeJointKey;
+  }, [activeJointKey]);
+  useEffect(() => {
+    selectedModelIdRef.current = selectedModel?.id || '';
+  }, [selectedModel?.id]);
 
   const requestRender = useCallback(() => {
     if (renderRequestedRef.current) return;
     renderRequestedRef.current = true;
-    requestAnimationFrame(() => {
+    rafIdRef.current = requestAnimationFrame(() => {
+      rafIdRef.current = null;
       renderRequestedRef.current = false;
       const renderer = rendererRef.current;
       const scene = sceneRef.current;
@@ -873,6 +992,41 @@ export function Visual3DView({
         renderer.render(scene, camera);
       }
     });
+  }, []);
+
+  const syncGizmoToActiveJoint = useCallback(() => {
+    const gizmo = gizmoGroupRef.current;
+    const grp = modelGroupRef.current;
+    const jKey = activeJointKeyRef.current;
+    const mId = selectedModelIdRef.current;
+    if (!gizmo || !grp) return;
+    if (!jKey || !mId) {
+      gizmo.visible = false;
+      return;
+    }
+    grp.updateMatrixWorld(true);
+    let targetObj: THREE.Object3D | null = null;
+    grp.traverse((obj) => {
+      if (
+        !targetObj &&
+        obj.userData?.isJointPivot &&
+        obj.userData.modelId === mId &&
+        obj.userData.jointKey === jKey
+      ) {
+        targetObj = obj;
+      }
+    });
+    if (targetObj) {
+      const worldPos = new THREE.Vector3();
+      const worldQuat = new THREE.Quaternion();
+      (targetObj as THREE.Object3D).getWorldPosition(worldPos);
+      (targetObj as THREE.Object3D).getWorldQuaternion(worldQuat);
+      gizmo.position.copy(worldPos);
+      gizmo.quaternion.copy(worldQuat);
+      gizmo.visible = true;
+    } else {
+      gizmo.visible = false;
+    }
   }, []);
 
   // Initialize Three.js WebGL stage once with software-renderer & headless safety
@@ -928,8 +1082,9 @@ export function Visual3DView({
     const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = envTex;
 
+    const initFov = Math.max(24, Math.min(85, sceneData.cameraFov ?? 42));
     const camera = new THREE.PerspectiveCamera(
-      42,
+      initFov,
       (container.clientWidth || 640) / Math.max(1, container.clientHeight || 480),
       0.1,
       100
@@ -980,11 +1135,14 @@ export function Visual3DView({
     grid.position.y = 0.001;
     scene.add(grid);
 
-    // Balanced 3-Point Warm/Cool Studio Lighting Rig
-    const hemi = new THREE.HemisphereLight('#DCEBFF', '#1A1F2B', 0.62);
+    // Balanced 3-Point Studio Lighting Rig (Key + Fill + Rim with Kelvin temperatures)
+    const hemi = new THREE.HemisphereLight('#DCEBFF', '#1A1F2B', 0.45);
     scene.add(hemi);
 
-    const dirLight = new THREE.DirectionalLight('#FFF5E6', sceneData.lightIntensity || 1.45);
+    const dirLight = new THREE.DirectionalLight(
+      kelvinToHex(sceneData.keyLightTemp ?? 5500),
+      sceneData.lightIntensity || 1.45
+    );
     if (!isSoftware) {
       dirLight.castShadow = true;
       dirLight.shadow.mapSize.set(1024, 1024);
@@ -1000,14 +1158,30 @@ export function Visual3DView({
     scene.add(dirLight);
     dirLightRef.current = dirLight;
 
-    // Cool Rim / Backlight to carve crisp sculptor silhouette
-    const rimLight = new THREE.DirectionalLight('#93C5FD', 0.72);
+    const fillLight = new THREE.DirectionalLight(
+      kelvinToHex(sceneData.fillLightTemp ?? 6500),
+      sceneData.fillLightIntensity ?? 0.55
+    );
+    fillLight.position.set(-3.4, 2.2, 3.0);
+    scene.add(fillLight);
+    fillLightRef.current = fillLight;
+
+    const rimLight = new THREE.DirectionalLight(
+      kelvinToHex(sceneData.rimLightTemp ?? 8000),
+      sceneData.rimLightIntensity ?? 0.72
+    );
     rimLight.position.set(-3.8, 3.2, -4.2);
     scene.add(rimLight);
+    rimLightRef.current = rimLight;
 
     const modelsGroup = new THREE.Group();
     scene.add(modelsGroup);
     modelGroupRef.current = modelsGroup;
+
+    // 3-Axis Color-Coded Joint Rotation Gizmo
+    const gizmoGroup = createJointGizmo();
+    scene.add(gizmoGroup);
+    gizmoGroupRef.current = gizmoGroup;
 
     const ro = new ResizeObserver(() => {
       if (!container) return;
@@ -1029,74 +1203,112 @@ export function Visual3DView({
     requestRender();
 
     return () => {
+      if (rafIdRef.current !== null) {
+        cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+      renderRequestedRef.current = false;
       ro.disconnect();
       controls.removeEventListener('change', requestRender);
       controls.dispose();
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+
+      // Cleanly dispose all geometries, materials, and textures in the scene & external cache
+      const sharedProtected = new Set<THREE.Texture>();
+      if (cachedClayBumpTexture) sharedProtected.add(cachedClayBumpTexture);
+      if (cachedContactShadowTexture) sharedProtected.add(cachedContactShadowTexture);
+
+      disposeThreeObject(scene, sharedProtected);
+      externalCacheRef.current.forEach((cachedObj) => {
+        disposeThreeObject(cachedObj, sharedProtected);
+      });
+      externalCacheRef.current.clear();
+
       envTex.dispose();
       pmrem.dispose();
       renderer.dispose();
+
       rendererRef.current = null;
+      sceneRef.current = null;
+      cameraRef.current = null;
+      controlsRef.current = null;
+      modelGroupRef.current = null;
+      gizmoGroupRef.current = null;
+      refPlaneMeshRef.current = null;
+      dirLightRef.current = null;
+      fillLightRef.current = null;
+      rimLightRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Sync Scene Lighting, Background, and Articulated Models whenever sceneData updates
+  // Sync Scene Lighting (3-point Kelvin), Background, Articulated Models, and Gizmo whenever sceneData updates
   useEffect(() => {
     const scene = sceneRef.current;
     const grp = modelGroupRef.current;
-    const light = dirLightRef.current;
-    if (!scene || !grp || !light) return;
+    const keyLight = dirLightRef.current;
+    const fillLight = fillLightRef.current;
+    const rimLight = rimLightRef.current;
+    if (!scene || !grp || !keyLight) return;
 
     const nextBg = new THREE.Color(sceneData.bgColor || '#10141C');
     scene.background = nextBg;
     if (scene.fog instanceof THREE.FogExp2) {
       scene.fog.color.copy(nextBg);
     }
+
+    // Key Light (azimuth, elevation, intensity, Kelvin)
     const az = (sceneData.lightAzimuth * Math.PI) / 180;
     const el = (sceneData.lightElevation * Math.PI) / 180;
     const r = 6;
-    light.position.set(
+    keyLight.position.set(
       r * Math.cos(el) * Math.sin(az),
       r * Math.sin(el),
       r * Math.cos(el) * Math.cos(az)
     );
-    light.intensity = sceneData.lightIntensity;
+    keyLight.intensity = sceneData.lightIntensity;
+    keyLight.color.set(kelvinToHex(sceneData.keyLightTemp ?? 5500));
 
-    // Clear previous model meshes & rebuild cleanly
+    // Fill Light (opposite azimuth side, intensity, Kelvin)
+    if (fillLight) {
+      const fillAz = az - Math.PI * 0.65;
+      fillLight.position.set(
+        4.8 * Math.sin(fillAz),
+        2.3,
+        4.8 * Math.cos(fillAz)
+      );
+      fillLight.intensity = sceneData.fillLightIntensity ?? 0.55;
+      fillLight.color.set(kelvinToHex(sceneData.fillLightTemp ?? 6500));
+    }
+
+    // Rim Light (backlight silhouette, intensity, Kelvin)
+    if (rimLight) {
+      const rimAz = az + Math.PI;
+      rimLight.position.set(
+        5.2 * Math.sin(rimAz),
+        3.2,
+        5.2 * Math.cos(rimAz)
+      );
+      rimLight.intensity = sceneData.rimLightIntensity ?? 0.72;
+      rimLight.color.set(kelvinToHex(sceneData.rimLightTemp ?? 8000));
+    }
+
+    // Clear previous model meshes & dispose their GPU geometry/materials cleanly
+    const protectedTex = new Set<THREE.Texture>();
+    if (cachedClayBumpTexture) protectedTex.add(cachedClayBumpTexture);
+    if (cachedContactShadowTexture) protectedTex.add(cachedContactShadowTexture);
     while (grp.children.length > 0) {
       const child = grp.children[0];
       grp.remove(child);
+      disposeThreeObject(child, protectedTex);
     }
 
     let cancelled = false;
     (async () => {
-      let hasAsyncUsdz = false;
-      for (const inst of sceneData.models) {
-        if (inst.kind === 'mannequin' && (inst.usdzPreset || 'mannequin_female') !== 'procedural') {
-          hasAsyncUsdz = true;
-          break;
-        }
-      }
-      if (hasAsyncUsdz && !cancelled) setLoadingUsdz(true);
-
       for (const inst of sceneData.models) {
         let obj: THREE.Object3D | null = null;
         if (inst.kind === 'mannequin') {
-          const preset = inst.usdzPreset || 'mannequin_female';
-          if (preset === 'procedural') {
-            obj = buildMannequinObject(inst, mannequinStyle);
-          } else {
-            try {
-              const spec = USDZ_MODEL_PRESETS[preset as UsdzModelPresetId] || USDZ_MODEL_PRESETS.mannequin_female;
-              const tpl = await loadUsdzTemplate(spec.url);
-              if (!cancelled) {
-                obj = buildUsdzMannequinObject(tpl, inst, spec.id, directPoseActive);
-              }
-            } catch {
-              obj = buildMannequinObject(inst, mannequinStyle);
-            }
-          }
+          obj = buildMannequinObject(inst, mannequinStyle);
         } else if (inst.kind === 'external' && inst.externalBlobId) {
           const cached = externalCacheRef.current.get(inst.externalBlobId);
           if (cached) {
@@ -1108,9 +1320,6 @@ export function Visual3DView({
                 if (inst.externalFormat === 'obj') {
                   const text = await blob.text();
                   obj = new OBJLoader().parse(text);
-                } else if (inst.externalFormat === 'usdz') {
-                  const buf = await blob.arrayBuffer();
-                  obj = await parseUsdzBuffer(buf);
                 } else {
                   const buf = await blob.arrayBuffer();
                   const gltf = await new GLTFLoader().parseAsync(buf, '');
@@ -1150,7 +1359,7 @@ export function Visual3DView({
         }
       }
       if (!cancelled) {
-        setLoadingUsdz(false);
+        syncGizmoToActiveJoint();
         requestRender();
       }
     })();
@@ -1158,7 +1367,13 @@ export function Visual3DView({
     return () => {
       cancelled = true;
     };
-  }, [sceneData, mannequinStyle, directPoseActive, requestRender]);
+  }, [sceneData, mannequinStyle, directPoseActive, requestRender, syncGizmoToActiveJoint]);
+
+  // Reposition 3D gizmo rings immediately whenever the active joint or selected model changes
+  useEffect(() => {
+    syncGizmoToActiveJoint();
+    requestRender();
+  }, [activeJointKey, selectedModel?.id, syncGizmoToActiveJoint, requestRender]);
 
   // Sync camera FOV
   useEffect(() => {
@@ -1230,6 +1445,87 @@ export function Visual3DView({
     });
   };
 
+  const applyCameraPreset = (preset: {
+    label: string;
+    position: [number, number, number];
+    target: [number, number, number];
+    fov: number;
+  }) => {
+    const cam = cameraRef.current;
+    const ctrl = controlsRef.current;
+    if (cam && ctrl) {
+      cam.position.set(...preset.position);
+      ctrl.target.set(...preset.target);
+      cam.fov = preset.fov;
+      cam.updateProjectionMatrix();
+      ctrl.update();
+    }
+    setCameraFov(preset.fov);
+    onUpdateScene({
+      ...sceneData,
+      cameraPosition: [...preset.position],
+      cameraTarget: [...preset.target],
+      cameraFov: preset.fov,
+      updatedAt: new Date().toISOString(),
+    });
+    requestRender();
+    onNotify(`Câmera: ${preset.label}`);
+  };
+
+  const mirrorSelectedPose = (mode: 'swap' | 'leftToRight' = 'swap') => {
+    if (!selectedModel || selectedModel.kind !== 'mannequin') return;
+    setMocapPlaying(false);
+    setMocapPreset('none');
+    const src = selectedModel.joints || MANNEQUIN_BODY_PRESETS.neutro;
+    const mirrored: Record<string, [number, number, number]> = { ...src };
+
+    const flipYZ = (r?: [number, number, number]): [number, number, number] => {
+      const [rx, ry, rz] = r || [0, 0, 0];
+      return [rx, -ry, -rz];
+    };
+
+    const pairs: Array<[string, string]> = [
+      ['leftShoulder', 'rightShoulder'],
+      ['leftElbow', 'rightElbow'],
+      ['leftWrist', 'rightWrist'],
+      ['leftHip', 'rightHip'],
+      ['leftKnee', 'rightKnee'],
+      ['leftAnkle', 'rightAnkle'],
+    ];
+
+    for (const [lKey, rKey] of pairs) {
+      if (mode === 'swap') {
+        mirrored[lKey] = clampMannequinJoint(lKey, flipYZ(src[rKey]));
+        mirrored[rKey] = clampMannequinJoint(rKey, flipYZ(src[lKey]));
+      } else {
+        mirrored[rKey] = clampMannequinJoint(rKey, flipYZ(src[lKey]));
+      }
+    }
+
+    if (mode === 'swap') {
+      mirrored.neck = clampMannequinJoint('neck', flipYZ(src.neck));
+      mirrored.spine = clampMannequinJoint('spine', flipYZ(src.spine));
+    }
+
+    const nextLeftFingers =
+      mode === 'swap'
+        ? selectedModel.rightFingers
+          ? { ...selectedModel.rightFingers }
+          : selectedModel.leftFingers
+        : selectedModel.leftFingers;
+    const nextRightFingers = selectedModel.leftFingers
+      ? { ...selectedModel.leftFingers }
+      : selectedModel.rightFingers;
+
+    updateModel(selectedModel.id, (m) => ({
+      ...m,
+      joints: mirrored,
+      leftFingers: nextLeftFingers,
+      rightFingers: nextRightFingers,
+    }));
+    onNotify(mode === 'swap' ? 'Pose espelhada (Esq ↔ Dir).' : 'Pose simetrizada (Esq → Dir).');
+  };
+
   const handleViewportPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!directPoseActive || !mountRef.current || !modelGroupRef.current || !cameraRef.current) return;
     const rect = mountRef.current.getBoundingClientRect();
@@ -1239,6 +1535,34 @@ export function Visual3DView({
     );
     const raycaster = new THREE.Raycaster();
     raycaster.setFromCamera(mouse, cameraRef.current);
+
+    // 1. Check interactive 3D gizmo rings first (axis-locked rotation)
+    const gizmo = gizmoGroupRef.current;
+    if (e.button === 0 && gizmo && gizmo.visible && activeJointKey && selectedModel) {
+      const gizmoHits = raycaster.intersectObjects(gizmo.children, true);
+      const ringHit = gizmoHits.find((h) => h.object.userData?.isGizmoRing);
+      if (ringHit && ringHit.object.userData?.gizmoAxis) {
+        const axis = ringHit.object.userData.gizmoAxis as 'x' | 'y' | 'z';
+        const startRot: [number, number, number] = selectedModel.joints?.[activeJointKey] || [0, 0, 0];
+        dragJointRef.current = {
+          jointKey: activeJointKey,
+          modelId: selectedModel.id,
+          startX: e.clientX,
+          startY: e.clientY,
+          startRot: [...startRot],
+          gizmoAxis: axis,
+        };
+        setIsDraggingJoint(true);
+        if (controlsRef.current) {
+          controlsRef.current.enabled = false;
+        }
+        e.currentTarget.setPointerCapture(e.pointerId);
+        e.preventDefault();
+        return;
+      }
+    }
+
+    // 2. Raycast mannequin parts
     const hits = raycaster.intersectObjects(modelGroupRef.current.children, true);
     const hit = hits.find((h) => h.object.userData?.jointKey);
     if (hit && hit.object.userData?.jointKey) {
@@ -1288,16 +1612,31 @@ export function Visual3DView({
       const dx = e.clientX - dragJointRef.current.startX;
       const dy = e.clientY - dragJointRef.current.startY;
       const factor = 0.015;
-      const rx = dragJointRef.current.startRot[0] + dy * factor;
-      const ry = dragJointRef.current.startRot[1] + (e.shiftKey ? 0 : dx * factor);
-      const rz = dragJointRef.current.startRot[2] + (e.shiftKey ? dx * factor : 0);
+      const axis = dragJointRef.current.gizmoAxis;
+
+      let rx = dragJointRef.current.startRot[0];
+      let ry = dragJointRef.current.startRot[1];
+      let rz = dragJointRef.current.startRot[2];
+
+      if (axis === 'x') {
+        rx += dy * factor;
+      } else if (axis === 'y') {
+        ry += dx * factor;
+      } else if (axis === 'z') {
+        rz += dx * factor;
+      } else {
+        rx += dy * factor;
+        ry += e.shiftKey ? 0 : dx * factor;
+        rz += e.shiftKey ? dx * factor : 0;
+      }
+
       const clamped = clampMannequinJoint(dragJointRef.current.jointKey, [rx, ry, rz]);
 
       const patchJoints: Record<string, [number, number, number]> = {
         [dragJointRef.current.jointKey]: clamped,
       };
-      // In IK mode, co-solve proximal limb joint smoothly
-      if (dragJointRef.current.parentKey && dragJointRef.current.parentStartRot) {
+      // In IK mode (when not dragging a single axis gizmo ring), co-solve proximal limb joint smoothly
+      if (!axis && dragJointRef.current.parentKey && dragJointRef.current.parentStartRot) {
         const pStart = dragJointRef.current.parentStartRot;
         patchJoints[dragJointRef.current.parentKey] = clampMannequinJoint(
           dragJointRef.current.parentKey,
@@ -1324,6 +1663,22 @@ export function Visual3DView({
       );
       const raycaster = new THREE.Raycaster();
       raycaster.setFromCamera(mouse, cameraRef.current);
+
+      const gizmo = gizmoGroupRef.current;
+      if (gizmo && gizmo.visible && activeJointKey) {
+        const gHits = raycaster.intersectObjects(gizmo.children, true);
+        const rHit = gHits.find((h) => h.object.userData?.isGizmoRing);
+        if (rHit && rHit.object.userData?.gizmoAxis) {
+          const ax = String(rHit.object.userData.gizmoAxis).toUpperCase();
+          setHoveredJoint({
+            key: activeJointKey,
+            label: `Gizmo Eixo ${ax} (${MANNEQUIN_JOINT_META[activeJointKey]?.label || activeJointKey})`,
+          });
+          mountRef.current.style.cursor = 'grab';
+          return;
+        }
+      }
+
       const hits = raycaster.intersectObjects(modelGroupRef.current.children, true);
       const hit = hits.find((h) => h.object.userData?.jointKey);
       if (hit && hit.object.userData) {
@@ -1355,12 +1710,12 @@ export function Visual3DView({
   const addPrimitive = (
     kind: Scene3DModelInstance['kind'],
     label: string,
-    usdzPreset?: Scene3DModelInstance['usdzPreset']
+    _preset?: string
   ) => {
     const inst: Scene3DModelInstance =
       kind === 'mannequin'
         ? {
-            ...createMannequinInstance(label, usdzPreset || 'mannequin_female'),
+            ...createMannequinInstance(label, 'procedural'),
             position: [sceneData.models.length * 0.75, 0, 0],
           }
         : {
@@ -1388,11 +1743,9 @@ export function Visual3DView({
       ? 'glb'
       : lower.endsWith('.gltf')
       ? 'gltf'
-      : lower.endsWith('.usdz')
-      ? 'usdz'
       : null;
     if (!fmt) {
-      onNotify('Formato 3D suportado: .usdz, .obj, .gltf ou .glb.');
+      onNotify('Formato 3D suportado: .obj, .gltf ou .glb.');
       return;
     }
     const blobId = `m3d_ext_${generateId('ext')}`;
@@ -1421,6 +1774,7 @@ export function Visual3DView({
     const cam = cameraRef.current;
     const ctrl = controlsRef.current;
     const snap = cloneScene3D(sceneData);
+    snap.cameraFov = cameraFov;
     if (cam && ctrl) {
       snap.cameraPosition = [
         Number(cam.position.x.toFixed(3)),
@@ -1444,6 +1798,9 @@ export function Visual3DView({
 
     const prevOverride = scene.overrideMaterial;
     const prevBg = scene.background;
+    const gizmo = gizmoGroupRef.current;
+    const prevGizmoVis = gizmo ? gizmo.visible : false;
+    if (gizmo) gizmo.visible = false;
     try {
       if (kind === 'depth') {
         scene.background = new THREE.Color('#000000');
@@ -1643,8 +2000,8 @@ export function Visual3DView({
           <button
             type="button"
             onClick={() => externalFileRef.current?.click()}
-            title="Importar modelo 3D (.USDZ / .OBJ / .GLB / .GLTF)"
-            aria-label="Importar modelo 3D (.USDZ / .OBJ / .GLB)"
+            title="Importar modelo 3D (.OBJ / .GLB / .GLTF)"
+            aria-label="Importar modelo 3D (.OBJ / .GLB)"
             className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
           >
             <Upload className="w-3.5 h-3.5" />
@@ -1652,7 +2009,7 @@ export function Visual3DView({
           <input
             ref={externalFileRef}
             type="file"
-            accept=".usdz,.obj,.gltf,.glb"
+            accept=".obj,.gltf,.glb"
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -1759,12 +2116,6 @@ export function Visual3DView({
             </div>
           ) : (
             <div ref={mountRef} className="w-full h-full" />
-          )}
-
-          {loadingUsdz && (
-            <div className="absolute top-3 right-3 px-3 py-1.5 rounded-lg bg-[#0B0F17]/92 border border-white/15 text-xs text-white/90 shadow-lg">
-              Carregando modelo 3D...
-            </div>
           )}
 
           {/* Active Drag or Hover Feedback (solid alpha surfaces, zero backdrop-blur over WebGL) */}
@@ -1915,68 +2266,31 @@ export function Visual3DView({
 
                 <div className="space-y-1.5">
                   <div className="text-[11px] font-semibold text-[var(--cg-ink)]">
-                    Modelo 3D Base (USDZ)
+                    Estilo do Manequim Escultórico
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
-                    {USDZ_PRESET_LIST.map((preset) => {
-                      const activePreset = selectedModel.usdzPreset || 'mannequin_female';
-                      const isSelected = activePreset === preset.id;
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() =>
-                            updateModel(selectedModel.id, (m) => ({
-                              ...m,
-                              usdzPreset: preset.id,
-                            }))
-                          }
-                          title={preset.description}
-                          className={`px-2 py-1.5 rounded-md border text-[11px] text-left transition-colors ${
-                            isSelected
-                              ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-semibold'
-                              : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                          }`}
-                        >
-                          {preset.shortLabel}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="flex items-center justify-between pt-1">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateModel(selectedModel.id, (m) => ({
-                          ...m,
-                          usdzPreset:
-                            (m.usdzPreset || 'mannequin_female') === 'procedural'
-                              ? 'mannequin_female'
-                              : 'procedural',
-                        }))
-                      }
-                      className={`text-[10px] px-2 py-0.5 rounded border ${
-                        selectedModel.usdzPreset === 'procedural'
-                          ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
-                          : 'border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                      }`}
-                    >
-                      {selectedModel.usdzPreset === 'procedural'
-                        ? 'Modo Procedural Ativo'
-                        : 'Usar manequim procedural'}
-                    </button>
-                    {selectedModel.usdzPreset === 'procedural' && (
-                      <select
-                        value={mannequinStyle}
-                        onChange={(e) => setMannequinStyle(e.target.value as MannequinStyle)}
-                        className="text-[10px] px-1.5 py-0.5 rounded border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)]"
+                    {(
+                      [
+                        { id: 'realista', label: 'Realista', desc: 'Anatomia humana escultórica' },
+                        { id: 'anime', label: 'Anime', desc: 'Proporções estilizadas' },
+                        { id: 'animal', label: 'Animal', desc: 'Silhueta antropomórfica' },
+                        { id: 'geometrico', label: 'Geométrico', desc: 'Blocos de referência' },
+                      ] as const
+                    ).map((style) => (
+                      <button
+                        key={style.id}
+                        type="button"
+                        onClick={() => setMannequinStyle(style.id)}
+                        title={style.desc}
+                        className={`px-2 py-1.5 rounded-md border text-[11px] text-left transition-colors ${
+                          mannequinStyle === style.id
+                            ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-semibold'
+                            : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                        }`}
                       >
-                        <option value="realista">Realista</option>
-                        <option value="anime">Anime</option>
-                        <option value="animal">Animal</option>
-                        <option value="geometrico">Geométrico</option>
-                      </select>
-                    )}
+                        {style.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
 

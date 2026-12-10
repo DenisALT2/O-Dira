@@ -6,18 +6,23 @@ import {
   Check,
   CheckSquare,
   Clock,
+  Hourglass,
   Plus,
 } from 'lucide-react';
-import type {
-  CalendarSection,
-  CalendarTodo,
-  CalendarWorkspaceData,
-  TimetableWeekday,
+import {
+  CALENDAR_CATEGORY_LABELS,
+  type CalendarEvent,
+  type CalendarSection,
+  type CalendarTodo,
+  type CalendarWorkspaceData,
+  type TimetableWeekday,
 } from '../../types/vault';
 import {
   MONTH_NAMES_PT,
   WEEKDAY_FULL_PT,
   formatDateShortPt,
+  getEffectiveEndDate,
+  parseIsoDate,
   toIsoDate,
 } from '../../utils/calendarLogic';
 import { generateId } from '../../utils/vaultLogic';
@@ -38,6 +43,46 @@ const JS_DAY_TO_WEEKDAY: Record<number, TimetableWeekday | null> = {
   5: 'sex',
   6: null,
 };
+
+function diffIsoDays(fromIso: string, toIso: string): number {
+  const a = parseIsoDate(fromIso);
+  const b = parseIsoDate(toIso);
+  return Math.round(
+    (Date.UTC(b.year, b.monthIndex, b.day) - Date.UTC(a.year, a.monthIndex, a.day)) / 86400000
+  );
+}
+
+function getCountdownMeta(daysLeft: number): {
+  label: string;
+  toneClass: string;
+} {
+  if (daysLeft <= 0) {
+    return {
+      label: 'Hoje!',
+      toneClass: 'bg-rose-500/18 text-rose-300 border-rose-400/35',
+    };
+  }
+  if (daysLeft === 1) {
+    return {
+      label: 'Amanhã',
+      toneClass: 'bg-amber-500/18 text-amber-300 border-amber-400/35',
+    };
+  }
+  if (daysLeft <= 3) {
+    return {
+      label: `Faltam ${daysLeft} dias`,
+      toneClass: 'bg-amber-500/12 text-amber-200 border-amber-400/25',
+    };
+  }
+  return {
+    label: `Faltam ${daysLeft} dias`,
+    toneClass: 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border-[var(--cg-accent)]/25',
+  };
+}
+
+function isCountdownEvent(ev: CalendarEvent): boolean {
+  return ev.category === 'prova' || ev.category === 'entrega';
+}
 
 export function CalendarHomeView({
   workspaceName,
@@ -67,6 +112,22 @@ export function CalendarHomeView({
       .filter((e) => e.date > todayIso)
       .sort((a, b) => a.date.localeCompare(b.date) || (a.startTime || '').localeCompare(b.startTime || ''))
       .slice(0, 6);
+  }, [data.events, todayIso]);
+
+  const upcomingCountdowns = useMemo(() => {
+    return data.events
+      .filter((e) => isCountdownEvent(e) && getEffectiveEndDate(e) >= todayIso)
+      .map((ev) => ({
+        ev,
+        daysLeft: Math.max(0, diffIsoDays(todayIso, ev.date)),
+      }))
+      .sort(
+        (a, b) =>
+          a.daysLeft - b.daysLeft ||
+          a.ev.date.localeCompare(b.ev.date) ||
+          (a.ev.startTime || '').localeCompare(b.ev.startTime || '')
+      )
+      .slice(0, 4);
   }, [data.events, todayIso]);
 
   const todayClasses = useMemo(() => {
@@ -143,6 +204,62 @@ export function CalendarHomeView({
           </div>
         </header>
 
+        {/* Contador Regressivo — Provas & Entregas */}
+        {upcomingCountdowns.length > 0 && (
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--cg-text-muted)]">
+                <Hourglass className="w-3.5 h-3.5 text-[var(--cg-accent-text)]" />
+                <span>Contagem regressiva · Provas &amp; Entregas</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('cal_agenda')}
+                className="text-[11px] text-[var(--cg-text-muted)] hover:text-[var(--cg-accent-text)] transition-colors"
+              >
+                Ver no calendário
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {upcomingCountdowns.map(({ ev, daysLeft }) => {
+                const badge = getCountdownMeta(daysLeft);
+                return (
+                  <button
+                    key={ev.id}
+                    type="button"
+                    onClick={() => onNavigate('cal_agenda')}
+                    className="group rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[var(--cg-accent)]/50 px-3.5 py-3 text-left transition-all flex flex-col justify-between gap-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-[var(--cg-text-muted)]">
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: ev.color || '#EF4444' }}
+                        />
+                        {CALENDAR_CATEGORY_LABELS[ev.category]}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold tabular-nums border ${badge.toneClass}`}
+                      >
+                        {badge.label}
+                      </span>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[var(--cg-text)] truncate group-hover:text-[var(--cg-accent-text)] transition-colors">
+                        {ev.title}
+                      </div>
+                      <div className="mt-0.5 text-[11px] font-mono tabular-nums text-[var(--cg-text-muted)] truncate">
+                        {formatDateShortPt(ev.date)}
+                        {ev.subject ? ` · ${ev.subject}` : ''}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         {/* Main 2-column layout: Compromissos & Tarefas */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left: Compromissos de hoje + Próximos */}
@@ -168,36 +285,49 @@ export function CalendarHomeView({
                 </div>
               ) : (
                 <div className="divide-y divide-[var(--cg-border)]">
-                  {todayEvents.map((ev) => (
-                    <button
-                      key={ev.id}
-                      type="button"
-                      onClick={() => onNavigate('cal_agenda')}
-                      className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-[var(--cg-surface-2)] transition-colors"
-                    >
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: ev.color || '#3B82F6' }}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-sm font-medium text-[var(--cg-text)] truncate">
-                          {ev.title}
-                        </div>
-                        {ev.location && (
-                          <div className="text-xs text-[var(--cg-text-muted)] truncate">
-                            {ev.location}
+                  {todayEvents.map((ev) => {
+                    const showBadge = isCountdownEvent(ev);
+                    const badge = showBadge ? getCountdownMeta(0) : null;
+                    return (
+                      <button
+                        key={ev.id}
+                        type="button"
+                        onClick={() => onNavigate('cal_agenda')}
+                        className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-[var(--cg-surface-2)] transition-colors"
+                      >
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: ev.color || '#3B82F6' }}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-sm font-medium text-[var(--cg-text)] truncate">
+                              {ev.title}
+                            </span>
+                            {badge && (
+                              <span
+                                className={`shrink-0 px-1.5 py-0.5 rounded-full text-[10px] font-mono font-medium border ${badge.toneClass}`}
+                              >
+                                {CALENDAR_CATEGORY_LABELS[ev.category]} · {badge.label}
+                              </span>
+                            )}
                           </div>
-                        )}
-                      </div>
-                      <span className="font-mono text-xs tabular-nums text-[var(--cg-text-muted)] shrink-0">
-                        {ev.allDay
-                          ? 'Dia todo'
-                          : ev.startTime
-                            ? `${ev.startTime}${ev.endTime ? `–${ev.endTime}` : ''}`
-                            : '—'}
-                      </span>
-                    </button>
-                  ))}
+                          {ev.location && (
+                            <div className="text-xs text-[var(--cg-text-muted)] truncate">
+                              {ev.location}
+                            </div>
+                          )}
+                        </div>
+                        <span className="font-mono text-xs tabular-nums text-[var(--cg-text-muted)] shrink-0">
+                          {ev.allDay
+                            ? 'Dia todo'
+                            : ev.startTime
+                              ? `${ev.startTime}${ev.endTime ? `–${ev.endTime}` : ''}`
+                              : '—'}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -252,26 +382,38 @@ export function CalendarHomeView({
                   </span>
                 </div>
                 <div className="divide-y divide-[var(--cg-border)]">
-                  {upcomingEvents.map((ev) => (
-                    <button
-                      key={ev.id}
-                      type="button"
-                      onClick={() => onNavigate('cal_agenda')}
-                      className="w-full px-4 py-2.5 flex items-center gap-3 text-left hover:bg-[var(--cg-surface-2)] transition-colors"
-                    >
-                      <span
-                        className="w-2 h-2 rounded-full shrink-0"
-                        style={{ backgroundColor: ev.color || '#3B82F6' }}
-                      />
-                      <span className="text-sm text-[var(--cg-text)] truncate flex-1">
-                        {ev.title}
-                      </span>
-                      <span className="font-mono text-[11px] tabular-nums text-[var(--cg-text-muted)] shrink-0">
-                        {formatDateShortPt(ev.date)}
-                        {!ev.allDay && ev.startTime ? ` · ${ev.startTime}` : ''}
-                      </span>
-                    </button>
-                  ))}
+                  {upcomingEvents.map((ev) => {
+                    const badge = isCountdownEvent(ev)
+                      ? getCountdownMeta(Math.max(0, diffIsoDays(todayIso, ev.date)))
+                      : null;
+                    return (
+                      <button
+                        key={ev.id}
+                        type="button"
+                        onClick={() => onNavigate('cal_agenda')}
+                        className="w-full px-4 py-2.5 flex items-center gap-3 text-left hover:bg-[var(--cg-surface-2)] transition-colors"
+                      >
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: ev.color || '#3B82F6' }}
+                        />
+                        <span className="text-sm text-[var(--cg-text)] truncate flex-1">
+                          {ev.title}
+                        </span>
+                        {badge && (
+                          <span
+                            className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-mono tabular-nums border ${badge.toneClass}`}
+                          >
+                            {badge.label}
+                          </span>
+                        )}
+                        <span className="font-mono text-[11px] tabular-nums text-[var(--cg-text-muted)] shrink-0">
+                          {formatDateShortPt(ev.date)}
+                          {!ev.allDay && ev.startTime ? ` · ${ev.startTime}` : ''}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}

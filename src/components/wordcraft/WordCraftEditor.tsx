@@ -1,21 +1,27 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlignCenter,
   AlignLeft,
   AlignRight,
   Bold,
+  BookOpen,
   Check,
   CheckSquare,
   Code,
   FileCode2,
   FileDown,
   FileText,
+  Focus,
   Heading1,
   Heading2,
   Heading3,
+  Image as ImageIcon,
   Italic,
+  Lightbulb,
+  Link2,
   List,
   ListOrdered,
+  MapPin,
   MessageSquare,
   Minus,
   Plus,
@@ -23,13 +29,19 @@ import {
   Quote,
   Replace,
   Search,
+  Sparkles,
   Table2,
   Trash2,
   Underline,
   Upload,
+  User,
   X,
 } from 'lucide-react';
 import type { BlockType, DocComment, NoteBlock } from '../../types/vault';
+import {
+  resolveWikiLinkSuggestions,
+  type CrossModuleAssetRef,
+} from '../../services/crossModuleService';
 import {
   buildWordDocumentHtml,
   computeDocumentStats,
@@ -48,10 +60,129 @@ interface WordCraftEditorProps {
   onExportMd?: () => void;
   onExitWordCraft?: () => void;
   onNotify?: (msg: string) => void;
+  wikiAssets?: CrossModuleAssetRef[];
+  onFocusModeChange?: (active: boolean) => void;
 }
 
 type TextAlign = 'left' | 'center' | 'right';
 type PageWidth = 'a4' | 'largo' | 'estreito';
+
+interface SlashCommandItem {
+  type: BlockType;
+  label: string;
+  description: string;
+  shortcut?: string;
+  keywords: string;
+  icon: typeof FileText;
+}
+
+const SLASH_COMMANDS: SlashCommandItem[] = [
+  {
+    type: 'h1',
+    label: 'Título 1',
+    description: 'Cabeçalho principal de seção',
+    shortcut: '# ',
+    keywords: 'h1 titulo 1 heading cabecalho',
+    icon: Heading1,
+  },
+  {
+    type: 'h2',
+    label: 'Título 2',
+    description: 'Subtítulo de capítulo ou cena',
+    shortcut: '## ',
+    keywords: 'h2 titulo 2 subtitulo',
+    icon: Heading2,
+  },
+  {
+    type: 'h3',
+    label: 'Título 3',
+    description: 'Cabeçalho menor',
+    shortcut: '### ',
+    keywords: 'h3 titulo 3 menor',
+    icon: Heading3,
+  },
+  {
+    type: 'bullet',
+    label: 'Lista',
+    description: 'Lista simples com marcadores',
+    shortcut: '- ',
+    keywords: 'lista bullet topicos marcadores',
+    icon: List,
+  },
+  {
+    type: 'numbered',
+    label: 'Numerada',
+    description: 'Lista ordenada passo a passo',
+    keywords: 'numerada ordenada lista 123',
+    icon: ListOrdered,
+  },
+  {
+    type: 'task',
+    label: 'Tarefa',
+    description: 'Item de checklist marcável',
+    shortcut: '[] ',
+    keywords: 'tarefa todo checklist checkbox',
+    icon: CheckSquare,
+  },
+  {
+    type: 'quote',
+    label: 'Citação',
+    description: 'Trecho em destaque ou epígrafe',
+    shortcut: '> ',
+    keywords: 'citacao quote epigrafe fala',
+    icon: Quote,
+  },
+  {
+    type: 'callout',
+    label: 'Callout',
+    description: 'Caixa de destaque editorial ou nota',
+    keywords: 'callout destaque aviso nota bloco',
+    icon: Lightbulb,
+  },
+  {
+    type: 'code',
+    label: 'Código',
+    description: 'Bloco monoespaçado ou estrutura',
+    keywords: 'codigo code mono snippet',
+    icon: Code,
+  },
+  {
+    type: 'table',
+    label: 'Tabela',
+    description: 'Grade editável de linhas e colunas',
+    keywords: 'tabela table grade matriz',
+    icon: Table2,
+  },
+  {
+    type: 'divider',
+    label: 'Divisor',
+    description: 'Linha horizontal de separação',
+    keywords: 'divisor linha separador hr quebra',
+    icon: Minus,
+  },
+];
+
+function normalizeSearchStr(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function AssetKindIcon({ kind }: { kind: CrossModuleAssetRef['kind'] }) {
+  switch (kind) {
+    case 'character':
+      return <User className="w-3.5 h-3.5 text-teal-400 shrink-0" />;
+    case 'location':
+      return <MapPin className="w-3.5 h-3.5 text-indigo-400 shrink-0" />;
+    case 'book':
+      return <BookOpen className="w-3.5 h-3.5 text-amber-400 shrink-0" />;
+    case 'gallery':
+      return <ImageIcon className="w-3.5 h-3.5 text-blue-400 shrink-0" />;
+    default:
+      return <Link2 className="w-3.5 h-3.5 text-[var(--cg-accent-text)] shrink-0" />;
+  }
+}
 
 export function WordCraftEditor({
   title,
@@ -61,6 +192,8 @@ export function WordCraftEditor({
   onChangeBlocks,
   onExportMd,
   onNotify,
+  wikiAssets = [],
+  onFocusModeChange,
 }: WordCraftEditorProps) {
   const [focusedId, setFocusedId] = useState<string>(blocks[0]?.id || '');
   const [align, setAlign] = useState<TextAlign>('left');
@@ -73,8 +206,23 @@ export function WordCraftEditor({
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [comments, setComments] = useState<DocComment[]>([]);
   const [commentDraft, setCommentDraft] = useState('');
+  const [focusMode, setFocusMode] = useState(false);
+
+  // Slash command menu state
+  const [slashMenu, setSlashMenu] = useState<{ blockId: string; query: string } | null>(null);
+  const [slashIndex, setSlashIndex] = useState(0);
+
+  // Wiki-link autocomplete state
+  const [wikiMenu, setWikiMenu] = useState<{
+    blockId: string;
+    startOffset: number;
+    cursorOffset: number;
+    query: string;
+  } | null>(null);
+  const [wikiIndex, setWikiIndex] = useState(0);
 
   const inputRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  const blockWrapperRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const importRef = useRef<HTMLInputElement>(null);
 
   const activeBlock = useMemo(
@@ -83,6 +231,47 @@ export function WordCraftEditor({
   );
 
   const stats = useMemo(() => computeDocumentStats(title, blocks), [title, blocks]);
+  const estimatedPages = useMemo(
+    () => (stats.words === 0 ? 0 : Math.max(1, Math.ceil(stats.words / 250))),
+    [stats.words]
+  );
+  const estimatedReadingMinutes = useMemo(
+    () => (stats.words === 0 ? 0 : Math.max(1, Math.ceil(stats.words / 200))),
+    [stats.words]
+  );
+
+  const filteredSlashCommands = useMemo(() => {
+    if (!slashMenu) return [];
+    const q = normalizeSearchStr(slashMenu.query.trim());
+    if (!q) return SLASH_COMMANDS;
+    return SLASH_COMMANDS.filter(
+      (cmd) =>
+        normalizeSearchStr(cmd.label).includes(q) ||
+        normalizeSearchStr(cmd.keywords).includes(q) ||
+        normalizeSearchStr(cmd.type).includes(q)
+    );
+  }, [slashMenu]);
+
+  const wikiSuggestions = useMemo(() => {
+    if (!wikiMenu || wikiAssets.length === 0) return [];
+    return resolveWikiLinkSuggestions(wikiMenu.query, wikiAssets, 8);
+  }, [wikiMenu, wikiAssets]);
+
+  const toggleFocusMode = () => {
+    setFocusMode((prev) => {
+      const next = !prev;
+      onFocusModeChange?.(next);
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    if (!focusMode || !focusedId) return;
+    const wrapper = blockWrapperRefs.current[focusedId];
+    if (wrapper) {
+      wrapper.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [focusMode, focusedId]);
 
   const matchCount = useMemo(() => {
     const q = findQuery.trim().toLowerCase();
@@ -108,6 +297,13 @@ export function WordCraftEditor({
     updateBlock(activeBlock.id, {
       type,
       checked: type === 'task' ? Boolean(activeBlock.checked) : undefined,
+      tableData:
+        type === 'table'
+          ? activeBlock.tableData || [
+              ['Coluna 1', 'Coluna 2', 'Coluna 3'],
+              ['', '', ''],
+            ]
+          : activeBlock.tableData,
     });
   };
 
@@ -151,6 +347,156 @@ export function WordCraftEditor({
     onChangeBlocks(next);
     setFocusedId(created.id);
     requestAnimationFrame(() => inputRefs.current[created.id]?.focus());
+  };
+
+  const applySlashCommand = (blockId: string, cmd: SlashCommandItem) => {
+    setSlashMenu(null);
+    setSlashIndex(0);
+
+    if (cmd.type === 'divider') {
+      const idx = blocks.findIndex((b) => b.id === blockId);
+      const nextPara: NoteBlock = {
+        id: generateId('blk'),
+        type: 'paragraph',
+        content: '',
+        indent: 0,
+      };
+      const next = blocks.map((b) =>
+        b.id === blockId ? { ...b, type: 'divider' as BlockType, content: '' } : b
+      );
+      next.splice(idx < 0 ? next.length : idx + 1, 0, nextPara);
+      onChangeBlocks(next);
+      setFocusedId(nextPara.id);
+      requestAnimationFrame(() => inputRefs.current[nextPara.id]?.focus());
+      return;
+    }
+
+    if (cmd.type === 'table') {
+      updateBlock(blockId, {
+        type: 'table',
+        content: '',
+        tableData: [
+          ['Coluna 1', 'Coluna 2', 'Coluna 3'],
+          ['', '', ''],
+        ],
+      });
+      return;
+    }
+
+    updateBlock(blockId, {
+      type: cmd.type,
+      content: '',
+      checked: cmd.type === 'task' ? false : undefined,
+    });
+    requestAnimationFrame(() => {
+      const el = inputRefs.current[blockId];
+      if (el) {
+        el.focus();
+        el.setSelectionRange(0, 0);
+      }
+    });
+  };
+
+  const applyWikiSuggestion = (block: NoteBlock, asset: CrossModuleAssetRef) => {
+    if (!wikiMenu || wikiMenu.blockId !== block.id) return;
+    const val = block.content || '';
+    const before = val.slice(0, wikiMenu.startOffset);
+    const afterRaw = val.slice(wikiMenu.cursorOffset);
+    const after = afterRaw.startsWith(']]') ? afterRaw.slice(2) : afterRaw;
+    const inserted = `[[${asset.label}]]`;
+    const nextVal = `${before}${inserted}${after}`;
+    const nextCursor = before.length + inserted.length;
+
+    updateBlock(block.id, { content: nextVal });
+    setWikiMenu(null);
+    setWikiIndex(0);
+
+    requestAnimationFrame(() => {
+      const el = inputRefs.current[block.id];
+      if (el) {
+        el.focus();
+        el.setSelectionRange(nextCursor, nextCursor);
+      }
+    });
+  };
+
+  const detectWikiTrigger = (blockId: string, value: string, cursorPos: number) => {
+    if (wikiAssets.length === 0) {
+      if (wikiMenu?.blockId === blockId) setWikiMenu(null);
+      return;
+    }
+    const beforeCursor = value.slice(0, cursorPos);
+    const match = beforeCursor.match(/\[\[([^[\]\n]{0,48})$/);
+    if (match) {
+      setWikiMenu({
+        blockId,
+        startOffset: cursorPos - match[0].length,
+        cursorOffset: cursorPos,
+        query: match[1],
+      });
+      setWikiIndex(0);
+    } else if (wikiMenu?.blockId === blockId) {
+      setWikiMenu(null);
+    }
+  };
+
+  const handleBlockContentChange = (
+    block: NoteBlock,
+    rawVal: string,
+    target: HTMLTextAreaElement
+  ) => {
+    // 1. Live Markdown shortcuts at start of block
+    if (block.type !== 'code') {
+      const mdRules: Array<{ regex: RegExp; type: BlockType; checked?: boolean }> = [
+        { regex: /^###\s+([\s\S]*)$/, type: 'h3' },
+        { regex: /^##\s+([\s\S]*)$/, type: 'h2' },
+        { regex: /^#\s+([\s\S]*)$/, type: 'h1' },
+        { regex: /^-\s+([\s\S]*)$/, type: 'bullet' },
+        { regex: /^>\s+([\s\S]*)$/, type: 'quote' },
+        { regex: /^\[\s?\]\s+([\s\S]*)$/, type: 'task', checked: false },
+      ];
+      for (const rule of mdRules) {
+        const m = rawVal.match(rule.regex);
+        if (m) {
+          const stripped = m[1] || '';
+          updateBlock(block.id, {
+            type: rule.type,
+            content: stripped,
+            ...(rule.checked !== undefined ? { checked: rule.checked } : {}),
+          });
+          setSlashMenu(null);
+          setWikiMenu(null);
+          requestAnimationFrame(() => {
+            const el = inputRefs.current[block.id];
+            if (el) {
+              el.focus();
+              el.setSelectionRange(stripped.length, stripped.length);
+              el.style.height = 'auto';
+              el.style.height = `${el.scrollHeight}px`;
+            }
+          });
+          return;
+        }
+      }
+    }
+
+    updateBlock(block.id, { content: rawVal });
+    target.style.height = 'auto';
+    target.style.height = `${target.scrollHeight}px`;
+
+    // 2. Slash command detection at start of block
+    if (block.type !== 'code' && rawVal.startsWith('/') && !rawVal.includes('\n') && rawVal.length <= 28) {
+      setSlashMenu({ blockId: block.id, query: rawVal.slice(1) });
+      setSlashIndex(0);
+      setWikiMenu(null);
+      return;
+    } else if (slashMenu?.blockId === block.id) {
+      setSlashMenu(null);
+    }
+
+    // 3. Wiki-link autocomplete detection (`[[Nome`)
+    const cursorPos = target.selectionStart ?? rawVal.length;
+    detectWikiTrigger(block.id, rawVal, cursorPos);
   };
 
   const removeBlock = (id: string) => {
@@ -247,7 +593,11 @@ export function WordCraftEditor({
   return (
     <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-[#0B0E13]">
       {/* WordCraft Compact Formatting Ribbon */}
-      <div className="px-3 py-1.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center gap-1 shrink-0">
+      <div
+        className={`px-3 py-1.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center gap-1 shrink-0 transition-opacity duration-200 ${
+          focusMode ? 'opacity-25 hover:opacity-100 focus-within:opacity-100' : 'opacity-100'
+        }`}
+      >
         {/* Font family + size */}
         <select
           value={fontFamily}
@@ -285,6 +635,7 @@ export function WordCraftEditor({
             { type: 'h2', icon: Heading2, title: 'Título 2' },
             { type: 'h3', icon: Heading3, title: 'Título 3' },
             { type: 'quote', icon: Quote, title: 'Citação' },
+            { type: 'callout', icon: Lightbulb, title: 'Callout' },
           ] as Array<{ type: BlockType; icon: typeof FileText; title: string }>
         ).map(({ type, icon: Icon, title: t }) => (
           <button
@@ -420,6 +771,22 @@ export function WordCraftEditor({
 
         {/* Right utilities */}
         <div className="ml-auto flex items-center gap-0.5">
+          <button
+            type="button"
+            onClick={toggleFocusMode}
+            title={focusMode ? 'Sair do Modo Foco / Máquina de Escrever' : 'Modo Foco / Máquina de Escrever'}
+            aria-label="Alternar Modo Foco"
+            aria-pressed={focusMode}
+            className={`inline-flex items-center gap-1 px-2 py-1 mr-1 rounded text-[11px] font-medium transition-colors ${
+              focusMode
+                ? 'bg-[var(--cg-accent)] text-white shadow-sm'
+                : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04]'
+            }`}
+          >
+            <Focus className="w-3.5 h-3.5" />
+            <span className="hidden lg:inline">Foco</span>
+          </button>
+
           <select
             value={pageWidth}
             onChange={(e) => setPageWidth(e.target.value as PageWidth)}
@@ -563,9 +930,15 @@ export function WordCraftEditor({
 
       {/* A4 Dark Sheet + optional comments */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
-        <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">
+        <div
+          className={`flex-1 overflow-y-auto px-4 sm:px-8 transition-all duration-200 ${
+            focusMode ? 'py-[30vh] bg-[#080A0E]' : 'py-6 sm:py-10'
+          }`}
+        >
           <div
-            className={`mx-auto ${widthClass} min-h-[780px] rounded-xl bg-[#131720] border border-[#242B38] shadow-2xl px-6 sm:px-14 py-10 sm:py-14 space-y-3 ${fontClass} ${alignClass}`}
+            className={`mx-auto ${widthClass} min-h-[780px] rounded-xl bg-[#131720] border shadow-2xl px-6 sm:px-14 py-10 sm:py-14 space-y-3 transition-colors duration-200 ${
+              focusMode ? 'border-[#1E2532] bg-[#0F131B]' : 'border-[#242B38]'
+            } ${fontClass} ${alignClass}`}
             style={{ fontSize: `${fontSize}px` }}
           >
             <input
@@ -574,22 +947,38 @@ export function WordCraftEditor({
               onChange={(e) => onChangeTitle(e.target.value)}
               placeholder="Sem título"
               aria-label="Título do documento"
-              className={`w-full bg-transparent text-3xl font-semibold text-[#F8FAFC] focus:outline-none pb-1 ${alignClass}`}
+              className={`w-full bg-transparent text-3xl font-semibold text-[#F8FAFC] focus:outline-none pb-1 transition-opacity duration-200 ${
+                focusMode ? 'opacity-50 focus:opacity-100' : 'opacity-100'
+              } ${alignClass}`}
             />
             {subtitle && (
-              <div className="text-xs font-mono text-[#64748B] pb-4 border-b border-white/[0.06]">
+              <div
+                className={`text-xs font-mono text-[#64748B] pb-4 border-b border-white/[0.06] transition-opacity duration-200 ${
+                  focusMode ? 'opacity-35' : 'opacity-100'
+                }`}
+              >
                 {subtitle}
               </div>
             )}
 
             <div className="space-y-2 pt-2">
               {blocks.map((block, index) => {
+                const isFocusedBlock = activeBlock?.id === block.id;
+                const dimBlockClass = focusMode
+                  ? isFocusedBlock
+                    ? 'opacity-100 ring-1 ring-[var(--cg-accent)]/25 bg-white/[0.015] rounded-lg px-2 py-1 -mx-2 transition-all duration-200'
+                    : 'opacity-25 hover:opacity-75 transition-opacity duration-200'
+                  : '';
+
                 if (block.type === 'divider') {
                   return (
                     <div
                       key={block.id}
+                      ref={(el) => {
+                        blockWrapperRefs.current[block.id] = el;
+                      }}
                       onClick={() => setFocusedId(block.id)}
-                      className="group relative py-3 flex items-center"
+                      className={`group relative py-3 flex items-center ${dimBlockClass}`}
                     >
                       <hr className="w-full border-white/15" />
                       <button
@@ -607,7 +996,14 @@ export function WordCraftEditor({
                 if (block.type === 'table' && block.tableData) {
                   const rows = block.tableData;
                   return (
-                    <div key={block.id} className="my-3 overflow-x-auto group relative">
+                    <div
+                      key={block.id}
+                      ref={(el) => {
+                        blockWrapperRefs.current[block.id] = el;
+                      }}
+                      onClick={() => setFocusedId(block.id)}
+                      className={`my-3 overflow-x-auto group relative ${dimBlockClass}`}
+                    >
                       <table className="w-full border-collapse text-xs font-sans">
                         <tbody>
                           {rows.map((row, rIdx) => (
@@ -622,6 +1018,7 @@ export function WordCraftEditor({
                                   <input
                                     type="text"
                                     value={cell}
+                                    onFocus={() => setFocusedId(block.id)}
                                     onChange={(e) => {
                                       const nextRows = rows.map((r, ri) =>
                                         ri === rIdx
@@ -680,14 +1077,29 @@ export function WordCraftEditor({
                     ? 'text-xl font-semibold text-[#F1F5F9] pt-2'
                     : block.type === 'h3'
                     ? 'text-lg font-medium text-[#E2E8F0] pt-1'
-                    : block.type === 'quote' || block.type === 'callout'
-                    ? 'pl-4 border-l border-[var(--cg-accent)]/60 italic text-[#CBD5E1]'
+                    : block.type === 'quote'
+                    ? 'pl-4 border-l-2 border-[var(--cg-accent)]/60 italic text-[#CBD5E1]'
+                    : block.type === 'callout'
+                    ? 'px-3.5 py-2.5 rounded-lg bg-[var(--cg-accent-soft)]/35 border border-[var(--cg-accent)]/35 border-l-4 border-l-[var(--cg-accent)] text-[#E2E8F0] leading-[1.65]'
                     : block.type === 'code'
                     ? 'font-mono text-xs bg-[#0E1116] p-3 rounded-lg border border-[#242B38] text-[#93C5FD]'
                     : 'text-[#E2E8F0] leading-[1.75]';
 
+                const showSlashForBlock =
+                  slashMenu?.blockId === block.id && filteredSlashCommands.length > 0;
+                const showWikiForBlock =
+                  !showSlashForBlock &&
+                  wikiMenu?.blockId === block.id &&
+                  wikiSuggestions.length > 0;
+
                 return (
-                  <div key={block.id} className="group flex items-start gap-2">
+                  <div
+                    key={block.id}
+                    ref={(el) => {
+                      blockWrapperRefs.current[block.id] = el;
+                    }}
+                    className={`group relative flex items-start gap-2 ${dimBlockClass}`}
+                  >
                     {block.type === 'bullet' && (
                       <span className="mt-2.5 w-1.5 h-1.5 rounded-full bg-[var(--cg-accent-text)] shrink-0" />
                     )}
@@ -704,6 +1116,9 @@ export function WordCraftEditor({
                         className="mt-2 accent-[var(--cg-accent)] shrink-0"
                       />
                     )}
+                    {block.type === 'callout' && (
+                      <Lightbulb className="w-4 h-4 mt-3 text-[var(--cg-accent-text)] shrink-0" />
+                    )}
                     <textarea
                       ref={(el) => {
                         inputRefs.current[block.id] = el;
@@ -715,12 +1130,65 @@ export function WordCraftEditor({
                       rows={1}
                       value={block.content}
                       onFocus={() => setFocusedId(block.id)}
-                      onChange={(e) => {
-                        updateBlock(block.id, { content: e.target.value });
-                        e.target.style.height = 'auto';
-                        e.target.style.height = `${e.target.scrollHeight}px`;
+                      onClick={(e) => {
+                        const target = e.currentTarget;
+                        detectWikiTrigger(block.id, target.value, target.selectionStart ?? target.value.length);
                       }}
+                      onChange={(e) => handleBlockContentChange(block, e.target.value, e.target)}
                       onKeyDown={(e) => {
+                        if (showSlashForBlock) {
+                          if (e.key === 'ArrowDown') {
+                            e.preventDefault();
+                            setSlashIndex((i) => (i + 1) % filteredSlashCommands.length);
+                            return;
+                          }
+                          if (e.key === 'ArrowUp') {
+                            e.preventDefault();
+                            setSlashIndex(
+                              (i) => (i - 1 + filteredSlashCommands.length) % filteredSlashCommands.length
+                            );
+                            return;
+                          }
+                          if (e.key === 'Enter' || e.key === 'Tab') {
+                            e.preventDefault();
+                            const chosen =
+                              filteredSlashCommands[slashIndex] || filteredSlashCommands[0];
+                            if (chosen) applySlashCommand(block.id, chosen);
+                            return;
+                          }
+                          if (e.key === 'Escape') {
+                            e.preventDefault();
+                            setSlashMenu(null);
+                            return;
+                          }
+                        }
+
+                        if (showWikiForBlock) {
+                          if (e.key === 'ArrowDown') {
+                            e.preventDefault();
+                            setWikiIndex((i) => (i + 1) % wikiSuggestions.length);
+                            return;
+                          }
+                          if (e.key === 'ArrowUp') {
+                            e.preventDefault();
+                            setWikiIndex(
+                              (i) => (i - 1 + wikiSuggestions.length) % wikiSuggestions.length
+                            );
+                            return;
+                          }
+                          if (e.key === 'Enter' || e.key === 'Tab') {
+                            e.preventDefault();
+                            const chosen = wikiSuggestions[wikiIndex] || wikiSuggestions[0];
+                            if (chosen) applyWikiSuggestion(block, chosen);
+                            return;
+                          }
+                          if (e.key === 'Escape') {
+                            e.preventDefault();
+                            setWikiMenu(null);
+                            return;
+                          }
+                        }
+
                         if (e.key === 'Enter' && !e.shiftKey && block.type !== 'code') {
                           e.preventDefault();
                           insertBlockAfter(
@@ -734,11 +1202,119 @@ export function WordCraftEditor({
                           removeBlock(block.id);
                         }
                       }}
-                      placeholder={index === 0 ? 'Escreva...' : ''}
+                      placeholder={
+                        index === 0
+                          ? 'Escreva, digite / para comandos ou [[ para vincular...'
+                          : isFocusedBlock
+                          ? 'Digite / para blocos ou [[ para wiki-link...'
+                          : ''
+                      }
                       className={`flex-1 bg-transparent resize-none overflow-hidden focus:outline-none ${textStyle} ${alignClass} ${
                         block.type === 'task' && block.checked ? 'line-through opacity-55' : ''
                       }`}
                     />
+
+                    {/* Slash Command Menu Popover */}
+                    {showSlashForBlock && (
+                      <div
+                        role="listbox"
+                        aria-label="Comandos de bloco"
+                        className="absolute left-0 top-full mt-1.5 z-40 w-72 max-h-72 overflow-y-auto rounded-xl border border-[#2C3546] bg-[#141923] shadow-2xl p-1.5 font-sans text-left"
+                      >
+                        <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#64748B] flex items-center justify-between">
+                          <span>Inserir bloco</span>
+                          <span className="font-mono">↑↓ · Enter · Esc</span>
+                        </div>
+                        {filteredSlashCommands.map((cmd, idx) => {
+                          const Icon = cmd.icon;
+                          const isActive = idx === slashIndex;
+                          return (
+                            <button
+                              key={cmd.type}
+                              type="button"
+                              role="option"
+                              aria-selected={isActive}
+                              onMouseEnter={() => setSlashIndex(idx)}
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                applySlashCommand(block.id, cmd);
+                              }}
+                              className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors ${
+                                isActive
+                                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-ink)]'
+                                  : 'text-[#CBD5E1] hover:bg-white/[0.04]'
+                              }`}
+                            >
+                              <div className="w-7 h-7 rounded-md bg-[#0E121A] border border-white/10 flex items-center justify-center shrink-0">
+                                <Icon className="w-3.5 h-3.5 text-[var(--cg-accent-text)]" />
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <div className="text-xs font-medium truncate">{cmd.label}</div>
+                                <div className="text-[10px] text-[#64748B] truncate">
+                                  {cmd.description}
+                                </div>
+                              </div>
+                              {cmd.shortcut && (
+                                <span className="px-1.5 py-0.5 rounded bg-white/[0.05] text-[10px] font-mono text-[#94A3B8] shrink-0">
+                                  {cmd.shortcut.trim()}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Wiki-Link Autocomplete Popover */}
+                    {showWikiForBlock && (
+                      <div
+                        role="listbox"
+                        aria-label="Sugestões de wiki-link"
+                        className="absolute left-0 top-full mt-1.5 z-40 w-80 max-h-64 overflow-y-auto rounded-xl border border-[#2C3546] bg-[#141923] shadow-2xl p-1.5 font-sans text-left"
+                      >
+                        <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#64748B] flex items-center justify-between">
+                          <span className="inline-flex items-center gap-1">
+                            <Sparkles className="w-3 h-3 text-[var(--cg-accent-text)]" />
+                            <span>Wiki-Link [[...]]</span>
+                          </span>
+                          <span className="font-mono">Enter / Tab</span>
+                        </div>
+                        {wikiSuggestions.map((asset, idx) => {
+                          const isActive = idx === wikiIndex;
+                          return (
+                            <button
+                              key={`${asset.kind}_${asset.id}`}
+                              type="button"
+                              role="option"
+                              aria-selected={isActive}
+                              onMouseEnter={() => setWikiIndex(idx)}
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                applyWikiSuggestion(block, asset);
+                              }}
+                              className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left transition-colors ${
+                                isActive
+                                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-ink)]'
+                                  : 'text-[#CBD5E1] hover:bg-white/[0.04]'
+                              }`}
+                            >
+                              <AssetKindIcon kind={asset.kind} />
+                              <div className="flex-1 min-w-0">
+                                <div className="text-xs font-medium truncate">{asset.label}</div>
+                                {asset.subtitle && (
+                                  <div className="text-[10px] text-[#64748B] truncate">
+                                    {asset.subtitle}
+                                  </div>
+                                )}
+                              </div>
+                              <span className="text-[10px] font-mono text-[#64748B] uppercase shrink-0">
+                                {asset.kind}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -748,7 +1324,9 @@ export function WordCraftEditor({
                 onClick={() => insertBlockAfter(blocks[blocks.length - 1]?.id || null, 'paragraph')}
                 title="Novo parágrafo"
                 aria-label="Novo parágrafo"
-                className="mt-4 inline-flex items-center gap-1 text-xs font-sans text-[#64748B] hover:text-[#CBD5E1]"
+                className={`mt-4 inline-flex items-center gap-1 text-xs font-sans text-[#64748B] hover:text-[#CBD5E1] transition-opacity ${
+                  focusMode ? 'opacity-20 hover:opacity-100' : 'opacity-100'
+                }`}
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
@@ -839,12 +1417,36 @@ export function WordCraftEditor({
         )}
       </div>
 
-      {/* Quiet status strip */}
-      <div className="h-7 px-4 border-t border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between text-[11px] font-mono tabular-nums text-[var(--cg-ink-muted)] shrink-0">
-        <span>WordCraft</span>
-        <span>
-          {stats.words} palavras · {stats.chars} car. · ~{stats.readingMinutes} min
-        </span>
+      {/* Editorial Status Bar */}
+      <div
+        className={`h-7 px-4 border-t border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-3 text-[11px] font-mono tabular-nums text-[var(--cg-ink-muted)] shrink-0 transition-opacity duration-200 ${
+          focusMode ? 'opacity-40 hover:opacity-100' : 'opacity-100'
+        }`}
+      >
+        <div className="flex items-center gap-2 min-w-0 truncate">
+          <span className="text-[var(--cg-ink)] font-medium">WordCraft</span>
+          {focusMode && (
+            <span className="px-1.5 py-0.2 rounded bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] text-[10px]">
+              Modo Foco
+            </span>
+          )}
+          <span className="hidden md:inline opacity-65">
+            / comandos · # ## ### - &gt; [] · [[ links
+          </span>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <span>{stats.words} palavras</span>
+          <span className="opacity-40">·</span>
+          <span>{stats.chars} car.</span>
+          <span className="opacity-40">·</span>
+          <span title="Estimativa de ~250 palavras por página">
+            ~{estimatedPages} {estimatedPages === 1 ? 'pág.' : 'págs.'}
+          </span>
+          <span className="opacity-40">·</span>
+          <span title="Tempo estimado de leitura (~200 palavras/min)">
+            ~{estimatedReadingMinutes} min leitura
+          </span>
+        </div>
       </div>
     </div>
   );

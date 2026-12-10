@@ -213,7 +213,6 @@ export async function saveVaultToFirestore(uid: string, vault: VaultDatabase): P
       casualData: vault.casualData?.[spaceId] ?? null,
       calendarData: vault.calendarData?.[spaceId] ?? null,
       libraryData: vault.libraryData?.[spaceId] ?? null,
-      figData: vault.figData?.[spaceId] ?? null,
       studioData: vault.studioData?.[spaceId] ?? null,
       galleryData: vault.galleryData?.[spaceId] ?? null,
       arkanyamonData: vault.arkanyamonData?.[spaceId] ?? null,
@@ -306,7 +305,6 @@ export async function loadVaultFromFirestore(uid: string): Promise<VaultDatabase
   const casualData: NonNullable<VaultDatabase['casualData']> = {};
   const calendarData: NonNullable<VaultDatabase['calendarData']> = {};
   const libraryData: NonNullable<VaultDatabase['libraryData']> = {};
-  const figData: NonNullable<VaultDatabase['figData']> = {};
   const studioData: NonNullable<VaultDatabase['studioData']> = {};
   const galleryData: NonNullable<VaultDatabase['galleryData']> = {};
   const arkanyamonData: NonNullable<VaultDatabase['arkanyamonData']> = {};
@@ -334,14 +332,13 @@ export async function loadVaultFromFirestore(uid: string): Promise<VaultDatabase
     if (bundle.casualData) casualData[spaceId] = bundle.casualData as NonNullable<VaultDatabase['casualData']>[string];
     if (bundle.calendarData) calendarData[spaceId] = bundle.calendarData as NonNullable<VaultDatabase['calendarData']>[string];
     if (bundle.libraryData) libraryData[spaceId] = bundle.libraryData as NonNullable<VaultDatabase['libraryData']>[string];
-    if (bundle.figData) figData[spaceId] = bundle.figData as NonNullable<VaultDatabase['figData']>[string];
     if (bundle.studioData) studioData[spaceId] = bundle.studioData as NonNullable<VaultDatabase['studioData']>[string];
     if (bundle.galleryData) galleryData[spaceId] = bundle.galleryData as NonNullable<VaultDatabase['galleryData']>[string];
     if (bundle.arkanyamonData) arkanyamonData[spaceId] = bundle.arkanyamonData as NonNullable<VaultDatabase['arkanyamonData']>[string];
   }
 
   return {
-    version: 3,
+    version: 4,
     activeUniverseId: String(metaData?.activeUniverseId || universes[0]?.id || ''),
     universes,
     notes,
@@ -359,7 +356,6 @@ export async function loadVaultFromFirestore(uid: string): Promise<VaultDatabase
     casualData,
     calendarData,
     libraryData,
-    figData,
     studioData,
     galleryData,
     arkanyamonData,

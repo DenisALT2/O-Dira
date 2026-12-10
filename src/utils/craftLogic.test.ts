@@ -1,7 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  applyFigAutoLayout,
   buildWordDocumentHtml,
   buildWordDocumentXml,
   computeBookProgress,
@@ -10,11 +9,9 @@ import {
   encodePcmToWav,
   extractSafeReaderParagraphs,
   formatDuration,
-  getFigFrameChildIds,
-  serializeFigNodesToSvg,
   serializeVectorShapesToSvg,
 } from './craftLogic';
-import type { FigNode, NoteBlock, StudioVectorShape } from '../types/vault';
+import type { NoteBlock, StudioVectorShape } from '../types/vault';
 
 describe('Biblioteca & EPUB sanitizer', () => {
   it('detects PDF, EPUB, MD, and TXT formats cleanly', () => {
@@ -78,104 +75,6 @@ describe('WordCraft stats & exports', () => {
     const html = buildWordDocumentHtml('<script>x</script>', sampleBlocks);
     assert.equal(html.includes('<script>x</script>'), false);
     assert.ok(html.includes('&lt;script&gt;x&lt;/script&gt;'));
-  });
-});
-
-describe('FigCraft frame geometry & SVG export', () => {
-  const nodes: FigNode[] = [
-    {
-      id: 'f1',
-      name: 'Frame',
-      kind: 'frame',
-      x: 100,
-      y: 100,
-      width: 300,
-      height: 400,
-      fill: '#141923',
-      stroke: '#333',
-      strokeWidth: 1,
-      radius: 12,
-      opacity: 1,
-      rotation: 0,
-      visible: true,
-      locked: false,
-      autoLayout: 'column',
-      gap: 10,
-      padding: 20,
-    },
-    {
-      id: 'c1',
-      name: 'Rect 1',
-      kind: 'rect',
-      x: 150,
-      y: 250,
-      width: 100,
-      height: 50,
-      fill: '#3B82F6',
-      stroke: 'none',
-      strokeWidth: 0,
-      radius: 8,
-      opacity: 1,
-      rotation: 0,
-      visible: true,
-      locked: false,
-    },
-    {
-      id: 'c2',
-      name: 'Rect 2',
-      kind: 'rect',
-      x: 180,
-      y: 350,
-      width: 100,
-      height: 40,
-      fill: '#10B981',
-      stroke: 'none',
-      strokeWidth: 0,
-      radius: 8,
-      opacity: 1,
-      rotation: 0,
-      visible: true,
-      locked: false,
-    },
-    {
-      id: 'out',
-      name: 'Outside',
-      kind: 'rect',
-      x: 600,
-      y: 600,
-      width: 60,
-      height: 60,
-      fill: '#EF4444',
-      stroke: 'none',
-      strokeWidth: 0,
-      radius: 0,
-      opacity: 1,
-      rotation: 0,
-      visible: true,
-      locked: false,
-    },
-  ];
-
-  it('finds only children whose centers are inside the frame', () => {
-    assert.deepEqual(getFigFrameChildIds(nodes, 'f1'), ['c1', 'c2']);
-  });
-
-  it('stacks frame children according to auto-layout column rules', () => {
-    const laid = applyFigAutoLayout(nodes, 'f1');
-    const c1 = laid.find((n) => n.id === 'c1')!;
-    const c2 = laid.find((n) => n.id === 'c2')!;
-    const out = laid.find((n) => n.id === 'out')!;
-    assert.equal(c1.x, 120);
-    assert.equal(c1.y, 120);
-    assert.equal(c2.x, 120);
-    assert.equal(c2.y, 180);
-    assert.equal(out.x, 600);
-  });
-
-  it('exports visible nodes to valid SVG', () => {
-    const svg = serializeFigNodesToSvg(nodes);
-    assert.ok(svg.startsWith('<svg '));
-    assert.ok(svg.includes('#3B82F6'));
   });
 });
 

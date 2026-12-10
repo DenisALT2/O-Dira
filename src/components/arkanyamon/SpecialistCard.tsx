@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type CSSProperties, type MouseEvent } from 'react';
 import { Sparkles } from 'lucide-react';
 import type { ArkCard, ArkEssenceCost, ArkEssenceId } from '../../types/vault';
 import {
@@ -125,6 +125,7 @@ interface SpecialistCardProps {
   inDeck?: boolean;
   selected?: boolean;
   aura?: 'essys' | 'medo' | 'hannya' | 'hugo' | 'monah' | '';
+  interactiveHolo?: boolean;
   className?: string;
   onClick?: () => void;
   onDoubleClick?: () => void;
@@ -153,6 +154,7 @@ export function SpecialistCard({
   inDeck = false,
   selected = false,
   aura = '',
+  interactiveHolo,
   className = '',
   onClick,
   onDoubleClick,
@@ -160,6 +162,14 @@ export function SpecialistCard({
   ariaLabel,
 }: SpecialistCardProps) {
   const [imgFailed, setImgFailed] = useState(false);
+  const [holoState, setHoloState] = useState({
+    active: false,
+    rotX: 0,
+    rotY: 0,
+    glareX: 50,
+    glareY: 50,
+  });
+
   const stats = resolveCardBattleStats(card);
   const hp = hpOverride ?? stats.hp;
   const atk1 = atk1Override ?? stats.atk1;
@@ -170,6 +180,43 @@ export function SpecialistCard({
   const isCompact = size === 'compacta';
   const isLarge = size === 'grande';
   const isPokemonArt = badge.franchise === 'pokemon';
+  const isRareCard =
+    Boolean(card.foil) ||
+    card.tcgRarity === 'ENTIDADE' ||
+    card.tcgRarity === 'CUSTOM' ||
+    /raro|épico|epico|lend|entidade|mítico/i.test(card.rarity || '');
+  const holoEnabled = (interactiveHolo ?? (isLarge || isRareCard)) && !isMini && !disabled;
+
+  const handleHoloMove = (e: MouseEvent<HTMLElement>) => {
+    if (!holoEnabled) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const px = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const py = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+    const maxTilt = isLarge ? 9 : 6;
+    setHoloState({
+      active: true,
+      rotX: (0.5 - py) * maxTilt * 2,
+      rotY: (px - 0.5) * maxTilt * 2,
+      glareX: Math.round(px * 100),
+      glareY: Math.round(py * 100),
+    });
+  };
+
+  const handleHoloLeave = () => {
+    if (!holoState.active) return;
+    setHoloState({ active: false, rotX: 0, rotY: 0, glareX: 50, glareY: 50 });
+  };
+
+  const tiltStyle: CSSProperties | undefined = holoEnabled
+    ? {
+        transform: holoState.active
+          ? `perspective(720px) rotateX(${holoState.rotX.toFixed(2)}deg) rotateY(${holoState.rotY.toFixed(2)}deg) scale3d(1.018, 1.018, 1.018)`
+          : 'perspective(720px) rotateX(0deg) rotateY(0deg) scale3d(1, 1, 1)',
+        transition: holoState.active ? 'transform 80ms ease-out' : 'transform 280ms ease-out',
+        willChange: holoState.active ? 'transform' : undefined,
+      }
+    : undefined;
 
   const borderClass = aura
     ? AURA_RING[aura]
@@ -223,12 +270,25 @@ export function SpecialistCard({
       )}
 
       {/* Subtle metallic sheen for foil cards */}
-      {card.foil && (
+      {(card.foil || isRareCard) && (
         <div
           className="absolute inset-0 pointer-events-none opacity-20 mix-blend-screen"
           style={{
             background:
               'linear-gradient(125deg, transparent 20%, rgba(255,215,240,0.45) 45%, transparent 65%, rgba(255,77,109,0.35) 88%)',
+          }}
+        />
+      )}
+
+      {/* Interactive prismatic holographic sheen following cursor */}
+      {holoEnabled && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 pointer-events-none z-[3] transition-opacity duration-200"
+          style={{
+            opacity: holoState.active ? (card.foil || isLarge ? 0.55 : 0.36) : 0,
+            mixBlendMode: 'color-dodge',
+            background: `radial-gradient(circle at ${holoState.glareX}% ${holoState.glareY}%, rgba(255,255,255,0.52) 0%, rgba(168,85,247,0.28) 24%, rgba(56,189,248,0.24) 46%, rgba(251,191,36,0.22) 66%, transparent 82%), linear-gradient(${105 + (holoState.glareX - 50) * 1.4}deg, transparent 15%, rgba(244,114,182,0.22) 38%, rgba(56,189,248,0.25) 54%, rgba(250,204,21,0.2) 68%, transparent 85%)`,
           }}
         />
       )}
@@ -393,6 +453,9 @@ export function SpecialistCard({
         disabled={disabled}
         onClick={onClick}
         onDoubleClick={onDoubleClick}
+        onMouseMove={handleHoloMove}
+        onMouseLeave={handleHoloLeave}
+        style={tiltStyle}
         aria-label={ariaLabel || card.name}
         title={ariaLabel || card.name}
         className={rootClass}
@@ -406,6 +469,9 @@ export function SpecialistCard({
     <div
       onClick={disabled ? undefined : onClick}
       onDoubleClick={disabled ? undefined : onDoubleClick}
+      onMouseMove={handleHoloMove}
+      onMouseLeave={handleHoloLeave}
+      style={tiltStyle}
       aria-label={ariaLabel}
       className={rootClass}
     >

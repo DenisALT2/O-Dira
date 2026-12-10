@@ -148,6 +148,19 @@ export const GRAVITY = 1180;
 export const MOVE_SPEED = 248;
 export const JUMP_VEL = -565;
 export const MAX_JUMP_HEIGHT = (JUMP_VEL * JUMP_VEL) / (2 * GRAVITY); // ~135.2px
+export const COYOTE_TIME_SEC = 0.1; // 100ms ledge-grace period
+export const JUMP_BUFFER_SEC = 0.12; // 120ms pre-landing jump input buffer
+
+export function calculateFireWaterStars(
+  gemsCollected: number,
+  totalGems: number,
+  elapsedSec: number
+): 1 | 2 | 3 {
+  const gemRatio = totalGems > 0 ? gemsCollected / totalGems : 1;
+  if (gemRatio >= 1 && elapsedSec <= 60) return 3;
+  if (gemRatio >= 0.65 || (gemRatio >= 0.5 && elapsedSec <= 55)) return 2;
+  return 1;
+}
 
 // Helper to construct outer temple borders cleanly
 function borderWalls(): RectBox[] {
@@ -1009,8 +1022,18 @@ export function stepFireWaterState(
     resolveEntityCollisions(crate, staticSolids, dt);
   }
 
-  // 4. Update both heroes with coyote time, jump buffering & variable jump height
+  // 4. Update both heroes with coyote time (~100ms), jump buffering (~120ms) & variable jump height
   const heroSolids: RectBox[] = [...staticSolids, ...state.crates];
+  const triggerJump = (hero: HeroEntity) => {
+    hero.vy = JUMP_VEL;
+    hero.onGround = false;
+    hero.coyoteTimer = 0;
+    hero.jumpBuffer = 0;
+    hero.squashX = 0.82;
+    hero.squashY = 1.2;
+    state.events.push('jump');
+  };
+
   const stepHero = (
     hero: HeroEntity,
     left: boolean,
@@ -1025,17 +1048,13 @@ export function stepFireWaterState(
       hero.walkPhase += dt * 11;
     }
 
-    hero.coyoteTimer = hero.onGround ? 0.1 : Math.max(0, hero.coyoteTimer - dt);
-    hero.jumpBuffer = jumpPressed ? 0.12 : Math.max(0, hero.jumpBuffer - dt);
+    hero.coyoteTimer = hero.onGround ? COYOTE_TIME_SEC : Math.max(0, hero.coyoteTimer - dt);
+    hero.jumpBuffer = jumpPressed ? JUMP_BUFFER_SEC : Math.max(0, hero.jumpBuffer - dt);
 
+    let jumpedThisFrame = false;
     if (hero.jumpBuffer > 0 && hero.coyoteTimer > 0) {
-      hero.vy = JUMP_VEL;
-      hero.onGround = false;
-      hero.coyoteTimer = 0;
-      hero.jumpBuffer = 0;
-      hero.squashX = 0.82;
-      hero.squashY = 1.2;
-      state.events.push('jump');
+      triggerJump(hero);
+      jumpedThisFrame = true;
     }
 
     // Variable jump cut on early release
@@ -1046,9 +1065,16 @@ export function stepFireWaterState(
     hero.vy = Math.min(760, hero.vy + GRAVITY * dt);
     const res = resolveEntityCollisions(hero, heroSolids, dt);
     hero.onGround = res.onGround;
-    if (res.landed) {
-      hero.squashX = 1.2;
-      hero.squashY = 0.8;
+    if (res.onGround) {
+      hero.coyoteTimer = COYOTE_TIME_SEC;
+      if (res.landed) {
+        hero.squashX = 1.2;
+        hero.squashY = 0.8;
+      }
+      // Execute buffered pre-land jump immediately on touchdown with zero frame lag
+      if (!jumpedThisFrame && hero.jumpBuffer > 0) {
+        triggerJump(hero);
+      }
     }
     // Exponentially damp squash/stretch back to 1
     const damp = 1 - Math.exp(-14 * dt);

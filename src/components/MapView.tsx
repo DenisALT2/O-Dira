@@ -179,10 +179,15 @@ export function MapView({
   const [showGrid, setShowGrid] = useState(settings.maps.defaultShowGrid);
   const [showRoutes, setShowRoutes] = useState(settings.maps.defaultShowRoutes);
   const [showLabels, setShowLabels] = useState(settings.maps.defaultShowLabels);
+  const [layerPolitical, setLayerPolitical] = useState(true);
+  const [layerRelief, setLayerRelief] = useState(true);
+  const [layerTradeRoutes, setLayerTradeRoutes] = useState(true);
   const [hiddenCats, setHiddenCats] = useState<Set<MapPinCategory>>(new Set());
+  const [hoveredPinId, setHoveredPinId] = useState<string | null>(null);
 
   // Measure / Route drawing
   const [measurePoints, setMeasurePoints] = useState<Array<{ x: number; y: number }>>([]);
+  const [measureHoverPos, setMeasureHoverPos] = useState<{ x: number; y: number } | null>(null);
   const [routeName, setRouteName] = useState('');
   const [routeKind, setRouteKind] = useState<MapRoute['kind']>('maritima');
 
@@ -204,6 +209,46 @@ export function MapView({
   const activeDrawing: MapDrawing = activeMap?.drawing || EMPTY_DRAWING;
   const selectedPin = activeMap?.pins.find((p) => p.id === selectedPinId) || null;
   const activeTerrainMeta = TERRAIN_TOOLS.find((t) => t.kind === terrainKind) || TERRAIN_TOOLS[0];
+
+  const isShapeVisibleByLayer = (kind: MapTerrainKind): boolean => {
+    if (kind === 'fronteira') return layerPolitical;
+    if (kind === 'estrada') return layerTradeRoutes;
+    return layerRelief;
+  };
+
+  const isStampVisibleByLayer = (kind: MapStampKind): boolean => {
+    if (kind === 'porto' || kind === 'navio') return layerTradeRoutes;
+    if (kind === 'montanha' || kind === 'pico' || kind === 'floresta' || kind === 'vulcao') {
+      return layerRelief;
+    }
+    return layerPolitical;
+  };
+
+  const isRouteVisibleByLayer = (kind: MapRoute['kind']): boolean => {
+    if (kind === 'fronteira') return layerPolitical;
+    return layerTradeRoutes;
+  };
+
+  const isPinVisibleByLayer = (cat: MapPinCategory): boolean => {
+    if (cat === 'natureza') return layerRelief;
+    if (cat === 'porto') return layerTradeRoutes;
+    return layerPolitical;
+  };
+
+  const filteredDrawing: MapDrawing = {
+    palette: activeDrawing.palette,
+    shapes: activeDrawing.shapes.filter((s) => isShapeVisibleByLayer(s.kind)),
+    stamps: activeDrawing.stamps.filter((st) => isStampVisibleByLayer(st.kind)),
+    labels: layerPolitical ? activeDrawing.labels : [],
+  };
+
+  const visibleRoutes = (activeMap?.routes || []).filter(
+    (rt) => showRoutes && isRouteVisibleByLayer(rt.kind)
+  );
+
+  const visiblePins = (activeMap?.pins || []).filter(
+    (p) => !hiddenCats.has(p.category) && isPinVisibleByLayer(p.category)
+  );
 
   const clientToMapPercent = (clientX: number, clientY: number) => {
     const el = stageRef.current;
@@ -299,6 +344,10 @@ export function MapView({
   };
 
   const handleViewportMouseMove = (e: MouseEvent<HTMLDivElement>) => {
+    if (tool === 'measure' && measurePoints.length > 0) {
+      setMeasureHoverPos(clientToMapPercent(e.clientX, e.clientY));
+    }
+
     if (livePoints && tool === 'draw' && drawSubTool === 'terrain') {
       const pt = clientToSvgCoords(e.clientX, e.clientY);
       setLivePoints((prev) => {
@@ -688,18 +737,27 @@ export function MapView({
               <button
                 type="button"
                 onClick={() => {
-                  setTool('measure');
-                  setMeasurePoints([]);
+                  if (tool === 'measure') {
+                    setTool('explore');
+                    setMeasurePoints([]);
+                    setMeasureHoverPos(null);
+                  } else {
+                    setTool('measure');
+                    setMeasurePoints([]);
+                    setMeasureHoverPos(null);
+                  }
                 }}
-                title="Medir / traçar rota"
-                aria-label="Medir ou traçar rota"
-                className={`p-1.5 rounded-md transition-colors ${
+                title="Régua — medir distâncias ou traçar rota"
+                aria-label="Régua de distância"
+                aria-pressed={tool === 'measure'}
+                className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-[11px] font-medium transition-colors ${
                   tool === 'measure'
                     ? 'bg-[#1D4ED8] text-white'
                     : 'text-[#525B6B] dark:text-[#94A3B8] hover:text-white'
                 }`}
               >
                 <Ruler className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Régua</span>
               </button>
               {settings.maps.enableVisualCreator && !activeMap.imageUrl && (
                 <button
@@ -725,26 +783,76 @@ export function MapView({
                 type="button"
                 onClick={() => setShowLayers((v) => !v)}
                 aria-expanded={showLayers}
-                title="Camadas"
+                title="Camadas do mapa (Político, Relevo, Rotas Comerciais)"
                 aria-label="Camadas do mapa"
-                className="p-2 border border-[#DDE1E7] dark:border-[#2A313D] rounded-lg hover:bg-[#F3F4F6] dark:hover:bg-[#1E242E] transition-colors"
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs border rounded-lg transition-colors ${
+                  showLayers || !layerPolitical || !layerRelief || !layerTradeRoutes
+                    ? 'border-[#1D4ED8] bg-[#EEF2FF]/15 text-[#60A5FA]'
+                    : 'border-[#DDE1E7] dark:border-[#2A313D] hover:bg-[#F3F4F6] dark:hover:bg-[#1E242E]'
+                }`}
               >
                 <Layers className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Camadas</span>
               </button>
               {showLayers && (
-                <div className="absolute right-0 mt-1.5 z-30 w-52 p-3 bg-white dark:bg-[#161B22] border border-[#DDE1E7] dark:border-[#2A313D] rounded-xl shadow-xl space-y-2 text-xs">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input type="checkbox" checked={showGrid} onChange={(e) => setShowGrid(e.target.checked)} className="accent-[#1D4ED8]" />
-                    <span>Grade</span>
-                  </label>
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input type="checkbox" checked={showRoutes} onChange={(e) => setShowRoutes(e.target.checked)} className="accent-[#1D4ED8]" />
-                    <span>Rotas</span>
-                  </label>
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input type="checkbox" checked={showLabels} onChange={(e) => setShowLabels(e.target.checked)} className="accent-[#1D4ED8]" />
-                    <span>Rótulos</span>
-                  </label>
+                <div className="absolute right-0 mt-1.5 z-30 w-60 p-3 bg-white dark:bg-[#161B22] border border-[#DDE1E7] dark:border-[#2A313D] rounded-xl shadow-xl space-y-2.5 text-xs">
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[#6B7280] dark:text-[#94A3B8]">
+                      Camadas Temáticas
+                    </div>
+                    <label className="flex items-center justify-between gap-2 cursor-pointer py-0.5">
+                      <span className="inline-flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={layerPolitical}
+                          onChange={(e) => setLayerPolitical(e.target.checked)}
+                          className="accent-[#1D4ED8]"
+                        />
+                        <span>Político</span>
+                      </span>
+                      <span className="w-2 h-2 rounded-full bg-rose-500" />
+                    </label>
+                    <label className="flex items-center justify-between gap-2 cursor-pointer py-0.5">
+                      <span className="inline-flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={layerRelief}
+                          onChange={(e) => setLayerRelief(e.target.checked)}
+                          className="accent-[#1D4ED8]"
+                        />
+                        <span>Relevo</span>
+                      </span>
+                      <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                    </label>
+                    <label className="flex items-center justify-between gap-2 cursor-pointer py-0.5">
+                      <span className="inline-flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={layerTradeRoutes}
+                          onChange={(e) => setLayerTradeRoutes(e.target.checked)}
+                          className="accent-[#1D4ED8]"
+                        />
+                        <span>Rotas Comerciais</span>
+                      </span>
+                      <span className="w-2 h-2 rounded-full bg-amber-500" />
+                    </label>
+                  </div>
+
+                  <div className="pt-2 border-t border-[#E9ECEF] dark:border-[#242A35] space-y-1.5">
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input type="checkbox" checked={showGrid} onChange={(e) => setShowGrid(e.target.checked)} className="accent-[#1D4ED8]" />
+                      <span>Grade cartográfica</span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input type="checkbox" checked={showRoutes} onChange={(e) => setShowRoutes(e.target.checked)} className="accent-[#1D4ED8]" />
+                      <span>Traçados de rotas</span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input type="checkbox" checked={showLabels} onChange={(e) => setShowLabels(e.target.checked)} className="accent-[#1D4ED8]" />
+                      <span>Rótulos de pinos</span>
+                    </label>
+                  </div>
+
                   <div className="pt-2 border-t border-[#E9ECEF] dark:border-[#242A35] grid grid-cols-2 gap-1.5">
                     {(Object.keys(PIN_CATEGORY_LABELS) as MapPinCategory[]).map((c) => (
                       <label key={c} className="flex items-center gap-1.5 cursor-pointer text-[11px]">
@@ -990,10 +1098,45 @@ export function MapView({
 
             {tool === 'measure' && (
               <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center gap-2 px-3.5 py-2 text-xs bg-white dark:bg-[#161B22] border border-[#DDE1E7] dark:border-[#2A313D] rounded-xl shadow-xl">
+                <Ruler className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" />
                 <span className="font-mono tabular-nums font-semibold text-[#1D4ED8] dark:text-[#60A5FA]">
-                  {measuredDistance} {activeMap.scaleUnit}
+                  {measurePoints.length >= 2
+                    ? measuredDistance
+                    : measurePoints.length === 1 && measureHoverPos
+                    ? computeRouteDistance([measurePoints[0], measureHoverPos], activeMap.scaleFactor)
+                    : 0}{' '}
+                  {activeMap.scaleUnit}
                 </span>
-                <span className="text-[#6B7280]">({measurePoints.length} pts)</span>
+                <span className="text-[#6B7280]">
+                  ({measurePoints.length === 0 ? 'clique 2 pontos' : `${measurePoints.length} pts`})
+                </span>
+                <div className="flex items-center gap-1 pl-2 border-l border-[#E2E5EA] dark:border-[#2A313D]">
+                  <span className="text-[10px] text-[#6B7280] dark:text-[#94A3B8]">Escala/100px:</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10000}
+                    value={activeMap.scaleFactor}
+                    aria-label="Escala por 100 pixels"
+                    onChange={(e) => {
+                      const nextScale = Math.max(1, Number(e.target.value) || 1);
+                      onUpdateMap(activeMap.id, (m) => ({ ...m, scaleFactor: nextScale }));
+                    }}
+                    className="w-14 px-1.5 py-0.5 text-[11px] font-mono rounded border border-[#D1D5DB] dark:border-[#2F3746] bg-[#F8F9FA] dark:bg-[#0E1116]"
+                  />
+                  <input
+                    type="text"
+                    value={activeMap.scaleUnit}
+                    aria-label="Unidade de escala"
+                    onChange={(e) =>
+                      onUpdateMap(activeMap.id, (m) => ({
+                        ...m,
+                        scaleUnit: e.target.value || 'km',
+                      }))
+                    }
+                    className="w-14 px-1.5 py-0.5 text-[11px] rounded border border-[#D1D5DB] dark:border-[#2F3746] bg-[#F8F9FA] dark:bg-[#0E1116]"
+                  />
+                </div>
                 {measurePoints.length >= 2 && (
                   <>
                     <input
@@ -1025,6 +1168,7 @@ export function MapView({
                   type="button"
                   onClick={() => {
                     setMeasurePoints([]);
+                    setMeasureHoverPos(null);
                     setTool('explore');
                   }}
                   className="text-[#6B7280] hover:text-[#111827] dark:hover:text-white"
@@ -1089,53 +1233,55 @@ export function MapView({
                 transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
                 transformOrigin: 'center center',
               }}
-              className="relative w-[92%] max-w-[1040px] aspect-[1200/760] shadow-xl rounded-sm overflow-hidden transition-transform duration-75"
+              className="relative w-[92%] max-w-[1040px] aspect-[1200/760] shadow-xl rounded-sm overflow-visible transition-transform duration-75"
             >
-              {activeMap.imageUrl ? (
-                <img
-                  src={activeMap.imageUrl}
-                  alt={activeMap.name}
-                  referrerPolicy="no-referrer"
-                  draggable={false}
-                  className="w-full h-full object-cover select-none"
-                />
-              ) : (
-                <MapArtworkSvg
-                  svgId={`map-svg-${activeMap.id}`}
-                  preset={activeMap.preset}
-                  showGrid={showGrid}
-                  darkMode={darkMode}
-                  scaleUnit={activeMap.scaleUnit}
-                  scaleFactor={activeMap.scaleFactor}
-                  showCompass={settings.maps.showCompass}
-                  showScaleBar={settings.maps.showScaleBar}
-                  drawing={activeDrawing}
-                  liveShape={
-                    livePoints
-                      ? { kind: terrainKind, points: livePoints, closed: activeTerrainMeta.closed }
-                      : null
-                  }
-                  eraserActive={tool === 'draw' && drawSubTool === 'erase'}
-                  onEraseShape={(id) =>
-                    commitDrawing((cur) => ({
-                      ...cur,
-                      shapes: cur.shapes.filter((s) => s.id !== id),
-                    }))
-                  }
-                  onEraseStamp={(id) =>
-                    commitDrawing((cur) => ({
-                      ...cur,
-                      stamps: cur.stamps.filter((s) => s.id !== id),
-                    }))
-                  }
-                  onEraseLabel={(id) =>
-                    commitDrawing((cur) => ({
-                      ...cur,
-                      labels: cur.labels.filter((l) => l.id !== id),
-                    }))
-                  }
-                />
-              )}
+              <div className="absolute inset-0 rounded-sm overflow-hidden">
+                {activeMap.imageUrl ? (
+                  <img
+                    src={activeMap.imageUrl}
+                    alt={activeMap.name}
+                    referrerPolicy="no-referrer"
+                    draggable={false}
+                    className="w-full h-full object-cover select-none"
+                  />
+                ) : (
+                  <MapArtworkSvg
+                    svgId={`map-svg-${activeMap.id}`}
+                    preset={activeMap.preset}
+                    showGrid={showGrid}
+                    darkMode={darkMode}
+                    scaleUnit={activeMap.scaleUnit}
+                    scaleFactor={activeMap.scaleFactor}
+                    showCompass={settings.maps.showCompass}
+                    showScaleBar={settings.maps.showScaleBar}
+                    drawing={filteredDrawing}
+                    liveShape={
+                      livePoints
+                        ? { kind: terrainKind, points: livePoints, closed: activeTerrainMeta.closed }
+                        : null
+                    }
+                    eraserActive={tool === 'draw' && drawSubTool === 'erase'}
+                    onEraseShape={(id) =>
+                      commitDrawing((cur) => ({
+                        ...cur,
+                        shapes: cur.shapes.filter((s) => s.id !== id),
+                      }))
+                    }
+                    onEraseStamp={(id) =>
+                      commitDrawing((cur) => ({
+                        ...cur,
+                        stamps: cur.stamps.filter((s) => s.id !== id),
+                      }))
+                    }
+                    onEraseLabel={(id) =>
+                      commitDrawing((cur) => ({
+                        ...cur,
+                        labels: cur.labels.filter((l) => l.id !== id),
+                      }))
+                    }
+                  />
+                )}
+              </div>
 
               {/* Saved Routes + Live Measurement Overlay */}
               <svg
@@ -1143,53 +1289,178 @@ export function MapView({
                 preserveAspectRatio="none"
                 className="absolute inset-0 w-full h-full pointer-events-none"
               >
-                {showRoutes &&
-                  activeMap.routes.map((rt) => {
-                    const pts = rt.points.map((p) => `${p.x},${p.y}`).join(' ');
-                    return (
-                      <polyline
-                        key={rt.id}
-                        points={pts}
-                        fill="none"
-                        stroke={
-                          rt.kind === 'maritima'
-                            ? '#1D4ED8'
-                            : rt.kind === 'terrestre'
-                            ? '#B45309'
-                            : '#B91C1C'
-                        }
-                        strokeWidth="0.42"
-                        strokeDasharray={rt.kind === 'maritima' ? '1.2 0.8' : rt.kind === 'fronteira' ? '2 1' : undefined}
-                        opacity="0.8"
-                      />
-                    );
-                  })}
+                {visibleRoutes.map((rt) => {
+                  const pts = rt.points.map((p) => `${p.x},${p.y}`).join(' ');
+                  return (
+                    <polyline
+                      key={rt.id}
+                      points={pts}
+                      fill="none"
+                      stroke={
+                        rt.kind === 'maritima'
+                          ? '#1D4ED8'
+                          : rt.kind === 'terrestre'
+                          ? '#B45309'
+                          : '#B91C1C'
+                      }
+                      strokeWidth="0.42"
+                      strokeDasharray={rt.kind === 'maritima' ? '1.2 0.8' : rt.kind === 'fronteira' ? '2 1' : undefined}
+                      opacity="0.85"
+                    />
+                  );
+                })}
 
                 {measurePoints.length > 0 && (
                   <>
                     <polyline
                       points={measurePoints.map((p) => `${p.x},${p.y}`).join(' ')}
                       fill="none"
-                      stroke="#DC2626"
-                      strokeWidth="0.5"
-                      strokeDasharray="1 0.6"
+                      stroke="#F59E0B"
+                      strokeWidth="0.55"
+                      strokeDasharray="1.2 0.7"
                     />
+                    {tool === 'measure' && measureHoverPos && (
+                      <line
+                        x1={measurePoints[measurePoints.length - 1].x}
+                        y1={measurePoints[measurePoints.length - 1].y}
+                        x2={measureHoverPos.x}
+                        y2={measureHoverPos.y}
+                        stroke="#F59E0B"
+                        strokeWidth="0.45"
+                        strokeDasharray="1 0.8"
+                        opacity="0.7"
+                      />
+                    )}
                     {measurePoints.map((p, idx) => (
-                      <circle key={idx} cx={p.x} cy={p.y} r="0.7" fill="#DC2626" />
+                      <circle
+                        key={idx}
+                        cx={p.x}
+                        cy={p.y}
+                        r="0.75"
+                        fill="#F59E0B"
+                        stroke="#0B111A"
+                        strokeWidth="0.22"
+                      />
                     ))}
                   </>
                 )}
               </svg>
 
-              {/* Interactive Pins */}
-              {activeMap.pins
-                .filter((p) => !hiddenCats.has(p.category))
-                .map((pin) => {
-                  const isSelected = pin.id === selectedPinId;
-                  const bg = PIN_COLORS[pin.category];
-                  return (
+              {/* Live Ruler Distance Tooltip on the line */}
+              {tool === 'measure' && measurePoints.length > 0 && (() => {
+                const activePts =
+                  measurePoints.length >= 2
+                    ? measurePoints
+                    : measureHoverPos
+                    ? [measurePoints[0], measureHoverPos]
+                    : null;
+                if (!activePts || activePts.length < 2) return null;
+                const a = activePts[activePts.length - 2];
+                const b = activePts[activePts.length - 1];
+                const midX = (a.x + b.x) / 2;
+                const midY = (a.y + b.y) / 2;
+                const dist = computeRouteDistance(activePts, activeMap.scaleFactor);
+                return (
+                  <div
+                    style={{
+                      left: `${midX}%`,
+                      top: `${midY}%`,
+                      transform: `translate(-50%, -130%) scale(${1 / Math.sqrt(zoom)})`,
+                    }}
+                    className="absolute z-30 pointer-events-none px-2 py-0.5 rounded-md bg-[#0E131D]/95 border border-amber-400/60 text-amber-300 font-mono text-[11px] font-semibold shadow-lg whitespace-nowrap"
+                  >
+                    {dist} {activeMap.scaleUnit}
+                  </div>
+                );
+              })()}
+
+              {/* Interactive Pins + Hover Popover Preview Card */}
+              {visiblePins.map((pin) => {
+                const isSelected = pin.id === selectedPinId;
+                const isHovered = pin.id === hoveredPinId && !draggingPinId && tool !== 'draw';
+                const bg = PIN_COLORS[pin.category];
+                const linkedNote = pin.linkedNoteId
+                  ? notes.find((n) => n.id === pin.linkedNoteId) || null
+                  : null;
+                const excerpt =
+                  linkedNote?.summary?.trim() ||
+                  linkedNote?.blocks.find((blk) => blk.content.trim())?.content.trim() ||
+                  pin.description.trim() ||
+                  'Sem descrição cadastrada.';
+                const pinTags = linkedNote?.supertags || [];
+
+                return (
+                  <div
+                    key={pin.id}
+                    onMouseEnter={() => setHoveredPinId(pin.id)}
+                    onMouseLeave={() =>
+                      setHoveredPinId((cur) => (cur === pin.id ? null : cur))
+                    }
+                    style={{
+                      left: `${pin.x}%`,
+                      top: `${pin.y}%`,
+                      transform: `translate(-50%, -50%) scale(${1 / Math.sqrt(zoom)})`,
+                      pointerEvents: tool === 'draw' ? 'none' : 'auto',
+                      opacity: tool === 'draw' ? 0.55 : 1,
+                    }}
+                    className={`group absolute flex flex-col items-center ${
+                      isHovered ? 'z-30' : 'z-10'
+                    }`}
+                  >
+                    {/* Hover Popover Preview Card */}
+                    {isHovered && (
+                      <div
+                        role="tooltip"
+                        className="absolute bottom-full mb-2.5 w-60 rounded-xl border border-[#2A3345] bg-[#121722]/98 shadow-2xl p-3 text-left space-y-1.5 backdrop-blur-sm"
+                        onMouseDown={(e) => e.stopPropagation()}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[#F8FAFC] truncate">
+                              {pin.label}
+                            </div>
+                            <div className="text-[10px] text-[#94A3B8] truncate">
+                              {pin.region || 'Região indefinida'} ·{' '}
+                              {PIN_CATEGORY_LABELS[pin.category]}
+                            </div>
+                          </div>
+                          <span
+                            style={{ backgroundColor: bg }}
+                            className="w-2.5 h-2.5 rounded-full shrink-0 mt-1"
+                          />
+                        </div>
+                        <p className="text-[11px] text-[#CBD5E1] line-clamp-3 leading-relaxed">
+                          {excerpt}
+                        </p>
+                        {pinTags.length > 0 && (
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {pinTags.slice(0, 4).map((tg) => (
+                              <span
+                                key={tg}
+                                className="px-1.5 py-0.5 rounded bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] text-[10px] font-mono"
+                              >
+                                #{tg}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {linkedNote && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectNote(linkedNote.id);
+                            }}
+                            className="w-full mt-1 pt-1.5 border-t border-white/10 inline-flex items-center justify-between text-[11px] font-medium text-[#60A5FA] hover:text-[#93C5FD]"
+                          >
+                            <span>Abrir nota: {linkedNote.title}</span>
+                            <ArrowUpRight className="w-3 h-3 shrink-0" />
+                          </button>
+                        )}
+                      </div>
+                    )}
+
                     <button
-                      key={pin.id}
                       type="button"
                       aria-label={`Pino ${pin.label}`}
                       onContextMenu={(e) => handlePinContextMenu(e, pin)}
@@ -1205,14 +1476,12 @@ export function MapView({
                         e.stopPropagation();
                         setSelectedPinId(pin.id);
                       }}
-                      style={{
-                        left: `${pin.x}%`,
-                        top: `${pin.y}%`,
-                        transform: `translate(-50%, -50%) scale(${1 / Math.sqrt(zoom)})`,
-                        pointerEvents: tool === 'draw' ? 'none' : 'auto',
-                        opacity: tool === 'draw' ? 0.55 : 1,
+                      onDoubleClick={(e) => {
+                        if (tool === 'draw') return;
+                        e.stopPropagation();
+                        if (pin.linkedNoteId) onSelectNote(pin.linkedNoteId);
                       }}
-                      className="group absolute z-10 flex flex-col items-center focus:outline-none"
+                      className="flex flex-col items-center focus:outline-none"
                     >
                       <span
                         style={{ backgroundColor: bg }}
@@ -1234,8 +1503,9 @@ export function MapView({
                         </span>
                       )}
                     </button>
-                  );
-                })}
+                  </div>
+                );
+              })}
             </div>
 
             {/* Bottom Floating Zoom Controls */}
