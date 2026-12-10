@@ -2,6 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react';
 import {
   AlignLeft,
   ArrowUpRight,
+  Columns3,
   Copy,
   Edit3,
   GanttChart,
@@ -56,13 +57,14 @@ export function TimelineView({
   onSelectNote,
 }: TimelineViewProps) {
   const { openMenu } = useContextMenu();
-  const [layout, setLayout] = useState<'horizontal' | 'vertical'>(
+  const [layout, setLayout] = useState<'horizontal' | 'vertical' | 'parallel'>(
     settings?.timeline.defaultView === 'cronica' ? 'vertical' : 'horizontal'
   );
   const showImportance = settings?.timeline.showImportance !== false;
   const showCategories = settings?.timeline.showCategories !== false;
   const [eraFilter, setEraFilter] = useState<string>('todas');
   const [catFilter, setCatFilter] = useState<TimelineCategory | 'todas'>('todas');
+  const [entityFilter, setEntityFilter] = useState<string>('todos');
   const [search, setSearch] = useState('');
   const [zoom, setZoom] = useState(1.1);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(events[0]?.id || null);
@@ -89,12 +91,45 @@ export function TimelineView({
   const [newEraEnd, setNewEraEnd] = useState('500');
   const [newEraSuffix, setNewEraSuffix] = useState('DM');
 
+  const filterableCharacters = useMemo(
+    () =>
+      notes
+        .filter((n) => n.type === 'personagem')
+        .sort((a, b) => a.title.localeCompare(b.title, 'pt-BR')),
+    [notes]
+  );
+
+  const filterableLocations = useMemo(
+    () =>
+      notes
+        .filter((n) => n.type === 'lugar' || n.type === 'mundo')
+        .sort((a, b) => a.title.localeCompare(b.title, 'pt-BR')),
+    [notes]
+  );
+
+  const selectedEntityNote = useMemo(
+    () => (entityFilter === 'todos' ? null : notes.find((n) => n.id === entityFilter) || null),
+    [entityFilter, notes]
+  );
+
   const sortedEvents = useMemo(() => {
     const q = normalizeText(search);
+    const entityTokens = selectedEntityNote
+      ? [selectedEntityNote.title, ...(selectedEntityNote.aliases || [])]
+          .map((s) => normalizeText(s))
+          .filter((s) => s.length >= 2)
+      : [];
+
     return sortTimelineEvents(
       events.filter((ev) => {
         if (eraFilter !== 'todas' && ev.eraId !== eraFilter) return false;
         if (catFilter !== 'todas' && ev.category !== catFilter) return false;
+        if (selectedEntityNote) {
+          const isLinked = ev.linkedNoteIds.includes(selectedEntityNote.id);
+          const haystack = normalizeText(`${ev.title} ${ev.description} ${ev.track}`);
+          const mentionsEntity = entityTokens.some((tok) => haystack.includes(tok));
+          if (!isLinked && !mentionsEntity) return false;
+        }
         if (
           q &&
           !normalizeText(`${ev.title} ${ev.dateLabel} ${ev.track} ${ev.description}`).includes(q)
@@ -104,7 +139,7 @@ export function TimelineView({
         return true;
       })
     );
-  }, [events, eraFilter, catFilter, search]);
+  }, [events, eraFilter, catFilter, selectedEntityNote, search]);
 
   const tracks = useMemo(() => {
     const set = new Set<string>();
@@ -354,6 +389,22 @@ export function TimelineView({
               >
                 <AlignLeft className="w-3.5 h-3.5" />
               </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={layout === 'parallel'}
+                title="Eras Paralelas (Comparativo)"
+                aria-label="Comparativo de Eras Paralelas"
+                onClick={() => setLayout('parallel')}
+                className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-[11px] font-medium transition-colors ${
+                  layout === 'parallel'
+                    ? 'bg-white dark:bg-[#1E2430] text-[#111827] dark:text-white shadow-xs'
+                    : 'text-[#525B6B] dark:text-[#94A3B8] hover:text-white'
+                }`}
+              >
+                <Columns3 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Paralelas</span>
+              </button>
             </div>
 
             <button
@@ -409,6 +460,44 @@ export function TimelineView({
                   </option>
                 ))}
               </select>
+            )}
+
+            <select
+              value={entityFilter}
+              aria-label="Filtrar por personagem ou local"
+              onChange={(e) => setEntityFilter(e.target.value)}
+              className="px-2.5 py-1.5 text-xs rounded-lg bg-[#F6F7F8] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D] max-w-[210px]"
+            >
+              <option value="todos">Personagem / Local</option>
+              {filterableCharacters.length > 0 && (
+                <optgroup label="Personagens">
+                  {filterableCharacters.map((ch) => (
+                    <option key={ch.id} value={ch.id}>
+                      {ch.title}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {filterableLocations.length > 0 && (
+                <optgroup label="Locais & Mundos">
+                  {filterableLocations.map((loc) => (
+                    <option key={loc.id} value={loc.id}>
+                      {loc.title}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+
+            {entityFilter !== 'todos' && (
+              <button
+                type="button"
+                onClick={() => setEntityFilter('todos')}
+                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] rounded-md bg-[#1D4ED8]/15 text-[#60A5FA] hover:bg-[#1D4ED8]/25"
+              >
+                <span>{selectedEntityNote?.title}</span>
+                <X className="w-3 h-3" />
+              </button>
             )}
           </div>
 
@@ -470,6 +559,163 @@ export function TimelineView({
                 Adicionar primeiro marco
               </button>
             </div>
+          ) : layout === 'parallel' ? (
+            /* Comparative Parallel Eras Side-by-Side Columns */
+            (() => {
+              const displayedEras =
+                eraFilter === 'todas' ? eras : eras.filter((er) => er.id === eraFilter);
+              const knownEraIds = new Set(eras.map((er) => er.id));
+              const unassignedEvents = sortedEvents.filter((ev) => !knownEraIds.has(ev.eraId));
+              return (
+                <div className="flex items-start gap-4 overflow-x-auto pb-4 min-h-full">
+                  {displayedEras.map((er) => {
+                    const eraEvents = sortedEvents.filter((ev) => ev.eraId === er.id);
+                    return (
+                      <section
+                        key={er.id}
+                        aria-label={`Era ${er.name}`}
+                        className="w-[310px] shrink-0 rounded-xl bg-white dark:bg-[#161B22] border border-[#E2E5EA] dark:border-[#242A35] overflow-hidden flex flex-col"
+                      >
+                        <div
+                          className="px-4 py-3 border-b border-[#E2E5EA] dark:border-[#242A35] bg-[#F8F9FA] dark:bg-[#131720] space-y-1"
+                          style={{ borderTop: `3px solid ${er.color || '#1D4ED8'}` }}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <h2 className="text-sm font-semibold text-[#111827] dark:text-[#F8FAFC] truncate">
+                              {er.name}
+                            </h2>
+                            <span className="px-1.5 py-0.5 rounded-full bg-white/10 text-[10px] font-mono tabular-nums text-[#6B7280] dark:text-[#94A3B8] shrink-0">
+                              {eraEvents.length}
+                            </span>
+                          </div>
+                          <div className="text-[11px] font-mono tabular-nums text-[#6B7280] dark:text-[#94A3B8]">
+                            {er.startYear} → {er.endYear} {er.suffix}
+                          </div>
+                          {er.description && (
+                            <p className="text-[11px] text-[#6B7280] dark:text-[#94A3B8] line-clamp-2">
+                              {er.description}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="p-3 space-y-2.5 flex-1">
+                          {eraEvents.length === 0 ? (
+                            <div className="py-8 text-center text-xs text-[#6B7280] dark:text-[#94A3B8]">
+                              Sem marcos nesta era.
+                            </div>
+                          ) : (
+                            eraEvents.map((ev) => {
+                              const isSelected = ev.id === selectedEventId;
+                              const color = CAT_COLORS[ev.category];
+                              return (
+                                <div
+                                  key={ev.id}
+                                  role="button"
+                                  tabIndex={0}
+                                  onClick={() => setSelectedEventId(ev.id)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault();
+                                      setSelectedEventId(ev.id);
+                                    }
+                                  }}
+                                  onContextMenu={(e) => openEventMenu(e, ev)}
+                                  className={`p-3 rounded-lg border text-left transition-colors cursor-pointer space-y-1.5 ${
+                                    isSelected
+                                      ? 'bg-[#EFF6FF]/70 dark:bg-[#1B2433] border-[#1D4ED8]'
+                                      : 'bg-[#F8F9FA] dark:bg-[#11151C] border-[#E2E5EA] dark:border-[#242A35] hover:border-[#1D4ED8]/60'
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                                    <span className="font-mono font-semibold text-[#1D4ED8] dark:text-[#60A5FA] tabular-nums">
+                                      {ev.dateLabel}
+                                    </span>
+                                    {showCategories && (
+                                      <span
+                                        style={{ backgroundColor: `${color}26`, color }}
+                                        className="px-1.5 py-0.5 rounded font-medium"
+                                      >
+                                        {TIMELINE_CATEGORY_LABELS[ev.category]}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-xs font-semibold text-[#111827] dark:text-[#F8FAFC] leading-snug">
+                                    {ev.title}
+                                  </div>
+                                  <div className="text-[10px] text-[#6B7280] dark:text-[#94A3B8]">
+                                    Trilha: {ev.track}
+                                  </div>
+                                  {ev.description && (
+                                    <p className="text-[11px] text-[#4B5563] dark:text-[#CBD5E1] line-clamp-3 leading-relaxed">
+                                      {ev.description}
+                                    </p>
+                                  )}
+                                  {ev.linkedNoteIds.length > 0 && (
+                                    <div className="flex flex-wrap gap-1 pt-1">
+                                      {ev.linkedNoteIds.slice(0, 3).map((nid) => {
+                                        const ln = notes.find((n) => n.id === nid);
+                                        if (!ln) return null;
+                                        return (
+                                          <button
+                                            key={nid}
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              onSelectNote(nid);
+                                            }}
+                                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#1D4ED8]/15 text-[#60A5FA] text-[10px] hover:underline"
+                                          >
+                                            <span className="truncate max-w-[110px]">{ln.title}</span>
+                                            <ArrowUpRight className="w-2.5 h-2.5 shrink-0" />
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      </section>
+                    );
+                  })}
+
+                  {unassignedEvents.length > 0 && (
+                    <section className="w-[310px] shrink-0 rounded-xl bg-white dark:bg-[#161B22] border border-[#E2E5EA] dark:border-[#242A35] overflow-hidden flex flex-col">
+                      <div className="px-4 py-3 border-b border-[#E2E5EA] dark:border-[#242A35] bg-[#F8F9FA] dark:bg-[#131720] flex items-center justify-between">
+                        <h2 className="text-sm font-semibold text-[#111827] dark:text-[#F8FAFC]">
+                          Sem Era Definida
+                        </h2>
+                        <span className="px-1.5 py-0.5 rounded-full bg-white/10 text-[10px] font-mono tabular-nums text-[#6B7280] dark:text-[#94A3B8]">
+                          {unassignedEvents.length}
+                        </span>
+                      </div>
+                      <div className="p-3 space-y-2.5">
+                        {unassignedEvents.map((ev) => (
+                          <button
+                            key={ev.id}
+                            type="button"
+                            onClick={() => setSelectedEventId(ev.id)}
+                            onContextMenu={(e) => openEventMenu(e, ev)}
+                            className={`w-full p-3 rounded-lg border text-left transition-colors space-y-1 ${
+                              ev.id === selectedEventId
+                                ? 'bg-[#EFF6FF]/70 dark:bg-[#1B2433] border-[#1D4ED8]'
+                                : 'bg-[#F8F9FA] dark:bg-[#11151C] border-[#E2E5EA] dark:border-[#242A35]'
+                            }`}
+                          >
+                            <div className="text-[10px] font-mono text-[#60A5FA]">{ev.dateLabel}</div>
+                            <div className="text-xs font-semibold text-[#111827] dark:text-[#F8FAFC]">
+                              {ev.title}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                </div>
+              );
+            })()
           ) : layout === 'horizontal' ? (
             <div className="bg-white dark:bg-[#161B22] border border-[#E2E5EA] dark:border-[#242A35] rounded-xl overflow-x-auto">
               <div style={{ width: `${canvasWidth}px` }} className="relative select-none">

@@ -527,33 +527,3 @@ export function shuffleArray<T>(items: T[]): T[] {
   return arr;
 }
 
-export function createDefaultFinanceData() {
-  return { accounts: [], transactions: [] };
-}
-
-export function normalizeFinanceData(raw?: any) {
-  return {
-    accounts: Array.isArray(raw?.accounts) ? raw.accounts : [],
-    transactions: Array.isArray(raw?.transactions) ? raw.transactions : [],
-  };
-}
-
-export function createDefaultPasswordVaultData() {
-  return { items: [] };
-}
-
-export function normalizePasswordVaultData(raw?: any) {
-  return {
-    items: Array.isArray(raw?.items) ? raw.items : [],
-  };
-}
-
-export function createDefaultProgrammingData() {
-  return { snippets: [] };
-}
-
-export function normalizeProgrammingData(raw?: any) {
-  return {
-    snippets: Array.isArray(raw?.snippets) ? raw.snippets : [],
-  };
-}

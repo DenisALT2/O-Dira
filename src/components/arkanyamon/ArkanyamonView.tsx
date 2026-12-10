@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  BarChart3,
   Check,
   ChevronDown,
   ChevronRight,
@@ -10,6 +11,7 @@ import {
   FolderOpen,
   ImagePlus,
   Layers,
+  Maximize2,
   MessageCircle,
   Minus,
   Pencil,
@@ -178,6 +180,7 @@ export function ArkanyamonView({
     customizadas: true,
   });
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
+  const [zoomedCard, setZoomedCard] = useState<ArkCard | null>(null);
 
   // Card Creator / Editor modal
   const [editingCard, setEditingCard] = useState<ArkCard | null>(null);
@@ -232,20 +235,24 @@ export function ArkanyamonView({
 
   // Escape key closes open modals cleanly
   useEffect(() => {
-    if (!editingCard && !editingAccount) return;
+    if (!editingCard && !editingAccount && !zoomedCard) return;
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key !== 'Escape') return;
       if (mediaModalOpen) return;
-      if (editingCard) setEditingCard(null);
+      if (zoomedCard) setZoomedCard(null);
+      else if (editingCard) setEditingCard(null);
       else if (editingAccount) setEditingAccount(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editingCard, editingAccount, mediaModalOpen]);
+  }, [editingCard, editingAccount, zoomedCard, mediaModalOpen]);
 
   useEffect(() => {
     return () => {
-      previewAudioRef.current?.pause();
+      if (previewAudioRef.current) {
+        previewAudioRef.current.pause();
+        previewAudioRef.current = null;
+      }
     };
   }, []);
 
@@ -752,6 +759,34 @@ export function ArkanyamonView({
     return set;
   }, [deckCardsResolved]);
 
+  const deckEssenceCurve = useMemo(() => {
+    const buckets: Array<{ label: string; cards: number; attacks: number }> = [
+      { label: '0', cards: 0, attacks: 0 },
+      { label: '1', cards: 0, attacks: 0 },
+      { label: '2', cards: 0, attacks: 0 },
+      { label: '3', cards: 0, attacks: 0 },
+      { label: '4+', cards: 0, attacks: 0 },
+    ];
+    let totalPrimaryCost = 0;
+    for (const card of deckCardsResolved) {
+      const st = resolveCardBattleStats(card);
+      const c1 = totalCostOrbs(st.custo1);
+      totalPrimaryCost += c1;
+      const idx1 = c1 >= 4 ? 4 : Math.max(0, c1);
+      buckets[idx1].cards += 1;
+      buckets[idx1].attacks += 1;
+      if (st.atk2 > 0 && st.custo2.length > 0) {
+        const c2 = totalCostOrbs(st.custo2);
+        const idx2 = c2 >= 4 ? 4 : Math.max(0, c2);
+        buckets[idx2].attacks += 1;
+      }
+    }
+    const maxCount = Math.max(1, ...buckets.map((b) => Math.max(b.cards, b.attacks)));
+    const avgCost =
+      deckCardsResolved.length > 0 ? totalPrimaryCost / deckCardsResolved.length : 0;
+    return { buckets, maxCount, avgCost };
+  }, [deckCardsResolved]);
+
   const deckFilteredCatalog = useMemo(() => {
     const q = deckSearch.trim().toLowerCase();
     if (!q) return data.cards;
@@ -1020,6 +1055,15 @@ export function ArkanyamonView({
                     </h3>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setZoomedCard(selectedCard)}
+                      title="Inspecionar em tela cheia (efeito holográfico)"
+                      aria-label="Ampliar carta com efeito holográfico"
+                      className="p-1.5 rounded-md hover:bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                    >
+                      <Maximize2 className="w-3.5 h-3.5" />
+                    </button>
                     {selectedCard.soundUrl && (
                       <button
                         type="button"
@@ -1042,7 +1086,13 @@ export function ArkanyamonView({
                 </div>
 
                 <div className="max-w-[230px] mx-auto">
-                  <SpecialistCard card={selectedCard} size="grande" />
+                  <SpecialistCard
+                    card={selectedCard}
+                    size="grande"
+                    interactiveHolo
+                    onClick={() => setZoomedCard(selectedCard)}
+                    ariaLabel={`Ampliar ${selectedCard.name}`}
+                  />
                 </div>
 
                 {/* Attacks summary */}
@@ -1280,6 +1330,77 @@ export function ArkanyamonView({
                           <CardBackSlot key={`slot-${idx}`} label={`Vaga ${idx + 1}`} />
                         );
                       })}
+                    </div>
+
+                    {/* Curva de Essência / Custo (0, 1, 2, 3, 4+) */}
+                    <div className="pt-3 border-t border-[var(--cg-border)]/80">
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                        <div className="flex items-center gap-1.5">
+                          <BarChart3 className="w-3.5 h-3.5 text-fuchsia-400" />
+                          <span className="text-xs font-bold text-[var(--cg-ink)]">
+                            Curva de Essência / Custo
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-3 text-[11px] text-[var(--cg-ink-muted)] font-mono tabular-nums">
+                          <span>
+                            Média:{' '}
+                            <strong className="text-fuchsia-300">
+                              {deckEssenceCurve.avgCost.toFixed(1)}
+                            </strong>
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-[10px]">
+                            <span className="w-2 h-2 rounded-xs bg-gradient-to-t from-[#d8004c] to-fuchsia-400" />
+                            Cartas (Atk 1)
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-[10px]">
+                            <span className="w-2 h-2 rounded-xs bg-sky-400/75" />
+                            Golpes totais
+                          </span>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-5 gap-2 items-end h-24 px-3 pt-4 pb-2 rounded-xl bg-[var(--cg-bg)] border border-[var(--cg-border)]">
+                        {deckEssenceCurve.buckets.map((bucket) => {
+                          const cardPct = Math.round(
+                            (bucket.cards / deckEssenceCurve.maxCount) * 100
+                          );
+                          const atkPct = Math.round(
+                            (bucket.attacks / deckEssenceCurve.maxCount) * 100
+                          );
+                          return (
+                            <div
+                              key={bucket.label}
+                              title={`Custo ${bucket.label}: ${bucket.cards} carta(s) no Golpe 1 · ${bucket.attacks} golpe(s) totais`}
+                              className="h-full flex flex-col items-center justify-end gap-1"
+                            >
+                              <span className="text-[10px] font-mono tabular-nums text-[var(--cg-ink-muted)] leading-none">
+                                {bucket.cards}
+                                {bucket.attacks > bucket.cards && (
+                                  <span className="text-sky-400/80">/{bucket.attacks}</span>
+                                )}
+                              </span>
+                              <div className="w-full max-w-[44px] h-12 flex items-end justify-center gap-1">
+                                <div
+                                  className="w-4 rounded-t bg-gradient-to-t from-[#d8004c] to-fuchsia-400 transition-all duration-300"
+                                  style={{
+                                    height: bucket.cards > 0 ? `${Math.max(16, cardPct)}%` : '3px',
+                                    opacity: bucket.cards > 0 ? 1 : 0.2,
+                                  }}
+                                />
+                                <div
+                                  className="w-2.5 rounded-t bg-sky-400/75 transition-all duration-300"
+                                  style={{
+                                    height: bucket.attacks > 0 ? `${Math.max(16, atkPct)}%` : '3px',
+                                    opacity: bucket.attacks > 0 ? 0.85 : 0.15,
+                                  }}
+                                />
+                              </div>
+                              <span className="text-[10px] font-mono font-bold text-[var(--cg-ink)] leading-none">
+                                {bucket.label}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   </section>
 
@@ -2018,10 +2139,23 @@ export function ArkanyamonView({
 
               {/* Live preview column */}
               <div className="space-y-3 lg:sticky lg:top-0 self-start">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--cg-ink-muted)] block">
-                  Prévia ao vivo
-                </span>
-                <SpecialistCard card={editingCard} size="grande" />
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                    Prévia ao vivo
+                  </span>
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-fuchsia-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(editingCard.foil)}
+                      onChange={(e) =>
+                        setEditingCard({ ...editingCard, foil: e.target.checked })
+                      }
+                      className="accent-fuchsia-500"
+                    />
+                    <span>Foil Holográfica</span>
+                  </label>
+                </div>
+                <SpecialistCard card={editingCard} size="grande" interactiveHolo />
                 <div className="rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] p-2.5 text-[11px] space-y-0.5">
                   <div className="font-bold flex items-center justify-between gap-2">
                     <span className="truncate">{editingCard.habNome || 'Habilidade'}</span>
@@ -2188,6 +2322,52 @@ export function ArkanyamonView({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* MODAL: ENLARGED HOLOGRAPHIC CARD PREVIEW */}
+      {zoomedCard && (
+        <div
+          onClick={() => setZoomedCard(null)}
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex flex-col items-center gap-3 max-w-[330px] w-full"
+          >
+            <div className="w-full flex items-center justify-between text-xs text-purple-100/90 px-1">
+              <span className="inline-flex items-center gap-1.5 font-semibold">
+                <Sparkles className="w-3.5 h-3.5 text-fuchsia-400" />
+                Passe o mouse para inclinar (3D Holo)
+              </span>
+              <button
+                type="button"
+                onClick={() => setZoomedCard(null)}
+                aria-label="Fechar prévia ampliada"
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="w-full max-w-[300px]">
+              <SpecialistCard card={zoomedCard} size="grande" interactiveHolo />
+            </div>
+            <div className="w-full rounded-xl bg-[#160411]/95 border border-white/15 p-3 text-xs space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-white truncate">
+                  {resolveCardBattleStats(zoomedCard).habNome}
+                </span>
+                <span className="font-mono text-[10px] text-fuchsia-300 shrink-0">
+                  {ARK_ABILITY_TYPE_SHORT[resolveCardBattleStats(zoomedCard).habTipo]} ·{' '}
+                  {resolveCardBattleStats(zoomedCard).habCargaMax}t
+                </span>
+              </div>
+              <p className="text-[11px] text-purple-100/75 leading-relaxed">
+                {resolveCardBattleStats(zoomedCard).habDesc ||
+                  ARK_ABILITY_EFFECT_LABELS[resolveCardBattleStats(zoomedCard).habEfeito]}
+              </p>
+            </div>
+          </div>
         </div>
       )}
 

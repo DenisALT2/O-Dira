@@ -3,11 +3,13 @@ import {
   AlertTriangle,
   ArrowUpRight,
   CheckCircle2,
+  GitFork,
   Link2,
   Plus,
   Search,
   Tag,
   Trash2,
+  X,
 } from 'lucide-react';
 import type {
   ArtModuleId,
@@ -84,6 +86,199 @@ const MODULE_LABELS: Record<ArtModuleId, string> = {
   pontual: 'Pontual',
 };
 
+const MODULE_SECTOR_ANGLES: Record<ArtModuleId, number> = {
+  literario: -Math.PI / 2,
+  visual: 0,
+  musico: Math.PI / 3,
+  cinematico: (2 * Math.PI) / 3,
+  casual: Math.PI,
+  pontual: (-5 * Math.PI) / 6,
+};
+
+interface GraphNodeItem {
+  id: string;
+  title: string;
+  degree: number;
+  color: string;
+  module: ArtModuleId;
+  isNote: boolean;
+}
+
+interface GraphEdgeItem {
+  source: string;
+  target: string;
+  dashed: boolean;
+}
+
+function computeStabilizedForceLayout(
+  nodes: GraphNodeItem[],
+  edges: GraphEdgeItem[],
+  centerNodeId: string | null,
+  customPos: Record<string, { x: number; y: number }>
+): Map<string, { x: number; y: number }> {
+  const result = new Map<string, { x: number; y: number }>();
+  if (nodes.length === 0) return result;
+
+  const width = 960;
+  const height = 540;
+  const cx = width / 2;
+  const cy = height / 2;
+  const padX = 76;
+  const padY = 44;
+
+  // Deterministic initial placement grouped by module sectors
+  const sim = nodes.map((n, idx) => {
+    if (customPos[n.id]) {
+      return {
+        node: n,
+        x: customPos[n.id].x,
+        y: customPos[n.id].y,
+        vx: 0,
+        vy: 0,
+        fixed: true,
+        labelW: Math.max(82, Math.min(22, n.title.length) * 6.4 + 22),
+      };
+    }
+    if (centerNodeId && n.id === centerNodeId) {
+      return {
+        node: n,
+        x: cx,
+        y: cy,
+        vx: 0,
+        vy: 0,
+        fixed: false,
+        labelW: Math.max(82, Math.min(22, n.title.length) * 6.4 + 22),
+      };
+    }
+    const baseAngle = MODULE_SECTOR_ANGLES[n.module] ?? 0;
+    const spread = ((idx % 7) - 3) * 0.34 + Math.floor(idx / 7) * 0.55;
+    const ring = n.degree >= 4 ? 115 : n.degree >= 1 ? 185 : 245;
+    const angle = baseAngle + spread + idx * 0.6180339;
+    return {
+      node: n,
+      x: cx + Math.cos(angle) * ring * 1.25,
+      y: cy + Math.sin(angle) * ring * 0.78,
+      vx: 0,
+      vy: 0,
+      fixed: false,
+      labelW: Math.max(82, Math.min(22, n.title.length) * 6.4 + 22),
+    };
+  });
+
+  const indexById = new Map<string, number>();
+  sim.forEach((s, i) => indexById.set(s.node.id, i));
+
+  const iterations = Math.min(110, Math.max(55, nodes.length * 3));
+  const idealEdgeLen = nodes.length <= 10 ? 155 : 125;
+  const repulsionConst = nodes.length <= 12 ? 4200 : 3200;
+  const minLabelH = 38;
+
+  for (let iter = 0; iter < iterations; iter++) {
+    const cooling = 1 - iter / iterations;
+    const step = 0.25 + 0.55 * cooling;
+
+    // 1. Pairwise Coulomb repulsion
+    for (let i = 0; i < sim.length; i++) {
+      const a = sim[i];
+      for (let j = i + 1; j < sim.length; j++) {
+        const b = sim[j];
+        let dx = b.x - a.x;
+        let dy = b.y - a.y;
+        const distSq = dx * dx + dy * dy + 25;
+        const dist = Math.sqrt(distSq);
+        if (dist < 0.01) {
+          dx = (i - j || 1) * 0.5;
+          dy = 0.5;
+        }
+        const force = repulsionConst / distSq;
+        const fx = (dx / dist) * force;
+        const fy = (dy / dist) * force;
+        if (!a.fixed) {
+          a.vx -= fx;
+          a.vy -= fy;
+        }
+        if (!b.fixed) {
+          b.vx += fx;
+          b.vy += fy;
+        }
+      }
+    }
+
+    // 2. Spring attraction along edges
+    for (const edge of edges) {
+      const ai = indexById.get(edge.source);
+      const bi = indexById.get(edge.target);
+      if (ai === undefined || bi === undefined || ai === bi) continue;
+      const a = sim[ai];
+      const b = sim[bi];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dist = Math.max(1, Math.hypot(dx, dy));
+      const diff = dist - idealEdgeLen;
+      const k = 0.032;
+      const fx = (dx / dist) * diff * k;
+      const fy = (dy / dist) * diff * k;
+      if (!a.fixed) {
+        a.vx += fx;
+        a.vy += fy;
+      }
+      if (!b.fixed) {
+        b.vx -= fx;
+        b.vy -= fy;
+      }
+    }
+
+    // 3. Gentle center gravity (pin selected node closer to center in local view)
+    for (const s of sim) {
+      if (s.fixed) continue;
+      const pull = centerNodeId && s.node.id === centerNodeId ? 0.08 : 0.014;
+      s.vx += (cx - s.x) * pull;
+      s.vy += (cy - s.y) * pull;
+      s.x += Math.max(-18, Math.min(18, s.vx * step));
+      s.y += Math.max(-18, Math.min(18, s.vy * step));
+      s.vx *= 0.62;
+      s.vy *= 0.62;
+    }
+
+    // 4. Anisotropic bounding-box collision resolution so node labels never overlap
+    for (let i = 0; i < sim.length; i++) {
+      const a = sim[i];
+      for (let j = i + 1; j < sim.length; j++) {
+        const b = sim[j];
+        const minW = (a.labelW + b.labelW) * 0.52;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const overlapX = minW - Math.abs(dx);
+        const overlapY = minLabelH - Math.abs(dy);
+        if (overlapX > 0 && overlapY > 0) {
+          if (overlapY < overlapX * 0.7) {
+            const pushY = (overlapY * 0.55 + 0.8) * (dy >= 0 ? 1 : -1);
+            if (!a.fixed) a.y -= pushY;
+            if (!b.fixed) b.y += pushY;
+          } else {
+            const pushX = (overlapX * 0.52 + 0.8) * (dx >= 0 ? 1 : -1);
+            if (!a.fixed) a.x -= pushX;
+            if (!b.fixed) b.x += pushX;
+          }
+        }
+      }
+    }
+
+    // 5. Keep all nodes & labels inside SVG bounds
+    for (const s of sim) {
+      if (s.fixed) continue;
+      const halfW = Math.min(92, s.labelW / 2 + 8);
+      s.x = Math.max(Math.max(padX, halfW), Math.min(width - Math.max(padX, halfW), s.x));
+      s.y = Math.max(padY, Math.min(height - padY, s.y));
+    }
+  }
+
+  for (const s of sim) {
+    result.set(s.node.id, { x: Math.round(s.x), y: Math.round(s.y) });
+  }
+  return result;
+}
+
 export function GraphAuditView({
   notes,
   onSelectNote,
@@ -103,9 +298,12 @@ export function GraphAuditView({
 }: GraphAuditViewProps) {
   const [tab, setTab] = useState<'grafo' | 'auditoria' | 'conexoes'>('grafo');
   const [typeFilter, setTypeFilter] = useState<EntityType | 'todos'>('todos');
+  const [moduleFilter, setModuleFilter] = useState<ArtModuleId | 'todos'>('todos');
   const [showOrphans, setShowOrphans] = useState(true);
   const [includeCrossModules, setIncludeCrossModules] = useState(true);
   const [graphQuery, setGraphQuery] = useState('');
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [localDepth, setLocalDepth] = useState<0 | 1 | 2>(0);
   const [customPos, setCustomPos] = useState<Record<string, { x: number; y: number }>>({});
   const [dragNodeId, setDragNodeId] = useState<string | null>(null);
   const [editingTag, setEditingTag] = useState<{ oldTag: string; draft: string } | null>(null);
@@ -146,9 +344,9 @@ export function GraphAuditView({
     return list;
   }, [notes, books, galleryItems, moodboards, albums, sfxItems, studioProjects]);
 
-  const combinedNodes = useMemo(() => {
+  const combinedNodes = useMemo<GraphNodeItem[]>(() => {
     const orphanSet = new Set(globalGraph.orphanIds);
-    const noteNodes = globalGraph.nodes
+    const noteNodes: GraphNodeItem[] = globalGraph.nodes
       .filter((n) => {
         if (typeFilter !== 'todos' && n.type !== typeFilter) return false;
         if (!showOrphans && orphanSet.has(n.id)) return false;
@@ -163,9 +361,13 @@ export function GraphAuditView({
         isNote: true,
       }));
 
-    if (!includeCrossModules || typeFilter !== 'todos') return noteNodes;
+    if (!includeCrossModules || typeFilter !== 'todos') {
+      return moduleFilter === 'todos'
+        ? noteNodes
+        : noteNodes.filter((n) => n.module === moduleFilter);
+    }
 
-    const extras = allCrossModuleItems
+    const extras: GraphNodeItem[] = allCrossModuleItems
       .filter((it) => !it.key.startsWith('literario:') || it.id.startsWith('book_') || books.some((b) => b.id === it.id))
       .filter((it) => !notes.some((n) => n.id === it.id))
       .map((it) => {
@@ -183,10 +385,12 @@ export function GraphAuditView({
       })
       .filter((n) => showOrphans || n.degree > 0);
 
-    return [...noteNodes, ...extras.slice(0, 32)];
+    const merged = [...noteNodes, ...extras.slice(0, 32)];
+    return moduleFilter === 'todos' ? merged : merged.filter((n) => n.module === moduleFilter);
   }, [
     globalGraph,
     typeFilter,
+    moduleFilter,
     showOrphans,
     includeCrossModules,
     allCrossModuleItems,
@@ -195,44 +399,93 @@ export function GraphAuditView({
     books,
   ]);
 
-  const visibleIdSet = useMemo(() => new Set(combinedNodes.map((n) => n.id)), [combinedNodes]);
+  const baseVisibleIdSet = useMemo(() => new Set(combinedNodes.map((n) => n.id)), [combinedNodes]);
 
-  const visibleEdges = useMemo(() => {
+  const baseVisibleEdges = useMemo<GraphEdgeItem[]>(() => {
     const base = globalGraph.edges
-      .filter((e) => visibleIdSet.has(e.source) && visibleIdSet.has(e.target))
+      .filter((e) => baseVisibleIdSet.has(e.source) && baseVisibleIdSet.has(e.target))
       .map((e) => ({ source: e.source, target: e.target, dashed: false }));
     if (!includeCrossModules) return base;
     const cross = crossLinks
-      .filter((cl) => visibleIdSet.has(cl.fromId) && visibleIdSet.has(cl.toId))
+      .filter((cl) => baseVisibleIdSet.has(cl.fromId) && baseVisibleIdSet.has(cl.toId))
       .map((cl) => ({ source: cl.fromId, target: cl.toId, dashed: true }));
     return [...base, ...cross];
-  }, [globalGraph.edges, visibleIdSet, includeCrossModules, crossLinks]);
+  }, [globalGraph.edges, baseVisibleIdSet, includeCrossModules, crossLinks]);
 
-  const nodePositions = useMemo(() => {
-    const map = new Map<string, { x: number; y: number }>();
-    const cx = 480;
-    const cy = 270;
-    const sorted = combinedNodes.slice().sort((a, b) => b.degree - a.degree);
-    sorted.forEach((n, idx) => {
-      if (customPos[n.id]) {
-        map.set(n.id, customPos[n.id]);
-        return;
+  // BFS neighborhood calculation for Grafo Local (1 or 2 degrees)
+  const localNeighborhood = useMemo(() => {
+    if (!selectedNodeId || !baseVisibleIdSet.has(selectedNodeId)) return null;
+    const adj = new Map<string, Set<string>>();
+    for (const e of baseVisibleEdges) {
+      if (!adj.has(e.source)) adj.set(e.source, new Set());
+      if (!adj.has(e.target)) adj.set(e.target, new Set());
+      adj.get(e.source)!.add(e.target);
+      adj.get(e.target)!.add(e.source);
+    }
+
+    const dist = new Map<string, number>([[selectedNodeId, 0]]);
+    const queue: string[] = [selectedNodeId];
+    while (queue.length > 0) {
+      const curr = queue.shift()!;
+      const d = dist.get(curr) ?? 0;
+      if (d >= 2) continue;
+      const neighbors = adj.get(curr);
+      if (!neighbors) continue;
+      for (const next of neighbors) {
+        if (!dist.has(next)) {
+          dist.set(next, d + 1);
+          queue.push(next);
+        }
       }
-      if (idx === 0 && n.degree > 0) {
-        map.set(n.id, { x: cx, y: cy });
-        return;
-      }
-      const ring = n.degree >= 4 ? 1 : n.degree >= 1 ? 2 : 3;
-      const rx = ring === 1 ? 155 : ring === 2 ? 290 : 410;
-      const ry = ring === 1 ? 105 : ring === 2 ? 190 : 230;
-      const angle = (idx * 2.39996) % (Math.PI * 2);
-      map.set(n.id, {
-        x: Math.round(cx + Math.cos(angle) * rx),
-        y: Math.round(cy + Math.sin(angle) * ry),
-      });
+    }
+    return dist;
+  }, [selectedNodeId, baseVisibleIdSet, baseVisibleEdges]);
+
+  const displayedNodes = useMemo(() => {
+    if (!localNeighborhood || localDepth === 0) return combinedNodes;
+    return combinedNodes.filter((n) => {
+      const d = localNeighborhood.get(n.id);
+      return d !== undefined && d <= localDepth;
     });
-    return map;
-  }, [combinedNodes, customPos]);
+  }, [combinedNodes, localNeighborhood, localDepth]);
+
+  const displayedIdSet = useMemo(() => new Set(displayedNodes.map((n) => n.id)), [displayedNodes]);
+
+  const visibleEdges = useMemo(
+    () => baseVisibleEdges.filter((e) => displayedIdSet.has(e.source) && displayedIdSet.has(e.target)),
+    [baseVisibleEdges, displayedIdSet]
+  );
+
+  const selectedNode = useMemo(
+    () => combinedNodes.find((n) => n.id === selectedNodeId) || null,
+    [combinedNodes, selectedNodeId]
+  );
+
+  const moduleCounts = useMemo(() => {
+    const counts: Record<ArtModuleId, number> = {
+      literario: 0,
+      visual: 0,
+      musico: 0,
+      cinematico: 0,
+      casual: 0,
+      pontual: 0,
+    };
+    for (const n of displayedNodes) {
+      counts[n.module] = (counts[n.module] || 0) + 1;
+    }
+    return counts;
+  }, [displayedNodes]);
+
+  const nodePositions = useMemo(
+    () =>
+      computeStabilizedForceLayout(
+        displayedNodes,
+        visibleEdges,
+        localDepth > 0 ? selectedNodeId : null,
+        customPos
+      ),
+    [displayedNodes, visibleEdges, localDepth, selectedNodeId, customPos]
+  );
 
   const handleSvgMouseMove = (e: MouseEvent<SVGSVGElement>) => {
     if (!dragNodeId || !svgRef.current) return;
@@ -363,8 +616,81 @@ export function GraphAuditView({
               </div>
             </div>
 
+            {/* Selected Node & Grafo Local (1 ou 2 graus) Control Bar */}
+            {selectedNode && (
+              <div className="px-3.5 py-2 rounded-xl border border-[var(--cg-accent)]/40 bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <GitFork className="w-3.5 h-3.5 text-[var(--cg-accent-text)] shrink-0" />
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: selectedNode.color }}
+                  />
+                  <span className="font-semibold text-[var(--cg-ink)] truncate max-w-[220px]">
+                    {selectedNode.title}
+                  </span>
+                  <span className="text-[11px] font-mono text-[var(--cg-ink-muted)]">
+                    ({selectedNode.degree} {selectedNode.degree === 1 ? 'conexão' : 'conexões'})
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <div
+                    role="group"
+                    aria-label="Profundidade do Grafo Local"
+                    className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)]"
+                  >
+                    {(
+                      [
+                        { depth: 0 as const, label: 'Global' },
+                        { depth: 1 as const, label: 'Local · 1 grau' },
+                        { depth: 2 as const, label: 'Local · 2 graus' },
+                      ]
+                    ).map((opt) => (
+                      <button
+                        key={opt.depth}
+                        type="button"
+                        onClick={() => setLocalDepth(opt.depth)}
+                        className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                          localDepth === opt.depth
+                            ? 'bg-[var(--cg-accent)] text-white'
+                            : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (selectedNode.isNote) onSelectNote(selectedNode.id);
+                      else onJumpToModuleItem?.(selectedNode.module);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] hover:bg-[var(--cg-accent)] hover:text-white transition-colors text-[11px] font-medium"
+                  >
+                    <span>Abrir</span>
+                    <ArrowUpRight className="w-3 h-3" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedNodeId(null);
+                      setLocalDepth(0);
+                    }}
+                    title="Limpar seleção"
+                    aria-label="Limpar nó selecionado"
+                    className="p-1 rounded text-[var(--cg-ink-muted)] hover:text-white"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="bg-[var(--cg-sidebar)] border border-[var(--cg-border)] rounded-xl overflow-hidden">
-              {combinedNodes.length === 0 ? (
+              {displayedNodes.length === 0 ? (
                 <div className="h-[420px] flex items-center justify-center text-sm text-[var(--cg-ink-muted)] px-6 text-center">
                   Nenhum item para exibir com os filtros atuais.
                 </div>
@@ -375,14 +701,23 @@ export function GraphAuditView({
                   onMouseMove={handleSvgMouseMove}
                   onMouseUp={() => setDragNodeId(null)}
                   onMouseLeave={() => setDragNodeId(null)}
+                  onClick={(e) => {
+                    if (e.target === svgRef.current) {
+                      setSelectedNodeId(null);
+                      setLocalDepth(0);
+                    }
+                  }}
                   className="w-full h-[500px] block select-none"
                   role="img"
-                  aria-label={`Grafo global com ${combinedNodes.length} nós e ${visibleEdges.length} ligações`}
+                  aria-label={`Grafo com ${displayedNodes.length} nós e ${visibleEdges.length} ligações`}
                 >
                   {visibleEdges.map((e, i) => {
                     const s = nodePositions.get(e.source);
                     const t = nodePositions.get(e.target);
                     if (!s || !t) return null;
+                    const touchesSelected =
+                      selectedNodeId !== null &&
+                      (e.source === selectedNodeId || e.target === selectedNodeId);
                     return (
                       <line
                         key={`${e.source}-${e.target}-${i}`}
@@ -390,67 +725,162 @@ export function GraphAuditView({
                         y1={s.y}
                         x2={t.x}
                         y2={t.y}
-                        stroke={e.dashed ? '#EC4899' : 'var(--cg-border)'}
-                        strokeWidth={e.dashed ? '1.8' : '1.4'}
+                        stroke={
+                          touchesSelected
+                            ? 'var(--cg-accent)'
+                            : e.dashed
+                            ? '#EC4899'
+                            : 'var(--cg-border)'
+                        }
+                        strokeWidth={touchesSelected ? '2.2' : e.dashed ? '1.8' : '1.4'}
+                        strokeOpacity={selectedNodeId && !touchesSelected && localDepth === 0 ? 0.35 : 0.9}
                         strokeDasharray={e.dashed ? '5 4' : undefined}
                       />
                     );
                   })}
 
-                  {combinedNodes.map((node) => {
+                  {displayedNodes.map((node) => {
                     const pos = nodePositions.get(node.id);
                     if (!pos) return null;
                     const r = Math.min(13, 5.5 + node.degree * 1.15);
                     const matches = !normQ || normalizeText(node.title).includes(normQ);
+                    const isSelected = node.id === selectedNodeId;
+                    const bfsDist = localNeighborhood?.get(node.id);
+                    const isNeighbor = bfsDist !== undefined && bfsDist <= 1;
+                    const dimBySelection =
+                      selectedNodeId !== null && localDepth === 0 && !isNeighbor;
+                    const labelText =
+                      node.title.length > 22 ? `${node.title.slice(0, 21)}…` : node.title;
                     return (
                       <g
                         key={node.id}
-                        opacity={matches ? 1 : 0.2}
+                        opacity={!matches ? 0.18 : dimBySelection ? 0.45 : 1}
                         className="cursor-pointer group"
-                        onMouseDown={() => setDragNodeId(node.id)}
-                        onDoubleClick={() => {
+                        onMouseDown={(e) => {
+                          e.stopPropagation();
+                          setDragNodeId(node.id);
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedNodeId(node.id);
+                        }}
+                        onDoubleClick={(e) => {
+                          e.stopPropagation();
                           if (node.isNote) onSelectNote(node.id);
                           else onJumpToModuleItem?.(node.module);
                         }}
                       >
-                        <circle cx={pos.x} cy={pos.y} r={r + 5} fill="transparent" />
+                        <circle cx={pos.x} cy={pos.y} r={r + 6} fill="transparent" />
+                        {isSelected && (
+                          <circle
+                            cx={pos.x}
+                            cy={pos.y}
+                            r={r + 5}
+                            fill="none"
+                            stroke="var(--cg-accent)"
+                            strokeWidth="2"
+                            strokeDasharray="3 2"
+                          />
+                        )}
                         <circle
                           cx={pos.x}
                           cy={pos.y}
                           r={r}
                           fill={node.color}
-                          stroke="var(--cg-bg)"
-                          strokeWidth="1.5"
+                          stroke={isSelected ? '#FFFFFF' : 'var(--cg-bg)'}
+                          strokeWidth={isSelected ? '2' : '1.5'}
                         />
                         <text
                           x={pos.x}
                           y={pos.y + r + 14}
                           textAnchor="middle"
-                          className="text-[11px] fill-[var(--cg-ink)] group-hover:fill-[var(--cg-accent-text)]"
+                          style={{
+                            paintOrder: 'stroke',
+                            stroke: 'var(--cg-sidebar)',
+                            strokeWidth: '3.5px',
+                            strokeLinejoin: 'round',
+                          }}
+                          className={`text-[11px] ${
+                            isSelected
+                              ? 'fill-white font-semibold'
+                              : 'fill-[var(--cg-ink)] group-hover:fill-[var(--cg-accent-text)]'
+                          }`}
                         >
-                          {node.title.length > 22 ? `${node.title.slice(0, 21)}…` : node.title}
+                          {labelText}
                         </text>
                       </g>
                     );
                   })}
                 </svg>
               )}
-              <div className="px-4 py-2.5 border-t border-[var(--cg-border)] flex flex-wrap items-center justify-between gap-3 text-[11px] text-[var(--cg-ink-muted)]">
-                <div className="flex flex-wrap items-center gap-3">
-                  {(['mundo', 'personagem', 'historia', 'lugar'] as EntityType[]).map((t) => (
-                    <span key={t} className="inline-flex items-center gap-1.5">
-                      <span style={{ backgroundColor: NODE_COLORS[t] }} className="w-2.5 h-2.5 rounded-full" />
-                      {ENTITY_TYPE_LABELS[t]}
+
+              {/* Crisp Grouping Legend by Module Colors + Entity Subtypes */}
+              <div className="px-4 py-3 border-t border-[var(--cg-border)] space-y-2 text-[11px] text-[var(--cg-ink-muted)]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider mr-1 opacity-75">
+                      Módulos:
                     </span>
-                  ))}
-                  {(['visual', 'musico', 'cinematico'] as ArtModuleId[]).map((m) => (
-                    <span key={m} className="inline-flex items-center gap-1.5">
-                      <span style={{ backgroundColor: MODULE_COLORS[m] }} className="w-2.5 h-2.5 rounded-full" />
-                      {MODULE_LABELS[m]}
-                    </span>
-                  ))}
+                    <button
+                      type="button"
+                      onClick={() => setModuleFilter('todos')}
+                      className={`px-2 py-0.5 rounded-full border transition-colors ${
+                        moduleFilter === 'todos'
+                          ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)]/50 text-[var(--cg-ink)] font-medium'
+                          : 'border-[var(--cg-border)] hover:text-[var(--cg-ink)]'
+                      }`}
+                    >
+                      Todos ({displayedNodes.length})
+                    </button>
+                    {(
+                      ['literario', 'visual', 'musico', 'cinematico', 'casual', 'pontual'] as ArtModuleId[]
+                    ).map((m) => {
+                      const count = moduleCounts[m] || 0;
+                      const active = moduleFilter === m;
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setModuleFilter(active ? 'todos' : m)}
+                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border transition-colors ${
+                            active
+                              ? 'bg-white/[0.08] border-white/30 text-white font-medium'
+                              : 'border-[var(--cg-border)] hover:border-white/25 hover:text-[var(--cg-ink)]'
+                          }`}
+                        >
+                          <span
+                            style={{ backgroundColor: MODULE_COLORS[m] }}
+                            className="w-2 h-2 rounded-full"
+                          />
+                          <span>{MODULE_LABELS[m]}</span>
+                          <span className="font-mono text-[10px] opacity-65 tabular-nums">
+                            {count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <span className="text-[10px] opacity-75">
+                    Clique para Grafo Local · arraste para mover · clique duplo para abrir
+                  </span>
                 </div>
-                <span>Arraste para mover · clique duplo para abrir</span>
+
+                <div className="flex flex-wrap items-center gap-3 pt-1 border-t border-[var(--cg-border)]/50">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider opacity-75">
+                    Literário:
+                  </span>
+                  {(['mundo', 'personagem', 'historia', 'lugar', 'faccao', 'artefato'] as EntityType[]).map(
+                    (t) => (
+                      <span key={t} className="inline-flex items-center gap-1.5">
+                        <span
+                          style={{ backgroundColor: NODE_COLORS[t] }}
+                          className="w-2 h-2 rounded-full"
+                        />
+                        <span>{ENTITY_TYPE_LABELS[t]}</span>
+                      </span>
+                    )
+                  )}
+                </div>
               </div>
             </div>
           </div>

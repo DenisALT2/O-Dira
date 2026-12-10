@@ -2,16 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
+  ArrowLeftRight,
   ArrowRight,
   ArrowUp,
   Award,
   BookOpen,
   Compass,
+  HardDrive,
   Heart,
   RotateCcw,
   Search,
   ShoppingBag,
   Sparkles,
+  Star,
   Swords,
 } from 'lucide-react';
 import { casualSfx } from '../../utils/casualAudio';
@@ -27,6 +30,7 @@ import {
   createInitialPocketState,
   getEffectiveRouteGrid,
   getSpecies,
+  getTypeMultiplier,
   healParty,
   movePlayerOnRoute,
   travelToRoute,
@@ -44,6 +48,29 @@ interface PocketRoutesGameProps {
 }
 
 const STORAGE_KEY = 'odira_pocket_routes_kanto151_v2';
+const SHINY_STORAGE_KEY = 'odira_pocket_routes_shiny_v1';
+const SHINY_CHANCE = 1 / 32;
+
+interface ShinyRegistry {
+  uids: string[];
+  speciesIds: string[];
+}
+
+function loadShinyRegistry(): ShinyRegistry {
+  try {
+    const raw = localStorage.getItem(SHINY_STORAGE_KEY);
+    if (!raw) return { uids: [], speciesIds: [] };
+    const parsed = JSON.parse(raw) as Partial<ShinyRegistry>;
+    return {
+      uids: Array.isArray(parsed.uids) ? parsed.uids.filter((v): v is string => typeof v === 'string') : [],
+      speciesIds: Array.isArray(parsed.speciesIds)
+        ? parsed.speciesIds.filter((v): v is string => typeof v === 'string')
+        : [],
+    };
+  } catch {
+    return { uids: [], speciesIds: [] };
+  }
+}
 
 interface BiomeTheme {
   groundA: string;
@@ -239,7 +266,11 @@ export function PocketRoutesGame({
   onRecordDexCaught,
 }: PocketRoutesGameProps) {
   const [game, setGame] = useState<PocketGameState>(() => loadSavedGame());
+  const [shinyReg, setShinyReg] = useState<ShinyRegistry>(() => loadShinyRegistry());
+  const [wildShinyUid, setWildShinyUid] = useState<string | null>(null);
   const [sideTab, setSideTab] = useState<'equipe' | 'dex' | 'loja'>('equipe');
+  const [teamSubTab, setTeamSubTab] = useState<'party' | 'pc'>('party');
+  const [swapStorageUid, setSwapStorageUid] = useState<string | null>(null);
   const [dexFilter, setDexFilter] = useState<'all' | 'caught' | 'seen'>('all');
   const [dexQuery, setDexQuery] = useState('');
   const [battleSubMenu, setBattleSubMenu] = useState<'moves' | 'bag' | 'party'>('moves');
@@ -251,12 +282,19 @@ export function PocketRoutesGame({
   } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const vfxTimerRef = useRef<number | null>(null);
   const gameRef = useRef(game);
   gameRef.current = game;
   const visualPosRef = useRef({ x: game.playerX, y: game.playerY, stepPhase: 0 });
 
   const onRecordRef = useRef(onRecordDexCaught);
   onRecordRef.current = onRecordDexCaught;
+
+  useEffect(() => {
+    return () => {
+      if (vfxTimerRef.current !== null) window.clearTimeout(vfxTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -269,6 +307,37 @@ export function PocketRoutesGame({
     }
   }, [game, bestDexCaught]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(SHINY_STORAGE_KEY, JSON.stringify(shinyReg));
+    } catch {
+      // ignore quota
+    }
+  }, [shinyReg]);
+
+  const isMonShiny = useCallback(
+    (uid: string) => wildShinyUid === uid || shinyReg.uids.includes(uid),
+    [shinyReg.uids, wildShinyUid]
+  );
+
+  // Per-route capture progress (X/Y unique wild species caught on each of the 8 Kanto routes)
+  const routeCaptureProgress = useMemo(() => {
+    const caughtSet = new Set(game.caughtIds);
+    const map = {} as Record<RouteMapId, { caught: number; total: number; pct: number }>;
+    for (const rid of ROUTE_ORDER) {
+      const def = ROUTE_MAPS[rid];
+      const uniqueSpecies = Array.from(new Set(def.encounters.map((e) => e.speciesId)));
+      const caught = uniqueSpecies.filter((id) => caughtSet.has(id)).length;
+      const total = uniqueSpecies.length;
+      map[rid] = {
+        caught,
+        total,
+        pct: total > 0 ? Math.round((caught / total) * 100) : 0,
+      };
+    }
+    return map;
+  }, [game.caughtIds]);
+
   // Snap visual coordinates when changing map
   useEffect(() => {
     visualPosRef.current.x = game.playerX;
@@ -280,6 +349,23 @@ export function PocketRoutesGame({
       if (!prev.starterChosen || prev.battle) return prev;
       const next = movePlayerOnRoute(prev, dx, dy);
       if (next.battle && !prev.battle) {
+        if (next.battle.kind === 'wild') {
+          const foe = next.battle.enemyParty[0];
+          if (foe && Math.random() < SHINY_CHANCE) {
+            setWildShinyUid(foe.uid);
+            casualSfx.victory();
+            return {
+              ...next,
+              battle: {
+                ...next.battle,
+                log: `✨ Brilho raro! Um ${foe.nickname} SHINY ★ (Nv.${foe.level}) selvagem apareceu!`,
+              },
+            };
+          }
+          setWildShinyUid(null);
+        } else {
+          setWildShinyUid(null);
+        }
         casualSfx.check();
       } else if (next.mapId !== prev.mapId) {
         casualSfx.switch();
@@ -653,17 +739,20 @@ export function PocketRoutesGame({
   }, [dexFilter, dexQuery, game.caughtIds, game.seenIds]);
 
   const triggerVfx = (target: 'enemy' | 'player', color: string, label: string) => {
+    if (vfxTimerRef.current !== null) window.clearTimeout(vfxTimerRef.current);
     setHitTarget(target);
     setVfxBurst({ target, color, label });
-    setTimeout(() => {
+    vfxTimerRef.current = window.setTimeout(() => {
       setHitTarget('none');
       setVfxBurst(null);
+      vfxTimerRef.current = null;
     }, 360);
   };
 
   const finishVictory = (prev: PocketGameState): PocketGameState => {
     const b = prev.battle;
     if (!b) return prev;
+    setWildShinyUid(null);
     const defeatedTrainers =
       b.trainerId && !prev.defeatedTrainers.includes(b.trainerId)
         ? [...prev.defeatedTrainers, b.trainerId]
@@ -884,10 +973,19 @@ export function PocketRoutesGame({
 
     if (caught) {
       casualSfx.victory();
-      triggerVfx('enemy', '#FACC15', 'CAPTURADO!');
+      const caughtIsShiny = wildShinyUid === enemy.uid;
+      triggerVfx('enemy', '#FACC15', caughtIsShiny ? '★ SHINY CAPTURADO!' : 'CAPTURADO!');
       const caughtIds = Array.from(new Set([...game.caughtIds, enemy.speciesId]));
       const intoParty = game.party.length < 6;
       const sp = getSpecies(enemy.speciesId);
+      if (caughtIsShiny) {
+        setShinyReg((prev) => ({
+          uids: prev.uids.includes(enemy.uid) ? prev.uids : [...prev.uids, enemy.uid],
+          speciesIds: prev.speciesIds.includes(enemy.speciesId)
+            ? prev.speciesIds
+            : [...prev.speciesIds, enemy.speciesId],
+        }));
+      }
       setGame({
         ...game,
         inventory: nextInventory,
@@ -898,8 +996,10 @@ export function PocketRoutesGame({
           ...game.battle,
           phase: 'caught',
           ballShakes: 3,
-          log: `Gotcha! #${String(sp.dexNumber).padStart(3, '0')} ${enemy.nickname} (Nv.${enemy.level}) foi capturado${
-            intoParty ? ' e entrou na sua equipe!' : ' e salvo no PC (Pokédex)!'
+          log: `Gotcha! #${String(sp.dexNumber).padStart(3, '0')} ${enemy.nickname}${
+            caughtIsShiny ? ' ★ SHINY' : ''
+          } (Nv.${enemy.level}) foi capturado${
+            intoParty ? ' e entrou na sua equipe!' : ' e salvo no PC Box!'
           }`,
         },
       });
@@ -955,7 +1055,74 @@ export function PocketRoutesGame({
   const handleFlee = () => {
     if (!game.battle || game.battle.kind !== 'wild') return;
     casualSfx.move();
+    setWildShinyUid(null);
     setGame({ ...game, battle: null, toast: 'Você fugiu com segurança para a trilha.' });
+  };
+
+  const handleDepositToPc = (partyIdx: number) => {
+    if (game.battle || game.party.length <= 1) return;
+    const mon = game.party[partyIdx];
+    if (!mon) return;
+    casualSfx.switch();
+    setSwapStorageUid(null);
+    setGame((prev) => {
+      if (prev.party.length <= 1) return prev;
+      const nextParty = prev.party.filter((_, i) => i !== partyIdx);
+      return {
+        ...prev,
+        party: nextParty,
+        storage: [...prev.storage, mon],
+        toast: `${mon.nickname} foi transferido para o PC Box.`,
+      };
+    });
+  };
+
+  const handleWithdrawFromPc = (storageUid: string) => {
+    if (game.battle || game.party.length >= 6) return;
+    const mon = game.storage.find((m) => m.uid === storageUid);
+    if (!mon) return;
+    casualSfx.match();
+    setSwapStorageUid(null);
+    setGame((prev) => {
+      if (prev.party.length >= 6) return prev;
+      return {
+        ...prev,
+        party: [...prev.party, mon],
+        storage: prev.storage.filter((m) => m.uid !== storageUid),
+        toast: `${mon.nickname} entrou na sua Equipe Ativa!`,
+      };
+    });
+  };
+
+  const handleSwapWithPc = (partyIdx: number, storageUid: string) => {
+    if (game.battle) return;
+    const partyMon = game.party[partyIdx];
+    const boxMon = game.storage.find((m) => m.uid === storageUid);
+    if (!partyMon || !boxMon) return;
+    casualSfx.switch();
+    setSwapStorageUid(null);
+    setGame((prev) => ({
+      ...prev,
+      party: prev.party.map((m, i) => (i === partyIdx ? boxMon : m)),
+      storage: prev.storage.map((m) => (m.uid === storageUid ? partyMon : m)),
+      toast: `Trocou ${partyMon.nickname} por ${boxMon.nickname} do PC Box!`,
+    }));
+  };
+
+  const handleSetPartyLead = (partyIdx: number) => {
+    if (game.battle || partyIdx <= 0 || partyIdx >= game.party.length) return;
+    casualSfx.click();
+    setGame((prev) => {
+      const next = [...prev.party];
+      const [chosen] = next.splice(partyIdx, 1);
+      if (!chosen) return prev;
+      next.unshift(chosen);
+      return {
+        ...prev,
+        party: next,
+        toast: `${chosen.nickname} agora lidera sua equipe!`,
+      };
+    });
   };
 
   const handleBuyItem = (
@@ -1096,6 +1263,10 @@ export function PocketRoutesGame({
             type="button"
             onClick={() => {
               localStorage.removeItem(STORAGE_KEY);
+              localStorage.removeItem(SHINY_STORAGE_KEY);
+              setShinyReg({ uids: [], speciesIds: [] });
+              setWildShinyUid(null);
+              setSwapStorageUid(null);
               setGame(createInitialPocketState());
             }}
             aria-label="Nova aventura"
@@ -1132,112 +1303,169 @@ export function PocketRoutesGame({
                 </svg>
 
                 {/* Enemy Row (Status Plate Left + Sprite Right) */}
-                <div className="relative z-10 flex items-start justify-between gap-4">
-                  <div className="w-64 rounded-xl bg-slate-950/85 border border-slate-700/80 px-3.5 py-2.5 space-y-1.5 shadow-lg">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-white truncate">
-                        #{String(getSpecies(enemyMon.speciesId).dexNumber).padStart(3, '0')}{' '}
-                        {enemyMon.nickname}
-                      </span>
-                      <span className="font-mono text-amber-300 shrink-0 ml-1">
-                        Nv.{enemyMon.level}
-                      </span>
-                    </div>
-                    <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+                {(() => {
+                  const enemyShiny = isMonShiny(enemyMon.uid);
+                  const enemySp = getSpecies(enemyMon.speciesId);
+                  return (
+                    <div className="relative z-10 flex items-start justify-between gap-4">
                       <div
-                        className={`h-full transition-all duration-300 ${hpBarColor(enemyMon.hp, enemyMon.maxHp)}`}
-                        style={{ width: `${Math.max(0, (enemyMon.hp / enemyMon.maxHp) * 100)}%` }}
-                      />
-                    </div>
-                    <div className="flex justify-between text-[11px] font-mono text-slate-300 tabular-nums">
-                      <span>
-                        HP {enemyMon.hp}/{enemyMon.maxHp}
-                      </span>
-                      <span style={{ color: TYPE_COLORS[getSpecies(enemyMon.speciesId).type] }}>
-                        {getSpecies(enemyMon.speciesId).type}
-                        {getSpecies(enemyMon.speciesId).secondaryType
-                          ? `/${getSpecies(enemyMon.speciesId).secondaryType}`
-                          : ''}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="relative flex flex-col items-center mr-4 sm:mr-10 mt-1">
-                    <div
-                      className={`absolute bottom-1 w-36 h-8 rounded-full bg-gradient-to-b ${currentTheme.platformGrad} border border-white/20 shadow-lg`}
-                    />
-                    {vfxBurst?.target === 'enemy' && (
-                      <div
-                        className="absolute -top-3 z-20 px-2.5 py-0.5 rounded-md font-mono text-xs font-extrabold text-slate-950 shadow-lg animate-bounce"
-                        style={{ backgroundColor: vfxBurst.color }}
+                        className={`w-64 rounded-xl bg-slate-950/85 border px-3.5 py-2.5 space-y-1.5 shadow-lg ${
+                          enemyShiny ? 'border-amber-400/80 shadow-amber-500/20' : 'border-slate-700/80'
+                        }`}
                       >
-                        {vfxBurst.label}
+                        <div className="flex items-center justify-between text-xs gap-1">
+                          <span className="font-bold text-white truncate inline-flex items-center gap-1">
+                            #{String(enemySp.dexNumber).padStart(3, '0')} {enemyMon.nickname}
+                            {enemyShiny && (
+                              <span
+                                title="Pokémon Shiny raro!"
+                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-300/70 text-[9px] font-black text-amber-300 shrink-0"
+                              >
+                                <Sparkles className="w-2.5 h-2.5" />★
+                              </span>
+                            )}
+                          </span>
+                          <span className="font-mono text-amber-300 shrink-0 ml-1">
+                            Nv.{enemyMon.level}
+                          </span>
+                        </div>
+                        <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full transition-all duration-300 ${hpBarColor(enemyMon.hp, enemyMon.maxHp)}`}
+                            style={{ width: `${Math.max(0, (enemyMon.hp / enemyMon.maxHp) * 100)}%` }}
+                          />
+                        </div>
+                        <div className="flex justify-between text-[11px] font-mono text-slate-300 tabular-nums">
+                          <span>
+                            HP {enemyMon.hp}/{enemyMon.maxHp}
+                          </span>
+                          <span style={{ color: TYPE_COLORS[enemySp.type] }}>
+                            {enemySp.type}
+                            {enemySp.secondaryType ? `/${enemySp.secondaryType}` : ''}
+                          </span>
+                        </div>
                       </div>
-                    )}
-                    <div className="relative z-10">
-                      <KantoSpriteRenderer
-                        species={getSpecies(enemyMon.speciesId)}
-                        size={132}
-                        hit={hitTarget === 'enemy'}
-                        animateIdle
-                      />
+
+                      <div className="relative flex flex-col items-center mr-4 sm:mr-10 mt-1">
+                        <div
+                          className={`absolute bottom-1 w-36 h-8 rounded-full bg-gradient-to-b ${currentTheme.platformGrad} border border-white/20 shadow-lg`}
+                        />
+                        {enemyShiny && (
+                          <span className="absolute -top-2 -right-2 z-20 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black shadow-lg animate-pulse">
+                            <Sparkles className="w-3 h-3" />★ SHINY
+                          </span>
+                        )}
+                        {vfxBurst?.target === 'enemy' && (
+                          <div
+                            className="absolute -top-3 z-20 px-2.5 py-0.5 rounded-md font-mono text-xs font-extrabold text-slate-950 shadow-lg animate-bounce"
+                            style={{ backgroundColor: vfxBurst.color }}
+                          >
+                            {vfxBurst.label}
+                          </div>
+                        )}
+                        <div
+                          className="relative z-10"
+                          style={
+                            enemyShiny
+                              ? {
+                                  filter:
+                                    'hue-rotate(38deg) saturate(1.35) drop-shadow(0 0 10px rgba(251,191,36,0.75))',
+                                }
+                              : undefined
+                          }
+                        >
+                          <KantoSpriteRenderer
+                            species={enemySp}
+                            size={132}
+                            hit={hitTarget === 'enemy'}
+                            animateIdle
+                          />
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
+                  );
+                })()}
 
                 {/* Player Row (Sprite Left + Status Plate Right) */}
-                <div className="relative z-10 flex items-end justify-between gap-4">
-                  <div className="relative flex flex-col items-center ml-4 sm:ml-10">
-                    <div
-                      className={`absolute bottom-1 w-40 h-9 rounded-full bg-gradient-to-b ${currentTheme.platformGrad} border border-white/20 shadow-lg`}
-                    />
-                    {vfxBurst?.target === 'player' && (
-                      <div
-                        className="absolute -top-3 z-20 px-2.5 py-0.5 rounded-md font-mono text-xs font-extrabold text-slate-950 shadow-lg animate-bounce"
-                        style={{ backgroundColor: vfxBurst.color }}
-                      >
-                        {vfxBurst.label}
+                {(() => {
+                  const playerShiny = isMonShiny(activeMon.uid);
+                  const playerSp = getSpecies(activeMon.speciesId);
+                  return (
+                    <div className="relative z-10 flex items-end justify-between gap-4">
+                      <div className="relative flex flex-col items-center ml-4 sm:ml-10">
+                        <div
+                          className={`absolute bottom-1 w-40 h-9 rounded-full bg-gradient-to-b ${currentTheme.platformGrad} border border-white/20 shadow-lg`}
+                        />
+                        {vfxBurst?.target === 'player' && (
+                          <div
+                            className="absolute -top-3 z-20 px-2.5 py-0.5 rounded-md font-mono text-xs font-extrabold text-slate-950 shadow-lg animate-bounce"
+                            style={{ backgroundColor: vfxBurst.color }}
+                          >
+                            {vfxBurst.label}
+                          </div>
+                        )}
+                        <div
+                          className="relative z-10"
+                          style={
+                            playerShiny
+                              ? {
+                                  filter:
+                                    'hue-rotate(38deg) saturate(1.35) drop-shadow(0 0 10px rgba(251,191,36,0.75))',
+                                }
+                              : undefined
+                          }
+                        >
+                          <KantoSpriteRenderer
+                            species={playerSp}
+                            size={140}
+                            flip
+                            hit={hitTarget === 'player'}
+                          />
+                        </div>
                       </div>
-                    )}
-                    <div className="relative z-10">
-                      <KantoSpriteRenderer
-                        species={getSpecies(activeMon.speciesId)}
-                        size={140}
-                        flip
-                        hit={hitTarget === 'player'}
-                      />
-                    </div>
-                  </div>
 
-                  <div className="w-64 rounded-xl bg-slate-950/85 border border-slate-700/80 px-3.5 py-2.5 space-y-1.5 shadow-lg">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-white truncate">{activeMon.nickname}</span>
-                      <span className="font-mono text-emerald-300">Nv.{activeMon.level}</span>
-                    </div>
-                    <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
                       <div
-                        className={`h-full transition-all duration-300 ${hpBarColor(activeMon.hp, activeMon.maxHp)}`}
-                        style={{ width: `${Math.max(0, (activeMon.hp / activeMon.maxHp) * 100)}%` }}
-                      />
+                        className={`w-64 rounded-xl bg-slate-950/85 border px-3.5 py-2.5 space-y-1.5 shadow-lg ${
+                          playerShiny ? 'border-amber-400/80' : 'border-slate-700/80'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-xs gap-1">
+                          <span className="font-bold text-white truncate inline-flex items-center gap-1">
+                            {activeMon.nickname}
+                            {playerShiny && (
+                              <span className="inline-flex items-center gap-0.5 px-1 rounded bg-amber-400/20 border border-amber-300/60 text-[9px] font-black text-amber-300">
+                                <Sparkles className="w-2.5 h-2.5" />★
+                              </span>
+                            )}
+                          </span>
+                          <span className="font-mono text-emerald-300">Nv.{activeMon.level}</span>
+                        </div>
+                        <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full transition-all duration-300 ${hpBarColor(activeMon.hp, activeMon.maxHp)}`}
+                            style={{ width: `${Math.max(0, (activeMon.hp / activeMon.maxHp) * 100)}%` }}
+                          />
+                        </div>
+                        <div className="w-full h-1 bg-slate-800 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-sky-400 transition-all duration-300"
+                            style={{
+                              width: `${Math.min(100, (activeMon.xp / Math.max(1, activeMon.xpToNext)) * 100)}%`,
+                            }}
+                          />
+                        </div>
+                        <div className="flex justify-between text-[11px] font-mono text-slate-300 tabular-nums">
+                          <span>
+                            HP {activeMon.hp}/{activeMon.maxHp}
+                          </span>
+                          <span>
+                            XP {activeMon.xp}/{activeMon.xpToNext}
+                          </span>
+                        </div>
+                      </div>
                     </div>
-                    <div className="w-full h-1 bg-slate-800 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-sky-400 transition-all duration-300"
-                        style={{
-                          width: `${Math.min(100, (activeMon.xp / Math.max(1, activeMon.xpToNext)) * 100)}%`,
-                        }}
-                      />
-                    </div>
-                    <div className="flex justify-between text-[11px] font-mono text-slate-300 tabular-nums">
-                      <span>
-                        HP {activeMon.hp}/{activeMon.maxHp}
-                      </span>
-                      <span>
-                        XP {activeMon.xp}/{activeMon.xpToNext}
-                      </span>
-                    </div>
-                  </div>
-                </div>
+                  );
+                })()}
               </div>
 
               {/* Battle Dialogue Log */}
@@ -1257,15 +1485,16 @@ export function PocketRoutesGame({
               ) : battle.phase === 'defeat' ? (
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    setWildShinyUid(null);
                     setGame((prev) => ({
                       ...healParty(prev),
                       mapId: 'pallet_town',
                       playerX: 6,
                       playerY: 5,
                       battle: null,
-                    }))
-                  }
+                    }));
+                  }}
                   className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm cursor-pointer"
                 >
                   Voltar ao Centro Pokémon (Vila Pallet)
@@ -1319,22 +1548,60 @@ export function PocketRoutesGame({
 
                   {battleSubMenu === 'moves' && (
                     <div className="grid grid-cols-2 gap-2">
-                      {getSpecies(activeMon.speciesId).moves.map((mv) => (
-                        <button
-                          key={mv.id}
-                          type="button"
-                          onClick={() => handleUseMove(mv)}
-                          className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-slate-800/95 hover:bg-slate-700 border border-slate-700 text-left transition-colors cursor-pointer"
-                        >
-                          <div>
-                            <div className="text-xs font-bold text-white">{mv.name}</div>
-                            <div className="text-[11px]" style={{ color: TYPE_COLORS[mv.type] }}>
-                              {mv.type} · {mv.kind === 'heal' ? 'Cura' : `Poder ${mv.power}`}
+                      {getSpecies(activeMon.speciesId).moves.map((mv) => {
+                        const enemySp = getSpecies(enemyMon.speciesId);
+                        const mult =
+                          mv.kind === 'attack'
+                            ? getTypeMultiplier(mv.type, enemySp.type, enemySp.secondaryType)
+                            : 1;
+                        const effBadge =
+                          mv.kind !== 'attack'
+                            ? null
+                            : mult >= 2
+                              ? {
+                                  label: `Super efetivo ${mult}×`,
+                                  cls: 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300',
+                                }
+                              : mult <= 0.35
+                                ? {
+                                    label: 'Sem efeito',
+                                    cls: 'bg-slate-700/70 border-slate-500/50 text-slate-300',
+                                  }
+                                : mult < 1
+                                  ? {
+                                      label: `Pouco efetivo ${mult}×`,
+                                      cls: 'bg-amber-500/15 border-amber-400/45 text-amber-300',
+                                    }
+                                  : null;
+
+                        return (
+                          <button
+                            key={mv.id}
+                            type="button"
+                            onClick={() => handleUseMove(mv)}
+                            className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-slate-800/95 hover:bg-slate-700 border border-slate-700 text-left transition-colors cursor-pointer"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-xs font-bold text-white truncate">
+                                  {mv.name}
+                                </span>
+                                {effBadge && (
+                                  <span
+                                    className={`px-1.5 py-[1px] rounded border text-[9.5px] font-semibold leading-tight whitespace-nowrap ${effBadge.cls}`}
+                                  >
+                                    {effBadge.label}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px]" style={{ color: TYPE_COLORS[mv.type] }}>
+                                {mv.type} · {mv.kind === 'heal' ? 'Cura' : `Poder ${mv.power}`}
+                              </div>
                             </div>
-                          </div>
-                          <Swords className="w-3.5 h-3.5 text-slate-400" />
-                        </button>
-                      ))}
+                            <Swords className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
 
@@ -1380,56 +1647,116 @@ export function PocketRoutesGame({
 
                   {battleSubMenu === 'party' && (
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      {game.party.map((mon, idx) => (
-                        <button
-                          key={mon.uid}
-                          type="button"
-                          disabled={mon.hp <= 0 || idx === battle.activePartyIndex}
-                          onClick={() => handleSwitchParty(idx)}
-                          className="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-45 text-left text-xs cursor-pointer"
-                        >
-                          <KantoSpriteRenderer species={getSpecies(mon.speciesId)} size={34} />
-                          <div className="min-w-0">
-                            <div className="font-semibold text-white truncate">
-                              {mon.nickname} Nv.{mon.level}
+                      {game.party.map((mon, idx) => {
+                        const shiny = isMonShiny(mon.uid);
+                        return (
+                          <button
+                            key={mon.uid}
+                            type="button"
+                            disabled={mon.hp <= 0 || idx === battle.activePartyIndex}
+                            onClick={() => handleSwitchParty(idx)}
+                            className="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-45 text-left text-xs cursor-pointer"
+                          >
+                            <div style={shiny ? { filter: 'hue-rotate(38deg) saturate(1.35)' } : undefined}>
+                              <KantoSpriteRenderer species={getSpecies(mon.speciesId)} size={34} />
                             </div>
-                            <div className="text-emerald-300 font-mono">
-                              HP {mon.hp}/{mon.maxHp}
+                            <div className="min-w-0">
+                              <div className="font-semibold text-white truncate">
+                                {mon.nickname} {shiny ? '★ ' : ''}Nv.{mon.level}
+                              </div>
+                              <div className="text-emerald-300 font-mono">
+                                HP {mon.hp}/{mon.maxHp}
+                              </div>
                             </div>
-                          </div>
-                        </button>
-                      ))}
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
               )}
             </div>
           ) : (
-            /* OVERWORLD MAP VIEW + QUICK KANTO ROUTE BAR */
+            /* OVERWORLD MAP VIEW + QUICK KANTO ROUTE BAR WITH CAPTURE PROGRESS */
             <>
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 shrink-0">
-                <Compass className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                {ROUTE_ORDER.map((rid: RouteMapId) => {
-                  const r = ROUTE_MAPS[rid];
-                  const active = game.mapId === rid;
+              <div className="space-y-1.5 shrink-0">
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  <Compass className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  {ROUTE_ORDER.map((rid: RouteMapId) => {
+                    const r = ROUTE_MAPS[rid];
+                    const active = game.mapId === rid;
+                    const prog = routeCaptureProgress[rid];
+                    const complete = prog.total > 0 && prog.caught >= prog.total;
+                    return (
+                      <button
+                        key={rid}
+                        type="button"
+                        onClick={() => {
+                          casualSfx.switch();
+                          setGame((prev) => travelToRoute(prev, rid));
+                        }}
+                        title={`${r.name}: ${prog.caught}/${prog.total} espécies capturadas`}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer flex flex-col gap-0.5 ${
+                          active
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-900/80 text-slate-300 hover:bg-slate-800'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <span>{r.shortName}</span>
+                          <span
+                            className={`text-[9.5px] font-mono tabular-nums ${
+                              complete
+                                ? 'text-amber-300 font-bold'
+                                : active
+                                  ? 'text-emerald-100'
+                                  : 'text-slate-400'
+                            }`}
+                          >
+                            {prog.caught}/{prog.total}
+                            {complete ? ' ★' : ''}
+                          </span>
+                        </div>
+                        <div className="w-full h-1 rounded-full bg-black/35 overflow-hidden">
+                          <div
+                            className={`h-full transition-all duration-300 ${
+                              complete ? 'bg-amber-300' : active ? 'bg-white/90' : 'bg-emerald-400'
+                            }`}
+                            style={{ width: `${prog.pct}%` }}
+                          />
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Active Route Capture Progress Strip */}
+                {(() => {
+                  const prog = routeCaptureProgress[game.mapId];
+                  const complete = prog.total > 0 && prog.caught >= prog.total;
                   return (
-                    <button
-                      key={rid}
-                      type="button"
-                      onClick={() => {
-                        casualSfx.switch();
-                        setGame((prev) => travelToRoute(prev, rid));
-                      }}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-slate-900/80 text-slate-300 hover:bg-slate-800'
-                      }`}
-                    >
-                      {r.shortName}
-                    </button>
+                    <div className="flex items-center gap-2.5 px-2.5 py-1 rounded-lg bg-[#0B1410] border border-emerald-950/90 text-[11px]">
+                      <span className="text-slate-400 whitespace-nowrap">
+                        Captura na rota:
+                      </span>
+                      <div className="flex-1 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                        <div
+                          className={`h-full transition-all duration-300 ${
+                            complete ? 'bg-amber-400' : 'bg-emerald-500'
+                          }`}
+                          style={{ width: `${prog.pct}%` }}
+                        />
+                      </div>
+                      <span
+                        className={`font-mono font-semibold tabular-nums whitespace-nowrap ${
+                          complete ? 'text-amber-300' : 'text-emerald-300'
+                        }`}
+                      >
+                        {prog.caught}/{prog.total} espécies capturadas
+                      </span>
+                    </div>
                   );
-                })}
+                })()}
               </div>
 
               <div className="flex-1 min-h-0 flex items-center justify-center bg-[#09110D] rounded-2xl border border-emerald-950 p-2.5">
@@ -1491,7 +1818,7 @@ export function PocketRoutesGame({
           )}
         </div>
 
-        {/* Right Side Panel: Equipe / Pokédex 151 / Loja */}
+        {/* Right Side Panel: Equipe + PC Box / Pokédex 151 / Loja */}
         <div className="lg:col-span-4 flex flex-col min-h-0 bg-[#101A15] p-4 gap-3">
           <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-950/75 border border-emerald-950 shrink-0">
             <button
@@ -1533,54 +1860,230 @@ export function PocketRoutesGame({
           </div>
 
           {sideTab === 'equipe' && (
-            <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
-              {game.party.map((mon) => {
-                const sp = getSpecies(mon.speciesId);
-                return (
-                  <div
-                    key={mon.uid}
-                    className="flex items-center gap-3 p-2.5 rounded-xl border border-emerald-950 bg-[#0B120E]"
-                  >
-                    <KantoSpriteRenderer species={sp} size={54} />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-white truncate">
-                          #{String(sp.dexNumber).padStart(3, '0')} {mon.nickname}
-                        </span>
-                        <span className="font-mono text-emerald-300">Nv.{mon.level}</span>
-                      </div>
-                      <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden my-1.5">
-                        <div
-                          className={`h-full ${hpBarColor(mon.hp, mon.maxHp)}`}
-                          style={{ width: `${Math.max(0, (mon.hp / mon.maxHp) * 100)}%` }}
-                        />
-                      </div>
-                      <div className="flex justify-between text-[11px] text-slate-400 font-mono tabular-nums">
-                        <span>
-                          HP {mon.hp}/{mon.maxHp}
-                        </span>
-                        <span style={{ color: TYPE_COLORS[sp.type] }}>{sp.type}</span>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-
-              <div className="pt-2 border-t border-emerald-950 grid grid-cols-2 gap-1.5 text-xs text-slate-300 tabular-nums">
-                <div className="flex items-center gap-1.5">
-                  <PokeballIconSvg variant="pokeball" size={16} />
-                  <span>Pokébola: {game.inventory.pokeball}</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <PokeballIconSvg variant="superball" size={16} />
-                  <span>Super: {game.inventory.superball}</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <PokeballIconSvg variant="ultraball" size={16} />
-                  <span>Ultra: {game.inventory.ultraball}</span>
-                </div>
-                <div>Poções: {game.inventory.potion}</div>
+            <div className="flex-1 min-h-0 flex flex-col gap-2">
+              {/* Active Party / PC Box Switcher */}
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setTeamSubTab('party')}
+                  className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                    teamSubTab === 'party'
+                      ? 'bg-emerald-600/25 border-emerald-500/50 text-emerald-200'
+                      : 'bg-[#0B120E] border-emerald-950 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Equipe Ativa ({game.party.length}/6)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTeamSubTab('pc')}
+                  className={`flex-1 inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                    teamSubTab === 'pc'
+                      ? 'bg-sky-600/25 border-sky-500/50 text-sky-200'
+                      : 'bg-[#0B120E] border-emerald-950 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <HardDrive className="w-3 h-3" />
+                  <span>PC Box ({game.storage.length})</span>
+                </button>
               </div>
+
+              {swapStorageUid && (
+                <div className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/50 text-[11px] text-amber-200 flex items-center justify-between gap-2 shrink-0">
+                  <span>Clique em um Pokémon da Equipe Ativa para trocar!</span>
+                  <button
+                    type="button"
+                    onClick={() => setSwapStorageUid(null)}
+                    className="text-[10px] underline text-amber-300 cursor-pointer shrink-0"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              )}
+
+              {teamSubTab === 'party' ? (
+                <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+                  {game.party.map((mon, idx) => {
+                    const sp = getSpecies(mon.speciesId);
+                    const shiny = isMonShiny(mon.uid);
+                    return (
+                      <div
+                        key={mon.uid}
+                        onClick={() => {
+                          if (swapStorageUid && !battle) handleSwapWithPc(idx, swapStorageUid);
+                        }}
+                        className={`flex items-center gap-2.5 p-2.5 rounded-xl border bg-[#0B120E] transition-colors ${
+                          swapStorageUid
+                            ? 'border-amber-400/70 hover:bg-amber-950/30 cursor-pointer'
+                            : shiny
+                              ? 'border-amber-500/55'
+                              : 'border-emerald-950'
+                        }`}
+                      >
+                        <div
+                          className="relative shrink-0"
+                          style={shiny ? { filter: 'hue-rotate(38deg) saturate(1.35)' } : undefined}
+                        >
+                          <KantoSpriteRenderer species={sp} size={50} />
+                          {shiny && (
+                            <span
+                              title="Shiny"
+                              className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center text-[9px] font-black shadow"
+                            >
+                              ★
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between text-xs gap-1">
+                            <span className="font-semibold text-white truncate inline-flex items-center gap-1">
+                              #{String(sp.dexNumber).padStart(3, '0')} {mon.nickname}
+                              {shiny && <Sparkles className="w-3 h-3 text-amber-300 shrink-0" />}
+                            </span>
+                            <span className="font-mono text-emerald-300 shrink-0">
+                              Nv.{mon.level}
+                            </span>
+                          </div>
+                          <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden my-1">
+                            <div
+                              className={`h-full ${hpBarColor(mon.hp, mon.maxHp)}`}
+                              style={{ width: `${Math.max(0, (mon.hp / mon.maxHp) * 100)}%` }}
+                            />
+                          </div>
+                          <div className="flex items-center justify-between text-[10.5px] text-slate-400 font-mono tabular-nums">
+                            <span>
+                              HP {mon.hp}/{mon.maxHp}
+                            </span>
+                            <span style={{ color: TYPE_COLORS[sp.type] }}>{sp.type}</span>
+                          </div>
+                          {!battle && !swapStorageUid && (
+                            <div className="flex items-center gap-1.5 mt-1.5">
+                              {idx > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleSetPartyLead(idx)}
+                                  className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-emerald-300 cursor-pointer"
+                                >
+                                  Líder
+                                </button>
+                              )}
+                              {idx === 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-[10px] text-emerald-300 font-semibold">
+                                  Líder
+                                </span>
+                              )}
+                              {game.party.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDepositToPc(idx)}
+                                  className="ml-auto px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-900/60 text-[10px] text-sky-300 cursor-pointer"
+                                >
+                                  Enviar ao PC
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  <div className="pt-2 border-t border-emerald-950 grid grid-cols-2 gap-1.5 text-xs text-slate-300 tabular-nums">
+                    <div className="flex items-center gap-1.5">
+                      <PokeballIconSvg variant="pokeball" size={16} />
+                      <span>Pokébola: {game.inventory.pokeball}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <PokeballIconSvg variant="superball" size={16} />
+                      <span>Super: {game.inventory.superball}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <PokeballIconSvg variant="ultraball" size={16} />
+                      <span>Ultra: {game.inventory.ultraball}</span>
+                    </div>
+                    <div>Poções: {game.inventory.potion}</div>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+                  {game.storage.length === 0 ? (
+                    <div className="rounded-xl border border-emerald-950 bg-[#0B120E] p-5 text-center space-y-1.5">
+                      <HardDrive className="w-6 h-6 text-slate-500 mx-auto" />
+                      <p className="text-xs font-medium text-slate-300">PC Box vazio</p>
+                      <p className="text-[11px] text-slate-500">
+                        Capture mais de 6 Pokémon ou envie membros da equipe para o PC para organizar
+                        e trocar seu time.
+                      </p>
+                    </div>
+                  ) : (
+                    game.storage.map((mon) => {
+                      const sp = getSpecies(mon.speciesId);
+                      const shiny = isMonShiny(mon.uid);
+                      return (
+                        <div
+                          key={mon.uid}
+                          className={`flex items-center gap-2.5 p-2.5 rounded-xl border bg-[#0B120E] ${
+                            shiny ? 'border-amber-500/55' : 'border-sky-950/80'
+                          }`}
+                        >
+                          <div
+                            className="relative shrink-0"
+                            style={shiny ? { filter: 'hue-rotate(38deg) saturate(1.35)' } : undefined}
+                          >
+                            <KantoSpriteRenderer species={sp} size={46} />
+                            {shiny && (
+                              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center text-[9px] font-black shadow">
+                                ★
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between text-xs gap-1">
+                              <span className="font-semibold text-white truncate inline-flex items-center gap-1">
+                                #{String(sp.dexNumber).padStart(3, '0')} {mon.nickname}
+                                {shiny && <Sparkles className="w-3 h-3 text-amber-300 shrink-0" />}
+                              </span>
+                              <span className="font-mono text-sky-300 shrink-0">
+                                Nv.{mon.level}
+                              </span>
+                            </div>
+                            <div className="text-[10.5px] font-mono text-slate-400 flex items-center justify-between">
+                              <span>
+                                HP {mon.hp}/{mon.maxHp}
+                              </span>
+                              <span style={{ color: TYPE_COLORS[sp.type] }}>{sp.type}</span>
+                            </div>
+                            {!battle && (
+                              <div className="flex items-center gap-1.5 mt-1.5">
+                                {game.party.length < 6 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleWithdrawFromPc(mon.uid)}
+                                    className="px-2 py-0.5 rounded bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-500/50 text-[10px] font-semibold text-emerald-200 cursor-pointer"
+                                  >
+                                    Trazer à Equipe
+                                  </button>
+                                ) : null}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSwapStorageUid(mon.uid);
+                                    setTeamSubTab('party');
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-[10px] font-semibold text-amber-200 cursor-pointer"
+                                >
+                                  <ArrowLeftRight className="w-2.5 h-2.5" />
+                                  Trocar
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -1619,22 +2122,44 @@ export function PocketRoutesGame({
                     {lbl}
                   </button>
                 ))}
+                {shinyReg.speciesIds.length > 0 && (
+                  <span
+                    title="Espécies Shiny registradas"
+                    className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded-md bg-amber-500/20 border border-amber-400/45 text-amber-300 font-mono text-[10px] font-bold shrink-0"
+                  >
+                    <Star className="w-2.5 h-2.5 fill-current" />
+                    {shinyReg.speciesIds.length}
+                  </span>
+                )}
               </div>
 
               <div className="flex-1 overflow-y-auto grid grid-cols-2 gap-2 pr-1">
                 {filteredDex.map((sp) => {
                   const caught = game.caughtIds.includes(sp.id);
                   const seen = game.seenIds.includes(sp.id) || caught;
+                  const hasShiny = shinyReg.speciesIds.includes(sp.id);
                   return (
                     <div
                       key={sp.id}
-                      className={`flex items-center gap-2 p-2 rounded-xl border text-xs ${
-                        caught
-                          ? 'border-emerald-700/70 bg-emerald-950/30'
-                          : 'border-slate-800/80 bg-[#0B120E]'
+                      className={`relative flex items-center gap-2 p-2 rounded-xl border text-xs ${
+                        hasShiny
+                          ? 'border-amber-500/65 bg-amber-950/20'
+                          : caught
+                            ? 'border-emerald-700/70 bg-emerald-950/30'
+                            : 'border-slate-800/80 bg-[#0B120E]'
                       }`}
                     >
-                      <KantoSpriteRenderer species={sp} size={46} />
+                      {hasShiny && (
+                        <span
+                          title="Shiny registrado!"
+                          className="absolute top-1 right-1 inline-flex items-center gap-0.5 px-1 py-[1px] rounded bg-amber-400/20 border border-amber-300/60 text-[9px] font-black text-amber-300"
+                        >
+                          <Sparkles className="w-2.5 h-2.5" />★
+                        </span>
+                      )}
+                      <div style={hasShiny ? { filter: 'hue-rotate(38deg) saturate(1.35)' } : undefined}>
+                        <KantoSpriteRenderer species={sp} size={46} />
+                      </div>
                       <div className="min-w-0">
                         <div className="font-semibold text-white truncate">
                           #{String(sp.dexNumber).padStart(3, '0')} {sp.name}
@@ -1644,7 +2169,7 @@ export function PocketRoutesGame({
                           {sp.secondaryType ? `/${sp.secondaryType}` : ''}
                         </div>
                         <div className="text-[10px] text-slate-400">
-                          {caught ? 'Capturado' : seen ? 'Visto' : 'Selvagem'}
+                          {hasShiny ? 'Shiny ★' : caught ? 'Capturado' : seen ? 'Visto' : 'Selvagem'}
                         </div>
                       </div>
                     </div>

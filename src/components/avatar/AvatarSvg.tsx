@@ -2608,6 +2608,34 @@ export function AvatarSvg({
 
   const isFullBody = Boolean(c.fullBody);
 
+  const buildLayerTransform = (key: string, px: number, py: number): string | undefined => {
+    const t = c.layerTransforms?.[key];
+    if (!t) return undefined;
+    const dx = clamp(t.dx ?? 0, -60, 60);
+    const dy = clamp(t.dy ?? 0, -60, 60);
+    const sc = clamp(t.scale ?? 1, 0.4, 1.8);
+    const rot = clamp(t.rotate ?? 0, -90, 90);
+    const sk = clamp(t.skewX ?? 0, -45, 45);
+    const mir = Boolean(t.mirror);
+    if (dx === 0 && dy === 0 && sc === 1 && rot === 0 && sk === 0 && !mir) return undefined;
+    return [
+      `translate(${px + dx}, ${py + dy})`,
+      rot ? `rotate(${rot})` : '',
+      sk ? `skewX(${sk})` : '',
+      `scale(${mir ? -sc : sc}, ${sc})`,
+      `translate(${-px}, ${-py})`,
+    ]
+      .filter(Boolean)
+      .join(' ');
+  };
+
+  const xfHair = buildLayerTransform('cabelo', 200, 145);
+  const xfEyes = buildLayerTransform('olhos', 200, eyeY);
+  const xfAccessories = buildLayerTransform('acessorios', 200, 210);
+  const xfHeadgear = buildLayerTransform('chapeu', 200, 115);
+  const xfGlasses = buildLayerTransform('oculos', 200, eyeY);
+  const xfMouth = buildLayerTransform('boca', 200, mouthY);
+
   return (
     <svg
       ref={svgRef}
@@ -2727,10 +2755,12 @@ export function AvatarSvg({
         <g transform={cameraTransform}>
           <g transform={poseMeta.body || undefined}>
             {/* Back accessories (wings, tails, halos, mantles) */}
-            {renderBackAccessory(outfitCtx)}
+            <g transform={xfAccessories}>{renderBackAccessory(outfitCtx)}</g>
 
             {/* Back hair mass */}
-            <g transform={headTransform}>{renderHairBack(hairCtx)}</g>
+            <g transform={headTransform}>
+              <g transform={xfHair}>{renderHairBack(hairCtx)}</g>
+            </g>
 
             {/* Full-body lower torso, arms, legs & footwear when enabled */}
             {isFullBody && (
@@ -2746,7 +2776,7 @@ export function AvatarSvg({
             <g transform={headTransform}>
               {/* Side ears & earrings */}
               {renderSideEars()}
-              {renderEarrings(accCtx)}
+              <g transform={xfAccessories}>{renderEarrings(accCtx)}</g>
 
               {/* Sculpted head base */}
               <path
@@ -2771,8 +2801,10 @@ export function AvatarSvg({
               {renderFaceDetails()}
 
               {/* Semi-realistic layered eyes */}
-              {renderEye('left')}
-              {renderEye('right')}
+              <g transform={xfEyes}>
+                {renderEye('left')}
+                {renderEye('right')}
+              </g>
 
               {/* Tapered filled eyebrows */}
               {renderEyebrows()}
@@ -2784,29 +2816,31 @@ export function AvatarSvg({
               {renderFacialHair()}
 
               {/* Sculpted lips & mouth */}
-              {renderMouth()}
+              <g transform={xfMouth}>{renderMouth()}</g>
 
               {/* Face-framing side hair */}
-              {renderHairSide(hairCtx)}
+              <g transform={xfHair}>{renderHairSide(hairCtx)}</g>
 
               {/* Glasses / visor / eyepatch / mask */}
-              {renderGlasses(accCtx)}
+              <g transform={xfGlasses}>{renderGlasses(accCtx)}</g>
 
               {/* Front hair & crown specular shine */}
-              {renderHairFront(hairCtx)}
+              <g transform={xfHair}>{renderHairFront(hairCtx)}</g>
 
               {/* Ahoge hair tuft */}
-              {renderHairAhoge(hairCtx)}
+              <g transform={xfHair}>{renderHairAhoge(hairCtx)}</g>
 
               {/* Crown-mounted animal ears */}
               {renderAnimalEars(hairCtx)}
 
               {/* Headgear (crowns, horns, hoods, hats, headphones) */}
-              {renderHeadgear(accCtx)}
+              <g transform={xfHeadgear}>{renderHeadgear(accCtx)}</g>
             </g>
 
             {/* Foreground hand props / held weapons */}
-            <g transform={bodyScaleTransform}>{renderHandProp(outfitCtx)}</g>
+            <g transform={bodyScaleTransform}>
+              <g transform={xfAccessories}>{renderHandProp(outfitCtx)}</g>
+            </g>
           </g>
         </g>
 

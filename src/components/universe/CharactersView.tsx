@@ -1,7 +1,9 @@
 import { useMemo, useRef, useState } from 'react';
 import {
+  ArrowUpRight,
   ChevronDown,
   ChevronRight,
+  Link2,
   Palette,
   Plus,
   Search,
@@ -11,7 +13,16 @@ import {
   User,
   UserPlus,
 } from 'lucide-react';
-import type { CharacterAvatar, CharacterTopic, VaultNote } from '../../types/vault';
+import type {
+  CharacterAvatar,
+  CharacterTopic,
+  CrossModuleLink,
+  VaultNote,
+} from '../../types/vault';
+import {
+  findBacklinksForTarget,
+  type BacklinkMatch,
+} from '../../services/crossModuleService';
 import { generateId } from '../../utils/vaultLogic';
 import { AvatarSvg } from '../avatar/AvatarSvg';
 import { CharacterStudioView } from '../avatar/CharacterStudioView';
@@ -20,6 +31,8 @@ interface CharactersViewProps {
   universeId: string;
   notes: VaultNote[];
   avatars: CharacterAvatar[];
+  crossLinks?: CrossModuleLink[];
+  onSelectNote?: (noteId: string) => void;
   onCreateCharacter: () => VaultNote;
   onUpdateNote: (id: string, patch: Partial<VaultNote>) => void;
   onDeleteNote: (id: string) => void;
@@ -101,6 +114,8 @@ export function CharactersView({
   universeId,
   notes,
   avatars,
+  crossLinks = [],
+  onSelectNote,
   onCreateCharacter,
   onUpdateNote,
   onDeleteNote,
@@ -120,6 +135,7 @@ export function CharactersView({
   const [selectedId, setSelectedId] = useState<string>(characters[0]?.id || '');
   const [query, setQuery] = useState('');
   const [studioOpen, setStudioOpen] = useState(false);
+  const [backlinksCollapsed, setBacklinksCollapsed] = useState(false);
   const uploadRef = useRef<HTMLInputElement>(null);
 
   const filtered = useMemo(() => {
@@ -137,6 +153,30 @@ export function CharactersView({
     () => characters.find((c) => c.id === selectedId) || filtered[0] || null,
     [characters, selectedId, filtered]
   );
+
+  const characterBacklinks = useMemo<BacklinkMatch[]>(() => {
+    if (!active) return [];
+    const base = findBacklinksForTarget(notes, active.title, active.id, crossLinks);
+    const seen = new Set(base.map((m) => m.noteId));
+    const extras: BacklinkMatch[] = [];
+    for (const link of crossLinks) {
+      const otherId =
+        link.toId === active.id ? link.fromId : link.fromId === active.id ? link.toId : null;
+      if (!otherId || seen.has(otherId)) continue;
+      const otherNote = notes.find((n) => n.id === otherId);
+      if (otherNote) {
+        extras.push({
+          noteId: otherNote.id,
+          noteTitle: otherNote.title,
+          noteType: otherNote.type,
+          snippet: link.relation || 'Conexão intermodular',
+          matchKind: 'crosslink',
+        });
+        seen.add(otherId);
+      }
+    }
+    return [...base, ...extras];
+  }, [active, notes, crossLinks]);
 
   const linkedAvatar = useMemo(() => {
     if (!active) return null;
@@ -633,6 +673,83 @@ export function CharactersView({
                 <span>Adicionar novo tópico encolhível</span>
               </button>
             </div>
+
+            {/* Collapsible Backlinks (Menções Recebidas) Footer Panel */}
+            <section
+              aria-label="Backlinks (Menções Recebidas)"
+              className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-hidden"
+              style={{ borderLeftWidth: '3px', borderLeftColor: '#14B8A6' }}
+            >
+              <button
+                type="button"
+                onClick={() => setBacklinksCollapsed((c) => !c)}
+                aria-expanded={!backlinksCollapsed}
+                className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 bg-white/[0.015] hover:bg-white/[0.03] transition-colors text-left"
+              >
+                <span className="inline-flex items-center gap-2">
+                  {backlinksCollapsed ? (
+                    <ChevronRight className="w-4 h-4 text-[var(--cg-ink-muted)]" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-[var(--cg-ink-muted)]" />
+                  )}
+                  <Link2 className="w-3.5 h-3.5 text-teal-400" />
+                  <span className="text-sm font-semibold text-[var(--cg-ink)]">
+                    Backlinks (Menções Recebidas)
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded-full bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[10px] font-mono tabular-nums text-[var(--cg-ink-muted)]">
+                    {characterBacklinks.length}
+                  </span>
+                </span>
+                <span className="text-[11px] text-[var(--cg-ink-muted)]">
+                  {backlinksCollapsed ? 'Expandir' : 'Recolher'}
+                </span>
+              </button>
+
+              {!backlinksCollapsed && (
+                <div className="px-4 py-3 border-t border-[var(--cg-border)]/60">
+                  {characterBacklinks.length === 0 ? (
+                    <p className="text-xs text-[var(--cg-ink-muted)]">
+                      Nenhuma nota menciona{' '}
+                      <span className="font-mono text-[var(--cg-ink)]">
+                        [[{active.title || 'Sem nome'}]]
+                      </span>{' '}
+                      ainda. Use <span className="font-mono">[[{active.title || 'Nome'}]]</span> em
+                      qualquer documento para conectar automaticamente.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {characterBacklinks.map((match) => (
+                        <button
+                          key={`${match.noteId}_${match.matchKind}`}
+                          type="button"
+                          onClick={() => onSelectNote?.(match.noteId)}
+                          className="group text-left p-3 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] hover:border-teal-500/60 transition-colors space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-[var(--cg-ink)] group-hover:text-teal-300 truncate">
+                              {match.noteTitle || 'Sem título'}
+                            </span>
+                            <span className="inline-flex items-center gap-1 shrink-0">
+                              <span className="px-1.5 py-0.5 rounded text-[9px] font-mono uppercase bg-[var(--cg-surface)] text-[var(--cg-ink-muted)]">
+                                {match.matchKind === 'wikilink'
+                                  ? '[[Link]]'
+                                  : match.matchKind === 'crosslink'
+                                  ? 'Módulo'
+                                  : 'Menção'}
+                              </span>
+                              <ArrowUpRight className="w-3 h-3 text-[var(--cg-ink-muted)] group-hover:text-teal-300" />
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[var(--cg-ink-muted)] line-clamp-2 leading-relaxed">
+                            {match.snippet}
+                          </p>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
           </div>
         ) : (
           <div className="h-full flex flex-col items-center justify-center text-center space-y-3">

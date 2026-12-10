@@ -5,38 +5,77 @@ import {
   Clock,
   Download,
   FilePlus,
+  Film,
+  Gamepad2,
   GitFork,
+  Image as ImageIcon,
+  Layers,
   LayoutGrid,
   Map as MapIcon,
   Maximize2,
+  MessageSquare,
+  Music2,
   Network,
+  Palette,
   PenTool,
   Search,
   Sliders,
-  Table2,
   X,
 } from 'lucide-react';
 import type {
   ActiveSection,
   AppSettings,
+  ArtModuleId,
+  CasualGameId,
+  GalleryMediaItem,
   GenealogyTree,
+  LibraryBook,
+  MusicTrack,
   TimelineEvent,
+  Universe,
   VaultNote,
   WorldMap,
 } from '../types/vault';
 import { ENTITY_TYPE_LABELS } from '../types/vault';
 import { getEntitySingular, getSectionLabel } from '../data/settingsDefaults';
+import { ART_MODULES } from '../data/workspaceFormats';
 import { fuzzySearchNotes, normalizeText } from '../utils/vaultLogic';
+
+const ALL_CASUAL_GAMES: Array<{ id: CasualGameId; label: string; meta: string }> = [
+  { id: 'arkanyamon', label: 'Arkanyamon TCG', meta: 'Cartas, baralhos e Arena 2P' },
+  { id: 'pocket_monsters', label: 'Pocket Routes (Kanto 151)', meta: 'Rotas, capturas e evoluções' },
+  { id: 'fogo_agua', label: 'Fogo & Água', meta: 'Templo Elemental cooperativo' },
+  { id: 'minecraft', label: 'Minecraft 3D', meta: 'Sandbox voxel 3D' },
+  { id: 'playground', label: 'Sandbox Ragdoll', meta: 'Física 2D com bonecos' },
+  { id: 'vizinho', label: 'Portaria D.D.D.', meta: 'Inspeção de doppelgängers' },
+  { id: 'xadrez', label: 'Xadrez', meta: 'Partida clássica completa' },
+  { id: 'snake', label: 'Snake Game', meta: 'Arcade 60 FPS' },
+  { id: 'dino', label: 'Dino Run', meta: 'Corrida infinita com skins' },
+  { id: 'velha', label: 'Jogo da Velha', meta: 'Clássico & Infinito' },
+  { id: 'memoria', label: 'Jogo da Memória', meta: 'Pares cronometrado' },
+  { id: 'tower_defense', label: 'Tower Defense', meta: 'Defesa estratégica por ondas' },
+  { id: 'fnaf1', label: 'FNAF UCN & Pizzaria', meta: '12 animatrônicos + construtor' },
+  { id: 'campo_minado', label: 'Campo Minado', meta: 'Dedução lógica' },
+];
 
 interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
+  universes?: Universe[];
+  activeUniverseId?: string;
   notes: VaultNote[];
+  books?: LibraryBook[];
+  galleryItems?: GalleryMediaItem[];
+  tracks?: MusicTrack[];
   events: TimelineEvent[];
   maps: WorldMap[];
   trees: GenealogyTree[];
   settings?: AppSettings;
   onToggleFocus: () => void;
+  onSwitchUniverse?: (id: string) => void;
+  onSelectModule?: (mod: ArtModuleId) => void;
+  onSelectGame?: (gameId: CasualGameId) => void;
+  onSelectBook?: (bookId: string) => void;
   onSelectNote: (noteId: string) => void;
   onNavigate: (section: ActiveSection) => void;
   onOpenNewNote: () => void;
@@ -49,19 +88,40 @@ interface PaletteEntry {
   group: string;
   label: string;
   meta: string;
-  icon: 'note' | 'action' | 'event' | 'map' | 'member';
+  icon:
+    | 'note'
+    | 'action'
+    | 'event'
+    | 'map'
+    | 'member'
+    | 'space'
+    | 'module'
+    | 'book'
+    | 'gallery'
+    | 'music'
+    | 'game'
+    | 'chat';
   onRun: () => void;
 }
 
 export function CommandPalette({
   open,
   onClose,
+  universes = [],
+  activeUniverseId,
   notes,
+  books = [],
+  galleryItems = [],
+  tracks = [],
   events,
   maps,
   trees,
   settings,
   onToggleFocus,
+  onSwitchUniverse,
+  onSelectModule,
+  onSelectGame,
+  onSelectBook,
   onSelectNote,
   onNavigate,
   onOpenNewNote,
@@ -97,12 +157,50 @@ export function CommandPalette({
     const q = normalizeText(query);
     const list: PaletteEntry[] = [];
 
-    // 1. Notes (fuzzy weighted BM25)
-    const noteHits = fuzzySearchNotes(query, notes).slice(0, q ? 8 : 5);
+    // 1. Espaços
+    if (onSwitchUniverse && universes.length > 0) {
+      for (const u of universes) {
+        if (!q || normalizeText(`${u.name} ${u.genre || ''} ${u.tagline || ''}`).includes(q)) {
+          list.push({
+            id: `space_${u.id}`,
+            group: 'Espaços',
+            label: u.name,
+            meta: u.id === activeUniverseId ? 'Espaço ativo' : u.genre || 'Alternar espaço',
+            icon: 'space',
+            onRun: () => {
+              onSwitchUniverse(u.id);
+              onClose();
+            },
+          });
+        }
+      }
+    }
+
+    // 2. Os 6 Módulos
+    if (onSelectModule) {
+      for (const mod of ART_MODULES) {
+        if (!q || normalizeText(`${mod.label} ${mod.tagline}`).includes(q)) {
+          list.push({
+            id: `mod_${mod.id}`,
+            group: 'Módulos',
+            label: `Módulo ${mod.label}`,
+            meta: mod.tagline,
+            icon: 'module',
+            onRun: () => {
+              onSelectModule(mod.id);
+              onClose();
+            },
+          });
+        }
+      }
+    }
+
+    // 3. Documentos & Personagens (fuzzy weighted BM25)
+    const noteHits = fuzzySearchNotes(query, notes).slice(0, q ? 8 : 4);
     for (const hit of noteHits) {
       list.push({
         id: `note_${hit.note.id}`,
-        group: 'Notas do cofre',
+        group: 'Documentos & Fichas',
         label: hit.note.title,
         meta: `${settings ? getEntitySingular(settings, hit.note.type) : ENTITY_TYPE_LABELS[hit.note.type]}${hit.note.aliases.length ? ` · ${hit.note.aliases[0]}` : ''}`,
         icon: 'note',
@@ -113,8 +211,74 @@ export function CommandPalette({
       });
     }
 
-    // 2. Timeline events & map pins & genealogy members when searching
+    // 4. Livros da Biblioteca
+    if (books.length > 0 && onSelectBook) {
+      for (const b of books) {
+        if (q && normalizeText(`${b.title} ${b.author || ''}`).includes(q)) {
+          list.push({
+            id: `book_${b.id}`,
+            group: 'Biblioteca',
+            label: b.title,
+            meta: b.author || b.format.toUpperCase(),
+            icon: 'book',
+            onRun: () => {
+              onSelectBook(b.id);
+              onClose();
+            },
+          });
+        }
+      }
+    }
+
+    // 5. Galeria, Faixas Musicais e Jogos (quando pesquisando)
     if (q) {
+      for (const item of galleryItems) {
+        if (normalizeText(`${item.name} ${item.category} ${(item.tags || []).join(' ')}`).includes(q)) {
+          list.push({
+            id: `gal_${item.id}`,
+            group: 'Galeria Visual',
+            label: item.name,
+            meta: item.category,
+            icon: 'gallery',
+            onRun: () => {
+              onSelectModule?.('visual');
+              onClose();
+            },
+          });
+        }
+      }
+      for (const tr of tracks) {
+        if (normalizeText(tr.title).includes(q)) {
+          list.push({
+            id: `trk_${tr.id}`,
+            group: 'Músico',
+            label: tr.title,
+            meta: 'Faixa de áudio',
+            icon: 'music',
+            onRun: () => {
+              onSelectModule?.('musico');
+              onClose();
+            },
+          });
+        }
+      }
+      if (onSelectGame) {
+        for (const g of ALL_CASUAL_GAMES) {
+          if (normalizeText(`${g.label} ${g.meta} jogo casual`).includes(q)) {
+            list.push({
+              id: `game_${g.id}`,
+              group: 'Jogos Casual (14)',
+              label: g.label,
+              meta: g.meta,
+              icon: 'game',
+              onRun: () => {
+                onSelectGame(g.id);
+                onClose();
+              },
+            });
+          }
+        }
+      }
       for (const ev of events) {
         if (normalizeText(`${ev.title} ${ev.dateLabel} ${ev.track}`).includes(q)) {
           list.push({
@@ -157,11 +321,8 @@ export function CommandPalette({
               meta: `${member.house}${member.epithet ? ` · ${member.epithet}` : ''}`,
               icon: 'member',
               onRun: () => {
-                if (member.linkedNoteId) {
-                  onSelectNote(member.linkedNoteId);
-                } else {
-                  onNavigate('genealogia');
-                }
+                if (member.linkedNoteId) onSelectNote(member.linkedNoteId);
+                else onNavigate('genealogia');
                 onClose();
               },
             });
@@ -170,12 +331,12 @@ export function CommandPalette({
       }
     }
 
-    // 3. Actions & sections
+    // 6. Ações rápidas & Navegação
     const actions: PaletteEntry[] = [
       {
         id: 'act_new_note',
         group: 'Ações rápidas',
-        label: 'Criar nova nota ou ficha por modelo',
+        label: 'Criar novo documento ou ficha por modelo',
         meta: 'Mundo, personagem, história, lugar',
         icon: 'action',
         onRun: () => {
@@ -195,6 +356,39 @@ export function CommandPalette({
         },
       },
       {
+        id: 'act_chat',
+        group: 'Ações rápidas',
+        label: 'Abrir Chat Global em Tempo Real',
+        meta: 'Mensagens, anexos e convites de partida',
+        icon: 'chat',
+        onRun: () => {
+          onNavigate('chat');
+          onClose();
+        },
+      },
+      {
+        id: 'act_settings',
+        group: 'Ações rápidas',
+        label: 'Abrir Configurações (8 abas)',
+        meta: 'Aparência, Ícones, Módulos, Editor, Estúdios, Nuvem e Cofre',
+        icon: 'action',
+        onRun: () => {
+          onNavigate('configuracoes');
+          onClose();
+        },
+      },
+      {
+        id: 'act_export',
+        group: 'Ações rápidas',
+        label: 'Exportar backup completo do cofre (.json)',
+        meta: 'Cópia local completa',
+        icon: 'action',
+        onRun: () => {
+          onExportJson();
+          onClose();
+        },
+      },
+      {
         id: 'act_focus',
         group: 'Ações rápidas',
         label: 'Alternar modo foco',
@@ -205,52 +399,24 @@ export function CommandPalette({
           onClose();
         },
       },
-      {
-        id: 'act_settings',
-        group: 'Ações rápidas',
-        label: 'Abrir Configurações, temas e ícones',
-        meta: 'Personalizar aparência, seções e atalhos',
-        icon: 'action',
-        onRun: () => {
-          onNavigate('configuracoes');
-          onClose();
-        },
-      },
-      {
-        id: 'act_export',
-        group: 'Ações rápidas',
-        label: 'Exportar cópia de segurança (JSON)',
-        meta: 'Cofre local completo',
-        icon: 'action',
-        onRun: () => {
-          onExportJson();
-          onClose();
-        },
-      },
       ...(
         [
-          { id: 'inicio', meta: 'Visão geral do universo', icon: 'action' },
-          { id: 'bases', meta: 'Tabela, Kanban e Galeria', icon: 'action' },
           { id: 'cronologia', meta: 'Linha temporal e eras', icon: 'event' },
           { id: 'mapas', meta: 'Atlas interativo e desenho', icon: 'map' },
-          { id: 'genealogia', meta: 'Árvores familiares interativas', icon: 'member' },
-          { id: 'quadro', meta: 'Canvas infinito e grupos', icon: 'action' },
-          { id: 'diario', meta: 'Calendário e pendências', icon: 'action' },
-          { id: 'grafo', meta: 'Conexões, links quebrados e backup', icon: 'action' },
+          { id: 'diario', meta: 'Calendário e afazeres', icon: 'action' },
+          { id: 'grafo', meta: 'Conexões intermodulares e auditoria', icon: 'action' },
         ] as const
-      )
-        .filter((s) => !settings || settings.modules[s.id])
-        .map((s) => ({
-          id: `nav_${s.id}`,
-          group: 'Navegação',
-          label: `Ir para ${settings ? getSectionLabel(settings, s.id) : s.id}`,
-          meta: s.meta,
-          icon: s.icon,
-          onRun: () => {
-            onNavigate(s.id);
-            onClose();
-          },
-        })),
+      ).map((s) => ({
+        id: `nav_${s.id}`,
+        group: 'Ferramentas',
+        label: `Ir para ${settings ? getSectionLabel(settings, s.id) : s.id}`,
+        meta: s.meta,
+        icon: s.icon,
+        onRun: () => {
+          onNavigate(s.id);
+          onClose();
+        },
+      })),
     ];
 
     for (const act of actions) {
@@ -259,10 +425,15 @@ export function CommandPalette({
       }
     }
 
-    return list.slice(0, 14);
+    return list.slice(0, 18);
   }, [
     query,
+    universes,
+    activeUniverseId,
     notes,
+    books,
+    galleryItems,
+    tracks,
     events,
     maps,
     trees,
@@ -272,7 +443,11 @@ export function CommandPalette({
     onNavigate,
     onOpenNewNote,
     onOpenQuickCapture,
+    onSelectBook,
+    onSelectGame,
+    onSelectModule,
     onSelectNote,
+    onSwitchUniverse,
     onToggleFocus,
   ]);
 
@@ -287,20 +462,29 @@ export function CommandPalette({
     if (entry.id === 'act_focus') return <Maximize2 className="w-4 h-4" />;
     if (entry.id === 'act_settings') return <Sliders className="w-4 h-4" />;
     if (entry.id === 'act_export') return <Download className="w-4 h-4" />;
-    if (entry.id === 'nav_inicio') return <LayoutGrid className="w-4 h-4" />;
-    if (entry.id === 'nav_bases') return <Table2 className="w-4 h-4" />;
-    if (entry.id === 'nav_quadro') return <PenTool className="w-4 h-4" />;
     if (entry.id === 'nav_diario') return <Calendar className="w-4 h-4" />;
     if (entry.id === 'nav_grafo') return <Network className="w-4 h-4" />;
+    if (entry.id === 'mod_visual') return <Palette className="w-4 h-4" />;
+    if (entry.id === 'mod_musico') return <Music2 className="w-4 h-4" />;
+    if (entry.id === 'mod_cinematico') return <Film className="w-4 h-4" />;
+    if (entry.id === 'mod_casual') return <Gamepad2 className="w-4 h-4" />;
+    if (entry.id === 'mod_pontual') return <Calendar className="w-4 h-4" />;
+    if (entry.icon === 'space') return <Layers className="w-4 h-4" />;
+    if (entry.icon === 'module') return <LayoutGrid className="w-4 h-4" />;
+    if (entry.icon === 'gallery') return <ImageIcon className="w-4 h-4" />;
+    if (entry.icon === 'music') return <Music2 className="w-4 h-4" />;
+    if (entry.icon === 'game') return <Gamepad2 className="w-4 h-4" />;
+    if (entry.icon === 'chat') return <MessageSquare className="w-4 h-4" />;
     if (entry.icon === 'event') return <Clock className="w-4 h-4" />;
     if (entry.icon === 'map') return <MapIcon className="w-4 h-4" />;
     if (entry.icon === 'member') return <GitFork className="w-4 h-4" />;
+    if (entry.icon === 'action') return <PenTool className="w-4 h-4" />;
     return <BookOpen className="w-4 h-4" />;
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4 bg-black/40 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-[10vh] px-4 bg-black/45 backdrop-blur-[2px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -308,11 +492,11 @@ export function CommandPalette({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Paleta de comandos e busca rápida"
-        className="w-full max-w-xl bg-white dark:bg-[#161B22] border border-[#E2E5EA] dark:border-[#2A313D] rounded-xl shadow-2xl overflow-hidden"
+        aria-label="Paleta de comandos e busca global"
+        className="w-full max-w-xl bg-[var(--cg-surface)] border border-[var(--cg-border)] rounded-xl shadow-2xl overflow-hidden"
       >
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-[#E2E5EA] dark:border-[#2A313D]">
-          <Search className="w-4 h-4 text-[#525B6B] dark:text-[#94A3B8] shrink-0" />
+        <div className="flex items-center gap-3 px-4 py-3 border-b border-[var(--cg-border)]">
+          <Search className="w-4 h-4 text-[var(--cg-ink-muted)] shrink-0" />
           <input
             ref={inputRef}
             type="text"
@@ -334,22 +518,22 @@ export function CommandPalette({
                 entries[activeIndex].onRun();
               }
             }}
-            placeholder="Buscar notas, personagens, pinos, marcos ou ações..."
-            className="w-full bg-transparent text-sm text-[#111827] dark:text-[#F1F5F9] placeholder:text-[#6B7280] dark:placeholder:text-[#64748B] focus:outline-none"
+            placeholder="Buscar espaços, módulos, documentos, livros, jogos ou ações..."
+            className="w-full bg-transparent text-sm text-[var(--cg-ink)] placeholder:text-[var(--cg-ink-muted)] focus:outline-none"
           />
           <button
             type="button"
             onClick={onClose}
             aria-label="Fechar busca"
-            className="p-1 text-[#525B6B] hover:text-[#111827] dark:text-[#94A3B8] dark:hover:text-white rounded"
+            className="p-1 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] rounded"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="max-h-[55vh] overflow-y-auto py-2">
+        <div className="max-h-[58vh] overflow-y-auto py-2">
           {entries.length === 0 ? (
-            <div className="px-4 py-8 text-center text-sm text-[#525B6B] dark:text-[#94A3B8]">
+            <div className="px-4 py-8 text-center text-sm text-[var(--cg-ink-muted)]">
               Nenhum resultado encontrado para “{query}”.
             </div>
           ) : (
@@ -359,7 +543,7 @@ export function CommandPalette({
               return (
                 <div key={entry.id}>
                   {showGroup && (
-                    <div className="px-4 pt-2.5 pb-1 text-[11px] font-medium text-[#6B7280] dark:text-[#94A3B8]">
+                    <div className="px-4 pt-2.5 pb-1 text-[11px] font-medium text-[var(--cg-ink-muted)]">
                       {entry.group}
                     </div>
                   )}
@@ -369,15 +553,15 @@ export function CommandPalette({
                     onClick={entry.onRun}
                     className={`w-full flex items-center justify-between gap-3 px-4 py-2 text-left text-sm transition-colors ${
                       isActive
-                        ? 'bg-[#EEF2FF] text-[#1D4ED8] dark:bg-[#1E293B] dark:text-[#93C5FD]'
-                        : 'text-[#111827] dark:text-[#E2E8F0] hover:bg-[#F3F4F6] dark:hover:bg-[#1E242E]'
+                        ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                        : 'text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
                     }`}
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
                       <span className="opacity-75 shrink-0">{renderIcon(entry)}</span>
                       <span className="truncate font-medium">{entry.label}</span>
                     </span>
-                    <span className="text-xs text-[#6B7280] dark:text-[#94A3B8] truncate max-w-[200px] shrink-0">
+                    <span className="text-xs text-[var(--cg-ink-muted)] truncate max-w-[200px] shrink-0">
                       {entry.meta}
                     </span>
                   </button>
@@ -387,9 +571,9 @@ export function CommandPalette({
           )}
         </div>
 
-        <div className="flex items-center justify-between px-4 py-2 border-t border-[#E2E5EA] dark:border-[#2A313D] text-[11px] text-[#6B7280] dark:text-[#94A3B8]">
+        <div className="flex items-center justify-between px-4 py-2 border-t border-[var(--cg-border)] text-[11px] text-[var(--cg-ink-muted)]">
           <span>Use ↑ ↓ para navegar e Enter para abrir</span>
-          <span className="font-mono">Esc</span>
+          <span className="font-mono">Ctrl+K · Esc</span>
         </div>
       </div>
     </div>

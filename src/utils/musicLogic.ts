@@ -433,25 +433,129 @@ export function renderProceduralSfxWav(
   };
 }
 
+export type MusicalScaleId = 'maior' | 'menor' | 'pentatonica' | 'lofi';
+
+export interface MusicalScaleMeta {
+  id: MusicalScaleId;
+  label: string;
+  notes: string[];
+  freqs: number[];
+}
+
+export const MUSICAL_SCALES: MusicalScaleMeta[] = [
+  {
+    id: 'maior',
+    label: 'Maior',
+    notes: ['C5', 'D5', 'E5', 'F5', 'G5', 'A5', 'B5', 'C6'],
+    freqs: [523.25, 587.33, 659.25, 698.46, 783.99, 880.0, 987.77, 1046.5],
+  },
+  {
+    id: 'menor',
+    label: 'Menor',
+    notes: ['C5', 'D5', 'Eb5', 'F5', 'G5', 'Ab5', 'Bb5', 'C6'],
+    freqs: [523.25, 587.33, 622.25, 698.46, 783.99, 830.61, 932.33, 1046.5],
+  },
+  {
+    id: 'pentatonica',
+    label: 'Pentatônica',
+    notes: ['C5', 'D5', 'E5', 'G5', 'A5', 'C6'],
+    freqs: [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5],
+  },
+  {
+    id: 'lofi',
+    label: 'Lo-fi',
+    notes: ['A4', 'C5', 'D5', 'E5', 'G5', 'B5'],
+    freqs: [440.0, 523.25, 587.33, 659.25, 783.99, 987.77],
+  },
+];
+
 export function clampBpm(raw: number, fallback = 112): number {
   if (!Number.isFinite(raw) || raw <= 0) return fallback;
   return Math.max(60, Math.min(200, Math.round(raw)));
 }
 
+export function clampSwing(raw: number): number {
+  if (!Number.isFinite(raw)) return 0;
+  return Math.max(0, Math.min(65, Math.round(raw)));
+}
+
 /**
- * Generates a short musical synth chord/beat loop WAV from BPM and step toggles.
+ * Returns the onset time (in seconds) of a 16th-note step with MPC/FL-style swing.
+ * Even steps sit strictly on the grid; odd off-beat steps shift late by up to 65% of a step.
+ */
+export function getSwingStepTimeSec(
+  stepIndex: number,
+  stepDur: number,
+  swingPercent: number
+): number {
+  const safeSwing = clampSwing(swingPercent);
+  const swingDelay = stepIndex % 2 === 1 ? stepDur * (safeSwing / 100) : 0;
+  return stepIndex * stepDur + swingDelay;
+}
+
+/**
+ * Duration (in ms) from `stepIndex` to `stepIndex + 1`, preserving exact overall BPM.
+ */
+export function getSwingStepDelayMs(
+  stepIndex: number,
+  bpm: number,
+  swingPercent: number
+): number {
+  const safeBpm = clampBpm(bpm, 112);
+  const stepDur = 60 / safeBpm / 4;
+  const ratio = clampSwing(swingPercent) / 100;
+  const factor = stepIndex % 2 === 0 ? 1 + ratio : 1 - ratio;
+  return Math.max(20, Math.round(stepDur * factor * 1000));
+}
+
+const MELODIC_DEGREE_PATTERN = [0, 1, 2, 3, 4, 2, 3, 1];
+
+/**
+ * Maps any sequencer step on melodic rows (0 = Lead, 1 = Harmony) to a consonant note
+ * inside the chosen musical scale.
+ */
+export function getScaleNoteForStep(
+  scaleId: MusicalScaleId,
+  melodicRow: 0 | 1,
+  stepIndex: number
+): { freq: number; note: string } {
+  const scale = MUSICAL_SCALES.find((s) => s.id === scaleId) || MUSICAL_SCALES[0];
+  const baseDegree = MELODIC_DEGREE_PATTERN[Math.floor(stepIndex / 2) % MELODIC_DEGREE_PATTERN.length];
+  const degree = melodicRow === 0 ? baseDegree % scale.freqs.length : (baseDegree + 2) % scale.freqs.length;
+  return {
+    freq: scale.freqs[degree] ?? 523.25,
+    note: scale.notes[degree] ?? 'C5',
+  };
+}
+
+export interface BeatPatternRenderOptions {
+  swing?: number; // 0..65 (%)
+  scale?: MusicalScaleId;
+  trackVolumes?: number[]; // per-row 0..1.2
+  trackPans?: number[]; // per-row -1..1
+}
+
+/**
+ * Generates a short musical synth chord/beat loop WAV from BPM, step toggles, and optional swing/scale/mix.
  */
 export function renderBeatPatternWav(
   steps: boolean[][],
   bpm = 110,
-  sampleRate = 22050
+  sampleRate = 22050,
+  options?: BeatPatternRenderOptions
 ): { blob: Blob; duration: number } {
   const safeBpm = clampBpm(bpm, 110);
+  const safeSwing = clampSwing(options?.swing ?? 0);
+  const scaleId: MusicalScaleId = options?.scale ?? 'maior';
+  const trackVolumes = options?.trackVolumes;
+  const trackPans = options?.trackPans;
+
   const totalSteps = Math.max(8, steps[0]?.length || 16);
   const stepDur = 60 / safeBpm / 4; // 16th notes
-  const totalSec = totalSteps * stepDur + 0.25;
+  const totalSec = totalSteps * stepDur + 0.3;
   const len = Math.round(totalSec * sampleRate);
-  const out = new Float32Array(len);
+  const outL = new Float32Array(len);
+  const outR = new Float32Array(len);
 
   let noiseSeed = 987654321;
   const nextNoise = () => {
@@ -459,15 +563,27 @@ export function renderBeatPatternWav(
     return (noiseSeed / 0xffffffff) * 2 - 1;
   };
 
-  const rowFreqs = [62, 185, 6400, 523.25, 659.25]; // Kick, Snare, Hi-Hat, C5, E5
+  const drumFreqs = [62, 185, 6400]; // Kick, Snare, Hi-Hat
 
   for (let s = 0; s < totalSteps; s++) {
-    const startIdx = Math.round(s * stepDur * sampleRate);
+    const onsetSec = getSwingStepTimeSec(s, stepDur, safeSwing);
+    const startIdx = Math.min(len - 1, Math.max(0, Math.round(onsetSec * sampleRate)));
+
     for (let r = 0; r < steps.length; r++) {
       if (!steps[r]?.[s]) continue;
+      const rowVol = Math.max(0, Math.min(1.5, trackVolumes?.[r] ?? 1));
+      if (rowVol <= 0.001) continue;
+      const rawPan = Math.max(-1, Math.min(1, trackPans?.[r] ?? 0));
+      const panAngle = ((rawPan + 1) * Math.PI) / 4;
+      const gainL = Math.cos(panAngle) * rowVol;
+      const gainR = Math.sin(panAngle) * rowVol;
+
       const voiceDur = r === 2 ? 0.08 : 0.28;
       const voiceLen = Math.min(len - startIdx, Math.round(voiceDur * sampleRate));
-      const baseF = rowFreqs[r] || 440;
+      const baseF =
+        r < 3
+          ? drumFreqs[r] || 440
+          : getScaleNoteForStep(scaleId, r === 3 ? 0 : 1, s).freq;
       let prevNoise = 0;
       for (let k = 0; k < voiceLen; k++) {
         const t = k / sampleRate;
@@ -489,17 +605,23 @@ export function renderBeatPatternWav(
           const env = Math.exp(-t * 48);
           v = hp * 0.36 * env;
         } else {
-          // Warm synth chime (C5 / E5)
+          // Warm synth chime mapped to selected scale
           const attack = Math.min(1, t * 90);
-          const env = attack * Math.exp(-t * 9.5);
-          v = (Math.sin(2 * Math.PI * baseF * t) * 0.28 + Math.sin(2 * Math.PI * baseF * 2 * t) * 0.09) * env;
+          const env = attack * Math.exp(-t * (scaleId === 'lofi' ? 7.5 : 9.5));
+          const harmonic = scaleId === 'lofi' ? 0.05 : 0.09;
+          v =
+            (Math.sin(2 * Math.PI * baseF * t) * 0.28 +
+              Math.sin(2 * Math.PI * baseF * 2 * t) * harmonic) *
+            env;
         }
-        out[startIdx + k] = Math.max(-0.95, Math.min(0.95, out[startIdx + k] + v));
+        const idx = startIdx + k;
+        outL[idx] = Math.max(-0.95, Math.min(0.95, outL[idx] + v * gainL));
+        outR[idx] = Math.max(-0.95, Math.min(0.95, outR[idx] + v * gainR));
       }
     }
   }
 
-  const wavBuffer = encodePcmToWav([out], sampleRate);
+  const wavBuffer = encodePcmToWav([outL, outR], sampleRate);
   return {
     blob: new Blob([wavBuffer], { type: 'audio/wav' }),
     duration: Number(totalSec.toFixed(2)),

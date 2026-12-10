@@ -16,12 +16,18 @@ import {
   type CalendarWorkspaceData,
   type EvalMethod,
   type ProfessorProfile,
+  type TimetableEntry,
+  type TimetableSlot,
+  type TimetableWeekday,
 } from '../../types/vault';
 import {
   CALENDAR_EVENT_COLORS,
   formatDateShortPt,
+  formatTimeMinutes,
   getInitials,
   getWorkloadLevel,
+  jsDayToTimetableWeekday,
+  pad2,
   sumEvalWeights,
 } from '../../utils/calendarLogic';
 import { generateId } from '../../utils/vaultLogic';
@@ -36,6 +42,16 @@ const EVAL_BAR_COLORS = [
   '#14B8A6',
   '#EF4444',
 ];
+
+const WEEKDAY_ORDER: TimetableWeekday[] = ['seg', 'ter', 'qua', 'qui', 'sex'];
+
+interface LiveProfClassInfo {
+  entry: TimetableEntry;
+  slot: TimetableSlot;
+  isToday: boolean;
+  minutesUntilStart: number;
+  minutesRemaining: number;
+}
 
 interface ProfessorsViewProps {
   data: CalendarWorkspaceData;
@@ -65,6 +81,17 @@ export function ProfessorsView({
   const [newFieldKey, setNewFieldKey] = useState('');
   const [newFieldVal, setNewFieldVal] = useState('');
   const avatarInputRef = useRef<HTMLInputElement>(null);
+  const [now, setNow] = useState<Date>(() => new Date());
+
+  // Live 1-minute ticker for automatic weekday + HH:MM detection
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const currentWeekday = jsDayToTimetableWeekday(now.getDay());
+  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+  const currentTimeLabel = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
 
   const createProfessor = () => {
     const now = new Date().toISOString();
@@ -173,6 +200,71 @@ export function ProfessorsView({
     () => new Map(data.timeSlots.map((s) => [s.id, s])),
     [data.timeSlots]
   );
+
+  const liveSchedule = useMemo(() => {
+    let currentClass: LiveProfClassInfo | null = null;
+    let nextClass: LiveProfClassInfo | null = null;
+
+    if (currentWeekday) {
+      const todayEntries = data.timetable
+        .filter((e) => e.day === currentWeekday)
+        .map((entry) => ({ entry, slot: slotMap.get(entry.slotId) }))
+        .filter(
+          (item): item is { entry: TimetableEntry; slot: TimetableSlot } =>
+            Boolean(item.slot && !item.slot.isBreak)
+        )
+        .sort((a, b) => formatTimeMinutes(a.slot.start) - formatTimeMinutes(b.slot.start));
+
+      for (const item of todayEntries) {
+        const sMin = formatTimeMinutes(item.slot.start);
+        const eMin = formatTimeMinutes(item.slot.end);
+        if (currentMinutes >= sMin && currentMinutes < eMin) {
+          currentClass = {
+            entry: item.entry,
+            slot: item.slot,
+            isToday: true,
+            minutesUntilStart: 0,
+            minutesRemaining: Math.max(1, eMin - currentMinutes),
+          };
+        } else if (!nextClass && sMin > currentMinutes) {
+          nextClass = {
+            entry: item.entry,
+            slot: item.slot,
+            isToday: true,
+            minutesUntilStart: sMin - currentMinutes,
+            minutesRemaining: 0,
+          };
+        }
+      }
+    }
+
+    if (!nextClass && data.timetable.length > 0) {
+      const startDayIdx = currentWeekday ? WEEKDAY_ORDER.indexOf(currentWeekday) : -1;
+      for (let offset = 1; offset <= 5; offset++) {
+        const day = WEEKDAY_ORDER[(startDayIdx + offset + 5) % 5];
+        const dayEntries = data.timetable
+          .filter((e) => e.day === day)
+          .map((entry) => ({ entry, slot: slotMap.get(entry.slotId) }))
+          .filter(
+            (item): item is { entry: TimetableEntry; slot: TimetableSlot } =>
+              Boolean(item.slot && !item.slot.isBreak)
+          )
+          .sort((a, b) => formatTimeMinutes(a.slot.start) - formatTimeMinutes(b.slot.start));
+        if (dayEntries.length > 0) {
+          nextClass = {
+            entry: dayEntries[0].entry,
+            slot: dayEntries[0].slot,
+            isToday: false,
+            minutesUntilStart: 0,
+            minutesRemaining: 0,
+          };
+          break;
+        }
+      }
+    }
+
+    return { currentClass, nextClass };
+  }, [currentMinutes, currentWeekday, data.timetable, slotMap]);
 
   // Full Character Sheet View
   if (activeProf) {
@@ -714,14 +806,35 @@ export function ProfessorsView({
                   linkedClasses.map((cl) => {
                     const sl = slotMap.get(cl.slotId);
                     const wd = TIMETABLE_WEEKDAYS.find((w) => w.id === cl.day)?.short;
+                    const isLiveNow = liveSchedule.currentClass?.entry.id === cl.id;
+                    const isUpNext = !isLiveNow && liveSchedule.nextClass?.entry.id === cl.id;
                     return (
                       <button
                         key={cl.id}
                         type="button"
                         onClick={onOpenTimetable}
-                        className="w-full text-left px-2.5 py-1.5 rounded-lg bg-[var(--cg-surface)] hover:bg-white/[0.04] text-xs text-[var(--cg-ink)] truncate"
+                        className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs transition-colors flex items-center justify-between gap-2 ${
+                          isLiveNow
+                            ? 'bg-[var(--cg-accent)]/15 border border-[var(--cg-accent)]/50 text-[var(--cg-ink)]'
+                            : isUpNext
+                            ? 'bg-amber-500/10 border border-amber-400/35 text-[var(--cg-ink)]'
+                            : 'bg-[var(--cg-surface)] hover:bg-white/[0.04] text-[var(--cg-ink)]'
+                        }`}
                       >
-                        {wd} · {sl?.start || ''} · {cl.subject}
+                        <span className="truncate">
+                          {wd} · {sl?.start || ''} · {cl.subject}
+                        </span>
+                        {isLiveNow && (
+                          <span className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase bg-[var(--cg-accent)] text-white">
+                            <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                            Agora
+                          </span>
+                        )}
+                        {isUpNext && (
+                          <span className="shrink-0 px-1.5 py-0.5 rounded-full text-[9px] font-semibold uppercase bg-amber-500/20 text-amber-200">
+                            Próxima
+                          </span>
+                        )}
                       </button>
                     );
                   })
@@ -780,6 +893,13 @@ export function ProfessorsView({
   }
 
   // Professors Gallery / Roster View
+  const currentProf = liveSchedule.currentClass?.entry.professorId
+    ? data.professors.find((p) => p.id === liveSchedule.currentClass?.entry.professorId)
+    : undefined;
+  const nextProf = liveSchedule.nextClass?.entry.professorId
+    ? data.professors.find((p) => p.id === liveSchedule.nextClass?.entry.professorId)
+    : undefined;
+
   return (
     <div className="h-full overflow-y-auto bg-[var(--cg-bg)]">
       <div className="max-w-6xl mx-auto px-6 py-7 space-y-6">
@@ -794,6 +914,19 @@ export function ProfessorsView({
           </div>
 
           <div className="flex items-center gap-2">
+            <span
+              title="Horário local sincronizado"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[11px] font-mono tabular-nums text-[var(--cg-ink-muted)]"
+            >
+              <Clock className="w-3 h-3 text-[var(--cg-accent-text)]" />
+              <span>
+                {currentWeekday
+                  ? TIMETABLE_WEEKDAYS.find((w) => w.id === currentWeekday)?.short
+                  : 'Fim de sem.'}{' '}
+                · {currentTimeLabel}
+              </span>
+            </span>
+
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-[var(--cg-ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -818,6 +951,91 @@ export function ProfessorsView({
           </div>
         </div>
 
+        {/* Live Current & Next Class Banner linked to Professors */}
+        {(liveSchedule.currentClass || liveSchedule.nextClass) && (
+          <div className="grid sm:grid-cols-2 gap-3">
+            {liveSchedule.currentClass && (
+              <button
+                type="button"
+                onClick={() =>
+                  currentProf ? onSelectId(currentProf.id) : onOpenTimetable()
+                }
+                className="text-left rounded-2xl border border-[var(--cg-accent)]/50 bg-[var(--cg-accent)]/[0.08] hover:bg-[var(--cg-accent)]/[0.12] px-4 py-3 flex items-center justify-between gap-3 transition-colors"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="inline-flex items-center gap-2">
+                    <span className="relative flex h-2 w-2">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--cg-accent)] opacity-75" />
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--cg-accent)]" />
+                    </span>
+                    <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--cg-accent-text)]">
+                      Aula Atual · Agora
+                    </span>
+                    <span className="font-mono text-[10.5px] tabular-nums text-[var(--cg-ink-muted)]">
+                      {liveSchedule.currentClass.slot.start}–{liveSchedule.currentClass.slot.end}
+                    </span>
+                  </div>
+                  <div className="text-sm font-semibold text-[var(--cg-ink)] truncate">
+                    {currentProf ? currentProf.name : liveSchedule.currentClass.entry.subject}
+                  </div>
+                  <div className="text-xs text-[var(--cg-ink-muted)] truncate">
+                    {liveSchedule.currentClass.entry.subject}
+                    {liveSchedule.currentClass.entry.room
+                      ? ` · ${liveSchedule.currentClass.entry.room}`
+                      : ''}
+                  </div>
+                </div>
+                <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--cg-accent-text)]">
+                  -{liveSchedule.currentClass.minutesRemaining}m
+                </span>
+              </button>
+            )}
+
+            {liveSchedule.nextClass && (
+              <button
+                type="button"
+                onClick={() => (nextProf ? onSelectId(nextProf.id) : onOpenTimetable())}
+                className={`text-left rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-amber-400/50 px-4 py-3 flex items-center justify-between gap-3 transition-colors ${
+                  !liveSchedule.currentClass ? 'sm:col-span-2' : ''
+                }`}
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="inline-flex items-center gap-2">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                    <span className="text-[10.5px] font-semibold uppercase tracking-wider text-amber-300">
+                      Próxima Aula
+                    </span>
+                    <span className="font-mono text-[10.5px] tabular-nums text-[var(--cg-ink-muted)]">
+                      {liveSchedule.nextClass.isToday
+                        ? liveSchedule.nextClass.minutesUntilStart < 60
+                          ? `em ${liveSchedule.nextClass.minutesUntilStart} min`
+                          : `hoje · ${liveSchedule.nextClass.slot.start}`
+                        : `${
+                            TIMETABLE_WEEKDAYS.find(
+                              (w) => w.id === liveSchedule.nextClass?.entry.day
+                            )?.short || ''
+                          } · ${liveSchedule.nextClass.slot.start}`}
+                    </span>
+                  </div>
+                  <div className="text-sm font-semibold text-[var(--cg-ink)] truncate">
+                    {nextProf ? nextProf.name : liveSchedule.nextClass.entry.subject}
+                  </div>
+                  <div className="text-xs text-[var(--cg-ink-muted)] truncate">
+                    {liveSchedule.nextClass.entry.subject}
+                    {liveSchedule.nextClass.entry.room
+                      ? ` · ${liveSchedule.nextClass.entry.room}`
+                      : ''}
+                  </div>
+                </div>
+                <span
+                  className="w-2 h-8 rounded-full shrink-0"
+                  style={{ backgroundColor: liveSchedule.nextClass.entry.color }}
+                />
+              </button>
+            )}
+          </div>
+        )}
+
         {filtered.length === 0 ? (
           <div className="py-20 text-center text-sm text-[var(--cg-ink-muted)]">—</div>
         ) : (
@@ -829,6 +1047,10 @@ export function ProfessorsView({
                 .slice(0, 3)
                 .map((m) => `${m.name} ${m.weight}%`)
                 .join(' · ');
+
+              const isTeachingNow = liveSchedule.currentClass?.entry.professorId === prof.id;
+              const isTeachingNext =
+                !isTeachingNow && liveSchedule.nextClass?.entry.professorId === prof.id;
 
               return (
                 <button
@@ -868,8 +1090,45 @@ export function ProfessorsView({
                       prof.name
                     )
                   }
-                  className="text-left p-4 rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] hover:border-[var(--cg-accent)]/60 transition-colors space-y-3.5"
+                  className={`text-left p-4 rounded-2xl bg-[var(--cg-surface)] border transition-all space-y-3.5 ${
+                    isTeachingNow
+                      ? 'border-[var(--cg-accent)] ring-2 ring-[var(--cg-accent)]/35 shadow-md'
+                      : isTeachingNext
+                      ? 'border-amber-400/55 ring-1 ring-amber-400/25'
+                      : 'border-[var(--cg-border)] hover:border-[var(--cg-accent)]/60'
+                  }`}
                 >
+                  {(isTeachingNow || isTeachingNext) && (
+                    <div className="flex items-center justify-between gap-2">
+                      {isTeachingNow && liveSchedule.currentClass ? (
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[var(--cg-accent)] text-white">
+                          <span className="relative flex h-1.5 w-1.5">
+                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-80" />
+                            <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-white" />
+                          </span>
+                          Aula Atual · Agora
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-amber-500/18 text-amber-200 border border-amber-400/35">
+                          Próxima Aula
+                        </span>
+                      )}
+                      <span className="font-mono text-[10.5px] tabular-nums text-[var(--cg-ink-muted)]">
+                        {isTeachingNow && liveSchedule.currentClass
+                          ? `${liveSchedule.currentClass.slot.start}–${liveSchedule.currentClass.slot.end}`
+                          : liveSchedule.nextClass
+                          ? liveSchedule.nextClass.isToday
+                            ? `hoje ${liveSchedule.nextClass.slot.start}`
+                            : `${
+                                TIMETABLE_WEEKDAYS.find(
+                                  (w) => w.id === liveSchedule.nextClass?.entry.day
+                                )?.short || ''
+                              } ${liveSchedule.nextClass.slot.start}`
+                          : ''}
+                      </span>
+                    </div>
+                  )}
+
                   <div className="flex items-center gap-3">
                     <div
                       style={{ backgroundColor: prof.avatarColor }}

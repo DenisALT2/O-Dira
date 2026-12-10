@@ -1,8 +1,9 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   ArrowDown,
   ArrowUp,
   BookOpen,
+  Clock,
   Coffee,
   Copy,
   Plus,
@@ -20,6 +21,9 @@ import {
 import {
   CALENDAR_EVENT_COLORS,
   computeSlotDurationMinutes,
+  formatTimeMinutes,
+  jsDayToTimetableWeekday,
+  pad2,
 } from '../../utils/calendarLogic';
 import { generateId } from '../../utils/vaultLogic';
 import { useContextMenu } from '../ContextMenu';
@@ -29,6 +33,16 @@ function hexAlpha(hex: string, alpha: number): string {
   if (clean.length !== 6) return `rgba(59, 130, 246, ${alpha})`;
   const n = parseInt(clean, 16);
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
+const WEEKDAY_ORDER: TimetableWeekday[] = ['seg', 'ter', 'qua', 'qui', 'sex'];
+
+interface LiveClassInfo {
+  entry: TimetableEntry;
+  slot: TimetableSlot;
+  isToday: boolean;
+  minutesUntilStart: number;
+  minutesRemaining: number;
 }
 
 interface TimetableViewProps {
@@ -47,7 +61,18 @@ export function TimetableView({
   externalCreateTrigger,
 }: TimetableViewProps) {
   const { openMenu } = useContextMenu();
-  const todayJsDay = new Date().getDay();
+  const [now, setNow] = useState<Date>(() => new Date());
+
+  // Live 1-minute ticker for current weekday & local HH:MM detection
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const todayJsDay = now.getDay();
+  const currentWeekday = jsDayToTimetableWeekday(todayJsDay);
+  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+  const currentTimeLabel = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
 
   // Entry editor modal
   const [entryModal, setEntryModal] = useState<{
@@ -95,6 +120,11 @@ export function TimetableView({
     [data.professors]
   );
 
+  const slotMap = useMemo(
+    () => new Map(data.timeSlots.map((s) => [s.id, s])),
+    [data.timeSlots]
+  );
+
   const entryLookup = useMemo(() => {
     const m = new Map<string, TimetableEntry>();
     for (const item of data.timetable) {
@@ -103,8 +133,85 @@ export function TimetableView({
     return m;
   }, [data.timetable]);
 
+  const liveSchedule = useMemo(() => {
+    let activeSlotId: string | null = null;
+    if (currentWeekday) {
+      for (const sl of data.timeSlots) {
+        const sMin = formatTimeMinutes(sl.start);
+        const eMin = formatTimeMinutes(sl.end);
+        if (currentMinutes >= sMin && currentMinutes < eMin) {
+          activeSlotId = sl.id;
+          break;
+        }
+      }
+    }
+
+    let currentClass: LiveClassInfo | null = null;
+    let nextClass: LiveClassInfo | null = null;
+
+    if (currentWeekday) {
+      const todayEntries = data.timetable
+        .filter((e) => e.day === currentWeekday)
+        .map((entry) => ({ entry, slot: slotMap.get(entry.slotId) }))
+        .filter(
+          (item): item is { entry: TimetableEntry; slot: TimetableSlot } =>
+            Boolean(item.slot && !item.slot.isBreak)
+        )
+        .sort((a, b) => formatTimeMinutes(a.slot.start) - formatTimeMinutes(b.slot.start));
+
+      for (const item of todayEntries) {
+        const sMin = formatTimeMinutes(item.slot.start);
+        const eMin = formatTimeMinutes(item.slot.end);
+        if (currentMinutes >= sMin && currentMinutes < eMin) {
+          currentClass = {
+            entry: item.entry,
+            slot: item.slot,
+            isToday: true,
+            minutesUntilStart: 0,
+            minutesRemaining: Math.max(1, eMin - currentMinutes),
+          };
+        } else if (!nextClass && sMin > currentMinutes) {
+          nextClass = {
+            entry: item.entry,
+            slot: item.slot,
+            isToday: true,
+            minutesUntilStart: sMin - currentMinutes,
+            minutesRemaining: 0,
+          };
+        }
+      }
+    }
+
+    // If no more classes today (or weekend), find the earliest scheduled class on the next weekday
+    if (!nextClass && data.timetable.length > 0) {
+      const startDayIdx = currentWeekday ? WEEKDAY_ORDER.indexOf(currentWeekday) : -1;
+      for (let offset = 1; offset <= 5; offset++) {
+        const day = WEEKDAY_ORDER[(startDayIdx + offset + 5) % 5];
+        const dayEntries = data.timetable
+          .filter((e) => e.day === day)
+          .map((entry) => ({ entry, slot: slotMap.get(entry.slotId) }))
+          .filter(
+            (item): item is { entry: TimetableEntry; slot: TimetableSlot } =>
+              Boolean(item.slot && !item.slot.isBreak)
+          )
+          .sort((a, b) => formatTimeMinutes(a.slot.start) - formatTimeMinutes(b.slot.start));
+        if (dayEntries.length > 0) {
+          nextClass = {
+            entry: dayEntries[0].entry,
+            slot: dayEntries[0].slot,
+            isToday: false,
+            minutesUntilStart: 0,
+            minutesRemaining: 0,
+          };
+          break;
+        }
+      }
+    }
+
+    return { activeSlotId, currentClass, nextClass };
+  }, [currentMinutes, currentWeekday, data.timeSlots, data.timetable, slotMap]);
+
   const subjectSummary = useMemo(() => {
-    const slotMap = new Map(data.timeSlots.map((s) => [s.id, s]));
     const acc = new Map<string, { color: string; count: number; minutes: number }>();
     for (const item of data.timetable) {
       const sl = slotMap.get(item.slotId);
@@ -117,7 +224,7 @@ export function TimetableView({
       acc.set(key, cur);
     }
     return Array.from(acc.entries()).sort((a, b) => b[1].count - a[1].count);
-  }, [data.timetable, data.timeSlots]);
+  }, [data.timetable, slotMap]);
 
   const totalWeeklyMinutes = subjectSummary.reduce((sum, [, s]) => sum + s.minutes, 0);
   const totalWeeklyHoursLabel = `${(totalWeeklyMinutes / 60).toFixed(totalWeeklyMinutes % 60 === 0 ? 0 : 1)}h`;
@@ -257,7 +364,20 @@ export function TimetableView({
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
+            <span
+              title="Horário local detectado automaticamente"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[11px] font-mono tabular-nums text-[var(--cg-ink-muted)]"
+            >
+              <Clock className="w-3 h-3 text-[var(--cg-accent-text)]" />
+              <span>
+                {currentWeekday
+                  ? TIMETABLE_WEEKDAYS.find((w) => w.id === currentWeekday)?.short
+                  : 'Fim de sem.'}{' '}
+                · {currentTimeLabel}
+              </span>
+            </span>
+
             <button
               type="button"
               onClick={() => openSlotEditor(undefined, true)}
@@ -279,6 +399,107 @@ export function TimetableView({
           </div>
         </div>
 
+        {/* Live Aula Atual (Agora) & Próxima Aula Banner */}
+        {(liveSchedule.currentClass || liveSchedule.nextClass) && (
+          <div className="grid sm:grid-cols-2 gap-3">
+            {liveSchedule.currentClass && (() => {
+              const cur = liveSchedule.currentClass;
+              const curProf = cur.entry.professorId ? profMap.get(cur.entry.professorId) : undefined;
+              return (
+                <div className="rounded-2xl border border-[var(--cg-accent)]/50 bg-[var(--cg-accent)]/[0.08] px-4 py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="inline-flex items-center gap-2">
+                      <span className="relative flex h-2 w-2">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--cg-accent)] opacity-75" />
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--cg-accent)]" />
+                      </span>
+                      <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--cg-accent-text)]">
+                        Aula Atual · Agora
+                      </span>
+                      <span className="font-mono text-[10.5px] tabular-nums text-[var(--cg-ink-muted)]">
+                        faltam {cur.minutesRemaining} min
+                      </span>
+                    </div>
+                    <div className="text-sm font-semibold text-[var(--cg-ink)] truncate">
+                      {cur.entry.subject}
+                    </div>
+                    <div className="text-xs text-[var(--cg-ink-muted)] truncate flex items-center gap-1.5">
+                      <span className="font-mono tabular-nums">
+                        {cur.slot.start}–{cur.slot.end}
+                      </span>
+                      {cur.entry.room && <span>· {cur.entry.room}</span>}
+                      {curProf && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenProfessor(curProf.id)}
+                          className="text-[var(--cg-accent-text)] hover:underline underline-offset-2 truncate"
+                        >
+                          · {curProf.name}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <span
+                    className="w-2.5 h-10 rounded-full shrink-0"
+                    style={{ backgroundColor: cur.entry.color }}
+                  />
+                </div>
+              );
+            })()}
+
+            {liveSchedule.nextClass && (() => {
+              const nxt = liveSchedule.nextClass;
+              const nxtProf = nxt.entry.professorId ? profMap.get(nxt.entry.professorId) : undefined;
+              const dayMeta = TIMETABLE_WEEKDAYS.find((w) => w.id === nxt.entry.day);
+              return (
+                <div
+                  className={`rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] px-4 py-3 flex items-center justify-between gap-3 ${
+                    !liveSchedule.currentClass ? 'sm:col-span-2' : ''
+                  }`}
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="inline-flex items-center gap-2">
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                      <span className="text-[10.5px] font-semibold uppercase tracking-wider text-amber-300">
+                        Próxima Aula
+                      </span>
+                      <span className="font-mono text-[10.5px] tabular-nums text-[var(--cg-ink-muted)]">
+                        {nxt.isToday
+                          ? nxt.minutesUntilStart < 60
+                            ? `em ${nxt.minutesUntilStart} min`
+                            : `hoje às ${nxt.slot.start}`
+                          : `${dayMeta?.full || nxt.entry.day} às ${nxt.slot.start}`}
+                      </span>
+                    </div>
+                    <div className="text-sm font-semibold text-[var(--cg-ink)] truncate">
+                      {nxt.entry.subject}
+                    </div>
+                    <div className="text-xs text-[var(--cg-ink-muted)] truncate flex items-center gap-1.5">
+                      <span className="font-mono tabular-nums">
+                        {nxt.slot.start}–{nxt.slot.end}
+                      </span>
+                      {nxt.entry.room && <span>· {nxt.entry.room}</span>}
+                      {nxtProf && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenProfessor(nxtProf.id)}
+                          className="hover:text-[var(--cg-accent-text)] hover:underline underline-offset-2 truncate"
+                        >
+                          · {nxtProf.name}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <span
+                    className="w-2.5 h-10 rounded-full shrink-0 opacity-85"
+                    style={{ backgroundColor: nxt.entry.color }}
+                  />
+                </div>
+              );
+            })()}
+          </div>
+        )}
+
         {/* Mon–Fri Schedule Grid */}
         <div className="rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] overflow-x-auto">
           <table className="w-full min-w-[740px] border-collapse table-fixed">
@@ -294,11 +515,18 @@ export function TimetableView({
                       key={wd.id}
                       className={`px-3 py-3 text-left text-xs font-semibold border-l border-white/[0.05] ${
                         isToday
-                          ? 'text-[var(--cg-accent-text)] bg-[var(--cg-accent)]/[0.06]'
+                          ? 'text-[var(--cg-accent-text)] bg-[var(--cg-accent)]/[0.08]'
                           : 'text-[var(--cg-ink)]'
                       }`}
                     >
-                      {wd.full}
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span>{wd.full}</span>
+                        {isToday && (
+                          <span className="px-1.5 py-0.5 rounded-full text-[9.5px] font-mono font-semibold bg-[var(--cg-accent)] text-white">
+                            Hoje
+                          </span>
+                        )}
+                      </div>
                     </th>
                   );
                 })}
@@ -306,6 +534,7 @@ export function TimetableView({
             </thead>
             <tbody className="divide-y divide-white/[0.05]">
               {data.timeSlots.map((slot, sIdx) => {
+                const isSlotLiveNow = liveSchedule.activeSlotId === slot.id;
                 if (slot.isBreak) {
                   return (
                     <tr
@@ -345,7 +574,7 @@ export function TimetableView({
                           `${slot.start} – ${slot.end}`
                         )
                       }
-                      className="bg-white/[0.015]"
+                      className={isSlotLiveNow ? 'bg-[var(--cg-accent)]/[0.08]' : 'bg-white/[0.015]'}
                     >
                       <td className="px-3 py-2 font-mono text-[11px] tabular-nums text-[var(--cg-ink-muted)]">
                         <button
@@ -364,9 +593,15 @@ export function TimetableView({
                         <button
                           type="button"
                           onClick={() => openSlotEditor(slot)}
-                          className="hover:text-[var(--cg-ink)]"
+                          className="inline-flex items-center gap-2 hover:text-[var(--cg-ink)]"
                         >
-                          {slot.label || 'Intervalo'}
+                          <span>{slot.label || 'Intervalo'}</span>
+                          {isSlotLiveNow && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]">
+                              <span className="w-1.5 h-1.5 rounded-full bg-[var(--cg-accent)] animate-pulse" />
+                              Agora
+                            </span>
+                          )}
                         </button>
                       </td>
                     </tr>
@@ -374,7 +609,10 @@ export function TimetableView({
                 }
 
                 return (
-                  <tr key={slot.id}>
+                  <tr
+                    key={slot.id}
+                    className={isSlotLiveNow ? 'bg-[var(--cg-accent)]/[0.03]' : ''}
+                  >
                     <td
                       onContextMenu={(e) =>
                         openMenu(
@@ -419,8 +657,15 @@ export function TimetableView({
                         title="Editar horário"
                         className="text-left group"
                       >
-                        <div className="font-mono text-xs font-medium tabular-nums text-[var(--cg-ink)] group-hover:text-[var(--cg-accent-text)]">
-                          {slot.start}
+                        <div
+                          className={`font-mono text-xs font-medium tabular-nums group-hover:text-[var(--cg-accent-text)] flex items-center gap-1.5 ${
+                            isSlotLiveNow ? 'text-[var(--cg-accent-text)]' : 'text-[var(--cg-ink)]'
+                          }`}
+                        >
+                          <span>{slot.start}</span>
+                          {isSlotLiveNow && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-[var(--cg-accent)] animate-pulse" />
+                          )}
                         </div>
                         <div className="font-mono text-[10.5px] tabular-nums text-[var(--cg-ink-muted)]">
                           {slot.end}
@@ -434,6 +679,12 @@ export function TimetableView({
                         ? profMap.get(entry.professorId)
                         : undefined;
                       const isToday = wd.jsDay === todayJsDay;
+                      const isCurrentClass = Boolean(
+                        entry && liveSchedule.currentClass?.entry.id === entry.id
+                      );
+                      const isNextClass = Boolean(
+                        entry && !isCurrentClass && liveSchedule.nextClass?.entry.id === entry.id
+                      );
 
                       return (
                         <td
@@ -494,11 +745,38 @@ export function TimetableView({
                                 )
                               }
                               style={{
-                                backgroundColor: hexAlpha(entry.color, 0.16),
-                                borderColor: hexAlpha(entry.color, 0.35),
+                                backgroundColor: hexAlpha(
+                                  entry.color,
+                                  isCurrentClass ? 0.28 : isNextClass ? 0.22 : 0.16
+                                ),
+                                borderColor: isCurrentClass
+                                  ? 'var(--cg-accent)'
+                                  : isNextClass
+                                  ? 'rgba(251, 191, 36, 0.6)'
+                                  : hexAlpha(entry.color, 0.35),
                               }}
-                              className="w-full h-full min-h-[62px] p-2.5 rounded-xl border text-left flex flex-col justify-between hover:brightness-115 transition-all"
+                              className={`relative w-full h-full min-h-[62px] p-2.5 rounded-xl border text-left flex flex-col justify-between hover:brightness-115 transition-all ${
+                                isCurrentClass
+                                  ? 'ring-2 ring-[var(--cg-accent)]/55 shadow-md'
+                                  : isNextClass
+                                  ? 'ring-1 ring-amber-400/40'
+                                  : ''
+                              }`}
                             >
+                              {isCurrentClass && (
+                                <span className="inline-flex items-center gap-1 self-start mb-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider bg-[var(--cg-accent)] text-white">
+                                  <span className="relative flex h-1.5 w-1.5">
+                                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-80" />
+                                    <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-white" />
+                                  </span>
+                                  Agora
+                                </span>
+                              )}
+                              {isNextClass && (
+                                <span className="inline-flex items-center gap-1 self-start mb-1 px-1.5 py-0.5 rounded-full text-[9px] font-semibold uppercase tracking-wider bg-amber-500/20 text-amber-200 border border-amber-400/35">
+                                  Próxima
+                                </span>
+                              )}
                               <div className="flex items-start gap-1.5 min-w-0">
                                 <span
                                   className="w-2 h-2 rounded-full mt-1 shrink-0"

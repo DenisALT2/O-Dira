@@ -12,11 +12,17 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Crosshair,
+  Diamond,
   Download,
   Film,
   ImagePlus,
+  Magnet,
+  Move,
+  Palette,
   Pause,
   Play,
+  Plus,
   Redo2,
   RotateCcw,
   RotateCw,
@@ -24,6 +30,7 @@ import {
   SkipBack,
   SkipForward,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
   Type,
   Undo2,
@@ -34,15 +41,20 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type {
+  StudioColorLut,
   StudioFilmClip,
   StudioFilmFilter,
+  StudioFilmKeyframe,
   StudioFilmTransition,
+  StudioKeyframeEasing,
   StudioProject,
+  StudioSubtitleStyle,
 } from '../../types/vault';
 import {
   computeTimelineLayout,
   findClipAtTime,
   formatTimecode,
+  getClipEffectiveDuration,
   reorderById,
   splitClipAtTimelineTime,
   trimClipEdge,
@@ -50,7 +62,15 @@ import {
 import { deleteBlob, getBlob, saveBlob, triggerBlobDownload } from '../../store/blobDb';
 import { generateId } from '../../utils/vaultLogic';
 import { useContextMenu } from '../ContextMenu';
-import { VfxMotionPanel } from './VfxMotionPanel';
+import {
+  COLOR_LUT_LIST,
+  COLOR_LUT_SPECS,
+  EasingCurveMini,
+  KEYFRAME_EASING_LIST,
+  KEYFRAME_EASING_SPECS,
+  VfxMotionPanel,
+  interpolateClipKeyframes,
+} from './VfxMotionPanel';
 
 interface FilmCraftTabProps {
   project: StudioProject;
@@ -76,17 +96,72 @@ const TRANSITION_LABELS: Record<StudioFilmTransition, string> = {
   slide: 'Deslizar',
 };
 
-function buildClipFilterCss(c: StudioFilmClip): string {
+const SPEED_PRESETS = [0.5, 1, 1.5, 2, 4] as const;
+
+const CAPTION_STYLE_LABELS: Record<StudioSubtitleStyle, string> = {
+  classic: 'Clássico',
+  outline: 'Contorno',
+  box: 'Caixa',
+  highlight: 'Destaque',
+};
+
+function buildClipFilterCss(c: StudioFilmClip, chromaFilterUrl?: string): string {
   const parts: string[] = [];
   const base = FILTER_CSS[c.filter];
   if (base) parts.push(base);
+  const lut = COLOR_LUT_SPECS[c.vfxLut ?? 'none'];
+  if (lut.cssFilter) parts.push(lut.cssFilter);
   const br = c.brightness ?? 100;
   const ct = c.contrast ?? 100;
   const st = c.saturate ?? 100;
   if (br !== 100) parts.push(`brightness(${br}%)`);
   if (ct !== 100) parts.push(`contrast(${ct}%)`);
   if (st !== 100) parts.push(`saturate(${st}%)`);
+  if (c.vfxBlur && c.vfxBlur > 0) parts.push(`blur(${c.vfxBlur}px)`);
+  if (chromaFilterUrl && c.vfxChroma && c.vfxChroma > 0) parts.push(`url(${chromaFilterUrl})`);
   return parts.length > 0 ? parts.join(' ') : 'none';
+}
+
+function drawRoundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+): void {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+}
+
+function createGrainTileCanvas(): HTMLCanvasElement {
+  const tile = document.createElement('canvas');
+  tile.width = 128;
+  tile.height = 128;
+  const tctx = tile.getContext('2d');
+  if (tctx) {
+    const imgData = tctx.createImageData(128, 128);
+    const data = imgData.data;
+    for (let i = 0; i < data.length; i += 4) {
+      const v = Math.floor(Math.random() * 256);
+      data[i] = v;
+      data[i + 1] = v;
+      data[i + 2] = v;
+      data[i + 3] = 255;
+    }
+    tctx.putImageData(imgData, 0, 0);
+  }
+  return tile;
 }
 
 async function createMediaThumbnail(file: File): Promise<string | undefined> {
@@ -94,7 +169,16 @@ async function createMediaThumbnail(file: File): Promise<string | undefined> {
     const url = URL.createObjectURL(file);
     if (file.type.startsWith('image/')) {
       const dataUrl = await new Promise<string | undefined>((resolve) => {
+        let settled = false;
         const img = new Image();
+        const finish = (res: string | undefined) => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timer);
+          URL.revokeObjectURL(url);
+          resolve(res);
+        };
+        const timer = window.setTimeout(() => finish(undefined), 5000);
         img.onload = () => {
           const c = document.createElement('canvas');
           c.width = 128;
@@ -109,29 +193,33 @@ async function createMediaThumbnail(file: File): Promise<string | undefined> {
               img.width * s,
               img.height * s
             );
-            resolve(c.toDataURL('image/jpeg', 0.65));
+            finish(c.toDataURL('image/jpeg', 0.65));
           } else {
-            resolve(undefined);
+            finish(undefined);
           }
-          URL.revokeObjectURL(url);
         };
-        img.onerror = () => {
-          URL.revokeObjectURL(url);
-          resolve(undefined);
-        };
+        img.onerror = () => finish(undefined);
         img.src = url;
       });
       return dataUrl;
     }
     if (file.type.startsWith('video/')) {
       const dataUrl = await new Promise<string | undefined>((resolve) => {
+        let settled = false;
         const v = document.createElement('video');
         v.muted = true;
         v.preload = 'metadata';
-        v.onloadeddata = () => {
-          v.currentTime = Math.min(0.2, v.duration || 0);
+        const finish = (res: string | undefined) => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timer);
+          v.pause();
+          v.removeAttribute('src');
+          v.load();
+          URL.revokeObjectURL(url);
+          resolve(res);
         };
-        v.onseeked = () => {
+        const captureFrame = () => {
           const c = document.createElement('canvas');
           c.width = 128;
           c.height = 72;
@@ -145,20 +233,27 @@ async function createMediaThumbnail(file: File): Promise<string | undefined> {
               v.videoWidth * s,
               v.videoHeight * s
             );
-            resolve(c.toDataURL('image/jpeg', 0.65));
+            finish(c.toDataURL('image/jpeg', 0.65));
           } else {
-            resolve(undefined);
+            finish(undefined);
           }
-          URL.revokeObjectURL(url);
         };
-        v.onerror = () => {
-          URL.revokeObjectURL(url);
-          resolve(undefined);
+        const timer = window.setTimeout(() => finish(undefined), 5000);
+        v.onloadeddata = () => {
+          const target = Number.isFinite(v.duration) && v.duration > 0 ? Math.min(0.2, v.duration) : 0;
+          if (target <= 0.01) {
+            captureFrame();
+          } else {
+            v.currentTime = target;
+          }
         };
+        v.onseeked = captureFrame;
+        v.onerror = () => finish(undefined);
         v.src = url;
       });
       return dataUrl;
     }
+    URL.revokeObjectURL(url);
   } catch {
     return undefined;
   }
@@ -184,24 +279,60 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
   const [history, setHistory] = useState<StudioFilmClip[][]>([]);
   const [future, setFuture] = useState<StudioFilmClip[][]>([]);
 
+  // Phase 5.4: Snapping, Razor (Blade), On-Canvas Transform Overlay, Keyframe selection
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [snapGuideTime, setSnapGuideTime] = useState<number | null>(null);
+  const [razorMode, setRazorMode] = useState(false);
+  const [razorHoverTime, setRazorHoverTime] = useState<number | null>(null);
+  const [showTransformOverlay, setShowTransformOverlay] = useState(true);
+  const [isTransformingCanvas, setIsTransformingCanvas] = useState(false);
+  const [selectedKfIdx, setSelectedKfIdx] = useState(0);
+
   const fileRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
+  const previewStageRef = useRef<HTMLDivElement>(null);
   const playheadRef = useRef(playhead);
   playheadRef.current = playhead;
   const rafRef = useRef<number>(0);
   const lastFrameRef = useRef<number>(0);
 
+  // Phase 3: lifecycle & resource tracking refs for strict unmount cleanup
+  const mountedRef = useRef(true);
+  const exportCancelledRef = useRef(false);
+  const activeRecorderRef = useRef<MediaRecorder | null>(null);
+  const activeStreamRef = useRef<MediaStream | null>(null);
+  const exportVideoRef = useRef<HTMLVideoElement | null>(null);
+
   const trimDragRef = useRef<{
     clipId: string;
     edge: 'left' | 'right';
     startX: number;
+    spanStart: number;
+    origEffectiveDur: number;
     origClip: StudioFilmClip;
+  } | null>(null);
+
+  const canvasTransformDragRef = useRef<{
+    mode: 'scale' | 'rotate' | 'anchor';
+    clipId: string;
+    stageRect: DOMRect;
+    anchorScreenX: number;
+    anchorScreenY: number;
+    startDist: number;
+    startAngle: number;
+    startScale: number;
+    startRotation: number;
+    kfIndex: number | null;
   } | null>(null);
 
   const scrubRef = useRef(false);
 
   const { spans, totalDuration } = useMemo(() => computeTimelineLayout(clips), [clips]);
+  const spansRef = useRef(spans);
+  spansRef.current = spans;
+  const totalDurationRef = useRef(totalDuration);
+  totalDurationRef.current = totalDuration;
 
   const activeHit = useMemo(() => findClipAtTime(clips, playhead), [clips, playhead]);
   const previewClip = activeHit?.span.clip || null;
@@ -209,6 +340,46 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
     () => clips.find((c) => c.id === selectedId) || previewClip || clips[0] || null,
     [clips, previewClip, selectedId]
   );
+
+  // Phase 3: Guaranteed cleanup of RAF, video element, MediaRecorder, and MediaStream on unmount
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      exportCancelledRef.current = true;
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = 0;
+      }
+      const v = videoRef.current;
+      if (v) {
+        v.pause();
+        v.removeAttribute('src');
+        v.load();
+      }
+      const ev = exportVideoRef.current;
+      if (ev) {
+        ev.pause();
+        ev.removeAttribute('src');
+        ev.load();
+        exportVideoRef.current = null;
+      }
+      const rec = activeRecorderRef.current;
+      if (rec && rec.state !== 'inactive') {
+        try {
+          rec.stop();
+        } catch {
+          // recorder already stopping
+        }
+      }
+      activeRecorderRef.current = null;
+      const stream = activeStreamRef.current;
+      if (stream) {
+        stream.getTracks().forEach((track) => track.stop());
+        activeStreamRef.current = null;
+      }
+    };
+  }, []);
 
   // Clamp playhead when clips shorten/remove
   useEffect(() => {
@@ -277,10 +448,44 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
     onUpdate({ filmClips: next });
   }, [future, onUpdate]);
 
+  // Magnetic snapping helper for timeline boundaries & playhead
+  const snapTimelineTime = useCallback(
+    (
+      rawSec: number,
+      opts?: { includePlayhead?: boolean; excludeClipId?: string }
+    ): { snapped: number; guide: number | null } => {
+      if (!snapEnabled) return { snapped: rawSec, guide: null };
+      const thresholdSec = 10 / Math.max(16, pxPerSec);
+      const candidates: number[] = [0, totalDurationRef.current];
+      for (const sp of spansRef.current) {
+        if (opts?.excludeClipId && sp.clip.id === opts.excludeClipId) continue;
+        candidates.push(sp.start, sp.end);
+      }
+      if (opts?.includePlayhead) {
+        candidates.push(playheadRef.current);
+      }
+      let bestDist = thresholdSec;
+      let bestTarget: number | null = null;
+      for (const cand of candidates) {
+        const d = Math.abs(rawSec - cand);
+        if (d <= bestDist) {
+          bestDist = d;
+          bestTarget = cand;
+        }
+      }
+      if (bestTarget !== null) {
+        return { snapped: bestTarget, guide: bestTarget };
+      }
+      return { snapped: rawSec, guide: null };
+    },
+    [pxPerSec, snapEnabled]
+  );
+
   // Continuous RAF timeline playback clock
   useEffect(() => {
     if (!playing || totalDuration <= 0) {
       cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
       videoRef.current?.pause();
       return;
     }
@@ -297,6 +502,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
       if (next >= totalDuration) {
         setPlayhead(totalDuration);
         setPlaying(false);
+        rafRef.current = 0;
         return;
       }
       playheadRef.current = next;
@@ -304,14 +510,17 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
       rafRef.current = requestAnimationFrame(step);
     };
     rafRef.current = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafRef.current);
+    return () => {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+    };
   }, [playing, totalDuration]);
 
   // Sync HTMLVideoElement currentTime, speed, volume, and mute smoothly
   useEffect(() => {
     const v = videoRef.current;
     if (!v || !previewClip || previewClip.kind !== 'video' || !activeHit) return;
-    v.playbackRate = previewClip.speed || 1;
+    v.playbackRate = Math.max(0.25, Math.min(4, previewClip.speed || 1));
     v.muted = Boolean(previewClip.muted);
     v.volume = Math.max(0, Math.min(1, previewClip.volume ?? 1));
 
@@ -346,18 +555,26 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
         await saveBlob(blobId, file);
         const [dur, thumbUrl] = await Promise.all([
           new Promise<number>((resolve) => {
+            let settled = false;
             const v = document.createElement('video');
             const url = URL.createObjectURL(file);
             v.preload = 'metadata';
-            v.onloadedmetadata = () => {
-              const d = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 5;
+            const finish = (d: number) => {
+              if (settled) return;
+              settled = true;
+              window.clearTimeout(timer);
+              v.pause();
+              v.removeAttribute('src');
+              v.load();
               URL.revokeObjectURL(url);
               resolve(d);
             };
-            v.onerror = () => {
-              URL.revokeObjectURL(url);
-              resolve(5);
+            const timer = window.setTimeout(() => finish(5), 5000);
+            v.onloadedmetadata = () => {
+              const d = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 5;
+              finish(d);
             };
+            v.onerror = () => finish(5);
             v.src = url;
           }),
           createMediaThumbnail(file),
@@ -381,6 +598,8 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
           opacity: 1,
           scale: 1,
           rotation: 0,
+          anchorX: 50,
+          anchorY: 50,
           fit: 'cover',
           transition: 'none',
           transitionDuration: 0.4,
@@ -405,13 +624,15 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
           opacity: 1,
           scale: 1,
           rotation: 0,
+          anchorX: 50,
+          anchorY: 50,
           fit: 'cover',
           transition: 'fade',
           transitionDuration: 0.35,
         });
       }
     }
-    if (added.length > 0) {
+    if (added.length > 0 && mountedRef.current) {
       commitClips([...clipsRef.current, ...added]);
       setSelectedId(added[0].id);
       onNotify(`${added.length} clipe(s) adicionado(s).`);
@@ -434,6 +655,8 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
       opacity: 1,
       scale: 1,
       rotation: 0,
+      anchorX: 50,
+      anchorY: 50,
       fontSize: 56,
       transition: 'fade',
       transitionDuration: 0.4,
@@ -451,6 +674,22 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
       });
     },
     [onUpdate, pushHistory]
+  );
+
+  const splitAtExactTimelineTime = useCallback(
+    (timeSec: number, label = 'Clipe cortado com a Lâmina.') => {
+      const res = splitClipAtTimelineTime(clipsRef.current, timeSec, () => generateId('clip'));
+      if (res.createdId) {
+        commitClips(res.clips);
+        setSelectedId(res.createdId);
+        setPlayhead(timeSec);
+        onNotify(label);
+        return true;
+      }
+      onNotify('Ponto muito próximo da borda do clipe para cortar.');
+      return false;
+    },
+    [commitClips, onNotify]
   );
 
   const splitAtPlayheadOrMid = useCallback(
@@ -542,11 +781,14 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
     [updateClip]
   );
 
-  // Keyboard shortcuts (Space, J/K/L, Arrows, S split, I/O trim, M mute, Ctrl+Z/Y/D, Del)
+  // Keyboard shortcuts (Space, J/K/L, Arrows, B razor, S split, I/O trim, M mute, Ctrl+Z/Y/D, Del, Esc)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const el = e.target as HTMLElement | null;
+      const tag = el?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable) {
+        return;
+      }
       const mod = e.metaKey || e.ctrlKey;
       const k = e.key.toLowerCase();
 
@@ -566,9 +808,24 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
         duplicateClip(selectedClip);
         return;
       }
+      if (e.key === 'Escape') {
+        setRazorMode(false);
+        setRazorHoverTime(null);
+        return;
+      }
       if (e.code === 'Space') {
         e.preventDefault();
         if (clipsRef.current.length > 0) setPlaying((p) => !p);
+        return;
+      }
+      if (k === 'b' && !mod) {
+        e.preventDefault();
+        setRazorMode((prev) => {
+          const next = !prev;
+          if (!next) setRazorHoverTime(null);
+          onNotify(next ? 'Ferramenta Lâmina ativada (clique em um clipe para cortar).' : 'Ferramenta Lâmina desativada.');
+          return next;
+        });
         return;
       }
       if (k === 'k') {
@@ -618,6 +875,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
     return () => window.removeEventListener('keydown', onKey);
   }, [
     duplicateClip,
+    onNotify,
     redo,
     removeClip,
     selectedClip,
@@ -628,39 +886,137 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
     updateClip,
   ]);
 
-  // Global trim drag pointer move/up
+  // Global trim drag & on-canvas transform drag pointer move/up
   useEffect(() => {
     const onMove = (e: globalThis.PointerEvent) => {
+      // 1. Timeline clip edge trim with magnetic snapping
       const td = trimDragRef.current;
-      if (!td) return;
-      const dxPx = e.clientX - td.startX;
-      const deltaTimelineSec = dxPx / pxPerSec;
-      const deltaSourceSec = deltaTimelineSec * (td.origClip.speed || 1);
-      const updated = trimClipEdge(td.origClip, td.edge, deltaSourceSec);
-      onUpdate({
-        filmClips: clipsRef.current.map((c) => (c.id === updated.id ? updated : c)),
-      });
+      if (td) {
+        const dxPx = e.clientX - td.startX;
+        let deltaTimelineSec = dxPx / pxPerSec;
+        const speed = td.origClip.speed || 1;
+
+        if (snapEnabled) {
+          const rawTargetTime =
+            td.edge === 'right'
+              ? td.spanStart + td.origEffectiveDur + deltaTimelineSec
+              : td.spanStart + deltaTimelineSec;
+          const { snapped, guide } = snapTimelineTime(rawTargetTime, {
+            includePlayhead: true,
+            excludeClipId: td.clipId,
+          });
+          if (guide !== null) {
+            deltaTimelineSec =
+              td.edge === 'right'
+                ? snapped - (td.spanStart + td.origEffectiveDur)
+                : snapped - td.spanStart;
+            setSnapGuideTime(guide);
+          } else {
+            setSnapGuideTime(null);
+          }
+        } else {
+          setSnapGuideTime(null);
+        }
+
+        const deltaSourceSec = deltaTimelineSec * speed;
+        const updated = trimClipEdge(td.origClip, td.edge, deltaSourceSec);
+        onUpdate({
+          filmClips: clipsRef.current.map((c) => (c.id === updated.id ? updated : c)),
+        });
+        return;
+      }
+
+      // 2. Interactive on-canvas transform drag (scale / rotate / anchor crosshair)
+      const cd = canvasTransformDragRef.current;
+      if (cd) {
+        const targetClip = clipsRef.current.find((c) => c.id === cd.clipId);
+        if (!targetClip) return;
+
+        const patchClipOrKeyframe = (patch: {
+          scale?: number;
+          rotation?: number;
+          anchorX?: number;
+          anchorY?: number;
+        }) => {
+          const clipPatch: Partial<StudioFilmClip> = { ...patch };
+          if (cd.kfIndex !== null && targetClip.keyframes && targetClip.keyframes[cd.kfIndex]) {
+            const sorted = [...targetClip.keyframes].sort((a, b) => a.timeOffset - b.timeOffset);
+            clipPatch.keyframes = sorted.map((kf, idx) =>
+              idx === cd.kfIndex ? { ...kf, ...patch } : kf
+            );
+          }
+          onUpdate({
+            filmClips: clipsRef.current.map((c) =>
+              c.id === cd.clipId ? { ...c, ...clipPatch } : c
+            ),
+          });
+        };
+
+        if (cd.mode === 'scale') {
+          const curDist = Math.max(
+            8,
+            Math.hypot(e.clientX - cd.anchorScreenX, e.clientY - cd.anchorScreenY)
+          );
+          const ratio = curDist / Math.max(8, cd.startDist);
+          const nextScale = +Math.max(0.3, Math.min(2.5, cd.startScale * ratio)).toFixed(2);
+          patchClipOrKeyframe({ scale: nextScale });
+        } else if (cd.mode === 'rotate') {
+          const curAngle = Math.atan2(e.clientY - cd.anchorScreenY, e.clientX - cd.anchorScreenX);
+          const deltaDeg = ((curAngle - cd.startAngle) * 180) / Math.PI;
+          let nextRot = cd.startRotation + deltaDeg;
+          // Normalize into -180..180
+          while (nextRot > 180) nextRot -= 360;
+          while (nextRot < -180) nextRot += 360;
+          if (e.shiftKey) {
+            nextRot = Math.round(nextRot / 15) * 15;
+          } else {
+            nextRot = Math.round(nextRot);
+          }
+          patchClipOrKeyframe({ rotation: nextRot });
+        } else if (cd.mode === 'anchor') {
+          const ax = Math.max(
+            0,
+            Math.min(100, Math.round(((e.clientX - cd.stageRect.left) / cd.stageRect.width) * 100))
+          );
+          const ay = Math.max(
+            0,
+            Math.min(100, Math.round(((e.clientY - cd.stageRect.top) / cd.stageRect.height) * 100))
+          );
+          patchClipOrKeyframe({ anchorX: ax, anchorY: ay });
+        }
+      }
     };
+
     const onUp = () => {
+      if (trimDragRef.current || scrubRef.current) {
+        setSnapGuideTime(null);
+      }
+      if (canvasTransformDragRef.current) {
+        canvasTransformDragRef.current = null;
+        setIsTransformingCanvas(false);
+      }
       trimDragRef.current = null;
       scrubRef.current = false;
     };
+
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     };
-  }, [onUpdate, pxPerSec]);
+  }, [onUpdate, pxPerSec, snapEnabled, snapTimelineTime]);
 
   const seekFromClientX = (clientX: number) => {
     const el = trackRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
     const x = clientX - rect.left + el.scrollLeft - 16;
-    const sec = Math.max(0, Math.min(totalDuration, x / pxPerSec));
-    setPlayhead(sec);
-    const hit = findClipAtTime(clipsRef.current, sec);
+    const rawSec = Math.max(0, Math.min(totalDuration, x / pxPerSec));
+    const { snapped, guide } = snapTimelineTime(rawSec, { includePlayhead: false });
+    setSnapGuideTime(guide);
+    setPlayhead(snapped);
+    const hit = findClipAtTime(clipsRef.current, snapped);
     if (hit) setSelectedId(hit.span.clip.id);
   };
 
@@ -734,12 +1090,27 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
           : []),
         {
           id: 'reset_fx',
-          label: 'Resetar cor e escala',
+          label: 'Resetar cor, VFX e escala',
           icon: <RotateCcw className="w-3.5 h-3.5" />,
           onSelect: () =>
             updateClip(
               c.id,
-              { filter: 'none', brightness: 100, contrast: 100, saturate: 100, opacity: 1, scale: 1, rotation: 0 },
+              {
+                filter: 'none',
+                brightness: 100,
+                contrast: 100,
+                saturate: 100,
+                opacity: 1,
+                scale: 1,
+                rotation: 0,
+                anchorX: 50,
+                anchorY: 50,
+                vfxVignette: 0,
+                vfxChroma: 0,
+                vfxBlur: 0,
+                vfxGrain: 0,
+                vfxLut: 'none',
+              },
               true
             ),
         },
@@ -763,8 +1134,13 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
       onNotify('Exportação WebM não suportada neste navegador.');
       return;
     }
+    exportCancelledRef.current = false;
     setExportProgress(0);
     setPlaying(false);
+
+    let stream: MediaStream | null = null;
+    let rec: MediaRecorder | null = null;
+
     try {
       const maxDim = 720;
       const ratio = Math.min(maxDim / project.width, maxDim / project.height, 1);
@@ -773,38 +1149,204 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
       const canvas = document.createElement('canvas');
       canvas.width = cw;
       canvas.height = ch;
-      const ctx = canvas.getContext('2d');
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
       if (!ctx) return;
 
-      const stream = canvas.captureStream(24);
+      const grainTile = createGrainTileCanvas();
+
+      stream = canvas.captureStream(24);
+      activeStreamRef.current = stream;
+
       const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
         ? 'video/webm;codecs=vp9'
         : 'video/webm';
-      const rec = new MediaRecorder(stream, { mimeType: mime });
+      rec = new MediaRecorder(stream, { mimeType: mime });
+      activeRecorderRef.current = rec;
+
       const chunks: BlobPart[] = [];
       rec.ondataavailable = (e) => {
         if (e.data.size > 0) chunks.push(e.data);
       };
       const done = new Promise<Blob>((resolve) => {
+        if (!rec) {
+          resolve(new Blob([], { type: 'video/webm' }));
+          return;
+        }
         rec.onstop = () => resolve(new Blob(chunks, { type: 'video/webm' }));
       });
       rec.start();
 
-      const drawCaption = (text: string, pos: 'top' | 'center' | 'bottom' = 'bottom') => {
-        if (!text.trim()) return;
+      const drawCaption = (
+        text: string,
+        pos: 'top' | 'center' | 'bottom' = 'bottom',
+        style: StudioSubtitleStyle = 'classic',
+        progress01 = 0
+      ) => {
+        const trimmed = text.trim();
+        if (!trimmed) return;
         ctx.save();
         ctx.filter = 'none';
         ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
         const fs = Math.max(16, Math.round(cw * 0.042));
         ctx.font = `700 ${fs}px "Plus Jakarta Sans", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        const y = pos === 'top' ? ch * 0.12 : pos === 'center' ? ch * 0.5 : ch * 0.88;
-        ctx.shadowColor = 'rgba(0,0,0,0.85)';
-        ctx.shadowBlur = 10;
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillText(text, cw / 2, y);
+        const y = pos === 'top' ? ch * 0.12 : pos === 'center' ? ch * 0.5 : ch * 0.87;
+
+        if (style === 'outline') {
+          ctx.lineJoin = 'round';
+          ctx.lineWidth = Math.max(4, Math.round(fs * 0.22));
+          ctx.strokeStyle = '#000000';
+          ctx.shadowColor = 'rgba(0,0,0,0.65)';
+          ctx.shadowBlur = 4;
+          ctx.strokeText(trimmed, cw / 2, y);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillText(trimmed, cw / 2, y);
+        } else if (style === 'box') {
+          const metrics = ctx.measureText(trimmed);
+          const padX = Math.round(fs * 0.65);
+          const padY = Math.round(fs * 0.36);
+          const bw = metrics.width + padX * 2;
+          const bh = fs + padY * 2;
+          drawRoundedRectPath(ctx, cw / 2 - bw / 2, y - bh / 2, bw, bh, Math.round(fs * 0.35));
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillText(trimmed, cw / 2, y);
+        } else if (style === 'highlight') {
+          const words = trimmed.split(/\s+/);
+          const activeIdx = Math.min(
+            words.length - 1,
+            Math.max(0, Math.floor(progress01 * words.length))
+          );
+          const spaceW = ctx.measureText(' ').width;
+          const wordWidths = words.map((w) => ctx.measureText(w).width);
+          const totalW =
+            wordWidths.reduce((acc, w) => acc + w, 0) + spaceW * Math.max(0, words.length - 1);
+          const padX = Math.round(fs * 0.5);
+          const padY = Math.round(fs * 0.34);
+          const bgW = totalW + padX * 2;
+          const bgH = fs + padY * 2;
+          drawRoundedRectPath(ctx, cw / 2 - bgW / 2, y - bgH / 2, bgW, bgH, Math.round(fs * 0.35));
+          ctx.fillStyle = 'rgba(9, 12, 16, 0.68)';
+          ctx.fill();
+
+          ctx.textAlign = 'left';
+          let cursorX = cw / 2 - totalW / 2;
+          for (let i = 0; i < words.length; i++) {
+            const w = words[i];
+            const ww = wordWidths[i];
+            if (i === activeIdx) {
+              const hPadX = Math.round(fs * 0.22);
+              const hPadY = Math.round(fs * 0.2);
+              drawRoundedRectPath(
+                ctx,
+                cursorX - hPadX,
+                y - fs / 2 - hPadY,
+                ww + hPadX * 2,
+                fs + hPadY * 2,
+                Math.round(fs * 0.22)
+              );
+              ctx.fillStyle = '#FACC15';
+              ctx.fill();
+              ctx.fillStyle = '#0F172A';
+              ctx.fillText(w, cursorX, y);
+            } else {
+              ctx.fillStyle = i < activeIdx ? '#FFFFFF' : 'rgba(255, 255, 255, 0.62)';
+              ctx.fillText(w, cursorX, y);
+            }
+            cursorX += ww + spaceW;
+          }
+        } else {
+          ctx.shadowColor = 'rgba(0,0,0,0.88)';
+          ctx.shadowBlur = 10;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillText(trimmed, cw / 2, y);
+        }
         ctx.restore();
+      };
+
+      const drawVfxPostPass = (clip: StudioFilmClip) => {
+        // 1. Chromatic aberration pixel RGB channel shift
+        const chroma = clip.vfxChroma ?? 0;
+        if (chroma > 0) {
+          const shift = Math.max(1, Math.round((chroma / 100) * Math.max(3, cw * 0.012)));
+          try {
+            const frame = ctx.getImageData(0, 0, cw, ch);
+            const src = new Uint8ClampedArray(frame.data);
+            const dst = frame.data;
+            for (let y = 0; y < ch; y++) {
+              const row = y * cw;
+              for (let x = 0; x < cw; x++) {
+                const idx = (row + x) * 4;
+                const rx = Math.max(0, x - shift);
+                const bx = Math.min(cw - 1, x + shift);
+                dst[idx] = src[(row + rx) * 4];
+                dst[idx + 2] = src[(row + bx) * 4 + 2];
+              }
+            }
+            ctx.putImageData(frame, 0, 0);
+          } catch {
+            // Fallback subtle chromatic edge wash if canvas readback is unavailable
+            ctx.save();
+            ctx.globalCompositeOperation = 'screen';
+            ctx.fillStyle = `rgba(239, 68, 68, ${(chroma / 100) * 0.12})`;
+            ctx.fillRect(0, 0, cw, ch);
+            ctx.restore();
+          }
+        }
+
+        // 2. Color LUT tint overlay
+        const lutSpec = COLOR_LUT_SPECS[clip.vfxLut ?? 'none'];
+        if (lutSpec.canvasStops && lutSpec.canvasStops.length > 0) {
+          ctx.save();
+          ctx.globalCompositeOperation = lutSpec.blendMode ?? 'soft-light';
+          ctx.globalAlpha = lutSpec.overlayOpacity ?? 0.75;
+          const grad = lutSpec.canvasRadial
+            ? ctx.createRadialGradient(cw / 2, ch / 2, cw * 0.12, cw / 2, ch / 2, Math.max(cw, ch) * 0.65)
+            : ctx.createLinearGradient(0, 0, cw, ch);
+          for (const [stop, color] of lutSpec.canvasStops) {
+            grad.addColorStop(stop, color);
+          }
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, cw, ch);
+          ctx.restore();
+        }
+
+        // 3. Film Grain overlay
+        const grain = clip.vfxGrain ?? 0;
+        if (grain > 0) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'overlay';
+          ctx.globalAlpha = (grain / 100) * 0.34;
+          const ox = -Math.floor(Math.random() * 64);
+          const oy = -Math.floor(Math.random() * 64);
+          for (let gx = ox; gx < cw; gx += 128) {
+            for (let gy = oy; gy < ch; gy += 128) {
+              ctx.drawImage(grainTile, gx, gy);
+            }
+          }
+          ctx.restore();
+        }
+
+        // 4. Vignette overlay
+        const vignette = clip.vfxVignette ?? 0;
+        if (vignette > 0) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'source-over';
+          const innerR = Math.max(cw, ch) * Math.max(0.12, 0.48 - (vignette / 100) * 0.28);
+          const outerR = Math.hypot(cw / 2, ch / 2);
+          const vg = ctx.createRadialGradient(cw / 2, ch / 2, innerR, cw / 2, ch / 2, outerR);
+          vg.addColorStop(0, 'rgba(0,0,0,0)');
+          vg.addColorStop(1, `rgba(0,0,0,${((vignette / 100) * 0.92).toFixed(2)})`);
+          ctx.fillStyle = vg;
+          ctx.fillRect(0, 0, cw, ch);
+          ctx.restore();
+        }
       };
 
       const drawFrameTransform = (
@@ -813,8 +1355,10 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
         segSec: number,
         drawContent: () => void
       ) => {
+        const progress01 = Math.max(0, Math.min(1, elapsedSec / Math.max(0.01, segSec)));
+        const xf = interpolateClipKeyframes(clip, progress01);
         const transDur = Math.min(clip.transitionDuration ?? 0.4, segSec * 0.45);
-        let alpha = clip.opacity ?? 1;
+        let alpha = xf.opacity;
         let offsetX = 0;
         if (clip.transition === 'fade' || clip.transition === 'dissolve') {
           if (elapsedSec < transDur) alpha *= elapsedSec / Math.max(0.01, transDur);
@@ -826,30 +1370,50 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
           offsetX = cw * (1 - p) * 0.35;
           alpha *= p;
         }
+
         ctx.fillStyle = '#000000';
         ctx.fillRect(0, 0, cw, ch);
+
+        const pivotX = (xf.anchorX / 100) * cw;
+        const pivotY = (xf.anchorY / 100) * ch;
+        const kfOffsetX = (xf.x / 100) * cw;
+        const kfOffsetY = (xf.y / 100) * ch;
+
         ctx.save();
         ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
         ctx.filter = buildClipFilterCss(clip);
-        ctx.translate(cw / 2 + offsetX, ch / 2);
-        if (clip.rotation) ctx.rotate((clip.rotation * Math.PI) / 180);
-        const sc = clip.scale ?? 1;
-        if (sc !== 1) ctx.scale(sc, sc);
+        ctx.translate(pivotX + offsetX + kfOffsetX, pivotY + kfOffsetY);
+        if (xf.rotation) ctx.rotate((xf.rotation * Math.PI) / 180);
+        if (xf.scale !== 1) ctx.scale(xf.scale, xf.scale);
+        ctx.translate(cw / 2 - pivotX, ch / 2 - pivotY);
         drawContent();
         ctx.restore();
-        if (clip.caption) drawCaption(clip.caption, clip.captionPos || 'bottom');
-        if (project.filmTitleOverlay) drawCaption(project.filmTitleOverlay, 'bottom');
+
+        drawVfxPostPass(clip);
+
+        if (clip.caption) {
+          drawCaption(
+            clip.caption,
+            clip.captionPos || 'bottom',
+            clip.captionStyle || 'classic',
+            progress01
+          );
+        }
+        if (project.filmTitleOverlay) {
+          drawCaption(project.filmTitleOverlay, 'bottom', 'classic', progress01);
+        }
       };
 
       let elapsedTotal = 0;
       for (const clip of clips) {
+        if (exportCancelledRef.current || !mountedRef.current) break;
         const segSec = Math.max(0.3, (clip.trimEnd - clip.trimStart) / (clip.speed || 1));
         const ms = segSec * 1000;
         const start = performance.now();
         const url = clip.blobId ? mediaUrls[clip.blobId] : undefined;
 
         if (clip.kind === 'title') {
-          while (performance.now() - start < ms) {
+          while (performance.now() - start < ms && !exportCancelledRef.current && mountedRef.current) {
             const elSec = (performance.now() - start) / 1000;
             drawFrameTransform(clip, elSec, segSec, () => {
               ctx.fillStyle = clip.bgColor || '#141923';
@@ -861,8 +1425,12 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
               ctx.textBaseline = 'middle';
               ctx.fillText(clip.text || '', 0, 0);
             });
-            setExportProgress(Math.min(99, Math.round(((elapsedTotal + elSec) / Math.max(0.1, totalDuration)) * 100)));
-            await new Promise((r) => setTimeout(r, 42));
+            if (mountedRef.current) {
+              setExportProgress(
+                Math.min(99, Math.round(((elapsedTotal + elSec) / Math.max(0.1, totalDuration)) * 100))
+              );
+            }
+            await new Promise((r) => window.setTimeout(r, 42));
           }
         } else if (clip.kind === 'image' && url) {
           const img = await new Promise<HTMLImageElement | null>((resolve) => {
@@ -871,7 +1439,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
             el.onerror = () => resolve(null);
             el.src = url;
           });
-          while (performance.now() - start < ms) {
+          while (performance.now() - start < ms && !exportCancelledRef.current && mountedRef.current) {
             const elSec = (performance.now() - start) / 1000;
             drawFrameTransform(clip, elSec, segSec, () => {
               if (!img) return;
@@ -881,51 +1449,106 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
                   : Math.max(cw / img.width, ch / img.height);
               ctx.drawImage(img, (-img.width * s) / 2, (-img.height * s) / 2, img.width * s, img.height * s);
             });
-            setExportProgress(Math.min(99, Math.round(((elapsedTotal + elSec) / Math.max(0.1, totalDuration)) * 100)));
-            await new Promise((r) => setTimeout(r, 42));
+            if (mountedRef.current) {
+              setExportProgress(
+                Math.min(99, Math.round(((elapsedTotal + elSec) / Math.max(0.1, totalDuration)) * 100))
+              );
+            }
+            await new Promise((r) => window.setTimeout(r, 42));
           }
         } else if (clip.kind === 'video' && url) {
           const v = document.createElement('video');
-          v.src = url;
-          v.muted = true;
-          v.currentTime = clip.trimStart;
-          v.playbackRate = clip.speed || 1;
-          await v.play().catch(() => {});
-          while (performance.now() - start < ms) {
-            const elSec = (performance.now() - start) / 1000;
-            drawFrameTransform(clip, elSec, segSec, () => {
-              if (!v.videoWidth || !v.videoHeight) return;
-              const s =
-                clip.fit === 'contain'
-                  ? Math.min(cw / v.videoWidth, ch / v.videoHeight)
-                  : Math.max(cw / v.videoWidth, ch / v.videoHeight);
-              ctx.drawImage(v, (-v.videoWidth * s) / 2, (-v.videoHeight * s) / 2, v.videoWidth * s, v.videoHeight * s);
-            });
-            setExportProgress(Math.min(99, Math.round(((elapsedTotal + elSec) / Math.max(0.1, totalDuration)) * 100)));
-            await new Promise((r) => setTimeout(r, 42));
+          exportVideoRef.current = v;
+          try {
+            v.src = url;
+            v.muted = true;
+            v.currentTime = clip.trimStart;
+            v.playbackRate = Math.max(0.25, Math.min(4, clip.speed || 1));
+            await v.play().catch(() => {});
+            while (performance.now() - start < ms && !exportCancelledRef.current && mountedRef.current) {
+              const elSec = (performance.now() - start) / 1000;
+              drawFrameTransform(clip, elSec, segSec, () => {
+                if (!v.videoWidth || !v.videoHeight) return;
+                const s =
+                  clip.fit === 'contain'
+                    ? Math.min(cw / v.videoWidth, ch / v.videoHeight)
+                    : Math.max(cw / v.videoWidth, ch / v.videoHeight);
+                ctx.drawImage(
+                  v,
+                  (-v.videoWidth * s) / 2,
+                  (-v.videoHeight * s) / 2,
+                  v.videoWidth * s,
+                  v.videoHeight * s
+                );
+              });
+              if (mountedRef.current) {
+                setExportProgress(
+                  Math.min(99, Math.round(((elapsedTotal + elSec) / Math.max(0.1, totalDuration)) * 100))
+                );
+              }
+              await new Promise((r) => window.setTimeout(r, 42));
+            }
+          } finally {
+            v.pause();
+            v.removeAttribute('src');
+            v.load();
+            if (exportVideoRef.current === v) exportVideoRef.current = null;
           }
-          v.pause();
         }
         elapsedTotal += segSec;
       }
 
-      rec.stop();
+      if (rec.state !== 'inactive') {
+        rec.stop();
+      }
       const out = await done;
-      triggerBlobDownload(`${project.name || 'video'}.webm`, out);
-      onNotify('WebM exportado.');
+      if (!exportCancelledRef.current && mountedRef.current && out.size > 0) {
+        triggerBlobDownload(`${project.name || 'video'}.webm`, out);
+        onNotify('WebM exportado com VFX e legendas.');
+      }
     } finally {
-      setExportProgress(null);
+      if (rec && rec.state !== 'inactive') {
+        try {
+          rec.stop();
+        } catch {
+          // ignore
+        }
+      }
+      if (activeRecorderRef.current === rec) activeRecorderRef.current = null;
+      if (stream) {
+        stream.getTracks().forEach((track) => track.stop());
+      }
+      if (activeStreamRef.current === stream) activeStreamRef.current = null;
+      if (mountedRef.current) setExportProgress(null);
     }
   };
 
-  // Compute live transition CSS for preview stage (fade/slide active during playback so paused editing stays clearly visible)
+  // Current normalized progress within active preview clip (0..1)
+  const clipProgress01 = useMemo(() => {
+    if (!activeHit) return 0;
+    return Math.max(
+      0,
+      Math.min(1, activeHit.localOffset / Math.max(0.01, activeHit.span.effectiveDuration))
+    );
+  }, [activeHit]);
+
+  // Real-time keyframe interpolated transform for preview stage
+  const liveTransform = useMemo(() => {
+    if (!previewClip) {
+      return { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1, anchorX: 50, anchorY: 50 };
+    }
+    return interpolateClipKeyframes(previewClip, clipProgress01);
+  }, [clipProgress01, previewClip]);
+
+  // Compute live transition + keyframe + VFX filter CSS for preview stage
   const previewTransitionStyle = useMemo(() => {
     if (!previewClip || !activeHit) return {};
     const seg = activeHit.span.effectiveDuration;
     const t = activeHit.localOffset;
     const td = Math.min(previewClip.transitionDuration ?? 0.4, seg * 0.45);
-    let opacity = previewClip.opacity ?? 1;
-    let tx = 0;
+    let opacity = liveTransform.opacity;
+    let tx = liveTransform.x;
+    const ty = liveTransform.y;
     if (playing) {
       if (previewClip.transition === 'fade' || previewClip.transition === 'dissolve') {
         if (t < td) opacity *= t / Math.max(0.01, td);
@@ -934,18 +1557,122 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
         }
       } else if (previewClip.transition === 'slide' && t < td) {
         const p = t / Math.max(0.01, td);
-        tx = (1 - p) * 28;
+        tx += (1 - p) * 28;
         opacity *= p;
       }
     }
-    const rot = previewClip.rotation || 0;
-    const sc = previewClip.scale ?? 1;
     return {
       opacity: Math.max(0, Math.min(1, opacity)),
-      transform: `translateX(${tx.toFixed(1)}%) scale(${sc}) rotate(${rot}deg)`,
-      filter: buildClipFilterCss(previewClip),
+      transformOrigin: `${liveTransform.anchorX}% ${liveTransform.anchorY}%`,
+      transform: `translate(${tx.toFixed(1)}%, ${ty.toFixed(1)}%) scale(${liveTransform.scale}) rotate(${liveTransform.rotation}deg)`,
+      filter: buildClipFilterCss(previewClip, '#filmcraft-preview-chroma'),
     };
-  }, [activeHit, playing, previewClip]);
+  }, [activeHit, liveTransform, playing, previewClip]);
+
+  // Helper to start interactive on-canvas drag (scale / rotate / anchor)
+  const startCanvasTransformDrag = (
+    e: PointerEvent<HTMLElement>,
+    mode: 'scale' | 'rotate' | 'anchor'
+  ) => {
+    if (!previewClip || !previewStageRef.current) return;
+    e.stopPropagation();
+    e.preventDefault();
+    setPlaying(false);
+    setSelectedId(previewClip.id);
+    pushHistory(clipsRef.current);
+
+    const stageRect = previewStageRef.current.getBoundingClientRect();
+    const anchorScreenX =
+      stageRect.left + ((liveTransform.anchorX + liveTransform.x) / 100) * stageRect.width;
+    const anchorScreenY =
+      stageRect.top + ((liveTransform.anchorY + liveTransform.y) / 100) * stageRect.height;
+
+    // Check if there is an existing keyframe near the current playhead offset
+    let matchedKfIdx: number | null = null;
+    if (previewClip.keyframes && previewClip.keyframes.length > 0) {
+      const sorted = [...previewClip.keyframes].sort((a, b) => a.timeOffset - b.timeOffset);
+      const found = sorted.findIndex((kf) => Math.abs(kf.timeOffset - clipProgress01) < 0.06);
+      if (found >= 0) matchedKfIdx = found;
+    }
+
+    canvasTransformDragRef.current = {
+      mode,
+      clipId: previewClip.id,
+      stageRect,
+      anchorScreenX,
+      anchorScreenY,
+      startDist: Math.max(8, Math.hypot(e.clientX - anchorScreenX, e.clientY - anchorScreenY)),
+      startAngle: Math.atan2(e.clientY - anchorScreenY, e.clientX - anchorScreenX),
+      startScale: liveTransform.scale,
+      startRotation: liveTransform.rotation,
+      kfIndex: matchedKfIdx,
+    };
+    setIsTransformingCanvas(true);
+  };
+
+  // Keyframe helpers for Inspector
+  const selectedKeyframes = useMemo<StudioFilmKeyframe[]>(() => {
+    if (!selectedClip?.keyframes || selectedClip.keyframes.length === 0) return [];
+    return [...selectedClip.keyframes].sort((a, b) => a.timeOffset - b.timeOffset);
+  }, [selectedClip?.keyframes]);
+
+  const safeSelectedKfIdx =
+    selectedKeyframes.length > 0 ? Math.min(selectedKfIdx, selectedKeyframes.length - 1) : -1;
+  const activeInspectorKf = safeSelectedKfIdx >= 0 ? selectedKeyframes[safeSelectedKfIdx] : null;
+
+  const handleAddKeyframeAtPlayhead = () => {
+    if (!selectedClip) return;
+    const targetSpan = spans.find((s) => s.clip.id === selectedClip.id);
+    const tNorm =
+      targetSpan && playhead >= targetSpan.start && playhead <= targetSpan.end
+        ? +Math.max(
+            0,
+            Math.min(1, (playhead - targetSpan.start) / Math.max(0.01, targetSpan.effectiveDuration))
+          ).toFixed(2)
+        : selectedKeyframes.length === 0
+        ? 0
+        : 1;
+    const xf = interpolateClipKeyframes(selectedClip, tNorm);
+    const nextKf: StudioFilmKeyframe = {
+      timeOffset: tNorm,
+      x: +xf.x.toFixed(1),
+      y: +xf.y.toFixed(1),
+      scale: +xf.scale.toFixed(2),
+      rotation: Math.round(xf.rotation),
+      opacity: +xf.opacity.toFixed(2),
+      anchorX: Math.round(xf.anchorX),
+      anchorY: Math.round(xf.anchorY),
+      easing: activeInspectorKf?.easing ?? 'ease-in-out',
+    };
+    const existingIdx = selectedKeyframes.findIndex((k) => Math.abs(k.timeOffset - tNorm) < 0.03);
+    const merged =
+      existingIdx >= 0
+        ? selectedKeyframes.map((k, i) => (i === existingIdx ? nextKf : k))
+        : [...selectedKeyframes, nextKf].sort((a, b) => a.timeOffset - b.timeOffset);
+    updateClip(selectedClip.id, { keyframes: merged }, true);
+    const idx = merged.findIndex((k) => Math.abs(k.timeOffset - tNorm) < 0.005);
+    setSelectedKfIdx(Math.max(0, idx));
+    onNotify(`Keyframe em ${Math.round(tNorm * 100)}% salvo.`);
+  };
+
+  const handleSetInspectorKfEasing = (easing: StudioKeyframeEasing) => {
+    if (!selectedClip || safeSelectedKfIdx < 0) return;
+    const updated = selectedKeyframes.map((k, i) => {
+      if (i === safeSelectedKfIdx) return { ...k, easing };
+      if (safeSelectedKfIdx === 0 && i === 1 && selectedKeyframes.length === 2) {
+        return { ...k, easing };
+      }
+      return k;
+    });
+    updateClip(selectedClip.id, { keyframes: updated }, true);
+  };
+
+  const handleDeleteInspectorKf = () => {
+    if (!selectedClip || safeSelectedKfIdx < 0) return;
+    const updated = selectedKeyframes.filter((_, i) => i !== safeSelectedKfIdx);
+    updateClip(selectedClip.id, { keyframes: updated }, true);
+    setSelectedKfIdx(Math.max(0, safeSelectedKfIdx - 1));
+  };
 
   // Ruler ticks
   const rulerWidth = Math.max(520, Math.ceil((totalDuration + 4) * pxPerSec));
@@ -956,6 +1683,8 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
   }
 
   const clipUrl = previewClip?.blobId ? mediaUrls[previewClip.blobId] : undefined;
+  const previewChromaShiftPx = +(((previewClip?.vfxChroma ?? 0) / 100) * 6).toFixed(2);
+  const previewLutSpec = COLOR_LUT_SPECS[previewClip?.vfxLut ?? 'none'];
 
   const inspectorBody = selectedClip ? (
     <div className="space-y-3.5 text-xs">
@@ -980,6 +1709,13 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
                 opacity: 1,
                 scale: 1,
                 rotation: 0,
+                anchorX: 50,
+                anchorY: 50,
+                vfxVignette: 0,
+                vfxChroma: 0,
+                vfxBlur: 0,
+                vfxGrain: 0,
+                vfxLut: 'none',
               },
               true
             )
@@ -1040,7 +1776,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
         </div>
       )}
 
-      {/* Timing & Trim */}
+      {/* Timing, Trim & Speed (0.5x - 4x) */}
       <div className="space-y-2 border-t border-[var(--cg-border)] pt-2.5">
         <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px]">
           {selectedClip.kind === 'video' ? (
@@ -1104,39 +1840,66 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
           )}
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-          <select
-            value={selectedClip.speed}
-            onChange={(e) => updateClip(selectedClip.id, { speed: Number(e.target.value) }, true)}
-            aria-label="Velocidade"
-            className="px-2 py-1 font-mono rounded bg-[#0E1116] border border-[var(--cg-border)]"
-          >
-            {[0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3].map((sp) => (
-              <option key={sp} value={sp}>
-                {sp}×
-              </option>
-            ))}
-          </select>
-          <select
-            value={selectedClip.transition || 'none'}
-            onChange={(e) =>
-              updateClip(selectedClip.id, { transition: e.target.value as StudioFilmTransition }, true)
-            }
-            aria-label="Transição"
-            className="px-2 py-1 rounded bg-[#0E1116] border border-[var(--cg-border)]"
-          >
-            {(Object.keys(TRANSITION_LABELS) as StudioFilmTransition[]).map((tr) => (
-              <option key={tr} value={tr}>
-                {TRANSITION_LABELS[tr]}
-              </option>
-            ))}
-          </select>
+        {/* Speed Control: 0.5x to 4x Preset Chips + Fine Slider */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="text-[var(--cg-ink-muted)]">Velocidade</span>
+            <span className="font-mono tabular-nums text-[var(--cg-ink)]">
+              {(selectedClip.speed || 1).toFixed(2)}× · {getClipEffectiveDuration(selectedClip).toFixed(1)}s
+            </span>
+          </div>
+          <div className="grid grid-cols-5 gap-1">
+            {SPEED_PRESETS.map((sp) => {
+              const isActive = Math.abs((selectedClip.speed || 1) - sp) < 0.02;
+              return (
+                <button
+                  key={sp}
+                  type="button"
+                  onClick={() => updateClip(selectedClip.id, { speed: sp }, true)}
+                  className={`py-0.5 rounded border font-mono text-[10px] transition-colors ${
+                    isActive
+                      ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-semibold'
+                      : 'border-[var(--cg-border)] bg-[#0E1116] text-[var(--cg-ink-muted)] hover:text-white'
+                  }`}
+                >
+                  {sp}x
+                </button>
+              );
+            })}
+          </div>
+          <input
+            type="range"
+            min={0.5}
+            max={4}
+            step={0.05}
+            aria-label="Controle fino de velocidade"
+            value={Math.max(0.5, Math.min(4, selectedClip.speed || 1))}
+            onPointerDown={() => pushHistory(clipsRef.current)}
+            onChange={(e) => updateClip(selectedClip.id, { speed: Number(e.target.value) })}
+            className="w-full accent-[var(--cg-accent)]"
+          />
         </div>
+
+        {/* Transition */}
+        <select
+          value={selectedClip.transition || 'none'}
+          onChange={(e) =>
+            updateClip(selectedClip.id, { transition: e.target.value as StudioFilmTransition }, true)
+          }
+          aria-label="Transição"
+          className="w-full px-2 py-1 text-[11px] rounded bg-[#0E1116] border border-[var(--cg-border)]"
+        >
+          {(Object.keys(TRANSITION_LABELS) as StudioFilmTransition[]).map((tr) => (
+            <option key={tr} value={tr}>
+              Transição: {TRANSITION_LABELS[tr]}
+            </option>
+          ))}
+        </select>
 
         {selectedClip.transition && selectedClip.transition !== 'none' && (
           <label className="block space-y-1">
             <div className="flex justify-between text-[11px]">
-              <span className="text-[var(--cg-ink-muted)]">Transição</span>
+              <span className="text-[var(--cg-ink-muted)]">Duração da transição</span>
               <span className="font-mono">{(selectedClip.transitionDuration ?? 0.4).toFixed(1)}s</span>
             </div>
             <input
@@ -1185,9 +1948,9 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
         </div>
       )}
 
-      {/* Per-clip caption */}
+      {/* Per-clip Dynamic Captions & Style Presets */}
       <div className="space-y-1.5 border-t border-[var(--cg-border)] pt-2.5">
-        <div className="text-[11px] text-[var(--cg-ink-muted)]">Legenda do clipe</div>
+        <div className="text-[11px] text-[var(--cg-ink-muted)]">Legenda dinâmica do clipe</div>
         <input
           type="text"
           value={selectedClip.caption || ''}
@@ -1197,29 +1960,213 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
           className="w-full px-2 py-1 rounded bg-[#0E1116] border border-[var(--cg-border)]"
         />
         {selectedClip.caption && (
-          <div className="grid grid-cols-3 gap-1">
-            {(
-              [
-                ['top', 'Topo'],
-                ['center', 'Centro'],
-                ['bottom', 'Base'],
-              ] as const
-            ).map(([pos, lbl]) => (
-              <button
-                key={pos}
-                type="button"
-                onClick={() => updateClip(selectedClip.id, { captionPos: pos })}
-                className={`py-0.5 text-[10px] rounded border ${
-                  (selectedClip.captionPos || 'bottom') === pos
-                    ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                    : 'border-[var(--cg-border)] bg-[#0E1116] text-[var(--cg-ink-muted)]'
-                }`}
-              >
-                {lbl}
-              </button>
-            ))}
-          </div>
+          <>
+            <div className="grid grid-cols-3 gap-1">
+              {(
+                [
+                  ['top', 'Topo'],
+                  ['center', 'Centro'],
+                  ['bottom', 'Base'],
+                ] as const
+              ).map(([pos, lbl]) => (
+                <button
+                  key={pos}
+                  type="button"
+                  onClick={() => updateClip(selectedClip.id, { captionPos: pos })}
+                  className={`py-0.5 text-[10px] rounded border ${
+                    (selectedClip.captionPos || 'bottom') === pos
+                      ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                      : 'border-[var(--cg-border)] bg-[#0E1116] text-[var(--cg-ink-muted)]'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 gap-1 pt-0.5">
+              {(Object.keys(CAPTION_STYLE_LABELS) as StudioSubtitleStyle[]).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => updateClip(selectedClip.id, { captionStyle: st }, true)}
+                  className={`py-1 px-1.5 text-[10px] rounded border transition-colors ${
+                    (selectedClip.captionStyle || 'classic') === st
+                      ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                      : 'border-[var(--cg-border)] bg-[#0E1116] text-[var(--cg-ink-muted)] hover:text-white'
+                  }`}
+                >
+                  {CAPTION_STYLE_LABELS[st]}
+                </button>
+              ))}
+            </div>
+          </>
         )}
+      </div>
+
+      {/* Keyframes & Cubic Easing Curves */}
+      <div className="space-y-2 border-t border-[var(--cg-border)] pt-2.5">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-medium text-[var(--cg-ink)] inline-flex items-center gap-1">
+            <Diamond className="w-3 h-3 text-[var(--cg-accent)]" /> Keyframes ({selectedKeyframes.length})
+          </span>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={handleAddKeyframeAtPlayhead}
+              title="Adicionar keyframe na posição atual"
+              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] hover:bg-[var(--cg-accent)] hover:text-white text-[10px] font-medium"
+            >
+              <Plus className="w-2.5 h-2.5" />
+              <span>KF</span>
+            </button>
+            {activeInspectorKf && (
+              <button
+                type="button"
+                onClick={handleDeleteInspectorKf}
+                title="Remover keyframe selecionado"
+                aria-label="Remover keyframe"
+                className="p-0.5 rounded text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
+              >
+                <Trash2 className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {selectedKeyframes.length > 0 && (
+          <>
+            <div className="flex flex-wrap gap-1">
+              {selectedKeyframes.map((kf, idx) => (
+                <button
+                  key={`${kf.timeOffset}_${idx}`}
+                  type="button"
+                  onClick={() => {
+                    setSelectedKfIdx(idx);
+                    const sp = spans.find((s) => s.clip.id === selectedClip.id);
+                    if (sp) {
+                      setPlaying(false);
+                      setPlayhead(sp.start + kf.timeOffset * sp.effectiveDuration);
+                    }
+                  }}
+                  className={`px-1.5 py-0.5 rounded border font-mono text-[10px] ${
+                    idx === safeSelectedKfIdx
+                      ? 'border-[#FACC15] bg-[#FACC15]/15 text-[#FDE047]'
+                      : 'border-[var(--cg-border)] bg-[#0E1116] text-[var(--cg-ink-muted)]'
+                  }`}
+                >
+                  {Math.round(kf.timeOffset * 100)}%
+                </button>
+              ))}
+            </div>
+            {activeInspectorKf && (
+              <div className="grid grid-cols-2 gap-1">
+                {KEYFRAME_EASING_LIST.map((easeId) => {
+                  const isSel = (activeInspectorKf.easing ?? 'linear') === easeId;
+                  return (
+                    <button
+                      key={easeId}
+                      type="button"
+                      onClick={() => handleSetInspectorKfEasing(easeId)}
+                      className={`flex items-center gap-1 px-1.5 py-1 rounded border text-left ${
+                        isSel
+                          ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                          : 'border-[var(--cg-border)] bg-[#0E1116] text-[var(--cg-ink-muted)] hover:text-white'
+                      }`}
+                    >
+                      <EasingCurveMini easing={easeId} active={isSel} />
+                      <span className="text-[10px] truncate">
+                        {KEYFRAME_EASING_SPECS[easeId].label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Real-Time VFX Stack & Color LUTs */}
+      <div className="space-y-2 border-t border-[var(--cg-border)] pt-2.5">
+        <div className="text-[11px] font-medium text-[var(--cg-ink)] inline-flex items-center gap-1">
+          <Sparkles className="w-3 h-3 text-[var(--cg-accent)]" /> VFX &amp; LUTs em Tempo Real
+        </div>
+
+        {/* Color LUTs */}
+        <div className="space-y-1">
+          <div className="text-[10px] text-[var(--cg-ink-muted)] inline-flex items-center gap-1">
+            <Palette className="w-3 h-3" /> LUT de Cor
+          </div>
+          <div className="grid grid-cols-3 gap-1">
+            {COLOR_LUT_LIST.map((lutId: StudioColorLut) => {
+              const spec = COLOR_LUT_SPECS[lutId];
+              const active = (selectedClip.vfxLut ?? 'none') === lutId;
+              return (
+                <button
+                  key={lutId}
+                  type="button"
+                  onClick={() => updateClip(selectedClip.id, { vfxLut: lutId }, true)}
+                  title={spec.label}
+                  className={`flex items-center gap-1 px-1.5 py-1 rounded border text-[10px] ${
+                    active
+                      ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                      : 'border-[var(--cg-border)] bg-[#0E1116] text-[var(--cg-ink-muted)] hover:text-white'
+                  }`}
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/25"
+                    style={{
+                      background: `linear-gradient(135deg, ${spec.swatch[0]}, ${spec.swatch[1]})`,
+                    }}
+                  />
+                  <span className="truncate">{spec.shortLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Real-time VFX sliders + quick toggle checkboxes */}
+        {(
+          [
+            ['vfxVignette', 'Vinheta', 0, 100, 1, 45, '%'],
+            ['vfxChroma', 'Ab. Cromática', 0, 100, 1, 35, '%'],
+            ['vfxBlur', 'Desfoque', 0, 20, 0.5, 4, 'px'],
+            ['vfxGrain', 'Grão de Filme', 0, 100, 1, 35, '%'],
+          ] as const
+        ).map(([key, lbl, min, max, step, onVal, unit]) => {
+          const val = selectedClip[key] ?? 0;
+          return (
+            <div key={key} className="space-y-0.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer text-[var(--cg-ink-muted)]">
+                  <input
+                    type="checkbox"
+                    checked={val > 0}
+                    onChange={(e) =>
+                      updateClip(selectedClip.id, { [key]: e.target.checked ? onVal : 0 }, true)
+                    }
+                    className="accent-[var(--cg-accent)]"
+                  />
+                  <span>{lbl}</span>
+                </label>
+                <span className="font-mono tabular-nums">
+                  {val}
+                  {unit}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={min}
+                max={max}
+                step={step}
+                value={val}
+                onChange={(e) => updateClip(selectedClip.id, { [key]: Number(e.target.value) })}
+                className="w-full accent-[var(--cg-accent)]"
+              />
+            </div>
+          );
+        })}
       </div>
 
       {/* Color & Filter */}
@@ -1261,7 +2208,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
         ))}
       </div>
 
-      {/* Transform */}
+      {/* Transform & Anchor Point */}
       <div className="space-y-2 border-t border-[var(--cg-border)] pt-2.5">
         <div className="flex items-center gap-1.5">
           <button
@@ -1298,8 +2245,8 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
           </div>
           <input
             type="range"
-            min={50}
-            max={220}
+            min={30}
+            max={250}
             value={Math.round((selectedClip.scale ?? 1) * 100)}
             onChange={(e) => updateClip(selectedClip.id, { scale: Number(e.target.value) / 100 })}
             className="w-full accent-[var(--cg-accent)]"
@@ -1320,6 +2267,21 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
             className="w-full accent-[var(--cg-accent)]"
           />
         </label>
+
+        {/* Anchor point numeric readouts + quick center */}
+        <div className="flex items-center justify-between text-[10px] text-[var(--cg-ink-muted)] pt-0.5">
+          <span className="inline-flex items-center gap-1">
+            <Crosshair className="w-3 h-3 text-[#F59E0B]" />
+            Âncora ({selectedClip.anchorX ?? 50}%, {selectedClip.anchorY ?? 50}%)
+          </span>
+          <button
+            type="button"
+            onClick={() => updateClip(selectedClip.id, { anchorX: 50, anchorY: 50 }, true)}
+            className="px-1.5 py-0.5 rounded border border-[var(--cg-border)] hover:text-white"
+          >
+            Centralizar
+          </button>
+        </div>
       </div>
     </div>
   ) : (
@@ -1372,6 +2334,8 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
         {vfxMode ? (
           <VfxMotionPanel
             clipName={selectedClip?.name || project.name}
+            clip={selectedClip}
+            clipUrl={selectedClip?.blobId ? mediaUrls[selectedClip.blobId] : undefined}
             aspectRatio={
               project.width === project.height
                 ? '1:1'
@@ -1402,6 +2366,11 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
                 onNotify('Legenda global aplicada ao projeto.');
               }
             }}
+            onUpdateClip={(patch, record) => {
+              if (selectedClip) {
+                updateClip(selectedClip.id, patch, record);
+              }
+            }}
             onNotify={onNotify}
           />
         ) : (
@@ -1411,9 +2380,40 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
           onContextMenu={(e) => {
             if (previewClip) openClipContextMenu(e, previewClip);
           }}
-          className="flex-1 flex items-center justify-center p-3 sm:p-4 min-h-0 overflow-hidden"
+          className="flex-1 flex items-center justify-center p-3 sm:p-4 min-h-0 overflow-hidden relative"
         >
+          {/* Inline SVG filter for live chromatic aberration on preview stage */}
+          <svg className="absolute w-0 h-0 pointer-events-none" aria-hidden="true">
+            <defs>
+              <filter id="filmcraft-preview-chroma" colorInterpolationFilters="sRGB">
+                <feColorMatrix
+                  in="SourceGraphic"
+                  type="matrix"
+                  values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"
+                  result="r"
+                />
+                <feOffset in="r" dx={-previewChromaShiftPx} dy="0" result="rShift" />
+                <feColorMatrix
+                  in="SourceGraphic"
+                  type="matrix"
+                  values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0"
+                  result="g"
+                />
+                <feColorMatrix
+                  in="SourceGraphic"
+                  type="matrix"
+                  values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0"
+                  result="b"
+                />
+                <feOffset in="b" dx={previewChromaShiftPx} dy="0" result="bShift" />
+                <feBlend in="rShift" in2="g" mode="screen" result="rg" />
+                <feBlend in="rg" in2="bShift" mode="screen" />
+              </filter>
+            </defs>
+          </svg>
+
           <div
+            ref={previewStageRef}
             className="relative max-w-full max-h-full rounded-xl overflow-hidden border border-white/12 shadow-2xl flex items-center justify-center bg-black"
             style={{
               aspectRatio: `${project.width} / ${project.height}`,
@@ -1487,26 +2487,182 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
               </div>
             )}
 
-            {/* Per-clip caption overlay */}
-            {previewClip?.caption && (
+            {/* Real-Time Color LUT Overlay */}
+            {previewClip && previewLutSpec.overlayGradient && (
               <div
-                className={`absolute inset-x-4 text-center pointer-events-none ${
-                  previewClip.captionPos === 'top'
-                    ? 'top-4'
-                    : previewClip.captionPos === 'center'
-                    ? 'top-1/2 -translate-y-1/2'
-                    : 'bottom-10'
-                }`}
-              >
-                <span className="px-2 py-0.5 rounded bg-black/45 text-sm font-semibold text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
-                  {previewClip.caption}
-                </span>
+                className="absolute inset-0 pointer-events-none"
+                style={{
+                  background: previewLutSpec.overlayGradient,
+                  mixBlendMode: previewLutSpec.cssBlendMode,
+                  opacity: previewLutSpec.overlayOpacity ?? 0.75,
+                }}
+              />
+            )}
+
+            {/* Real-Time Film Grain Overlay */}
+            {previewClip && (previewClip.vfxGrain ?? 0) > 0 && (
+              <div
+                className="absolute inset-0 pointer-events-none"
+                style={{
+                  opacity: ((previewClip.vfxGrain ?? 0) / 100) * 0.52,
+                  mixBlendMode: 'overlay',
+                  backgroundImage:
+                    'radial-gradient(rgba(255,255,255,0.45) 1px, transparent 0), radial-gradient(rgba(15,23,42,0.55) 1px, transparent 0)',
+                  backgroundSize: '6px 6px',
+                  backgroundPosition: `${Math.round(playhead * 41) % 6}px ${Math.round(playhead * 59) % 6}px, 3px 3px`,
+                }}
+              />
+            )}
+
+            {/* Real-Time Vignette Overlay */}
+            {previewClip && (previewClip.vfxVignette ?? 0) > 0 && (
+              <div
+                className="absolute inset-0 pointer-events-none"
+                style={{
+                  background: `radial-gradient(ellipse at center, transparent ${Math.max(
+                    16,
+                    72 - (previewClip.vfxVignette ?? 0) * 0.45
+                  )}%, rgba(0,0,0,${(((previewClip.vfxVignette ?? 0) / 100) * 0.92).toFixed(2)}) 100%)`,
+                }}
+              />
+            )}
+
+            {/* Interactive On-Canvas Transform Overlay (Scale Corners + Top Rotation Knob + Draggable Anchor Crosshair) */}
+            {previewClip && !playing && showTransformOverlay && (
+              <div className="absolute inset-0 pointer-events-none z-10">
+                {/* Transformable Bounding Box */}
+                <div
+                  className="absolute inset-[10%] border border-dashed border-[#38BDF8]/80 rounded-sm pointer-events-none"
+                  style={{
+                    transformOrigin: `${liveTransform.anchorX}% ${liveTransform.anchorY}%`,
+                    transform: `translate(${liveTransform.x.toFixed(1)}%, ${liveTransform.y.toFixed(1)}%) scale(${liveTransform.scale}) rotate(${liveTransform.rotation}deg)`,
+                  }}
+                >
+                  {/* Top Rotation Knob Handle */}
+                  <div className="absolute left-1/2 -top-7 -translate-x-1/2 flex flex-col items-center pointer-events-auto">
+                    <button
+                      type="button"
+                      onPointerDown={(e) => startCanvasTransformDrag(e, 'rotate')}
+                      title="Arrastar para girar (Shift = 15°)"
+                      aria-label="Alça de rotação no canvas"
+                      className="w-5 h-5 rounded-full bg-[#38BDF8] text-[#090C10] border border-white shadow flex items-center justify-center cursor-grab active:cursor-grabbing hover:scale-110 transition-transform"
+                    >
+                      <RotateCw className="w-3 h-3" />
+                    </button>
+                    <div className="w-px h-2 bg-[#38BDF8]" />
+                  </div>
+
+                  {/* 4 Corner Scale Handles */}
+                  {(
+                    [
+                      ['nw', '-top-1.5 -left-1.5 cursor-nwse-resize'],
+                      ['ne', '-top-1.5 -right-1.5 cursor-nesw-resize'],
+                      ['sw', '-bottom-1.5 -left-1.5 cursor-nesw-resize'],
+                      ['se', '-bottom-1.5 -right-1.5 cursor-nwse-resize'],
+                    ] as const
+                  ).map(([corner, posClass]) => (
+                    <button
+                      key={corner}
+                      type="button"
+                      onPointerDown={(e) => startCanvasTransformDrag(e, 'scale')}
+                      title="Arrastar para escalar"
+                      aria-label={`Alça de escala ${corner}`}
+                      className={`absolute w-3 h-3 rounded-[2px] bg-white border-2 border-[#38BDF8] shadow pointer-events-auto hover:scale-125 transition-transform ${posClass}`}
+                    />
+                  ))}
+                </div>
+
+                {/* Draggable Anchor Point Crosshair */}
+                <button
+                  type="button"
+                  onPointerDown={(e) => startCanvasTransformDrag(e, 'anchor')}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    updateClip(previewClip.id, { anchorX: 50, anchorY: 50 }, true);
+                    onNotify('Ponto de âncora centralizado (50%, 50%).');
+                  }}
+                  title="Arrastar ponto de âncora (duplo clique centraliza)"
+                  aria-label="Ponto de âncora"
+                  style={{
+                    left: `${Math.max(4, Math.min(96, liveTransform.anchorX + liveTransform.x))}%`,
+                    top: `${Math.max(4, Math.min(96, liveTransform.anchorY + liveTransform.y))}%`,
+                  }}
+                  className="absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-black/45 border border-[#F59E0B] text-[#F59E0B] flex items-center justify-center cursor-move pointer-events-auto shadow hover:scale-110 transition-transform"
+                >
+                  <Crosshair className="w-3.5 h-3.5" />
+                </button>
+
+                {/* Live Transform HUD Readout */}
+                {isTransformingCanvas && (
+                  <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/75 border border-[#38BDF8]/40 text-[10px] font-mono text-[#E0F2FE] tabular-nums">
+                    {Math.round(liveTransform.scale * 100)}% · {Math.round(liveTransform.rotation)}° · Âncora{' '}
+                    {Math.round(liveTransform.anchorX)}%,{Math.round(liveTransform.anchorY)}%
+                  </div>
+                )}
               </div>
             )}
 
+            {/* Per-clip Dynamic Caption Overlay (classic / outline / box / highlight) */}
+            {previewClip?.caption && (() => {
+              const style: StudioSubtitleStyle = previewClip.captionStyle || 'classic';
+              const posClass =
+                previewClip.captionPos === 'top'
+                  ? 'top-4'
+                  : previewClip.captionPos === 'center'
+                  ? 'top-1/2 -translate-y-1/2'
+                  : 'bottom-10';
+              const words = previewClip.caption.trim().split(/\s+/);
+              const activeWordIdx = Math.min(
+                words.length - 1,
+                Math.max(0, Math.floor(clipProgress01 * words.length))
+              );
+
+              return (
+                <div className={`absolute inset-x-4 text-center pointer-events-none z-20 ${posClass}`}>
+                  {style === 'outline' ? (
+                    <span
+                      className="text-base font-extrabold tracking-wide text-white"
+                      style={{
+                        WebkitTextStroke: '1.5px #000000',
+                        textShadow:
+                          '-2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000, 0 3px 8px rgba(0,0,0,0.9)',
+                      }}
+                    >
+                      {previewClip.caption}
+                    </span>
+                  ) : style === 'box' ? (
+                    <span className="inline-block px-3 py-1 rounded-lg bg-black/75 backdrop-blur-sm border border-white/15 text-sm font-semibold text-white shadow-lg">
+                      {previewClip.caption}
+                    </span>
+                  ) : style === 'highlight' ? (
+                    <span className="inline-flex flex-wrap items-center justify-center gap-1 px-2.5 py-1 rounded-lg bg-[#090C10]/70 backdrop-blur-xs">
+                      {words.map((word, idx) => (
+                        <span
+                          key={`${word}_${idx}`}
+                          className={`text-sm font-bold transition-all duration-150 ${
+                            idx === activeWordIdx
+                              ? 'px-1.5 py-0.5 rounded bg-[#FACC15] text-[#0F172A] scale-105 shadow'
+                              : idx < activeWordIdx
+                              ? 'text-white'
+                              : 'text-white/60'
+                          }`}
+                        >
+                          {word}
+                        </span>
+                      ))}
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 text-sm font-semibold text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
+                      {previewClip.caption}
+                    </span>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* Global fixed overlay */}
             {project.filmTitleOverlay && (
-              <div className="absolute bottom-3 inset-x-4 text-center pointer-events-none">
+              <div className="absolute bottom-3 inset-x-4 text-center pointer-events-none z-20">
                 <span className="text-xs font-semibold text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
                   {project.filmTitleOverlay}
                 </span>
@@ -1537,15 +2693,73 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
               <Type className="w-4 h-4" />
             </button>
             <div className="w-px h-5 bg-[var(--cg-border)] mx-0.5" />
+
+            {/* Razor / Blade Mode Toggle (Shortcut B) */}
+            <button
+              type="button"
+              onClick={() => {
+                setRazorMode((prev) => {
+                  const next = !prev;
+                  if (!next) setRazorHoverTime(null);
+                  return next;
+                });
+              }}
+              title="Ferramenta Lâmina — clique no clipe para cortar (B)"
+              aria-label="Ferramenta Lâmina"
+              aria-pressed={razorMode}
+              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border text-[11px] font-medium transition-colors ${
+                razorMode
+                  ? 'border-[#F43F5E] bg-[#F43F5E]/20 text-[#FDA4AF]'
+                  : 'border-[var(--cg-border)] bg-[#0E1116] text-[var(--cg-ink-muted)] hover:text-white'
+              }`}
+            >
+              <Scissors className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Lâmina</span>
+              <span className="font-mono text-[9px] opacity-75">B</span>
+            </button>
+
+            {/* Magnetic Snapping Toggle */}
+            <button
+              type="button"
+              onClick={() => setSnapEnabled((v) => !v)}
+              title={snapEnabled ? 'Ímã Magnético ativo (Snapping)' : 'Ímã Magnético desativado'}
+              aria-label="Ímã Magnético"
+              aria-pressed={snapEnabled}
+              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border text-[11px] font-medium transition-colors ${
+                snapEnabled
+                  ? 'border-[#F59E0B]/70 bg-[#F59E0B]/15 text-[#FCD34D]'
+                  : 'border-[var(--cg-border)] bg-[#0E1116] text-[var(--cg-ink-muted)] hover:text-white'
+              }`}
+            >
+              <Magnet className="w-3.5 h-3.5" />
+              <span className="hidden xl:inline">Ímã</span>
+            </button>
+
+            {/* On-Canvas Transform Overlay Toggle */}
+            <button
+              type="button"
+              onClick={() => setShowTransformOverlay((v) => !v)}
+              title="Mostrar/ocultar controles transformáveis no canvas"
+              aria-label="Controles no canvas"
+              aria-pressed={showTransformOverlay}
+              className={`p-2 rounded-lg border transition-colors ${
+                showTransformOverlay
+                  ? 'border-[#38BDF8]/60 bg-[#38BDF8]/15 text-[#7DD3FC]'
+                  : 'border-transparent text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.05]'
+              }`}
+            >
+              <Move className="w-3.5 h-3.5" />
+            </button>
+
             <button
               type="button"
               disabled={!selectedClip}
               onClick={() => splitAtPlayheadOrMid(selectedClip)}
               title="Dividir no cursor (S)"
-              aria-label="Dividir clipe"
-              className="p-2 rounded-lg text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.05] disabled:opacity-30"
+              aria-label="Dividir clipe no cursor"
+              className="hidden sm:inline-flex px-2 py-1.5 rounded-lg text-[11px] font-mono text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.05] disabled:opacity-30"
             >
-              <Scissors className="w-3.5 h-3.5" />
+              Cortar (S)
             </button>
             <button
               type="button"
@@ -1553,7 +2767,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
               onClick={() => selectedClip && duplicateClip(selectedClip)}
               title="Duplicar (Ctrl+D)"
               aria-label="Duplicar clipe"
-              className="hidden sm:inline-flex p-2 rounded-lg text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.05] disabled:opacity-30"
+              className="hidden md:inline-flex p-2 rounded-lg text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.05] disabled:opacity-30"
             >
               <Copy className="w-3.5 h-3.5" />
             </button>
@@ -1743,9 +2957,9 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
                 return (
                   <div
                     key={c.id}
-                    draggable
+                    draggable={!razorMode}
                     onDragStart={(e) => {
-                      if (trimDragRef.current) {
+                      if (trimDragRef.current || razorMode) {
                         e.preventDefault();
                         return;
                       }
@@ -1761,7 +2975,34 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
                       setDragClipId(null);
                       setDropClipId(null);
                     }}
-                    onClick={() => {
+                    onPointerMove={(e) => {
+                      if (!razorMode) return;
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+                      const rawCut = start + ratio * effectiveDuration;
+                      const { snapped } = snapTimelineTime(rawCut, { includePlayhead: true });
+                      setRazorHoverTime(
+                        Math.max(start + 0.05, Math.min(start + effectiveDuration - 0.05, snapped))
+                      );
+                    }}
+                    onPointerLeave={() => {
+                      if (razorMode) setRazorHoverTime(null);
+                    }}
+                    onClick={(e) => {
+                      if (razorMode) {
+                        e.stopPropagation();
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+                        const rawCut = start + ratio * effectiveDuration;
+                        const { snapped } = snapTimelineTime(rawCut, { includePlayhead: true });
+                        const cutTime = Math.max(
+                          start + 0.05,
+                          Math.min(start + effectiveDuration - 0.05, snapped)
+                        );
+                        setRazorHoverTime(null);
+                        splitAtExactTimelineTime(cutTime);
+                        return;
+                      }
                       setSelectedId(c.id);
                       if (!playing && (playhead < start || playhead > start + effectiveDuration)) {
                         setPlayhead(start);
@@ -1769,7 +3010,9 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
                     }}
                     onContextMenu={(e) => openClipContextMenu(e, c)}
                     style={{ width: `${widthPx}px` }}
-                    className={`relative h-15 rounded-lg border overflow-hidden shrink-0 cursor-pointer transition-colors group mr-0.5 ${
+                    className={`relative h-15 rounded-lg border overflow-hidden shrink-0 transition-colors group mr-0.5 ${
+                      razorMode ? 'cursor-crosshair' : 'cursor-pointer'
+                    } ${
                       isDrop
                         ? 'border-[#38BDF8] ring-2 ring-[#38BDF8]/60'
                         : active
@@ -1801,6 +3044,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
                       aria-label={`Aparar início de ${c.name}`}
                       title="Arrastar para aparar início"
                       onPointerDown={(e) => {
+                        if (razorMode) return;
                         e.stopPropagation();
                         setSelectedId(c.id);
                         pushHistory(clipsRef.current);
@@ -1808,6 +3052,8 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
                           clipId: c.id,
                           edge: 'left',
                           startX: e.clientX,
+                          spanStart: start,
+                          origEffectiveDur: effectiveDuration,
                           origClip: { ...c },
                         };
                       }}
@@ -1825,6 +3071,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
                       aria-label={`Aparar fim de ${c.name}`}
                       title="Arrastar para aparar fim"
                       onPointerDown={(e) => {
+                        if (razorMode) return;
                         e.stopPropagation();
                         setSelectedId(c.id);
                         pushHistory(clipsRef.current);
@@ -1832,6 +3079,8 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
                           clipId: c.id,
                           edge: 'right',
                           startX: e.clientX,
+                          spanStart: start,
+                          origEffectiveDur: effectiveDuration,
                           origClip: { ...c },
                         };
                       }}
@@ -1841,6 +3090,19 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
                     >
                       <span className="w-0.5 h-5 rounded bg-white/80 opacity-0 group-hover:opacity-100" />
                     </div>
+
+                    {/* Keyframe diamonds preview on clip bar */}
+                    {c.keyframes && c.keyframes.length > 0 && (
+                      <div className="absolute bottom-1 inset-x-2.5 h-2 pointer-events-none z-10">
+                        {c.keyframes.map((kf, kfIdx) => (
+                          <span
+                            key={`${c.id}_kf_${kfIdx}`}
+                            style={{ left: `${kf.timeOffset * 100}%` }}
+                            className="absolute bottom-0 w-1.5 h-1.5 -ml-[3px] rotate-45 bg-[#FACC15] shadow"
+                          />
+                        ))}
+                      </div>
+                    )}
 
                     {/* Clip label & meta */}
                     <div className="relative z-0 h-full px-3 py-1.5 flex flex-col justify-between overflow-hidden pointer-events-none">
@@ -1883,6 +3145,30 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
                 );
               })}
             </div>
+
+            {/* Crisp Magnetic Snap Guide Line */}
+            {snapGuideTime !== null && (
+              <div
+                style={{ left: `${16 + snapGuideTime * pxPerSec}px` }}
+                className="absolute top-0 h-[142px] w-[1.5px] bg-[#F59E0B] shadow-[0_0_8px_rgba(245,158,11,0.9)] z-30 pointer-events-none"
+              >
+                <span className="absolute top-0.5 left-1 px-1 py-0.2 rounded bg-[#F59E0B] text-[#090C10] text-[8px] font-mono font-bold whitespace-nowrap">
+                  {formatTimecode(snapGuideTime)}
+                </span>
+              </div>
+            )}
+
+            {/* Razor Tool Hover Cut Preview Line */}
+            {razorMode && razorHoverTime !== null && (
+              <div
+                style={{ left: `${16 + razorHoverTime * pxPerSec}px` }}
+                className="absolute top-7 h-[108px] w-0 border-l-2 border-dashed border-[#F43F5E] z-30 pointer-events-none"
+              >
+                <span className="absolute -top-4 -translate-x-1/2 px-1 rounded bg-[#F43F5E] text-white text-[8px] font-mono font-semibold whitespace-nowrap">
+                  ✂ {formatTimecode(razorHoverTime)}
+                </span>
+              </div>
+            )}
 
             {/* Vertical Playhead Line bounded cleanly across Ruler & Tracks */}
             <div

@@ -109,7 +109,11 @@ service cloud.firestore {
           'guestId', 'guestName', 'status', 'createdAt', 'updatedAt'
         ])
         && data.roomId is string && data.roomId == 'global'
-        && data.gameId is string && (data.gameId in ['arkanyamon', 'xadrez', 'snake', 'dino', 'velha', 'memoria', 'tower_defense'])
+        && data.gameId is string && (data.gameId in [
+          'arkanyamon', 'minecraft', 'fogo_agua', 'playground', 'vizinho',
+          'pocket_monsters', 'xadrez', 'snake', 'dino', 'velha',
+          'memoria', 'tower_defense', 'fnaf1', 'campo_minado'
+        ])
         && data.gameLabel is string && data.gameLabel.size() >= 1 && data.gameLabel.size() <= 60
         && data.hostId is string && isValidId(data.hostId)
         && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 80
@@ -117,6 +121,23 @@ service cloud.firestore {
         && data.guestName is string && data.guestName.size() <= 80
         && data.status is string && (data.status in ['open', 'accepted', 'cancelled'])
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBookChunk(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'bookId', 'chunkIndex', 'totalChunks', 'mimeType', 'data', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'bookId', 'chunkIndex', 'totalChunks', 'mimeType', 'data', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.bookId is string && isValidId(data.bookId)
+        && data.chunkIndex is int && data.chunkIndex >= -1 && data.chunkIndex <= 200
+        && data.totalChunks is int && data.totalChunks >= 1 && data.totalChunks <= 200
+        && data.chunkIndex < data.totalChunks
+        && data.mimeType is string && data.mimeType.size() <= 120
+        && data.data is string && data.data.size() <= 750000
         && data.updatedAt is timestamp;
     }
 
@@ -197,6 +218,31 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'modules', 'universe', 'notes', 'avatars', 'crossLinks', 'updatedAt']);
         allow delete: if isValidId(userId)
           && isValidId(spaceId)
+          && isVerifiedUser()
+          && isOwner(userId);
+      }
+
+      match /book_chunks/{chunkId} {
+        allow get: if isValidId(userId) && isValidId(chunkId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && existing().uid == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(chunkId)
+          && isVerifiedUser()
+          && isOwner(userId)
+          && isValidBookChunk(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(chunkId)
+          && isVerifiedUser()
+          && isOwner(userId)
+          && isValidBookChunk(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().bookId == existing().bookId
+          && incoming().chunkIndex == existing().chunkIndex
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['totalChunks', 'mimeType', 'data', 'updatedAt']);
+        allow delete: if isValidId(userId)
+          && isValidId(chunkId)
           && isVerifiedUser()
           && isOwner(userId);
       }

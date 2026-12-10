@@ -5,6 +5,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Star,
   Trophy,
   Users,
   User,
@@ -14,6 +15,7 @@ import {
   Shuffle,
 } from 'lucide-react';
 import {
+  calculateFireWaterStars,
   createFireWaterState,
   createFireWaterStateFromDef,
   FIRE_WATER_LEVELS,
@@ -27,6 +29,24 @@ import {
   type HeroEntity,
 } from '../../utils/fireWaterLogic';
 import { casualSfx, isCasualAudioMuted, setCasualAudioMuted } from '../../utils/casualAudio';
+
+const STARS_STORAGE_KEY = 'odira_fire_water_stars_v1';
+
+function loadBestStars(): Record<number, number> {
+  try {
+    const raw = localStorage.getItem(STARS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, number>;
+    const out: Record<number, number> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      const id = Number(k);
+      if (Number.isFinite(id) && typeof v === 'number') out[id] = Math.min(3, Math.max(0, v));
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
 
 interface FireWaterGameProps {
   levelsCleared: number;
@@ -230,6 +250,7 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
   const [soloMode, setSoloMode] = useState(false);
   const [activeSoloHero, setActiveSoloHero] = useState<'fire' | 'water'>('fire');
   const [muted, setMuted] = useState(isCasualAudioMuted());
+  const [bestStars, setBestStars] = useState<Record<number, number>>(() => loadBestStars());
   const [hudStats, setHudStats] = useState({
     time: 0,
     gems: 0,
@@ -342,8 +363,8 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
     let fireJumpEdge = false;
     let waterJumpEdge = false;
 
-    // Pooled 64 particles (zero per-frame allocations)
-    const particles: TempleParticle[] = Array.from({ length: 64 }, () => ({
+    // Pooled 96 particles (zero per-frame allocations)
+    const particles: TempleParticle[] = Array.from({ length: 96 }, () => ({
       active: false,
       x: 0,
       y: 0,
@@ -375,6 +396,29 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
         }
       }
     };
+
+    const LAVA_COLORS = ['#FB923C', '#FDE047', '#EF4444'];
+    const WATER_COLORS = ['#38BDF8', '#BAE6FD', '#E0F2FE'];
+    const spawnPoolSplash = (x: number, y: number, kind: 'lava' | 'water', count = 3) => {
+      const palette = kind === 'lava' ? LAVA_COLORS : WATER_COLORS;
+      let n = 0;
+      for (const p of particles) {
+        if (!p.active) {
+          p.active = true;
+          p.x = x + (Math.random() - 0.5) * 14;
+          p.y = y;
+          p.vx = (Math.random() - 0.5) * 95;
+          p.vy = -(70 + Math.random() * 95);
+          p.maxLife = 0.22 + Math.random() * 0.22;
+          p.life = p.maxLife;
+          p.size = 1.8 + Math.random() * 2.2;
+          p.color = palette[n % palette.length];
+          n++;
+          if (n >= count) break;
+        }
+      }
+    };
+    let splashCooldown = 0;
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (uiPhaseRef.current === 'title' && (e.code === 'Enter' || e.code === 'Space')) {
@@ -732,6 +776,28 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
         waterJumpEdge = false;
 
         const st = stepFireWaterState(stateRef.current, input, dt);
+        const didJump = st.events.includes('jump');
+
+        // Lightweight water/lava splash particles when heroes walk or jump on their matching pools
+        splashCooldown = Math.max(0, splashCooldown - dt);
+        const checkMatchingPoolSplash = (hero: HeroEntity, matchKind: 'lava' | 'water') => {
+          const feetY = hero.y + hero.h;
+          const cx = hero.x + hero.w / 2;
+          for (const hz of st.hazards) {
+            if (hz.kind !== matchKind) continue;
+            const inHoriz = hero.x + hero.w > hz.x + 2 && hero.x < hz.x + hz.w - 2;
+            const nearSurface = feetY >= hz.y - 4 && hero.y <= hz.y + hz.h;
+            if (!inHoriz || !nearSurface) continue;
+            if (didJump && hero.vy < -300) {
+              spawnPoolSplash(cx, hz.y, matchKind, 7);
+            } else if (Math.abs(hero.vx) > 20 && splashCooldown <= 0) {
+              spawnPoolSplash(cx, hz.y, matchKind, 3);
+            }
+          }
+        };
+        checkMatchingPoolSplash(st.fire, 'lava');
+        checkMatchingPoolSplash(st.water, 'water');
+        if (splashCooldown <= 0) splashCooldown = 0.075;
 
         // Emit sounds & pooled particles for simulation events
         for (const ev of st.events) {
@@ -758,6 +824,26 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
             casualSfx.victory();
             spawnBurst(st.fire.x + 12, st.fire.y + 12, '#FDE047', 16);
             spawnBurst(st.water.x + 12, st.water.y + 12, '#38BDF8', 16);
+            const collectedCount = st.gems.filter((g) => g.collected).length;
+            const starsEarned = calculateFireWaterStars(
+              collectedCount,
+              st.gems.length,
+              st.elapsedSec
+            );
+            if (!randomDefRef.current) {
+              const lvlId = FIRE_WATER_LEVELS[st.levelIndex]?.id;
+              if (lvlId) {
+                setBestStars((prev) => {
+                  const next = { ...prev, [lvlId]: Math.max(prev[lvlId] || 0, starsEarned) };
+                  try {
+                    localStorage.setItem(STARS_STORAGE_KEY, JSON.stringify(next));
+                  } catch {
+                    // ignore quota
+                  }
+                  return next;
+                });
+              }
+            }
             const cleared = st.levelIndex + 1;
             if (cleared > clearedRef.current) {
               clearedRef.current = cleared;
@@ -765,7 +851,7 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
             }
             setHudStats({
               time: st.elapsedSec,
-              gems: st.gems.filter((g) => g.collected).length,
+              gems: collectedCount,
               totalGems: st.gems.length,
               deathReason: '',
             });
@@ -810,12 +896,12 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
   }, [startLevel, restartCurrentLevel]);
 
   const currentDef = randomDef || FIRE_WATER_LEVELS[levelIdx];
-  const rank =
-    hudStats.gems === hudStats.totalGems && hudStats.time < 55
-      ? 'A'
-      : hudStats.gems >= Math.ceil(hudStats.totalGems * 0.65)
-      ? 'B'
-      : 'C';
+  const earnedStars = calculateFireWaterStars(
+    hudStats.gems,
+    hudStats.totalGems,
+    hudStats.time
+  );
+  const rank = earnedStars === 3 ? 'A' : earnedStars === 2 ? 'B' : 'C';
 
   return (
     <div className="relative w-full h-full flex flex-col items-center justify-center bg-[#0e0b12] p-3 select-none overflow-hidden">
@@ -915,25 +1001,44 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
                 Templo Elemental · 5 fases cooperativas com lava, água, ácido, alavancas, elevadores e caixas.
               </p>
 
-              {/* Stage selector */}
-              <div className="mt-4 flex items-center justify-center gap-1.5">
-                {FIRE_WATER_LEVELS.map((lvl, idx) => (
-                  <button
-                    key={lvl.id}
-                    onClick={() => {
-                      setLevelIdx(idx);
-                      stateRef.current = createFireWaterState(idx);
-                      casualSfx.click();
-                    }}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
-                      levelIdx === idx
-                        ? 'bg-amber-500 text-zinc-950 border-amber-300'
-                        : 'bg-zinc-900 text-zinc-300 border-white/10 hover:border-amber-400/50'
-                    }`}
-                  >
-                    Fase {lvl.id}
-                  </button>
-                ))}
+              {/* Stage selector with earned star ratings */}
+              <div className="mt-4 flex items-center justify-center gap-1.5 flex-wrap">
+                {FIRE_WATER_LEVELS.map((lvl, idx) => {
+                  const stars = bestStars[lvl.id] || 0;
+                  return (
+                    <button
+                      key={lvl.id}
+                      onClick={() => {
+                        setLevelIdx(idx);
+                        stateRef.current = createFireWaterState(idx);
+                        casualSfx.click();
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer flex flex-col items-center gap-0.5 ${
+                        levelIdx === idx
+                          ? 'bg-amber-500 text-zinc-950 border-amber-300'
+                          : 'bg-zinc-900 text-zinc-300 border-white/10 hover:border-amber-400/50'
+                      }`}
+                    >
+                      <span>Fase {lvl.id}</span>
+                      <span className="inline-flex items-center gap-0.5 text-[9px] leading-none">
+                        {[1, 2, 3].map((n) => (
+                          <Star
+                            key={n}
+                            className={`w-2.5 h-2.5 ${
+                              n <= stars
+                                ? levelIdx === idx
+                                  ? 'fill-zinc-950 text-zinc-950'
+                                  : 'fill-amber-400 text-amber-400'
+                                : levelIdx === idx
+                                  ? 'text-zinc-950/35'
+                                  : 'text-zinc-600'
+                            }`}
+                          />
+                        ))}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
               <p className="mt-2 text-[11px] text-amber-300/90">{currentDef.subtitle}</p>
 
@@ -1020,12 +1125,34 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
           </div>
         )}
 
-        {/* Victory Modal */}
+        {/* Victory Modal with Star Classification (★ / ★★ / ★★★) */}
         {uiPhase === 'victory' && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/78 z-20 p-4">
             <div className="w-full max-w-sm rounded-2xl bg-[#121c18] border border-emerald-400/40 p-6 text-center shadow-2xl">
-              <Trophy className="w-10 h-10 text-amber-400 mx-auto mb-2" />
+              <Trophy className="w-9 h-9 text-amber-400 mx-auto mb-1.5" />
               <h3 className="text-xl font-black text-emerald-300">TEMPLO CONCLUÍDO!</h3>
+
+              {/* Classificação por Estrelas (★ / ★★ / ★★★) */}
+              <div className="mt-2.5 flex items-center justify-center gap-2" aria-label={`Classificação ${earnedStars} de 3 estrelas`}>
+                {[1, 2, 3].map((n) => (
+                  <Star
+                    key={n}
+                    className={`w-7 h-7 transition-transform ${
+                      n <= earnedStars
+                        ? 'fill-amber-400 text-amber-300 drop-shadow-[0_0_10px_rgba(251,191,36,0.65)] scale-110'
+                        : 'text-zinc-600'
+                    }`}
+                  />
+                ))}
+              </div>
+              <p className="mt-1 text-[11px] font-semibold text-amber-200/90">
+                {earnedStars === 3
+                  ? '★★★ Perfeito! Todas as gemas em tempo recorde!'
+                  : earnedStars === 2
+                    ? '★★ Excelente! Colete todas as gemas em até 60s para ★★★.'
+                    : '★ Concluído! Colete mais gemas para melhorar sua nota.'}
+              </p>
+
               <div className="mt-3 grid grid-cols-3 gap-2 bg-black/35 rounded-xl p-3 border border-white/10">
                 <div>
                   <div className="text-[10px] text-zinc-400">Tempo</div>
@@ -1038,8 +1165,10 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-zinc-400">Rank</div>
-                  <div className="text-sm font-black text-emerald-400">{rank}</div>
+                  <div className="text-[10px] text-zinc-400">Nota</div>
+                  <div className="text-sm font-black text-emerald-400">
+                    {rank} ({'★'.repeat(earnedStars)})
+                  </div>
                 </div>
               </div>
               <div className="mt-5 flex gap-2">

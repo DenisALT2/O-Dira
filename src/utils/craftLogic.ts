@@ -1,6 +1,4 @@
 import type {
-  FigNode,
-  FigWorkspaceData,
   LibraryBook,
   LibraryFileFormat,
   LibraryWorkspaceData,
@@ -108,58 +106,6 @@ export function normalizeLibraryData(
         : 1.75,
     pdfViewMode:
       pdfMode === 'single' || pdfMode === 'scroll' || pdfMode === 'spread' ? pdfMode : 'single',
-  };
-}
-
-export function createDefaultFigData(): FigWorkspaceData {
-  const pageId = 'fig_page_1';
-  return {
-    activePageId: pageId,
-    pages: [
-      {
-        id: pageId,
-        name: 'Página 1',
-        nodes: [
-          {
-            id: 'fig_frame_start',
-            name: 'Tela inicial',
-            kind: 'frame',
-            x: 120,
-            y: 90,
-            width: 390,
-            height: 680,
-            fill: '#141923',
-            stroke: '#2A3342',
-            strokeWidth: 1,
-            radius: 20,
-            opacity: 1,
-            rotation: 0,
-            visible: true,
-            locked: false,
-            autoLayout: 'none',
-            gap: 12,
-            padding: 20,
-          },
-        ],
-      },
-    ],
-  };
-}
-
-export function normalizeFigData(raw?: Partial<FigWorkspaceData> | null): FigWorkspaceData {
-  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.pages) || raw.pages.length === 0) {
-    return createDefaultFigData();
-  }
-  const active = raw.pages.some((p) => p.id === raw.activePageId)
-    ? (raw.activePageId as string)
-    : raw.pages[0].id;
-  return {
-    pages: raw.pages.map((p) => ({
-      id: p.id,
-      name: p.name || 'Página',
-      nodes: Array.isArray(p.nodes) ? p.nodes : [],
-    })),
-    activePageId: active,
   };
 }
 
@@ -519,83 +465,6 @@ export function buildWordDocumentHtml(title: string, blocks: NoteBlock[]): strin
     .join('\n');
 
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(title || 'Documento')}</title><style>body{font-family:Georgia,serif;max-width:760px;margin:48px auto;padding:0 24px;line-height:1.7;color:#111}blockquote{border-left:3px solid #666;padding-left:14px;color:#444}table{border-collapse:collapse;width:100%;margin:16px 0}th,td{border:1px solid #ccc;padding:6px 10px;text-align:left}pre{background:#f3f4f6;padding:12px;overflow:auto}</style></head><body><h1>${esc(title || 'Sem título')}</h1>${body}</body></html>`;
-}
-
-// --- FigCraft pure geometry & SVG export ---
-
-export function getFigFrameChildIds(nodes: FigNode[], frameId: string): string[] {
-  const frame = nodes.find((n) => n.id === frameId && n.kind === 'frame');
-  if (!frame) return [];
-  return nodes
-    .filter((n) => {
-      if (n.id === frame.id || n.kind === 'frame') return false;
-      const cx = n.x + n.width / 2;
-      const cy = n.y + n.height / 2;
-      return (
-        cx >= frame.x &&
-        cx <= frame.x + frame.width &&
-        cy >= frame.y &&
-        cy <= frame.y + frame.height
-      );
-    })
-    .map((n) => n.id);
-}
-
-export function applyFigAutoLayout(nodes: FigNode[], frameId: string): FigNode[] {
-  const frame = nodes.find((n) => n.id === frameId && n.kind === 'frame');
-  if (!frame || !frame.autoLayout || frame.autoLayout === 'none') return nodes;
-  const childIds = new Set(getFigFrameChildIds(nodes, frameId));
-  if (childIds.size === 0) return nodes;
-  const pad = Math.max(0, frame.padding ?? 16);
-  const gap = Math.max(0, frame.gap ?? 12);
-  let cursor = frame.autoLayout === 'row' ? frame.x + pad : frame.y + pad;
-
-  return nodes.map((n) => {
-    if (!childIds.has(n.id)) return n;
-    if (frame.autoLayout === 'row') {
-      const updated = { ...n, x: cursor, y: frame.y + pad };
-      cursor += n.width + gap;
-      return updated;
-    }
-    const updated = { ...n, x: frame.x + pad, y: cursor };
-    cursor += n.height + gap;
-    return updated;
-  });
-}
-
-export function serializeFigNodesToSvg(nodes: FigNode[]): string {
-  const visible = nodes.filter((n) => n.visible);
-  if (visible.length === 0) {
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600"></svg>`;
-  }
-  const minX = Math.min(...visible.map((n) => n.x)) - 20;
-  const minY = Math.min(...visible.map((n) => n.y)) - 20;
-  const maxX = Math.max(...visible.map((n) => n.x + n.width)) + 20;
-  const maxY = Math.max(...visible.map((n) => n.y + n.height)) + 20;
-  const w = Math.max(200, Math.round(maxX - minX));
-  const h = Math.max(200, Math.round(maxY - minY));
-
-  const els = visible.map((n) => {
-    const cx = n.x + n.width / 2;
-    const cy = n.y + n.height / 2;
-    const rot = n.rotation ? ` transform="rotate(${n.rotation} ${cx} ${cy})"` : '';
-    const op = ` opacity="${n.opacity}"`;
-    if (n.kind === 'ellipse') {
-      return `<ellipse cx="${cx}" cy="${cy}" rx="${n.width / 2}" ry="${n.height / 2}" fill="${escapeXml(n.fill)}" stroke="${escapeXml(n.stroke)}" stroke-width="${n.strokeWidth}"${op}${rot}/>`;
-    }
-    if (n.kind === 'line') {
-      return `<line x1="${n.x}" y1="${cy}" x2="${n.x + n.width}" y2="${cy}" stroke="${escapeXml(n.stroke || n.fill)}" stroke-width="${Math.max(1, n.strokeWidth)}"${op}${rot}/>`;
-    }
-    if (n.kind === 'text') {
-      return `<text x="${n.x}" y="${n.y + (n.fontSize || 16)}" fill="${escapeXml(n.textColor || '#EDF2F7')}" font-size="${n.fontSize || 16}" font-weight="${n.fontWeight || 500}" font-family="sans-serif"${op}${rot}>${escapeXml(n.text || '')}</text>`;
-    }
-    if (n.kind === 'button') {
-      return `<g${op}${rot}><rect x="${n.x}" y="${n.y}" width="${n.width}" height="${n.height}" rx="${n.radius}" fill="${escapeXml(n.fill)}" stroke="${escapeXml(n.stroke)}" stroke-width="${n.strokeWidth}"/><text x="${cx}" y="${cy + (n.fontSize || 14) * 0.35}" text-anchor="middle" fill="${escapeXml(n.textColor || '#FFFFFF')}" font-size="${n.fontSize || 14}" font-weight="${n.fontWeight || 600}" font-family="sans-serif">${escapeXml(n.text || 'Botão')}</text></g>`;
-    }
-    return `<rect x="${n.x}" y="${n.y}" width="${n.width}" height="${n.height}" rx="${n.radius}" fill="${escapeXml(n.fill)}" stroke="${escapeXml(n.stroke)}" stroke-width="${n.strokeWidth}"${op}${rot}/>`;
-  });
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${minX} ${minY} ${w} ${h}">${els.join('')}</svg>`;
 }
 
 // --- VectorCraft SVG helpers ---

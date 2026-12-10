@@ -111,6 +111,194 @@ const KIND_LABELS: Record<StudioVectorKind, string> = {
   text: 'Texto',
 };
 
+function drawShapeOn2dContext(ctx: CanvasRenderingContext2D, s: StudioVectorShape) {
+  const cx = s.x + s.width / 2;
+  const cy = s.y + s.height / 2;
+  ctx.save();
+  if (s.rotation) {
+    ctx.translate(cx, cy);
+    ctx.rotate((s.rotation * Math.PI) / 180);
+    ctx.translate(-cx, -cy);
+  }
+  ctx.beginPath();
+  if (s.kind === 'ellipse') {
+    ctx.ellipse(cx, cy, Math.max(1, s.width / 2), Math.max(1, s.height / 2), 0, 0, Math.PI * 2);
+  } else if (s.kind === 'star' || s.kind === 'polygon') {
+    const ptsStr = buildPolygonPoints(
+      cx,
+      cy,
+      s.width / 2,
+      s.height / 2,
+      s.sides || (s.kind === 'star' ? 5 : 6),
+      s.kind === 'star',
+      s.innerRadius ?? 0.45
+    );
+    const pairs = ptsStr.trim().split(/\s+/);
+    pairs.forEach((pair, idx) => {
+      const [px, py] = pair.split(',').map(Number);
+      if (idx === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.closePath();
+  } else if (s.kind === 'path' && s.points && s.points.length >= 2) {
+    const d = buildVectorPathD(s.points, Boolean(s.smooth), true);
+    const path2d = new Path2D(d);
+    ctx.fill(path2d);
+    ctx.restore();
+    return;
+  } else {
+    const r = Math.min(s.radius || 0, s.width / 2, s.height / 2);
+    if (r > 0 && typeof ctx.roundRect === 'function') {
+      ctx.roundRect(s.x, s.y, s.width, s.height, r);
+    } else {
+      ctx.rect(s.x, s.y, s.width, s.height);
+    }
+  }
+  ctx.fill();
+  ctx.restore();
+}
+
+function traceOuterContour(
+  alphaData: Uint8ClampedArray,
+  gridW: number,
+  gridH: number
+): Array<{ x: number; y: number }> {
+  const isSolid = (x: number, y: number): boolean => {
+    if (x < 0 || y < 0 || x >= gridW || y >= gridH) return false;
+    return alphaData[(y * gridW + x) * 4 + 3] > 120;
+  };
+
+  // Find topmost-leftmost solid pixel
+  let startX = -1;
+  let startY = -1;
+  for (let y = 0; y < gridH && startX < 0; y++) {
+    for (let x = 0; x < gridW; x++) {
+      if (isSolid(x, y)) {
+        startX = x;
+        startY = y;
+        break;
+      }
+    }
+  }
+  if (startX < 0) return [];
+
+  // Moore-Neighbor clockwise contour tracing
+  const dirs: Array<[number, number]> = [
+    [1, 0],
+    [1, 1],
+    [0, 1],
+    [-1, 1],
+    [-1, 0],
+    [-1, -1],
+    [0, -1],
+    [1, -1],
+  ];
+
+  const contour: Array<{ x: number; y: number }> = [{ x: startX, y: startY }];
+  let cx = startX;
+  let cy = startY;
+  let backDir = 4; // came from left (outside)
+  const maxSteps = gridW * gridH * 2;
+
+  for (let step = 0; step < maxSteps; step++) {
+    let found = false;
+    for (let k = 1; k <= 8; k++) {
+      const di = (backDir + k) % 8;
+      const nx = cx + dirs[di][0];
+      const ny = cy + dirs[di][1];
+      if (isSolid(nx, ny)) {
+        cx = nx;
+        cy = ny;
+        backDir = (di + 4) % 8;
+        if (cx === startX && cy === startY && contour.length > 2) {
+          return contour;
+        }
+        contour.push({ x: cx, y: cy });
+        found = true;
+        break;
+      }
+    }
+    if (!found) break;
+  }
+  return contour;
+}
+
+function performBooleanOperation(
+  targets: StudioVectorShape[],
+  op: 'union' | 'subtract'
+): StudioVectorShape | null {
+  if (targets.length < 2) return null;
+  const base = targets[0];
+  const pad = 24;
+  const minX = Math.min(...targets.map((s) => s.x)) - pad;
+  const minY = Math.min(...targets.map((s) => s.y)) - pad;
+  const maxX = Math.max(...targets.map((s) => s.x + Math.max(4, s.width))) + pad;
+  const maxY = Math.max(...targets.map((s) => s.y + Math.max(4, s.height))) + pad;
+  const spanW = Math.max(10, maxX - minX);
+  const spanH = Math.max(10, maxY - minY);
+
+  const gridMax = 180;
+  const scale = gridMax / Math.max(spanW, spanH);
+  const gridW = Math.max(24, Math.ceil(spanW * scale) + 4);
+  const gridH = Math.max(24, Math.ceil(spanH * scale) + 4);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = gridW;
+  canvas.height = gridH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.save();
+  ctx.translate(2, 2);
+  ctx.scale(scale, scale);
+  ctx.translate(-minX, -minY);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.globalCompositeOperation = 'source-over';
+  drawShapeOn2dContext(ctx, base);
+
+  for (let i = 1; i < targets.length; i++) {
+    ctx.globalCompositeOperation = op === 'union' ? 'source-over' : 'destination-out';
+    drawShapeOn2dContext(ctx, targets[i]);
+  }
+  ctx.restore();
+
+  const img = ctx.getImageData(0, 0, gridW, gridH);
+  const rawContour = traceOuterContour(img.data, gridW, gridH);
+  if (rawContour.length < 3) return null;
+
+  const worldPts = rawContour.map((p) => ({
+    x: minX + (p.x - 2) / scale,
+    y: minY + (p.y - 2) / scale,
+  }));
+  const simplified = simplifyPathPoints(worldPts, Math.max(3.5, Math.max(spanW, spanH) * 0.014)).map(
+    (p) => ({ x: Math.round(p.x), y: Math.round(p.y) })
+  );
+  if (simplified.length < 3) return null;
+
+  const result: StudioVectorShape = {
+    id: generateId('vec'),
+    name: op === 'union' ? `${base.name} (União)` : `${base.name} (Subtração)`,
+    kind: 'path',
+    x: 0,
+    y: 0,
+    width: 10,
+    height: 10,
+    fill: base.fill !== 'none' ? base.fill : base.stroke,
+    stroke: base.stroke,
+    strokeWidth: base.strokeWidth,
+    opacity: base.opacity,
+    rotation: 0,
+    visible: true,
+    locked: false,
+    closed: true,
+    smooth: true,
+    dash: base.dash || 'solid',
+    points: simplified,
+  };
+  return recomputePathBounds(result, simplified);
+}
+
 export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabProps) {
   const { openMenu } = useContextMenu();
   const [tool, setTool] = useState<VTool>('select');
@@ -126,6 +314,7 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
   const [snapGuides, setSnapGuides] = useState<SnapGuide[]>([]);
   const [showGrid, setShowGrid] = useState(false);
   const [snapEnabled, setSnapEnabled] = useState(true);
+  const [alignRelativeTo, setAlignRelativeTo] = useState<'selection' | 'canvas'>('selection');
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [spaceDown, setSpaceDown] = useState(false);
@@ -432,11 +621,29 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
     (mode: AlignMode) => {
       const movable = selectedShapes.filter((s) => !s.locked);
       if (movable.length === 0) return;
-      const deltas = computeAlignedDeltas(
-        movable.map((s) => ({ id: s.id, x: s.x, y: s.y, width: s.width, height: s.height })),
-        mode,
-        { x: 0, y: 0, width: project.width, height: project.height }
-      );
+      const canvasRect = { x: 0, y: 0, width: project.width, height: project.height };
+      const deltas: Record<string, { dx: number; dy: number }> = {};
+
+      if (alignRelativeTo === 'canvas' || movable.length === 1) {
+        for (const s of movable) {
+          const single = computeAlignedDeltas(
+            [{ id: s.id, x: s.x, y: s.y, width: s.width, height: s.height }],
+            mode,
+            canvasRect
+          );
+          if (single[s.id]) deltas[s.id] = single[s.id];
+        }
+      } else {
+        Object.assign(
+          deltas,
+          computeAlignedDeltas(
+            movable.map((s) => ({ id: s.id, x: s.x, y: s.y, width: s.width, height: s.height })),
+            mode,
+            canvasRect
+          )
+        );
+      }
+
       commitShapes(
         shapesRef.current.map((s) => {
           const d = deltas[s.id];
@@ -444,7 +651,36 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
         })
       );
     },
-    [commitShapes, project.height, project.width, selectedShapes]
+    [alignRelativeTo, commitShapes, project.height, project.width, selectedShapes]
+  );
+
+  const applyBoolean = useCallback(
+    (op: 'union' | 'subtract') => {
+      const targets = selectedShapes.filter((s) => !s.locked && s.kind !== 'line' && s.kind !== 'text');
+      if (targets.length < 2) {
+        onNotify('Selecione 2 ou mais formas para operação booleana.');
+        return;
+      }
+      const merged = performBooleanOperation(targets, op);
+      if (!merged) {
+        onNotify(
+          op === 'subtract'
+            ? 'A subtração removeu toda a área da forma base.'
+            : 'Não foi possível unir as formas selecionadas.'
+        );
+        return;
+      }
+      const removeSet = new Set(targets.map((t) => t.id));
+      const firstIdx = shapesRef.current.findIndex((s) => removeSet.has(s.id));
+      const remaining = shapesRef.current.filter((s) => !removeSet.has(s.id));
+      const insertAt = firstIdx >= 0 ? Math.min(firstIdx, remaining.length) : remaining.length;
+      remaining.splice(insertAt, 0, merged);
+      commitShapes(remaining);
+      setSelectedIds([merged.id]);
+      setEditingPathId(merged.id);
+      onNotify(op === 'union' ? 'Formas unidas em caminho vetorial.' : 'Subtração booleana aplicada.');
+    },
+    [commitShapes, onNotify, selectedShapes]
   );
 
   const applyDistribute = useCallback(
@@ -623,8 +859,13 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
     onNotify('SVG exportado.');
   };
 
-  const handleExportPng = () => {
-    const svg = serializeVectorShapesToSvg(shapes, project.width, project.height, project.bgColor);
+  const handleExportPng = (transparent = false) => {
+    const svg = serializeVectorShapesToSvg(
+      shapes,
+      project.width,
+      project.height,
+      transparent ? 'none' : project.bgColor
+    );
     const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const img = new Image();
@@ -634,13 +875,19 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
       c.height = project.height;
       const ctx = c.getContext('2d');
       if (ctx) {
+        ctx.clearRect(0, 0, c.width, c.height);
         ctx.drawImage(img, 0, 0);
         c.toBlob((png) => {
-          if (png) triggerBlobDownload(`${project.name || 'vetor'}.png`, png);
+          if (png) {
+            triggerBlobDownload(
+              `${project.name || 'vetor'}${transparent ? '-transparente' : ''}.png`,
+              png
+            );
+          }
         }, 'image/png');
       }
       URL.revokeObjectURL(url);
-      onNotify('PNG exportado.');
+      onNotify(transparent ? 'PNG transparente exportado.' : 'PNG exportado.');
     };
     img.onerror = () => URL.revokeObjectURL(url);
     img.src = url;
@@ -842,7 +1089,8 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
       },
       { type: 'divider', id: 'd_exp' },
       { id: 'exp_svg', label: 'Exportar SVG', icon: <Download className="w-3.5 h-3.5" />, onSelect: handleExportSvg },
-      { id: 'exp_png', label: 'Exportar PNG', icon: <Download className="w-3.5 h-3.5" />, onSelect: handleExportPng },
+      { id: 'exp_png', label: 'Exportar PNG', icon: <Download className="w-3.5 h-3.5" />, onSelect: () => handleExportPng(false) },
+      { id: 'exp_png_t', label: 'Exportar PNG transparente', icon: <Download className="w-3.5 h-3.5" />, onSelect: () => handleExportPng(true) },
     ];
     openMenu(e, entries, 'VectorCraft');
   };
@@ -1308,51 +1556,119 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
             </div>
           </div>
 
-          {/* Alignment strip when 1+ selected */}
+          {/* Alignment toolbar (relative to canvas or selection) when 1+ selected */}
           {selectedShapes.length > 0 && (
-            <div className="pt-2.5 border-t border-[var(--cg-border)] flex items-center justify-between gap-0.5">
-              {(
-                [
-                  ['left', AlignStartVertical, 'Alinhar à esquerda'],
-                  ['centerX', AlignCenterVertical, 'Centralizar horizontal'],
-                  ['right', AlignEndVertical, 'Alinhar à direita'],
-                  ['top', AlignStartHorizontal, 'Alinhar ao topo'],
-                  ['centerY', AlignCenterHorizontal, 'Centralizar vertical'],
-                  ['bottom', AlignEndHorizontal, 'Alinhar à base'],
-                ] as Array<[AlignMode, typeof AlignStartVertical, string]>
-              ).map(([m, Icon, lbl]) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => applyAlign(m)}
-                  title={lbl}
-                  aria-label={lbl}
-                  className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.06]"
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                </button>
-              ))}
-              {selectedShapes.length >= 3 && (
-                <>
+            <div className="pt-2.5 border-t border-[var(--cg-border)] space-y-2">
+              <div className="flex items-center justify-between text-[10px] text-[var(--cg-ink-muted)]">
+                <span className="font-semibold uppercase tracking-wider">Alinhar</span>
+                {selectedShapes.length >= 2 ? (
+                  <div className="flex items-center gap-0.5 p-0.5 rounded bg-[#0E1116] border border-[var(--cg-border)]">
+                    <button
+                      type="button"
+                      onClick={() => setAlignRelativeTo('selection')}
+                      className={`px-1.5 py-0.5 rounded text-[10px] ${
+                        alignRelativeTo === 'selection'
+                          ? 'bg-[var(--cg-accent)] text-white'
+                          : 'text-[var(--cg-ink-muted)] hover:text-white'
+                      }`}
+                    >
+                      Seleção
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAlignRelativeTo('canvas')}
+                      className={`px-1.5 py-0.5 rounded text-[10px] ${
+                        alignRelativeTo === 'canvas'
+                          ? 'bg-[var(--cg-accent)] text-white'
+                          : 'text-[var(--cg-ink-muted)] hover:text-white'
+                      }`}
+                    >
+                      Tela
+                    </button>
+                  </div>
+                ) : (
+                  <span className="text-[10px]">Tela</span>
+                )}
+              </div>
+              <div className="flex items-center justify-between gap-0.5">
+                {(
+                  [
+                    ['left', AlignStartVertical, 'Alinhar Esquerda'],
+                    ['centerX', AlignCenterVertical, 'Centro H'],
+                    ['right', AlignEndVertical, 'Alinhar Direita'],
+                    ['top', AlignStartHorizontal, 'Alinhar Topo'],
+                    ['centerY', AlignCenterHorizontal, 'Meio V'],
+                    ['bottom', AlignEndHorizontal, 'Alinhar Base'],
+                  ] as Array<[AlignMode, typeof AlignStartVertical, string]>
+                ).map(([m, Icon, lbl]) => (
                   <button
+                    key={m}
                     type="button"
-                    onClick={() => applyDistribute('x')}
-                    title="Distribuir horizontal"
-                    aria-label="Distribuir horizontal"
+                    onClick={() => applyAlign(m)}
+                    title={lbl}
+                    aria-label={lbl}
                     className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.06]"
                   >
-                    <AlignHorizontalDistributeCenter className="w-3.5 h-3.5" />
+                    <Icon className="w-3.5 h-3.5" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => applyDistribute('y')}
-                    title="Distribuir vertical"
-                    aria-label="Distribuir vertical"
-                    className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.06]"
-                  >
-                    <AlignVerticalDistributeCenter className="w-3.5 h-3.5" />
-                  </button>
-                </>
+                ))}
+                {selectedShapes.length >= 3 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => applyDistribute('x')}
+                      title="Distribuir horizontal"
+                      aria-label="Distribuir horizontal"
+                      className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.06]"
+                    >
+                      <AlignHorizontalDistributeCenter className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyDistribute('y')}
+                      title="Distribuir vertical"
+                      aria-label="Distribuir vertical"
+                      className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.06]"
+                    >
+                      <AlignVerticalDistributeCenter className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {/* Boolean Operations (Unir / Subtrair) */}
+              {selectedShapes.length >= 2 && (
+                <div className="pt-2 border-t border-[var(--cg-border)]/70 space-y-1.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                    Operações Booleanas ({selectedShapes.length} formas)
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => applyBoolean('union')}
+                      title="Unir formas selecionadas em um único caminho vetorial"
+                      className="inline-flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[11px] text-[var(--cg-ink)]"
+                    >
+                      <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 text-[var(--cg-accent-text)]" fill="currentColor">
+                        <rect x="2" y="2" width="8" height="8" rx="1.5" />
+                        <rect x="6" y="6" width="8" height="8" rx="1.5" />
+                      </svg>
+                      <span>Unir</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyBoolean('subtract')}
+                      title="Subtrair formas superiores da forma base"
+                      className="inline-flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[11px] text-[var(--cg-ink)]"
+                    >
+                      <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 text-[#F472B6]" fill="none" stroke="currentColor" strokeWidth="1.4">
+                        <rect x="2" y="2" width="8" height="8" rx="1.2" fill="currentColor" fillOpacity="0.35" />
+                        <rect x="6" y="6" width="8" height="8" rx="1.2" strokeDasharray="2 1.5" />
+                      </svg>
+                      <span>Subtrair</span>
+                    </button>
+                  </div>
+                </div>
               )}
             </div>
           )}
@@ -1766,22 +2082,35 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
         </>
       )}
 
-      <div className="pt-3 border-t border-[var(--cg-border)] grid grid-cols-2 gap-1.5">
+      <div className="pt-3 border-t border-[var(--cg-border)] space-y-1.5">
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={handleExportSvg}
+            title="Exportar vetor limpo .svg"
+            className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white font-medium"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>.SVG</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleExportPng(true)}
+            title="Exportar PNG com fundo transparente"
+            className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[#0E1116] border border-[var(--cg-accent)]/50 text-[var(--cg-accent-text)] hover:border-[var(--cg-accent)] font-medium"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>PNG Transp.</span>
+          </button>
+        </div>
         <button
           type="button"
-          onClick={handleExportSvg}
-          className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white font-medium"
+          onClick={() => handleExportPng(false)}
+          title="Exportar PNG com cor de fundo"
+          className="w-full inline-flex items-center justify-center gap-1 py-1 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[11px] text-[var(--cg-ink-muted)] hover:text-white"
         >
-          <Download className="w-3.5 h-3.5" />
-          <span>SVG</span>
-        </button>
-        <button
-          type="button"
-          onClick={handleExportPng}
-          className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] hover:border-[var(--cg-accent)]"
-        >
-          <Download className="w-3.5 h-3.5" />
-          <span>PNG</span>
+          <Download className="w-3 h-3" />
+          <span>PNG com fundo</span>
         </button>
       </div>
     </div>
@@ -2216,24 +2545,100 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
                 const cy = s.y + s.height / 2;
                 const transform = s.rotation ? `rotate(${s.rotation} ${cx} ${cy})` : undefined;
                 const single = selectedShapes.length === 1 && !s.locked;
-                const isNodeEdit = editingPathId === s.id && s.kind === 'path' && s.points;
+                const isNodeEdit =
+                  (editingPathId === s.id || single) &&
+                  s.kind === 'path' &&
+                  Boolean(s.points && s.points.length >= 2);
 
                 if (isNodeEdit && s.points) {
+                  const pts = s.points;
+                  const n = pts.length;
                   return (
                     <g key={`nodes_${s.id}`} transform={transform}>
+                      {/* Subtle bounding outline for context */}
+                      <rect
+                        x={s.x}
+                        y={s.y}
+                        width={Math.max(4, s.width)}
+                        height={Math.max(4, s.height)}
+                        fill="none"
+                        stroke="rgba(96, 165, 250, 0.3)"
+                        strokeWidth={strokeUi * 0.7}
+                        strokeDasharray={`${strokeUi * 3} ${strokeUi * 3}`}
+                        pointerEvents="none"
+                      />
+                      {/* Control polygon polyline */}
                       <path
-                        d={buildVectorPathD(s.points, false, Boolean(s.closed))}
+                        d={buildVectorPathD(pts, false, Boolean(s.closed))}
                         fill="none"
                         stroke="#60A5FA"
                         strokeWidth={strokeUi * 0.8}
                         strokeDasharray={`${strokeUi * 3} ${strokeUi * 2}`}
                         pointerEvents="none"
                       />
+                      {/* Visible Bezier tangent control arms & handles */}
+                      {pts.map((p, i) => {
+                        const prev = i > 0 ? pts[i - 1] : s.closed ? pts[n - 1] : null;
+                        const next = i < n - 1 ? pts[i + 1] : s.closed ? pts[0] : null;
+                        if (!prev && !next) return null;
+                        const vx = ((next ? next.x : p.x) - (prev ? prev.x : p.x)) * 0.22;
+                        const vy = ((next ? next.y : p.y) - (prev ? prev.y : p.y)) * 0.22;
+                        const hInX = p.x - vx;
+                        const hInY = p.y - vy;
+                        const hOutX = p.x + vx;
+                        const hOutY = p.y + vy;
+                        return (
+                          <g key={`bez_${i}`} pointerEvents="none">
+                            {prev && (
+                              <>
+                                <line
+                                  x1={p.x}
+                                  y1={p.y}
+                                  x2={hInX}
+                                  y2={hInY}
+                                  stroke="#38BDF8"
+                                  strokeWidth={strokeUi * 0.65}
+                                  opacity={0.75}
+                                />
+                                <circle
+                                  cx={hInX}
+                                  cy={hInY}
+                                  r={handleSize * 0.26}
+                                  fill="#38BDF8"
+                                  stroke="#0E1116"
+                                  strokeWidth={strokeUi * 0.5}
+                                />
+                              </>
+                            )}
+                            {next && (
+                              <>
+                                <line
+                                  x1={p.x}
+                                  y1={p.y}
+                                  x2={hOutX}
+                                  y2={hOutY}
+                                  stroke="#38BDF8"
+                                  strokeWidth={strokeUi * 0.65}
+                                  opacity={0.75}
+                                />
+                                <circle
+                                  cx={hOutX}
+                                  cy={hOutY}
+                                  r={handleSize * 0.26}
+                                  fill="#38BDF8"
+                                  stroke="#0E1116"
+                                  strokeWidth={strokeUi * 0.5}
+                                />
+                              </>
+                            )}
+                          </g>
+                        );
+                      })}
                       {/* Midpoint insert handles */}
-                      {s.points.map((p, i) => {
+                      {pts.map((p, i) => {
                         const nextIdx = i + 1;
-                        if (nextIdx >= s.points!.length && !s.closed) return null;
-                        const q = s.points![nextIdx % s.points!.length];
+                        if (nextIdx >= n && !s.closed) return null;
+                        const q = pts[nextIdx % n];
                         const mx = (p.x + q.x) / 2;
                         const my = (p.y + q.y) / 2;
                         return (
@@ -2241,14 +2646,14 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
                             key={`mid_${i}`}
                             cx={mx}
                             cy={my}
-                            r={handleSize * 0.36}
+                            r={handleSize * 0.34}
                             fill="#0E1116"
                             stroke="#93C5FD"
                             strokeWidth={strokeUi * 0.8}
                             className="cursor-pointer opacity-75 hover:opacity-100"
                             onPointerDown={(e) => {
                               e.stopPropagation();
-                              const nextPts = [...s.points!];
+                              const nextPts = [...pts];
                               nextPts.splice(i + 1, 0, { x: Math.round(mx), y: Math.round(my) });
                               commitShapes(
                                 shapesRef.current.map((it) =>
@@ -2259,15 +2664,15 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
                           />
                         );
                       })}
-                      {/* Draggable anchor nodes */}
-                      {s.points.map((p, i) => (
+                      {/* Draggable Bezier anchor nodes */}
+                      {pts.map((p, i) => (
                         <circle
                           key={`pt_${i}`}
                           cx={p.x}
                           cy={p.y}
                           r={handleSize * 0.56}
                           fill="#FFFFFF"
-                          stroke="#3B82F6"
+                          stroke="#2563EB"
                           strokeWidth={strokeUi}
                           className="cursor-move"
                           onPointerDown={(e) => {
@@ -2280,7 +2685,7 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
                           onContextMenu={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
-                            if (s.points!.length <= 2) return;
+                            if (pts.length <= 2) return;
                             openMenu(
                               e,
                               [
@@ -2290,7 +2695,7 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
                                   icon: <Trash2 className="w-3.5 h-3.5" />,
                                   danger: true,
                                   onSelect: () => {
-                                    const nextPts = s.points!.filter((_, idx) => idx !== i);
+                                    const nextPts = pts.filter((_, idx) => idx !== i);
                                     commitShapes(
                                       shapesRef.current.map((it) =>
                                         it.id === s.id ? recomputePathBounds(it, nextPts) : it

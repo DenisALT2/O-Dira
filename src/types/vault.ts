@@ -440,6 +440,16 @@ export interface MoodConnector {
   dashed?: boolean;
 }
 
+export interface MoodBoardSection {
+  id: string;
+  title: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color: string;
+}
+
 export interface MoodBoard {
   id: string;
   name: string;
@@ -448,6 +458,7 @@ export interface MoodBoard {
   cards: MoodCard[];
   connectors: MoodConnector[];
   strokes: BoardStroke[];
+  frames?: MoodBoardSection[];
   updatedAt: string;
 }
 
@@ -535,8 +546,8 @@ export interface Scene3DModelInstance {
   joints?: Record<string, [number, number, number]>; // Euler XYZ radians for neck, spine, shoulders, elbows, wrists, hips, knees, ankles
   leftFingers?: MannequinFingerCurl;
   rightFingers?: MannequinFingerCurl;
-  usdzPreset?: 'mannequin_female' | 'mannequin_classic' | 'mannequin_fortnite' | 'puppet_hand' | 'procedural';
-  externalFormat?: 'obj' | 'gltf' | 'glb' | 'usdz';
+  usdzPreset?: 'procedural';
+  externalFormat?: 'obj' | 'gltf' | 'glb';
   externalBlobId?: string;
   externalText?: string;
 }
@@ -548,6 +559,12 @@ export interface Scene3DData {
   lightAzimuth: number;
   lightElevation: number;
   lightIntensity: number;
+  keyLightTemp?: number; // Kelvin 2500..10000
+  fillLightIntensity?: number;
+  fillLightTemp?: number;
+  rimLightIntensity?: number;
+  rimLightTemp?: number;
+  cameraFov?: number;
   cameraPosition: [number, number, number];
   cameraTarget: [number, number, number];
   models: Scene3DModelInstance[];
@@ -594,6 +611,12 @@ export interface CalendarEvent {
   notes?: string;
 }
 
+export interface CalendarTodoSubtask {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
 export interface CalendarTodo {
   id: string;
   text: string;
@@ -605,6 +628,8 @@ export interface CalendarTodo {
   professorId?: string;
   showOnCalendar?: boolean;
   notes?: string;
+  subtasks?: CalendarTodoSubtask[];
+  pomodoroSessions?: number;
   createdAt: string;
 }
 
@@ -739,6 +764,7 @@ export interface LibraryBookmark {
   id: string;
   unit: number;
   label: string;
+  color?: string;
   createdAt: string;
 }
 
@@ -763,6 +789,8 @@ export interface LibraryBook {
   id: string;
   blobId?: string;
   driveFileId?: string;
+  cloudChunkCount?: number;
+  cloudSyncedAt?: string;
   shelfId?: string | null;
   convertedFrom?: string;
   title: string;
@@ -795,50 +823,6 @@ export interface LibraryWorkspaceData {
   readerFontFamily?: 'serif' | 'sans' | 'mono';
   readerLineHeight?: number;
   pdfViewMode?: LibraryPdfViewMode;
-}
-
-// --- FigCraft (retained inside Visual/Vetor compatibility) ---
-
-export type FigNodeKind = 'frame' | 'rect' | 'ellipse' | 'text' | 'button' | 'line' | 'image';
-
-export interface FigNode {
-  id: string;
-  name: string;
-  kind: FigNodeKind;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  fill: string;
-  stroke: string;
-  strokeWidth: number;
-  radius: number;
-  opacity: number;
-  rotation: number;
-  visible: boolean;
-  locked: boolean;
-  text?: string;
-  fontSize?: number;
-  fontWeight?: number;
-  textColor?: string;
-  textAlign?: 'left' | 'center' | 'right';
-  imageUrl?: string;
-  shadow?: boolean;
-  autoLayout?: 'none' | 'row' | 'column';
-  gap?: number;
-  padding?: number;
-  linkToFrameId?: string;
-}
-
-export interface FigPage {
-  id: string;
-  name: string;
-  nodes: FigNode[];
-}
-
-export interface FigWorkspaceData {
-  pages: FigPage[];
-  activePageId: string;
 }
 
 // --- Estúdio (PhotoCraft + VectorCraft + SoundCraft + FilmCraft + EffectCraft + AniCraft) ---
@@ -936,6 +920,10 @@ export interface StudioAudioTrackMeta {
 export type StudioFilmFilter = 'none' | 'bw' | 'warm' | 'cool' | 'cinematic' | 'vhs' | 'glitch' | 'neon';
 export type StudioFilmTransition = 'none' | 'fade' | 'dissolve' | 'slide';
 
+export type StudioKeyframeEasing = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out';
+export type StudioSubtitleStyle = 'classic' | 'outline' | 'box' | 'highlight';
+export type StudioColorLut = 'none' | 'cinema' | 'noir' | 'warm' | 'cyber';
+
 export interface StudioFilmKeyframe {
   timeOffset: number; // 0..1 normalized within clip
   x: number; // -50..50 %
@@ -943,6 +931,9 @@ export interface StudioFilmKeyframe {
   scale: number; // 0.3..2.5
   rotation: number; // -180..180 deg
   opacity: number; // 0..1
+  easing?: StudioKeyframeEasing;
+  anchorX?: number; // 0..100 %
+  anchorY?: number; // 0..100 %
 }
 
 export interface StudioFilmClip {
@@ -967,13 +958,21 @@ export interface StudioFilmClip {
   opacity?: number;
   scale?: number;
   rotation?: number;
+  anchorX?: number;
+  anchorY?: number;
   fit?: 'cover' | 'contain';
   transition?: StudioFilmTransition;
   transitionDuration?: number;
   caption?: string;
   captionPos?: 'top' | 'center' | 'bottom';
+  captionStyle?: StudioSubtitleStyle;
   fontSize?: number;
   effectVfx?: 'none' | 'particles' | 'shake' | 'vignette_pulse' | 'chroma' | 'rain';
+  vfxVignette?: number; // 0..100
+  vfxChroma?: number; // 0..100
+  vfxBlur?: number; // 0..20 px
+  vfxGrain?: number; // 0..100
+  vfxLut?: StudioColorLut;
   keyframes?: StudioFilmKeyframe[];
 }
 
@@ -1225,6 +1224,10 @@ export interface CharacterAvatarConfig {
   shoes?: string;
   shoesColor?: string;
   legHeight?: number;
+  layerTransforms?: Record<
+    string,
+    { dx?: number; dy?: number; scale?: number; rotate?: number; skewX?: number; mirror?: boolean }
+  >;
 }
 
 export interface CharacterAvatar {
@@ -1731,7 +1734,6 @@ export interface VaultDatabase {
   casualData?: Record<string, CasualWorkspaceData>;
   calendarData?: Record<string, CalendarWorkspaceData>;
   libraryData?: Record<string, LibraryWorkspaceData>;
-  figData?: Record<string, FigWorkspaceData>;
   studioData?: Record<string, StudioWorkspaceData>;
   galleryData?: Record<string, GalleryWorkspaceData>;
   arkanyamonData?: Record<string, ArkanyamonWorkspaceData>;

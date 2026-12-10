@@ -501,7 +501,6 @@ export function createEmptyVault(settings?: AppSettings): VaultDatabase {
     casualData: {},
     calendarData: {},
     libraryData: {},
-    figData: {},
     studioData: {},
     galleryData: {},
     arkanyamonData: {},

@@ -5,15 +5,22 @@ import {
   Cloud,
   Copy,
   Download,
+  Eraser,
   Eye,
+  EyeOff,
   FlipHorizontal2,
   FlipVertical2,
   ImagePlus,
+  Layers,
+  PaintBucket,
   Pencil,
+  Pipette,
+  Plus,
   Redo2,
   RotateCcw,
   RotateCw,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
   Type,
   Undo2,
@@ -31,10 +38,42 @@ import { generateId } from '../../utils/vaultLogic';
 import { useContextMenu } from '../ContextMenu';
 import { MediaImportModal } from '../MediaImportModal';
 
+type PhotoBlendMode = 'source-over' | 'multiply' | 'screen' | 'overlay';
+type PaintToolId = 'brush' | 'eraser' | 'bucket' | 'eyedropper';
+type SymmetryMode = 'none' | 'h' | 'v' | 'both';
+
+type PaintLayerOp =
+  | {
+      kind: 'stroke';
+      id: string;
+      tool: 'brush' | 'eraser';
+      color: string;
+      width: number;
+      points: Array<{ x: number; y: number }>;
+      symmetry: SymmetryMode;
+    }
+  | {
+      kind: 'fill';
+      id: string;
+      color: string;
+      normX: number;
+      normY: number;
+    };
+
+interface PhotoPaintLayer {
+  id: string;
+  name: string;
+  visible: boolean;
+  opacity: number;
+  blendMode: PhotoBlendMode;
+  ops: PaintLayerOp[];
+}
+
 interface PhotoSnapshot {
   photoAdjust: StudioPhotoAdjustments;
   photoStrokes: StudioPhotoStroke[];
   photoOverlays: StudioPhotoOverlay[];
+  paintLayers: PhotoPaintLayer[];
 }
 
 interface PhotoCraftTabProps {
@@ -52,6 +91,124 @@ const PHOTO_PRESETS: Array<{ label: string; patch: Partial<StudioPhotoAdjustment
   { label: 'Vibrante', patch: { saturate: 145, contrast: 114, brightness: 104, grayscale: 0, sepia: 0 } },
 ];
 
+const BLEND_MODES: Array<{ id: PhotoBlendMode; label: string }> = [
+  { id: 'source-over', label: 'Normal' },
+  { id: 'multiply', label: 'Multiply' },
+  { id: 'screen', label: 'Screen' },
+  { id: 'overlay', label: 'Overlay' },
+];
+
+function hexToRgba(hex: string): [number, number, number, number] {
+  const clean = hex.replace('#', '');
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((ch) => ch + ch)
+          .join('')
+      : clean.padEnd(6, '0').slice(0, 6);
+  const n = parseInt(full, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 255];
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  const toHex = (v: number) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+function getSymmetryPointSets(
+  points: Array<{ x: number; y: number }>,
+  symmetry: SymmetryMode
+): Array<Array<{ x: number; y: number }>> {
+  if (symmetry === 'none') return [points];
+  if (symmetry === 'h') return [points, points.map((p) => ({ x: 1 - p.x, y: p.y }))];
+  if (symmetry === 'v') return [points, points.map((p) => ({ x: p.x, y: 1 - p.y }))];
+  return [
+    points,
+    points.map((p) => ({ x: 1 - p.x, y: p.y })),
+    points.map((p) => ({ x: p.x, y: 1 - p.y })),
+    points.map((p) => ({ x: 1 - p.x, y: 1 - p.y })),
+  ];
+}
+
+function floodFillCanvas(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  startX: number,
+  startY: number,
+  hexColor: string,
+  tolerance = 36
+) {
+  const sx = Math.max(0, Math.min(w - 1, Math.floor(startX)));
+  const sy = Math.max(0, Math.min(h - 1, Math.floor(startY)));
+  const img = ctx.getImageData(0, 0, w, h);
+  const data = img.data;
+  const startIdx = (sy * w + sx) * 4;
+  const sr = data[startIdx];
+  const sg = data[startIdx + 1];
+  const sb = data[startIdx + 2];
+  const sa = data[startIdx + 3];
+  const [fr, fg, fb, fa] = hexToRgba(hexColor);
+
+  if (
+    Math.abs(sr - fr) <= 2 &&
+    Math.abs(sg - fg) <= 2 &&
+    Math.abs(sb - fb) <= 2 &&
+    Math.abs(sa - fa) <= 2
+  ) {
+    return;
+  }
+
+  const visited = new Uint8Array(w * h);
+  const stack: number[] = [sy * w + sx];
+
+  const matches = (pixelPos: number) => {
+    const i = pixelPos * 4;
+    return (
+      Math.abs(data[i] - sr) <= tolerance &&
+      Math.abs(data[i + 1] - sg) <= tolerance &&
+      Math.abs(data[i + 2] - sb) <= tolerance &&
+      Math.abs(data[i + 3] - sa) <= tolerance
+    );
+  };
+
+  while (stack.length > 0) {
+    const pos = stack.pop()!;
+    if (visited[pos]) continue;
+    visited[pos] = 1;
+    if (!matches(pos)) continue;
+
+    const i = pos * 4;
+    data[i] = fr;
+    data[i + 1] = fg;
+    data[i + 2] = fb;
+    data[i + 3] = fa;
+
+    const x = pos % w;
+    const y = (pos - x) / w;
+    if (x > 0 && !visited[pos - 1]) stack.push(pos - 1);
+    if (x < w - 1 && !visited[pos + 1]) stack.push(pos + 1);
+    if (y > 0 && !visited[pos - w]) stack.push(pos - w);
+    if (y < h - 1 && !visited[pos + w]) stack.push(pos + w);
+  }
+
+  ctx.putImageData(img, 0, 0);
+}
+
+function createInitialPaintLayers(): PhotoPaintLayer[] {
+  return [
+    {
+      id: 'paint_1',
+      name: 'Camada de Pintura 1',
+      visible: true,
+      opacity: 1,
+      blendMode: 'source-over',
+      ops: [],
+    },
+  ];
+}
+
 export function PhotoCraftTab({
   project,
   onUpdate,
@@ -60,9 +217,12 @@ export function PhotoCraftTab({
   const { openMenu } = useContextMenu();
   const [imageEl, setImageEl] = useState<HTMLImageElement | null>(null);
   const [mediaOpen, setMediaOpen] = useState(false);
-  const [mode, setMode] = useState<'adjust' | 'brush' | 'text'>('adjust');
+  const [mode, setMode] = useState<'adjust' | 'brush' | 'text' | 'layers'>('adjust');
+  const [paintTool, setPaintTool] = useState<PaintToolId>('brush');
   const [brushColor, setBrushColor] = useState('#60A5FA');
   const [brushWidth, setBrushWidth] = useState(8);
+  const [stabilizer, setStabilizer] = useState(25); // 0..90% lazy mouse exponential smoothing
+  const [symmetry, setSymmetry] = useState<SymmetryMode>('none');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeStroke, setActiveStroke] = useState<Array<{ x: number; y: number }> | null>(null);
   const [textDraft, setTextDraft] = useState('');
@@ -70,6 +230,23 @@ export function PhotoCraftTab({
   const [selectedOverlayId, setSelectedOverlayId] = useState<string | null>(null);
   const [editingOverlayId, setEditingOverlayId] = useState<string | null>(null);
   const [compareOriginal, setCompareOriginal] = useState(false);
+
+  // Layer stack & non-destructive adjustment layers
+  const [paintLayers, setPaintLayers] = useState<PhotoPaintLayer[]>(createInitialPaintLayers);
+  const [activeLayerId, setActiveLayerId] = useState<string>('paint_1');
+  const [photoLayerMeta, setPhotoLayerMeta] = useState<{
+    visible: boolean;
+    opacity: number;
+    blendMode: PhotoBlendMode;
+  }>({ visible: true, opacity: 1, blendMode: 'source-over' });
+  const [textLayerMeta, setTextLayerMeta] = useState<{
+    visible: boolean;
+    opacity: number;
+    blendMode: PhotoBlendMode;
+  }>({ visible: true, opacity: 1, blendMode: 'source-over' });
+  const [adjBrightnessContrastEnabled, setAdjBrightnessContrastEnabled] = useState(true);
+  const [adjHueSatEnabled, setAdjHueSatEnabled] = useState(true);
+
   const [history, setHistory] = useState<PhotoSnapshot[]>([]);
   const [future, setFuture] = useState<PhotoSnapshot[]>([]);
 
@@ -80,6 +257,14 @@ export function PhotoCraftTab({
     | { kind: 'pan'; startX: number; startY: number; origPanX: number; origPanY: number }
     | null
   >(null);
+
+  // Reset local paint layers cleanly if switching to a different project ID
+  useEffect(() => {
+    setPaintLayers(createInitialPaintLayers());
+    setActiveLayerId('paint_1');
+    setHistory([]);
+    setFuture([]);
+  }, [project.id]);
 
   const adj = project.photoAdjust;
   const zoomPct = adj.zoom ?? 100;
@@ -93,10 +278,11 @@ export function PhotoCraftTab({
         photoAdjust: { ...project.photoAdjust },
         photoStrokes: project.photoStrokes,
         photoOverlays: project.photoOverlays,
+        paintLayers: paintLayers.map((l) => ({ ...l, ops: [...l.ops] })),
       },
     ]);
     setFuture([]);
-  }, [project.photoAdjust, project.photoOverlays, project.photoStrokes]);
+  }, [paintLayers, project.photoAdjust, project.photoOverlays, project.photoStrokes]);
 
   const undo = useCallback(() => {
     if (history.length === 0) return;
@@ -107,11 +293,17 @@ export function PhotoCraftTab({
         photoAdjust: { ...project.photoAdjust },
         photoStrokes: project.photoStrokes,
         photoOverlays: project.photoOverlays,
+        paintLayers: paintLayers.map((l) => ({ ...l, ops: [...l.ops] })),
       },
       ...f.slice(0, 29),
     ]);
-    onUpdate(prev);
-  }, [history, onUpdate, project.photoAdjust, project.photoOverlays, project.photoStrokes]);
+    setPaintLayers(prev.paintLayers);
+    onUpdate({
+      photoAdjust: prev.photoAdjust,
+      photoStrokes: prev.photoStrokes,
+      photoOverlays: prev.photoOverlays,
+    });
+  }, [history, onUpdate, paintLayers, project.photoAdjust, project.photoOverlays, project.photoStrokes]);
 
   const redo = useCallback(() => {
     if (future.length === 0) return;
@@ -123,10 +315,16 @@ export function PhotoCraftTab({
         photoAdjust: { ...project.photoAdjust },
         photoStrokes: project.photoStrokes,
         photoOverlays: project.photoOverlays,
+        paintLayers: paintLayers.map((l) => ({ ...l, ops: [...l.ops] })),
       },
     ]);
-    onUpdate(next);
-  }, [future, onUpdate, project.photoAdjust, project.photoOverlays, project.photoStrokes]);
+    setPaintLayers(next.paintLayers);
+    onUpdate({
+      photoAdjust: next.photoAdjust,
+      photoStrokes: next.photoStrokes,
+      photoOverlays: next.photoOverlays,
+    });
+  }, [future, onUpdate, paintLayers, project.photoAdjust, project.photoOverlays, project.photoStrokes]);
 
   // Load saved photo from IndexedDB blob or preview data URL
   useEffect(() => {
@@ -169,33 +367,42 @@ export function PhotoCraftTab({
       const raw = Boolean(opts?.raw);
       const isExport = Boolean(opts?.isExport);
 
-      ctx.save();
-      if (!raw) {
-        ctx.filter = `brightness(${adj.brightness}%) contrast(${adj.contrast}%) saturate(${adj.saturate}%) hue-rotate(${adj.hue}deg) blur(${adj.blur}px) sepia(${adj.sepia}%) grayscale(${adj.grayscale}%)`;
-      }
-      const z = raw ? 1 : (adj.zoom ?? 100) / 100;
-      const ox = raw ? 0 : ((adj.panX ?? 0) / 100) * w * 0.5;
-      const oy = raw ? 0 : ((adj.panY ?? 0) / 100) * h * 0.5;
-      ctx.translate(w / 2 + ox, h / 2 + oy);
-      if (!raw) {
-        ctx.rotate((adj.rotate * Math.PI) / 180);
-        ctx.scale((adj.flipH ? -1 : 1) * z, (adj.flipV ? -1 : 1) * z);
-      }
+      // 1. Photo Base Layer (with non-destructive adjustment layer toggles & blend mode)
+      if (photoLayerMeta.visible || raw) {
+        ctx.save();
+        if (!raw) {
+          ctx.globalAlpha = photoLayerMeta.opacity;
+          ctx.globalCompositeOperation = photoLayerMeta.blendMode;
+          const bVal = adjBrightnessContrastEnabled ? adj.brightness : 100;
+          const cVal = adjBrightnessContrastEnabled ? adj.contrast : 100;
+          const sVal = adjHueSatEnabled ? adj.saturate : 100;
+          const hVal = adjHueSatEnabled ? adj.hue : 0;
+          ctx.filter = `brightness(${bVal}%) contrast(${cVal}%) saturate(${sVal}%) hue-rotate(${hVal}deg) blur(${adj.blur}px) sepia(${adj.sepia}%) grayscale(${adj.grayscale}%)`;
+        }
+        const z = raw ? 1 : (adj.zoom ?? 100) / 100;
+        const ox = raw ? 0 : ((adj.panX ?? 0) / 100) * w * 0.5;
+        const oy = raw ? 0 : ((adj.panY ?? 0) / 100) * h * 0.5;
+        ctx.translate(w / 2 + ox, h / 2 + oy);
+        if (!raw) {
+          ctx.rotate((adj.rotate * Math.PI) / 180);
+          ctx.scale((adj.flipH ? -1 : 1) * z, (adj.flipV ? -1 : 1) * z);
+        }
 
-      if (imageEl) {
-        const isRot = !raw && (adj.rotate === 90 || adj.rotate === 270);
-        const boxW = isRot ? h : w;
-        const boxH = isRot ? w : h;
-        const scale = Math.max(boxW / imageEl.width, boxH / imageEl.height);
-        const dw = imageEl.width * scale;
-        const dh = imageEl.height * scale;
-        ctx.drawImage(imageEl, -dw / 2, -dh / 2, dw, dh);
+        if (imageEl) {
+          const isRot = !raw && (adj.rotate === 90 || adj.rotate === 270);
+          const boxW = isRot ? h : w;
+          const boxH = isRot ? w : h;
+          const scale = Math.max(boxW / imageEl.width, boxH / imageEl.height);
+          const dw = imageEl.width * scale;
+          const dh = imageEl.height * scale;
+          ctx.drawImage(imageEl, -dw / 2, -dh / 2, dw, dh);
+        }
+        ctx.restore();
       }
-      ctx.restore();
 
       if (raw) return;
 
-      // Vignette overlay
+      // 2. Vignette overlay
       if (adj.vignette > 0) {
         const rad = Math.max(w, h) * 0.72;
         const grad = ctx.createRadialGradient(w / 2, h / 2, rad * 0.25, w / 2, h / 2, rad);
@@ -205,77 +412,179 @@ export function PhotoCraftTab({
         ctx.fillRect(0, 0, w, h);
       }
 
-      // Freehand strokes
-      const allStrokes = activeStroke
-        ? [...project.photoStrokes, { id: 'live', color: brushColor, width: brushWidth, points: activeStroke }]
-        : project.photoStrokes;
-      for (const st of allStrokes) {
-        if (st.points.length < 2) continue;
+      // 3. Paint Layers with real Canvas2D blend modes, per-layer opacity, eraser & flood-fill
+      const drawStrokeSet = (
+        lctx: CanvasRenderingContext2D,
+        points: Array<{ x: number; y: number }>,
+        color: string,
+        width: number,
+        isEraser: boolean,
+        sym: SymmetryMode
+      ) => {
+        if (points.length < 2) return;
+        const sets = getSymmetryPointSets(points, sym);
+        lctx.save();
+        lctx.globalCompositeOperation = isEraser ? 'destination-out' : 'source-over';
+        lctx.strokeStyle = isEraser ? '#000000' : color;
+        lctx.lineWidth = Math.max(1, (width / 800) * w);
+        lctx.lineCap = 'round';
+        lctx.lineJoin = 'round';
+        for (const pts of sets) {
+          lctx.beginPath();
+          pts.forEach((p, idx) => {
+            if (idx === 0) lctx.moveTo(p.x * w, p.y * h);
+            else lctx.lineTo(p.x * w, p.y * h);
+          });
+          lctx.stroke();
+        }
+        lctx.restore();
+      };
+
+      const layerCanvas = document.createElement('canvas');
+      layerCanvas.width = w;
+      layerCanvas.height = h;
+      const lctx = layerCanvas.getContext('2d');
+
+      if (lctx) {
+        for (let li = 0; li < paintLayers.length; li++) {
+          const layer = paintLayers[li];
+          if (!layer.visible || layer.opacity <= 0) continue;
+          lctx.clearRect(0, 0, w, h);
+
+          // Render legacy/project strokes on base paint layer
+          if (li === 0) {
+            for (const st of project.photoStrokes) {
+              drawStrokeSet(lctx, st.points, st.color, st.width, false, 'none');
+            }
+          }
+
+          for (const op of layer.ops) {
+            if (op.kind === 'stroke') {
+              drawStrokeSet(
+                lctx,
+                op.points,
+                op.color,
+                op.width,
+                op.tool === 'eraser',
+                op.symmetry
+              );
+            } else if (op.kind === 'fill') {
+              floodFillCanvas(lctx, w, h, op.normX * w, op.normY * h, op.color);
+            }
+          }
+
+          // Live stroke preview on the active paint layer
+          if (
+            activeStroke &&
+            activeStroke.length >= 2 &&
+            layer.id === activeLayerId &&
+            (paintTool === 'brush' || paintTool === 'eraser')
+          ) {
+            drawStrokeSet(
+              lctx,
+              activeStroke,
+              brushColor,
+              brushWidth,
+              paintTool === 'eraser',
+              symmetry
+            );
+          }
+
+          ctx.save();
+          ctx.globalAlpha = layer.opacity;
+          ctx.globalCompositeOperation = layer.blendMode;
+          ctx.drawImage(layerCanvas, 0, 0);
+          ctx.restore();
+        }
+      }
+
+      // 4. Text overlays layer
+      if (textLayerMeta.visible && textLayerMeta.opacity > 0) {
         ctx.save();
-        ctx.strokeStyle = st.color;
-        ctx.lineWidth = (st.width / 800) * w;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.beginPath();
-        st.points.forEach((p, idx) => {
-          if (idx === 0) ctx.moveTo(p.x * w, p.y * h);
-          else ctx.lineTo(p.x * w, p.y * h);
-        });
-        ctx.stroke();
+        ctx.globalAlpha = textLayerMeta.opacity;
+        ctx.globalCompositeOperation = textLayerMeta.blendMode;
+        for (const ov of project.photoOverlays) {
+          ctx.save();
+          const px = Math.max(12, (ov.size / 1080) * w);
+          ctx.font = `${ov.weight || 700} ${px}px "Plus Jakarta Sans", sans-serif`;
+          ctx.fillStyle = ov.color;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.shadowColor = 'rgba(0,0,0,0.6)';
+          ctx.shadowBlur = Math.max(4, px * 0.16);
+          const cx = (ov.x / 100) * w;
+          const cy = (ov.y / 100) * h;
+          if (editingOverlayId !== ov.id || isExport) {
+            ctx.fillText(ov.text, cx, cy);
+          }
+          if (!isExport && ov.id === selectedOverlayId && editingOverlayId !== ov.id) {
+            const metrics = ctx.measureText(ov.text || 'Texto');
+            const padX = Math.max(8, px * 0.28);
+            const padY = Math.max(6, px * 0.22);
+            const bw = Math.max(36, metrics.width) + padX * 2;
+            const bh = px + padY * 2;
+            ctx.shadowBlur = 0;
+            ctx.strokeStyle = '#60A5FA';
+            ctx.lineWidth = 1.5;
+            ctx.setLineDash([5, 3]);
+            ctx.strokeRect(cx - bw / 2, cy - bh / 2, bw, bh);
+            ctx.setLineDash([]);
+            ctx.fillStyle = '#FFFFFF';
+            for (const [hx, hy] of [
+              [cx - bw / 2, cy - bh / 2],
+              [cx + bw / 2, cy - bh / 2],
+              [cx - bw / 2, cy + bh / 2],
+              [cx + bw / 2, cy + bh / 2],
+            ]) {
+              ctx.fillRect(hx - 3, hy - 3, 6, 6);
+            }
+          }
+          ctx.restore();
+        }
         ctx.restore();
       }
 
-      // Text overlays
-      for (const ov of project.photoOverlays) {
+      // 5. Symmetry mirror guide overlay (editor preview only)
+      if (!isExport && mode === 'brush' && symmetry !== 'none') {
         ctx.save();
-        const px = Math.max(12, (ov.size / 1080) * w);
-        ctx.font = `${ov.weight || 700} ${px}px "Plus Jakarta Sans", sans-serif`;
-        ctx.fillStyle = ov.color;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.shadowColor = 'rgba(0,0,0,0.6)';
-        ctx.shadowBlur = Math.max(4, px * 0.16);
-        const cx = (ov.x / 100) * w;
-        const cy = (ov.y / 100) * h;
-        if (editingOverlayId !== ov.id || isExport) {
-          ctx.fillText(ov.text, cx, cy);
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+        ctx.lineWidth = 1.25;
+        ctx.setLineDash([6, 4]);
+        if (symmetry === 'h' || symmetry === 'both') {
+          ctx.beginPath();
+          ctx.moveTo(w / 2, 0);
+          ctx.lineTo(w / 2, h);
+          ctx.stroke();
         }
-        if (!isExport && ov.id === selectedOverlayId && editingOverlayId !== ov.id) {
-          const metrics = ctx.measureText(ov.text || 'Texto');
-          const padX = Math.max(8, px * 0.28);
-          const padY = Math.max(6, px * 0.22);
-          const bw = Math.max(36, metrics.width) + padX * 2;
-          const bh = px + padY * 2;
-          ctx.shadowBlur = 0;
-          ctx.strokeStyle = '#60A5FA';
-          ctx.lineWidth = 1.5;
-          ctx.setLineDash([5, 3]);
-          ctx.strokeRect(cx - bw / 2, cy - bh / 2, bw, bh);
-          ctx.setLineDash([]);
-          ctx.fillStyle = '#FFFFFF';
-          for (const [hx, hy] of [
-            [cx - bw / 2, cy - bh / 2],
-            [cx + bw / 2, cy - bh / 2],
-            [cx - bw / 2, cy + bh / 2],
-            [cx + bw / 2, cy + bh / 2],
-          ]) {
-            ctx.fillRect(hx - 3, hy - 3, 6, 6);
-          }
+        if (symmetry === 'v' || symmetry === 'both') {
+          ctx.beginPath();
+          ctx.moveTo(0, h / 2);
+          ctx.lineTo(w, h / 2);
+          ctx.stroke();
         }
         ctx.restore();
       }
     },
     [
+      activeLayerId,
       activeStroke,
       adj,
+      adjBrightnessContrastEnabled,
+      adjHueSatEnabled,
       brushColor,
       brushWidth,
       editingOverlayId,
       imageEl,
+      mode,
+      paintLayers,
+      paintTool,
+      photoLayerMeta,
       project.bgColor,
       project.photoOverlays,
       project.photoStrokes,
       selectedOverlayId,
+      symmetry,
+      textLayerMeta,
     ]
   );
 
@@ -410,11 +719,44 @@ export function PhotoCraftTab({
     [editingOverlayId, onUpdate, project.photoOverlays, pushSnapshot, selectedOverlayId]
   );
 
-  // Keyboard shortcuts
+  const addPaintLayer = () => {
+    pushSnapshot();
+    const next: PhotoPaintLayer = {
+      id: generateId('play'),
+      name: `Camada ${paintLayers.length + 1}`,
+      visible: true,
+      opacity: 1,
+      blendMode: 'source-over',
+      ops: [],
+    };
+    setPaintLayers((prev) => [...prev, next]);
+    setActiveLayerId(next.id);
+  };
+
+  const updatePaintLayer = (id: string, patch: Partial<PhotoPaintLayer>) => {
+    setPaintLayers((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l)));
+  };
+
+  const removePaintLayer = (id: string) => {
+    if (paintLayers.length <= 1) return;
+    pushSnapshot();
+    setPaintLayers((prev) => {
+      const filtered = prev.filter((l) => l.id !== id);
+      if (activeLayerId === id && filtered[0]) {
+        setActiveLayerId(filtered[0].id);
+      }
+      return filtered;
+    });
+  };
+
+  // Standard Krita/Photoshop keyboard shortcuts (strictly guarded against inputs/textareas)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const el = e.target as HTMLElement | null;
+      const tag = el?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable) {
+        return;
+      }
       const mod = e.metaKey || e.ctrlKey;
       const lower = e.key.toLowerCase();
       if (mod && lower === 'z') {
@@ -437,8 +779,20 @@ export function PhotoCraftTab({
         setMode('adjust');
       } else if (!mod && lower === 'b') {
         setMode('brush');
+        setPaintTool('brush');
+      } else if (!mod && lower === 'e') {
+        setMode('brush');
+        setPaintTool('eraser');
+      } else if (!mod && lower === 'g') {
+        setMode('brush');
+        setPaintTool('bucket');
+      } else if (!mod && lower === 'i') {
+        setMode('brush');
+        setPaintTool('eyedropper');
       } else if (!mod && lower === 't') {
         setMode('text');
+      } else if (!mod && lower === 'l') {
+        setMode('layers');
       } else if (!mod && lower === 'r') {
         setAdj({ rotate: (adj.rotate + 90) % 360 }, true);
       } else if (!mod && lower === 'h') {
@@ -448,7 +802,7 @@ export function PhotoCraftTab({
       } else if (e.key === '[') {
         setBrushWidth((w) => Math.max(2, w - 2));
       } else if (e.key === ']') {
-        setBrushWidth((w) => Math.min(40, w + 2));
+        setBrushWidth((w) => Math.min(48, w + 2));
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedOverlayId) {
         e.preventDefault();
         removeOverlay(selectedOverlayId);
@@ -495,14 +849,18 @@ export function PhotoCraftTab({
     undo,
   ]);
 
+  const totalPaintOps =
+    project.photoStrokes.length + paintLayers.reduce((acc, l) => acc + l.ops.length, 0);
+
   const controlsPanel = (
     <div className="space-y-4 text-xs">
       {/* Mode switcher */}
-      <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#0E1116] border border-[var(--cg-border)]">
+      <div className="grid grid-cols-4 gap-1 p-1 rounded-lg bg-[#0E1116] border border-[var(--cg-border)]">
         {(
           [
             ['adjust', SlidersHorizontal, 'Ajustes'],
-            ['brush', Brush, 'Pincel'],
+            ['brush', Brush, 'Pintura'],
+            ['layers', Layers, 'Camadas'],
             ['text', Type, 'Texto'],
           ] as const
         ).map(([id, Icon, lbl]) => (
@@ -511,7 +869,7 @@ export function PhotoCraftTab({
             type="button"
             onClick={() => setMode(id)}
             title={lbl}
-            className={`flex items-center justify-center gap-1 py-1.5 rounded-md text-[11px] font-medium ${
+            className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-md text-[10px] font-medium ${
               mode === id
                 ? 'bg-[var(--cg-surface)] text-[var(--cg-ink)] border border-[var(--cg-border)]'
                 : 'text-[var(--cg-ink-muted)] hover:text-white'
@@ -673,37 +1031,122 @@ export function PhotoCraftTab({
       )}
 
       {mode === 'brush' && (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] text-[var(--cg-ink-muted)]">Cor</span>
-            <input
-              type="color"
-              value={brushColor}
-              onChange={(e) => setBrushColor(e.target.value)}
-              className="w-8 h-6 bg-transparent border-0 cursor-pointer"
-            />
+        <div className="space-y-3.5">
+          {/* Paint Tool Selector (B, E, G, I) */}
+          <div className="grid grid-cols-4 gap-1 p-1 rounded-lg bg-[#0E1116] border border-[var(--cg-border)]">
+            {(
+              [
+                ['brush', Brush, 'Pincel (B)'],
+                ['eraser', Eraser, 'Borracha (E)'],
+                ['bucket', PaintBucket, 'Balde (G)'],
+                ['eyedropper', Pipette, 'Conta-gotas (I)'],
+              ] as const
+            ).map(([id, Icon, title]) => (
+              <button
+                key={id}
+                type="button"
+                title={title}
+                aria-label={title}
+                onClick={() => setPaintTool(id)}
+                className={`flex flex-col items-center justify-center py-1.5 rounded-md transition-colors ${
+                  paintTool === id
+                    ? 'bg-[var(--cg-accent)] text-white'
+                    : 'text-[var(--cg-ink-muted)] hover:text-white'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span className="text-[9px] mt-0.5 font-mono">
+                  {id === 'brush' ? 'B' : id === 'eraser' ? 'E' : id === 'bucket' ? 'G' : 'I'}
+                </span>
+              </button>
+            ))}
           </div>
+
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] text-[var(--cg-ink-muted)]">Cor ativa</span>
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[10px] text-[var(--cg-ink-muted)] uppercase">
+                {brushColor}
+              </span>
+              <input
+                type="color"
+                value={brushColor}
+                onChange={(e) => setBrushColor(e.target.value)}
+                className="w-8 h-6 bg-transparent border-0 cursor-pointer"
+              />
+            </div>
+          </div>
+
           <label className="block space-y-1">
             <div className="flex justify-between text-[11px]">
-              <span className="text-[var(--cg-ink-muted)]">Espessura</span>
+              <span className="text-[var(--cg-ink-muted)]">Espessura ([ / ])</span>
               <span className="font-mono">{brushWidth}px</span>
             </div>
             <input
               type="range"
               min={2}
-              max={40}
+              max={48}
               value={brushWidth}
               onChange={(e) => setBrushWidth(Number(e.target.value))}
               className="w-full accent-[var(--cg-accent)]"
             />
           </label>
-          <div className="flex gap-1.5">
+
+          {/* Brush Stroke Stabilizer (Lazy Mouse 0-90%) */}
+          <label className="block space-y-1">
+            <div className="flex justify-between text-[11px]">
+              <span className="text-[var(--cg-ink-muted)]">Estabilizador (Lazy Mouse)</span>
+              <span className="font-mono">{stabilizer}%</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={90}
+              step={5}
+              value={stabilizer}
+              onChange={(e) => setStabilizer(Number(e.target.value))}
+              className="w-full accent-[var(--cg-accent)]"
+            />
+          </label>
+
+          {/* Real-time Symmetry Mirror Toggle */}
+          <div className="space-y-1.5">
+            <div className="text-[11px] text-[var(--cg-ink-muted)]">Simetria em tempo real</div>
+            <div className="grid grid-cols-4 gap-1">
+              {(
+                [
+                  ['none', 'Off'],
+                  ['h', 'Horiz.'],
+                  ['v', 'Vert.'],
+                  ['both', '4×'],
+                ] as const
+              ).map(([symId, lbl]) => (
+                <button
+                  key={symId}
+                  type="button"
+                  onClick={() => setSymmetry(symId)}
+                  className={`py-1 rounded-md border text-[10px] font-medium transition-colors ${
+                    symmetry === symId
+                      ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                      : 'border-[var(--cg-border)] bg-[#0E1116] text-[var(--cg-ink-muted)] hover:text-white'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex gap-1.5 pt-1">
             <button
               type="button"
-              disabled={project.photoStrokes.length === 0}
-              onClick={() =>
-                onUpdate({ photoStrokes: project.photoStrokes.slice(0, -1) })
-              }
+              disabled={history.length === 0 && project.photoStrokes.length === 0}
+              onClick={() => {
+                if (history.length > 0) undo();
+                else if (project.photoStrokes.length > 0) {
+                  onUpdate({ photoStrokes: project.photoStrokes.slice(0, -1) });
+                }
+              }}
               className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] disabled:opacity-40"
             >
               <Undo2 className="w-3.5 h-3.5" />
@@ -711,13 +1154,266 @@ export function PhotoCraftTab({
             </button>
             <button
               type="button"
-              disabled={project.photoStrokes.length === 0}
-              onClick={() => onUpdate({ photoStrokes: [] })}
+              disabled={totalPaintOps === 0}
+              onClick={() => {
+                pushSnapshot();
+                onUpdate({ photoStrokes: [] });
+                setPaintLayers((prev) => prev.map((l) => ({ ...l, ops: [] })));
+              }}
               className="py-1.5 px-2.5 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] hover:text-[#FCA5A5] disabled:opacity-40"
               aria-label="Limpar traços"
+              title="Limpar pintura de todas as camadas"
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
+          </div>
+        </div>
+      )}
+
+      {mode === 'layers' && (
+        <div className="space-y-3">
+          {/* Non-Destructive Adjustment Layers */}
+          <div className="space-y-1.5">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+              Camadas de Ajuste (Não-Destrutivas)
+            </div>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-[#0E1116] border border-[var(--cg-border)]">
+                <button
+                  type="button"
+                  onClick={() => setMode('adjust')}
+                  className="flex items-center gap-1.5 min-w-0 text-left hover:text-[var(--cg-accent-text)]"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[#FBBF24] shrink-0" />
+                  <span className="truncate text-[11px] font-medium">Brilho / Contraste</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdjBrightnessContrastEnabled((v) => !v)}
+                  title={adjBrightnessContrastEnabled ? 'Desativar ajuste' : 'Ativar ajuste'}
+                  className={`p-1 rounded ${
+                    adjBrightnessContrastEnabled ? 'text-[var(--cg-accent-text)]' : 'text-white/30'
+                  }`}
+                >
+                  {adjBrightnessContrastEnabled ? (
+                    <Eye className="w-3.5 h-3.5" />
+                  ) : (
+                    <EyeOff className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-[#0E1116] border border-[var(--cg-border)]">
+                <button
+                  type="button"
+                  onClick={() => setMode('adjust')}
+                  className="flex items-center gap-1.5 min-w-0 text-left hover:text-[var(--cg-accent-text)]"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[#C084FC] shrink-0" />
+                  <span className="truncate text-[11px] font-medium">Matiz / Saturação</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdjHueSatEnabled((v) => !v)}
+                  title={adjHueSatEnabled ? 'Desativar ajuste' : 'Ativar ajuste'}
+                  className={`p-1 rounded ${
+                    adjHueSatEnabled ? 'text-[var(--cg-accent-text)]' : 'text-white/30'
+                  }`}
+                >
+                  {adjHueSatEnabled ? (
+                    <Eye className="w-3.5 h-3.5" />
+                  ) : (
+                    <EyeOff className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Paint Layers Stack */}
+          <div className="space-y-1.5 pt-2 border-t border-[var(--cg-border)]">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                Pilha de Camadas
+              </span>
+              <button
+                type="button"
+                onClick={addPaintLayer}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--cg-accent)] text-white text-[10px] font-medium"
+              >
+                <Plus className="w-3 h-3" /> Nova
+              </button>
+            </div>
+
+            {/* Text Layer Card */}
+            <div className="p-2 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] space-y-1.5">
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[11px] font-medium text-white/90 truncate">
+                  Textos ({project.photoOverlays.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setTextLayerMeta((m) => ({ ...m, visible: !m.visible }))}
+                  className={textLayerMeta.visible ? 'text-[var(--cg-accent-text)]' : 'text-white/30'}
+                  aria-label="Visibilidade da camada de texto"
+                >
+                  {textLayerMeta.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <select
+                  value={textLayerMeta.blendMode}
+                  onChange={(e) =>
+                    setTextLayerMeta((m) => ({ ...m, blendMode: e.target.value as PhotoBlendMode }))
+                  }
+                  aria-label="Modo de mesclagem textos"
+                  className="px-1.5 py-0.5 rounded bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[10px]"
+                >
+                  {BLEND_MODES.map((bm) => (
+                    <option key={bm.id} value={bm.id}>
+                      {bm.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round(textLayerMeta.opacity * 100)}
+                  onChange={(e) =>
+                    setTextLayerMeta((m) => ({ ...m, opacity: Number(e.target.value) / 100 }))
+                  }
+                  className="flex-1 accent-[var(--cg-accent)]"
+                />
+                <span className="w-7 text-right font-mono text-[10px] text-[var(--cg-ink-muted)]">
+                  {Math.round(textLayerMeta.opacity * 100)}%
+                </span>
+              </div>
+            </div>
+
+            {/* Editable Paint Layers (top-down order) */}
+            {[...paintLayers].reverse().map((layer) => {
+              const isActive = layer.id === activeLayerId;
+              return (
+                <div
+                  key={layer.id}
+                  onClick={() => setActiveLayerId(layer.id)}
+                  className={`p-2 rounded-lg border space-y-1.5 cursor-pointer ${
+                    isActive
+                      ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)]'
+                      : 'bg-[#0E1116] border-[var(--cg-border)]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <input
+                      type="text"
+                      value={layer.name}
+                      onChange={(e) => updatePaintLayer(layer.id, { name: e.target.value })}
+                      onClick={(e) => e.stopPropagation()}
+                      className="flex-1 min-w-0 bg-transparent text-[11px] font-medium text-white outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        updatePaintLayer(layer.id, { visible: !layer.visible });
+                      }}
+                      className={layer.visible ? 'text-[var(--cg-accent-text)]' : 'text-white/30'}
+                      aria-label="Alternar visibilidade da camada"
+                    >
+                      {layer.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                    </button>
+                    {paintLayers.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removePaintLayer(layer.id);
+                        }}
+                        className="text-white/40 hover:text-[#FCA5A5]"
+                        aria-label="Excluir camada"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                    <select
+                      value={layer.blendMode}
+                      onChange={(e) =>
+                        updatePaintLayer(layer.id, {
+                          blendMode: e.target.value as PhotoBlendMode,
+                        })
+                      }
+                      aria-label="Modo de mesclagem"
+                      className="px-1.5 py-0.5 rounded bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[10px]"
+                    >
+                      {BLEND_MODES.map((bm) => (
+                        <option key={bm.id} value={bm.id}>
+                          {bm.label}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={Math.round(layer.opacity * 100)}
+                      onChange={(e) =>
+                        updatePaintLayer(layer.id, { opacity: Number(e.target.value) / 100 })
+                      }
+                      className="flex-1 accent-[var(--cg-accent)]"
+                    />
+                    <span className="w-7 text-right font-mono text-[10px] text-[var(--cg-ink-muted)]">
+                      {Math.round(layer.opacity * 100)}%
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Photo Base Layer Card */}
+            <div className="p-2 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] space-y-1.5">
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[11px] font-medium text-white/90 truncate">Foto Base</span>
+                <button
+                  type="button"
+                  onClick={() => setPhotoLayerMeta((m) => ({ ...m, visible: !m.visible }))}
+                  className={photoLayerMeta.visible ? 'text-[var(--cg-accent-text)]' : 'text-white/30'}
+                  aria-label="Visibilidade da foto base"
+                >
+                  {photoLayerMeta.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <select
+                  value={photoLayerMeta.blendMode}
+                  onChange={(e) =>
+                    setPhotoLayerMeta((m) => ({ ...m, blendMode: e.target.value as PhotoBlendMode }))
+                  }
+                  aria-label="Modo de mesclagem foto"
+                  className="px-1.5 py-0.5 rounded bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[10px]"
+                >
+                  {BLEND_MODES.map((bm) => (
+                    <option key={bm.id} value={bm.id}>
+                      {bm.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round(photoLayerMeta.opacity * 100)}
+                  onChange={(e) =>
+                    setPhotoLayerMeta((m) => ({ ...m, opacity: Number(e.target.value) / 100 }))
+                  }
+                  className="flex-1 accent-[var(--cg-accent)]"
+                />
+                <span className="w-7 text-right font-mono text-[10px] text-[var(--cg-ink-muted)]">
+                  {Math.round(photoLayerMeta.opacity * 100)}%
+                </span>
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -897,18 +1593,83 @@ export function PhotoCraftTab({
 
       {/* Center Canvas Stage */}
       <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-6 overflow-auto bg-[#090C10] relative">
+        {/* Floating Left Paint Quick-Tool Dock */}
+        <div className="absolute top-3 left-3 z-10 flex items-center gap-1 p-1 rounded-xl bg-[#161B22]/92 border border-[var(--cg-border)] shadow-lg">
+          {(
+            [
+              ['brush', Brush, 'Pincel (B)'],
+              ['eraser', Eraser, 'Borracha (E)'],
+              ['bucket', PaintBucket, 'Balde (G)'],
+              ['eyedropper', Pipette, 'Conta-gotas (I)'],
+            ] as const
+          ).map(([id, Icon, label]) => {
+            const active = mode === 'brush' && paintTool === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                title={label}
+                aria-label={label}
+                onClick={() => {
+                  setMode('brush');
+                  setPaintTool(id);
+                }}
+                className={`p-1.5 rounded-lg transition-colors ${
+                  active
+                    ? 'bg-[var(--cg-accent)] text-white'
+                    : 'text-[#CBD5E1] hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+              </button>
+            );
+          })}
+        </div>
+
         <div className="relative max-w-full max-h-full flex items-center justify-center">
           <canvas
             ref={canvasRef}
             onPointerDown={(e) => {
               if (e.button === 2) return;
               const norm = getNormPoint(e.clientX, e.clientY, e.currentTarget);
+
               if (mode === 'brush') {
+                if (paintTool === 'eyedropper') {
+                  const ctx = e.currentTarget.getContext('2d');
+                  if (ctx) {
+                    const px = Math.max(0, Math.min(e.currentTarget.width - 1, Math.floor(norm.x * e.currentTarget.width)));
+                    const py = Math.max(0, Math.min(e.currentTarget.height - 1, Math.floor(norm.y * e.currentTarget.height)));
+                    const data = ctx.getImageData(px, py, 1, 1).data;
+                    const hex = rgbToHex(data[0], data[1], data[2]);
+                    setBrushColor(hex);
+                    onNotify(`Cor capturada: ${hex.toUpperCase()}`);
+                  }
+                  return;
+                }
+
+                if (paintTool === 'bucket') {
+                  pushSnapshot();
+                  const fillOp: PaintLayerOp = {
+                    kind: 'fill',
+                    id: generateId('fill'),
+                    color: brushColor,
+                    normX: norm.x,
+                    normY: norm.y,
+                  };
+                  setPaintLayers((prev) =>
+                    prev.map((l) =>
+                      l.id === activeLayerId ? { ...l, ops: [...l.ops, fillOp] } : l
+                    )
+                  );
+                  return;
+                }
+
                 e.currentTarget.setPointerCapture(e.pointerId);
                 pushSnapshot();
                 setActiveStroke([norm]);
                 return;
               }
+
               const hit = hitTestOverlay(norm.x, norm.y);
               if (hit) {
                 e.currentTarget.setPointerCapture(e.pointerId);
@@ -941,9 +1702,20 @@ export function PhotoCraftTab({
             }}
             onPointerMove={(e) => {
               if (mode === 'brush' && activeStroke) {
-                setActiveStroke((prev) =>
-                  prev ? [...prev, getNormPoint(e.clientX, e.clientY, e.currentTarget)] : null
-                );
+                const rawPt = getNormPoint(e.clientX, e.clientY, e.currentTarget);
+                const alpha = Math.max(0, Math.min(0.9, stabilizer / 100));
+                setActiveStroke((prev) => {
+                  if (!prev || prev.length === 0) return [rawPt];
+                  const last = prev[prev.length - 1];
+                  const nextPt =
+                    alpha > 0
+                      ? {
+                          x: last.x * alpha + rawPt.x * (1 - alpha),
+                          y: last.y * alpha + rawPt.y * (1 - alpha),
+                        }
+                      : rawPt;
+                  return [...prev, nextPt];
+                });
                 return;
               }
               const drag = dragRef.current;
@@ -974,13 +1746,21 @@ export function PhotoCraftTab({
             }}
             onPointerUp={() => {
               if (mode === 'brush' && activeStroke) {
-                if (activeStroke.length > 1) {
-                  onUpdate({
-                    photoStrokes: [
-                      ...project.photoStrokes,
-                      { id: generateId('stk'), color: brushColor, width: brushWidth, points: activeStroke },
-                    ],
-                  });
+                if (activeStroke.length > 1 && (paintTool === 'brush' || paintTool === 'eraser')) {
+                  const strokeOp: PaintLayerOp = {
+                    kind: 'stroke',
+                    id: generateId('stk'),
+                    tool: paintTool,
+                    color: brushColor,
+                    width: brushWidth,
+                    points: activeStroke,
+                    symmetry,
+                  };
+                  setPaintLayers((prev) =>
+                    prev.map((l) =>
+                      l.id === activeLayerId ? { ...l, ops: [...l.ops, strokeOp] } : l
+                    )
+                  );
                 }
                 setActiveStroke(null);
               }
@@ -1089,15 +1869,16 @@ export function PhotoCraftTab({
                     shortcut: 'V',
                     onSelect: () => setAdj({ flipV: !adj.flipV }, true),
                   },
-                  ...(project.photoStrokes.length > 0
+                  ...(totalPaintOps > 0
                     ? [
                         {
                           id: 'clr_stk',
-                          label: 'Limpar traços',
+                          label: 'Limpar pintura',
                           icon: <Trash2 className="w-3.5 h-3.5" />,
                           onSelect: () => {
                             pushSnapshot();
                             onUpdate({ photoStrokes: [] });
+                            setPaintLayers((prev) => prev.map((l) => ({ ...l, ops: [] })));
                           },
                         },
                       ]
@@ -1176,7 +1957,7 @@ export function PhotoCraftTab({
             </div>
           )}
 
-          {!imageEl && project.photoStrokes.length === 0 && project.photoOverlays.length === 0 && (
+          {!imageEl && totalPaintOps === 0 && project.photoOverlays.length === 0 && (
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
@@ -1256,7 +2037,7 @@ export function PhotoCraftTab({
       </div>
 
       {/* Desktop Right Inspector */}
-      <aside className="hidden md:block w-68 shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-y-auto p-3.5">
+      <aside className="hidden md:block w-72 shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-y-auto p-3.5">
         {controlsPanel}
       </aside>
 
@@ -1304,3 +2085,4 @@ export function PhotoCraftTab({
     </div>
   );
 }
+
