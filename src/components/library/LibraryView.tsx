@@ -1671,6 +1671,8 @@ function BookReaderView({
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [searching, setSearching] = useState(false);
+  const [searchExecuted, setSearchExecuted] = useState(false);
+  const [activeHitIndex, setActiveHitIndex] = useState(0);
   const [searchHits, setSearchHits] = useState<Array<{ unit: number; snippet: string }>>([]);
   const [editorOpen, setEditorOpen] = useState(false);
   const [unitDraft, setUnitDraft] = useState(String(book.currentUnit || 1));
@@ -1867,44 +1869,89 @@ function BookReaderView({
     }
   };
 
-  // Run Ctrl+F in-book search
+  const renderHighlightedText = (text: string, query: string): ReactNode => {
+    const q = query.trim();
+    if (!q) return text;
+    const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(`(${escaped})`, 'gi');
+    const parts = text.split(regex);
+    if (parts.length <= 1) return text;
+    return parts.map((part, idx) =>
+      part.toLowerCase() === q.toLowerCase() ? (
+        <mark
+          key={idx}
+          className="bg-amber-400/35 text-inherit rounded px-0.5 font-medium"
+        >
+          {part}
+        </mark>
+      ) : (
+        part
+      )
+    );
+  };
+
+  const jumpToHit = (idx: number, list = searchHits) => {
+    if (list.length === 0) return;
+    const safe = ((idx % list.length) + list.length) % list.length;
+    setActiveHitIndex(safe);
+    goToUnit(list[safe].unit);
+  };
+
+  // Run Ctrl+F in-book search across PDF, EPUB, TXT and MD
   const runSearch = async (e?: FormEvent) => {
     e?.preventDefault();
     const q = searchTerm.trim().toLowerCase();
     if (!q) {
       setSearchHits([]);
+      setSearchExecuted(false);
+      setActiveHitIndex(0);
       return;
     }
     setSearching(true);
+    setSearchExecuted(true);
     try {
       const hits: Array<{ unit: number; snippet: string }> = [];
+      const collectMatches = (unit: number, fullText: string) => {
+        const lower = fullText.toLowerCase();
+        let pos = 0;
+        let perUnit = 0;
+        while (perUnit < 3 && hits.length < 80) {
+          const idx = lower.indexOf(q, pos);
+          if (idx === -1) break;
+          const start = Math.max(0, idx - 35);
+          const end = Math.min(fullText.length, idx + q.length + 75);
+          const prefix = start > 0 ? '…' : '';
+          const suffix = end < fullText.length ? '…' : '';
+          hits.push({
+            unit,
+            snippet: `${prefix}${fullText.slice(start, end).trim()}${suffix}`,
+          });
+          pos = idx + q.length;
+          perUnit += 1;
+        }
+      };
+
       if (book.format === 'pdf' && pdfDoc) {
-        const maxScan = Math.min(pdfDoc.numPages, 250);
-        for (let p = 1; p <= maxScan; p++) {
+        const maxScan = Math.min(pdfDoc.numPages, 300);
+        for (let p = 1; p <= maxScan && hits.length < 80; p++) {
           const page = await pdfDoc.getPage(p);
           const content = await page.getTextContent();
           const text = content.items
             .map((it) => ('str' in it ? it.str : ''))
             .join(' ');
-          const idx = text.toLowerCase().indexOf(q);
-          if (idx !== -1) {
-            const start = Math.max(0, idx - 35);
-            const snippet = text.slice(start, start + 110).trim();
-            hits.push({ unit: p, snippet });
-            if (hits.length >= 60) break;
-          }
+          collectMatches(p, text);
         }
       } else {
-        for (let i = 0; i < chapters.length; i++) {
+        for (let i = 0; i < chapters.length && hits.length < 80; i++) {
           const full = chapters[i].paragraphs.map((p) => p.text).join(' ');
-          const idx = full.toLowerCase().indexOf(q);
-          if (idx !== -1) {
-            const start = Math.max(0, idx - 35);
-            hits.push({ unit: i + 1, snippet: full.slice(start, start + 110).trim() });
-          }
+          collectMatches(i + 1, full);
         }
       }
       setSearchHits(hits);
+      setActiveHitIndex(0);
+      if (hits.length > 0) {
+        goToUnit(hits[0].unit);
+      }
     } finally {
       setSearching(false);
     }
@@ -2428,10 +2475,41 @@ function BookReaderView({
               ref={searchInputRef}
               type="text"
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Buscar termo no documento..."
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                if (!e.target.value.trim()) {
+                  setSearchHits([]);
+                  setSearchExecuted(false);
+                }
+              }}
+              placeholder="Buscar termo no livro (PDF, EPUB, TXT)..."
               className="flex-1 px-2.5 py-1 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
             />
+            {searchHits.length > 0 && (
+              <div className="flex items-center gap-1 text-[11px] font-mono tabular-nums text-[var(--cg-ink-muted)]">
+                <span>
+                  {activeHitIndex + 1}/{searchHits.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => jumpToHit(activeHitIndex - 1)}
+                  title="Ocorrência anterior"
+                  aria-label="Ocorrência anterior"
+                  className="p-1 rounded hover:bg-white/10 text-[var(--cg-ink)]"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => jumpToHit(activeHitIndex + 1)}
+                  title="Próxima ocorrência"
+                  aria-label="Próxima ocorrência"
+                  className="p-1 rounded hover:bg-white/10 text-[var(--cg-ink)]"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
             <button
               type="submit"
               disabled={searching}
@@ -2444,26 +2522,38 @@ function BookReaderView({
               onClick={() => {
                 setSearchOpen(false);
                 setSearchHits([]);
+                setSearchExecuted(false);
               }}
+              aria-label="Fechar busca"
               className="p-1 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           </form>
+          {searchExecuted && !searching && searchHits.length === 0 && (
+            <div className="text-[11px] text-[var(--cg-ink-muted)] px-1">
+              Nenhum trecho encontrado para &ldquo;{searchTerm}&rdquo;.
+            </div>
+          )}
           {searchHits.length > 0 && (
             <div className="flex gap-1.5 overflow-x-auto pb-1">
               {searchHits.map((hit, i) => (
                 <button
                   key={`${hit.unit}_${i}`}
                   type="button"
-                  onClick={() => goToUnit(hit.unit)}
-                  className="shrink-0 max-w-[240px] px-2.5 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-left"
+                  onClick={() => jumpToHit(i)}
+                  className={`shrink-0 max-w-[260px] px-2.5 py-1.5 rounded-lg border text-left transition-colors ${
+                    i === activeHitIndex
+                      ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)]'
+                      : 'bg-[var(--cg-surface-soft)] border-[var(--cg-border)] hover:border-[var(--cg-accent)]'
+                  }`}
                 >
-                  <div className="text-[10px] font-mono text-[var(--cg-accent-text)]">
-                    {book.format === 'pdf' ? `Pág. ${hit.unit}` : `Cap. ${hit.unit}`}
+                  <div className="text-[10px] font-mono text-[var(--cg-accent-text)] flex items-center justify-between gap-2">
+                    <span>{book.format === 'pdf' ? `Pág. ${hit.unit}` : `Cap. ${hit.unit}`}</span>
+                    <span className="opacity-60">#{i + 1}</span>
                   </div>
-                  <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
-                    {hit.snippet}
+                  <div className="text-[11px] text-[var(--cg-ink)] truncate">
+                    {renderHighlightedText(hit.snippet, searchTerm)}
                   </div>
                 </button>
               ))}
@@ -2680,24 +2770,28 @@ function BookReaderView({
               style={{ fontSize: `${readerFontSize}px`, lineHeight: readerLineHeight }}
             >
               {activeChapter?.paragraphs.map((p, i) => {
+                const content =
+                  searchOpen && searchTerm.trim()
+                    ? renderHighlightedText(p.text, searchTerm)
+                    : p.text;
                 if (p.kind === 'h1') {
                   return (
                     <h1 key={i} className="font-editorial text-2xl font-semibold pt-2 pb-1">
-                      {p.text}
+                      {content}
                     </h1>
                   );
                 }
                 if (p.kind === 'h2') {
                   return (
                     <h2 key={i} className="font-editorial text-xl font-semibold pt-3">
-                      {p.text}
+                      {content}
                     </h2>
                   );
                 }
                 if (p.kind === 'h3') {
                   return (
                     <h3 key={i} className="font-semibold text-base pt-2">
-                      {p.text}
+                      {content}
                     </h3>
                   );
                 }
@@ -2707,13 +2801,13 @@ function BookReaderView({
                       key={i}
                       className="pl-4 border-l border-white/20 italic opacity-85"
                     >
-                      {p.text}
+                      {content}
                     </blockquote>
                   );
                 }
                 return (
                   <p key={i} className="whitespace-pre-line">
-                    {p.text}
+                    {content}
                   </p>
                 );
               })}

@@ -1522,6 +1522,10 @@ export interface AppSettings {
     lineHeight: LineHeightId;
     animations: boolean;
     tabularNumbers: boolean;
+    headingFont?: string;
+    bodyFont?: string;
+    spacingScale?: 'compact' | 'normal' | 'comfortable';
+    glassBlurPx?: number;
   };
   icons: {
     sections: Record<ActiveSection, string>;
@@ -1683,6 +1687,8 @@ export interface AppSettings {
       accentColor?: string;
       borderColor?: string;
       borderWidth?: string;
+      borderStyle?: 'solid' | 'dashed' | 'double';
+      borderGlow?: string;
       borderRadius?: string;
       opacity?: number;
       backdropBlur?: string;

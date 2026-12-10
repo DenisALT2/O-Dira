@@ -142,6 +142,32 @@ export function applyCustomElementOrder<T>(
   });
 }
 
+export function buildElementBoxShadow(
+  boxShadow?: CustomElementOverride['boxShadow'],
+  borderGlow?: string
+): string | undefined {
+  const shadows: string[] = [];
+  if (boxShadow === 'soft') {
+    shadows.push('0 4px 14px rgba(0,0,0,0.22)');
+  } else if (boxShadow === 'glow') {
+    shadows.push('0 0 16px rgba(59,130,246,0.5)');
+  } else if (boxShadow === 'deep') {
+    shadows.push('0 12px 28px rgba(0,0,0,0.55)');
+  }
+
+  const trimmedGlow = borderGlow?.trim();
+  if (trimmedGlow) {
+    const safeGlow = sanitizeHexColor(trimmedGlow, '');
+    if (safeGlow) {
+      shadows.push(`0 0 12px ${safeGlow}`, `0 0 4px ${safeGlow}`);
+    }
+  }
+
+  if (shadows.length > 0) return shadows.join(', ');
+  if (boxShadow === 'none') return 'none';
+  return undefined;
+}
+
 export function resolveElementMeta(
   id: string,
   defaults: { label: string; icon?: string; description?: string },
@@ -170,7 +196,9 @@ export function resolveElementMeta(
 
   if (override?.borderWidth && override.borderWidth !== 'none') {
     style.borderWidth = override.borderWidth;
-    style.borderStyle = 'solid';
+    style.borderStyle = override.borderStyle || 'solid';
+  } else if (override?.borderStyle) {
+    style.borderStyle = override.borderStyle;
   }
 
   if (override?.borderRadius && override.borderRadius !== 'none') {
@@ -186,16 +214,9 @@ export function resolveElementMeta(
     style.WebkitBackdropFilter = `blur(${override.backdropBlur})`;
   }
 
-  if (override?.boxShadow) {
-    if (override.boxShadow === 'soft') {
-      style.boxShadow = '0 4px 14px rgba(0,0,0,0.22)';
-    } else if (override.boxShadow === 'glow') {
-      style.boxShadow = '0 0 16px rgba(59,130,246,0.5)';
-    } else if (override.boxShadow === 'deep') {
-      style.boxShadow = '0 12px 28px rgba(0,0,0,0.55)';
-    } else if (override.boxShadow === 'none') {
-      style.boxShadow = 'none';
-    }
+  const computedShadow = buildElementBoxShadow(override?.boxShadow, override?.borderGlow);
+  if (computedShadow) {
+    style.boxShadow = computedShadow;
   }
 
   if (override?.fontSize) {
@@ -222,6 +243,76 @@ export function resolveElementMeta(
     style,
     override,
   };
+}
+
+export interface ThemeExportPayload {
+  version: 1;
+  exportedAt: string;
+  theme: AppSettings['theme'];
+  background?: AppSettings['background'];
+  perWorkspaceBackgrounds?: AppSettings['perWorkspaceBackgrounds'];
+  chrome?: Partial<AppSettings['chrome']>;
+  customElements?: AppSettings['customElements'];
+}
+
+export function buildThemeExportPayload(settings: AppSettings): ThemeExportPayload {
+  return {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    theme: structuredClone(settings.theme),
+    background: settings.background ? structuredClone(settings.background) : undefined,
+    perWorkspaceBackgrounds: settings.perWorkspaceBackgrounds
+      ? structuredClone(settings.perWorkspaceBackgrounds)
+      : {},
+    chrome: structuredClone(settings.chrome),
+    customElements: settings.customElements ? structuredClone(settings.customElements) : {},
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function parseImportedThemePayload(raw: unknown): Partial<
+  Pick<
+    AppSettings,
+    'theme' | 'background' | 'perWorkspaceBackgrounds' | 'chrome' | 'customElements'
+  >
+> | null {
+  if (!isRecord(raw)) return null;
+  const hasAnyKey =
+    'theme' in raw ||
+    'background' in raw ||
+    'perWorkspaceBackgrounds' in raw ||
+    'chrome' in raw ||
+    'customElements' in raw;
+  if (!hasAnyKey) return null;
+
+  const result: Partial<
+    Pick<
+      AppSettings,
+      'theme' | 'background' | 'perWorkspaceBackgrounds' | 'chrome' | 'customElements'
+    >
+  > = {};
+
+  if (isRecord(raw.theme)) {
+    result.theme = raw.theme as AppSettings['theme'];
+  }
+  if (isRecord(raw.background)) {
+    result.background = raw.background as AppSettings['background'];
+  }
+  if (isRecord(raw.perWorkspaceBackgrounds)) {
+    result.perWorkspaceBackgrounds =
+      raw.perWorkspaceBackgrounds as AppSettings['perWorkspaceBackgrounds'];
+  }
+  if (isRecord(raw.chrome)) {
+    result.chrome = raw.chrome as AppSettings['chrome'];
+  }
+  if (isRecord(raw.customElements)) {
+    result.customElements = raw.customElements as AppSettings['customElements'];
+  }
+
+  return result;
 }
 
 export interface WorkspaceBackgroundTarget {

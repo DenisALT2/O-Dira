@@ -49,6 +49,61 @@ interface MinecraftGameProps {
 
 type DayPhase = 'dia' | 'por_do_sol' | 'noite';
 type GamePhase = 'title' | 'playing' | 'paused';
+type VoxelBiome = 'planicie' | 'neve' | 'deserto' | 'floresta';
+
+const BIOME_OPTIONS: Array<{ id: VoxelBiome; label: string; badge: string }> = [
+  { id: 'planicie', label: 'Planície', badge: 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200' },
+  { id: 'neve', label: 'Neve', badge: 'bg-sky-400/20 border-sky-300/50 text-sky-100' },
+  { id: 'deserto', label: 'Deserto', badge: 'bg-amber-500/20 border-amber-400/50 text-amber-200' },
+  { id: 'floresta', label: 'Floresta', badge: 'bg-lime-500/20 border-lime-400/50 text-lime-200' },
+];
+
+function applyBiomeToWorld(
+  base: Map<string, BlockId>,
+  biome: VoxelBiome,
+  seed: number
+): Map<string, BlockId> {
+  if (biome === 'planicie') return base;
+  const out = new Map<string, BlockId>();
+  for (const [k, id] of base.entries()) {
+    if (biome === 'neve') {
+      if (id === 'grass') out.set(k, 'snow');
+      else if (id === 'water') out.set(k, 'ice');
+      else out.set(k, id);
+    } else if (biome === 'deserto') {
+      if (id === 'grass' || id === 'dirt') out.set(k, 'sand');
+      else if (id === 'leaves') out.set(k, 'sand');
+      else out.set(k, id);
+    } else {
+      out.set(k, id);
+    }
+  }
+  if (biome === 'floresta') {
+    const spots: Array<[number, number]> = [
+      [-8, -7],
+      [-7, 6],
+      [9, -8],
+      [8, 7],
+      [-2, -9],
+      [10, 0],
+    ];
+    for (let i = 0; i < spots.length; i++) {
+      const [tx, tz] = spots[i];
+      const ox = tx + ((seed + i * 3) % 3) - 1;
+      const oz = tz + ((seed + i * 5) % 3) - 1;
+      let topY = 3;
+      for (let y = WORLD_MAX_Y; y >= 1; y--) {
+        const b = out.get(voxelKey(ox, y, oz));
+        if (b && !BLOCK_MAP[b].liquid) {
+          topY = y + 1;
+          break;
+        }
+      }
+      placeStructurePreset(out, 'tree', ox, topY, oz);
+    }
+  }
+  return out;
+}
 
 const WORLDS_STORAGE_KEY = 'odira_minecraft_worlds_v1';
 
@@ -56,6 +111,7 @@ interface SavedVoxelWorld {
   id: string;
   name: string;
   seed: number;
+  biome?: VoxelBiome;
   savedAt: string;
   blockCount: number;
   blocksPlaced: number;
@@ -299,11 +355,23 @@ function makeVoxelTexture(blockId: BlockId, faceKind: 'top' | 'side' | 'bottom')
 
 const SKY_PRESETS: Record<
   DayPhase,
-  { bg: number; fog: number; sunColor: number; sunIntensity: number; hemiSky: number; hemiGround: number; hemiInt: number; sunPos: [number, number, number]; label: string }
+  {
+    bg: number;
+    fog: number;
+    fogDensity: number;
+    sunColor: number;
+    sunIntensity: number;
+    hemiSky: number;
+    hemiGround: number;
+    hemiInt: number;
+    sunPos: [number, number, number];
+    label: string;
+  }
 > = {
   dia: {
     bg: 0x7dd3fc,
     fog: 0x93c5fd,
+    fogDensity: 0.018,
     sunColor: 0xfff7ed,
     sunIntensity: 2.0,
     hemiSky: 0xdbeafe,
@@ -315,6 +383,7 @@ const SKY_PRESETS: Record<
   por_do_sol: {
     bg: 0xfb923c,
     fog: 0xfdba74,
+    fogDensity: 0.025,
     sunColor: 0xfef08a,
     sunIntensity: 1.75,
     hemiSky: 0xfed7aa,
@@ -326,6 +395,7 @@ const SKY_PRESETS: Record<
   noite: {
     bg: 0x0b1120,
     fog: 0x0f172a,
+    fogDensity: 0.032,
     sunColor: 0x93c5fd,
     sunIntensity: 0.55,
     hemiSky: 0x1e293b,
@@ -343,6 +413,7 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [phase, setPhase] = useState<GamePhase>('title');
   const [seed, setSeed] = useState(42);
+  const [biome, setBiome] = useState<VoxelBiome>('planicie');
   const [selectedSlot, setSelectedSlot] = useState(0); // 0..8
   const [hotbarIds, setHotbarIds] = useState<BlockId[]>(() => HOTBAR_BLOCKS.map((b) => b.id));
   const [inventoryOpen, setInventoryOpen] = useState(false);
@@ -364,6 +435,7 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
 
   const phaseRef = useRef<GamePhase>('title');
   const seedRef = useRef(42);
+  const biomeRef = useRef<VoxelBiome>('planicie');
   const selectedSlotRef = useRef(0);
   const hotbarIdsRef = useRef<BlockId[]>(HOTBAR_BLOCKS.map((b) => b.id));
   const inventoryOpenRef = useRef(false);
@@ -374,7 +446,7 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
   const dayTimeRef = useRef(0.25); // 0.0=06:00, 0.25=12:00, 0.5=18:00, 0.75=00:00
   const worldRef = useRef<Map<string, BlockId>>(generateVoxelWorld(42));
   const rebuildWorldMeshRef = useRef<(() => void) | null>(null);
-  const resetPlayerRef = useRef<((newSeed: number) => void) | null>(null);
+  const resetPlayerRef = useRef<((newSeed: number, targetBiome?: VoxelBiome) => void) | null>(null);
   const loadWorldRef = useRef<((world: SavedVoxelWorld) => void) | null>(null);
   const getPlayerPosRef = useRef<(() => [number, number, number]) | null>(null);
   const spawnPresetRef = useRef<((kind: StructurePresetKind) => void) | null>(null);
@@ -505,6 +577,18 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
     if (!next) casualSfx.click();
   }, [muted]);
 
+  const handleSelectBiome = useCallback(
+    (nextBiome: VoxelBiome) => {
+      biomeRef.current = nextBiome;
+      setBiome(nextBiome);
+      casualSfx.click();
+      resetPlayerRef.current?.(seedRef.current, nextBiome);
+      const opt = BIOME_OPTIONS.find((b) => b.id === nextBiome);
+      if (opt) flashToast(`Bioma alterado para ${opt.label}!`);
+    },
+    [flashToast]
+  );
+
   const handleRegenerateWorld = useCallback(() => {
     casualSfx.switch();
     const nextSeed = Math.floor(Math.random() * 9000) + 100;
@@ -513,7 +597,7 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
     blocksBrokenRef.current = 0;
     setBlocksPlaced(0);
     setBlocksBroken(0);
-    resetPlayerRef.current?.(nextSeed);
+    resetPlayerRef.current?.(nextSeed, biomeRef.current);
   }, []);
 
   const handleSaveCurrentWorld = useCallback(
@@ -527,6 +611,7 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
         id: existing?.id || `mc_world_${Date.now()}`,
         name: name.slice(0, 28),
         seed: seedRef.current,
+        biome: biomeRef.current,
         savedAt: new Date().toISOString(),
         blockCount: voxels.length,
         blocksPlaced: blocksPlacedRef.current,
@@ -557,6 +642,9 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
     (world: SavedVoxelWorld) => {
       loadWorldRef.current?.(world);
       setSeed(world.seed);
+      const restoredBiome = world.biome || 'planicie';
+      biomeRef.current = restoredBiome;
+      setBiome(restoredBiome);
       blocksPlacedRef.current = world.blocksPlaced || 0;
       blocksBrokenRef.current = world.blocksBroken || 0;
       setBlocksPlaced(world.blocksPlaced || 0);
@@ -615,7 +703,7 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
     const scene = new THREE.Scene();
     const skyPreset = SKY_PRESETS[dayPhaseRef.current];
     scene.background = new THREE.Color(skyPreset.bg);
-    scene.fog = new THREE.Fog(skyPreset.fog, 16, 48);
+    scene.fog = new THREE.FogExp2(skyPreset.fog, skyPreset.fogDensity);
 
     let pmrem: THREE.PMREMGenerator | null = null;
     let envTarget: THREE.WebGLRenderTarget | null = null;
@@ -907,8 +995,9 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
       onGround: false,
     };
 
-    resetPlayerRef.current = (newSeed: number) => {
-      worldRef.current = generateVoxelWorld(newSeed);
+    resetPlayerRef.current = (newSeed: number, targetBiome?: VoxelBiome) => {
+      const activeBiome = targetBiome ?? biomeRef.current;
+      worldRef.current = applyBiomeToWorld(generateVoxelWorld(newSeed), activeBiome, newSeed);
       rebuildWorldMesh();
       const s = getSpawnPosition(worldRef.current, newSeed);
       player.x = s[0];
@@ -1004,6 +1093,7 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
       swingTimer = 0.22;
       worldRef.current.set(voxelKey(px, py, pz), chosen);
       rebuildWorldMesh();
+      spawnBreakBurst(px, py, pz, chosen, 6, false);
       if (chosen === 'tnt') {
         casualSfx.fuse();
         flashToast('TNT posicionada! Quebre-a ou clique em Detonar TNT');
@@ -1183,8 +1273,9 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
         lastAppliedDay = dayPhaseRef.current;
         const p = SKY_PRESETS[lastAppliedDay];
         scene.background = new THREE.Color(p.bg);
-        if (scene.fog instanceof THREE.Fog) {
+        if (scene.fog instanceof THREE.FogExp2) {
           scene.fog.color.setHex(p.fog);
+          scene.fog.density = p.fogDensity;
         }
         sunLight.color.setHex(p.sunColor);
         sunLight.intensity = p.sunIntensity;
@@ -1711,6 +1802,31 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
               <div><strong className="text-emerald-400">Esq / Dir (ou E)</strong> — Quebrar e construir</div>
               <div><strong className="text-emerald-400">1–9 / I</strong> — Hotbar e Mochila (22 blocos)</div>
               <div><strong className="text-emerald-400">F / T / TNT</strong> — Voar, Clima e Explosões</div>
+            </div>
+
+            <div className="mt-4">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">
+                Escolher Bioma do Mundo
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {BIOME_OPTIONS.map((opt) => {
+                  const active = biome === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleSelectBiome(opt.id)}
+                      className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                        active
+                          ? opt.badge
+                          : 'bg-zinc-900/90 border-white/10 text-zinc-400 hover:text-zinc-200 hover:border-white/25'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <button

@@ -31,6 +31,7 @@ import {
   Grid3X3,
   Hand,
   Hexagon,
+  History,
   Layers,
   Lock,
   Magnet,
@@ -471,6 +472,20 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
     setHistory((h) => [...h.slice(-39), shapesRef.current]);
     onUpdate({ vectorShapes: next });
   }, [future, onUpdate]);
+
+  const [historyOpen, setHistoryOpen] = useState(false);
+
+  const jumpHistoryStep = useCallback(
+    (targetIdx: number) => {
+      const timeline = [...history, shapesRef.current, ...future];
+      if (targetIdx < 0 || targetIdx >= timeline.length) return;
+      const target = timeline[targetIdx];
+      setHistory(timeline.slice(0, targetIdx));
+      setFuture(timeline.slice(targetIdx + 1));
+      onUpdate({ vectorShapes: target });
+    },
+    [future, history, onUpdate]
+  );
 
   const toSvgPt = useCallback(
     (clientX: number, clientY: number) => {
@@ -1087,10 +1102,35 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
           setPan({ x: 0, y: 0 });
         },
       },
+      {
+        id: 'undo_ctx',
+        label: 'Desfazer',
+        shortcut: 'Ctrl+Z',
+        icon: <Undo2 className="w-3.5 h-3.5" />,
+        disabled: history.length === 0,
+        onSelect: () => undo(),
+      },
+      {
+        id: 'clear_layer',
+        label: 'Limpar Camada',
+        icon: <Trash2 className="w-3.5 h-3.5" />,
+        danger: true,
+        disabled: shapes.length === 0,
+        onSelect: () => {
+          if (selectedIds.length > 0) {
+            const del = new Set(selectedIds);
+            commitShapes(shapes.filter((s) => !del.has(s.id)));
+            setSelectedIds([]);
+          } else {
+            commitShapes([]);
+            setSelectedIds([]);
+          }
+        },
+      },
       { type: 'divider', id: 'd_exp' },
-      { id: 'exp_svg', label: 'Exportar SVG', icon: <Download className="w-3.5 h-3.5" />, onSelect: handleExportSvg },
-      { id: 'exp_png', label: 'Exportar PNG', icon: <Download className="w-3.5 h-3.5" />, onSelect: () => handleExportPng(false) },
-      { id: 'exp_png_t', label: 'Exportar PNG transparente', icon: <Download className="w-3.5 h-3.5" />, onSelect: () => handleExportPng(true) },
+      { id: 'exp_svg', label: 'Baixar SVG', icon: <Download className="w-3.5 h-3.5" />, onSelect: handleExportSvg },
+      { id: 'exp_png', label: 'Baixar PNG', icon: <Download className="w-3.5 h-3.5" />, onSelect: () => handleExportPng(false) },
+      { id: 'exp_png_t', label: 'Baixar PNG transparente', icon: <Download className="w-3.5 h-3.5" />, onSelect: () => handleExportPng(true) },
     ];
     openMenu(e, entries, 'VectorCraft');
   };
@@ -2130,12 +2170,24 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
         ref={stageRef}
         onContextMenu={openCanvasMenu}
         onWheel={(e) => {
-          if (e.ctrlKey || e.metaKey) {
-            e.preventDefault();
-            setZoom((z) => Math.max(0.25, Math.min(3, +(z - e.deltaY * 0.002).toFixed(2))));
-          } else if (zoom > 1) {
-            setPan((p) => ({ x: p.x - e.deltaX, y: p.y - e.deltaY }));
-          }
+          e.preventDefault();
+          const host = artboardHostRef.current ?? stageRef.current;
+          if (!host) return;
+          const rect = host.getBoundingClientRect();
+          const cx = rect.left + rect.width / 2;
+          const cy = rect.top + rect.height / 2;
+          const mx = e.clientX - cx;
+          const my = e.clientY - cy;
+          const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+          const nextZoom = Math.max(0.25, Math.min(4, Number((zoom * factor).toFixed(3))));
+          if (nextZoom === zoom) return;
+          const wx = (mx - pan.x) / zoom;
+          const wy = (my - pan.y) / zoom;
+          setZoom(nextZoom);
+          setPan({
+            x: Math.round(mx - wx * nextZoom),
+            y: Math.round(my - wy * nextZoom),
+          });
         }}
         className="flex-1 flex flex-col items-center justify-between p-3 sm:p-4 bg-[#090C10] relative overflow-hidden"
       >
@@ -2185,11 +2237,26 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
             type="button"
             disabled={future.length === 0}
             onClick={redo}
-            title="Refazer (Ctrl+Shift+Z)"
+            title="Refazer (Ctrl+Y / Ctrl+Shift+Z)"
             aria-label="Refazer"
             className="p-2 rounded-lg text-[var(--cg-ink-muted)] hover:text-white disabled:opacity-30 shrink-0"
           >
             <Redo2 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setHistoryOpen((v) => !v)}
+            title="Histórico visual de ações"
+            className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-lg text-[10px] font-mono tabular-nums shrink-0 transition-colors ${
+              historyOpen
+                ? 'bg-[var(--cg-accent)] text-white'
+                : 'text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.05]'
+            }`}
+          >
+            <History className="w-3 h-3" />
+            <span>
+              {history.length + 1}/{history.length + future.length + 1}
+            </span>
           </button>
           <button
             type="button"
@@ -2229,6 +2296,59 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
             <SlidersHorizontal className="w-4 h-4" />
           </button>
         </div>
+
+        {/* Compact Visual History Popover */}
+        {historyOpen && (
+          <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 w-52 max-h-60 overflow-y-auto rounded-xl border border-[var(--cg-border)] bg-[#0F172A]/95 backdrop-blur-md shadow-2xl p-1.5 space-y-0.5">
+            <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8] flex items-center justify-between">
+              <span>Histórico Vetorial</span>
+              <span className="font-mono">
+                {history.length + 1}/{history.length + future.length + 1}
+              </span>
+            </div>
+            {Array.from({ length: history.length + future.length + 1 }).map((_, idx) => {
+              const isCurrent = idx === history.length;
+              const isFuture = idx > history.length;
+              const stepShapes =
+                idx < history.length
+                  ? history[idx]
+                  : idx === history.length
+                  ? shapes
+                  : future[idx - history.length - 1];
+              const label =
+                idx === 0
+                  ? `Inicial (${stepShapes.length})`
+                  : isCurrent
+                  ? `Passo ${idx} • atual (${stepShapes.length})`
+                  : `Ação #${idx} (${stepShapes.length})`;
+              return (
+                <button
+                  key={`vh-${idx}`}
+                  type="button"
+                  onClick={() => jumpHistoryStep(idx)}
+                  className={`w-full text-left px-2 py-1 rounded-lg text-[11px] flex items-center gap-1.5 transition-colors ${
+                    isCurrent
+                      ? 'bg-[var(--cg-accent)]/25 text-white font-medium'
+                      : isFuture
+                      ? 'text-[#64748B] hover:bg-white/5'
+                      : 'text-[#CBD5E1] hover:bg-white/10'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      isCurrent
+                        ? 'bg-[var(--cg-accent)]'
+                        : isFuture
+                        ? 'bg-[#334155]'
+                        : 'bg-[#94A3B8]'
+                    }`}
+                  />
+                  <span className="truncate">{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Pen tool mini action hint only while placing points */}
         {tool === 'pen' && penPoints.length > 0 && (

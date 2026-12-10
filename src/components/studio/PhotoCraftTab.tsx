@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent, type WheelEvent } from 'react';
 import {
   AlignCenter,
   Brush,
@@ -10,6 +10,7 @@ import {
   EyeOff,
   FlipHorizontal2,
   FlipVertical2,
+  History,
   ImagePlus,
   Layers,
   PaintBucket,
@@ -325,6 +326,70 @@ export function PhotoCraftTab({
       photoOverlays: next.photoOverlays,
     });
   }, [future, onUpdate, paintLayers, project.photoAdjust, project.photoOverlays, project.photoStrokes]);
+
+  const [historyOpen, setHistoryOpen] = useState(false);
+
+  const jumpHistoryStep = useCallback(
+    (targetStepIndex: number) => {
+      const currentSnapshot: PhotoSnapshot = {
+        photoAdjust: { ...project.photoAdjust },
+        photoStrokes: project.photoStrokes,
+        photoOverlays: project.photoOverlays,
+        paintLayers: paintLayers.map((l) => ({ ...l, ops: [...l.ops] })),
+      };
+      const timeline = [...history, currentSnapshot, ...future];
+      if (targetStepIndex < 0 || targetStepIndex >= timeline.length) return;
+      const target = timeline[targetStepIndex];
+      setHistory(timeline.slice(0, targetStepIndex));
+      setFuture(timeline.slice(targetStepIndex + 1));
+      setPaintLayers(target.paintLayers);
+      onUpdate({
+        photoAdjust: target.photoAdjust,
+        photoStrokes: target.photoStrokes,
+        photoOverlays: target.photoOverlays,
+      });
+    },
+    [future, history, onUpdate, paintLayers, project.photoAdjust, project.photoOverlays, project.photoStrokes]
+  );
+
+  const clearActivePaintLayer = useCallback(() => {
+    pushSnapshot();
+    setPaintLayers((prev) =>
+      prev.map((l) => (l.id === activeLayerId ? { ...l, ops: [] } : l))
+    );
+    onNotify('Camada ativa limpa.');
+  }, [activeLayerId, onNotify, pushSnapshot]);
+
+  const handleCanvasWheel = useCallback(
+    (e: WheelEvent<HTMLCanvasElement>) => {
+      e.preventDefault();
+      const rect = e.currentTarget.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+      const nx = (e.clientX - rect.left) / rect.width - 0.5;
+      const ny = (e.clientY - rect.top) / rect.height - 0.5;
+      const curZoom = adj.zoom ?? 100;
+      const curZ = curZoom / 100;
+      const step = e.deltaY < 0 ? 15 : -15;
+      const nextZoom = Math.max(100, Math.min(400, curZoom + step));
+      if (nextZoom === curZoom) return;
+      if (nextZoom <= 100) {
+        onUpdate({ photoAdjust: { ...adj, zoom: 100, panX: 0, panY: 0 } });
+        return;
+      }
+      const nextZ = nextZoom / 100;
+      const oxNorm = ((adj.panX ?? 0) / 100) * 0.5;
+      const oyNorm = ((adj.panY ?? 0) / 100) * 0.5;
+      const ratio = nextZ / curZ;
+      const nextOxNorm = nx - ratio * (nx - oxNorm);
+      const nextOyNorm = ny - ratio * (ny - oyNorm);
+      const nextPanX = Math.round(Math.max(-100, Math.min(100, (nextOxNorm / 0.5) * 100)));
+      const nextPanY = Math.round(Math.max(-100, Math.min(100, (nextOyNorm / 0.5) * 100)));
+      onUpdate({
+        photoAdjust: { ...adj, zoom: nextZoom, panX: nextPanX, panY: nextPanY },
+      });
+    },
+    [adj, onUpdate]
+  );
 
   // Load saved photo from IndexedDB blob or preview data URL
   useEffect(() => {
@@ -1869,11 +1934,25 @@ export function PhotoCraftTab({
                     shortcut: 'V',
                     onSelect: () => setAdj({ flipV: !adj.flipV }, true),
                   },
+                  {
+                    id: 'undo_ctx',
+                    label: 'Desfazer',
+                    icon: <Undo2 className="w-3.5 h-3.5" />,
+                    shortcut: 'Ctrl+Z',
+                    disabled: history.length === 0,
+                    onSelect: () => undo(),
+                  },
+                  {
+                    id: 'clr_layer',
+                    label: 'Limpar Camada',
+                    icon: <Eraser className="w-3.5 h-3.5" />,
+                    onSelect: () => clearActivePaintLayer(),
+                  },
                   ...(totalPaintOps > 0
                     ? [
                         {
                           id: 'clr_stk',
-                          label: 'Limpar pintura',
+                          label: 'Limpar toda a pintura',
                           icon: <Trash2 className="w-3.5 h-3.5" />,
                           onSelect: () => {
                             pushSnapshot();
@@ -1897,13 +1976,13 @@ export function PhotoCraftTab({
                   { type: 'divider', id: 'd2' },
                   {
                     id: 'png',
-                    label: 'Exportar PNG',
+                    label: 'Baixar PNG',
                     icon: <Download className="w-3.5 h-3.5" />,
                     onSelect: () => handleExport('png'),
                   },
                   {
                     id: 'jpg',
-                    label: 'Exportar JPG',
+                    label: 'Baixar JPG',
                     icon: <Download className="w-3.5 h-3.5" />,
                     onSelect: () => handleExport('jpeg'),
                   },
@@ -1911,6 +1990,7 @@ export function PhotoCraftTab({
                 'PhotoCraft'
               );
             }}
+            onWheel={handleCanvasWheel}
             className={`max-w-full max-h-[calc(100vh-200px)] w-auto h-auto rounded-xl border border-white/10 shadow-2xl touch-none ${
               mode === 'brush'
                 ? 'cursor-crosshair'
@@ -1971,26 +2051,88 @@ export function PhotoCraftTab({
 
         {/* Floating quick actions */}
         <div className="absolute top-3 right-3 flex items-center gap-1.5">
-          <button
-            type="button"
-            disabled={history.length === 0}
-            onClick={undo}
-            title="Desfazer (Ctrl+Z)"
-            aria-label="Desfazer"
-            className="hidden sm:inline-flex p-2 rounded-lg bg-[#161B22]/90 border border-[var(--cg-border)] text-[#EDF2F7] hover:border-[var(--cg-accent)] disabled:opacity-35"
-          >
-            <Undo2 className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            disabled={future.length === 0}
-            onClick={redo}
-            title="Refazer (Ctrl+Shift+Z)"
-            aria-label="Refazer"
-            className="hidden sm:inline-flex p-2 rounded-lg bg-[#161B22]/90 border border-[var(--cg-border)] text-[#EDF2F7] hover:border-[var(--cg-accent)] disabled:opacity-35"
-          >
-            <Redo2 className="w-4 h-4" />
-          </button>
+          <div className="relative hidden sm:flex items-center gap-1 bg-[#161B22]/90 border border-[var(--cg-border)] rounded-lg p-0.5">
+            <button
+              type="button"
+              disabled={history.length === 0}
+              onClick={undo}
+              title="Desfazer (Ctrl+Z)"
+              aria-label="Desfazer"
+              className="p-1.5 rounded-md text-[#EDF2F7] hover:bg-white/10 disabled:opacity-35"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={future.length === 0}
+              onClick={redo}
+              title="Refazer (Ctrl+Y / Ctrl+Shift+Z)"
+              aria-label="Refazer"
+              className="p-1.5 rounded-md text-[#EDF2F7] hover:bg-white/10 disabled:opacity-35"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setHistoryOpen((v) => !v)}
+              title="Histórico visual de ações"
+              className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-md text-[10px] font-mono tabular-nums transition-colors ${
+                historyOpen
+                  ? 'bg-[var(--cg-accent)] text-white'
+                  : 'text-[#CBD5E1] hover:bg-white/10'
+              }`}
+            >
+              <History className="w-3 h-3" />
+              <span>
+                {history.length + 1}/{history.length + future.length + 1}
+              </span>
+            </button>
+            {historyOpen && (
+              <div className="absolute right-0 top-full mt-1.5 z-40 w-48 max-h-60 overflow-y-auto rounded-xl border border-[var(--cg-border)] bg-[#0F172A]/95 backdrop-blur-md shadow-2xl p-1.5 space-y-0.5">
+                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8] flex items-center justify-between">
+                  <span>Histórico</span>
+                  <span className="font-mono">
+                    {history.length + 1}/{history.length + future.length + 1}
+                  </span>
+                </div>
+                {Array.from({ length: history.length + future.length + 1 }).map((_, idx) => {
+                  const isCurrent = idx === history.length;
+                  const isFuture = idx > history.length;
+                  const label =
+                    idx === 0
+                      ? 'Estado inicial'
+                      : isCurrent
+                      ? `Passo ${idx} (atual)`
+                      : `Ação #${idx}`;
+                  return (
+                    <button
+                      key={`ph-${idx}`}
+                      type="button"
+                      onClick={() => jumpHistoryStep(idx)}
+                      className={`w-full text-left px-2 py-1 rounded-lg text-[11px] flex items-center gap-1.5 transition-colors ${
+                        isCurrent
+                          ? 'bg-[var(--cg-accent)]/25 text-white font-medium'
+                          : isFuture
+                          ? 'text-[#64748B] hover:bg-white/5'
+                          : 'text-[#CBD5E1] hover:bg-white/10'
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                          isCurrent
+                            ? 'bg-[var(--cg-accent)]'
+                            : isFuture
+                            ? 'bg-[#334155]'
+                            : 'bg-[#94A3B8]'
+                        }`}
+                      />
+                      <span className="truncate">{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
           {imageEl && (
             <button
               type="button"

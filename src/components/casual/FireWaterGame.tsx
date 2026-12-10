@@ -15,10 +15,10 @@ import {
   Shuffle,
 } from 'lucide-react';
 import {
+  ALL_FIRE_WATER_LEVELS,
   calculateFireWaterStars,
   createFireWaterState,
   createFireWaterStateFromDef,
-  FIRE_WATER_LEVELS,
   FW_HEIGHT,
   FW_WIDTH,
   generateRandomFireWaterLevel,
@@ -254,7 +254,7 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
   const [hudStats, setHudStats] = useState({
     time: 0,
     gems: 0,
-    totalGems: FIRE_WATER_LEVELS[0].gems.length,
+    totalGems: ALL_FIRE_WATER_LEVELS[0].gems.length,
     deathReason: '',
   });
 
@@ -294,7 +294,7 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
   }, [onRecordLevelCleared]);
 
   const startLevel = useCallback((idx: number) => {
-    const safe = Math.max(0, Math.min(FIRE_WATER_LEVELS.length - 1, idx));
+    const safe = Math.max(0, Math.min(ALL_FIRE_WATER_LEVELS.length - 1, idx));
     randomDefRef.current = null;
     setRandomDef(null);
     setLevelIdx(safe);
@@ -316,7 +316,7 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
     randomDefRef.current = def;
     setRandomDef(def);
     setRandomCount(stageNum);
-    const fresh = createFireWaterStateFromDef(def, FIRE_WATER_LEVELS.length - 1);
+    const fresh = createFireWaterStateFromDef(def, ALL_FIRE_WATER_LEVELS.length - 1);
     stateRef.current = fresh;
     setHudStats({
       time: 0,
@@ -330,7 +330,7 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
 
   const restartCurrentLevel = useCallback(() => {
     if (randomDefRef.current) {
-      const fresh = createFireWaterStateFromDef(randomDefRef.current, FIRE_WATER_LEVELS.length - 1);
+      const fresh = createFireWaterStateFromDef(randomDefRef.current, ALL_FIRE_WATER_LEVELS.length - 1);
       stateRef.current = fresh;
       setHudStats({
         time: 0,
@@ -580,12 +580,26 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
         ctx.strokeRect(pl.x, pl.y, pl.w, pl.h);
       }
 
-      // 5. Elemental Hazards (Lava, Water, Acid) with animated waves & bubbles
+      // 5. Elemental Hazards (Lava, Water, Acid) with dynamic glow, animated waves & bubbles
       for (const hz of st.hazards) {
         const cTop =
           hz.kind === 'lava' ? '#FB923C' : hz.kind === 'water' ? '#38BDF8' : '#4ADE80';
         const cBot =
           hz.kind === 'lava' ? '#B91C1C' : hz.kind === 'water' ? '#1D4ED8' : '#15803D';
+        const glowColor =
+          hz.kind === 'lava'
+            ? 'rgba(251, 146, 60, 0.28)'
+            : hz.kind === 'water'
+              ? 'rgba(56, 189, 248, 0.26)'
+              : 'rgba(74, 222, 128, 0.26)';
+
+        // Dynamic upward surface glow
+        const pulse = 0.85 + Math.sin(time * 4.5 + hz.x * 0.04) * 0.15;
+        const halo = ctx.createLinearGradient(hz.x, hz.y - 26 * pulse, hz.x, hz.y + 4);
+        halo.addColorStop(0, 'rgba(0,0,0,0)');
+        halo.addColorStop(1, glowColor);
+        ctx.fillStyle = halo;
+        ctx.fillRect(hz.x - 4, hz.y - 26 * pulse, hz.w + 8, 30 * pulse);
 
         const hg = ctx.createLinearGradient(hz.x, hz.y, hz.x, hz.y + hz.h + 4);
         hg.addColorStop(0, cTop);
@@ -612,13 +626,77 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
         }
       }
 
-      // 6. Pressure Plates & Levers
+      // 6. Pressure Plates (with timed countdown bar) & Levers
       for (const p of st.plates) {
         const lift = p.pressed ? 3 : 0;
         ctx.fillStyle = '#1E293B';
         ctx.fillRect(p.x - 2, p.y + 4, p.w + 4, 5);
         ctx.fillStyle = p.color;
         ctx.fillRect(p.x, p.y + lift, p.w, Math.max(3, p.h - lift));
+
+        if (p.timedHoldSec && p.timedHoldSec > 0) {
+          const ratio = Math.max(0, Math.min(1, (p.holdTimer ?? 0) / p.timedHoldSec));
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+          ctx.fillRect(p.x, p.y - 10, p.w, 4);
+          if (ratio > 0) {
+            ctx.fillStyle = p.color;
+            ctx.fillRect(p.x, p.y - 10, p.w * ratio, 4);
+          }
+        }
+      }
+
+      // 6b. Elemental Portals (Phases 6-8)
+      for (const pt of st.portals) {
+        const pcx = pt.x + pt.w / 2;
+        const pcy = pt.y + pt.h / 2;
+        const pulse = 0.88 + Math.sin(time * 6 + pt.x) * 0.12;
+
+        // Dashed destination link hint
+        ctx.save();
+        ctx.setLineDash([4, 6]);
+        ctx.strokeStyle = `${pt.color}44`;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(pcx, pcy);
+        ctx.lineTo(pt.targetX + 12, pt.targetY + 18);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Destination landing beacon
+        ctx.fillStyle = `${pt.color}55`;
+        ctx.beginPath();
+        ctx.arc(pt.targetX + 12, pt.targetY + 26, 6 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Outer portal aura
+        const aura = ctx.createRadialGradient(pcx, pcy, 4, pcx, pcy, 30 * pulse);
+        aura.addColorStop(0, `${pt.color}99`);
+        aura.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(pcx, pcy, 30 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Swirling vortex ellipse
+        ctx.strokeStyle = pt.color;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(pcx, pcy, 13 * pulse, 22 * pulse, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = pt.cooldown > 0 ? 'rgba(255,255,255,0.2)' : `${pt.color}66`;
+        ctx.beginPath();
+        ctx.ellipse(pcx, pcy, 9, 17, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Rotating inner spark
+        const sx = pcx + Math.cos(time * 5.5) * 6;
+        const sy = pcy + Math.sin(time * 5.5) * 11;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(sx, sy, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
 
       for (const lv of st.levers) {
@@ -689,14 +767,23 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
         ctx.restore();
       }
 
-      // 9. Floating Faceted Elemental Gems
+      // 9. Floating Faceted Elemental Gems with dynamic pulsing glow
       for (const gem of st.gems) {
         if (gem.collected) continue;
         const bob = Math.sin(time * 4.5 + gem.x * 0.05) * 4;
         const gy = gem.y + bob;
         const isFire = gem.kind === 'fire';
+        const gPulse = 0.85 + Math.sin(time * 6 + gem.x) * 0.15;
         ctx.save();
         ctx.translate(gem.x, gy);
+        const gemHalo = ctx.createRadialGradient(0, 0, 2, 0, 0, 20 * gPulse);
+        gemHalo.addColorStop(0, isFire ? 'rgba(251, 146, 60, 0.55)' : 'rgba(56, 189, 248, 0.55)');
+        gemHalo.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = gemHalo;
+        ctx.beginPath();
+        ctx.arc(0, 0, 20 * gPulse, 0, Math.PI * 2);
+        ctx.fill();
+
         ctx.fillStyle = isFire ? '#EF4444' : '#38BDF8';
         ctx.beginPath();
         ctx.moveTo(0, -11);
@@ -809,6 +896,10 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
             spawnBurst(st.water.x + 12, st.water.y + 18, '#7DD3FC', 6);
           } else if (ev === 'switch') {
             casualSfx.switch();
+          } else if (ev === 'portal') {
+            casualSfx.switch();
+            spawnBurst(st.fire.x + 12, st.fire.y + 18, '#C084FC', 10);
+            spawnBurst(st.water.x + 12, st.water.y + 18, '#38BDF8', 10);
           } else if (ev === 'death') {
             casualSfx.defeat();
             spawnBurst(st.fire.x + 12, st.fire.y + 20, '#F97316', 12);
@@ -831,7 +922,7 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
               st.elapsedSec
             );
             if (!randomDefRef.current) {
-              const lvlId = FIRE_WATER_LEVELS[st.levelIndex]?.id;
+              const lvlId = ALL_FIRE_WATER_LEVELS[st.levelIndex]?.id;
               if (lvlId) {
                 setBestStars((prev) => {
                   const next = { ...prev, [lvlId]: Math.max(prev[lvlId] || 0, starsEarned) };
@@ -895,7 +986,7 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
     };
   }, [startLevel, restartCurrentLevel]);
 
-  const currentDef = randomDef || FIRE_WATER_LEVELS[levelIdx];
+  const currentDef = randomDef || ALL_FIRE_WATER_LEVELS[levelIdx];
   const earnedStars = calculateFireWaterStars(
     hudStats.gems,
     hudStats.totalGems,
@@ -909,7 +1000,7 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
       <div className="w-full max-w-[920px] flex flex-wrap items-center justify-between gap-2 mb-2">
         <div className="flex items-center gap-2.5">
           <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-bold">
-            {randomDef ? `Aleatória #${randomCount}` : `Fase ${currentDef.id}/5`} · {currentDef.name}
+            {randomDef ? `Aleatória #${randomCount}` : `Fase ${currentDef.id}/${ALL_FIRE_WATER_LEVELS.length}`} · {currentDef.name}
           </span>
           <span className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-white/10 text-xs font-mono text-zinc-200">
             {hudStats.time.toFixed(1)}s
@@ -998,12 +1089,12 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
                 O JOGO DO FOGO E DA ÁGUA
               </h2>
               <p className="mt-1 text-xs text-zinc-300">
-                Templo Elemental · 5 fases cooperativas com lava, água, ácido, alavancas, elevadores e caixas.
+                Templo Elemental · 8 fases cooperativas com lava, água, ácido, portais, botões temporizados e elevadores.
               </p>
 
               {/* Stage selector with earned star ratings */}
               <div className="mt-4 flex items-center justify-center gap-1.5 flex-wrap">
-                {FIRE_WATER_LEVELS.map((lvl, idx) => {
+                {ALL_FIRE_WATER_LEVELS.map((lvl, idx) => {
                   const stars = bestStars[lvl.id] || 0;
                   return (
                     <button
@@ -1058,7 +1149,7 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
                   className="flex-1 py-3 rounded-xl bg-gradient-to-r from-orange-500 to-sky-500 hover:brightness-110 text-zinc-950 font-black text-sm flex items-center justify-center gap-2 shadow-lg cursor-pointer"
                 >
                   <Play className="w-4 h-4 fill-current" />
-                  JOGAR FASE {FIRE_WATER_LEVELS[levelIdx].id}
+                  JOGAR FASE {ALL_FIRE_WATER_LEVELS[levelIdx].id}
                 </button>
                 <button
                   onClick={() => startRandomLevel()}
@@ -1086,7 +1177,7 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
                 </button>
                 <button
                   onClick={restartCurrentLevel}
-                  className="w-full py-2 rounded-xl bg-zinc-800 text-zinc-200 text-xs font-medium cursor-pointer"
+                  className="w-full py-2.5 rounded-xl bg-zinc-800 text-zinc-200 text-xs font-medium cursor-pointer"
                 >
                   Reiniciar Fase
                 </button>
@@ -1180,7 +1271,7 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
                     <Shuffle className="w-4 h-4" />
                     Nova Aleatória
                   </button>
-                ) : levelIdx < FIRE_WATER_LEVELS.length - 1 ? (
+                ) : levelIdx < ALL_FIRE_WATER_LEVELS.length - 1 ? (
                   <button
                     onClick={() => startLevel(levelIdx + 1)}
                     className="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-sm flex items-center justify-center gap-1 cursor-pointer"

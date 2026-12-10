@@ -42,8 +42,11 @@ import {
 import { WORKSPACE_FORMATS } from '../data/workspaceFormats';
 import {
   ACCENT_SWATCHES,
+  CURATED_THEMES,
   DEFAULT_SECTION_LABELS,
+  FONT_FAMILY_OPTIONS,
   THEME_PRESETS,
+  applyCuratedTheme,
   mergeSettings,
 } from '../data/settingsDefaults';
 import { generateId } from '../utils/vaultLogic';
@@ -55,6 +58,8 @@ import {
   BACKGROUND_GRADIENT_PRESETS,
   DEFAULT_BACKGROUND_CONFIG,
   KNOWN_WORKSPACE_TARGETS,
+  buildThemeExportPayload,
+  parseImportedThemePayload,
   type BackgroundConfig,
 } from '../utils/customizationLogic';
 
@@ -230,6 +235,7 @@ export function SettingsView({
   const [tplError, setTplError] = useState('');
 
   const importPrefsRef = useRef<HTMLInputElement>(null);
+  const importThemeRef = useRef<HTMLInputElement>(null);
   const importVaultRef = useRef<HTMLInputElement>(null);
   const bgFileInputRef = useRef<HTMLInputElement>(null);
 
@@ -338,6 +344,50 @@ export function SettingsView({
         onNotify('Preferências importadas com carinho!');
       } catch {
         onNotify('Não foi possível ler o arquivo de preferências.');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleExportThemeJson = () => {
+    const payload = buildThemeExportPayload(settings);
+    triggerFileDownload(
+      'o-dira-tema.json',
+      JSON.stringify(payload, null, 2),
+      'application/json;charset=utf-8'
+    );
+    onNotify('Tema exportado em JSON com sucesso!');
+  };
+
+  const handleImportThemeJson = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const raw: unknown = JSON.parse(String(reader.result || '{}'));
+        const parsed = parseImportedThemePayload(raw);
+        if (!parsed) {
+          onNotify('Arquivo JSON não contém dados de tema válidos.');
+          return;
+        }
+        onUpdateSettings((prev) =>
+          mergeSettings({
+            ...prev,
+            theme: parsed.theme ? { ...prev.theme, ...parsed.theme } : prev.theme,
+            background: parsed.background
+              ? { ...DEFAULT_BACKGROUND_CONFIG, ...parsed.background }
+              : prev.background,
+            perWorkspaceBackgrounds:
+              parsed.perWorkspaceBackgrounds ?? prev.perWorkspaceBackgrounds,
+            chrome: parsed.chrome ? { ...prev.chrome, ...parsed.chrome } : prev.chrome,
+            customElements: parsed.customElements ?? prev.customElements,
+          })
+        );
+        onNotify('Tema importado e aplicado com sucesso!');
+      } catch {
+        onNotify('Não foi possível ler o arquivo de tema (.json).');
       }
     };
     reader.readAsText(file);
@@ -649,6 +699,89 @@ export function SettingsView({
           <div className="space-y-5 min-w-0">
             {tab === 'aparencia' && (
               <>
+                <SectionCard
+                  title="Temas Prontos Curados"
+                  subtitle="Aplique paletas completas com fundo, tipografia e efeito de vidro em 1 clique."
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {CURATED_THEMES.map((curated) => {
+                      const isMatch =
+                        settings.theme.preset === curated.themePatch.preset &&
+                        settings.theme.accentColor.toLowerCase() ===
+                          (curated.themePatch.accentColor || '').toLowerCase() &&
+                        (settings.background?.mode || 'preset') === curated.background.mode;
+                      return (
+                        <button
+                          key={curated.id}
+                          type="button"
+                          onClick={() => {
+                            onUpdateSettings((prev) => applyCuratedTheme(prev, curated.id));
+                            onNotify(`Tema "${curated.name}" aplicado!`);
+                          }}
+                          className={`group text-left p-2.5 rounded-xl border transition-all flex flex-col gap-2 ${
+                            isMatch
+                              ? 'border-[var(--cg-accent)] ring-1 ring-[var(--cg-accent)] bg-[var(--cg-accent-soft)]/35'
+                              : 'border-[#E2E5EA] dark:border-[#242A35] hover:border-[var(--cg-accent)]/70'
+                          }`}
+                        >
+                          <div
+                            style={{
+                              background: curated.preview.gradient || curated.preview.bg,
+                            }}
+                            className="w-full h-12 rounded-lg border border-white/10 overflow-hidden flex shadow-xs"
+                          >
+                            <div
+                              style={{ backgroundColor: curated.preview.sidebar }}
+                              className="w-6 h-full border-r border-white/10 p-1 flex flex-col gap-1"
+                            >
+                              <span
+                                style={{ backgroundColor: curated.preview.accent }}
+                                className="w-3 h-1 rounded-full block"
+                              />
+                              <span
+                                style={{ backgroundColor: curated.preview.ink, opacity: 0.35 }}
+                                className="w-2.5 h-1 rounded-full block"
+                              />
+                            </div>
+                            <div className="flex-1 p-1.5 flex items-end justify-between gap-1">
+                              <div
+                                style={{ backgroundColor: curated.preview.surface }}
+                                className="h-4 w-10 rounded-sm border border-white/10"
+                              />
+                              <div className="flex items-center gap-1">
+                                {curated.preview.accentSecondary && (
+                                  <span
+                                    style={{ backgroundColor: curated.preview.accentSecondary }}
+                                    className="w-2.5 h-2.5 rounded-full block"
+                                  />
+                                )}
+                                <span
+                                  style={{ backgroundColor: curated.preview.accent }}
+                                  className="w-2.5 h-2.5 rounded-full block"
+                                />
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="text-xs font-semibold text-[#111827] dark:text-[#F8FAFC] truncate">
+                                {curated.name}
+                              </span>
+                              <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-black/5 dark:bg-white/10 text-[var(--cg-ink-muted)] shrink-0">
+                                {curated.badge}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-[var(--cg-ink-muted)] line-clamp-2 leading-snug">
+                              {curated.description}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </SectionCard>
+
                 <SectionCard title="Temas">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {THEME_PRESETS.map((preset) => {
@@ -1088,22 +1221,24 @@ export function SettingsView({
 
                       <div className="space-y-1">
                         <span className="flex justify-between text-xs text-[var(--cg-ink-muted)]">
-                          <span>Desfoque de vidro (Glass)</span>
+                          <span>Desfoque de vidro (Glassmorphism)</span>
                           <span className="tabular-nums font-mono">
-                            {settings.chrome.backdropBlurPx ?? 8}px
+                            {settings.theme.glassBlurPx ?? settings.chrome.backdropBlurPx ?? 8}px
                           </span>
                         </span>
                         <input
                           type="range"
                           min={0}
                           max={24}
-                          value={settings.chrome.backdropBlurPx ?? 8}
-                          onChange={(e) =>
+                          value={settings.theme.glassBlurPx ?? settings.chrome.backdropBlurPx ?? 8}
+                          onChange={(e) => {
+                            const blur = Number(e.target.value);
                             onUpdateSettings((p) => ({
                               ...p,
-                              chrome: { ...p.chrome, backdropBlurPx: Number(e.target.value) },
-                            }))
-                          }
+                              theme: { ...p.theme, glassBlurPx: blur },
+                              chrome: { ...p.chrome, backdropBlurPx: blur },
+                            }));
+                          }}
                           aria-label="Intensidade do desfoque de vidro"
                           className="w-full accent-[#1D4ED8]"
                         />
@@ -1114,7 +1249,7 @@ export function SettingsView({
 
                 <SectionCard
                   title="Tipografia, cantos e textura"
-                  subtitle="Ajuste a leitura, o formato dos cartões e o papel de fundo dos quadros."
+                  subtitle="Ajuste a leitura, fontes separadas, escala de espaçamento e o papel de fundo dos quadros."
                 >
                   <div className="grid sm:grid-cols-2 gap-4">
                     <div className="space-y-1.5">
@@ -1127,7 +1262,12 @@ export function SettingsView({
                         onChange={(e) =>
                           onUpdateSettings((p) => ({
                             ...p,
-                            theme: { ...p.theme, fontPairing: e.target.value as FontPairingId },
+                            theme: {
+                              ...p.theme,
+                              fontPairing: e.target.value as FontPairingId,
+                              headingFont: '',
+                              bodyFont: '',
+                            },
                           }))
                         }
                         className="w-full px-3 py-2 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
@@ -1161,6 +1301,87 @@ export function SettingsView({
                         }
                         className="w-full accent-[#1D4ED8] mt-2"
                       />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label htmlFor="set-heading-font" className="block text-xs font-medium">
+                        Fonte para Títulos
+                      </label>
+                      <select
+                        id="set-heading-font"
+                        value={settings.theme.headingFont || ''}
+                        onChange={(e) =>
+                          onUpdateSettings((p) => ({
+                            ...p,
+                            theme: { ...p.theme, headingFont: e.target.value },
+                          }))
+                        }
+                        className="w-full px-3 py-2 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
+                      >
+                        {FONT_FAMILY_OPTIONS.map((opt) => (
+                          <option key={`h-${opt.id || 'default'}`} value={opt.id}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label htmlFor="set-body-font" className="block text-xs font-medium">
+                        Fonte para Interface / Texto
+                      </label>
+                      <select
+                        id="set-body-font"
+                        value={settings.theme.bodyFont || ''}
+                        onChange={(e) =>
+                          onUpdateSettings((p) => ({
+                            ...p,
+                            theme: { ...p.theme, bodyFont: e.target.value },
+                          }))
+                        }
+                        className="w-full px-3 py-2 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
+                      >
+                        {FONT_FAMILY_OPTIONS.map((opt) => (
+                          <option key={`b-${opt.id || 'default'}`} value={opt.id}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <span className="block text-xs font-medium">Escala global de espaçamento</span>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {(
+                          [
+                            { id: 'compact', label: 'Compacto' },
+                            { id: 'normal', label: 'Padrão' },
+                            { id: 'comfortable', label: 'Confortável' },
+                          ] as const
+                        ).map((opt) => {
+                          const currentScale = settings.theme.spacingScale || 'normal';
+                          const active = currentScale === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() =>
+                                onUpdateSettings((p) => ({
+                                  ...p,
+                                  theme: { ...p.theme, spacingScale: opt.id },
+                                }))
+                              }
+                              className={`px-2 py-2 rounded-lg border text-xs font-medium transition-colors ${
+                                active
+                                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                                  : 'border-[#DDE1E7] dark:border-[#2A313D] bg-[#F8F9FA] dark:bg-[#0E1116] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
 
                     <div className="space-y-1.5">
@@ -1270,6 +1491,37 @@ export function SettingsView({
                           theme: { ...p.theme, tabularNumbers: v },
                         }))
                       }
+                    />
+                  </div>
+                </SectionCard>
+
+                <SectionCard
+                  title="Compartilhar e Salvar Tema"
+                  subtitle="Exporte ou importe seu tema completo (.json) incluindo paleta, fundos, vidro e elementos personalizados."
+                >
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={handleExportThemeJson}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-xl bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)] transition-colors"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Exportar Tema .json</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => importThemeRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-xl border border-[#DDE1E7] dark:border-[#2A313D] bg-[#F8F9FA] dark:bg-[#0E1116] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Importar Tema .json</span>
+                    </button>
+                    <input
+                      ref={importThemeRef}
+                      type="file"
+                      accept=".json,application/json"
+                      className="hidden"
+                      onChange={handleImportThemeJson}
                     />
                   </div>
                 </SectionCard>

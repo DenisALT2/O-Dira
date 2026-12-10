@@ -204,6 +204,296 @@ export const THEME_PRESETS: ThemePresetMeta[] = [
   },
 ];
 
+export interface CuratedThemeBundle {
+  id: string;
+  name: string;
+  description: string;
+  badge: string;
+  preview: {
+    bg: string;
+    sidebar: string;
+    surface: string;
+    accent: string;
+    accentSecondary?: string;
+    ink: string;
+    gradient?: string;
+  };
+  themePatch: Partial<AppSettings['theme']>;
+  background: NonNullable<AppSettings['background']>;
+  chromePatch: Partial<AppSettings['chrome']>;
+}
+
+export const CURATED_THEMES: CuratedThemeBundle[] = [
+  {
+    id: 'obsidian-padrao',
+    name: 'Obsidian Padrão',
+    description: 'Escuro limpo com destaque índigo e violeta equilibrado',
+    badge: 'Escuro',
+    preview: {
+      bg: '#111113',
+      sidebar: '#17171A',
+      surface: '#1C1C20',
+      accent: '#7C3AED',
+      accentSecondary: '#6366F1',
+      ink: '#F0F0F3',
+    },
+    themePatch: {
+      preset: 'ardosia',
+      accentColor: '#7C3AED',
+      useCustomAccent: true,
+      fontPairing: 'editorial',
+      headingFont: 'fraunces',
+      bodyFont: 'jakarta',
+      cornerStyle: 'arredondado',
+      spacingScale: 'normal',
+      glassBlurPx: 8,
+    },
+    background: {
+      ...DEFAULT_BACKGROUND_CONFIG,
+      mode: 'preset',
+    },
+    chromePatch: {
+      surfaceOpacity: 92,
+      backdropBlurPx: 8,
+      reducedTransparency: false,
+    },
+  },
+  {
+    id: 'cosmos-roxo',
+    name: 'Cosmos Roxo',
+    description: 'Gradiente espacial escuro, roxo vibrante e vidro fosco',
+    badge: 'Glass',
+    preview: {
+      bg: '#0E091E',
+      sidebar: '#17102E',
+      surface: '#1F163B',
+      accent: '#A855F7',
+      accentSecondary: '#6366F1',
+      ink: '#F3EEFF',
+      gradient: 'radial-gradient(circle at 25% 20%, #2E1065, #120B29, #060410)',
+    },
+    themePatch: {
+      preset: 'ameixa',
+      accentColor: '#A855F7',
+      useCustomAccent: true,
+      fontPairing: 'editorial',
+      headingFont: 'fraunces',
+      bodyFont: 'jakarta',
+      cornerStyle: 'acolhedor',
+      spacingScale: 'comfortable',
+      glassBlurPx: 16,
+    },
+    background: {
+      ...DEFAULT_BACKGROUND_CONFIG,
+      mode: 'gradient',
+      gradientType: 'radial',
+      gradientAngle: 135,
+      gradientStops: ['#2E1065', '#120B29', '#060410'],
+      dimPercent: 18,
+    },
+    chromePatch: {
+      surfaceOpacity: 74,
+      backdropBlurPx: 16,
+      reducedTransparency: false,
+    },
+  },
+  {
+    id: 'pergaminho-quente',
+    name: 'Pergaminho Quente',
+    description: 'Claro sépia editorial em pergaminho com âmbar dourado',
+    badge: 'Claro',
+    preview: {
+      bg: '#F5EFE2',
+      sidebar: '#EDE4D1',
+      surface: '#FBF8F1',
+      accent: '#D97706',
+      ink: '#2B2118',
+    },
+    themePatch: {
+      preset: 'obsidiana',
+      accentColor: '#D97706',
+      useCustomAccent: true,
+      fontPairing: 'literario',
+      headingFont: 'fraunces',
+      bodyFont: 'georgia',
+      cornerStyle: 'suave',
+      spacingScale: 'comfortable',
+      glassBlurPx: 6,
+    },
+    background: {
+      ...DEFAULT_BACKGROUND_CONFIG,
+      mode: 'solid',
+      solidColor: '#F5EFE2',
+    },
+    chromePatch: {
+      surfaceOpacity: 92,
+      backdropBlurPx: 6,
+      reducedTransparency: false,
+    },
+  },
+  {
+    id: 'cyber-neon',
+    name: 'Cyber Neon',
+    description: 'Escuro profundo com ciano elétrico, magenta neon e brilho',
+    badge: 'Neon',
+    preview: {
+      bg: '#060913',
+      sidebar: '#0A1020',
+      surface: '#0E162B',
+      accent: '#06B6D4',
+      accentSecondary: '#EC4899',
+      ink: '#E6F7FF',
+      gradient: 'linear-gradient(135deg, #061826, #140826, #060913)',
+    },
+    themePatch: {
+      preset: 'cyber',
+      accentColor: '#EC4899',
+      useCustomAccent: true,
+      fontPairing: 'tecnico',
+      headingFont: 'mono',
+      bodyFont: 'jakarta',
+      cornerStyle: 'nitido',
+      spacingScale: 'compact',
+      glassBlurPx: 14,
+    },
+    background: {
+      ...DEFAULT_BACKGROUND_CONFIG,
+      mode: 'gradient',
+      gradientType: 'linear',
+      gradientAngle: 135,
+      gradientStops: ['#061826', '#140826', '#060913'],
+      dimPercent: 22,
+    },
+    chromePatch: {
+      surfaceOpacity: 78,
+      backdropBlurPx: 14,
+      reducedTransparency: false,
+    },
+  },
+  {
+    id: 'estudio-claro',
+    name: 'Estúdio Claro',
+    description: 'Claro neutro minimalista de ateliê com azul estúdio',
+    badge: 'Claro',
+    preview: {
+      bg: '#F5F7FA',
+      sidebar: '#EEF1F6',
+      surface: '#FFFFFF',
+      accent: '#2563EB',
+      ink: '#0F172A',
+    },
+    themePatch: {
+      preset: 'noturna',
+      accentColor: '#2563EB',
+      useCustomAccent: true,
+      fontPairing: 'moderno',
+      headingFont: 'jakarta',
+      bodyFont: 'jakarta',
+      cornerStyle: 'arredondado',
+      spacingScale: 'normal',
+      glassBlurPx: 10,
+    },
+    background: {
+      ...DEFAULT_BACKGROUND_CONFIG,
+      mode: 'solid',
+      solidColor: '#F5F7FA',
+    },
+    chromePatch: {
+      surfaceOpacity: 94,
+      backdropBlurPx: 10,
+      reducedTransparency: false,
+    },
+  },
+  {
+    id: 'alto-contraste',
+    name: 'Alto Contraste',
+    description: 'Preto absoluto, texto branco nítido e destaque amarelo ouro',
+    badge: 'Acessível',
+    preview: {
+      bg: '#000000',
+      sidebar: '#050505',
+      surface: '#0A0A0A',
+      accent: '#FACC15',
+      ink: '#FFFFFF',
+    },
+    themePatch: {
+      preset: 'oled',
+      accentColor: '#FACC15',
+      useCustomAccent: true,
+      fontPairing: 'moderno',
+      headingFont: 'system',
+      bodyFont: 'system',
+      cornerStyle: 'nitido',
+      spacingScale: 'comfortable',
+      glassBlurPx: 0,
+    },
+    background: {
+      ...DEFAULT_BACKGROUND_CONFIG,
+      mode: 'solid',
+      solidColor: '#000000',
+    },
+    chromePatch: {
+      surfaceOpacity: 100,
+      backdropBlurPx: 0,
+      reducedTransparency: true,
+    },
+  },
+];
+
+export interface FontOption {
+  id: string;
+  label: string;
+  cssValue: string;
+}
+
+export const FONT_FAMILY_OPTIONS: FontOption[] = [
+  { id: '', label: 'Padrão do tema', cssValue: '' },
+  { id: 'fraunces', label: 'Fraunces (Editorial Serif)', cssValue: '"Fraunces", Georgia, Cambria, serif' },
+  {
+    id: 'jakarta',
+    label: 'Plus Jakarta Sans (Moderna)',
+    cssValue: '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+  },
+  {
+    id: 'mono',
+    label: 'IBM Plex Mono (Técnica)',
+    cssValue: '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
+  },
+  { id: 'georgia', label: 'Georgia (Clássica Serif)', cssValue: 'Georgia, "Times New Roman", serif' },
+  {
+    id: 'system',
+    label: 'Sistema (UI Nativa)',
+    cssValue: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+  },
+];
+
+export function resolveFontStack(fontId?: string): string | null {
+  if (!fontId) return null;
+  const found = FONT_FAMILY_OPTIONS.find((f) => f.id === fontId);
+  if (found && found.cssValue) return found.cssValue;
+  return null;
+}
+
+export function applyCuratedTheme(prev: AppSettings, curatedId: string): AppSettings {
+  const bundle = CURATED_THEMES.find((t) => t.id === curatedId);
+  if (!bundle) return prev;
+  return {
+    ...prev,
+    theme: {
+      ...prev.theme,
+      ...bundle.themePatch,
+    },
+    background: {
+      ...DEFAULT_BACKGROUND_CONFIG,
+      ...bundle.background,
+    },
+    chrome: {
+      ...prev.chrome,
+      ...bundle.chromePatch,
+    },
+  };
+}
+
 export const ACCENT_SWATCHES: Array<{ name: string; color: string; hover: string }> = [
   { name: 'Cobalto', color: '#1D4ED8', hover: '#1E40AF' },
   { name: 'Mel', color: '#B45309', hover: '#92400E' },
@@ -255,6 +545,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
     lineHeight: 'confortavel',
     animations: true,
     tabularNumbers: true,
+    headingFont: '',
+    bodyFont: '',
+    spacingScale: 'normal',
+    glassBlurPx: 8,
   },
   icons: {
     sections: {
@@ -532,24 +826,92 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
+function getHexLuminance(hex: string): number {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return 0;
+  const num = parseInt(clean, 16);
+  const r = ((num >> 16) & 0xff) / 255;
+  const g = ((num >> 8) & 0xff) / 255;
+  const b = (num & 0xff) / 255;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
 export function applySettingsToDocument(settings: AppSettings): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   const preset = getThemePreset(settings.theme.preset);
   const accent = settings.theme.useCustomAccent ? settings.theme.accentColor : preset.accent;
+
+  const solidBg =
+    settings.background?.mode === 'solid' && settings.background.solidColor
+      ? settings.background.solidColor.trim().toLowerCase()
+      : '';
+  const isLightTheme = solidBg.startsWith('#') && getHexLuminance(solidBg) > 0.65;
+  const isWarmParchment = solidBg === '#f5efe2';
+  const isHighContrast =
+    !isLightTheme &&
+    preset.id === 'oled' &&
+    settings.theme.useCustomAccent &&
+    accent.toLowerCase() === '#facc15';
+
+  const resolvedPalette = isLightTheme
+    ? isWarmParchment
+      ? {
+          dark: false,
+          bg: '#F5EFE2',
+          sidebar: '#EDE4D1',
+          surface: '#FBF8F1',
+          surfaceSoft: '#F0E8D8',
+          border: '#DDD2BC',
+          ink: '#2B2118',
+          inkMuted: '#6E5D4B',
+        }
+      : {
+          dark: false,
+          bg: solidBg,
+          sidebar: '#EEF1F6',
+          surface: '#FFFFFF',
+          surfaceSoft: '#F3F5F9',
+          border: '#DCE1EA',
+          ink: '#0F172A',
+          inkMuted: '#526075',
+        }
+    : isHighContrast
+      ? {
+          dark: true,
+          bg: '#000000',
+          sidebar: '#050505',
+          surface: '#0A0A0A',
+          surfaceSoft: '#141414',
+          border: '#3F3F46',
+          ink: '#FFFFFF',
+          inkMuted: '#D4D4D8',
+        }
+      : {
+          dark: preset.dark,
+          bg: preset.bg,
+          sidebar: preset.sidebar,
+          surface: preset.surface,
+          surfaceSoft: preset.surfaceSoft,
+          border: preset.border,
+          ink: preset.ink,
+          inkMuted: preset.inkMuted,
+        };
+
   const accentHover = settings.theme.useCustomAccent
     ? darkenHex(accent, 0.15)
     : preset.accentHover;
   const accentSoft = settings.theme.useCustomAccent
-    ? hexToRgba(accent, preset.dark ? 0.22 : 0.12)
+    ? hexToRgba(accent, resolvedPalette.dark ? 0.22 : 0.14)
     : preset.accentSoft;
   const accentText = settings.theme.useCustomAccent
-    ? preset.dark
-      ? accent
+    ? isHighContrast
+      ? '#FDE047'
       : accent
     : preset.accentText;
 
-  root.classList.add('dark');
+  root.classList.toggle('dark', resolvedPalette.dark);
+  root.style.colorScheme = resolvedPalette.dark ? 'dark' : 'light';
   root.dataset.cgTheme = preset.id;
   root.dataset.cgCustomAccent = settings.theme.useCustomAccent ? '1' : '0';
   root.dataset.cgRadius = settings.theme.cornerStyle;
@@ -560,6 +922,29 @@ export function applySettingsToDocument(settings: AppSettings): void {
   root.dataset.cgTabular = settings.theme.tabularNumbers ? 'on' : 'off';
   root.dataset.cgLegends = settings.chrome.showElementLegends === false ? 'off' : 'on';
   root.dataset.reducedTransparency = settings.chrome.reducedTransparency ? 'true' : 'false';
+
+  const spacingScale = settings.theme.spacingScale || 'normal';
+  root.dataset.cgSpacing = spacingScale;
+  const spacingMultiplier =
+    spacingScale === 'compact' ? '0.85' : spacingScale === 'comfortable' ? '1.15' : '1';
+  root.style.setProperty('--cg-spacing-scale', spacingMultiplier);
+
+  const headingStack = resolveFontStack(settings.theme.headingFont);
+  if (headingStack) {
+    root.style.setProperty('--cg-font-heading', headingStack);
+    root.style.setProperty('--cg-font-display', headingStack);
+  } else {
+    root.style.removeProperty('--cg-font-heading');
+    root.style.removeProperty('--cg-font-display');
+  }
+
+  const bodyStack = resolveFontStack(settings.theme.bodyFont);
+  if (bodyStack) {
+    root.style.setProperty('--cg-font-body', bodyStack);
+  } else {
+    root.style.removeProperty('--cg-font-body');
+  }
+
   const hasAnyCustomBg =
     (settings.background && settings.background.mode !== 'preset') ||
     Object.values(settings.perWorkspaceBackgrounds || {}).some((b) => b && b.mode !== 'preset');
@@ -569,20 +954,24 @@ export function applySettingsToDocument(settings: AppSettings): void {
     20,
     Math.min(100, Number(settings.chrome.surfaceOpacity ?? 88))
   );
+  const rawBlur =
+    typeof settings.theme.glassBlurPx === 'number'
+      ? settings.theme.glassBlurPx
+      : Number(settings.chrome.backdropBlurPx ?? 8);
   const backdropBlurPx = settings.chrome.reducedTransparency
     ? 0
-    : Math.max(0, Math.min(24, Number(settings.chrome.backdropBlurPx ?? 8)));
+    : Math.max(0, Math.min(24, rawBlur));
 
   root.style.setProperty('--cg-surface-alpha', `${surfaceOpacity}%`);
   root.style.setProperty('--cg-surface-blur', `${backdropBlurPx}px`);
 
-  root.style.setProperty('--cg-bg', preset.bg);
-  root.style.setProperty('--cg-sidebar', preset.sidebar);
-  root.style.setProperty('--cg-surface', preset.surface);
-  root.style.setProperty('--cg-surface-soft', preset.surfaceSoft);
-  root.style.setProperty('--cg-border', preset.border);
-  root.style.setProperty('--cg-ink', preset.ink);
-  root.style.setProperty('--cg-ink-muted', preset.inkMuted);
+  root.style.setProperty('--cg-bg', resolvedPalette.bg);
+  root.style.setProperty('--cg-sidebar', resolvedPalette.sidebar);
+  root.style.setProperty('--cg-surface', resolvedPalette.surface);
+  root.style.setProperty('--cg-surface-soft', resolvedPalette.surfaceSoft);
+  root.style.setProperty('--cg-border', resolvedPalette.border);
+  root.style.setProperty('--cg-ink', resolvedPalette.ink);
+  root.style.setProperty('--cg-ink-muted', resolvedPalette.inkMuted);
   root.style.setProperty('--cg-accent', accent);
   root.style.setProperty('--cg-accent-hover', accentHover);
   root.style.setProperty('--cg-accent-soft', accentSoft);

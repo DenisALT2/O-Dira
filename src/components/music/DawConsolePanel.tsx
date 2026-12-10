@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   Activity,
+  Copy,
   Disc3,
   Download,
+  Eraser,
+  Headphones,
   Layers,
   Pause,
   Play,
@@ -10,9 +13,11 @@ import {
   Sliders,
   Trash2,
   Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { generateId } from '../../utils/vaultLogic';
 import { triggerBlobDownload } from '../../store/blobDb';
+import { useContextMenu, type ContextMenuEntry } from '../ContextMenu';
 
 type AutomationMode = 'Read' | 'Write' | 'Touch' | 'Latch';
 type SynthPatch = 'piano' | 'lead' | 'bass' | 'pad' | 'pluck';
@@ -54,12 +59,24 @@ interface DawTrack {
   notes: MidiNote[];
 }
 
+export interface DawTrackImportPayload {
+  id: string;
+  name: string;
+  kind: 'midi' | 'audio';
+  patch?: SynthPatch;
+  color?: string;
+  notes?: Array<{ pitchIdx: number; step: number; velocity: number }>;
+  bpm?: number;
+}
+
 interface DawConsolePanelProps {
   active?: boolean;
   bpm: number;
   onChangeBpm: (bpm: number) => void;
   onExportWavToAlbum?: (wavBlob: Blob, title: string) => void;
   onNotify: (msg: string) => void;
+  pendingImport?: DawTrackImportPayload | null;
+  onConsumePendingImport?: () => void;
 }
 
 const TOTAL_BEATS = 16; // 4 compassos x 4 tempos
@@ -284,7 +301,10 @@ export function DawConsolePanel({
   onChangeBpm,
   onExportWavToAlbum,
   onNotify,
+  pendingImport,
+  onConsumePendingImport,
 }: DawConsolePanelProps) {
+  const { openMenu } = useContextMenu();
   const [tracks, setTracks] = useState<DawTrack[]>(createInitialTracks);
   const [selectedTrackId, setSelectedTrackId] = useState<string>('trk_lead');
   const [subView, setSubView] = useState<'timeline' | 'pianoroll' | 'mixer' | 'automacao'>('timeline');
@@ -294,6 +314,59 @@ export function DawConsolePanel({
   const [playing, setPlaying] = useState(false);
   const [playStep, setPlayStep] = useState(0);
   const [bpmDraft, setBpmDraft] = useState(String(bpm));
+  const lastConsumedImportIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!pendingImport || lastConsumedImportIdRef.current === pendingImport.id) return;
+    lastConsumedImportIdRef.current = pendingImport.id;
+    const palette = ['#06B6D4', '#F59E0B', '#A855F7', '#22C55E', '#EC4899'];
+    const notes: MidiNote[] =
+      pendingImport.notes && pendingImport.notes.length > 0
+        ? pendingImport.notes.map((n) => ({
+            id: generateId('mn'),
+            pitchIdx: Math.max(0, Math.min(PITCH_NAMES.length - 1, n.pitchIdx)),
+            step: Math.max(0, Math.min(TOTAL_BEATS - 1, n.step)),
+            velocity: Math.max(0.2, Math.min(1, n.velocity)),
+          }))
+        : [
+            { id: generateId('mn'), pitchIdx: 0, step: 0, velocity: 0.85 },
+            { id: generateId('mn'), pitchIdx: 5, step: 4, velocity: 0.8 },
+            { id: generateId('mn'), pitchIdx: 7, step: 8, velocity: 0.85 },
+            { id: generateId('mn'), pitchIdx: 3, step: 12, velocity: 0.8 },
+          ];
+    const createdId = generateId('trk');
+    setTracks((prev) => {
+      const created: DawTrack = {
+        id: createdId,
+        name: pendingImport.name,
+        kind: pendingImport.kind,
+        color: pendingImport.color || palette[prev.length % palette.length],
+        patch: pendingImport.patch || (pendingImport.kind === 'audio' ? 'pad' : 'lead'),
+        volume: 0.85,
+        pan: 0,
+        mute: false,
+        solo: false,
+        fxEq: true,
+        fxComp: false,
+        fxReverb: false,
+        automationMode: 'Read',
+        automationPoints: [0.85, 0.85, 0.85, 0.85, 0.85, 0.85, 0.85, 0.85],
+        clipStart: 0,
+        clipLength: 16,
+        showAutomation: false,
+        volumeEnvelope: { start: 0.9, mid: 0.95, end: 0.9 },
+        notes,
+      };
+      const busIdx = prev.findIndex((t) => t.kind === 'bus');
+      if (busIdx === -1) return [...prev, created];
+      return [...prev.slice(0, busIdx), created, ...prev.slice(busIdx)];
+    });
+    setSelectedTrackId(createdId);
+    if (pendingImport.bpm && Number.isFinite(pendingImport.bpm)) {
+      onChangeBpm(Math.max(60, Math.min(200, Math.round(pendingImport.bpm))));
+    }
+    onConsumePendingImport?.();
+  }, [pendingImport, onChangeBpm, onConsumePendingImport]);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
   const activeOscsRef = useRef<Set<OscillatorNode>>(new Set());
@@ -673,10 +746,126 @@ export function DawConsolePanel({
     envDragRef.current = null;
   };
 
+  const openTrackContextMenu = (e: ReactMouseEvent, trk: DawTrack) => {
+    setSelectedTrackId(trk.id);
+    const entries: ContextMenuEntry[] = [
+      {
+        id: 'daw-mute',
+        label: trk.mute ? 'Desativar Mute (M)' : 'Silenciar Pista — Mute (M)',
+        icon: <VolumeX className="w-3.5 h-3.5" />,
+        active: trk.mute,
+        onSelect: () => updateTrack(trk.id, { mute: !trk.mute }),
+      },
+    ];
+    if (trk.kind !== 'bus') {
+      entries.push(
+        {
+          id: 'daw-solo',
+          label: trk.solo ? 'Desativar Solo (S)' : 'Isolar Pista — Solo (S)',
+          icon: <Headphones className="w-3.5 h-3.5" />,
+          active: trk.solo,
+          onSelect: () => updateTrack(trk.id, { solo: !trk.solo }),
+        },
+        {
+          id: 'daw-pianoroll',
+          label: 'Editar no Piano-Roll',
+          icon: <Sliders className="w-3.5 h-3.5" />,
+          onSelect: () => {
+            setSelectedTrackId(trk.id);
+            setSubView('pianoroll');
+          },
+        }
+      );
+    }
+    entries.push({
+      id: 'daw-auto',
+      label: trk.showAutomation ? 'Ocultar Automação de Volume' : 'Mostrar Automação de Volume',
+      icon: <Activity className="w-3.5 h-3.5" />,
+      active: trk.showAutomation,
+      onSelect: () => updateTrack(trk.id, { showAutomation: !trk.showAutomation }),
+    });
+
+    if (trk.kind !== 'bus') {
+      entries.push(
+        { type: 'divider', id: 'daw-div-edit' },
+        {
+          id: 'daw-duplicate',
+          label: 'Duplicar Pista',
+          icon: <Copy className="w-3.5 h-3.5" />,
+          onSelect: () => {
+            const copyId = generateId('trk');
+            const cloned: DawTrack = {
+              ...trk,
+              id: copyId,
+              name: `${trk.name} (Cópia)`,
+              notes: trk.notes.map((n) => ({ ...n, id: generateId('mn') })),
+              automationPoints: [...trk.automationPoints],
+              volumeEnvelope: { ...trk.volumeEnvelope },
+            };
+            setTracks((prev) => {
+              const idx = prev.findIndex((t) => t.id === trk.id);
+              if (idx === -1) return [...prev, cloned];
+              return [...prev.slice(0, idx + 1), cloned, ...prev.slice(idx + 1)];
+            });
+            setSelectedTrackId(copyId);
+            onNotify(`Pista "${trk.name}" duplicada.`);
+          },
+        },
+        {
+          id: 'daw-clear-notes',
+          label: 'Limpar Notas da Pista',
+          icon: <Eraser className="w-3.5 h-3.5" />,
+          onSelect: () => {
+            updateTrack(trk.id, { notes: [] });
+            onNotify(`Notas de "${trk.name}" limpas.`);
+          },
+        }
+      );
+      if (tracks.length > 2) {
+        entries.push({
+          id: 'daw-remove',
+          label: 'Remover Pista',
+          icon: <Trash2 className="w-3.5 h-3.5" />,
+          danger: true,
+          onSelect: () => {
+            setTracks((prev) => {
+              const next = prev.filter((t) => t.id !== trk.id);
+              if (selectedTrackId === trk.id && next[0]) {
+                setSelectedTrackId(next[0].id);
+              }
+              return next;
+            });
+            onNotify(`Pista "${trk.name}" removida.`);
+          },
+        });
+      }
+    }
+
+    entries.push(
+      { type: 'divider', id: 'daw-div-export' },
+      {
+        id: 'daw-render-wav',
+        label: 'Renderizar Mix WAV',
+        icon: <Download className="w-3.5 h-3.5" />,
+        onSelect: () => handleRenderWav(false),
+      }
+    );
+    if (onExportWavToAlbum) {
+      entries.push({
+        id: 'daw-save-vinyl',
+        label: 'Salvar Mix em Álbum Vinil',
+        icon: <Disc3 className="w-3.5 h-3.5" />,
+        onSelect: () => handleRenderWav(true),
+      });
+    }
+
+    openMenu(e, entries, trk.name);
+  };
+
   return (
     <div className="flex flex-col h-full bg-transparent text-xs">
       {/* Transport & Sub-View Toolbar */}
-      <div className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2">
+      <div className="px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -691,13 +880,13 @@ export function DawConsolePanel({
                 stopAllOscillators();
               }
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white font-medium cursor-pointer"
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[var(--cg-accent)] text-white font-medium cursor-pointer shrink-0"
           >
             {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
             <span>{playing ? 'Parar' : 'Tocar DAW'}</span>
           </button>
 
-          <label className="inline-flex items-center gap-1.5 text-[var(--cg-ink-muted)]">
+          <label className="inline-flex items-center gap-1.5 h-8 px-2 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)]">
             <span>BPM</span>
             <input
               type="number"
@@ -717,11 +906,11 @@ export function DawConsolePanel({
                 onChangeBpm(clamped);
                 setBpmDraft(String(clamped));
               }}
-              className="w-16 px-2 py-1 rounded bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] font-mono tabular-nums"
+              className="w-12 bg-transparent text-[var(--cg-ink)] font-mono tabular-nums text-right focus:outline-none"
             />
           </label>
 
-          <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)]">
+          <div className="flex items-center gap-1 p-0.5 h-8 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)]">
             {(
               [
                 ['timeline', 'Timeline / Arranjo'],
@@ -734,7 +923,7 @@ export function DawConsolePanel({
                 key={id}
                 type="button"
                 onClick={() => setSubView(id)}
-                className={`px-2.5 py-1 rounded-md font-medium cursor-pointer ${
+                className={`h-7 px-2.5 rounded-md font-medium cursor-pointer transition-colors ${
                   subView === id
                     ? 'bg-[var(--cg-accent)] text-white'
                     : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
@@ -746,18 +935,18 @@ export function DawConsolePanel({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={addTrack}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
+            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" /> Nova Pista
           </button>
           <button
             type="button"
             onClick={() => handleRenderWav(false)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
+            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" /> Render WAV
           </button>
@@ -765,7 +954,7 @@ export function DawConsolePanel({
             <button
               type="button"
               onClick={() => handleRenderWav(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#EC4899] text-white font-medium hover:bg-[#DB2777] cursor-pointer"
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#EC4899] text-white font-medium hover:bg-[#DB2777] cursor-pointer"
             >
               <Disc3 className="w-3.5 h-3.5" /> Salvar no Vinil
             </button>
@@ -792,6 +981,7 @@ export function DawConsolePanel({
               <div
                 key={trk.id}
                 onClick={() => setSelectedTrackId(trk.id)}
+                onContextMenu={(e) => openTrackContextMenu(e, trk)}
                 className={`p-2 rounded-lg border cursor-pointer space-y-1.5 transition-colors ${
                   isSelected
                     ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)]'
@@ -1009,6 +1199,7 @@ export function DawConsolePanel({
                       <div
                         key={trk.id}
                         onClick={() => setSelectedTrackId(trk.id)}
+                        onContextMenu={(e) => openTrackContextMenu(e, trk)}
                         className={`p-2 space-y-1.5 transition-colors ${
                           trk.id === selectedTrack?.id ? 'bg-[var(--cg-accent-soft)]/30' : ''
                         }`}
@@ -1382,6 +1573,7 @@ export function DawConsolePanel({
                 return (
                   <div
                     key={trk.id}
+                    onContextMenu={(e) => openTrackContextMenu(e, trk)}
                     className={`p-3 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] space-y-3 ${
                       trk.mute || silencedBySolo ? 'opacity-70' : ''
                     }`}

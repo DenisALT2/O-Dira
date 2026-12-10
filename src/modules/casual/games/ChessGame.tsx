@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Clock,
   Crown,
+  Palette,
   RotateCcw,
   Swords,
   Undo2,
@@ -29,20 +31,145 @@ import {
 } from '../../../utils/casualGamesLogic';
 import { casualSfx, isCasualAudioMuted, setCasualAudioMuted } from '../../../utils/casualAudio';
 
+type ChessThemeId = 'madeira' | 'marmore' | 'neon';
+type ChessClockMode = 'livre' | 'blitz5' | 'rapido10';
+type ChessMatchStatus =
+  | 'playing'
+  | 'checkmate_w'
+  | 'checkmate_b'
+  | 'stalemate'
+  | 'timeout_w'
+  | 'timeout_b';
+
+interface ChessBoardTheme {
+  id: ChessThemeId;
+  label: string;
+  swatch: string;
+  frameClass: string;
+  innerBorderClass: string;
+  lightSquare: string;
+  darkSquare: string;
+  lastLight: string;
+  lastDark: string;
+  selectedSquare: string;
+  checkSquare: string;
+  coordOnLight: string;
+  coordOnDark: string;
+  legalDot: string;
+  lastRing: string;
+}
+
+const CHESS_THEMES: Record<ChessThemeId, ChessBoardTheme> = {
+  madeira: {
+    id: 'madeira',
+    label: 'Madeira Nobre',
+    swatch: '#9E6B47',
+    frameClass: 'bg-gradient-to-br from-[#3A2416] via-[#2B1D14] to-[#1D120B] border-[#6E492F]',
+    innerBorderClass: 'border-[#1E130C]',
+    lightSquare: 'bg-[#EADBC0]',
+    darkSquare: 'bg-[#9E6B47]',
+    lastLight: 'bg-[#F3DF82]',
+    lastDark: 'bg-[#C79A3F]',
+    selectedSquare: 'bg-emerald-400/90',
+    checkSquare: 'bg-rose-600',
+    coordOnLight: 'text-[#8C5A37]',
+    coordOnDark: 'text-[#EADBC0]',
+    legalDot: 'bg-zinc-950/35',
+    lastRing: 'ring-amber-300/80',
+  },
+  marmore: {
+    id: 'marmore',
+    label: 'Mármore',
+    swatch: '#94A3B8',
+    frameClass: 'bg-gradient-to-br from-[#334155] via-[#1E293B] to-[#0F172A] border-[#64748B]/70',
+    innerBorderClass: 'border-[#0F172A]',
+    lightSquare: 'bg-[#F1F5F9]',
+    darkSquare: 'bg-[#64748B]',
+    lastLight: 'bg-[#BAE6FD]',
+    lastDark: 'bg-[#38BDF8]/80',
+    selectedSquare: 'bg-teal-400/90',
+    checkSquare: 'bg-rose-600',
+    coordOnLight: 'text-[#475569]',
+    coordOnDark: 'text-[#F1F5F9]',
+    legalDot: 'bg-slate-900/35',
+    lastRing: 'ring-sky-300/90',
+  },
+  neon: {
+    id: 'neon',
+    label: 'Neon',
+    swatch: '#22D3EE',
+    frameClass:
+      'bg-gradient-to-br from-[#13112B] via-[#090B1A] to-[#05060F] border-cyan-400/50 shadow-[0_0_32px_rgba(34,211,238,0.18)]',
+    innerBorderClass: 'border-cyan-500/40',
+    lightSquare: 'bg-[#1D2542]',
+    darkSquare: 'bg-[#0C1124]',
+    lastLight: 'bg-[#2B3E70]',
+    lastDark: 'bg-[#182952]',
+    selectedSquare: 'bg-cyan-400/55',
+    checkSquare: 'bg-fuchsia-600',
+    coordOnLight: 'text-cyan-300/80',
+    coordOnDark: 'text-fuchsia-300/70',
+    legalDot: 'bg-cyan-300/75 shadow-[0_0_8px_rgba(34,211,238,0.8)]',
+    lastRing: 'ring-cyan-300/85',
+  },
+};
+
+const CLOCK_MODES: Array<{ id: ChessClockMode; label: string; seconds: number | null }> = [
+  { id: 'livre', label: 'Livre', seconds: null },
+  { id: 'blitz5', label: 'Blitz 5+0', seconds: 300 },
+  { id: 'rapido10', label: 'Rápido 10+0', seconds: 600 },
+];
+
+function formatClockTime(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
 
 // ========================
 // Crisp Staunton SVG Chess Pieces
 // ========================
-function StauntonPieceSvg({ piece }: { piece: ChessPiece }) {
+function StauntonPieceSvg({
+  piece,
+  neonTheme = false,
+}: {
+  piece: ChessPiece;
+  neonTheme?: boolean;
+}) {
   const isW = piece.color === 'w';
-  const fill = isW ? '#FFFDF7' : '#1E2430';
-  const stroke = isW ? '#292524' : '#E2E8F0';
-  const accent = isW ? '#E7DEC8' : '#334155';
+  const fill = isW
+    ? neonTheme
+      ? '#ECFEFF'
+      : '#FFFDF7'
+    : neonTheme
+      ? '#1E1B4B'
+      : '#1E2430';
+  const stroke = isW
+    ? neonTheme
+      ? '#0891B2'
+      : '#292524'
+    : neonTheme
+      ? '#F472B6'
+      : '#E2E8F0';
+  const accent = isW
+    ? neonTheme
+      ? '#A5F3FC'
+      : '#E7DEC8'
+    : neonTheme
+      ? '#312E81'
+      : '#334155';
 
   return (
     <svg
       viewBox="0 0 45 45"
-      className="w-[82%] h-[82%] drop-shadow-[0_2px_2px_rgba(0,0,0,0.42)] pointer-events-none select-none"
+      className={`w-[82%] h-[82%] pointer-events-none select-none ${
+        neonTheme
+          ? isW
+            ? 'drop-shadow-[0_0_5px_rgba(34,211,238,0.55)]'
+            : 'drop-shadow-[0_0_5px_rgba(244,114,182,0.55)]'
+          : 'drop-shadow-[0_2px_2px_rgba(0,0,0,0.42)]'
+      }`}
       aria-hidden="true"
     >
       {piece.type === 'P' && (
@@ -109,10 +236,12 @@ interface ChessSnapshot {
   notation: string[];
   capturedByWhite: ChessPieceType[];
   capturedByBlack: ChessPieceType[];
+  whiteClock: number;
+  blackClock: number;
 }
 
 // ========================
-// 1. XADREZ PREMIUM
+// 7. XADREZ PREMIUM (Temas Visuais, Destaque Animado, Relógio Blitz/Rápido/Livre)
 // ========================
 export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => void }) {
   const [board, setBoard] = useState<ChessBoard>(() => createInitialChessBoard());
@@ -120,15 +249,28 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
   const [castling, setCastling] = useState<ChessCastlingRights>(() => createInitialCastlingRights());
   const [vsBot, setVsBot] = useState(true);
   const [difficulty, setDifficulty] = useState<ChessDifficulty>('medio');
+  const [themeId, setThemeId] = useState<ChessThemeId>('madeira');
+  const [clockMode, setClockMode] = useState<ChessClockMode>('livre');
+  const [whiteClock, setWhiteClock] = useState<number>(300);
+  const [blackClock, setBlackClock] = useState<number>(300);
   const [selected, setSelected] = useState<[number, number] | null>(null);
   const [lastMove, setLastMove] = useState<ChessMove | null>(null);
+  const [moveAnimSeq, setMoveAnimSeq] = useState(0);
   const [history, setHistory] = useState<ChessSnapshot[]>([]);
   const [notation, setNotation] = useState<string[]>([]);
   const [capturedByWhite, setCapturedByWhite] = useState<ChessPieceType[]>([]);
   const [capturedByBlack, setCapturedByBlack] = useState<ChessPieceType[]>([]);
   const [pendingPromo, setPendingPromo] = useState<{ from: [number, number]; to: [number, number] } | null>(null);
-  const [status, setStatus] = useState<'playing' | 'checkmate_w' | 'checkmate_b' | 'stalemate'>('playing');
+  const [status, setStatus] = useState<ChessMatchStatus>('playing');
   const [muted, setMuted] = useState(isCasualAudioMuted());
+
+  const onWinRef = useRef(onWin);
+  useEffect(() => {
+    onWinRef.current = onWin;
+  }, [onWin]);
+
+  const theme = CHESS_THEMES[themeId];
+  const clockSpec = CLOCK_MODES.find((m) => m.id === clockMode) ?? CLOCK_MODES[0];
 
   const legalMoves = useMemo(() => {
     if (!selected) return [];
@@ -149,7 +291,7 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
           if (nextTurn === 'b') {
             setStatus('checkmate_w');
             casualSfx.victory();
-            onWin();
+            onWinRef.current();
           } else {
             setStatus('checkmate_b');
             casualSfx.defeat();
@@ -165,7 +307,7 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
       }
       return false;
     },
-    [onWin]
+    []
   );
 
   const commitMove = useCallback(
@@ -185,6 +327,8 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
             notation,
             capturedByWhite,
             capturedByBlack,
+            whiteClock,
+            blackClock,
           },
         ]);
       }
@@ -208,13 +352,55 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
       setBoard(nextBoard);
       setCastling(nextCastling);
       setLastMove(move);
+      setMoveAnimSeq((seq) => seq + 1);
       setNotation((prev) => [...prev, note]);
       setSelected(null);
       setTurn(nextTurn);
       checkEndgame(nextBoard, nextTurn, nextCastling);
     },
-    [board, capturedByBlack, capturedByWhite, castling, checkEndgame, lastMove, notation, turn]
+    [
+      blackClock,
+      board,
+      capturedByBlack,
+      capturedByWhite,
+      castling,
+      checkEndgame,
+      lastMove,
+      notation,
+      turn,
+      whiteClock,
+    ]
   );
+
+  // Match clock countdown (starts once first move is made)
+  useEffect(() => {
+    if (clockSpec.seconds === null || status !== 'playing' || notation.length === 0) return;
+
+    const timer = window.setInterval(() => {
+      if (turn === 'w') {
+        setWhiteClock((prev) => {
+          if (prev <= 1) {
+            setStatus('timeout_w');
+            casualSfx.defeat();
+            return 0;
+          }
+          return prev - 1;
+        });
+      } else {
+        setBlackClock((prev) => {
+          if (prev <= 1) {
+            setStatus('timeout_b');
+            casualSfx.victory();
+            onWinRef.current();
+            return 0;
+          }
+          return prev - 1;
+        });
+      }
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [clockSpec.seconds, notation.length, status, turn]);
 
   // Bot turn
   useEffect(() => {
@@ -265,6 +451,8 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
     setNotation(snap.notation);
     setCapturedByWhite(snap.capturedByWhite);
     setCapturedByBlack(snap.capturedByBlack);
+    setWhiteClock(snap.whiteClock);
+    setBlackClock(snap.blackClock);
     setHistory((prev) => prev.slice(0, -1));
     setSelected(null);
     setPendingPromo(null);
@@ -272,7 +460,9 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
     casualSfx.click();
   };
 
-  const resetChess = () => {
+  const resetChess = (nextClockMode?: ChessClockMode) => {
+    const modeToUse = nextClockMode ?? clockMode;
+    const targetSeconds = CLOCK_MODES.find((m) => m.id === modeToUse)?.seconds ?? 300;
     setBoard(createInitialChessBoard());
     setTurn('w');
     setCastling(createInitialCastlingRights());
@@ -283,6 +473,8 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
     setCapturedByWhite([]);
     setCapturedByBlack([]);
     setPendingPromo(null);
+    setWhiteClock(targetSeconds);
+    setBlackClock(targetSeconds);
     setStatus('playing');
     casualSfx.switch();
   };
@@ -294,39 +486,100 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
 
   return (
     <div className="w-full h-full flex items-center justify-center p-4 overflow-y-auto">
+      <style>{`
+        @keyframes chess-piece-pop {
+          0% { transform: scale(0.84) translateY(-4px); opacity: 0.78; }
+          65% { transform: scale(1.06) translateY(0); opacity: 1; }
+          100% { transform: scale(1); opacity: 1; }
+        }
+        @keyframes chess-check-pulse {
+          0%, 100% { box-shadow: inset 0 0 0 2px rgba(254, 205, 211, 0.85), inset 0 0 18px rgba(244, 63, 94, 0.9); }
+          50% { box-shadow: inset 0 0 0 4px rgba(255, 255, 255, 0.95), inset 0 0 26px rgba(225, 29, 72, 1); }
+        }
+        @keyframes chess-last-glow {
+          0% { opacity: 0.95; }
+          100% { opacity: 0.35; }
+        }
+      `}</style>
       <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-[minmax(0,512px)_1fr] gap-5 items-start">
-        {/* Left: Tournament Chess Board */}
-        <div className="relative mx-auto w-full max-w-[512px]">
-          <div className="rounded-2xl p-2.5 bg-[#2B1D14] border-2 border-[#5C3D28] shadow-2xl">
-            <div className="grid grid-cols-8 aspect-square rounded-lg overflow-hidden border border-[#1E130C]">
+        {/* Left: Tournament Chess Board + Optional Clocks */}
+        <div className="relative mx-auto w-full max-w-[512px] space-y-2.5">
+          {clockSpec.seconds !== null && (
+            <div className="flex items-center justify-between gap-2 px-1">
+              <div
+                className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-mono font-bold transition-all ${
+                  turn === 'b' && status === 'playing'
+                    ? blackClock <= 30
+                      ? 'bg-rose-500/20 border-rose-400 text-rose-200 animate-pulse'
+                      : 'bg-amber-500/15 border-amber-400/70 text-amber-200'
+                    : 'bg-[var(--cg-surface)] border-[var(--cg-border)] text-[var(--cg-ink-muted)]'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span>{vsBot ? 'IA (Pretas)' : 'Pretas'}</span>
+                <span className="text-sm font-black">{formatClockTime(blackClock)}</span>
+              </div>
+
+              <div
+                className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-mono font-bold transition-all ${
+                  turn === 'w' && status === 'playing'
+                    ? whiteClock <= 30
+                      ? 'bg-rose-500/20 border-rose-400 text-rose-200 animate-pulse'
+                      : 'bg-emerald-500/15 border-emerald-400/70 text-emerald-200'
+                    : 'bg-[var(--cg-surface)] border-[var(--cg-border)] text-[var(--cg-ink-muted)]'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span>Brancas</span>
+                <span className="text-sm font-black">{formatClockTime(whiteClock)}</span>
+              </div>
+            </div>
+          )}
+
+          <div className={`rounded-2xl p-2.5 border-2 shadow-2xl transition-colors ${theme.frameClass}`}>
+            <div className={`grid grid-cols-8 aspect-square rounded-lg overflow-hidden border ${theme.innerBorderClass}`}>
               {board.map((row, r) =>
                 row.map((cell, c) => {
                   const isLight = (r + c) % 2 === 0;
                   const isSelected = selected?.[0] === r && selected?.[1] === c;
                   const isLegal = legalMoves.some(([mr, mc]) => mr === r && mc === c);
-                  const isLast =
-                    (lastMove?.from[0] === r && lastMove?.from[1] === c) ||
-                    (lastMove?.to[0] === r && lastMove?.to[1] === c);
+                  const isLastFrom = lastMove?.from[0] === r && lastMove?.from[1] === c;
+                  const isLastTo = lastMove?.to[0] === r && lastMove?.to[1] === c;
+                  const isLast = isLastFrom || isLastTo;
                   const isCheckKing =
-                    inCheckColor && cell?.type === 'K' && cell.color === inCheckColor;
+                    inCheckColor !== null && cell?.type === 'K' && cell.color === inCheckColor;
 
-                  let bgClass = isLight ? 'bg-[#EADBC0]' : 'bg-[#9E6B47]';
-                  if (isLast) bgClass = isLight ? 'bg-[#F3E28A]' : 'bg-[#C49A45]';
-                  if (isSelected) bgClass = 'bg-emerald-400/90';
-                  if (isCheckKing) bgClass = 'bg-rose-600';
+                  let bgClass = isLight ? theme.lightSquare : theme.darkSquare;
+                  if (isLast) bgClass = isLight ? theme.lastLight : theme.lastDark;
+                  if (isSelected) bgClass = theme.selectedSquare;
+                  if (isCheckKing) bgClass = theme.checkSquare;
 
                   return (
                     <button
                       key={`${r}-${c}`}
                       type="button"
                       onClick={() => handleSquareClick(r, c)}
-                      className={`relative flex items-center justify-center transition-colors cursor-pointer ${bgClass}`}
+                      style={
+                        isCheckKing
+                          ? { animation: 'chess-check-pulse 1.15s ease-in-out infinite' }
+                          : undefined
+                      }
+                      className={`relative flex items-center justify-center transition-colors duration-200 cursor-pointer ${bgClass}`}
                     >
+                      {/* Subtle Last Move Animated Highlight Ring */}
+                      {isLast && !isSelected && !isCheckKing && (
+                        <span
+                          key={`last-${moveAnimSeq}-${r}-${c}`}
+                          className={`pointer-events-none absolute inset-0.5 rounded-sm ring-2 ring-inset ${theme.lastRing}`}
+                          style={{ animation: 'chess-last-glow 0.7s ease-out forwards' }}
+                        />
+                      )}
+
                       {/* Coordinate labels */}
                       {c === 0 && (
                         <span
                           className={`absolute top-0.5 left-1 text-[9px] font-bold leading-none ${
-                            isLight ? 'text-[#8C5A37]' : 'text-[#EADBC0]'
+                            isLight ? theme.coordOnLight : theme.coordOnDark
                           }`}
                         >
                           {8 - r}
@@ -335,21 +588,33 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
                       {r === 7 && (
                         <span
                           className={`absolute bottom-0.5 right-1 text-[9px] font-bold leading-none ${
-                            isLight ? 'text-[#8C5A37]' : 'text-[#EADBC0]'
+                            isLight ? theme.coordOnLight : theme.coordOnDark
                           }`}
                         >
                           {files[c]}
                         </span>
                       )}
 
-                      {cell && <StauntonPieceSvg piece={cell} />}
+                      {cell && (
+                        <div
+                          key={isLastTo ? `moved-${moveAnimSeq}` : undefined}
+                          className="w-full h-full flex items-center justify-center"
+                          style={
+                            isLastTo
+                              ? { animation: 'chess-piece-pop 240ms cubic-bezier(0.22, 1, 0.36, 1)' }
+                              : undefined
+                          }
+                        >
+                          <StauntonPieceSvg piece={cell} neonTheme={themeId === 'neon'} />
+                        </div>
+                      )}
 
                       {/* Legal move indicator */}
                       {isLegal && !cell && (
-                        <span className="w-3.5 h-3.5 rounded-full bg-zinc-950/35 pointer-events-none" />
+                        <span className={`w-3.5 h-3.5 rounded-full pointer-events-none ${theme.legalDot}`} />
                       )}
                       {isLegal && cell && (
-                        <span className="absolute inset-1 rounded-full border-[3px] border-rose-500/80 pointer-events-none" />
+                        <span className="absolute inset-1 rounded-full border-[3px] border-rose-500/85 pointer-events-none" />
                       )}
                     </button>
                   );
@@ -367,6 +632,7 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
                   {(['Q', 'R', 'B', 'N'] as ChessPieceType[]).map((pt) => (
                     <button
                       key={pt}
+                      type="button"
                       onClick={() => {
                         const move: ChessMove = { ...pendingPromo, promotion: pt };
                         setPendingPromo(null);
@@ -374,7 +640,7 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
                       }}
                       className="w-14 h-14 rounded-xl bg-zinc-800 hover:bg-amber-500/20 border border-white/15 hover:border-amber-400 flex items-center justify-center cursor-pointer"
                     >
-                      <StauntonPieceSvg piece={{ color: turn, type: pt }} />
+                      <StauntonPieceSvg piece={{ color: turn, type: pt }} neonTheme={themeId === 'neon'} />
                     </button>
                   ))}
                 </div>
@@ -395,6 +661,7 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
                 {wins} vitórias
               </span>
               <button
+                type="button"
                 onClick={() => {
                   const next = !muted;
                   setCasualAudioMuted(next);
@@ -408,9 +675,67 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
             </div>
           </div>
 
+          {/* Board Theme Selector */}
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-[11px] text-[var(--cg-ink-muted)] flex items-center gap-1 mr-0.5">
+              <Palette className="w-3 h-3" />
+              Tema:
+            </span>
+            {(Object.keys(CHESS_THEMES) as ChessThemeId[]).map((id) => {
+              const t = CHESS_THEMES[id];
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    setThemeId(id);
+                    casualSfx.click();
+                  }}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold border flex items-center gap-1.5 transition cursor-pointer ${
+                    themeId === id
+                      ? 'bg-amber-500/20 text-amber-200 border-amber-400'
+                      : 'bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] border-[var(--cg-border)] hover:text-[var(--cg-ink)]'
+                  }`}
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-full border border-white/25"
+                    style={{ backgroundColor: t.swatch }}
+                  />
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Clock Mode Selector */}
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-[11px] text-[var(--cg-ink-muted)] flex items-center gap-1 mr-0.5">
+              <Clock className="w-3 h-3" />
+              Relógio:
+            </span>
+            {CLOCK_MODES.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => {
+                  setClockMode(m.id);
+                  resetChess(m.id);
+                }}
+                className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                  clockMode === m.id
+                    ? 'bg-sky-500 text-zinc-950 border-sky-300'
+                    : 'bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] border-[var(--cg-border)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
           {/* Mode & Difficulty */}
           <div className="flex flex-wrap items-center gap-1.5">
             <button
+              type="button"
               onClick={() => {
                 setVsBot((v) => !v);
                 resetChess();
@@ -425,6 +750,7 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
               (['facil', 'medio', 'mestre'] as ChessDifficulty[]).map((d) => (
                 <button
                   key={d}
+                  type="button"
                   onClick={() => {
                     setDifficulty(d);
                     casualSfx.click();
@@ -443,24 +769,28 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
           {/* Status Banner */}
           <div
             className={`rounded-xl px-3 py-2 text-xs font-semibold border ${
-              status === 'checkmate_w'
+              status === 'checkmate_w' || status === 'timeout_b'
                 ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                : status === 'checkmate_b'
-                ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
-                : inCheckColor
-                ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
-                : 'bg-[var(--cg-bg)] border-[var(--cg-border)] text-[var(--cg-ink)]'
+                : status === 'checkmate_b' || status === 'timeout_w'
+                  ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                  : inCheckColor
+                    ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
+                    : 'bg-[var(--cg-bg)] border-[var(--cg-border)] text-[var(--cg-ink)]'
             }`}
           >
             {status === 'checkmate_w'
               ? 'Xeque-Mate! Vitória das Brancas!'
               : status === 'checkmate_b'
-              ? 'Xeque-Mate! Vitória das Pretas.'
-              : status === 'stalemate'
-              ? 'Empate por Afogamento!'
-              : inCheckColor
-              ? `XEQUE no Rei das ${inCheckColor === 'w' ? 'Brancas' : 'Pretas'}!`
-              : `Turno: ${turn === 'w' ? 'Brancas (Você)' : vsBot ? 'IA pensando...' : 'Pretas'}`}
+                ? 'Xeque-Mate! Vitória das Pretas.'
+                : status === 'timeout_b'
+                  ? 'Tempo esgotado das Pretas! Vitória das Brancas!'
+                  : status === 'timeout_w'
+                    ? 'Tempo esgotado das Brancas! Vitória das Pretas.'
+                    : status === 'stalemate'
+                      ? 'Empate por Afogamento!'
+                      : inCheckColor
+                        ? `XEQUE no Rei das ${inCheckColor === 'w' ? 'Brancas' : 'Pretas'}!`
+                        : `Turno: ${turn === 'w' ? 'Brancas (Você)' : vsBot ? 'IA pensando...' : 'Pretas'}`}
           </div>
 
           {/* Captured Material */}
@@ -477,7 +807,7 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
               ) : (
                 capturedByWhite.map((p, idx) => (
                   <div key={idx} className="w-5 h-5">
-                    <StauntonPieceSvg piece={{ color: 'b', type: p }} />
+                    <StauntonPieceSvg piece={{ color: 'b', type: p }} neonTheme={themeId === 'neon'} />
                   </div>
                 ))
               )}
@@ -494,7 +824,7 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
               ) : (
                 capturedByBlack.map((p, idx) => (
                   <div key={idx} className="w-5 h-5">
-                    <StauntonPieceSvg piece={{ color: 'w', type: p }} />
+                    <StauntonPieceSvg piece={{ color: 'w', type: p }} neonTheme={themeId === 'neon'} />
                   </div>
                 ))
               )}
@@ -506,7 +836,7 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
             <div className="text-[11px] font-semibold text-[var(--cg-ink-muted)] mb-1.5">
               Histórico ({notation.length} lances · Roque suportado)
             </div>
-            <div className="h-32 overflow-y-auto grid grid-cols-2 gap-x-3 gap-y-1 text-xs font-mono text-[var(--cg-ink)] pr-1">
+            <div className="h-28 overflow-y-auto grid grid-cols-2 gap-x-3 gap-y-1 text-xs font-mono text-[var(--cg-ink)] pr-1">
               {notation.length === 0 ? (
                 <span className="col-span-2 text-[11px] font-sans text-[var(--cg-ink-muted)]">
                   Mova uma peça branca para começar.
@@ -527,6 +857,7 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
           {/* Actions */}
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={handleUndo}
               disabled={history.length === 0}
               className="flex-1 py-2 rounded-xl bg-[var(--cg-bg)] border border-[var(--cg-border)] text-xs font-semibold text-[var(--cg-ink)] hover:border-[var(--cg-accent)] disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-pointer"
@@ -535,7 +866,8 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
               Desfazer
             </button>
             <button
-              onClick={resetChess}
+              type="button"
+              onClick={() => resetChess()}
               className="flex-1 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -547,6 +879,5 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
     </div>
   );
 }
-
 
 export default ChessGamePanel;

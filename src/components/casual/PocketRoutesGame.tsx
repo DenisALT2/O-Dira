@@ -229,6 +229,132 @@ const BIOME_THEMES: Record<RouteBiome, BiomeTheme> = {
   },
 };
 
+function BiomeBackdropSvg({ biome, horizonColor }: { biome: RouteBiome; horizonColor: string }) {
+  return (
+    <svg
+      className="absolute inset-0 w-full h-full pointer-events-none select-none"
+      viewBox="0 0 640 300"
+      preserveAspectRatio="xMidYMid slice"
+      aria-hidden="true"
+    >
+      {biome === 'forest' && (
+        <g>
+          {/* Filtered canopy sunbeams */}
+          <polygon points="110,0 185,0 130,300 45,300" fill="rgba(254,249,195,0.08)" />
+          <polygon points="360,0 440,0 380,300 280,300" fill="rgba(187,247,208,0.07)" />
+          {/* Distant forest ridge */}
+          <path d="M0 300 L0 195 Q110 155 230 185 T470 170 T640 190 L640 300 Z" fill={horizonColor} opacity="0.55" />
+          {/* Pine & oak silhouettes */}
+          {[35, 115, 205, 430, 520, 595].map((tx, idx) => (
+            <g key={tx} opacity={idx % 2 === 0 ? 0.55 : 0.42}>
+              <rect x={tx - 6} y={185} width={12} height={95} fill="#0F2417" />
+              <polygon points={`${tx},92 ${tx - 38},195 ${tx + 38},195`} fill="#143622" />
+              <polygon points={`${tx},122 ${tx - 44},215 ${tx + 44},215`} fill="#1A472B" />
+            </g>
+          ))}
+          <circle cx="155" cy="140" r="3" fill="#FEF08A" opacity="0.6" />
+          <circle cx="480" cy="115" r="2.5" fill="#A7F3D0" opacity="0.65" />
+          <circle cx="315" cy="95" r="2" fill="#FEF08A" opacity="0.5" />
+        </g>
+      )}
+
+      {biome === 'meadow' && (
+        <g>
+          <circle cx="520" cy="58" r="32" fill="rgba(254,240,138,0.22)" />
+          <circle cx="520" cy="58" r="19" fill="rgba(254,249,195,0.45)" />
+          <ellipse cx="140" cy="58" rx="46" ry="14" fill="rgba(255,255,255,0.12)" />
+          <ellipse cx="320" cy="44" rx="58" ry="16" fill="rgba(255,255,255,0.1)" />
+          <path d="M0 300 L0 198 Q140 142 290 186 T640 174 L640 300 Z" fill={horizonColor} opacity="0.45" />
+          <path d="M0 300 L0 226 Q170 188 350 218 T640 205 L640 300 Z" fill="#173D26" opacity="0.6" />
+        </g>
+      )}
+
+      {biome === 'cave' && (
+        <g>
+          {/* Ceiling stalactites */}
+          <polygon points="0,0 640,0 640,42 575,92 520,38 450,82 390,34 310,98 250,36 165,86 110,30 45,78 0,48" fill="#141110" opacity="0.82" />
+          {/* Cavern walls & stalagmites */}
+          <path d="M0 300 L0 170 L65 215 L125 148 L195 225 L310 192 L435 225 L515 152 L585 205 L640 165 L640 300 Z" fill={horizonColor} opacity="0.72" />
+          {/* Glowing mineral crystals */}
+          <polygon points="82,226 94,186 106,226" fill="#38BDF8" opacity="0.45" />
+          <polygon points="98,228 112,198 122,228" fill="#818CF8" opacity="0.4" />
+          <polygon points="524,218 538,176 550,218" fill="#38BDF8" opacity="0.42" />
+          <polygon points="546,222 558,194 568,222" fill="#A78BFA" opacity="0.38" />
+        </g>
+      )}
+
+      {biome === 'coast' && (
+        <g>
+          {/* Sun & ocean reflection */}
+          <circle cx="320" cy="84" r="34" fill="rgba(254,240,138,0.28)" />
+          <circle cx="320" cy="84" r="20" fill="rgba(254,249,195,0.55)" />
+          {/* Distant island & lighthouse */}
+          <path d="M445 182 Q505 146 575 182 Z" fill="#0F3545" opacity="0.7" />
+          <rect x="506" y="128" width="10" height="36" fill="#E2E8F0" opacity="0.5" />
+          <polygon points="503,128 519,128 511,118" fill="#EF4444" opacity="0.65" />
+          {/* Ocean horizon & shimmering wave bands */}
+          <rect x="0" y="180" width="640" height="120" fill="#0369A1" opacity="0.42" />
+          <path d="M0 205 Q60 195 120 205 T240 205 T360 205 T480 205 T640 205" stroke="rgba(186,230,253,0.32)" strokeWidth="2.5" fill="none" />
+          <path d="M0 232 Q70 222 140 232 T280 232 T420 232 T560 232 T640 232" stroke="rgba(125,211,252,0.25)" strokeWidth="2" fill="none" />
+          <ellipse cx="320" cy="198" rx="52" ry="6" fill="rgba(254,249,195,0.26)" />
+        </g>
+      )}
+
+      {biome === 'electric' && (
+        <g>
+          {/* Power plant silhouette & transmission towers */}
+          <path d="M0 300 L0 196 L95 196 L95 138 L145 138 L145 196 L230 196 L250 118 L295 118 L315 196 L465 196 L465 150 L545 150 L545 196 L640 196 L640 300 Z" fill="#0F172A" opacity="0.72" />
+          {/* Lit industrial windows */}
+          {[106, 122, 478, 496, 514].map((wx) => (
+            <rect key={wx} x={wx} y={162} width={10} height={14} rx="1" fill="#FACC15" opacity="0.55" />
+          ))}
+          {/* High-voltage pylon & crackling arcs */}
+          <path d="M380 196 L396 86 L412 196 M372 114 L420 114 M376 142 L416 142" stroke="#64748B" strokeWidth="2.5" fill="none" opacity="0.65" />
+          <polyline points="295,112 325,94 318,108 352,86 382,102" stroke="#FDE047" strokeWidth="2" fill="none" opacity="0.55" />
+          <polyline points="412,100 444,82 438,98 470,76" stroke="#38BDF8" strokeWidth="1.8" fill="none" opacity="0.5" />
+        </g>
+      )}
+
+      {biome === 'ghost' && (
+        <g>
+          {/* Crescent moon & lavender mist */}
+          <circle cx="515" cy="64" r="24" fill="#E9D5FF" opacity="0.32" />
+          <circle cx="525" cy="58" r="21" fill="#1A1033" opacity="0.92" />
+          <path d="M0 300 L0 198 Q160 165 320 195 T640 185 L640 300 Z" fill={horizonColor} opacity="0.68" />
+          {/* Pokémon Tower spire */}
+          <polygon points="290,192 315,96 340,192" fill="#241540" opacity="0.8" />
+          <rect x="309" y="138" width="12" height="18" rx="5" fill="#C084FC" opacity="0.45" />
+          <ellipse cx="180" cy="225" rx="120" ry="16" fill="rgba(196,181,253,0.12)" />
+        </g>
+      )}
+
+      {biome === 'ice_volcano' && (
+        <g>
+          {/* Volcanic peak & glacial crag */}
+          <polygon points="0,300 0,210 140,104 265,215 390,185 510,96 640,208 640,300" fill={horizonColor} opacity="0.72" />
+          <polygon points="118,122 140,104 162,122 148,136 132,134" fill="#F97316" opacity="0.55" />
+          <polygon points="484,120 510,96 536,120 520,132 500,128" fill="#BAE6FD" opacity="0.5" />
+          <circle cx="145" cy="82" r="3" fill="#FB923C" opacity="0.65" />
+          <circle cx="170" cy="68" r="2.5" fill="#FDE047" opacity="0.55" />
+        </g>
+      )}
+
+      {biome === 'victory' && (
+        <g>
+          {/* Starry Liga Kanto summit */}
+          {[70, 155, 240, 340, 445, 555].map((sx, idx) => (
+            <circle key={sx} cx={sx} cy={35 + (idx % 3) * 24} r={idx % 2 === 0 ? 2 : 1.5} fill="#E0E7FF" opacity="0.65" />
+          ))}
+          <path d="M0 300 L0 188 L120 148 L240 192 L320 135 L400 192 L520 148 L640 188 L640 300 Z" fill={horizonColor} opacity="0.7" />
+          <rect x="278" y="132" width="12" height="72" fill="#312E81" opacity="0.7" />
+          <rect x="350" y="132" width="12" height="72" fill="#312E81" opacity="0.7" />
+          <rect x="270" y="122" width="100" height="12" rx="2" fill="#4338CA" opacity="0.75" />
+        </g>
+      )}
+    </svg>
+  );
+}
+
 function loadSavedGame(): PocketGameState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -280,9 +406,15 @@ export function PocketRoutesGame({
     color: string;
     label: string;
   } | null>(null);
+  const [ballThrowAnim, setBallThrowAnim] = useState<{
+    ballType: 'pokeball' | 'superball' | 'ultraball';
+    phase: 'arc' | 'shake' | 'caught' | 'broke';
+    seq: number;
+  } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const vfxTimerRef = useRef<number | null>(null);
+  const ballThrowTimersRef = useRef<number[]>([]);
   const gameRef = useRef(game);
   gameRef.current = game;
   const visualPosRef = useRef({ x: game.playerX, y: game.playerY, stepPhase: 0 });
@@ -293,6 +425,8 @@ export function PocketRoutesGame({
   useEffect(() => {
     return () => {
       if (vfxTimerRef.current !== null) window.clearTimeout(vfxTimerRef.current);
+      for (const id of ballThrowTimersRef.current) window.clearTimeout(id);
+      ballThrowTimersRef.current = [];
     };
   }, []);
 
@@ -943,7 +1077,7 @@ export function PocketRoutesGame({
   };
 
   const handleThrowBall = (ballType: 'pokeball' | 'superball' | 'ultraball') => {
-    if (!game.battle || game.battle.phase !== 'player_turn') return;
+    if (!game.battle || game.battle.phase !== 'player_turn' || ballThrowAnim) return;
     if (game.battle.kind !== 'wild') {
       setGame((prev) =>
         prev.battle
@@ -971,48 +1105,81 @@ export function PocketRoutesGame({
         ? 'Super Bola'
         : 'Pokébola';
 
-    if (caught) {
-      casualSfx.victory();
-      const caughtIsShiny = wildShinyUid === enemy.uid;
-      triggerVfx('enemy', '#FACC15', caughtIsShiny ? '★ SHINY CAPTURADO!' : 'CAPTURADO!');
-      const caughtIds = Array.from(new Set([...game.caughtIds, enemy.speciesId]));
-      const intoParty = game.party.length < 6;
-      const sp = getSpecies(enemy.speciesId);
-      if (caughtIsShiny) {
-        setShinyReg((prev) => ({
-          uids: prev.uids.includes(enemy.uid) ? prev.uids : [...prev.uids, enemy.uid],
-          speciesIds: prev.speciesIds.includes(enemy.speciesId)
-            ? prev.speciesIds
-            : [...prev.speciesIds, enemy.speciesId],
-        }));
+    // Deduct ball immediately and start throw arc
+    casualSfx.move();
+    const seq = Date.now();
+    setBallThrowAnim({ ballType, phase: 'arc', seq });
+    setGame((prev) =>
+      prev.battle
+        ? {
+            ...prev,
+            inventory: nextInventory,
+            battle: { ...prev.battle, log: `Você arremessou ${ballLabel} em ${enemy.nickname}...` },
+          }
+        : prev
+    );
+
+    const t1 = window.setTimeout(() => {
+      casualSfx.click();
+      setBallThrowAnim({ ballType, phase: 'shake', seq });
+    }, 440);
+
+    const t2 = window.setTimeout(() => {
+      const cur = gameRef.current;
+      if (!cur.battle) {
+        setBallThrowAnim(null);
+        return;
       }
-      setGame({
-        ...game,
-        inventory: nextInventory,
-        caughtIds,
-        party: intoParty ? [...game.party, enemy] : game.party,
-        storage: intoParty ? game.storage : [...game.storage, enemy],
-        battle: {
-          ...game.battle,
-          phase: 'caught',
-          ballShakes: 3,
-          log: `Gotcha! #${String(sp.dexNumber).padStart(3, '0')} ${enemy.nickname}${
-            caughtIsShiny ? ' ★ SHINY' : ''
-          } (Nv.${enemy.level}) foi capturado${
-            intoParty ? ' e entrou na sua equipe!' : ' e salvo no PC Box!'
-          }`,
-        },
-      });
-    } else {
-      casualSfx.flip();
-      triggerVfx('enemy', '#CBD5E1', 'ESCAPOU!');
-      setGame(
-        runEnemyTurn(
-          { ...game, inventory: nextInventory },
-          `Você lançou ${ballLabel}... quase! ${enemy.nickname} escapou!`
-        )
-      );
-    }
+      if (caught) {
+        casualSfx.victory();
+        const caughtIsShiny = wildShinyUid === enemy.uid;
+        setBallThrowAnim({ ballType, phase: 'caught', seq });
+        triggerVfx('enemy', '#FACC15', caughtIsShiny ? '★ SHINY CAPTURADO!' : 'CAPTURADO!');
+        const caughtIds = Array.from(new Set([...cur.caughtIds, enemy.speciesId]));
+        const intoParty = cur.party.length < 6;
+        const sp = getSpecies(enemy.speciesId);
+        if (caughtIsShiny) {
+          setShinyReg((prev) => ({
+            uids: prev.uids.includes(enemy.uid) ? prev.uids : [...prev.uids, enemy.uid],
+            speciesIds: prev.speciesIds.includes(enemy.speciesId)
+              ? prev.speciesIds
+              : [...prev.speciesIds, enemy.speciesId],
+          }));
+        }
+        setGame({
+          ...cur,
+          caughtIds,
+          party: intoParty ? [...cur.party, enemy] : cur.party,
+          storage: intoParty ? cur.storage : [...cur.storage, enemy],
+          battle: {
+            ...cur.battle,
+            phase: 'caught',
+            ballShakes: 3,
+            log: `Gotcha! #${String(sp.dexNumber).padStart(3, '0')} ${enemy.nickname}${
+              caughtIsShiny ? ' ★ SHINY' : ''
+            } (Nv.${enemy.level}) foi capturado${
+              intoParty ? ' e entrou na sua equipe!' : ' e salvo no PC Box!'
+            }`,
+          },
+        });
+        const tClear = window.setTimeout(() => setBallThrowAnim(null), 900);
+        ballThrowTimersRef.current.push(tClear);
+      } else {
+        casualSfx.flip();
+        setBallThrowAnim({ ballType, phase: 'broke', seq });
+        triggerVfx('enemy', '#CBD5E1', 'ESCAPOU!');
+        setGame(
+          runEnemyTurn(
+            cur,
+            `Você lançou ${ballLabel}... quase! ${enemy.nickname} escapou!`
+          )
+        );
+        const tClear = window.setTimeout(() => setBallThrowAnim(null), 420);
+        ballThrowTimersRef.current.push(tClear);
+      }
+    }, 1150);
+
+    ballThrowTimersRef.current.push(t1, t2);
   };
 
   const handleUsePotion = () => {
@@ -1289,23 +1456,35 @@ export function PocketRoutesGame({
               <div
                 className={`relative flex-1 min-h-[290px] rounded-xl border border-white/10 bg-gradient-to-b ${currentTheme.skyGrad} p-4 flex flex-col justify-between overflow-hidden`}
               >
-                {/* Decorative horizon silhouettes */}
-                <svg
-                  className="absolute inset-x-0 bottom-0 w-full h-36 opacity-35 pointer-events-none"
-                  viewBox="0 0 600 120"
-                  preserveAspectRatio="none"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M 0 120 L 0 72 Q 90 36 180 68 T 370 52 T 600 66 L 600 120 Z"
-                    fill={currentTheme.horizonColor}
-                  />
-                </svg>
+                <style>{`
+                  @keyframes pkBallArc {
+                    0% { transform: translate(-240px, 120px) scale(0.65) rotate(0deg); opacity: 0.9; }
+                    45% { transform: translate(-110px, -78px) scale(1.1) rotate(360deg); opacity: 1; }
+                    100% { transform: translate(0px, 6px) scale(0.95) rotate(720deg); opacity: 1; }
+                  }
+                  @keyframes pkBallShake {
+                    0%, 100% { transform: translate(0px, 6px) rotate(0deg); }
+                    20% { transform: translate(-5px, 6px) rotate(-22deg); }
+                    40% { transform: translate(5px, 6px) rotate(22deg); }
+                    60% { transform: translate(-4px, 6px) rotate(-16deg); }
+                    80% { transform: translate(4px, 6px) rotate(16deg); }
+                  }
+                  @keyframes pkStrikeRing {
+                    0% { transform: scale(0.35); opacity: 0.95; }
+                    100% { transform: scale(2.1); opacity: 0; }
+                  }
+                `}</style>
+
+                {/* Illustrated Biome Backdrop */}
+                <BiomeBackdropSvg biome={currentMap.biome} horizonColor={currentTheme.horizonColor} />
 
                 {/* Enemy Row (Status Plate Left + Sprite Right) */}
                 {(() => {
                   const enemyShiny = isMonShiny(enemyMon.uid);
                   const enemySp = getSpecies(enemyMon.speciesId);
+                  const enemyHiddenInBall =
+                    ballThrowAnim &&
+                    (ballThrowAnim.phase === 'shake' || ballThrowAnim.phase === 'caught');
                   return (
                     <div className="relative z-10 flex items-start justify-between gap-4">
                       <div
@@ -1331,7 +1510,7 @@ export function PocketRoutesGame({
                         </div>
                         <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
                           <div
-                            className={`h-full transition-all duration-300 ${hpBarColor(enemyMon.hp, enemyMon.maxHp)}`}
+                            className={`h-full transition-all duration-500 ease-out ${hpBarColor(enemyMon.hp, enemyMon.maxHp)}`}
                             style={{ width: `${Math.max(0, (enemyMon.hp / enemyMon.maxHp) * 100)}%` }}
                           />
                         </div>
@@ -1350,21 +1529,57 @@ export function PocketRoutesGame({
                         <div
                           className={`absolute bottom-1 w-36 h-8 rounded-full bg-gradient-to-b ${currentTheme.platformGrad} border border-white/20 shadow-lg`}
                         />
-                        {enemyShiny && (
+                        {enemyShiny && !enemyHiddenInBall && (
                           <span className="absolute -top-2 -right-2 z-20 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black shadow-lg animate-pulse">
                             <Sparkles className="w-3 h-3" />★ SHINY
                           </span>
                         )}
                         {vfxBurst?.target === 'enemy' && (
+                          <>
+                            <span
+                              aria-hidden="true"
+                              className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-20 h-20 rounded-full z-20 pointer-events-none"
+                              style={{
+                                border: `3px solid ${vfxBurst.color}`,
+                                boxShadow: `0 0 18px ${vfxBurst.color}`,
+                                animation: 'pkStrikeRing 420ms ease-out forwards',
+                              }}
+                            />
+                            <div
+                              className="absolute -top-3 z-20 px-2.5 py-0.5 rounded-md font-mono text-xs font-extrabold text-slate-950 shadow-lg animate-bounce"
+                              style={{ backgroundColor: vfxBurst.color }}
+                            >
+                              {vfxBurst.label}
+                            </div>
+                          </>
+                        )}
+                        {ballThrowAnim && (
                           <div
-                            className="absolute -top-3 z-20 px-2.5 py-0.5 rounded-md font-mono text-xs font-extrabold text-slate-950 shadow-lg animate-bounce"
-                            style={{ backgroundColor: vfxBurst.color }}
+                            key={`${ballThrowAnim.seq}-${ballThrowAnim.phase}`}
+                            className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none"
                           >
-                            {vfxBurst.label}
+                            <div
+                              style={{
+                                animation:
+                                  ballThrowAnim.phase === 'arc'
+                                    ? 'pkBallArc 440ms cubic-bezier(0.22, 0.72, 0.36, 1) forwards'
+                                    : ballThrowAnim.phase === 'shake'
+                                      ? 'pkBallShake 620ms ease-in-out infinite'
+                                      : undefined,
+                              }}
+                              className="relative flex items-center justify-center"
+                            >
+                              <PokeballIconSvg size={44} variant={ballThrowAnim.ballType} />
+                              {ballThrowAnim.phase === 'caught' && (
+                                <Sparkles className="absolute -top-3 -right-3 w-5 h-5 text-amber-300 animate-ping" />
+                              )}
+                            </div>
                           </div>
                         )}
                         <div
-                          className="relative z-10"
+                          className={`relative z-10 transition-all duration-300 ${
+                            enemyHiddenInBall ? 'scale-0 opacity-0' : 'scale-100 opacity-100'
+                          }`}
                           style={
                             enemyShiny
                               ? {
@@ -1397,12 +1612,23 @@ export function PocketRoutesGame({
                           className={`absolute bottom-1 w-40 h-9 rounded-full bg-gradient-to-b ${currentTheme.platformGrad} border border-white/20 shadow-lg`}
                         />
                         {vfxBurst?.target === 'player' && (
-                          <div
-                            className="absolute -top-3 z-20 px-2.5 py-0.5 rounded-md font-mono text-xs font-extrabold text-slate-950 shadow-lg animate-bounce"
-                            style={{ backgroundColor: vfxBurst.color }}
-                          >
-                            {vfxBurst.label}
-                          </div>
+                          <>
+                            <span
+                              aria-hidden="true"
+                              className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-20 h-20 rounded-full z-20 pointer-events-none"
+                              style={{
+                                border: `3px solid ${vfxBurst.color}`,
+                                boxShadow: `0 0 18px ${vfxBurst.color}`,
+                                animation: 'pkStrikeRing 420ms ease-out forwards',
+                              }}
+                            />
+                            <div
+                              className="absolute -top-3 z-20 px-2.5 py-0.5 rounded-md font-mono text-xs font-extrabold text-slate-950 shadow-lg animate-bounce"
+                              style={{ backgroundColor: vfxBurst.color }}
+                            >
+                              {vfxBurst.label}
+                            </div>
+                          </>
                         )}
                         <div
                           className="relative z-10"
@@ -1442,13 +1668,13 @@ export function PocketRoutesGame({
                         </div>
                         <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
                           <div
-                            className={`h-full transition-all duration-300 ${hpBarColor(activeMon.hp, activeMon.maxHp)}`}
+                            className={`h-full transition-all duration-500 ease-out ${hpBarColor(activeMon.hp, activeMon.maxHp)}`}
                             style={{ width: `${Math.max(0, (activeMon.hp / activeMon.maxHp) * 100)}%` }}
                           />
                         </div>
                         <div className="w-full h-1 bg-slate-800 rounded-full overflow-hidden">
                           <div
-                            className="h-full bg-sky-400 transition-all duration-300"
+                            className="h-full bg-sky-400 transition-all duration-500 ease-out"
                             style={{
                               width: `${Math.min(100, (activeMon.xp / Math.max(1, activeMon.xpToNext)) * 100)}%`,
                             }}

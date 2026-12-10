@@ -1,19 +1,23 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import {
   AudioLines,
   Bell,
   Bomb,
   Cloud,
+  Dices,
   Disc3,
   Download,
+  Eraser,
   ExternalLink,
   Flame,
   Folder,
   FolderPlus,
   Footprints,
   Heart,
+  Layers,
   Link2,
   ListMusic,
+  Mic,
   MousePointerClick,
   Music2,
   Pause,
@@ -23,6 +27,7 @@ import {
   SkipBack,
   SkipForward,
   Skull,
+  Sliders,
   Sparkles,
   Square,
   Swords,
@@ -43,29 +48,37 @@ import type {
   SfxIconId,
   StudioProject,
 } from '../../types/vault';
-import { createStudioProject } from '../../utils/craftLogic';
+import { createStudioProject, encodePcmToWav } from '../../utils/craftLogic';
 import {
+  buildDawNotesFromSequencer,
   buildStreamingSearchUrl,
   clampBpm,
   clampSwing,
+  cloneSequencerGrid,
   extractSpotifyEmbedUrl,
   extractYouTubeEmbedUrl,
+  generateRandomRowPattern,
   getScaleNoteForStep,
   getSwingStepDelayMs,
   MUSICAL_SCALES,
+  normalizePcmChannels,
   renderBeatPatternWav,
   renderProceduralSfxWav,
+  SEQUENCER_RHYTHM_PRESETS,
   SFX_DATABASE_PORTALS,
   SFX_ICON_OPTIONS,
   SFX_ONLINE_CATALOG,
   type MusicalScaleId,
   type OnlineSfxCatalogItem,
   type OnlineSfxCategory,
+  type RhythmPresetId,
+  type SequencerRhythmPreset,
 } from '../../utils/musicLogic';
 import { deleteBlob, getBlob, saveBlob, triggerBlobDownload } from '../../store/blobDb';
 import { generateId } from '../../utils/vaultLogic';
+import { useContextMenu, type ContextMenuEntry } from '../ContextMenu';
 import { renderStudioTrackToWav, SoundCraftTab } from '../studio/SoundCraftTab';
-import { DawConsolePanel } from './DawConsolePanel';
+import { DawConsolePanel, type DawTrackImportPayload } from './DawConsolePanel';
 
 interface MusicModuleViewProps {
   data: MusicWorkspaceData;
@@ -204,11 +217,14 @@ export function MusicModuleView({
   onMajorChange,
 }: MusicModuleViewProps) {
   // Studio adapter project for SoundCraftTab
+  const { openMenu } = useContextMenu();
   const [studioProj, setStudioProj] = useState<StudioProject>(() => {
     const p = createStudioProject('music_studio_tmp', 'Estúdio Musical', '1:1');
     return { ...p, activeTab: 'sound' };
   });
-  const [studioSubMode, setStudioSubMode] = useState<'agil' | 'daw'>('agil');
+  const [studioSubMode, setStudioSubMode] = useState<'sequenciador' | 'soundcraft' | 'daw'>('sequenciador');
+  const [activePresetId, setActivePresetId] = useState<RhythmPresetId | null>(null);
+  const [pendingDawImport, setPendingDawImport] = useState<DawTrackImportPayload | null>(null);
   const [bpm, setBpm] = useState(112);
   const [bpmDraft, setBpmDraft] = useState('112');
   const [beatSwing, setBeatSwing] = useState(18); // 0..65%
@@ -364,7 +380,7 @@ export function MusicModuleView({
   }, [stopPreviewAudio]);
 
   useEffect(() => {
-    if (activeTool !== 'estudio' || studioSubMode !== 'agil') {
+    if (activeTool !== 'estudio' || studioSubMode !== 'sequenciador') {
       stopPreviewAudio();
       if (seqCtxRef.current && seqCtxRef.current.state === 'running') {
         void seqCtxRef.current.suspend().catch(() => {});
@@ -652,6 +668,41 @@ export function MusicModuleView({
     onNotify(`Batida exportada em WAV (${safeBpm} BPM · Swing ${safeSwing}%).`);
   };
 
+  const handleApplyRhythmPreset = (preset: SequencerRhythmPreset) => {
+    setBeatGrid(cloneSequencerGrid(preset.grid));
+    setBpm(preset.bpm);
+    setBeatSwing(preset.swing);
+    setBeatScale(preset.scale);
+    setRowVolumes([...preset.volumes]);
+    setRowPans([...preset.pans]);
+    setActivePresetId(preset.id);
+    onNotify(`Preset "${preset.label}" aplicado (${preset.bpm} BPM · Swing ${preset.swing}%).`);
+  };
+
+  const handleClearSequencerRow = (rowIndex: number) => {
+    setBeatGrid((prev) =>
+      prev.map((row, idx) => (idx === rowIndex ? row.map(() => false) : row))
+    );
+    setActivePresetId(null);
+    const label = SEQUENCER_ROW_META[rowIndex]?.label || `Canal ${rowIndex + 1}`;
+    onNotify(`Canal "${label}" limpo.`);
+  };
+
+  const handleRandomizeSequencerRow = (rowIndex: number) => {
+    setBeatGrid((prev) =>
+      prev.map((row, idx) => (idx === rowIndex ? generateRandomRowPattern(rowIndex, row.length) : row))
+    );
+    setActivePresetId(null);
+    const label = SEQUENCER_ROW_META[rowIndex]?.label || `Canal ${rowIndex + 1}`;
+    onNotify(`Ritmo aleatório gerado para "${label}".`);
+  };
+
+  const handleClearAllSequencer = () => {
+    setBeatGrid((prev) => prev.map((row) => row.map(() => false)));
+    setActivePresetId(null);
+    onNotify('Matriz do sequenciador limpa.');
+  };
+
   const handleLoadBeatIntoStudio = async () => {
     stopPreviewAudio();
     const safeBpm = clampBpm(bpm, 112);
@@ -663,12 +714,13 @@ export function MusicModuleView({
       trackPans: rowPans,
     });
     const blobId = generateId('audb');
+    const trackName = `Batida ${safeBpm} BPM (${MUSICAL_SCALES.find((s) => s.id === beatScale)?.label || 'Maior'})`;
     await saveBlob(blobId, blob, { name: 'beat_sintetizado.wav', type: 'audio/wav' });
     setStudioProj((prev) => ({
       ...prev,
       audioTrack: {
         id: generateId('aud'),
-        name: `Batida ${safeBpm} BPM (${MUSICAL_SCALES.find((s) => s.id === beatScale)?.label || 'Maior'})`,
+        name: trackName,
         blobId,
         duration,
         trimStart: 0,
@@ -683,7 +735,443 @@ export function MusicModuleView({
         loop: false,
       },
     }));
-    onNotify('Batida carregada no editor de onda do SoundCraft.');
+    setSaveTrackTitle(trackName);
+    setStudioSubMode('soundcraft');
+    onNotify('Batida enviada para o editor de onda do SoundCraft.');
+  };
+
+  const handleSendBeatToDaw = () => {
+    stopPreviewAudio();
+    const safeBpm = clampBpm(bpm, 112);
+    const presetMeta = activePresetId
+      ? SEQUENCER_RHYTHM_PRESETS.find((p) => p.id === activePresetId)
+      : null;
+    const notes = buildDawNotesFromSequencer(beatGrid, beatScale);
+    const label = presetMeta
+      ? `Seq: ${presetMeta.label} (${safeBpm} BPM)`
+      : `Sequenciador ${safeBpm} BPM`;
+    setPendingDawImport({
+      id: generateId('dawimp'),
+      name: label,
+      kind: 'midi',
+      patch: beatScale === 'lofi' ? 'piano' : 'lead',
+      color: '#EC4899',
+      notes,
+      bpm: safeBpm,
+    });
+    setStudioSubMode('daw');
+    onNotify(`Padrão "${label}" enviado para a DAW Multipista (${notes.length} notas).`);
+  };
+
+  const handleSendSoundCraftToDaw = () => {
+    const track = studioProj.audioTrack;
+    if (!track?.blobId) {
+      onNotify('Importe, grave ou carregue um áudio no SoundCraft antes de enviar para a DAW.');
+      return;
+    }
+    const name = saveTrackTitle.trim() || track.name || 'Áudio SoundCraft';
+    setPendingDawImport({
+      id: generateId('dawimp'),
+      name: `SC: ${name}`,
+      kind: 'audio',
+      patch: 'pad',
+      color: '#06B6D4',
+      bpm: clampBpm(bpm, 112),
+    });
+    setStudioSubMode('daw');
+    onNotify(`"${name}" enviada para a DAW Multipista.`);
+  };
+
+  const normalizeAudioBlob = useCallback(
+    async (
+      blobId: string,
+      fileName: string
+    ): Promise<{ newBlobId: string; duration: number; gainApplied: number } | null> => {
+      const srcBlob = await getBlob(blobId);
+      if (!srcBlob) return null;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return null;
+      const decodeCtx = new AudioCtx();
+      try {
+        const arr = await srcBlob.arrayBuffer();
+        const decoded = await decodeCtx.decodeAudioData(arr.slice(0));
+        const channels: Float32Array[] = [];
+        for (let c = 0; c < decoded.numberOfChannels; c++) {
+          channels.push(decoded.getChannelData(c));
+        }
+        const { channels: normChannels, gainApplied } = normalizePcmChannels(channels, 0.94);
+        const wavBuf = encodePcmToWav(normChannels, decoded.sampleRate);
+        const newBlob = new Blob([wavBuf], { type: 'audio/wav' });
+        const newBlobId = generateId('audn');
+        await saveBlob(newBlobId, newBlob, { name: `${fileName}.wav`, type: 'audio/wav' });
+        return {
+          newBlobId,
+          duration: Number(decoded.duration.toFixed(2)),
+          gainApplied,
+        };
+      } catch {
+        return null;
+      } finally {
+        void decodeCtx.close().catch(() => {});
+      }
+    },
+    []
+  );
+
+  const handleNormalizeSoundCraftAudio = async () => {
+    const track = studioProj.audioTrack;
+    if (!track?.blobId) {
+      onNotify('Carregue ou grave um áudio no SoundCraft antes de normalizar.');
+      return;
+    }
+    const result = await normalizeAudioBlob(track.blobId, saveTrackTitle.trim() || track.name || 'normalizado');
+    if (!result) {
+      onNotify('Não foi possível normalizar este áudio.');
+      return;
+    }
+    setStudioProj((prev) =>
+      prev.audioTrack
+        ? {
+            ...prev,
+            audioTrack: {
+              ...prev.audioTrack,
+              blobId: result.newBlobId,
+              duration: result.duration,
+              trimStart: Math.min(prev.audioTrack.trimStart, Math.max(0, result.duration - 0.05)),
+              trimEnd: Math.min(prev.audioTrack.trimEnd || result.duration, result.duration),
+              gain: 1,
+            },
+          }
+        : prev
+    );
+    onNotify(`Áudio normalizado com sucesso (ganho ${result.gainApplied.toFixed(2)}x).`);
+  };
+
+  const handleOpenTrackInSoundCraft = async (trk: MusicTrack) => {
+    if (!trk.blobId) {
+      onNotify('Apenas faixas com áudio local podem ser abertas no editor SoundCraft.');
+      return;
+    }
+    const blob = await getBlob(trk.blobId);
+    if (!blob) {
+      onNotify('Áudio local da faixa não encontrado neste navegador.');
+      return;
+    }
+    const dur = Math.max(0.5, trk.duration || 30);
+    setStudioProj((prev) => ({
+      ...prev,
+      audioTrack: {
+        id: generateId('aud'),
+        name: trk.title,
+        blobId: trk.blobId!,
+        duration: dur,
+        trimStart: 0,
+        trimEnd: dur,
+        gain: 1,
+        fadeIn: 0,
+        fadeOut: 0.05,
+        speed: 1,
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+        loop: false,
+      },
+    }));
+    setSaveTrackTitle(trk.title);
+    setSaveTrackArtist(trk.artist);
+    onChangeTool('estudio');
+    setStudioSubMode('soundcraft');
+    onNotify(`"${trk.title}" aberta no SoundCraft.`);
+  };
+
+  const handleSendTrackToDaw = (trk: MusicTrack) => {
+    setPendingDawImport({
+      id: generateId('dawimp'),
+      name: trk.title,
+      kind: 'audio',
+      patch: 'pad',
+      color: '#A855F7',
+      bpm: trk.bpm || clampBpm(bpm, 112),
+    });
+    onChangeTool('estudio');
+    setStudioSubMode('daw');
+    onNotify(`Faixa "${trk.title}" enviada para a DAW Multipista.`);
+  };
+
+  const handleNormalizeMusicTrack = async (trk: MusicTrack) => {
+    if (!trk.blobId) {
+      onNotify('Apenas faixas locais podem ser normalizadas.');
+      return;
+    }
+    const result = await normalizeAudioBlob(trk.blobId, trk.title);
+    if (!result) {
+      onNotify('Não foi possível normalizar a faixa.');
+      return;
+    }
+    const oldBlobId = trk.blobId;
+    onUpdateData((prev) => ({
+      ...prev,
+      tracks: prev.tracks.map((t) =>
+        t.id === trk.id ? { ...t, blobId: result.newBlobId, duration: result.duration } : t
+      ),
+    }));
+    if (oldBlobId !== result.newBlobId) {
+      void deleteBlob(oldBlobId);
+    }
+    onMajorChange?.();
+    onNotify(`Faixa "${trk.title}" normalizada (${result.gainApplied.toFixed(2)}x).`);
+  };
+
+  const handleSaveTrackToTargetAlbum = async (trk: MusicTrack) => {
+    const albumId = targetAlbumId || data.albums[0]?.id;
+    if (!albumId) {
+      onNotify('Crie um álbum de vinil primeiro.');
+      return;
+    }
+    let copiedBlobId: string | undefined;
+    if (trk.blobId) {
+      const raw = await getBlob(trk.blobId);
+      if (raw) {
+        copiedBlobId = generateId('trk');
+        await saveBlob(copiedBlobId, raw, { name: `${trk.title}.wav`, type: raw.type || 'audio/wav' });
+      }
+    }
+    const copy: MusicTrack = {
+      ...trk,
+      id: generateId('trk'),
+      albumId,
+      blobId: copiedBlobId,
+      addedAt: new Date().toISOString(),
+    };
+    const albTitle = data.albums.find((a) => a.id === albumId)?.title || 'Álbum Vinil';
+    onUpdateData((prev) => ({
+      ...prev,
+      tracks: [copy, ...prev.tracks],
+      albums: prev.albums.map((a) =>
+        a.id === albumId ? { ...a, trackIds: [copy.id, ...a.trackIds] } : a
+      ),
+    }));
+    onMajorChange?.();
+    onNotify(`"${trk.title}" salva no disco "${albTitle}".`);
+  };
+
+  const handleSaveTrackAsSfx = async (trk: MusicTrack) => {
+    if (!trk.blobId) {
+      onNotify('Apenas faixas locais podem ser salvas como SFX.');
+      return;
+    }
+    const raw = await getBlob(trk.blobId);
+    if (!raw) {
+      onNotify('Áudio local da faixa não encontrado.');
+      return;
+    }
+    const savedBlobId = generateId('sfx');
+    await saveBlob(savedBlobId, raw, { name: `${trk.title}.wav`, type: raw.type || 'audio/wav' });
+    const iconMeta = SFX_ICON_OPTIONS.find((o) => o.id === sfxSaveIcon) || SFX_ICON_OPTIONS[0];
+    const item: SfxAudioItem = {
+      id: generateId('sfx'),
+      name: trk.title,
+      folderId: sfxFolderTarget,
+      iconId: iconMeta.id,
+      color: iconMeta.color,
+      blobId: savedBlobId,
+      duration: Math.max(0.2, trk.duration || 2),
+      source: 'estudio',
+      category: 'Faixa',
+      createdAt: new Date().toISOString(),
+    };
+    onUpdateData((prev) => ({ ...prev, sfxItems: [item, ...prev.sfxItems] }));
+    onMajorChange?.();
+    onNotify(`"${trk.title}" salva em Pastas de SFX.`);
+  };
+
+  const openSequencerRowContextMenu = (e: ReactMouseEvent, rIdx: number) => {
+    const meta = SEQUENCER_ROW_META[rIdx];
+    if (!meta) return;
+    const entries: ContextMenuEntry[] = [
+      {
+        id: `seq-clear-${rIdx}`,
+        label: 'Limpar Canal',
+        icon: <Eraser className="w-3.5 h-3.5" />,
+        onSelect: () => handleClearSequencerRow(rIdx),
+      },
+      {
+        id: `seq-rand-${rIdx}`,
+        label: 'Gerar Ritmo Aleatório',
+        icon: <Dices className="w-3.5 h-3.5" />,
+        onSelect: () => handleRandomizeSequencerRow(rIdx),
+      },
+      { type: 'divider', id: `seq-div-${rIdx}` },
+      {
+        id: `seq-export-${rIdx}`,
+        label: 'Exportar WAV',
+        icon: <Download className="w-3.5 h-3.5" />,
+        onSelect: handleExportBeatWav,
+      },
+      {
+        id: `seq-soundcraft-${rIdx}`,
+        label: 'Enviar para SoundCraft',
+        icon: <Waves className="w-3.5 h-3.5" />,
+        onSelect: () => void handleLoadBeatIntoStudio(),
+      },
+      {
+        id: `seq-daw-${rIdx}`,
+        label: 'Enviar para DAW',
+        icon: <Layers className="w-3.5 h-3.5" />,
+        onSelect: handleSendBeatToDaw,
+      },
+    ];
+    openMenu(e, entries, `Canal · ${meta.label}`);
+  };
+
+  const openSoundCraftContextMenu = (e: ReactMouseEvent) => {
+    const hasAudio = Boolean(studioProj.audioTrack?.blobId);
+    const entries: ContextMenuEntry[] = [
+      {
+        id: 'sc-send-daw',
+        label: 'Enviar Faixa para DAW',
+        icon: <Layers className="w-3.5 h-3.5" />,
+        disabled: !hasAudio,
+        onSelect: handleSendSoundCraftToDaw,
+      },
+      {
+        id: 'sc-normalize',
+        label: 'Normalizar Áudio',
+        icon: <Sliders className="w-3.5 h-3.5" />,
+        disabled: !hasAudio,
+        onSelect: () => void handleNormalizeSoundCraftAudio(),
+      },
+      { type: 'divider', id: 'sc-div-save' },
+      {
+        id: 'sc-save-vinyl',
+        label: 'Salvar em Álbum Vinil',
+        icon: <Disc3 className="w-3.5 h-3.5" />,
+        disabled: !hasAudio,
+        onSelect: () => void handleSaveStudioToAlbum(),
+      },
+      {
+        id: 'sc-save-sfx',
+        label: 'Salvar como SFX',
+        icon: <Folder className="w-3.5 h-3.5" />,
+        disabled: !hasAudio,
+        onSelect: () => void handleSaveStudioAsSfx(),
+      },
+    ];
+    openMenu(e, entries, studioProj.audioTrack?.name || 'SoundCraft');
+  };
+
+  const openTrackContextMenu = (e: ReactMouseEvent, trk: MusicTrack) => {
+    const hasLocal = Boolean(trk.blobId);
+    const entries: ContextMenuEntry[] = [
+      {
+        id: `trk-play-${trk.id}`,
+        label: playingTrackId === trk.id && isPlaying ? 'Pausar Faixa' : 'Tocar Faixa',
+        icon: playingTrackId === trk.id && isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />,
+        onSelect: () => {
+          if (playingTrackId === trk.id && isPlaying) {
+            togglePlayPause();
+          } else {
+            void playTrack(trk);
+          }
+        },
+      },
+      {
+        id: `trk-sc-${trk.id}`,
+        label: 'Abrir no SoundCraft',
+        icon: <Waves className="w-3.5 h-3.5" />,
+        disabled: !hasLocal,
+        onSelect: () => void handleOpenTrackInSoundCraft(trk),
+      },
+      {
+        id: `trk-daw-${trk.id}`,
+        label: 'Enviar Faixa para DAW',
+        icon: <Layers className="w-3.5 h-3.5" />,
+        onSelect: () => handleSendTrackToDaw(trk),
+      },
+      {
+        id: `trk-norm-${trk.id}`,
+        label: 'Normalizar Áudio',
+        icon: <Sliders className="w-3.5 h-3.5" />,
+        disabled: !hasLocal,
+        onSelect: () => void handleNormalizeMusicTrack(trk),
+      },
+      { type: 'divider', id: `trk-div1-${trk.id}` },
+      {
+        id: `trk-vinyl-${trk.id}`,
+        label: 'Salvar em Álbum Vinil',
+        icon: <Disc3 className="w-3.5 h-3.5" />,
+        onSelect: () => void handleSaveTrackToTargetAlbum(trk),
+      },
+      {
+        id: `trk-sfx-${trk.id}`,
+        label: 'Salvar como SFX',
+        icon: <Folder className="w-3.5 h-3.5" />,
+        disabled: !hasLocal,
+        onSelect: () => void handleSaveTrackAsSfx(trk),
+      },
+      { type: 'divider', id: `trk-div2-${trk.id}` },
+      {
+        id: `trk-del-${trk.id}`,
+        label: 'Remover Faixa',
+        icon: <Trash2 className="w-3.5 h-3.5" />,
+        danger: true,
+        onSelect: () => {
+          if (trk.blobId) void deleteBlob(trk.blobId);
+          onUpdateData((prev) => ({
+            ...prev,
+            tracks: prev.tracks.filter((t) => t.id !== trk.id),
+            albums: prev.albums.map((a) => ({
+              ...a,
+              trackIds: a.trackIds.filter((id) => id !== trk.id),
+            })),
+            playlists: prev.playlists.map((p) => ({
+              ...p,
+              trackIds: p.trackIds.filter((id) => id !== trk.id),
+            })),
+          }));
+          onNotify(`Faixa "${trk.title}" removida.`);
+        },
+      },
+    ];
+    openMenu(e, entries, trk.title);
+  };
+
+  const openAlbumContextMenu = (e: ReactMouseEvent, alb: MusicAlbum) => {
+    const albumTracks = data.tracks.filter((t) => t.albumId === alb.id);
+    const entries: ContextMenuEntry[] = [
+      {
+        id: `alb-play-${alb.id}`,
+        label: 'Tocar Álbum Vinil',
+        icon: <Play className="w-3.5 h-3.5" />,
+        disabled: albumTracks.length === 0,
+        onSelect: () => {
+          setSelectedPlaylistId(null);
+          setSelectedAlbumId(alb.id);
+          if (albumTracks[0]) void playTrack(albumTracks[0]);
+        },
+      },
+      {
+        id: `alb-target-${alb.id}`,
+        label: 'Usar como Destino no Estúdio',
+        icon: <Disc3 className="w-3.5 h-3.5" />,
+        onSelect: () => {
+          setTargetAlbumId(alb.id);
+          onNotify(`"${alb.title}" definido como álbum de destino no Estúdio.`);
+        },
+      },
+      {
+        id: `alb-daw-${alb.id}`,
+        label: 'Enviar Faixa para DAW',
+        icon: <Layers className="w-3.5 h-3.5" />,
+        disabled: albumTracks.length === 0,
+        onSelect: () => {
+          if (albumTracks[0]) handleSendTrackToDaw(albumTracks[0]);
+        },
+      },
+    ];
+    openMenu(e, entries, alb.title);
   };
 
   const handleSaveStudioToAlbum = async () => {
@@ -822,7 +1310,8 @@ export function MusicModuleView({
     }));
     setSaveTrackTitle(item.name);
     onChangeTool('estudio');
-    onNotify(`"${item.name}" aberto no Estúdio para edição.`);
+    setStudioSubMode('soundcraft');
+    onNotify(`"${item.name}" aberto no SoundCraft para edição.`);
   };
 
   const handleSaveCatalogSfxToFolder = async (item: OnlineSfxCatalogItem) => {
@@ -1056,46 +1545,59 @@ export function MusicModuleView({
       {/* Main Content */}
       <div className="flex-1 min-h-0 overflow-y-auto">
         {activeTool === 'estudio' && (
-          <div className={studioSubMode === 'daw' ? 'h-full flex flex-col' : 'min-h-full flex flex-col'}>
-            <div className="px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-xs">
-                <button
-                  type="button"
-                  onClick={() => setStudioSubMode('agil')}
-                  className={`px-2.5 py-1 rounded-md font-medium cursor-pointer ${
-                    studioSubMode === 'agil'
-                      ? 'bg-[var(--cg-accent)] text-white'
-                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                  }`}
-                >
-                  Sequenciador &amp; SoundCraft
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStudioSubMode('daw')}
-                  className={`px-2.5 py-1 rounded-md font-medium cursor-pointer ${
-                    studioSubMode === 'daw'
-                      ? 'bg-[var(--cg-accent)] text-white'
-                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                  }`}
-                >
-                  DAW Multipista &amp; Piano-Roll
-                </button>
+          <div className={studioSubMode === 'daw' || studioSubMode === 'soundcraft' ? 'h-full flex flex-col' : 'min-h-full flex flex-col'}>
+            {/* 3 Dedicated Studio Sub-Tabs Bar */}
+            <div className="px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div
+                role="tablist"
+                aria-label="Sub-módulos do Estúdio Musical"
+                className="flex flex-wrap items-center gap-1 p-0.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-xs"
+              >
+                {(
+                  [
+                    { id: 'sequenciador', label: 'Sequenciador', icon: AudioLines },
+                    { id: 'soundcraft', label: 'SoundCraft (Estúdio de Áudio)', icon: Waves },
+                    { id: 'daw', label: 'DAW Multipista & Piano-Roll', icon: Layers },
+                  ] as const
+                ).map(({ id, label, icon: Icon }) => {
+                  const active = studioSubMode === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setStudioSubMode(id)}
+                      className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-md font-medium cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-[var(--cg-accent)] text-white shadow-sm'
+                          : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
               </div>
-              <span className="text-[11px] text-[var(--cg-ink-muted)] hidden sm:inline">
-                {studioSubMode === 'daw'
-                  ? 'Console de Mixagem, Automação e MIDI Web Audio'
-                  : 'Batidas rápidas, gravação e edição de áudio'}
+              <span className="text-[11px] text-[var(--cg-ink-muted)] hidden xl:inline">
+                {studioSubMode === 'sequenciador'
+                  ? 'Matriz rítmica e melódica de 16 passos · presets, swing e escalas'
+                  : studioSubMode === 'soundcraft'
+                  ? 'Importe MP3/WAV/OGG, grave microfone, corte, fade e EQ de 3 bandas'
+                  : 'Console multipista com régua de compassos, Solo/Mute, automação e Piano-Roll'}
               </span>
             </div>
 
-            {/* Keep DAW mounted when switching sub-modes so user's MIDI tracks are never wiped */}
+            {/* Aba 3 — DAW Multipista & Piano-Roll (kept mounted so user's MIDI tracks are never wiped) */}
             <div className={studioSubMode === 'daw' ? 'flex-1 min-h-0 flex flex-col' : 'hidden'}>
               <DawConsolePanel
                 active={activeTool === 'estudio' && studioSubMode === 'daw'}
                 bpm={bpm}
                 onChangeBpm={(next) => setBpm(clampBpm(next, 112))}
                 onNotify={onNotify}
+                pendingImport={pendingDawImport}
+                onConsumePendingImport={() => setPendingDawImport(null)}
                 onExportWavToAlbum={async (wavBlob, title) => {
                   const albumId = targetAlbumId || data.albums[0]?.id;
                   if (!albumId) {
@@ -1127,21 +1629,68 @@ export function MusicModuleView({
               />
             </div>
 
-            {studioSubMode === 'agil' && (
-              <div className="flex-1 flex flex-col">
-                {/* Quick save & Sequencer Strip */}
-                <div className="p-4 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] space-y-3 shrink-0">
+            {/* Aba 1 — Sequenciador (Dedicated 16-Step Matrix, Presets, Swing, Scale, Volume/Pan, WAV & Direct Send) */}
+            {studioSubMode === 'sequenciador' && (
+              <div className="flex-1 p-5 max-w-6xl w-full mx-auto space-y-5">
+                {/* Header & Transport Controls */}
+                <div className="rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-4 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h2 className="text-sm font-semibold text-[var(--cg-ink)]">
-                        Sequenciador de Batidas &amp; Estúdio SoundCraft
+                      <h2 className="text-base font-semibold text-[var(--cg-ink)]">
+                        Sequenciador Rítmico &amp; Melódico (16 Passos)
                       </h2>
                       <p className="text-xs text-[var(--cg-ink-muted)]">
-                        Crie ritmos sintetizados, grave microfone ou edite qualquer faixa com ganho, EQ e corte.
+                        Programe batidas e linhas melódicas com swing, escala musical, volume/pan por canal e presets prontos. Clique direito em um canal para opções rápidas.
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <label className="inline-flex items-center gap-1.5 text-xs text-[var(--cg-ink-muted)]">
+                      <button
+                        type="button"
+                        onClick={handlePreviewBeat}
+                        className={`inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-medium rounded-lg border cursor-pointer transition-colors ${
+                          beatPreviewPlaying
+                            ? 'border-[#EC4899] bg-[#EC4899]/15 text-[#F472B6]'
+                            : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]'
+                        }`}
+                      >
+                        {beatPreviewPlaying ? <Square className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                        <span>{beatPreviewPlaying ? 'Parar batida' : 'Ouvir batida'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleExportBeatWav}
+                        title="Baixar batida diretamente em arquivo .WAV"
+                        className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[#EC4899] cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Exportar .WAV</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => void handleLoadBeatIntoStudio()}
+                        className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-medium rounded-lg bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)] cursor-pointer"
+                      >
+                        <Waves className="w-3.5 h-3.5" />
+                        <span>Enviar para SoundCraft</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleSendBeatToDaw}
+                        className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-medium rounded-lg bg-[#EC4899] text-white hover:bg-[#DB2777] cursor-pointer"
+                      >
+                        <Layers className="w-3.5 h-3.5" />
+                        <span>Enviar para DAW</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* BPM, Swing, Scale & Rhythm Presets Bar */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--cg-border)]">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-xs text-[var(--cg-ink-muted)]">
                         <span>BPM</span>
                         <input
                           type="number"
@@ -1161,13 +1710,13 @@ export function MusicModuleView({
                             setBpm(next);
                             setBpmDraft(String(next));
                           }}
-                          className="w-16 px-2 py-1 rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] text-xs font-mono"
+                          className="w-12 bg-transparent text-[var(--cg-ink)] text-xs font-mono tabular-nums text-right focus:outline-none"
                         />
                       </label>
 
                       <label
                         title="Atraso de Swing nos tempos ímpares (0% a 65%)"
-                        className="inline-flex items-center gap-1.5 text-xs text-[var(--cg-ink-muted)] px-2 py-1 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)]"
+                        className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-xs text-[var(--cg-ink-muted)]"
                       >
                         <span>Swing</span>
                         <input
@@ -1178,196 +1727,260 @@ export function MusicModuleView({
                           value={beatSwing}
                           onChange={(e) => setBeatSwing(clampSwing(Number(e.target.value)))}
                           aria-label="Swing do sequenciador"
-                          className="w-16 accent-[#EC4899]"
+                          className="w-20 accent-[#EC4899]"
                         />
-                        <span className="font-mono tabular-nums text-[var(--cg-ink)] w-7 text-right">
+                        <span className="font-mono tabular-nums text-[var(--cg-ink)] w-8 text-right">
                           {beatSwing}%
                         </span>
                       </label>
 
-                      <label className="inline-flex items-center gap-1.5 text-xs text-[var(--cg-ink-muted)]">
+                      <label className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-xs text-[var(--cg-ink-muted)]">
                         <span>Escala</span>
                         <select
                           value={beatScale}
                           onChange={(e) => setBeatScale(e.target.value as MusicalScaleId)}
                           aria-label="Escala Musical"
-                          className="px-2 py-1 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] text-xs"
+                          className="bg-transparent text-[var(--cg-ink)] text-xs focus:outline-none"
                         >
                           {MUSICAL_SCALES.map((sc) => (
-                            <option key={sc.id} value={sc.id}>
+                            <option key={sc.id} value={sc.id} className="bg-[#0E1116] text-white">
                               {sc.label}
                             </option>
                           ))}
                         </select>
                       </label>
-
-                      <button
-                        type="button"
-                        onClick={handlePreviewBeat}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border cursor-pointer transition-colors ${
-                          beatPreviewPlaying
-                            ? 'border-[#EC4899] bg-[#EC4899]/15 text-[#F472B6]'
-                            : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]'
-                        }`}
-                      >
-                        {beatPreviewPlaying ? <Square className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                        {beatPreviewPlaying ? 'Parar batida' : 'Ouvir batida'}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={handleExportBeatWav}
-                        title="Baixar batida diretamente em arquivo .WAV"
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[#EC4899] cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        Exportar .WAV
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => void handleLoadBeatIntoStudio()}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)] cursor-pointer"
-                      >
-                        <AudioLines className="w-3.5 h-3.5" />
-                        Enviar para SoundCraft
-                      </button>
                     </div>
-                  </div>
 
-                  {/* 5x16 Step Matrix with Per-Row Volume & Pan (StereoPannerNode) */}
-                  <div className="overflow-x-auto">
-                    <div className="min-w-[720px] space-y-1.5">
-                      {SEQUENCER_ROW_META.map((rowMeta, rIdx) => {
-                        const vol = rowVolumes[rIdx] ?? 0.85;
-                        const pan = rowPans[rIdx] ?? 0;
-                        const panLabel =
-                          pan === 0
-                            ? 'C'
-                            : pan < 0
-                            ? `L${Math.round(-pan * 100)}`
-                            : `R${Math.round(pan * 100)}`;
+                    {/* 5 Rhythm Presets */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-medium text-[var(--cg-ink-muted)] mr-1">
+                        Presets:
+                      </span>
+                      {SEQUENCER_RHYTHM_PRESETS.map((preset) => {
+                        const isActive = activePresetId === preset.id;
                         return (
-                          <div key={rowMeta.id} className="flex items-center gap-2">
-                            <span className="w-16 text-[11px] font-medium text-[var(--cg-ink-muted)] shrink-0 truncate">
-                              {rowMeta.label}
-                            </span>
-
-                            {/* Individual Row Volume & Pan Controls */}
-                            <div className="flex items-center gap-2 shrink-0 px-2 py-0.5 rounded bg-[var(--cg-bg)] border border-[var(--cg-border)]">
-                              <label
-                                title={`Volume de ${rowMeta.label}: ${Math.round(vol * 100)}%`}
-                                className="inline-flex items-center gap-1 text-[10px] text-[var(--cg-ink-muted)]"
-                              >
-                                <Volume2 className="w-3 h-3 shrink-0" />
-                                <input
-                                  type="range"
-                                  min={0}
-                                  max={1.2}
-                                  step={0.05}
-                                  value={vol}
-                                  aria-label={`Volume ${rowMeta.label}`}
-                                  onChange={(e) => {
-                                    const nextVal = Number(e.target.value);
-                                    setRowVolumes((prev) =>
-                                      prev.map((v, idx) => (idx === rIdx ? nextVal : v))
-                                    );
-                                  }}
-                                  className="w-12 accent-[var(--cg-accent)]"
-                                />
-                              </label>
-                              <label
-                                title={`Pan de ${rowMeta.label}: ${panLabel}`}
-                                className="inline-flex items-center gap-1 text-[10px] text-[var(--cg-ink-muted)]"
-                              >
-                                <span className="font-mono text-[9px] w-6 text-right tabular-nums">
-                                  {panLabel}
-                                </span>
-                                <input
-                                  type="range"
-                                  min={-1}
-                                  max={1}
-                                  step={0.05}
-                                  value={pan}
-                                  aria-label={`Pan ${rowMeta.label}`}
-                                  onChange={(e) => {
-                                    const nextPan = Number(e.target.value);
-                                    setRowPans((prev) =>
-                                      prev.map((p, idx) => (idx === rIdx ? nextPan : p))
-                                    );
-                                  }}
-                                  className="w-11 accent-[#EC4899]"
-                                />
-                              </label>
-                            </div>
-
-                            <div className="grid grid-cols-16 gap-1 flex-1">
-                              {beatGrid[rIdx].map((active, cIdx) => {
-                                const isCurrentCol = beatPlayStep === cIdx;
-                                const noteHint = rowMeta.melodic
-                                  ? getScaleNoteForStep(beatScale, rIdx === 3 ? 0 : 1, cIdx).note
-                                  : null;
-                                return (
-                                  <button
-                                    key={cIdx}
-                                    type="button"
-                                    title={
-                                      noteHint
-                                        ? `${rowMeta.label} · Passo ${cIdx + 1} (${noteHint})`
-                                        : `${rowMeta.label} · Passo ${cIdx + 1}`
-                                    }
-                                    aria-label={`${rowMeta.label} passo ${cIdx + 1}`}
-                                    onClick={() =>
-                                      setBeatGrid((prev) =>
-                                        prev.map((row, r) =>
-                                          r === rIdx ? row.map((v, c) => (c === cIdx ? !v : v)) : row
-                                        )
-                                      )
-                                    }
-                                    className={`h-5 rounded transition-colors cursor-pointer ${
-                                      active
-                                        ? isCurrentCol
-                                          ? 'bg-[#F472B6] border border-white shadow-[0_0_8px_rgba(244,114,182,0.8)]'
-                                          : rowMeta.melodic
-                                          ? 'bg-[#8B5CF6] border border-[#A78BFA]'
-                                          : 'bg-[#EC4899] border border-[#F472B6]'
-                                        : isCurrentCol
-                                        ? 'bg-white/15 border border-white/40'
-                                        : cIdx % 4 === 0
-                                        ? 'bg-[#1D2430] border border-[#2D3647]'
-                                        : 'bg-[#12161E] border border-[#222936]'
-                                    }`}
-                                  />
-                                );
-                              })}
-                            </div>
-                          </div>
+                          <button
+                            key={preset.id}
+                            type="button"
+                            title={`${preset.label} (${preset.bpm} BPM · ${preset.description})`}
+                            onClick={() => handleApplyRhythmPreset(preset)}
+                            className={`inline-flex items-center h-8 px-2.5 text-xs rounded-lg border cursor-pointer transition-colors ${
+                              isActive
+                                ? 'border-[#EC4899] bg-[#EC4899]/15 text-[#F472B6] font-medium'
+                                : 'border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)]'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
                         );
                       })}
+                      <button
+                        type="button"
+                        onClick={handleClearAllSequencer}
+                        title="Limpar todos os canais da matriz"
+                        className="inline-flex items-center gap-1 h-8 px-2.5 text-xs rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] hover:text-[#FCA5A5] hover:border-[#FCA5A5]/50 cursor-pointer"
+                      >
+                        <Eraser className="w-3.5 h-3.5" />
+                        <span>Limpar</span>
+                      </button>
                     </div>
                   </div>
+                </div>
 
-                  {/* Save output controls */}
-                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--cg-border)]">
+                {/* 5x16 Step Matrix with Bar/Step Ruler, Per-Channel Volume/Pan & Context Menu */}
+                <div className="rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-4 overflow-x-auto">
+                  <div className="min-w-[780px] space-y-2">
+                    {/* Step Ruler Header */}
+                    <div className="flex items-center gap-2 pb-1.5 border-b border-[var(--cg-border)]">
+                      <span className="w-20 text-[10px] font-mono uppercase tracking-wider text-[var(--cg-ink-muted)] shrink-0">
+                        Canal
+                      </span>
+                      <span className="w-[184px] text-[10px] font-mono uppercase tracking-wider text-[var(--cg-ink-muted)] shrink-0 text-center">
+                        Vol / Pan
+                      </span>
+                      <div className="grid grid-cols-16 gap-1.5 flex-1">
+                        {Array.from({ length: 16 }).map((_, stepIdx) => {
+                          const isBeatStart = stepIdx % 4 === 0;
+                          const isCurrent = beatPlayStep === stepIdx;
+                          return (
+                            <div
+                              key={stepIdx}
+                              className={`text-center text-[10px] font-mono py-0.5 rounded ${
+                                isCurrent
+                                  ? 'bg-[#EC4899]/30 text-white font-semibold'
+                                  : isBeatStart
+                                  ? 'bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] font-semibold'
+                                  : 'text-[var(--cg-ink-muted)]'
+                              }`}
+                            >
+                              {stepIdx + 1}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* 5 Channels */}
+                    {SEQUENCER_ROW_META.map((rowMeta, rIdx) => {
+                      const vol = rowVolumes[rIdx] ?? 0.85;
+                      const pan = rowPans[rIdx] ?? 0;
+                      const panLabel =
+                        pan === 0
+                          ? 'C'
+                          : pan < 0
+                          ? `L${Math.round(-pan * 100)}`
+                          : `R${Math.round(pan * 100)}`;
+                      return (
+                        <div
+                          key={rowMeta.id}
+                          onContextMenu={(e) => openSequencerRowContextMenu(e, rIdx)}
+                          className="flex items-center gap-2 py-1 px-1 rounded-lg hover:bg-[var(--cg-surface-soft)]/50 transition-colors"
+                        >
+                          <div className="w-20 shrink-0 flex items-center justify-between gap-1">
+                            <span className="text-xs font-medium text-[var(--cg-ink)] truncate">
+                              {rowMeta.label}
+                            </span>
+                            <button
+                              type="button"
+                              title={`Gerar ritmo aleatório em ${rowMeta.label}`}
+                              aria-label={`Aleatorizar ${rowMeta.label}`}
+                              onClick={() => handleRandomizeSequencerRow(rIdx)}
+                              className="p-1 rounded text-[var(--cg-ink-muted)] hover:text-[#F472B6] cursor-pointer"
+                            >
+                              <Dices className="w-3 h-3" />
+                            </button>
+                          </div>
+
+                          {/* Individual Row Volume & Pan Controls */}
+                          <div className="w-[184px] flex items-center justify-between gap-2 shrink-0 h-8 px-2 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)]">
+                            <label
+                              title={`Volume de ${rowMeta.label}: ${Math.round(vol * 100)}%`}
+                              className="inline-flex items-center gap-1 text-[10px] text-[var(--cg-ink-muted)]"
+                            >
+                              <Volume2 className="w-3 h-3 shrink-0" />
+                              <input
+                                type="range"
+                                min={0}
+                                max={1.2}
+                                step={0.05}
+                                value={vol}
+                                aria-label={`Volume ${rowMeta.label}`}
+                                onChange={(e) => {
+                                  const nextVal = Number(e.target.value);
+                                  setRowVolumes((prev) =>
+                                    prev.map((v, idx) => (idx === rIdx ? nextVal : v))
+                                  );
+                                }}
+                                className="w-12 accent-[var(--cg-accent)]"
+                              />
+                            </label>
+                            <label
+                              title={`Pan de ${rowMeta.label}: ${panLabel}`}
+                              className="inline-flex items-center gap-1 text-[10px] text-[var(--cg-ink-muted)]"
+                            >
+                              <span className="font-mono text-[9px] w-6 text-right tabular-nums">
+                                {panLabel}
+                              </span>
+                              <input
+                                type="range"
+                                min={-1}
+                                max={1}
+                                step={0.05}
+                                value={pan}
+                                aria-label={`Pan ${rowMeta.label}`}
+                                onChange={(e) => {
+                                  const nextPan = Number(e.target.value);
+                                  setRowPans((prev) =>
+                                    prev.map((p, idx) => (idx === rIdx ? nextPan : p))
+                                  );
+                                }}
+                                className="w-11 accent-[#EC4899]"
+                              />
+                            </label>
+                          </div>
+
+                          <div className="grid grid-cols-16 gap-1.5 flex-1">
+                            {beatGrid[rIdx].map((active, cIdx) => {
+                              const isCurrentCol = beatPlayStep === cIdx;
+                              const noteHint = rowMeta.melodic
+                                ? getScaleNoteForStep(beatScale, rIdx === 3 ? 0 : 1, cIdx).note
+                                : null;
+                              return (
+                                <button
+                                  key={cIdx}
+                                  type="button"
+                                  title={
+                                    noteHint
+                                      ? `${rowMeta.label} · Passo ${cIdx + 1} (${noteHint})`
+                                      : `${rowMeta.label} · Passo ${cIdx + 1}`
+                                  }
+                                  aria-label={`${rowMeta.label} passo ${cIdx + 1}`}
+                                  onClick={() => {
+                                    setActivePresetId(null);
+                                    setBeatGrid((prev) =>
+                                      prev.map((row, r) =>
+                                        r === rIdx ? row.map((v, c) => (c === cIdx ? !v : v)) : row
+                                      )
+                                    );
+                                  }}
+                                  className={`h-8 rounded-md transition-colors cursor-pointer flex items-center justify-center text-[9px] font-mono ${
+                                    active
+                                      ? isCurrentCol
+                                        ? 'bg-[#F472B6] border border-white text-white shadow-[0_0_10px_rgba(244,114,182,0.85)]'
+                                        : rowMeta.melodic
+                                        ? 'bg-[#8B5CF6] border border-[#A78BFA] text-white/90'
+                                        : 'bg-[#EC4899] border border-[#F472B6] text-white/90'
+                                      : isCurrentCol
+                                      ? 'bg-white/15 border border-white/40'
+                                      : cIdx % 4 === 0
+                                      ? 'bg-[#1D2430] border border-[#2D3647] hover:border-[#475569]'
+                                      : 'bg-[#12161E] border border-[#222936] hover:border-[#334155]'
+                                  }`}
+                                >
+                                  {active && noteHint ? noteHint : ''}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Aba 2 — SoundCraft (Dedicated Audio Studio: Import, Mic Record, Waveform, Trim, Fade, 3-Band EQ, Save to Vinyl/SFX) */}
+            {studioSubMode === 'soundcraft' && (
+              <div className="flex-1 min-h-0 flex flex-col">
+                <div
+                  onContextMenu={openSoundCraftContextMenu}
+                  className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--cg-ink)] mr-1">
+                      <Mic className="w-3.5 h-3.5 text-[#EC4899]" />
+                      <span>Destino SoundCraft</span>
+                    </span>
                     <input
                       type="text"
                       value={saveTrackTitle}
                       onChange={(e) => setSaveTrackTitle(e.target.value)}
                       placeholder="Nome da faixa ou SFX"
-                      className="px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] w-44"
+                      className="h-8 px-2.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] w-44"
                     />
                     <input
                       type="text"
                       value={saveTrackArtist}
                       onChange={(e) => setSaveTrackArtist(e.target.value)}
                       placeholder="Artista"
-                      className="px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] w-36"
+                      className="h-8 px-2.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] w-32"
                     />
                     <select
                       value={targetAlbumId}
                       onChange={(e) => setTargetAlbumId(e.target.value)}
                       aria-label="Álbum de destino"
-                      className="px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                      className="h-8 px-2.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
                     >
                       {data.albums.map((alb) => (
                         <option key={alb.id} value={alb.id}>
@@ -1375,19 +1988,11 @@ export function MusicModuleView({
                         </option>
                       ))}
                     </select>
-                    <button
-                      type="button"
-                      onClick={() => void handleSaveStudioToAlbum()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[#EC4899] text-white hover:bg-[#DB2777] cursor-pointer"
-                    >
-                      <Disc3 className="w-3.5 h-3.5" />
-                      Salvar no Álbum (Vinil)
-                    </button>
                     <select
                       value={sfxSaveIcon}
                       onChange={(e) => setSfxSaveIcon(e.target.value as SfxIconId)}
                       aria-label="Ícone do SFX"
-                      className="px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                      className="h-8 px-2.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
                     >
                       {SFX_ICON_OPTIONS.map((opt) => (
                         <option key={opt.id} value={opt.id}>
@@ -1395,18 +2000,46 @@ export function MusicModuleView({
                         </option>
                       ))}
                     </select>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleNormalizeSoundCraftAudio()}
+                      title="Normalizar pico do áudio para -0.5 dBFS"
+                      className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
+                    >
+                      <Sliders className="w-3.5 h-3.5" />
+                      <span>Normalizar</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSendSoundCraftToDaw}
+                      className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      <span>Enviar para DAW</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveStudioToAlbum()}
+                      className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium rounded-lg bg-[#EC4899] text-white hover:bg-[#DB2777] cursor-pointer"
+                    >
+                      <Disc3 className="w-3.5 h-3.5" />
+                      <span>Salvar no Álbum (Vinil)</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => void handleSaveStudioAsSfx()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
+                      className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
                     >
                       <Folder className="w-3.5 h-3.5" />
-                      Salvar como SFX
+                      <span>Salvar como SFX</span>
                     </button>
                   </div>
                 </div>
 
-                <div className="flex-1 flex flex-col bg-[#090C10]">
+                <div className="flex-1 min-h-0 flex flex-col bg-[#090C10]">
                   <SoundCraftTab
                     project={studioProj}
                     onUpdate={(patch) => setStudioProj((prev) => ({ ...prev, ...patch }))}
@@ -1770,7 +2403,7 @@ export function MusicModuleView({
                 <button
                   type="button"
                   onClick={() => trackUploadInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                  className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5" />
                   Importar MP3/WAV
@@ -1778,7 +2411,7 @@ export function MusicModuleView({
                 <button
                   type="button"
                   onClick={() => setNewAlbumOpen((v) => !v)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg bg-[#EC4899] text-white hover:bg-[#DB2777]"
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-medium rounded-lg bg-[#EC4899] text-white hover:bg-[#DB2777] cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Novo Disco de Vinil
@@ -1987,6 +2620,7 @@ export function MusicModuleView({
                       setSelectedPlaylistId(null);
                       setSelectedAlbumId(alb.id);
                     }}
+                    onContextMenu={(e) => openAlbumContextMenu(e, alb)}
                     className={`group text-left rounded-2xl border p-4 transition-all cursor-pointer ${
                       active
                         ? 'border-[#EC4899] bg-[var(--cg-surface)] shadow-lg'
@@ -2122,6 +2756,7 @@ export function MusicModuleView({
                       return (
                         <div
                           key={trk.id}
+                          onContextMenu={(e) => openTrackContextMenu(e, trk)}
                           className={`py-2.5 px-2 flex items-center justify-between gap-3 rounded-lg transition-colors ${
                             active ? 'bg-[#EC4899]/10' : 'hover:bg-[var(--cg-surface-soft)]'
                           }`}
@@ -2228,7 +2863,7 @@ export function MusicModuleView({
                   value={newSfxFolderName}
                   onChange={(e) => setNewSfxFolderName(e.target.value)}
                   placeholder="Nova pasta SFX..."
-                  className="px-3 py-1.5 text-xs rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)] w-40"
+                  className="h-9 px-3 text-xs rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)] w-40"
                 />
                 <button
                   type="button"
@@ -2248,7 +2883,7 @@ export function MusicModuleView({
                     setActiveSfxFolderId(f.id);
                     setNewSfxFolderName('');
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                  className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
                 >
                   <FolderPlus className="w-3.5 h-3.5" />
                   Criar pasta
@@ -2256,7 +2891,7 @@ export function MusicModuleView({
                 <button
                   type="button"
                   onClick={() => sfxUploadInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)]"
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-medium rounded-lg bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)] cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5" />
                   Importar SFX

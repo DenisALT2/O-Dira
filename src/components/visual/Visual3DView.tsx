@@ -103,6 +103,12 @@ function kelvinToHex(kelvin: number): string {
   return `#${ch(r)}${ch(g)}${ch(b)}`;
 }
 
+/** Ensure procedural geometries always have valid smooth vertex normals */
+function withComputedNormals<T extends THREE.BufferGeometry>(geo: T): T {
+  geo.computeVertexNormals();
+  return geo;
+}
+
 /** Build 3-axis color-coded X/Y/Z interactive rotation gizmo rings centered on active joint */
 function createJointGizmo(): THREE.Group {
   const group = new THREE.Group();
@@ -110,7 +116,7 @@ function createJointGizmo(): THREE.Group {
   group.renderOrder = 999;
 
   const makeRing = (axis: 'x' | 'y' | 'z', color: string, rot: [number, number, number]) => {
-    const geo = new THREE.TorusGeometry(0.155, 0.009, 10, 48);
+    const geo = withComputedNormals(new THREE.TorusGeometry(0.155, 0.009, 8, 24));
     const mat = new THREE.MeshBasicMaterial({
       color,
       transparent: true,
@@ -131,7 +137,7 @@ function createJointGizmo(): THREE.Group {
   group.add(makeRing('z', '#3B82F6', [0, 0, 0]));
 
   const centerDot = new THREE.Mesh(
-    new THREE.SphereGeometry(0.022, 12, 10),
+    withComputedNormals(new THREE.SphereGeometry(0.022, 12, 10)),
     new THREE.MeshBasicMaterial({
       color: '#FBBF24',
       transparent: true,
@@ -158,7 +164,15 @@ function disposeThreeObject(root: THREE.Object3D, protectedTextures?: Set<THREE.
       const mats = Array.isArray(mat) ? mat : [mat];
       for (const m of mats) {
         const std = m as THREE.MeshStandardMaterial;
-        const maps = [std.map, std.bumpMap, std.normalMap, std.roughnessMap, std.metalnessMap];
+        const maps = [
+          std.map,
+          std.bumpMap,
+          std.normalMap,
+          std.roughnessMap,
+          std.metalnessMap,
+          std.alphaMap,
+          std.emissiveMap,
+        ];
         for (const tex of maps) {
           if (tex && !protectedTextures?.has(tex)) {
             tex.dispose();
@@ -324,13 +338,15 @@ function makeSculptedLathe(
   return geo;
 }
 
-function enableShadows(root: THREE.Object3D) {
-  root.traverse((obj) => {
-    if ((obj as THREE.Mesh).isMesh) {
-      obj.castShadow = true;
-      obj.receiveShadow = true;
-    }
-  });
+function disposeSharedTextures() {
+  if (cachedClayBumpTexture) {
+    cachedClayBumpTexture.dispose();
+    cachedClayBumpTexture = null;
+  }
+  if (cachedContactShadowTexture) {
+    cachedContactShadowTexture.dispose();
+    cachedContactShadowTexture = null;
+  }
 }
 
 function buildMannequinObject(
@@ -338,6 +354,7 @@ function buildMannequinObject(
   style: MannequinStyle = 'realista'
 ): THREE.Group {
   const root = new THREE.Group();
+  root.userData = { modelId: inst.id };
   const baseMass = inst.mass || { torso: 1, shoulders: 1, arms: 1, legs: 1, hips: 1, head: 1 };
   const mass =
     style === 'anime'
@@ -360,7 +377,7 @@ function buildMannequinObject(
         }
       : baseMass;
   const joints = inst.joints || MANNEQUIN_BODY_PRESETS.neutro;
-  const segs = style === 'geometrico' ? 8 : 24;
+  const segs = style === 'geometrico' ? 8 : 14;
   const clayBump = getClayBumpTexture();
 
   // Studio sculptor clay / satin ceramic physical material
@@ -442,7 +459,10 @@ function buildMannequinObject(
   applyJoint(spineGroup, 'spine');
   pelvisPivot.add(spineGroup);
 
-  const waistSphere = new THREE.Mesh(new THREE.SphereGeometry(0.082 * mass.torso, 18, 14), jointMat);
+  const waistSphere = new THREE.Mesh(
+    withComputedNormals(new THREE.SphereGeometry(0.082 * mass.torso, 14, 12)),
+    jointMat
+  );
   waistSphere.scale.set(1.05, 0.85, 0.86);
   tagMesh(waistSphere, inst.id, 'spine', 'Coluna / Cintura');
   spineGroup.add(waistSphere);
@@ -468,7 +488,10 @@ function buildMannequinObject(
 
   // Sculpted pectoral plates (left & right contoured volume)
   [-1, 1].forEach((side) => {
-    const pec = new THREE.Mesh(new THREE.SphereGeometry(0.082 * mass.shoulders, 16, 12), mat);
+    const pec = new THREE.Mesh(
+      withComputedNormals(new THREE.SphereGeometry(0.082 * mass.shoulders, 14, 12)),
+      mat
+    );
     pec.scale.set(1.06, 0.72, 0.48);
     pec.position.set(side * 0.078 * mass.shoulders, 0.305, 0.088 * mass.torso);
     tagMesh(pec, inst.id, 'spine', 'Peitoral');
@@ -477,7 +500,7 @@ function buildMannequinObject(
 
   // Sternum & clavicle orientation markers (clean sculptor reference lines)
   const sternum = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.008, 0.2, 6, 10),
+    withComputedNormals(new THREE.CapsuleGeometry(0.008, 0.2, 4, 12)),
     accentMat
   );
   sternum.position.set(0, 0.27, 0.128 * mass.torso);
@@ -486,7 +509,7 @@ function buildMannequinObject(
 
   [-1, 1].forEach((side) => {
     const clavicle = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.011, 0.145 * mass.shoulders, 6, 10),
+      withComputedNormals(new THREE.CapsuleGeometry(0.011, 0.145 * mass.shoulders, 4, 12)),
       accentMat
     );
     clavicle.position.set(side * 0.095 * mass.shoulders, 0.405, 0.055 * mass.torso);
@@ -618,7 +641,7 @@ function buildMannequinObject(
     spineGroup.add(shoulderPivot);
 
     const shoulderSphere = new THREE.Mesh(
-      new THREE.SphereGeometry(0.052 * mass.arms, 18, 14),
+      withComputedNormals(new THREE.SphereGeometry(0.052 * mass.arms, 14, 12)),
       jointMat
     );
     tagMesh(shoulderSphere, inst.id, shoulderKey, `Ombro ${sideLabel}`);
@@ -644,7 +667,10 @@ function buildMannequinObject(
     applyJoint(elbowPivot, elbowKey);
     shoulderPivot.add(elbowPivot);
 
-    const elbowSphere = new THREE.Mesh(new THREE.SphereGeometry(0.043 * mass.arms, 16, 12), jointMat);
+    const elbowSphere = new THREE.Mesh(
+      withComputedNormals(new THREE.SphereGeometry(0.043 * mass.arms, 14, 12)),
+      jointMat
+    );
     tagMesh(elbowSphere, inst.id, elbowKey, `Cotovelo ${sideLabel}`);
     elbowPivot.add(elbowSphere);
 
@@ -667,12 +693,15 @@ function buildMannequinObject(
     applyJoint(wristPivot, wristKey);
     elbowPivot.add(wristPivot);
 
-    const wristSphere = new THREE.Mesh(new THREE.SphereGeometry(0.029 * mass.arms, 14, 12), jointMat);
+    const wristSphere = new THREE.Mesh(
+      withComputedNormals(new THREE.SphereGeometry(0.029 * mass.arms, 12, 10)),
+      jointMat
+    );
     tagMesh(wristSphere, inst.id, wristKey, `Punho ${sideLabel}`);
     wristPivot.add(wristSphere);
 
     // Contoured Palm
-    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.04, 14, 12), mat);
+    const palm = new THREE.Mesh(withComputedNormals(new THREE.SphereGeometry(0.04, 12, 10)), mat);
     palm.scale.set(0.36, 1.05, 0.92);
     palm.position.set(0, -0.042, 0);
     tagMesh(palm, inst.id, wristKey, `Mão ${sideLabel}`);
@@ -738,7 +767,10 @@ function buildMannequinObject(
     applyJoint(hipPivot, hipKey);
     pelvisPivot.add(hipPivot);
 
-    const hipSphere = new THREE.Mesh(new THREE.SphereGeometry(0.068 * mass.legs, 18, 14), jointMat);
+    const hipSphere = new THREE.Mesh(
+      withComputedNormals(new THREE.SphereGeometry(0.068 * mass.legs, 14, 12)),
+      jointMat
+    );
     tagMesh(hipSphere, inst.id, hipKey, `Quadril ${sideLabel}`);
     hipPivot.add(hipSphere);
 
@@ -762,12 +794,18 @@ function buildMannequinObject(
     applyJoint(kneePivot, kneeKey);
     hipPivot.add(kneePivot);
 
-    const kneeSphere = new THREE.Mesh(new THREE.SphereGeometry(0.052 * mass.legs, 16, 12), jointMat);
+    const kneeSphere = new THREE.Mesh(
+      withComputedNormals(new THREE.SphereGeometry(0.052 * mass.legs, 14, 12)),
+      jointMat
+    );
     tagMesh(kneeSphere, inst.id, kneeKey, `Joelho ${sideLabel}`);
     kneePivot.add(kneeSphere);
 
     // Patella kneecap marker
-    const patella = new THREE.Mesh(new THREE.SphereGeometry(0.026 * mass.legs, 12, 10), accentMat);
+    const patella = new THREE.Mesh(
+      withComputedNormals(new THREE.SphereGeometry(0.026 * mass.legs, 12, 10)),
+      accentMat
+    );
     patella.scale.set(0.95, 1.1, 0.55);
     patella.position.set(0, 0.005, 0.048 * mass.legs);
     tagMesh(patella, inst.id, kneeKey, `Patela ${sideLabel}`);
@@ -794,16 +832,25 @@ function buildMannequinObject(
     applyJoint(anklePivot, ankleKey);
     kneePivot.add(anklePivot);
 
-    const ankleSphere = new THREE.Mesh(new THREE.SphereGeometry(0.036 * mass.legs, 14, 10), jointMat);
+    const ankleSphere = new THREE.Mesh(
+      withComputedNormals(new THREE.SphereGeometry(0.036 * mass.legs, 12, 10)),
+      jointMat
+    );
     tagMesh(ankleSphere, inst.id, ankleKey, `Tornozelo ${sideLabel}`);
     anklePivot.add(ankleSphere);
 
     // Contoured Anatomical Foot (heel + sloped bridge + toe wedge resting cleanly on y=0)
     const footGroup = new THREE.Group();
-    const heel = new THREE.Mesh(new THREE.SphereGeometry(0.04 * mass.legs, 14, 10), mat);
+    const heel = new THREE.Mesh(
+      withComputedNormals(new THREE.SphereGeometry(0.04 * mass.legs, 12, 10)),
+      mat
+    );
     heel.scale.set(0.96, 0.72, 1.15);
     heel.position.set(0, -0.032, -0.015);
-    const forefoot = new THREE.Mesh(new THREE.CapsuleGeometry(0.036 * mass.legs, 0.095, 6, 12), mat);
+    const forefoot = new THREE.Mesh(
+      withComputedNormals(new THREE.CapsuleGeometry(0.036 * mass.legs, 0.095, 4, 12)),
+      mat
+    );
     forefoot.rotation.x = Math.PI / 2;
     forefoot.scale.set(1.12, 1, 0.62);
     forefoot.position.set(0, -0.038, 0.068);
@@ -819,7 +866,6 @@ function buildMannequinObject(
   buildLeg('left');
   buildLeg('right');
 
-  enableShadows(root);
   return root;
 }
 
@@ -834,16 +880,16 @@ function buildPrimitiveObject(inst: Scene3DModelInstance): THREE.Object3D {
   let obj: THREE.Object3D;
   switch (inst.kind) {
     case 'sphere':
-      obj = new THREE.Mesh(new THREE.SphereGeometry(0.45, 32, 24), mat);
+      obj = new THREE.Mesh(withComputedNormals(new THREE.SphereGeometry(0.45, 16, 12)), mat);
       break;
     case 'cylinder':
-      obj = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.9, 28), mat);
+      obj = new THREE.Mesh(withComputedNormals(new THREE.CylinderGeometry(0.35, 0.35, 0.9, 16)), mat);
       break;
     case 'cone':
-      obj = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.9, 28), mat);
+      obj = new THREE.Mesh(withComputedNormals(new THREE.ConeGeometry(0.42, 0.9, 16)), mat);
       break;
     case 'torus':
-      obj = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.12, 20, 42), mat);
+      obj = new THREE.Mesh(withComputedNormals(new THREE.TorusGeometry(0.38, 0.12, 12, 16)), mat);
       break;
     case 'sword': {
       const grp = new THREE.Group();
@@ -865,13 +911,19 @@ function buildPrimitiveObject(inst: Scene3DModelInstance): THREE.Object3D {
       });
       const blade = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.84, 0.016), steelMat);
       blade.position.y = 0.54;
-      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.12, 4), steelMat);
+      const tip = new THREE.Mesh(withComputedNormals(new THREE.ConeGeometry(0.036, 0.12, 4)), steelMat);
       tip.position.y = 1.02;
       tip.rotation.y = Math.PI / 4;
       const guard = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.034, 0.044), brassMat);
       guard.position.y = 0.12;
-      const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.02, 0.2, 14), gripMat);
-      const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.032, 16, 12), brassMat);
+      const hilt = new THREE.Mesh(
+        withComputedNormals(new THREE.CylinderGeometry(0.022, 0.02, 0.2, 12)),
+        gripMat
+      );
+      const pommel = new THREE.Mesh(
+        withComputedNormals(new THREE.SphereGeometry(0.032, 12, 10)),
+        brassMat
+      );
       pommel.position.y = -0.11;
       grp.add(blade, tip, guard, hilt, pommel);
       obj = grp;
@@ -882,7 +934,6 @@ function buildPrimitiveObject(inst: Scene3DModelInstance): THREE.Object3D {
       obj = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.75, 0.75), mat);
       break;
   }
-  enableShadows(obj);
   return obj;
 }
 
@@ -900,6 +951,7 @@ export function Visual3DView({
   const [webglError, setWebglError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [directPoseActive, setDirectPoseActive] = useState(true);
+  const [gizmoVisible, setGizmoVisible] = useState(true);
   const [kinematicsMode, setKinematicsMode] = useState<'fk' | 'ik'>('fk');
   const [mannequinStyle, setMannequinStyle] = useState<MannequinStyle>('realista');
   const [mocapPreset, setMocapPreset] = useState<MocapPreset>('none');
@@ -922,9 +974,11 @@ export function Visual3DView({
     startX: number;
     startY: number;
     startRot: [number, number, number];
+    currentRot: [number, number, number];
     gizmoAxis?: 'x' | 'y' | 'z';
     parentKey?: string;
     parentStartRot?: [number, number, number];
+    parentCurrentRot?: [number, number, number];
   } | null>(null);
 
   const mountRef = useRef<HTMLDivElement>(null);
@@ -944,6 +998,18 @@ export function Visual3DView({
   const renderRequestedRef = useRef(false);
   const rafIdRef = useRef<number | null>(null);
   const externalCacheRef = useRef<Map<string, THREE.Object3D>>(new Map());
+  const modelEntriesRef = useRef<Map<string, { obj: THREE.Object3D; sig: string }>>(new Map());
+  const jointPivotMapRef = useRef<Map<string, THREE.Object3D>>(new Map());
+  const basePixelRatioRef = useRef<number>(1);
+  const pixelRatioRestoreTimerRef = useRef<number | null>(null);
+  const hoveredJointRef = useRef<{ key: string; label: string } | null>(null);
+  const raycasterRef = useRef<THREE.Raycaster>(new THREE.Raycaster());
+  const pointerNdcRef = useRef<THREE.Vector2>(new THREE.Vector2());
+  const tmpVecA = useRef<THREE.Vector3>(new THREE.Vector3());
+  const tmpVecB = useRef<THREE.Vector3>(new THREE.Vector3());
+  const tmpQuat = useRef<THREE.Quaternion>(new THREE.Quaternion());
+  const prevCamPosRef = useRef<THREE.Vector3>(new THREE.Vector3());
+  const prevCamTargetRef = useRef<THREE.Vector3>(new THREE.Vector3());
 
   const selectedModel = useMemo(
     () => sceneData.models.find((m) => m.id === selectedModelId) || sceneData.models[0] || null,
@@ -963,6 +1029,7 @@ export function Visual3DView({
   const onUpdateSceneRef = useRef(onUpdateScene);
   const activeJointKeyRef = useRef(activeJointKey);
   const selectedModelIdRef = useRef(selectedModel?.id || '');
+  const gizmoVisibleRef = useRef(gizmoVisible);
   useEffect(() => {
     mocapPhaseRef.current = mocapPhase;
   }, [mocapPhase]);
@@ -978,6 +1045,9 @@ export function Visual3DView({
   useEffect(() => {
     selectedModelIdRef.current = selectedModel?.id || '';
   }, [selectedModel?.id]);
+  useEffect(() => {
+    gizmoVisibleRef.current = gizmoVisible;
+  }, [gizmoVisible]);
 
   const requestRender = useCallback(() => {
     if (renderRequestedRef.current) return;
@@ -988,11 +1058,50 @@ export function Visual3DView({
       const renderer = rendererRef.current;
       const scene = sceneRef.current;
       const camera = cameraRef.current;
-      if (renderer && scene && camera) {
-        renderer.render(scene, camera);
+      const controls = controlsRef.current;
+      if (!renderer || !scene || !camera) return;
+
+      let needsNextFrame = false;
+      if (controls && controls.enableDamping) {
+        prevCamPosRef.current.copy(camera.position);
+        prevCamTargetRef.current.copy(controls.target);
+        controls.update();
+        if (
+          prevCamPosRef.current.distanceToSquared(camera.position) > 1e-7 ||
+          prevCamTargetRef.current.distanceToSquared(controls.target) > 1e-7
+        ) {
+          needsNextFrame = true;
+        }
+      }
+
+      renderer.render(scene, camera);
+
+      if (needsNextFrame) {
+        requestRender();
       }
     });
   }, []);
+
+  /** Temporarily lower pixelRatio during rapid camera/bone motion and restore after 180ms */
+  const triggerInteractivePixelRatio = useCallback(() => {
+    const renderer = rendererRef.current;
+    if (!renderer) return;
+    const interactiveRatio = Math.min(basePixelRatioRef.current, 0.85);
+    if (renderer.getPixelRatio() !== interactiveRatio) {
+      renderer.setPixelRatio(interactiveRatio);
+    }
+    if (pixelRatioRestoreTimerRef.current !== null) {
+      window.clearTimeout(pixelRatioRestoreTimerRef.current);
+    }
+    pixelRatioRestoreTimerRef.current = window.setTimeout(() => {
+      pixelRatioRestoreTimerRef.current = null;
+      const r = rendererRef.current;
+      if (r && r.getPixelRatio() !== basePixelRatioRef.current) {
+        r.setPixelRatio(basePixelRatioRef.current);
+        requestRender();
+      }
+    }, 180);
+  }, [requestRender]);
 
   const syncGizmoToActiveJoint = useCallback(() => {
     const gizmo = gizmoGroupRef.current;
@@ -1000,29 +1109,17 @@ export function Visual3DView({
     const jKey = activeJointKeyRef.current;
     const mId = selectedModelIdRef.current;
     if (!gizmo || !grp) return;
-    if (!jKey || !mId) {
+    if (!gizmoVisibleRef.current || !jKey || !mId) {
       gizmo.visible = false;
       return;
     }
     grp.updateMatrixWorld(true);
-    let targetObj: THREE.Object3D | null = null;
-    grp.traverse((obj) => {
-      if (
-        !targetObj &&
-        obj.userData?.isJointPivot &&
-        obj.userData.modelId === mId &&
-        obj.userData.jointKey === jKey
-      ) {
-        targetObj = obj;
-      }
-    });
+    const targetObj = jointPivotMapRef.current.get(`${mId}:${jKey}`) ?? null;
     if (targetObj) {
-      const worldPos = new THREE.Vector3();
-      const worldQuat = new THREE.Quaternion();
-      (targetObj as THREE.Object3D).getWorldPosition(worldPos);
-      (targetObj as THREE.Object3D).getWorldQuaternion(worldQuat);
-      gizmo.position.copy(worldPos);
-      gizmo.quaternion.copy(worldQuat);
+      targetObj.getWorldPosition(tmpVecA.current);
+      targetObj.getWorldQuaternion(tmpQuat.current);
+      gizmo.position.copy(tmpVecA.current);
+      gizmo.quaternion.copy(tmpQuat.current);
       gizmo.visible = true;
     } else {
       gizmo.visible = false;
@@ -1061,12 +1158,14 @@ export function Visual3DView({
       return;
     }
 
-    renderer.setPixelRatio(isSoftware ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    const basePixelRatio = isSoftware ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
+    basePixelRatioRef.current = basePixelRatio;
+    renderer.setPixelRatio(basePixelRatio);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
-    renderer.shadowMap.enabled = !isSoftware;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Lightweight rendering: disable heavy real-time shadowMap in favor of soft radial contact shadow
+    renderer.shadowMap.enabled = false;
     renderer.setSize(container.clientWidth || 640, container.clientHeight || 480);
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
@@ -1079,7 +1178,9 @@ export function Visual3DView({
     sceneRef.current = scene;
 
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    const roomEnv = new RoomEnvironment();
+    const envTex = pmrem.fromScene(roomEnv, 0.04).texture;
+    roomEnv.dispose();
     scene.environment = envTex;
 
     const initFov = Math.max(24, Math.min(85, sceneData.cameraFov ?? 42));
@@ -1093,25 +1194,33 @@ export function Visual3DView({
     cameraRef.current = camera;
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = false; // clean on-demand rendering
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.12;
     controls.target.set(...sceneData.cameraTarget);
     controls.update();
-    controls.addEventListener('change', requestRender);
+
+    const handleControlsChange = () => {
+      triggerInteractivePixelRatio();
+      requestRender();
+    };
+    controls.addEventListener('change', handleControlsChange);
     controlsRef.current = controls;
 
-    // Studio Turntable Floor Disc + Contact Shadow Grounding + Subtle Reference Grid
+    // Studio Turntable Floor Disc + Soft Radial Contact Shadow + Subtle Reference Grid
     const floorMat = new THREE.MeshStandardMaterial({
       color: '#161C27',
       roughness: 0.86,
       metalness: 0.06,
     });
-    const floorDisc = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.6, 0.03, 48), floorMat);
+    const floorDisc = new THREE.Mesh(
+      withComputedNormals(new THREE.CylinderGeometry(3.4, 3.6, 0.03, 24)),
+      floorMat
+    );
     floorDisc.position.set(0, -0.02, 0);
-    floorDisc.receiveShadow = true;
     scene.add(floorDisc);
 
     const floorRim = new THREE.Mesh(
-      new THREE.TorusGeometry(3.4, 0.012, 10, 64),
+      withComputedNormals(new THREE.TorusGeometry(3.4, 0.012, 8, 32)),
       new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.35, metalness: 0.7 })
     );
     floorRim.rotation.x = Math.PI / 2;
@@ -1119,12 +1228,12 @@ export function Visual3DView({
     scene.add(floorRim);
 
     const contactShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.45, 1.45),
+      new THREE.PlaneGeometry(1.55, 1.55),
       new THREE.MeshBasicMaterial({
         map: getContactShadowTexture(),
         transparent: true,
         depthWrite: false,
-        opacity: 0.72,
+        opacity: 0.78,
       })
     );
     contactShadow.rotation.x = -Math.PI / 2;
@@ -1135,26 +1244,14 @@ export function Visual3DView({
     grid.position.y = 0.001;
     scene.add(grid);
 
-    // Balanced 3-Point Studio Lighting Rig (Key + Fill + Rim with Kelvin temperatures)
-    const hemi = new THREE.HemisphereLight('#DCEBFF', '#1A1F2B', 0.45);
+    // Lightweight 3-Point Studio Lighting Rig (Key + Fill + Rim with Kelvin temperatures)
+    const hemi = new THREE.HemisphereLight('#DCEBFF', '#1A1F2B', 0.55);
     scene.add(hemi);
 
     const dirLight = new THREE.DirectionalLight(
       kelvinToHex(sceneData.keyLightTemp ?? 5500),
       sceneData.lightIntensity || 1.45
     );
-    if (!isSoftware) {
-      dirLight.castShadow = true;
-      dirLight.shadow.mapSize.set(1024, 1024);
-      dirLight.shadow.camera.near = 0.5;
-      dirLight.shadow.camera.far = 16;
-      dirLight.shadow.camera.left = -3.2;
-      dirLight.shadow.camera.right = 3.2;
-      dirLight.shadow.camera.top = 3.2;
-      dirLight.shadow.camera.bottom = -3.2;
-      dirLight.shadow.bias = -0.0005;
-      dirLight.shadow.normalBias = 0.02;
-    }
     scene.add(dirLight);
     dirLightRef.current = dirLight;
 
@@ -1207,22 +1304,25 @@ export function Visual3DView({
         cancelAnimationFrame(rafIdRef.current);
         rafIdRef.current = null;
       }
+      if (pixelRatioRestoreTimerRef.current !== null) {
+        window.clearTimeout(pixelRatioRestoreTimerRef.current);
+        pixelRatioRestoreTimerRef.current = null;
+      }
       renderRequestedRef.current = false;
       ro.disconnect();
-      controls.removeEventListener('change', requestRender);
+      controls.removeEventListener('change', handleControlsChange);
       controls.dispose();
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
 
-      // Cleanly dispose all geometries, materials, and textures in the scene & external cache
-      const sharedProtected = new Set<THREE.Texture>();
-      if (cachedClayBumpTexture) sharedProtected.add(cachedClayBumpTexture);
-      if (cachedContactShadowTexture) sharedProtected.add(cachedContactShadowTexture);
-
-      disposeThreeObject(scene, sharedProtected);
+      // Complete GPU disposal of geometries, materials, textures, caches, and renderer
+      disposeThreeObject(scene);
       externalCacheRef.current.forEach((cachedObj) => {
-        disposeThreeObject(cachedObj, sharedProtected);
+        disposeThreeObject(cachedObj);
       });
       externalCacheRef.current.clear();
+      modelEntriesRef.current.clear();
+      jointPivotMapRef.current.clear();
+      disposeSharedTextures();
 
       envTex.dispose();
       pmrem.dispose();
@@ -1242,7 +1342,7 @@ export function Visual3DView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Sync Scene Lighting (3-point Kelvin), Background, Articulated Models, and Gizmo whenever sceneData updates
+  // Sync Scene Lighting (3-point Kelvin), Background, Articulated Models (in-place when structure unchanged), and Gizmo
   useEffect(() => {
     const scene = sceneRef.current;
     const grp = modelGroupRef.current;
@@ -1272,11 +1372,7 @@ export function Visual3DView({
     // Fill Light (opposite azimuth side, intensity, Kelvin)
     if (fillLight) {
       const fillAz = az - Math.PI * 0.65;
-      fillLight.position.set(
-        4.8 * Math.sin(fillAz),
-        2.3,
-        4.8 * Math.cos(fillAz)
-      );
+      fillLight.position.set(4.8 * Math.sin(fillAz), 2.3, 4.8 * Math.cos(fillAz));
       fillLight.intensity = sceneData.fillLightIntensity ?? 0.55;
       fillLight.color.set(kelvinToHex(sceneData.fillLightTemp ?? 6500));
     }
@@ -1284,28 +1380,82 @@ export function Visual3DView({
     // Rim Light (backlight silhouette, intensity, Kelvin)
     if (rimLight) {
       const rimAz = az + Math.PI;
-      rimLight.position.set(
-        5.2 * Math.sin(rimAz),
-        3.2,
-        5.2 * Math.cos(rimAz)
-      );
+      rimLight.position.set(5.2 * Math.sin(rimAz), 3.2, 5.2 * Math.cos(rimAz));
       rimLight.intensity = sceneData.rimLightIntensity ?? 0.72;
       rimLight.color.set(kelvinToHex(sceneData.rimLightTemp ?? 8000));
     }
 
-    // Clear previous model meshes & dispose their GPU geometry/materials cleanly
     const protectedTex = new Set<THREE.Texture>();
     if (cachedClayBumpTexture) protectedTex.add(cachedClayBumpTexture);
     if (cachedContactShadowTexture) protectedTex.add(cachedContactShadowTexture);
-    while (grp.children.length > 0) {
-      const child = grp.children[0];
-      grp.remove(child);
-      disposeThreeObject(child, protectedTex);
-    }
+
+    const activeIds = new Set(sceneData.models.map((m) => m.id));
+    // Remove deleted models cleanly
+    modelEntriesRef.current.forEach((entry, id) => {
+      if (!activeIds.has(id)) {
+        grp.remove(entry.obj);
+        disposeThreeObject(entry.obj, protectedTex);
+        modelEntriesRef.current.delete(id);
+        Array.from(jointPivotMapRef.current.keys()).forEach((k) => {
+          if (k.startsWith(`${id}:`)) jointPivotMapRef.current.delete(k);
+        });
+      }
+    });
+
+    const getStructuralSig = (inst: Scene3DModelInstance): string =>
+      JSON.stringify({
+        kind: inst.kind,
+        style: inst.kind === 'mannequin' ? mannequinStyle : '',
+        color: inst.color,
+        mass: inst.mass,
+        leftFingers: inst.leftFingers,
+        rightFingers: inst.rightFingers,
+        externalBlobId: inst.externalBlobId,
+      });
+
+    const indexJointPivots = (modelId: string, rootObj: THREE.Object3D) => {
+      Array.from(jointPivotMapRef.current.keys()).forEach((k) => {
+        if (k.startsWith(`${modelId}:`)) jointPivotMapRef.current.delete(k);
+      });
+      rootObj.traverse((node) => {
+        if (node.userData?.isJointPivot && typeof node.userData.jointKey === 'string') {
+          jointPivotMapRef.current.set(`${modelId}:${node.userData.jointKey}`, node);
+        }
+      });
+    };
+
+    const applyJointsInPlace = (inst: Scene3DModelInstance) => {
+      if (inst.kind !== 'mannequin') return;
+      const joints = inst.joints || MANNEQUIN_BODY_PRESETS.neutro;
+      for (const [jKey, rot] of Object.entries(joints)) {
+        const pivot = jointPivotMapRef.current.get(`${inst.id}:${jKey}`);
+        if (pivot) {
+          pivot.rotation.set(rot[0], rot[1], rot[2]);
+        }
+      }
+    };
 
     let cancelled = false;
     (async () => {
       for (const inst of sceneData.models) {
+        const sig = getStructuralSig(inst);
+        const existing = modelEntriesRef.current.get(inst.id);
+
+        if (existing && existing.sig === sig) {
+          // Fast O(1) in-place update without destroying GPU geometries
+          existing.obj.position.set(...inst.position);
+          existing.obj.rotation.set(...inst.rotation);
+          existing.obj.scale.set(...inst.scale);
+          applyJointsInPlace(inst);
+          continue;
+        }
+
+        if (existing) {
+          grp.remove(existing.obj);
+          disposeThreeObject(existing.obj, protectedTex);
+          modelEntriesRef.current.delete(inst.id);
+        }
+
         let obj: THREE.Object3D | null = null;
         if (inst.kind === 'mannequin') {
           obj = buildMannequinObject(inst, mannequinStyle);
@@ -1337,7 +1487,11 @@ export function Visual3DView({
                   const normScale = 1.6 / maxDim;
                   const wrap = new THREE.Group();
                   obj.scale.setScalar(normScale);
-                  obj.position.set(-center.x * normScale, -box.min.y * normScale, -center.z * normScale);
+                  obj.position.set(
+                    -center.x * normScale,
+                    -box.min.y * normScale,
+                    -center.z * normScale
+                  );
                   wrap.add(obj);
                   externalCacheRef.current.set(inst.externalBlobId, wrap);
                   obj = wrap.clone();
@@ -1356,6 +1510,10 @@ export function Visual3DView({
           obj.rotation.set(...inst.rotation);
           obj.scale.set(...inst.scale);
           grp.add(obj);
+          modelEntriesRef.current.set(inst.id, { obj, sig });
+          if (inst.kind === 'mannequin') {
+            indexJointPivots(inst.id, obj);
+          }
         }
       }
       if (!cancelled) {
@@ -1367,13 +1525,13 @@ export function Visual3DView({
     return () => {
       cancelled = true;
     };
-  }, [sceneData, mannequinStyle, directPoseActive, requestRender, syncGizmoToActiveJoint]);
+  }, [sceneData, mannequinStyle, requestRender, syncGizmoToActiveJoint]);
 
-  // Reposition 3D gizmo rings immediately whenever the active joint or selected model changes
+  // Reposition 3D gizmo rings immediately whenever the active joint, selected model, or visibility changes
   useEffect(() => {
     syncGizmoToActiveJoint();
     requestRender();
-  }, [activeJointKey, selectedModel?.id, syncGizmoToActiveJoint, requestRender]);
+  }, [activeJointKey, selectedModel?.id, gizmoVisible, syncGizmoToActiveJoint, requestRender]);
 
   // Sync camera FOV
   useEffect(() => {
@@ -1418,32 +1576,64 @@ export function Visual3DView({
     });
   }, [refPlaneUrl, refPlaneOpacity, requestRender]);
 
-  // Mocap playback loop (only runs while playing — zero idle WebGL spin)
+  // Mocap playback loop: mutate Three.js joint pivots directly at 60fps, sync React state when stopped
   useEffect(() => {
     if (!mocapPlaying || mocapPreset === 'none' || !selectedModel || selectedModel.kind !== 'mannequin') return;
     const targetId = selectedModel.id;
+    let lastJoints: Record<string, [number, number, number]> | null = null;
     const id = window.setInterval(() => {
       const next = (mocapPhaseRef.current + 4) % 100;
       mocapPhaseRef.current = next;
-      setMocapPhase(next);
       const joints = computeMocapJoints(mocapPreset, next);
-      const curScene = sceneDataRef.current;
+      lastJoints = joints;
+      for (const [jKey, rot] of Object.entries(joints)) {
+        const pivot = jointPivotMapRef.current.get(`${targetId}:${jKey}`);
+        if (pivot) {
+          pivot.rotation.set(rot[0], rot[1], rot[2]);
+        }
+      }
+      syncGizmoToActiveJoint();
+      requestRender();
+    }, 50);
+    return () => {
+      window.clearInterval(id);
+      setMocapPhase(mocapPhaseRef.current);
+      if (lastJoints) {
+        const curScene = sceneDataRef.current;
+        onUpdateSceneRef.current({
+          ...curScene,
+          models: curScene.models.map((m) => (m.id === targetId ? { ...m, joints: lastJoints! } : m)),
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    };
+  }, [mocapPlaying, mocapPreset, selectedModel?.id, selectedModel?.kind, syncGizmoToActiveJoint, requestRender]);
+
+  const updateModel = useCallback(
+    (id: string, updater: (m: Scene3DModelInstance) => Scene3DModelInstance) => {
+      const cur = sceneDataRef.current;
       onUpdateSceneRef.current({
-        ...curScene,
-        models: curScene.models.map((m) => (m.id === targetId ? { ...m, joints } : m)),
+        ...cur,
+        models: cur.models.map((m) => (m.id === id ? updater(m) : m)),
         updatedAt: new Date().toISOString(),
       });
-    }, 55);
-    return () => window.clearInterval(id);
-  }, [mocapPlaying, mocapPreset, selectedModel?.id, selectedModel?.kind]);
+    },
+    []
+  );
 
-  const updateModel = (id: string, updater: (m: Scene3DModelInstance) => Scene3DModelInstance) => {
-    onUpdateScene({
-      ...sceneData,
-      models: sceneData.models.map((m) => (m.id === id ? updater(m) : m)),
-      updatedAt: new Date().toISOString(),
-    });
-  };
+  const resetCamera = useCallback(() => {
+    const cam = cameraRef.current;
+    const ctrl = controlsRef.current;
+    if (cam && ctrl) {
+      cam.position.set(2.4, 2.0, 3.6);
+      ctrl.target.set(0, 1.05, 0);
+      cam.fov = 42;
+      cam.updateProjectionMatrix();
+      ctrl.update();
+      setCameraFov(42);
+      requestRender();
+    }
+  }, [requestRender]);
 
   const applyCameraPreset = (preset: {
     label: string;
@@ -1472,84 +1662,124 @@ export function Visual3DView({
     onNotify(`Câmera: ${preset.label}`);
   };
 
-  const mirrorSelectedPose = (mode: 'swap' | 'leftToRight' = 'swap') => {
-    if (!selectedModel || selectedModel.kind !== 'mannequin') return;
-    setMocapPlaying(false);
-    setMocapPreset('none');
-    const src = selectedModel.joints || MANNEQUIN_BODY_PRESETS.neutro;
-    const mirrored: Record<string, [number, number, number]> = { ...src };
+  const mirrorSelectedPose = useCallback(
+    (mode: 'swap' | 'leftToRight' = 'swap') => {
+      const curModel =
+        sceneDataRef.current.models.find((m) => m.id === selectedModelIdRef.current) ||
+        sceneDataRef.current.models[0] ||
+        null;
+      if (!curModel || curModel.kind !== 'mannequin') return;
+      setMocapPlaying(false);
+      setMocapPreset('none');
+      const src = curModel.joints || MANNEQUIN_BODY_PRESETS.neutro;
+      const mirrored: Record<string, [number, number, number]> = { ...src };
 
-    const flipYZ = (r?: [number, number, number]): [number, number, number] => {
-      const [rx, ry, rz] = r || [0, 0, 0];
-      return [rx, -ry, -rz];
-    };
+      const flipYZ = (r?: [number, number, number]): [number, number, number] => {
+        const [rx, ry, rz] = r || [0, 0, 0];
+        return [rx, -ry, -rz];
+      };
 
-    const pairs: Array<[string, string]> = [
-      ['leftShoulder', 'rightShoulder'],
-      ['leftElbow', 'rightElbow'],
-      ['leftWrist', 'rightWrist'],
-      ['leftHip', 'rightHip'],
-      ['leftKnee', 'rightKnee'],
-      ['leftAnkle', 'rightAnkle'],
-    ];
+      const pairs: Array<[string, string]> = [
+        ['leftShoulder', 'rightShoulder'],
+        ['leftElbow', 'rightElbow'],
+        ['leftWrist', 'rightWrist'],
+        ['leftHip', 'rightHip'],
+        ['leftKnee', 'rightKnee'],
+        ['leftAnkle', 'rightAnkle'],
+      ];
 
-    for (const [lKey, rKey] of pairs) {
-      if (mode === 'swap') {
-        mirrored[lKey] = clampMannequinJoint(lKey, flipYZ(src[rKey]));
-        mirrored[rKey] = clampMannequinJoint(rKey, flipYZ(src[lKey]));
-      } else {
-        mirrored[rKey] = clampMannequinJoint(rKey, flipYZ(src[lKey]));
+      for (const [lKey, rKey] of pairs) {
+        if (mode === 'swap') {
+          mirrored[lKey] = clampMannequinJoint(lKey, flipYZ(src[rKey]));
+          mirrored[rKey] = clampMannequinJoint(rKey, flipYZ(src[lKey]));
+        } else {
+          mirrored[rKey] = clampMannequinJoint(rKey, flipYZ(src[lKey]));
+        }
       }
-    }
 
-    if (mode === 'swap') {
-      mirrored.neck = clampMannequinJoint('neck', flipYZ(src.neck));
-      mirrored.spine = clampMannequinJoint('spine', flipYZ(src.spine));
-    }
+      if (mode === 'swap') {
+        mirrored.neck = clampMannequinJoint('neck', flipYZ(src.neck));
+        mirrored.spine = clampMannequinJoint('spine', flipYZ(src.spine));
+      }
 
-    const nextLeftFingers =
-      mode === 'swap'
-        ? selectedModel.rightFingers
-          ? { ...selectedModel.rightFingers }
-          : selectedModel.leftFingers
-        : selectedModel.leftFingers;
-    const nextRightFingers = selectedModel.leftFingers
-      ? { ...selectedModel.leftFingers }
-      : selectedModel.rightFingers;
+      const nextLeftFingers =
+        mode === 'swap'
+          ? curModel.rightFingers
+            ? { ...curModel.rightFingers }
+            : curModel.leftFingers
+          : curModel.leftFingers;
+      const nextRightFingers = curModel.leftFingers
+        ? { ...curModel.leftFingers }
+        : curModel.rightFingers;
 
-    updateModel(selectedModel.id, (m) => ({
-      ...m,
-      joints: mirrored,
-      leftFingers: nextLeftFingers,
-      rightFingers: nextRightFingers,
-    }));
-    onNotify(mode === 'swap' ? 'Pose espelhada (Esq ↔ Dir).' : 'Pose simetrizada (Esq → Dir).');
-  };
+      updateModel(curModel.id, (m) => ({
+        ...m,
+        joints: mirrored,
+        leftFingers: nextLeftFingers,
+        rightFingers: nextRightFingers,
+      }));
+      onNotify(mode === 'swap' ? 'Pose espelhada (Esq ↔ Dir).' : 'Pose simetrizada (Esq → Dir).');
+    },
+    [onNotify, updateModel]
+  );
+
+  // Keyboard shortcuts: R (center camera), G (toggle gizmo), M (mirror pose)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+        return;
+      }
+      const key = e.key.toLowerCase();
+      if (key === 'r') {
+        e.preventDefault();
+        resetCamera();
+        onNotify('Câmera centralizada (R).');
+      } else if (key === 'g') {
+        e.preventDefault();
+        setGizmoVisible((prev) => {
+          const next = !prev;
+          onNotify(next ? 'Gizmo 3D ativado (G).' : 'Gizmo 3D ocultado (G).');
+          return next;
+        });
+      } else if (key === 'm') {
+        e.preventDefault();
+        mirrorSelectedPose('swap');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [resetCamera, mirrorSelectedPose, onNotify]);
 
   const handleViewportPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!directPoseActive || !mountRef.current || !modelGroupRef.current || !cameraRef.current) return;
     const rect = mountRef.current.getBoundingClientRect();
-    const mouse = new THREE.Vector2(
+    pointerNdcRef.current.set(
       ((e.clientX - rect.left) / rect.width) * 2 - 1,
       -((e.clientY - rect.top) / rect.height) * 2 + 1
     );
-    const raycaster = new THREE.Raycaster();
-    raycaster.setFromCamera(mouse, cameraRef.current);
+    raycasterRef.current.setFromCamera(pointerNdcRef.current, cameraRef.current);
 
     // 1. Check interactive 3D gizmo rings first (axis-locked rotation)
     const gizmo = gizmoGroupRef.current;
     if (e.button === 0 && gizmo && gizmo.visible && activeJointKey && selectedModel) {
-      const gizmoHits = raycaster.intersectObjects(gizmo.children, true);
+      const gizmoHits = raycasterRef.current.intersectObjects(gizmo.children, true);
       const ringHit = gizmoHits.find((h) => h.object.userData?.isGizmoRing);
       if (ringHit && ringHit.object.userData?.gizmoAxis) {
         const axis = ringHit.object.userData.gizmoAxis as 'x' | 'y' | 'z';
-        const startRot: [number, number, number] = selectedModel.joints?.[activeJointKey] || [0, 0, 0];
+        const pivot = jointPivotMapRef.current.get(`${selectedModel.id}:${activeJointKey}`);
+        const startRot: [number, number, number] = pivot
+          ? [pivot.rotation.x, pivot.rotation.y, pivot.rotation.z]
+          : selectedModel.joints?.[activeJointKey] || [0, 0, 0];
         dragJointRef.current = {
           jointKey: activeJointKey,
           modelId: selectedModel.id,
           startX: e.clientX,
           startY: e.clientY,
           startRot: [...startRot],
+          currentRot: [...startRot],
           gizmoAxis: axis,
         };
         setIsDraggingJoint(true);
@@ -1563,17 +1793,21 @@ export function Visual3DView({
     }
 
     // 2. Raycast mannequin parts
-    const hits = raycaster.intersectObjects(modelGroupRef.current.children, true);
+    const hits = raycasterRef.current.intersectObjects(modelGroupRef.current.children, true);
     const hit = hits.find((h) => h.object.userData?.jointKey);
     if (hit && hit.object.userData?.jointKey) {
-      const { jointKey, modelId } = hit.object.userData;
+      const jointKey = String(hit.object.userData.jointKey);
+      const modelId = String(hit.object.userData.modelId);
       setSelectedModelId(modelId);
       setActiveJointKey(jointKey);
       setInspectorTab('pose');
 
       if (e.button === 0) {
         const targetModel = sceneData.models.find((m) => m.id === modelId);
-        const startRot: [number, number, number] = targetModel?.joints?.[jointKey] || [0, 0, 0];
+        const pivot = jointPivotMapRef.current.get(`${modelId}:${jointKey}`);
+        const startRot: [number, number, number] = pivot
+          ? [pivot.rotation.x, pivot.rotation.y, pivot.rotation.z]
+          : targetModel?.joints?.[jointKey] || [0, 0, 0];
         const ikParentMap: Record<string, string> = {
           leftWrist: 'leftShoulder',
           leftElbow: 'leftShoulder',
@@ -1585,8 +1819,11 @@ export function Visual3DView({
           rightKnee: 'rightHip',
         };
         const parentKey = kinematicsMode === 'ik' ? ikParentMap[jointKey] : undefined;
+        const parentPivot = parentKey ? jointPivotMapRef.current.get(`${modelId}:${parentKey}`) : undefined;
         const parentStartRot: [number, number, number] | undefined = parentKey
-          ? [...(targetModel?.joints?.[parentKey] || [0, 0, 0])]
+          ? parentPivot
+            ? [parentPivot.rotation.x, parentPivot.rotation.y, parentPivot.rotation.z]
+            : [...(targetModel?.joints?.[parentKey] || [0, 0, 0])]
           : undefined;
         dragJointRef.current = {
           jointKey,
@@ -1594,8 +1831,10 @@ export function Visual3DView({
           startX: e.clientX,
           startY: e.clientY,
           startRot: [...startRot],
+          currentRot: [...startRot],
           parentKey,
           parentStartRot,
+          parentCurrentRot: parentStartRot ? [...parentStartRot] : undefined,
         };
         setIsDraggingJoint(true);
         if (controlsRef.current) {
@@ -1608,15 +1847,17 @@ export function Visual3DView({
   };
 
   const handleViewportPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (dragJointRef.current) {
-      const dx = e.clientX - dragJointRef.current.startX;
-      const dy = e.clientY - dragJointRef.current.startY;
+    const drag = dragJointRef.current;
+    if (drag) {
+      // Decoupled 60fps drag: mutate THREE.Object3D pivots directly — zero React setState per frame
+      const dx = e.clientX - drag.startX;
+      const dy = e.clientY - drag.startY;
       const factor = 0.015;
-      const axis = dragJointRef.current.gizmoAxis;
+      const axis = drag.gizmoAxis;
 
-      let rx = dragJointRef.current.startRot[0];
-      let ry = dragJointRef.current.startRot[1];
-      let rz = dragJointRef.current.startRot[2];
+      let rx = drag.startRot[0];
+      let ry = drag.startRot[1];
+      let rz = drag.startRot[2];
 
       if (axis === 'x') {
         rx += dy * factor;
@@ -1630,47 +1871,57 @@ export function Visual3DView({
         rz += e.shiftKey ? dx * factor : 0;
       }
 
-      const clamped = clampMannequinJoint(dragJointRef.current.jointKey, [rx, ry, rz]);
+      const clamped = clampMannequinJoint(drag.jointKey, [rx, ry, rz]);
+      drag.currentRot = clamped;
 
-      const patchJoints: Record<string, [number, number, number]> = {
-        [dragJointRef.current.jointKey]: clamped,
-      };
-      // In IK mode (when not dragging a single axis gizmo ring), co-solve proximal limb joint smoothly
-      if (!axis && dragJointRef.current.parentKey && dragJointRef.current.parentStartRot) {
-        const pStart = dragJointRef.current.parentStartRot;
-        patchJoints[dragJointRef.current.parentKey] = clampMannequinJoint(
-          dragJointRef.current.parentKey,
-          [pStart[0] + dy * factor * 0.68, pStart[1] + dx * factor * 0.4, pStart[2] + dx * factor * 0.45]
-        );
+      const pivot = jointPivotMapRef.current.get(`${drag.modelId}:${drag.jointKey}`);
+      if (pivot) {
+        pivot.rotation.set(clamped[0], clamped[1], clamped[2]);
       }
 
-      updateModel(dragJointRef.current.modelId, (m) => ({
-        ...m,
-        joints: {
-          ...(m.joints || {}),
-          ...patchJoints,
-        },
-      }));
+      // In IK mode (when not dragging a single axis gizmo ring), co-solve proximal limb joint smoothly
+      if (!axis && drag.parentKey && drag.parentStartRot) {
+        const pStart = drag.parentStartRot;
+        const pClamped = clampMannequinJoint(drag.parentKey, [
+          pStart[0] + dy * factor * 0.68,
+          pStart[1] + dx * factor * 0.4,
+          pStart[2] + dx * factor * 0.45,
+        ]);
+        drag.parentCurrentRot = pClamped;
+        const parentPivot = jointPivotMapRef.current.get(`${drag.modelId}:${drag.parentKey}`);
+        if (parentPivot) {
+          parentPivot.rotation.set(pClamped[0], pClamped[1], pClamped[2]);
+        }
+      }
+
+      syncGizmoToActiveJoint();
+      triggerInteractivePixelRatio();
       requestRender();
       return;
     }
 
     if (directPoseActive && mountRef.current && modelGroupRef.current && cameraRef.current) {
       const rect = mountRef.current.getBoundingClientRect();
-      const mouse = new THREE.Vector2(
+      pointerNdcRef.current.set(
         ((e.clientX - rect.left) / rect.width) * 2 - 1,
         -((e.clientY - rect.top) / rect.height) * 2 + 1
       );
-      const raycaster = new THREE.Raycaster();
-      raycaster.setFromCamera(mouse, cameraRef.current);
+      raycasterRef.current.setFromCamera(pointerNdcRef.current, cameraRef.current);
+
+      const updateHover = (next: { key: string; label: string } | null) => {
+        const prev = hoveredJointRef.current;
+        if (prev?.key === next?.key && prev?.label === next?.label) return;
+        hoveredJointRef.current = next;
+        setHoveredJoint(next);
+      };
 
       const gizmo = gizmoGroupRef.current;
       if (gizmo && gizmo.visible && activeJointKey) {
-        const gHits = raycaster.intersectObjects(gizmo.children, true);
+        const gHits = raycasterRef.current.intersectObjects(gizmo.children, true);
         const rHit = gHits.find((h) => h.object.userData?.isGizmoRing);
         if (rHit && rHit.object.userData?.gizmoAxis) {
           const ax = String(rHit.object.userData.gizmoAxis).toUpperCase();
-          setHoveredJoint({
+          updateHover({
             key: activeJointKey,
             label: `Gizmo Eixo ${ax} (${MANNEQUIN_JOINT_META[activeJointKey]?.label || activeJointKey})`,
           });
@@ -1679,23 +1930,24 @@ export function Visual3DView({
         }
       }
 
-      const hits = raycaster.intersectObjects(modelGroupRef.current.children, true);
+      const hits = raycasterRef.current.intersectObjects(modelGroupRef.current.children, true);
       const hit = hits.find((h) => h.object.userData?.jointKey);
       if (hit && hit.object.userData) {
-        setHoveredJoint({
-          key: hit.object.userData.jointKey,
-          label: hit.object.userData.partName,
+        updateHover({
+          key: String(hit.object.userData.jointKey),
+          label: String(hit.object.userData.partName || hit.object.userData.jointKey),
         });
         mountRef.current.style.cursor = 'grab';
       } else {
-        setHoveredJoint(null);
+        updateHover(null);
         mountRef.current.style.cursor = 'default';
       }
     }
   };
 
   const handleViewportPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (dragJointRef.current) {
+    const drag = dragJointRef.current;
+    if (drag) {
       dragJointRef.current = null;
       setIsDraggingJoint(false);
       if (controlsRef.current) {
@@ -1703,7 +1955,24 @@ export function Visual3DView({
       }
       try {
         e.currentTarget.releasePointerCapture(e.pointerId);
-      } catch {}
+      } catch {
+        // pointer capture already released
+      }
+
+      // Sync React state once on pointerup
+      const patchJoints: Record<string, [number, number, number]> = {
+        [drag.jointKey]: drag.currentRot,
+      };
+      if (!drag.gizmoAxis && drag.parentKey && drag.parentCurrentRot) {
+        patchJoints[drag.parentKey] = drag.parentCurrentRot;
+      }
+      updateModel(drag.modelId, (m) => ({
+        ...m,
+        joints: {
+          ...(m.joints || {}),
+          ...patchJoints,
+        },
+      }));
     }
   };
 
@@ -1906,8 +2175,13 @@ export function Visual3DView({
       }
       return await new Promise<Blob | null>((res) => out.toBlob(res, 'image/png'));
     } finally {
+      const tempOverride = scene.overrideMaterial;
       scene.overrideMaterial = prevOverride;
+      if (tempOverride && tempOverride !== prevOverride) {
+        tempOverride.dispose();
+      }
       scene.background = prevBg;
+      if (gizmo) gizmo.visible = prevGizmoVis;
       renderer.render(scene, camera);
     }
   };
@@ -2020,20 +2294,38 @@ export function Visual3DView({
           <button
             type="button"
             onClick={() => {
-              const cam = cameraRef.current;
-              const ctrl = controlsRef.current;
-              if (cam && ctrl) {
-                cam.position.set(2.4, 2.0, 3.6);
-                ctrl.target.set(0, 1.05, 0);
-                ctrl.update();
-                requestRender();
-              }
+              resetCamera();
+              onNotify('Câmera centralizada (R).');
             }}
-            title="Resetar câmera"
-            aria-label="Resetar câmera"
+            title="Centralizar câmera (R)"
+            aria-label="Centralizar câmera (R)"
             className="p-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
           >
             <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setGizmoVisible((v) => !v)}
+            title="Alternar Gizmo 3D (G)"
+            aria-label="Alternar Gizmo 3D (G)"
+            className={`px-2 py-1.5 text-xs rounded-lg border font-medium transition-colors ${
+              gizmoVisible
+                ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+            }`}
+          >
+            Gizmo
+          </button>
+          <button
+            type="button"
+            onClick={() => mirrorSelectedPose('swap')}
+            disabled={selectedModel?.kind !== 'mannequin'}
+            title="Espelhar pose Esq ↔ Dir (M)"
+            aria-label="Espelhar pose (M)"
+            className="inline-flex items-center gap-1 px-2 py-1.5 text-xs rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] disabled:opacity-40"
+          >
+            <FlipHorizontal2 className="w-3.5 h-3.5" />
+            <span className="cg-legend">Espelhar</span>
           </button>
           <button
             type="button"
@@ -2146,8 +2438,8 @@ export function Visual3DView({
             <Camera className="w-3.5 h-3.5 text-[#60A5FA]" />
             <span>
               {directPoseActive
-                ? 'Clique diretamente em qualquer junta/membro para posar · Fundo para orbitar'
-                : 'Arraste para girar a câmera · Ative Pose Direta para articular com o mouse'}
+                ? 'Arraste juntas para posar · Fundo para orbitar · R: Câmera · G: Gizmo · M: Espelhar'
+                : 'Arraste para orbitar · R: Câmera · G: Gizmo · M: Espelhar'}
             </span>
           </div>
         </div>
@@ -2738,6 +3030,98 @@ export function Visual3DView({
                   />
                 </label>
 
+                {/* 3-Point Kelvin Temperatures & Fill/Rim Intensities */}
+                <div className="pt-2.5 border-t border-[var(--cg-border)] space-y-2.5">
+                  <div className="text-[11px] font-semibold text-[var(--cg-ink)]">
+                    3 Luzes Kelvin (Key · Fill · Rim)
+                  </div>
+                  <label className="block space-y-1 text-[var(--cg-ink-muted)]">
+                    <div className="flex justify-between">
+                      <span>Key Temp</span>
+                      <span className="font-mono">{sceneData.keyLightTemp ?? 5500}K</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={2700}
+                      max={9500}
+                      step={100}
+                      value={sceneData.keyLightTemp ?? 5500}
+                      onChange={(e) =>
+                        onUpdateScene({ ...sceneData, keyLightTemp: Number(e.target.value) })
+                      }
+                      className="w-full accent-[var(--cg-accent)]"
+                    />
+                  </label>
+                  <label className="block space-y-1 text-[var(--cg-ink-muted)]">
+                    <div className="flex justify-between">
+                      <span>Fill (Preenchimento)</span>
+                      <span className="font-mono">
+                        {(sceneData.fillLightIntensity ?? 0.55).toFixed(2)} · {sceneData.fillLightTemp ?? 6500}K
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="range"
+                        min={0}
+                        max={2}
+                        step={0.05}
+                        value={sceneData.fillLightIntensity ?? 0.55}
+                        onChange={(e) =>
+                          onUpdateScene({ ...sceneData, fillLightIntensity: Number(e.target.value) })
+                        }
+                        aria-label="Intensidade da luz Fill"
+                        className="w-full accent-[var(--cg-accent)]"
+                      />
+                      <input
+                        type="range"
+                        min={2700}
+                        max={9500}
+                        step={100}
+                        value={sceneData.fillLightTemp ?? 6500}
+                        onChange={(e) =>
+                          onUpdateScene({ ...sceneData, fillLightTemp: Number(e.target.value) })
+                        }
+                        aria-label="Temperatura Kelvin da luz Fill"
+                        className="w-full accent-[var(--cg-accent)]"
+                      />
+                    </div>
+                  </label>
+                  <label className="block space-y-1 text-[var(--cg-ink-muted)]">
+                    <div className="flex justify-between">
+                      <span>Rim (Contraluz)</span>
+                      <span className="font-mono">
+                        {(sceneData.rimLightIntensity ?? 0.72).toFixed(2)} · {sceneData.rimLightTemp ?? 8000}K
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="range"
+                        min={0}
+                        max={2.4}
+                        step={0.05}
+                        value={sceneData.rimLightIntensity ?? 0.72}
+                        onChange={(e) =>
+                          onUpdateScene({ ...sceneData, rimLightIntensity: Number(e.target.value) })
+                        }
+                        aria-label="Intensidade da luz Rim"
+                        className="w-full accent-[var(--cg-accent)]"
+                      />
+                      <input
+                        type="range"
+                        min={2700}
+                        max={9500}
+                        step={100}
+                        value={sceneData.rimLightTemp ?? 8000}
+                        onChange={(e) =>
+                          onUpdateScene({ ...sceneData, rimLightTemp: Number(e.target.value) })
+                        }
+                        aria-label="Temperatura Kelvin da luz Rim"
+                        className="w-full accent-[var(--cg-accent)]"
+                      />
+                    </div>
+                  </label>
+                </div>
+
                 <label className="flex items-center justify-between text-[var(--cg-ink-muted)] pt-2">
                   <span>Cor de fundo</span>
                   <input
@@ -2748,7 +3132,7 @@ export function Visual3DView({
                   />
                 </label>
 
-                {/* Camera FOV & Saved Angles */}
+                {/* Camera FOV, Presets & Saved Angles */}
                 <div className="pt-3 border-t border-[var(--cg-border)] space-y-2.5">
                   <div className="flex items-center justify-between font-semibold text-[var(--cg-ink)]">
                     <span className="flex items-center gap-1.5">
@@ -2776,6 +3160,18 @@ export function Visual3DView({
                     >
                       <Bookmark className="w-3 h-3" /> Salvar ângulo
                     </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {CAMERA_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => applyCameraPreset(preset)}
+                        className="px-2 py-1 rounded border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[10px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
                   </div>
                   <label className="block space-y-1 text-[var(--cg-ink-muted)]">
                     <div className="flex justify-between">

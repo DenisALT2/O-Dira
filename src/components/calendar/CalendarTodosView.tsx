@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
+  BarChart3,
   CalendarDays,
   Check,
   ChevronDown,
@@ -24,7 +25,7 @@ import type {
   CalendarTodoSubtask,
   CalendarWorkspaceData,
 } from '../../types/vault';
-import { formatDateShortPt, toIsoDate } from '../../utils/calendarLogic';
+import { formatDateShortPt, shiftIsoDate, toIsoDate } from '../../utils/calendarLogic';
 import { generateId } from '../../utils/vaultLogic';
 import { useContextMenu } from '../ContextMenu';
 
@@ -215,6 +216,59 @@ export function CalendarTodosView({
     () => pendingTodos.filter((t) => !t.dueDate).length,
     [pendingTodos]
   );
+
+  const weeklySummary = useMemo(() => {
+    const weekdayShort = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+    const days: Array<{ iso: string; label: string; done: number; pomos: number }> = [];
+    for (let offset = -6; offset <= 0; offset += 1) {
+      const iso = shiftIsoDate(todayIso, offset);
+      const d = new Date(`${iso}T12:00:00`);
+      days.push({
+        iso,
+        label: weekdayShort[d.getDay()],
+        done: 0,
+        pomos: 0,
+      });
+    }
+    const dayMap = new Map(days.map((d) => [d.iso, d]));
+    let totalPomos = 0;
+    let weekDone = 0;
+    for (const t of data.todos) {
+      const pomos = t.pomodoroSessions || 0;
+      totalPomos += pomos;
+      const refIso = (t.dueDate || t.createdAt.slice(0, 10)).slice(0, 10);
+      const bucket = dayMap.get(refIso);
+      if (bucket) {
+        if (t.checked) {
+          bucket.done += 1;
+          weekDone += 1;
+        }
+        bucket.pomos += pomos;
+      } else if (t.checked && refIso >= days[0].iso && refIso <= todayIso) {
+        weekDone += 1;
+      }
+    }
+    const maxDayActivity = Math.max(1, ...days.map((d) => d.done + d.pomos));
+    const completionPct =
+      data.todos.length === 0 ? 0 : Math.round((doneCount / data.todos.length) * 100);
+    return {
+      days,
+      weekDone,
+      totalPomos,
+      focusMinutes: totalPomos * 25,
+      completionPct,
+      maxDayActivity,
+    };
+  }, [data.todos, doneCount, todayIso]);
+
+  const postponeTodoToTomorrow = (td: CalendarTodo) => {
+    const baseIso = td.dueDate && td.dueDate >= todayIso ? td.dueDate : todayIso;
+    const tomorrowIso = shiftIsoDate(baseIso, 1);
+    onUpdateData((prev) => ({
+      ...prev,
+      todos: prev.todos.map((t) => (t.id === td.id ? { ...t, dueDate: tomorrowIso } : t)),
+    }));
+  };
 
   const visibleTodos = useMemo(() => {
     let list = [...data.todos];
@@ -546,6 +600,68 @@ export function CalendarTodosView({
           )}
         </section>
 
+        {/* Weekly Summary: Completed Tasks & Pomodoro Sessions */}
+        <section
+          aria-label="Resumo semanal de produtividade"
+          className="p-3.5 rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="space-y-1">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+              <BarChart3 className="w-3.5 h-3.5 text-[var(--cg-accent-text)]" />
+              <span>Resumo Semanal</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <span className="text-[var(--cg-ink)]">
+                <strong className="font-mono text-emerald-400">{weeklySummary.weekDone}</strong>{' '}
+                concluídas
+              </span>
+              <span className="text-[var(--cg-ink)]">
+                <strong className="font-mono text-[var(--cg-accent-text)]">
+                  {weeklySummary.totalPomos}
+                </strong>{' '}
+                Pomodoros
+              </span>
+              <span className="text-[var(--cg-ink-muted)] font-mono text-[11px]">
+                {weeklySummary.focusMinutes} min foco · {weeklySummary.completionPct}% geral
+              </span>
+            </div>
+          </div>
+          <div className="flex items-end gap-1.5 h-12 shrink-0">
+            {weeklySummary.days.map((d) => {
+              const total = d.done + d.pomos;
+              const hPct = total === 0 ? 12 : Math.max(22, Math.round((total / weeklySummary.maxDayActivity) * 100));
+              const isToday = d.iso === todayIso;
+              return (
+                <div
+                  key={d.iso}
+                  title={`${d.label} (${formatDateShortPt(d.iso)}): ${d.done} concluídas · ${d.pomos} Pomodoros`}
+                  className="flex flex-col items-center gap-1 w-6"
+                >
+                  <div className="w-3 h-8 rounded-full bg-white/[0.06] flex items-end overflow-hidden">
+                    <div
+                      className={`w-full rounded-full transition-all ${
+                        total === 0
+                          ? 'bg-white/10'
+                          : isToday
+                          ? 'bg-[var(--cg-accent)]'
+                          : 'bg-emerald-400/75'
+                      }`}
+                      style={{ height: `${hPct}%` }}
+                    />
+                  </div>
+                  <span
+                    className={`text-[9px] font-mono ${
+                      isToday ? 'text-[var(--cg-accent-text)] font-semibold' : 'text-[var(--cg-ink-muted)]'
+                    }`}
+                  >
+                    {d.label.slice(0, 1)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
         {/* Fast Capture Bar */}
         <form
           onSubmit={handleAdd}
@@ -779,7 +895,7 @@ export function CalendarTodosView({
                       [
                         {
                           id: 'td_tog',
-                          label: td.checked ? 'Reabrir' : 'Concluir',
+                          label: td.checked ? 'Reabrir Tarefa' : 'Concluir Tarefa',
                           icon: <Check className="w-3.5 h-3.5" />,
                           onSelect: () => toggleTodo(td.id),
                         },
@@ -787,9 +903,15 @@ export function CalendarTodosView({
                           ? [
                               {
                                 id: 'td_pomo',
-                                label: 'Focar no Pomodoro',
+                                label: 'Iniciar Timer Pomodoro',
                                 icon: <Timer className="w-3.5 h-3.5" />,
                                 onSelect: () => focusOnTask(td.id),
+                              },
+                              {
+                                id: 'td_postpone',
+                                label: 'Adiar para Amanhã',
+                                icon: <CalendarDays className="w-3.5 h-3.5" />,
+                                onSelect: () => postponeTodoToTomorrow(td),
                               },
                             ]
                           : []),

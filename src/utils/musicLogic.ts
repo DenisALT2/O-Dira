@@ -628,6 +628,268 @@ export function renderBeatPatternWav(
   };
 }
 
+export type RhythmPresetId = 'lofi' | 'house' | 'trap' | 'synthwave' | 'chiptune';
+
+export interface SequencerRhythmPreset {
+  id: RhythmPresetId;
+  label: string;
+  description: string;
+  bpm: number;
+  swing: number;
+  scale: MusicalScaleId;
+  grid: boolean[][];
+  volumes: number[];
+  pans: number[];
+}
+
+function patternFromBits(bits: string): boolean[] {
+  return bits
+    .replace(/\s+/g, '')
+    .split('')
+    .map((ch) => ch === '1');
+}
+
+export const SEQUENCER_RHYTHM_PRESETS: SequencerRhythmPreset[] = [
+  {
+    id: 'lofi',
+    label: 'Lo-fi',
+    description: 'Boom-bap relaxado com swing acentuado e harmonia suave.',
+    bpm: 82,
+    swing: 32,
+    scale: 'lofi',
+    grid: [
+      patternFromBits('1000 0010 0100 0000'),
+      patternFromBits('0000 1000 0000 1001'),
+      patternFromBits('1010 1010 1010 1010'),
+      patternFromBits('1000 0010 0010 0000'),
+      patternFromBits('0000 1000 0000 0100'),
+    ],
+    volumes: [0.9, 0.78, 0.58, 0.76, 0.68],
+    pans: [0, -0.08, 0.22, -0.25, 0.25],
+  },
+  {
+    id: 'house',
+    label: 'House',
+    description: 'Four-on-the-floor pulsante com chimbal aberto no contratempo.',
+    bpm: 124,
+    swing: 12,
+    scale: 'menor',
+    grid: [
+      patternFromBits('1000 1000 1000 1000'),
+      patternFromBits('0000 1000 0000 1000'),
+      patternFromBits('0010 0010 0010 0011'),
+      patternFromBits('1001 0010 0001 0010'),
+      patternFromBits('0000 0000 1000 0000'),
+    ],
+    volumes: [1.0, 0.85, 0.74, 0.8, 0.72],
+    pans: [0, 0, 0.2, -0.2, 0.22],
+  },
+  {
+    id: 'trap',
+    label: 'Trap',
+    description: 'Bumbo 808 sincopado, caixa no tempo 3 e rolls rápidos de chimbal.',
+    bpm: 140,
+    swing: 8,
+    scale: 'menor',
+    grid: [
+      patternFromBits('1000 0001 0010 0000'),
+      patternFromBits('0000 0000 1000 0000'),
+      patternFromBits('1110 1011 1010 1111'),
+      patternFromBits('1000 0010 0000 1000'),
+      patternFromBits('0000 1000 0000 0010'),
+    ],
+    volumes: [1.05, 0.9, 0.7, 0.78, 0.66],
+    pans: [0, -0.05, 0.15, -0.18, 0.24],
+  },
+  {
+    id: 'synthwave',
+    label: 'Synthwave',
+    description: 'Pulso retrô dos anos 80 com arpejo melódico brilhante.',
+    bpm: 108,
+    swing: 4,
+    scale: 'maior',
+    grid: [
+      patternFromBits('1000 1000 1000 1010'),
+      patternFromBits('0000 1000 0000 1000'),
+      patternFromBits('1010 1010 1010 1010'),
+      patternFromBits('1010 0100 1010 0101'),
+      patternFromBits('1000 0000 1000 0000'),
+    ],
+    volumes: [0.95, 0.88, 0.68, 0.85, 0.78],
+    pans: [0, 0, 0.16, -0.26, 0.26],
+  },
+  {
+    id: 'chiptune',
+    label: 'Chiptune',
+    description: 'Groove 8-bit ágil em escala pentatônica sem swing.',
+    bpm: 136,
+    swing: 0,
+    scale: 'pentatonica',
+    grid: [
+      patternFromBits('1001 0010 1001 0000'),
+      patternFromBits('0000 1000 0000 1000'),
+      patternFromBits('1101 1101 1101 1101'),
+      patternFromBits('1010 1100 1010 1011'),
+      patternFromBits('0100 0010 0100 0010'),
+    ],
+    volumes: [0.92, 0.82, 0.65, 0.88, 0.75],
+    pans: [0, -0.1, 0.18, -0.2, 0.2],
+  },
+];
+
+export function cloneSequencerGrid(grid: boolean[][]): boolean[][] {
+  return grid.map((row) => [...row]);
+}
+
+/**
+ * Generates a musical random 16-step pattern tailored to the channel role
+ * (0: Kick, 1: Snare, 2: Hi-hat, 3: Melody, 4: Harmony).
+ */
+export function generateRandomRowPattern(
+  rowIndex: number,
+  stepCount = 16,
+  rng: () => number = Math.random
+): boolean[] {
+  const safeCount = Math.max(8, stepCount);
+  const row: boolean[] = Array.from({ length: safeCount }, (_, step) => {
+    const r = rng();
+    if (rowIndex === 0) {
+      // Kick favors downbeats
+      if (step === 0) return r < 0.92;
+      if (step % 4 === 0) return r < 0.62;
+      return r < 0.18;
+    }
+    if (rowIndex === 1) {
+      // Snare favors beats 2 & 4 (steps 4 & 12)
+      if (step === 4 || step === 12) return r < 0.88;
+      return r < 0.14;
+    }
+    if (rowIndex === 2) {
+      // Hi-hat denser on 8th notes
+      if (step % 2 === 0) return r < 0.72;
+      return r < 0.34;
+    }
+    if (rowIndex === 3) {
+      // Melody balanced syncopation
+      return r < (step % 2 === 0 ? 0.42 : 0.26);
+    }
+    // Harmony sparse pads/accents
+    return r < (step % 4 === 0 ? 0.48 : 0.14);
+  });
+
+  if (!row.some(Boolean)) {
+    const anchor = rowIndex === 1 ? Math.min(4, safeCount - 1) : 0;
+    row[anchor] = true;
+  }
+  return row;
+}
+
+/**
+ * Peak-normalizes multi-channel PCM audio to targetPeak (default 0.94 ≈ -0.5 dBFS).
+ */
+export function normalizePcmChannels(
+  channels: Float32Array[],
+  targetPeak = 0.94
+): { channels: Float32Array[]; peakBefore: number; gainApplied: number } {
+  const safeTarget = Math.max(0.1, Math.min(0.99, targetPeak));
+  let peak = 0;
+  for (const ch of channels) {
+    for (let i = 0; i < ch.length; i++) {
+      const v = Math.abs(ch[i]);
+      if (v > peak) peak = v;
+    }
+  }
+  if (peak < 1e-6) {
+    return {
+      channels: channels.map((ch) => new Float32Array(ch)),
+      peakBefore: peak,
+      gainApplied: 1,
+    };
+  }
+  const gain = safeTarget / peak;
+  const normalized = channels.map((ch) => {
+    const out = new Float32Array(ch.length);
+    for (let i = 0; i < ch.length; i++) {
+      out[i] = Math.max(-0.99, Math.min(0.99, ch[i] * gain));
+    }
+    return out;
+  });
+  return {
+    channels: normalized,
+    peakBefore: Number(peak.toFixed(4)),
+    gainApplied: Number(gain.toFixed(4)),
+  };
+}
+
+const DAW_PITCH_FREQS = [
+  523.25, 493.88, 466.16, 440.0, 415.3, 392.0, 369.99, 349.23, 329.63, 311.13, 293.66, 261.63,
+];
+
+function nearestDawPitchIndex(freq: number): number {
+  let normalized = freq;
+  while (normalized > 540) normalized /= 2;
+  while (normalized < 250) normalized *= 2;
+  let bestIdx = 0;
+  let bestDist = Infinity;
+  for (let i = 0; i < DAW_PITCH_FREQS.length; i++) {
+    const dist = Math.abs(DAW_PITCH_FREQS[i] - normalized);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+export interface SequencerToDawNote {
+  pitchIdx: number;
+  step: number;
+  velocity: number;
+}
+
+/**
+ * Converts active steps from the 5x16 sequencer matrix into DAW Piano-Roll MIDI notes
+ * respecting the active musical scale.
+ */
+export function buildDawNotesFromSequencer(
+  grid: boolean[][],
+  scaleId: MusicalScaleId
+): SequencerToDawNote[] {
+  const notes: SequencerToDawNote[] = [];
+  const melodyRow = grid[3] ?? [];
+  const harmonyRow = grid[4] ?? [];
+  const totalSteps = Math.min(16, Math.max(melodyRow.length, harmonyRow.length, grid[0]?.length ?? 16));
+
+  for (let s = 0; s < totalSteps; s++) {
+    if (melodyRow[s]) {
+      const { freq } = getScaleNoteForStep(scaleId, 0, s);
+      notes.push({ pitchIdx: nearestDawPitchIndex(freq), step: s, velocity: 0.9 });
+    }
+    if (harmonyRow[s]) {
+      const { freq } = getScaleNoteForStep(scaleId, 1, s);
+      const pitchIdx = nearestDawPitchIndex(freq);
+      if (!notes.some((n) => n.step === s && n.pitchIdx === pitchIdx)) {
+        notes.push({ pitchIdx, step: s, velocity: 0.76 });
+      }
+    }
+  }
+
+  // Fallback: if user only programmed drums, map kick/snare groove to bass notes so DAW track isn't empty
+  if (notes.length === 0) {
+    const kickRow = grid[0] ?? [];
+    const snareRow = grid[1] ?? [];
+    for (let s = 0; s < totalSteps; s++) {
+      if (kickRow[s]) {
+        notes.push({ pitchIdx: 11, step: s, velocity: 0.92 });
+      } else if (snareRow[s]) {
+        notes.push({ pitchIdx: 5, step: s, velocity: 0.8 });
+      }
+    }
+  }
+
+  return notes;
+}
+
 export function buildStreamingSearchUrl(
   provider: 'spotify' | 'youtube_music',
   query: string

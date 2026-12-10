@@ -1,14 +1,19 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2,
   DoorOpen,
   Eraser,
   Gamepad2,
   Gift,
+  Lamp,
+  Music2,
+  PartyPopper,
   Play,
   RotateCcw,
   ShieldAlert,
   Sparkles,
+  Star,
+  Users,
   UtensilsCrossed,
   Wind,
 } from 'lucide-react';
@@ -28,6 +33,60 @@ interface FnafPizzeriaBuilderProps {
   config: CustomPizzeriaConfig;
   onChange: (next: CustomPizzeriaConfig) => void;
   onPlayCustomPizzeria: () => void;
+}
+
+type DecorItemId =
+  | 'party_tables'
+  | 'balloons'
+  | 'neon_sign'
+  | 'star_carpet'
+  | 'fazbear_statue'
+  | 'jukebox';
+
+interface DecorItemSpec {
+  id: DecorItemId;
+  label: string;
+  color: string;
+  funBonus: number;
+  atmoBonus: number;
+}
+
+const DECOR_ITEMS: DecorItemSpec[] = [
+  { id: 'party_tables', label: 'Mesas de Festa', color: '#F59E0B', funBonus: 6, atmoBonus: 4 },
+  { id: 'balloons', label: 'Arco de Balões', color: '#EC4899', funBonus: 7, atmoBonus: 5 },
+  { id: 'neon_sign', label: 'Letreiro Neon', color: '#38BDF8', funBonus: 4, atmoBonus: 9 },
+  { id: 'star_carpet', label: 'Tapete Estrelado', color: '#A855F7', funBonus: 3, atmoBonus: 8 },
+  { id: 'fazbear_statue', label: 'Estátua Fazbear', color: '#EAB308', funBonus: 8, atmoBonus: 6 },
+  { id: 'jukebox', label: 'Caixa de Som', color: '#34D399', funBonus: 7, atmoBonus: 5 },
+];
+
+const DECOR_STORAGE_KEY = 'odira_fnaf_pizzeria_decor_v1';
+
+function loadSavedDecor(): DecorItemId[] {
+  try {
+    const raw = localStorage.getItem(DECOR_STORAGE_KEY);
+    if (!raw) return ['party_tables', 'balloons', 'neon_sign'];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return ['party_tables', 'balloons'];
+    return parsed.filter((item): item is DecorItemId =>
+      DECOR_ITEMS.some((d) => d.id === item)
+    );
+  } catch {
+    return ['party_tables', 'balloons'];
+  }
+}
+
+interface AnimatedGuest {
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  shirtColor: string;
+  hatColor: string;
+  hasBalloon: boolean;
+  speed: number;
+  pauseTimer: number;
+  phase: number;
 }
 
 function getTileIcon(type: PizzeriaTileType) {
@@ -53,6 +112,23 @@ function getTileIcon(type: PizzeriaTileType) {
   }
 }
 
+function getDecorIcon(id: DecorItemId) {
+  switch (id) {
+    case 'party_tables':
+      return <UtensilsCrossed className="w-3.5 h-3.5" />;
+    case 'balloons':
+      return <PartyPopper className="w-3.5 h-3.5" />;
+    case 'neon_sign':
+      return <Lamp className="w-3.5 h-3.5" />;
+    case 'star_carpet':
+      return <Star className="w-3.5 h-3.5" />;
+    case 'fazbear_statue':
+      return <Sparkles className="w-3.5 h-3.5" />;
+    case 'jukebox':
+      return <Music2 className="w-3.5 h-3.5" />;
+  }
+}
+
 export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
   config,
   onChange,
@@ -60,8 +136,32 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
 }) => {
   const [selectedBrush, setSelectedBrush] = useState<PizzeriaTileType>('stage');
   const [selectedCellKey, setSelectedCellKey] = useState<string | null>(null);
+  const [activeDecor, setActiveDecor] = useState<DecorItemId[]>(loadSavedDecor);
+  const loungeCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  const stats = useMemo(() => calculatePizzeriaStats(config), [config]);
+  const baseStats = useMemo(() => calculatePizzeriaStats(config), [config]);
+  const decorBonus = useMemo(() => {
+    let fun = 0;
+    let atmo = 0;
+    for (const id of activeDecor) {
+      const spec = DECOR_ITEMS.find((d) => d.id === id);
+      if (spec) {
+        fun += spec.funBonus;
+        atmo += spec.atmoBonus;
+      }
+    }
+    return { fun, atmo };
+  }, [activeDecor]);
+
+  const stats = useMemo(
+    () => ({
+      ...baseStats,
+      funRating: Math.min(100, baseStats.funRating + decorBonus.fun),
+      atmosphereRating: Math.min(100, baseStats.atmosphereRating + decorBonus.atmo),
+    }),
+    [baseStats, decorBonus]
+  );
+
   const activeTheme = useMemo(
     () => PIZZERIA_THEMES.find((t) => t.id === config.theme) ?? PIZZERIA_THEMES[0],
     [config.theme]
@@ -71,6 +171,294 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
     if (!selectedCellKey) return null;
     return config.cells.find((c) => `${c.col},${c.row}` === selectedCellKey) ?? null;
   }, [config.cells, selectedCellKey]);
+
+  const configRef = useRef(config);
+  const decorRef = useRef(activeDecor);
+  const themeRef = useRef(activeTheme);
+
+  useEffect(() => {
+    configRef.current = config;
+  }, [config]);
+
+  useEffect(() => {
+    decorRef.current = activeDecor;
+    try {
+      localStorage.setItem(DECOR_STORAGE_KEY, JSON.stringify(activeDecor));
+    } catch {
+      // ignore storage errors
+    }
+  }, [activeDecor]);
+
+  useEffect(() => {
+    themeRef.current = activeTheme;
+  }, [activeTheme]);
+
+  // Live animated Pizzeria Lounge with strolling guests & decorative items
+  useEffect(() => {
+    const canvas = loungeCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const W = 540;
+    const H = 190;
+    const SHIRTS = ['#38BDF8', '#F472B6', '#34D399', '#FBBF24', '#A78BFA', '#FB7185', '#2DD4BF'];
+    const HATS = ['#FACC15', '#F43F5E', '#38BDF8', '#A855F7', '#4ADE80'];
+
+    const pickWaypoint = (): { x: number; y: number } => {
+      const cells = configRef.current.cells.filter(
+        (c) => c.type !== 'empty' && c.type !== 'office' && c.type !== 'vent'
+      );
+      if (cells.length > 0 && Math.random() < 0.72) {
+        const chosen = cells[Math.floor(Math.random() * cells.length)];
+        return {
+          x: 42 + (chosen.col / 5) * (W - 84) + (Math.random() - 0.5) * 36,
+          y: 46 + (chosen.row / 3) * (H - 72) + (Math.random() - 0.5) * 18,
+        };
+      }
+      return {
+        x: 34 + Math.random() * (W - 68),
+        y: 44 + Math.random() * (H - 68),
+      };
+    };
+
+    const guests: AnimatedGuest[] = Array.from({ length: 10 }, (_, idx) => {
+      const start = pickWaypoint();
+      const target = pickWaypoint();
+      return {
+        x: start.x,
+        y: start.y,
+        targetX: target.x,
+        targetY: target.y,
+        shirtColor: SHIRTS[idx % SHIRTS.length],
+        hatColor: HATS[idx % HATS.length],
+        hasBalloon: idx % 3 === 0,
+        speed: 24 + (idx % 4) * 7,
+        pauseTimer: Math.random() * 1.6,
+        phase: idx * 1.1,
+      };
+    });
+
+    let rafId = 0;
+    let prev = performance.now();
+
+    const draw = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - prev) / 1000));
+      prev = now;
+      const curConfig = configRef.current;
+      const curDecor = decorRef.current;
+      const theme = themeRef.current;
+
+      // Checkered pizzeria floor
+      ctx.fillStyle = theme.wallBg;
+      ctx.fillRect(0, 0, W, H);
+      const tile = 22;
+      for (let r = 0; r < Math.ceil(H / tile); r++) {
+        for (let c = 0; c < Math.ceil(W / tile); c++) {
+          ctx.fillStyle = (r + c) % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.22)';
+          ctx.fillRect(c * tile, r * tile, tile, tile);
+        }
+      }
+
+      // Star carpet decor
+      if (curDecor.includes('star_carpet')) {
+        ctx.fillStyle = 'rgba(139, 92, 246, 0.22)';
+        ctx.beginPath();
+        ctx.roundRect(40, H / 2 - 22, W - 80, 44, 14);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(196, 181, 253, 0.45)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = '#FDE047';
+        for (let sx = 72; sx < W - 64; sx += 58) {
+          ctx.beginPath();
+          ctx.arc(sx, H / 2, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Neon Sign at top wall
+      if (curDecor.includes('neon_sign')) {
+        const pulse = 0.72 + Math.sin(now / 260) * 0.25;
+        ctx.save();
+        ctx.globalAlpha = pulse;
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+        ctx.fillRect(W / 2 - 115, 6, 230, 22);
+        ctx.strokeStyle = '#38BDF8';
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(W / 2 - 115, 6, 230, 22);
+        ctx.fillStyle = '#E0F2FE';
+        ctx.font = 'bold 10px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(
+          (curConfig.name || 'FAZBEAR PIZZA').toUpperCase().slice(0, 24),
+          W / 2,
+          20
+        );
+        ctx.restore();
+      }
+
+      // Room zones miniature backdrop
+      for (const cell of curConfig.cells) {
+        if (cell.type === 'empty') continue;
+        const pal = PIZZERIA_TILE_PALETTE.find((p) => p.type === cell.type);
+        const cx = 42 + (cell.col / 5) * (W - 84);
+        const cy = 48 + (cell.row / 3) * (H - 74);
+        ctx.fillStyle = `${pal?.color ?? '#52525B'}28`;
+        ctx.strokeStyle = `${pal?.color ?? '#71717A'}66`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(cx - 28, cy - 14, 56, 28, 6);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Party tables decor
+      if (curDecor.includes('party_tables')) {
+        const tablePos: Array<[number, number]> = [
+          [135, 92],
+          [270, 118],
+          [405, 92],
+        ];
+        for (const [tx, ty] of tablePos) {
+          ctx.fillStyle = 'rgba(0,0,0,0.35)';
+          ctx.fillRect(tx - 20, ty - 7, 40, 17);
+          ctx.fillStyle = '#F8FAFC';
+          ctx.fillRect(tx - 19, ty - 8, 38, 14);
+          ctx.fillStyle = '#EF4444';
+          ctx.fillRect(tx - 19, ty - 8, 38, 3);
+          ctx.fillStyle = '#FACC15';
+          ctx.beginPath();
+          ctx.arc(tx, ty - 1, 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Fazbear golden statue decor
+      if (curDecor.includes('fazbear_statue')) {
+        ctx.fillStyle = '#78350F';
+        ctx.beginPath();
+        ctx.roundRect(W / 2 - 12, 42, 24, 16, 4);
+        ctx.fill();
+        ctx.fillStyle = '#FACC15';
+        ctx.beginPath();
+        ctx.arc(W / 2, 42, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(W / 2 - 6, 35, 3, 0, Math.PI * 2);
+        ctx.arc(W / 2 + 6, 35, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Jukebox decor with sound waves
+      if (curDecor.includes('jukebox')) {
+        ctx.fillStyle = '#10B981';
+        ctx.beginPath();
+        ctx.roundRect(22, H - 46, 18, 28, 6);
+        ctx.fill();
+        const wave = 8 + ((now / 35) % 16);
+        ctx.strokeStyle = 'rgba(52, 211, 153, 0.55)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(31, H - 32, wave, -0.8, 0.8);
+        ctx.stroke();
+      }
+
+      // Balloon arches decor
+      if (curDecor.includes('balloons')) {
+        const bColors = ['#F43F5E', '#38BDF8', '#FACC15', '#A855F7'];
+        for (let i = 0; i < 4; i++) {
+          const bx = W - 26 - i * 10;
+          const by = 40 + Math.sin(now / 260 + i) * 3;
+          ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(bx, by + 5);
+          ctx.lineTo(bx, by + 18);
+          ctx.stroke();
+          ctx.fillStyle = bColors[i];
+          ctx.beginPath();
+          ctx.arc(bx, by, 5.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Update & render animated strolling guests
+      for (const g of guests) {
+        if (g.pauseTimer > 0) {
+          g.pauseTimer -= dt;
+        } else {
+          const dx = g.targetX - g.x;
+          const dy = g.targetY - g.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 4) {
+            const next = pickWaypoint();
+            g.targetX = next.x;
+            g.targetY = next.y;
+            g.pauseTimer = 0.6 + Math.random() * 1.4;
+          } else {
+            g.x += (dx / dist) * g.speed * dt;
+            g.y += (dy / dist) * g.speed * dt;
+          }
+        }
+
+        const bob = g.pauseTimer > 0 ? 0 : Math.abs(Math.sin(now / 120 + g.phase)) * -2.2;
+        // Shadow
+        ctx.fillStyle = 'rgba(0,0,0,0.45)';
+        ctx.beginPath();
+        ctx.ellipse(g.x, g.y + 7, 5.5, 2.4, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Body
+        ctx.fillStyle = g.shirtColor;
+        ctx.beginPath();
+        ctx.roundRect(g.x - 4, g.y - 2 + bob, 8, 9, 3);
+        ctx.fill();
+
+        // Head
+        ctx.fillStyle = '#FDE68A';
+        ctx.beginPath();
+        ctx.arc(g.x, g.y - 5 + bob, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Party hat
+        ctx.fillStyle = g.hatColor;
+        ctx.beginPath();
+        ctx.moveTo(g.x - 3.2, g.y - 8 + bob);
+        ctx.lineTo(g.x, g.y - 14 + bob);
+        ctx.lineTo(g.x + 3.2, g.y - 8 + bob);
+        ctx.closePath();
+        ctx.fill();
+
+        // Optional floating balloon held by guest
+        if (g.hasBalloon && curDecor.includes('balloons')) {
+          const bOff = Math.sin(now / 220 + g.phase) * 2;
+          ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+          ctx.lineWidth = 0.9;
+          ctx.beginPath();
+          ctx.moveTo(g.x + 4, g.y + bob);
+          ctx.lineTo(g.x + 8 + bOff, g.y - 14 + bob);
+          ctx.stroke();
+          ctx.fillStyle = g.hatColor;
+          ctx.beginPath();
+          ctx.arc(g.x + 8 + bOff, g.y - 17 + bob, 3.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Soft warm spotlight beams from stage/theme accent
+      const spot = ctx.createRadialGradient(W * 0.5, 0, 10, W * 0.5, 60, W * 0.55);
+      spot.addColorStop(0, `${theme.accent}22`);
+      spot.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = spot;
+      ctx.fillRect(0, 0, W, H);
+
+      rafId = requestAnimationFrame(draw);
+    };
+
+    rafId = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(rafId);
+  }, []);
 
   const handleCellClick = (col: number, row: number) => {
     if (col === CUSTOM_OFFICE_COL && row === CUSTOM_OFFICE_ROW) return;
@@ -103,6 +491,12 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
     onChange({ ...config, theme });
   };
 
+  const toggleDecorItem = (id: DecorItemId) => {
+    setActiveDecor((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
   const handleReset = () => {
     onChange(createDefaultCustomPizzeria());
     setSelectedCellKey(null);
@@ -110,7 +504,7 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      {/* Left: Name, Theme & Interactive Floorplan */}
+      {/* Left: Name, Theme, Animated Lounge & Interactive Floorplan */}
       <div className="lg:col-span-8 space-y-4">
         <div className="rounded-2xl border border-zinc-800 bg-zinc-950/90 p-4 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-end gap-3 justify-between">
@@ -187,6 +581,27 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
           </div>
         </div>
 
+        {/* Live Animated Dining Hall with Strolling Customers & Decorations */}
+        <div className="rounded-2xl border border-zinc-800 bg-zinc-950/90 p-3.5 space-y-2">
+          <div className="flex items-center justify-between text-xs">
+            <div className="flex items-center gap-2 font-bold text-zinc-100">
+              <Users className="w-4 h-4 text-amber-400" />
+              Salão ao Vivo · Clientes Passeando
+            </div>
+            <span className="text-[11px] font-mono text-zinc-400">
+              {activeDecor.length}/{DECOR_ITEMS.length} decorações ativas
+            </span>
+          </div>
+          <div className="rounded-xl overflow-hidden border border-zinc-800 bg-black">
+            <canvas
+              ref={loungeCanvasRef}
+              width={540}
+              height={190}
+              className="w-full h-auto block"
+            />
+          </div>
+        </div>
+
         {/* Interactive 6x4 Floorplan Grid */}
         <div
           className="rounded-2xl border border-zinc-800 p-4 space-y-3"
@@ -236,7 +651,10 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
                   }`}
                   style={
                     !isOffice && cell.type !== 'empty'
-                      ? { backgroundColor: `${palette?.color ?? '#3f3f46'}33`, borderColor: isSelected ? '#fcd34d' : `${palette?.color ?? '#52525b'}88` }
+                      ? {
+                          backgroundColor: `${palette?.color ?? '#3f3f46'}33`,
+                          borderColor: isSelected ? '#fcd34d' : `${palette?.color ?? '#52525b'}88`,
+                        }
                       : undefined
                   }
                 >
@@ -272,7 +690,7 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
         </div>
       </div>
 
-      {/* Right: Room Brush Palette & Live Pizzeria Stats */}
+      {/* Right: Room Brush Palette, Decorative Items & Live Pizzeria Stats */}
       <div className="lg:col-span-4 space-y-4">
         <div className="rounded-2xl border border-zinc-800 bg-zinc-950/90 p-4 space-y-3">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
@@ -297,6 +715,38 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
                     style={{ backgroundColor: item.color }}
                   />
                   <span className="truncate">{item.short}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* New Decorative Items Selector */}
+        <div className="rounded-2xl border border-zinc-800 bg-zinc-950/90 p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              Itens Decorativos do Salão
+            </span>
+            <span className="text-[10px] text-amber-300 font-mono">
+              +{decorBonus.fun} Div · +{decorBonus.atmo} Atm
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {DECOR_ITEMS.map((item) => {
+              const enabled = activeDecor.includes(item.id);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => toggleDecorItem(item.id)}
+                  className={`flex items-center gap-2 px-2.5 py-2 rounded-xl border text-left text-xs font-semibold transition-all cursor-pointer ${
+                    enabled
+                      ? 'border-amber-400/80 bg-amber-500/15 text-amber-100'
+                      : 'border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                  }`}
+                >
+                  <span style={{ color: item.color }}>{getDecorIcon(item.id)}</span>
+                  <span className="truncate">{item.label}</span>
                 </button>
               );
             })}
@@ -333,7 +783,7 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
           ))}
 
           <p className="text-[11px] text-zinc-500 pt-1">
-            Adicionar Palco e Fliperamas concede até +10% de energia extra no turno.
+            Adicionar Palco, Fliperamas e decorações aumenta a diversão e concede até +10% de energia extra no turno.
           </p>
         </div>
       </div>
