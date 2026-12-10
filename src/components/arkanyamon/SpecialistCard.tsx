@@ -174,10 +174,10 @@ export function SpecialistCard({
   const borderClass = aura
     ? AURA_RING[aura]
     : selected
-      ? 'ring-2 ring-[var(--cg-accent)] border-[var(--cg-accent)]'
+      ? 'ring-2 ring-[var(--cg-accent)] border-[var(--cg-accent)] shadow-[0_10px_28px_rgba(216,0,76,0.28)]'
       : inDeck
-        ? 'ring-2 ring-emerald-400/85 border-emerald-400'
-        : 'border-white/20 hover:border-white/40';
+        ? 'ring-2 ring-emerald-400/85 border-emerald-400/90 shadow-[0_8px_22px_rgba(16,185,129,0.22)]'
+        : 'border-white/20 hover:border-white/45';
 
   const content = (
     <>
@@ -233,10 +233,13 @@ export function SpecialistCard({
         />
       )}
 
+      {/* Subtle inner metallic bezel */}
+      <div className="absolute inset-[2px] rounded-[10px] border border-white/10 pointer-events-none z-[1]" />
+
       {/* Translucent header: franchise tag + name + HP */}
       <div
-        className={`relative z-[2] flex items-center justify-between gap-1 bg-gradient-to-b from-[#0e020a]/85 to-[#12030d]/55 backdrop-blur-[3px] border-b border-white/15 ${
-          isMini ? 'px-1 py-0.5' : isLarge ? 'px-2 py-1.5' : 'px-1.5 py-1'
+        className={`relative z-[2] flex items-center justify-between gap-1 bg-gradient-to-b from-[#0b0108]/90 via-[#12030d]/72 to-[#12030d]/40 backdrop-blur-[4px] border-b border-white/15 ${
+          isMini ? 'px-1 py-0.5' : isLarge ? 'px-2.5 py-1.5' : 'px-2 py-1'
         }`}
       >
         <div className="flex items-center gap-1 min-w-0">
@@ -375,8 +378,12 @@ export function SpecialistCard({
     </>
   );
 
-  const rootClass = `relative aspect-[5/7] w-full rounded-xl overflow-hidden flex flex-col justify-between bg-[#14020d] border shadow-lg transition-all select-none ${borderClass} ${
-    disabled ? 'opacity-45 cursor-default' : onClick || onDoubleClick ? 'cursor-pointer' : ''
+  const rootClass = `relative aspect-[5/7] w-full rounded-xl overflow-hidden flex flex-col justify-between bg-[#14020d] border shadow-[0_8px_22px_rgba(0,0,0,0.45)] transition-all duration-200 select-none ${borderClass} ${
+    disabled
+      ? 'opacity-45 cursor-default'
+      : onClick || onDoubleClick
+        ? 'cursor-pointer hover:-translate-y-1 hover:shadow-[0_14px_28px_rgba(0,0,0,0.58)]'
+        : ''
   } ${className}`;
 
   if (onClick && !onAttack) {

@@ -433,6 +433,11 @@ export function renderProceduralSfxWav(
   };
 }
 
+export function clampBpm(raw: number, fallback = 112): number {
+  if (!Number.isFinite(raw) || raw <= 0) return fallback;
+  return Math.max(60, Math.min(200, Math.round(raw)));
+}
+
 /**
  * Generates a short musical synth chord/beat loop WAV from BPM and step toggles.
  */
@@ -441,32 +446,55 @@ export function renderBeatPatternWav(
   bpm = 110,
   sampleRate = 22050
 ): { blob: Blob; duration: number } {
+  const safeBpm = clampBpm(bpm, 110);
   const totalSteps = Math.max(8, steps[0]?.length || 16);
-  const stepDur = 60 / Math.max(60, Math.min(200, bpm)) / 4; // 16th notes
+  const stepDur = 60 / safeBpm / 4; // 16th notes
   const totalSec = totalSteps * stepDur + 0.25;
   const len = Math.round(totalSec * sampleRate);
   const out = new Float32Array(len);
 
-  const rowFreqs = [65, 190, 392, 523.25, 659.25]; // Kick, Snare-ish, Hat/Bass, C5, E5
+  let noiseSeed = 987654321;
+  const nextNoise = () => {
+    noiseSeed = (noiseSeed * 1664525 + 1013904223) >>> 0;
+    return (noiseSeed / 0xffffffff) * 2 - 1;
+  };
+
+  const rowFreqs = [62, 185, 6400, 523.25, 659.25]; // Kick, Snare, Hi-Hat, C5, E5
 
   for (let s = 0; s < totalSteps; s++) {
     const startIdx = Math.round(s * stepDur * sampleRate);
     for (let r = 0; r < steps.length; r++) {
       if (!steps[r]?.[s]) continue;
-      const voiceLen = Math.min(len - startIdx, Math.round(0.28 * sampleRate));
+      const voiceDur = r === 2 ? 0.08 : 0.28;
+      const voiceLen = Math.min(len - startIdx, Math.round(voiceDur * sampleRate));
       const baseF = rowFreqs[r] || 440;
+      let prevNoise = 0;
       for (let k = 0; k < voiceLen; k++) {
         const t = k / sampleRate;
-        const env = Math.exp(-t * (r === 0 ? 14 : r === 1 ? 18 : 9));
+        const white = nextNoise();
         let v = 0;
         if (r === 0) {
-          v = Math.sin(2 * Math.PI * (baseF + 80 * Math.exp(-t * 25)) * t) * 0.65;
+          // Punchy 808-style kick
+          const env = Math.exp(-t * 13);
+          v = Math.sin(2 * Math.PI * (baseF + 95 * Math.exp(-t * 28)) * t) * 0.7 * env;
         } else if (r === 1) {
-          v = (Math.sin(2 * Math.PI * baseF * t) * 0.35 + ((Math.sin(k * 91.7) % 1) * 0.35));
+          // Crisp snare (tonal body + white noise snap)
+          const bodyEnv = Math.exp(-t * 20);
+          const noiseEnv = Math.exp(-t * 16);
+          v = Math.sin(2 * Math.PI * baseF * t) * 0.34 * bodyEnv + white * 0.42 * noiseEnv;
+        } else if (r === 2) {
+          // High-passed crisp hi-hat
+          const hp = white - prevNoise;
+          prevNoise = white;
+          const env = Math.exp(-t * 48);
+          v = hp * 0.36 * env;
         } else {
-          v = Math.sin(2 * Math.PI * baseF * t) * 0.32;
+          // Warm synth chime (C5 / E5)
+          const attack = Math.min(1, t * 90);
+          const env = attack * Math.exp(-t * 9.5);
+          v = (Math.sin(2 * Math.PI * baseF * t) * 0.28 + Math.sin(2 * Math.PI * baseF * 2 * t) * 0.09) * env;
         }
-        out[startIdx + k] = Math.max(-0.95, Math.min(0.95, out[startIdx + k] + v * env));
+        out[startIdx + k] = Math.max(-0.95, Math.min(0.95, out[startIdx + k] + v));
       }
     }
   }

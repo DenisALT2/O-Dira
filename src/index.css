@@ -133,6 +133,9 @@
 
   body {
     letter-spacing: 0.008em;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
 
   h1, h2, .font-editorial {
@@ -263,20 +266,26 @@
   box-shadow: 0 0 0 3px var(--cg-accent-soft);
 }
 
-/* Custom background transparency harmonization so chosen wallpapers/gradients show through */
+/* Custom background transparency & glass harmonization so chosen wallpapers/gradients show through */
 :root[data-cg-has-custom-bg="1"] main > div,
 :root[data-cg-has-custom-bg="1"] .odira-bg-stage {
   background-color: transparent !important;
 }
 :root[data-cg-has-custom-bg="1"] header,
 :root[data-cg-has-custom-bg="1"] aside {
-  background-color: color-mix(in srgb, var(--cg-surface) 82%, transparent) !important;
+  background-color: color-mix(in srgb, var(--cg-surface) var(--cg-surface-alpha, 82%), transparent) !important;
+  backdrop-filter: blur(var(--cg-surface-blur, 8px));
+  -webkit-backdrop-filter: blur(var(--cg-surface-blur, 8px));
 }
 :root[data-cg-has-custom-bg="1"] .bg-white,
-:root[data-cg-has-custom-bg="1"] .dark\:bg-\[\#161B22\] {
-  background-color: color-mix(in srgb, var(--cg-surface) 88%, transparent);
+:root[data-cg-has-custom-bg="1"] .dark\:bg-\[\#161B22\],
+:root[data-cg-has-custom-bg="1"] .bg-\[var\(--cg-surface\)\] {
+  background-color: color-mix(in srgb, var(--cg-surface) var(--cg-surface-alpha, 88%), transparent);
+  backdrop-filter: blur(var(--cg-surface-blur, 8px));
+  -webkit-backdrop-filter: blur(var(--cg-surface-blur, 8px));
 }
 :root[data-cg-has-custom-bg="1"] .bg-\[\#F8F9FA\],
-:root[data-cg-has-custom-bg="1"] .dark\:bg-\[\#1B202A\] {
-  background-color: color-mix(in srgb, var(--cg-surface-soft) 84%, transparent);
+:root[data-cg-has-custom-bg="1"] .dark\:bg-\[\#1B202A\],
+:root[data-cg-has-custom-bg="1"] .bg-\[var\(--cg-surface-soft\)\] {
+  background-color: color-mix(in srgb, var(--cg-surface-soft) var(--cg-surface-alpha, 84%), transparent);
 }

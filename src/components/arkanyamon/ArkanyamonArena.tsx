@@ -513,15 +513,15 @@ export function ArkanyamonArena({
           background: `linear-gradient(135deg, ${arenaAccent}bb 0%, #14020df0 55%, #0d0614f5 100%), url(${ARK_GALAXY_BG_IMG}) center / cover no-repeat`,
         }}
       >
-        <div className="w-full max-w-2xl rounded-2xl bg-[#160411]/90 border border-white/15 backdrop-blur-md p-6 sm:p-8 shadow-2xl space-y-6">
+        <div className="w-full max-w-2xl rounded-2xl bg-[#13030f]/92 border border-white/15 backdrop-blur-xl p-6 sm:p-8 shadow-[0_24px_64px_rgba(0,0,0,0.65)] space-y-6">
           <div className="flex flex-col items-center text-center gap-2">
             <img
               src={ARK_TITLE_LOGO_IMG}
               alt="Arkanyamon"
-              className="h-12 sm:h-14 object-contain drop-shadow-[0_4px_16px_rgba(0,0,0,0.75)]"
+              className="h-12 sm:h-14 object-contain drop-shadow-[0_4px_18px_rgba(216,0,76,0.45)]"
             />
             <p className="text-xs text-purple-200/75">
-              Duelo local 2P · 6 especialistas (sorteia 3) · 9 essências & 8 suportes · Livre de pontuação e níveis
+              Duelo 2P local · 6 especialistas (3 em campo) · 9 essências & 8 suportes
             </p>
           </div>
 
@@ -790,11 +790,11 @@ export function ArkanyamonArena({
     return (
       <section
         key={num}
-        className={`min-w-0 rounded-2xl border p-3 flex flex-col gap-2.5 bg-[#1a0313]/90 backdrop-blur-sm transition-all ${
+        className={`min-w-0 rounded-2xl border p-3.5 flex flex-col gap-3 bg-[#150310]/90 backdrop-blur-md transition-all duration-200 ${
           isTurn
-            ? 'border-rose-500/80 shadow-[0_0_0_1px_rgba(244,63,94,0.3)]'
-            : 'border-white/15'
-        } ${!isTurn && !needsReplacement && side.deckSorteado ? 'opacity-85' : ''} ${
+            ? 'border-rose-400/80 shadow-[0_0_28px_rgba(244,63,94,0.22)]'
+            : 'border-white/12'
+        } ${!isTurn && !needsReplacement && side.deckSorteado ? 'opacity-80' : ''} ${
           mobileSide === num ? 'flex' : 'hidden lg:flex'
         }`}
       >
@@ -1050,14 +1050,14 @@ export function ArkanyamonArena({
       }}
     >
       {/* Arena top bar */}
-      <div className="h-12 px-3 border-b border-white/15 bg-[#12020d]/95 flex items-center justify-between gap-2 shrink-0">
+      <div className="h-12 px-3.5 border-b border-white/15 bg-[#0f020b]/95 backdrop-blur-md flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={() => setConfigOpen(true)}
             title="Opções do duelo (Esc)"
             aria-label="Opções do duelo"
-            className="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-purple-100 flex items-center justify-center shrink-0"
+            className="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/12 border border-white/15 text-purple-100 flex items-center justify-center shrink-0 transition-colors"
           >
             <Settings className="w-4 h-4" />
           </button>
@@ -1068,21 +1068,21 @@ export function ArkanyamonArena({
             }
             title={audioEnabled ? 'Silenciar som' : 'Ativar som'}
             aria-label={audioEnabled ? 'Silenciar som' : 'Ativar som'}
-            className="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-purple-100 flex items-center justify-center shrink-0"
+            className="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/12 border border-white/15 text-purple-100 flex items-center justify-center shrink-0 transition-colors"
           >
             {audioEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4 text-rose-300" />}
           </button>
           <button
             type="button"
             onClick={handlePassTurn}
-            className="h-8 px-3 rounded-lg text-xs font-bold text-white border border-rose-500/70 bg-gradient-to-r from-[#4a042e] to-[#550051] hover:brightness-115 truncate inline-flex items-center gap-1.5"
+            className="h-8 px-3.5 rounded-lg text-xs font-bold text-white border border-rose-400/60 bg-gradient-to-r from-[#b80043] to-[#6b0068] hover:brightness-115 truncate inline-flex items-center gap-1.5 shadow-sm transition-all"
           >
             <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">
-              Vez: {activePlayerName} · Passar vez
+              Vez de {activePlayerName} · Passar
             </span>
           </button>
-          <span className="hidden sm:inline text-[11px] font-mono tabular-nums text-purple-200/70">
+          <span className="hidden sm:inline text-[11px] font-mono tabular-nums px-2 py-0.5 rounded bg-white/5 border border-white/10 text-purple-200/80">
             Rodada {battle.rodada}
           </span>
         </div>

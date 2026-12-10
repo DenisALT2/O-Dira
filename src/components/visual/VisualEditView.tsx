@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Download,
   FileCode2,
   FolderOpen,
   Image as ImageIcon,
+  Layers,
   Lock,
   Save,
   Upload,
@@ -14,7 +16,7 @@ import type {
 } from '../../types/vault';
 import { createStudioProject, serializeVectorShapesToSvg } from '../../utils/craftLogic';
 import { detectVisualFormatMode } from '../../utils/visualLogic';
-import { getBlob, saveBlob } from '../../store/blobDb';
+import { getBlob, saveBlob, triggerBlobDownload } from '../../store/blobDb';
 import { generateId } from '../../utils/vaultLogic';
 import { PhotoCraftTab } from '../studio/PhotoCraftTab';
 import { VectorCraftTab } from '../studio/VectorCraftTab';
@@ -152,7 +154,74 @@ export function VisualEditView({
     mimeType: initialGalleryItem?.mimeType || 'image/png',
   });
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [adjOpen, setAdjOpen] = useState(false);
+  const [adjContrast, setAdjContrast] = useState(100);
+  const [adjHue, setAdjHue] = useState(0);
+  const [adjSaturate, setAdjSaturate] = useState(100);
+  const [adjSepia, setAdjSepia] = useState(0);
+  const [layerShadow, setLayerShadow] = useState(0);
+  const [layerStroke, setLayerStroke] = useState(0);
+  const [exportFmt, setExportFmt] = useState<'png' | 'jpeg' | 'webp' | 'svg' | 'json' | 'pdf'>('png');
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const nonDestructiveFilterCss = useMemo(() => {
+    const parts: string[] = [];
+    if (adjContrast !== 100) parts.push(`contrast(${adjContrast}%)`);
+    if (adjHue !== 0) parts.push(`hue-rotate(${adjHue}deg)`);
+    if (adjSaturate !== 100) parts.push(`saturate(${adjSaturate}%)`);
+    if (adjSepia > 0) parts.push(`sepia(${adjSepia}%)`);
+    if (layerShadow > 0) parts.push(`drop-shadow(0 ${Math.round(layerShadow / 2)}px ${layerShadow}px rgba(0,0,0,0.65))`);
+    return parts.join(' ') || 'none';
+  }, [adjContrast, adjHue, adjSaturate, adjSepia, layerShadow]);
+
+  const handleMultiFormatExport = async () => {
+    const baseName = sourceMeta.name.replace(/\.[^.]+$/, '') || 'odira-edicao';
+    if (exportFmt === 'json') {
+      const blob = new Blob([JSON.stringify({ project, adjustments: { adjContrast, adjHue, adjSaturate, adjSepia, layerShadow, layerStroke } }, null, 2)], {
+        type: 'application/json',
+      });
+      triggerBlobDownload(`${baseName}.json`, blob);
+      onNotify('Projeto editável exportado em JSON.');
+      return;
+    }
+    if (exportFmt === 'svg' && formatMode === 'vector') {
+      const svg = serializeVectorShapesToSvg(project.vectorShapes, project.width, project.height, project.bgColor);
+      triggerBlobDownload(`${baseName}.svg`, new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+      onNotify('Exportado em SVG.');
+      return;
+    }
+    if (exportFmt === 'pdf') {
+      window.print();
+      onNotify('Janela de impressão/PDF aberta.');
+      return;
+    }
+    const canvas =
+      document.querySelector<HTMLCanvasElement>('[data-photocraft-canvas]') ||
+      document.querySelector<HTMLCanvasElement>('canvas');
+    if (!canvas) {
+      onNotify('Abra ou carregue uma imagem para exportar.');
+      return;
+    }
+    const out = document.createElement('canvas');
+    out.width = canvas.width;
+    out.height = canvas.height;
+    const ctx = out.getContext('2d');
+    if (!ctx) return;
+    ctx.filter = nonDestructiveFilterCss;
+    ctx.drawImage(canvas, 0, 0);
+    if (layerStroke > 0) {
+      ctx.filter = 'none';
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = layerStroke * 2;
+      ctx.strokeRect(0, 0, out.width, out.height);
+    }
+    const mime = exportFmt === 'jpeg' ? 'image/jpeg' : exportFmt === 'webp' ? 'image/webp' : 'image/png';
+    const blob = await new Promise<Blob | null>((r) => out.toBlob(r, mime, 0.92));
+    if (blob) {
+      triggerBlobDownload(`${baseName}.${exportFmt}`, blob);
+      onNotify(`Exportado em ${exportFmt.toUpperCase()}.`);
+    }
+  };
 
   const formatMode = useMemo(
     () =>
@@ -324,18 +393,107 @@ export function VisualEditView({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void handleSaveResultToGallery()}
-          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white"
-        >
-          <Save className="w-3.5 h-3.5" />
-          <span>Salvar cópia na Galeria</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setAdjOpen((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg border ${
+              adjOpen || nonDestructiveFilterCss !== 'none' || layerStroke > 0
+                ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)]'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>Ajustes &amp; Estilos</span>
+          </button>
+
+          <select
+            value={exportFmt}
+            onChange={(e) => setExportFmt(e.target.value as typeof exportFmt)}
+            aria-label="Formato de exportação"
+            className="px-2 py-1.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] uppercase"
+          >
+            <option value="png">PNG</option>
+            <option value="jpeg">JPEG</option>
+            <option value="webp">WebP</option>
+            <option value="svg">SVG</option>
+            <option value="json">JSON</option>
+            <option value="pdf">PDF</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={() => void handleMultiFormatExport()}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Exportar</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleSaveResultToGallery()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white"
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>Salvar cópia na Galeria</span>
+          </button>
+        </div>
       </div>
 
+      {/* Non-Destructive Adjustment Layers & Layer Styles Strip */}
+      {adjOpen && (
+        <div className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface-soft)] flex flex-wrap items-center gap-4 text-[11px] shrink-0">
+          <label className="flex items-center gap-1.5 text-[var(--cg-ink-muted)]">
+            <span>Curvas/Contraste</span>
+            <input type="range" min={50} max={180} value={adjContrast} onChange={(e) => setAdjContrast(Number(e.target.value))} className="w-20 accent-[var(--cg-accent)]" />
+          </label>
+          <label className="flex items-center gap-1.5 text-[var(--cg-ink-muted)]">
+            <span>Matiz</span>
+            <input type="range" min={-180} max={180} value={adjHue} onChange={(e) => setAdjHue(Number(e.target.value))} className="w-20 accent-[var(--cg-accent)]" />
+          </label>
+          <label className="flex items-center gap-1.5 text-[var(--cg-ink-muted)]">
+            <span>Saturação</span>
+            <input type="range" min={0} max={200} value={adjSaturate} onChange={(e) => setAdjSaturate(Number(e.target.value))} className="w-20 accent-[var(--cg-accent)]" />
+          </label>
+          <label className="flex items-center gap-1.5 text-[var(--cg-ink-muted)]">
+            <span>Mapa Tom</span>
+            <input type="range" min={0} max={100} value={adjSepia} onChange={(e) => setAdjSepia(Number(e.target.value))} className="w-16 accent-[var(--cg-accent)]" />
+          </label>
+          <label className="flex items-center gap-1.5 text-[var(--cg-ink-muted)]">
+            <span>Sombra</span>
+            <input type="range" min={0} max={24} value={layerShadow} onChange={(e) => setLayerShadow(Number(e.target.value))} className="w-16 accent-[var(--cg-accent)]" />
+          </label>
+          <label className="flex items-center gap-1.5 text-[var(--cg-ink-muted)]">
+            <span>Traçado</span>
+            <input type="range" min={0} max={12} value={layerStroke} onChange={(e) => setLayerStroke(Number(e.target.value))} className="w-16 accent-[var(--cg-accent)]" />
+          </label>
+          <button
+            type="button"
+            onClick={() => {
+              setAdjContrast(100);
+              setAdjHue(0);
+              setAdjSaturate(100);
+              setAdjSepia(0);
+              setLayerShadow(0);
+              setLayerStroke(0);
+            }}
+            className="text-[var(--cg-accent-text)] hover:underline ml-auto"
+          >
+            Zerar ajustes
+          </button>
+        </div>
+      )}
+
       {/* Format-Adaptive Editor Body */}
-      <div className="flex-1 min-h-0">
+      <div
+        className="flex-1 min-h-0"
+        style={{
+          filter: nonDestructiveFilterCss,
+          outline: layerStroke > 0 ? `${layerStroke}px solid rgba(255,255,255,0.65)` : undefined,
+          outlineOffset: layerStroke > 0 ? `-${layerStroke}px` : undefined,
+        }}
+      >
         {formatMode === 'vector' ? (
           <VectorCraftTab
             project={project}

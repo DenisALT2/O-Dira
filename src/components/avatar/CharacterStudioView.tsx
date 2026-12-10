@@ -18,6 +18,7 @@ import {
   Undo2,
   Unlock,
   Upload,
+  Users,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -81,6 +82,7 @@ import {
 import { generateId } from '../../utils/vaultLogic';
 import { triggerFileDownload } from '../../store/vaultDb';
 import { AvatarSvg } from './AvatarSvg';
+import { CharacterStudioStageModal } from './CharacterStudioStageModal';
 
 interface CharacterStudioViewProps {
   universeId: string;
@@ -181,6 +183,7 @@ export function CharacterStudioView({
   const [tab, setTab] = useState<StudioTab>('corpo');
   const [locks, setLocks] = useState<Partial<Record<AvatarCategoryKey, boolean>>>({});
   const [transparentExport, setTransparentExport] = useState(false);
+  const [stageOpen, setStageOpen] = useState(false);
 
   const svgRef = useRef<SVGSVGElement>(null);
   const importRef = useRef<HTMLInputElement>(null);
@@ -483,6 +486,15 @@ export function CharacterStudioView({
               }`}
             >
               Corpo Inteiro
+            </button>
+            <button
+              type="button"
+              onClick={() => setStageOpen(true)}
+              title="Abrir Modo Estúdio (até 16 personagens), Balões de Fala, Ficha Biográfica e Códigos Offline"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium text-[var(--cg-ink-muted)] hover:text-white border-l border-[var(--cg-border)] ml-0.5 pl-2.5 transition-colors"
+            >
+              <Users className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
+              <span>Estúdio &amp; Código</span>
             </button>
           </div>
           <div
@@ -1709,6 +1721,20 @@ export function CharacterStudioView({
           )}
         </div>
       </div>
+
+      {stageOpen && (
+        <CharacterStudioStageModal
+          currentName={name}
+          currentConfig={config}
+          avatars={avatars}
+          onImportCode={(importedName, importedCfg) => {
+            setName(importedName);
+            commitConfig(importedCfg);
+          }}
+          onClose={() => setStageOpen(false)}
+          onNotify={onNotify}
+        />
+      )}
     </div>
   );
 }

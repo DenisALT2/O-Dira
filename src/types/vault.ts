@@ -393,12 +393,19 @@ export type LiterarySubTool = 'biblioteca' | 'documentos' | 'worldbuilding' | 'p
 export type MusicSubTool = 'estudio' | 'banco_sfx' | 'streaming' | 'albuns' | 'sfx_pasta';
 export type CasualGameId =
   | 'arkanyamon'
+  | 'minecraft'
+  | 'fogo_agua'
+  | 'playground'
+  | 'vizinho'
+  | 'pocket_monsters'
   | 'xadrez'
   | 'snake'
   | 'dino'
   | 'velha'
   | 'memoria'
-  | 'tower_defense';
+  | 'tower_defense'
+  | 'fnaf1'
+  | 'campo_minado';
 
 // --- Visual Module (Galeria, MoodBoard Milanote, Novo Px/Vetor/Personagem, Edição, 3D) ---
 
@@ -528,7 +535,8 @@ export interface Scene3DModelInstance {
   joints?: Record<string, [number, number, number]>; // Euler XYZ radians for neck, spine, shoulders, elbows, wrists, hips, knees, ankles
   leftFingers?: MannequinFingerCurl;
   rightFingers?: MannequinFingerCurl;
-  externalFormat?: 'obj' | 'gltf' | 'glb';
+  usdzPreset?: 'mannequin_female' | 'mannequin_classic' | 'mannequin_fortnite' | 'puppet_hand' | 'procedural';
+  externalFormat?: 'obj' | 'gltf' | 'glb' | 'usdz';
   externalBlobId?: string;
   externalText?: string;
 }
@@ -1092,6 +1100,16 @@ export interface CasualWorkspaceData {
     towerDefenseBestWave: number;
     chessWins: number;
     tttWins: number;
+    fnafNightsCleared?: number;
+    fnafBestCustomTotal?: number;
+    minesweeperIniciante?: number | null;
+    minesweeperIntermediario?: number | null;
+    minesweeperExperiente?: number | null;
+    minecraftBlocksPlaced?: number;
+    fireWaterLevelsCleared?: number;
+    playgroundInteractions?: number;
+    neighborShiftsCleared?: number;
+    pocketDexCaught?: number;
   };
   unlockedDinoSkins: string[];
   selectedDinoSkin: string;
@@ -1530,6 +1548,8 @@ export interface AppSettings {
     showBackupButton: boolean;
     showBreadcrumb: boolean;
     showHeaderNewNote: boolean;
+    surfaceOpacity?: number;
+    backdropBlurPx?: number;
   };
   home: {
     showTagline: boolean;
@@ -1635,6 +1655,21 @@ export interface AppSettings {
     dimPercent?: number;
     sizeMode?: 'cover' | 'contain' | 'repeat';
   };
+  perWorkspaceBackgrounds?: Record<
+    string,
+    {
+      mode: 'preset' | 'solid' | 'gradient' | 'image';
+      solidColor?: string;
+      gradientType?: 'linear' | 'radial';
+      gradientAngle?: number;
+      gradientStops?: string[];
+      imageBlobId?: string;
+      imageUrl?: string;
+      blurPx?: number;
+      dimPercent?: number;
+      sizeMode?: 'cover' | 'contain' | 'repeat';
+    }
+  >;
   customElements?: Record<
     string,
     {
@@ -1643,6 +1678,15 @@ export interface AppSettings {
       bgColor?: string;
       textColor?: string;
       accentColor?: string;
+      borderColor?: string;
+      borderWidth?: string;
+      borderRadius?: string;
+      opacity?: number;
+      backdropBlur?: string;
+      boxShadow?: 'none' | 'soft' | 'glow' | 'deep';
+      fontSize?: string;
+      fontWeight?: string;
+      paddingScale?: 'compact' | 'normal' | 'spacious';
       hidden?: boolean;
     }
   >;

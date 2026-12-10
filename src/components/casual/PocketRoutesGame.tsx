@@ -1,0 +1,1715 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Award,
+  BookOpen,
+  Compass,
+  Heart,
+  RotateCcw,
+  Search,
+  ShoppingBag,
+  Sparkles,
+  Swords,
+} from 'lucide-react';
+import { casualSfx } from '../../utils/casualAudio';
+import {
+  KANTO_151,
+  ROUTE_MAPS,
+  ROUTE_ORDER,
+  TYPE_COLORS,
+  awardXpToMonster,
+  calcBattleDamage,
+  calculateCatchChance,
+  chooseStarter,
+  createInitialPocketState,
+  getEffectiveRouteGrid,
+  getSpecies,
+  healParty,
+  movePlayerOnRoute,
+  travelToRoute,
+  type MonsterInstance,
+  type MonsterMove,
+  type PocketGameState,
+  type RouteBiome,
+  type RouteMapId,
+} from '../../utils/pocketRoutesLogic';
+import { KantoSpriteRenderer, PokeballIconSvg } from './KantoSpriteRenderer';
+
+interface PocketRoutesGameProps {
+  bestDexCaught: number;
+  onRecordDexCaught: (caughtCount: number) => void;
+}
+
+const STORAGE_KEY = 'odira_pocket_routes_kanto151_v2';
+
+interface BiomeTheme {
+  groundA: string;
+  groundB: string;
+  path: string;
+  pathEdge: string;
+  wallBase: string;
+  wallTop: string;
+  wallHi: string;
+  tallGrassBg: string;
+  tallGrassBlade: string;
+  waterA: string;
+  waterB: string;
+  particleColor: string;
+  skyGrad: string;
+  horizonColor: string;
+  platformGrad: string;
+}
+
+const BIOME_THEMES: Record<RouteBiome, BiomeTheme> = {
+  meadow: {
+    groundA: '#5CA44E',
+    groundB: '#539946',
+    path: '#DFC08B',
+    pathEdge: '#C29D63',
+    wallBase: '#1F4727',
+    wallTop: '#2E6937',
+    wallHi: '#46924E',
+    tallGrassBg: '#377330',
+    tallGrassBlade: '#86EFAC',
+    waterA: '#0284C7',
+    waterB: '#38BDF8',
+    particleColor: 'rgba(254, 249, 195, 0.55)',
+    skyGrad: 'from-[#1D4E78] via-[#3A7D8C] to-[#2B6842]',
+    horizonColor: '#1E4A36',
+    platformGrad: 'from-emerald-600/80 to-emerald-950/90',
+  },
+  forest: {
+    groundA: '#468740',
+    groundB: '#3E7A38',
+    path: '#CEAE79',
+    pathEdge: '#AA8954',
+    wallBase: '#16351E',
+    wallTop: '#22522C',
+    wallHi: '#397B44',
+    tallGrassBg: '#275925',
+    tallGrassBlade: '#6EE7B7',
+    waterA: '#0369A1',
+    waterB: '#38BDF8',
+    particleColor: 'rgba(187, 247, 208, 0.5)',
+    skyGrad: 'from-[#163C38] via-[#265D46] to-[#1D482A]',
+    horizonColor: '#143324',
+    platformGrad: 'from-emerald-700/80 to-emerald-950/90',
+  },
+  cave: {
+    groundA: '#645D57',
+    groundB: '#5B544F',
+    path: '#8C7F73',
+    pathEdge: '#6E6359',
+    wallBase: '#292524',
+    wallTop: '#44403C',
+    wallHi: '#57534E',
+    tallGrassBg: '#4A433D',
+    tallGrassBlade: '#D6D3D1',
+    waterA: '#1E40AF',
+    waterB: '#60A5FA',
+    particleColor: 'rgba(214, 211, 209, 0.4)',
+    skyGrad: 'from-[#1C1917] via-[#352F2B] to-[#292524]',
+    horizonColor: '#1C1917',
+    platformGrad: 'from-stone-500/80 to-stone-900/90',
+  },
+  coast: {
+    groundA: '#4E9A68',
+    groundB: '#468E5F',
+    path: '#F1D9A8',
+    pathEdge: '#D8B97F',
+    wallBase: '#1B4942',
+    wallTop: '#2A6D63',
+    wallHi: '#42998A',
+    tallGrassBg: '#2B6E4E',
+    tallGrassBlade: '#6EE7B7',
+    waterA: '#0369A1',
+    waterB: '#7DD3FC',
+    particleColor: 'rgba(186, 230, 253, 0.55)',
+    skyGrad: 'from-[#0C4A6E] via-[#0284C7] to-[#1E5963]',
+    horizonColor: '#0E445A',
+    platformGrad: 'from-cyan-600/75 to-slate-900/90',
+  },
+  electric: {
+    groundA: '#4E5D52',
+    groundB: '#455449',
+    path: '#94A3B8',
+    pathEdge: '#64748B',
+    wallBase: '#1E293B',
+    wallTop: '#334155',
+    wallHi: '#475569',
+    tallGrassBg: '#37473D',
+    tallGrassBlade: '#FDE047',
+    waterA: '#0284C7',
+    waterB: '#38BDF8',
+    particleColor: 'rgba(250, 204, 21, 0.65)',
+    skyGrad: 'from-[#172554] via-[#1E3A5F] to-[#263238]',
+    horizonColor: '#111827',
+    platformGrad: 'from-amber-500/55 to-slate-900/90',
+  },
+  ghost: {
+    groundA: '#43385A',
+    groundB: '#3B3050',
+    path: '#7C6D91',
+    pathEdge: '#5B4E70',
+    wallBase: '#1E1630',
+    wallTop: '#31244D',
+    wallHi: '#4B3873',
+    tallGrassBg: '#2E2245',
+    tallGrassBlade: '#C4B5FD',
+    waterA: '#3730A3',
+    waterB: '#818CF8',
+    particleColor: 'rgba(196, 181, 253, 0.55)',
+    skyGrad: 'from-[#1A1033] via-[#311B5C] to-[#1F1638]',
+    horizonColor: '#140C29',
+    platformGrad: 'from-violet-600/70 to-slate-950/90',
+  },
+  ice_volcano: {
+    groundA: '#546E7A',
+    groundB: '#4A626D',
+    path: '#C7A98B',
+    pathEdge: '#9D7D62',
+    wallBase: '#27272A',
+    wallTop: '#522E2E',
+    wallHi: '#B45309',
+    tallGrassBg: '#3F4F5A',
+    tallGrassBlade: '#93C5FD',
+    waterA: '#0EA5E9',
+    waterB: '#E0F2FE',
+    particleColor: 'rgba(251, 146, 60, 0.6)',
+    skyGrad: 'from-[#1E293B] via-[#5C2626] to-[#2A2029]',
+    horizonColor: '#1F151A',
+    platformGrad: 'from-orange-600/65 to-slate-950/90',
+  },
+  victory: {
+    groundA: '#4A5568',
+    groundB: '#414B5C',
+    path: '#D6B882',
+    pathEdge: '#B08F57',
+    wallBase: '#1A202C',
+    wallTop: '#3B2F63',
+    wallHi: '#6366F1',
+    tallGrassBg: '#323A52',
+    tallGrassBlade: '#A5B4FC',
+    waterA: '#1D4ED8',
+    waterB: '#93C5FD',
+    particleColor: 'rgba(165, 180, 252, 0.6)',
+    skyGrad: 'from-[#0F172A] via-[#312E81] to-[#1E1B4B]',
+    horizonColor: '#0F172A',
+    platformGrad: 'from-indigo-600/75 to-slate-950/90',
+  },
+};
+
+function loadSavedGame(): PocketGameState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return createInitialPocketState();
+    const parsed = JSON.parse(raw) as PocketGameState;
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      Array.isArray(parsed.party) &&
+      ROUTE_MAPS[parsed.mapId]
+    ) {
+      return {
+        ...createInitialPocketState(),
+        ...parsed,
+        inventory: {
+          ...createInitialPocketState().inventory,
+          ...(parsed.inventory || {}),
+        },
+        visitedMaps:
+          Array.isArray(parsed.visitedMaps) && parsed.visitedMaps.length > 0
+            ? parsed.visitedMaps
+            : [parsed.mapId],
+        badgeNames: Array.isArray(parsed.badgeNames) ? parsed.badgeNames : [],
+        battle: null,
+      };
+    }
+  } catch {
+    // ignore invalid save
+  }
+  return createInitialPocketState();
+}
+
+export function PocketRoutesGame({
+  bestDexCaught,
+  onRecordDexCaught,
+}: PocketRoutesGameProps) {
+  const [game, setGame] = useState<PocketGameState>(() => loadSavedGame());
+  const [sideTab, setSideTab] = useState<'equipe' | 'dex' | 'loja'>('equipe');
+  const [dexFilter, setDexFilter] = useState<'all' | 'caught' | 'seen'>('all');
+  const [dexQuery, setDexQuery] = useState('');
+  const [battleSubMenu, setBattleSubMenu] = useState<'moves' | 'bag' | 'party'>('moves');
+  const [hitTarget, setHitTarget] = useState<'none' | 'player' | 'enemy'>('none');
+  const [vfxBurst, setVfxBurst] = useState<{
+    target: 'enemy' | 'player';
+    color: string;
+    label: string;
+  } | null>(null);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const gameRef = useRef(game);
+  gameRef.current = game;
+  const visualPosRef = useRef({ x: game.playerX, y: game.playerY, stepPhase: 0 });
+
+  const onRecordRef = useRef(onRecordDexCaught);
+  onRecordRef.current = onRecordDexCaught;
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...game, battle: null }));
+    } catch {
+      // ignore quota
+    }
+    if (game.caughtIds.length > bestDexCaught) {
+      onRecordRef.current(game.caughtIds.length);
+    }
+  }, [game, bestDexCaught]);
+
+  // Snap visual coordinates when changing map
+  useEffect(() => {
+    visualPosRef.current.x = game.playerX;
+    visualPosRef.current.y = game.playerY;
+  }, [game.mapId]);
+
+  const handleStep = useCallback((dx: number, dy: number) => {
+    setGame((prev) => {
+      if (!prev.starterChosen || prev.battle) return prev;
+      const next = movePlayerOnRoute(prev, dx, dy);
+      if (next.battle && !prev.battle) {
+        casualSfx.check();
+      } else if (next.mapId !== prev.mapId) {
+        casualSfx.switch();
+      } else if (next.collectedPickups.length > prev.collectedPickups.length) {
+        casualSfx.gem();
+      } else if (next.toast !== prev.toast && next.toast.includes('Centro Pokémon')) {
+        casualSfx.match();
+      } else if (next.playerX !== prev.playerX || next.playerY !== prev.playerY) {
+        visualPosRef.current.stepPhase += 1;
+        casualSfx.move();
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (gameRef.current.battle || !gameRef.current.starterChosen) return;
+      const key = e.key.toLowerCase();
+      if (key === 'arrowup' || key === 'w') {
+        e.preventDefault();
+        handleStep(0, -1);
+      } else if (key === 'arrowdown' || key === 's') {
+        e.preventDefault();
+        handleStep(0, 1);
+      } else if (key === 'arrowleft' || key === 'a') {
+        e.preventDefault();
+        handleStep(-1, 0);
+      } else if (key === 'arrowright' || key === 'd') {
+        e.preventDefault();
+        handleStep(1, 0);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleStep]);
+
+  // Rich GBA-inspired animated 2D Overworld Tilemap Renderer
+  useEffect(() => {
+    if (!game.starterChosen || game.battle) return;
+    let raf = 0;
+    const render = (now: number) => {
+      const canvas = canvasRef.current;
+      const g = gameRef.current;
+      if (canvas && !g.battle) {
+        const ctx = canvas.getContext('2d');
+        const map = ROUTE_MAPS[g.mapId];
+        if (ctx && map) {
+          const theme = BIOME_THEMES[map.biome];
+          const tile = 48;
+          const t = now * 0.003;
+
+          // Smooth sub-tile player movement interpolation
+          visualPosRef.current.x += (g.playerX - visualPosRef.current.x) * 0.34;
+          visualPosRef.current.y += (g.playerY - visualPosRef.current.y) * 0.34;
+
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+          const activeGrid = getEffectiveRouteGrid(map.id, g.routeSeed ?? 0);
+          for (let y = 0; y < map.height; y++) {
+            const row = activeGrid[y] || map.grid[y];
+            for (let x = 0; x < map.width; x++) {
+              const ch = row[x];
+              const px = x * tile;
+              const py = y * tile;
+              const checker = (x + y) % 2 === 0;
+
+              if (ch === '.' || ch === 'P') {
+                ctx.fillStyle = theme.path;
+                ctx.fillRect(px, py, tile, tile);
+                // Subtle warm path pebbles & edge trim
+                ctx.fillStyle = theme.pathEdge;
+                ctx.globalAlpha = 0.25;
+                ctx.fillRect(px + ((x * 13 + y * 7) % 30) + 6, py + ((x * 5 + y * 11) % 28) + 6, 7, 4);
+                ctx.fillRect(px + ((x * 17 + y * 3) % 26) + 12, py + ((x * 9 + y * 19) % 26) + 12, 5, 3);
+                ctx.globalAlpha = 1;
+              } else if (ch === '~') {
+                ctx.fillStyle = theme.waterA;
+                ctx.fillRect(px, py, tile, tile);
+                const wave = Math.sin(t * 2 + x * 0.9 + y * 0.7) * 3;
+                ctx.strokeStyle = theme.waterB;
+                ctx.globalAlpha = 0.65;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(px + 8, py + 15 + wave);
+                ctx.lineTo(px + 26, py + 15 + wave);
+                ctx.moveTo(px + 18, py + 32 - wave);
+                ctx.lineTo(px + 38, py + 32 - wave);
+                ctx.stroke();
+                ctx.globalAlpha = 1;
+              } else {
+                ctx.fillStyle = checker ? theme.groundA : theme.groundB;
+                ctx.fillRect(px, py, tile, tile);
+                // Tiny wildflowers on open grass in meadow/forest/coast
+                if (
+                  ch === ',' &&
+                  (map.biome === 'meadow' || map.biome === 'forest' || map.biome === 'coast') &&
+                  (x * 7 + y * 13) % 7 === 0
+                ) {
+                  ctx.fillStyle = (x + y) % 3 === 0 ? '#FEF08A' : '#FBCFE8';
+                  ctx.beginPath();
+                  ctx.arc(px + 14, py + 18, 2.5, 0, Math.PI * 2);
+                  ctx.arc(px + 34, py + 30, 2.2, 0, Math.PI * 2);
+                  ctx.fill();
+                }
+              }
+
+              // Layered Pine Tree / Rock Wall with shadow
+              if (ch === '#') {
+                ctx.fillStyle = theme.wallBase;
+                ctx.fillRect(px, py, tile, tile);
+                ctx.fillStyle = 'rgba(0,0,0,0.28)';
+                ctx.beginPath();
+                ctx.ellipse(px + tile / 2 + 2, py + tile - 8, 18, 7, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = theme.wallTop;
+                ctx.beginPath();
+                ctx.arc(px + tile / 2, py + tile / 2 - 2, 19, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = theme.wallHi;
+                ctx.beginPath();
+                ctx.arc(px + tile / 2 - 5, py + tile / 2 - 7, 10, 0, Math.PI * 2);
+                ctx.fill();
+              }
+
+              // Lush Swaying Tall Grass (Encounters)
+              if (ch === 'G') {
+                ctx.fillStyle = theme.tallGrassBg;
+                ctx.fillRect(px + 2, py + 2, tile - 4, tile - 4);
+                const sway = Math.sin(t * 2.5 + x * 0.8 + y * 0.6) * 2.8;
+                ctx.strokeStyle = theme.tallGrassBlade;
+                ctx.lineWidth = 2.4;
+                ctx.lineCap = 'round';
+                for (let b = 0; b < 4; b++) {
+                  const bx = px + 8 + b * 10;
+                  ctx.beginPath();
+                  ctx.moveTo(bx, py + 40);
+                  ctx.quadraticCurveTo(bx + sway * 0.5, py + 24, bx + sway, py + 12 + (b % 2) * 4);
+                  ctx.stroke();
+                }
+              }
+
+              // Pokémon Center Healing Pad
+              if (ch === 'H') {
+                const pulse = 0.78 + Math.sin(t * 3) * 0.22;
+                ctx.fillStyle = '#FEF2F2';
+                ctx.fillRect(px + 4, py + 4, tile - 8, tile - 8);
+                ctx.strokeStyle = '#DC2626';
+                ctx.lineWidth = 2.5;
+                ctx.strokeRect(px + 4, py + 4, tile - 8, tile - 8);
+                ctx.globalAlpha = pulse;
+                ctx.fillStyle = '#DC2626';
+                ctx.fillRect(px + 20, py + 11, 8, 26);
+                ctx.fillRect(px + 11, py + 20, 26, 8);
+                ctx.globalAlpha = 1;
+              }
+
+              // Portal Route Chevron
+              if (ch === 'P') {
+                const bob = Math.sin(t * 4) * 2.5;
+                ctx.fillStyle = '#F59E0B';
+                ctx.beginPath();
+                if (y === 0) {
+                  ctx.moveTo(px + 24, py + 8 + bob);
+                  ctx.lineTo(px + 13, py + 24 + bob);
+                  ctx.lineTo(px + 35, py + 24 + bob);
+                } else {
+                  ctx.moveTo(px + 24, py + 40 - bob);
+                  ctx.lineTo(px + 13, py + 24 - bob);
+                  ctx.lineTo(px + 35, py + 24 - bob);
+                }
+                ctx.closePath();
+                ctx.fill();
+              }
+            }
+          }
+
+          // Item Pokéballs on ground
+          for (const pk of map.pickups) {
+            if (g.collectedPickups.includes(pk.id)) continue;
+            const cx = pk.x * tile + tile / 2;
+            const cy = pk.y * tile + tile / 2 + Math.sin(t * 3.5) * 2;
+            ctx.fillStyle = 'rgba(0,0,0,0.3)';
+            ctx.beginPath();
+            ctx.ellipse(cx, cy + 12, 9, 4, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = pk.item === 'ultraball' ? '#1E293B' : pk.item === 'superball' ? '#2563EB' : '#EF4444';
+            ctx.beginPath();
+            ctx.arc(cx, cy, 10, Math.PI, 0);
+            ctx.fill();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.arc(cx, cy, 10, 0, Math.PI);
+            ctx.fill();
+            ctx.strokeStyle = '#0F172A';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(cx, cy, 10, 0, Math.PI * 2);
+            ctx.moveTo(cx - 10, cy);
+            ctx.lineTo(cx + 10, cy);
+            ctx.stroke();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+
+          // Gym Leaders & Trainers (shaded outfits, hair, eyes, badges)
+          for (const tr of map.trainers) {
+            const defeated = g.defeatedTrainers.includes(tr.id);
+            const cx = tr.x * tile + tile / 2;
+            const cy = tr.y * tile + tile / 2;
+            ctx.fillStyle = 'rgba(0,0,0,0.34)';
+            ctx.beginPath();
+            ctx.ellipse(cx, cy + 16, 13, 5, 0, 0, Math.PI * 2);
+            ctx.fill();
+            // Boots
+            ctx.fillStyle = '#1E293B';
+            ctx.fillRect(cx - 7, cy + 12, 5, 4);
+            ctx.fillRect(cx + 2, cy + 12, 5, 4);
+            // Shaded tunic / coat
+            const coatGrad = ctx.createLinearGradient(cx - 11, cy - 2, cx + 11, cy + 15);
+            if (tr.isBoss) {
+              coatGrad.addColorStop(0, '#A855F7');
+              coatGrad.addColorStop(1, '#581C87');
+            } else if (defeated) {
+              coatGrad.addColorStop(0, '#94A3B8');
+              coatGrad.addColorStop(1, '#475569');
+            } else {
+              coatGrad.addColorStop(0, '#FB923C');
+              coatGrad.addColorStop(1, '#C2410C');
+            }
+            ctx.fillStyle = coatGrad;
+            ctx.beginPath();
+            ctx.roundRect(cx - 11, cy - 1, 22, 15, 5);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(15,23,42,0.55)';
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+            // Inner shirt lapel
+            ctx.fillStyle = '#F8FAFC';
+            ctx.fillRect(cx - 2.5, cy + 1, 5, 11);
+            // Shaded head
+            const headGrad = ctx.createRadialGradient(cx - 3, cy - 11, 2, cx, cy - 8, 11);
+            headGrad.addColorStop(0, '#FEF3C7');
+            headGrad.addColorStop(1, '#E5B97E');
+            ctx.fillStyle = headGrad;
+            ctx.beginPath();
+            ctx.arc(cx, cy - 8, 10, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(15,23,42,0.5)';
+            ctx.stroke();
+            // Crown / Hair
+            ctx.fillStyle = tr.isBoss ? '#FACC15' : '#1E293B';
+            ctx.beginPath();
+            ctx.arc(cx, cy - 11, 10.5, Math.PI, 0);
+            ctx.fill();
+            // Eyes
+            ctx.fillStyle = '#0F172A';
+            ctx.fillRect(cx - 4.5, cy - 7, 2.2, 3);
+            ctx.fillRect(cx + 2.3, cy - 7, 2.2, 3);
+            if (!defeated) {
+              const bounce = Math.sin(t * 4.5) * 2.5;
+              ctx.fillStyle = tr.isBoss ? '#FACC15' : '#EF4444';
+              ctx.font = 'bold 16px sans-serif';
+              ctx.textAlign = 'center';
+              ctx.fillText(tr.isBoss ? '★' : '!', cx, cy - 22 + bounce);
+            }
+          }
+
+          // Player Kanto Trainer (Shaded Red Jacket, Backpack, Detailed Cap)
+          const px = visualPosRef.current.x * tile + tile / 2;
+          const py = visualPosRef.current.y * tile + tile / 2;
+          const walkBob = Math.abs(g.playerX - visualPosRef.current.x) + Math.abs(g.playerY - visualPosRef.current.y) > 0.04
+            ? Math.sin(t * 14) * 2.2
+            : 0;
+          ctx.fillStyle = 'rgba(0,0,0,0.36)';
+          ctx.beginPath();
+          ctx.ellipse(px, py + 16, 13, 5, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Boots
+          ctx.fillStyle = '#1E293B';
+          ctx.fillRect(px - 7, py + 12 + walkBob, 5, 4);
+          ctx.fillRect(px + 2, py + 12 + walkBob, 5, 4);
+
+          // Shaded Red Jacket
+          const jacketGrad = ctx.createLinearGradient(px - 10, py, px + 10, py + 14);
+          jacketGrad.addColorStop(0, '#F87171');
+          jacketGrad.addColorStop(0.4, '#DC2626');
+          jacketGrad.addColorStop(1, '#991B1B');
+          ctx.fillStyle = jacketGrad;
+          ctx.beginPath();
+          ctx.roundRect(px - 10.5, py + walkBob, 21, 14, 4.5);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(15,23,42,0.55)';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+          // White vest + collar trim
+          ctx.fillStyle = '#F8FAFC';
+          ctx.fillRect(px - 3, py + 1.5 + walkBob, 6, 11.5);
+          // Head with warm gradient
+          const pHeadGrad = ctx.createRadialGradient(px - 3, py - 10 + walkBob, 2, px, py - 7 + walkBob, 11);
+          pHeadGrad.addColorStop(0, '#FEF3C7');
+          pHeadGrad.addColorStop(1, '#E5B97E');
+          ctx.fillStyle = pHeadGrad;
+          ctx.beginPath();
+          ctx.arc(px, py - 7 + walkBob, 10, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(15,23,42,0.5)';
+          ctx.stroke();
+          // Cap with highlight & visor
+          const capGrad = ctx.createLinearGradient(px - 10, py - 18 + walkBob, px + 10, py - 9 + walkBob);
+          capGrad.addColorStop(0, '#EF4444');
+          capGrad.addColorStop(1, '#991B1B');
+          ctx.fillStyle = capGrad;
+          ctx.beginPath();
+          ctx.arc(px, py - 10 + walkBob, 10.6, Math.PI, 0);
+          ctx.fill();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(px - 4.5, py - 14.5 + walkBob, 9, 3.2);
+          ctx.fillStyle = '#7F1D1D';
+          ctx.fillRect(px - 11.5, py - 11 + walkBob, 23, 3);
+          // Eyes when facing down/sides
+          if (g.facing !== 'up') {
+            ctx.fillStyle = '#0F172A';
+            const eyeShift = g.facing === 'left' ? -3 : g.facing === 'right' ? 3 : 0;
+            ctx.fillRect(px - 4.2 + eyeShift, py - 6.5 + walkBob, 2.4, 3.2);
+            ctx.fillRect(px + 2 + eyeShift, py - 6.5 + walkBob, 2.4, 3.2);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(px - 4 + eyeShift, py - 6.2 + walkBob, 1, 1);
+            ctx.fillRect(px + 2.2 + eyeShift, py - 6.2 + walkBob, 1, 1);
+          }
+
+          // Floating atmospheric biome particles
+          ctx.fillStyle = theme.particleColor;
+          for (let i = 0; i < 14; i++) {
+            const pX = ((i * 97 + now * 0.018 * (1 + (i % 3) * 0.3)) % canvas.width);
+            const pY = ((i * 63 + Math.sin(t + i) * 24 + canvas.height) % canvas.height);
+            ctx.beginPath();
+            ctx.arc(pX, pY, 1.8 + (i % 2), 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+      raf = requestAnimationFrame(render);
+    };
+    raf = requestAnimationFrame(render);
+    return () => cancelAnimationFrame(raf);
+  }, [game.starterChosen, game.battle]);
+
+  const filteredDex = useMemo(() => {
+    const q = dexQuery.trim().toLowerCase();
+    return KANTO_151.filter((sp) => {
+      if (dexFilter === 'caught' && !game.caughtIds.includes(sp.id)) return false;
+      if (dexFilter === 'seen' && !game.seenIds.includes(sp.id) && !game.caughtIds.includes(sp.id)) {
+        return false;
+      }
+      if (!q) return true;
+      const num = String(sp.dexNumber).padStart(3, '0');
+      return (
+        sp.name.toLowerCase().includes(q) ||
+        num.includes(q) ||
+        String(sp.dexNumber) === q ||
+        sp.type.toLowerCase().includes(q) ||
+        (sp.secondaryType?.toLowerCase().includes(q) ?? false)
+      );
+    });
+  }, [dexFilter, dexQuery, game.caughtIds, game.seenIds]);
+
+  const triggerVfx = (target: 'enemy' | 'player', color: string, label: string) => {
+    setHitTarget(target);
+    setVfxBurst({ target, color, label });
+    setTimeout(() => {
+      setHitTarget('none');
+      setVfxBurst(null);
+    }, 360);
+  };
+
+  const finishVictory = (prev: PocketGameState): PocketGameState => {
+    const b = prev.battle;
+    if (!b) return prev;
+    const defeatedTrainers =
+      b.trainerId && !prev.defeatedTrainers.includes(b.trainerId)
+        ? [...prev.defeatedTrainers, b.trainerId]
+        : prev.defeatedTrainers;
+    const badgeNames =
+      b.badgeName && !prev.badgeNames.includes(b.badgeName)
+        ? [...prev.badgeNames, b.badgeName]
+        : prev.badgeNames;
+    return {
+      ...prev,
+      defeatedTrainers,
+      badgeNames,
+      badges: badgeNames.length,
+      inventory: { ...prev.inventory, coins: prev.inventory.coins + b.rewardCoins },
+      battle: null,
+      toast: b.badgeName
+        ? `Você venceu ${b.trainerName} e ganhou a ${b.badgeName} (+${b.rewardCoins} moedas)!`
+        : `Vitória! +${b.rewardCoins} moedas.`,
+    };
+  };
+
+  const runEnemyTurn = (stateAfterPlayer: PocketGameState, prefixLog: string): PocketGameState => {
+    const b = stateAfterPlayer.battle;
+    if (!b) return stateAfterPlayer;
+    const enemy = b.enemyParty[b.enemyIndex];
+    const active = stateAfterPlayer.party[b.activePartyIndex];
+    if (!enemy || !active || enemy.hp <= 0) return stateAfterPlayer;
+
+    const enemySpecies = getSpecies(enemy.speciesId);
+    const attackMoves = enemySpecies.moves.filter((m) => m.kind === 'attack');
+    const chosenMove =
+      attackMoves[Math.floor(Math.random() * attackMoves.length)] || enemySpecies.moves[0];
+    const { damage, multiplier } = calcBattleDamage(
+      enemy,
+      active,
+      chosenMove,
+      0.92 + Math.random() * 0.16
+    );
+    const nextHp = Math.max(0, active.hp - damage);
+
+    const nextParty = stateAfterPlayer.party.map((m, idx) =>
+      idx === b.activePartyIndex ? { ...m, hp: nextHp } : m
+    );
+
+    const effText =
+      multiplier >= 2
+        ? ' Super efetivo!'
+        : multiplier < 1
+        ? ' Pouco efetivo.'
+        : '';
+    const log = `${prefixLog} ${enemy.nickname} usou ${chosenMove.name} (-${damage} HP).${effText}`;
+
+    if (nextHp <= 0) {
+      const nextAlive = nextParty.findIndex((m) => m.hp > 0);
+      if (nextAlive < 0) {
+        casualSfx.defeat();
+        return {
+          ...stateAfterPlayer,
+          party: nextParty,
+          battle: {
+            ...b,
+            phase: 'defeat',
+            log: `${log} Toda sua equipe desmaiou! Voltando ao Centro Pokémon.`,
+          },
+        };
+      }
+      return {
+        ...stateAfterPlayer,
+        party: nextParty,
+        battle: {
+          ...b,
+          activePartyIndex: nextAlive,
+          log: `${log} ${active.nickname} desmaiou! Vai, ${nextParty[nextAlive].nickname}!`,
+        },
+      };
+    }
+
+    return {
+      ...stateAfterPlayer,
+      party: nextParty,
+      battle: { ...b, log },
+    };
+  };
+
+  const handleUseMove = (move: MonsterMove) => {
+    if (!game.battle || game.battle.phase !== 'player_turn') return;
+    const b = game.battle;
+    const active = game.party[b.activePartyIndex];
+    const enemy = b.enemyParty[b.enemyIndex];
+    if (!active || !enemy) return;
+
+    if (move.kind === 'heal') {
+      const healAmt = Math.round(active.maxHp * 0.44);
+      const healedHp = Math.min(active.maxHp, active.hp + healAmt);
+      casualSfx.gem();
+      triggerVfx('player', '#34D399', `+${healedHp - active.hp} HP`);
+      const updatedParty = game.party.map((m, i) =>
+        i === b.activePartyIndex ? { ...m, hp: healedHp } : m
+      );
+      setGame(
+        runEnemyTurn(
+          { ...game, party: updatedParty },
+          `${active.nickname} usou ${move.name} (+${healedHp - active.hp} HP)!`
+        )
+      );
+      return;
+    }
+
+    const { damage, multiplier } = calcBattleDamage(
+      active,
+      enemy,
+      move,
+      0.92 + Math.random() * 0.16
+    );
+    const enemyNextHp = Math.max(0, enemy.hp - damage);
+    triggerVfx(
+      'enemy',
+      TYPE_COLORS[move.type],
+      multiplier >= 2 ? `-${damage} SUPER!` : `-${damage}`
+    );
+    casualSfx.capture();
+
+    const effText =
+      multiplier >= 2
+        ? ' Super efetivo!'
+        : multiplier < 1
+        ? ' Pouco efetivo.'
+        : '';
+    const playerMsg = `${active.nickname} usou ${move.name} (-${damage} HP)!${effText}`;
+
+    const updatedEnemies = b.enemyParty.map((e, i) =>
+      i === b.enemyIndex ? { ...e, hp: enemyNextHp } : e
+    );
+
+    if (enemyNextHp <= 0) {
+      const xpGain = enemy.level * 22 + 18;
+      const { updated: xpMon, leveledUp, evolvedFrom, evolvedTo } = awardXpToMonster(active, xpGain);
+      const nextParty = game.party.map((m, i) => (i === b.activePartyIndex ? xpMon : m));
+      const lvText = leveledUp ? ` Subiu para Nv.${xpMon.level}!` : '';
+      const evoText =
+        evolvedFrom && evolvedTo ? ` ★ ${evolvedFrom} evoluiu para ${evolvedTo}!` : '';
+      const updatedCaught =
+        evolvedTo && !game.caughtIds.includes(xpMon.speciesId)
+          ? [...game.caughtIds, xpMon.speciesId]
+          : game.caughtIds;
+      const updatedSeen =
+        evolvedTo && !game.seenIds.includes(xpMon.speciesId)
+          ? [...game.seenIds, xpMon.speciesId]
+          : game.seenIds;
+
+      const nextEnemyIdx = b.enemyIndex + 1;
+      if (nextEnemyIdx < updatedEnemies.length) {
+        const nextFoe = updatedEnemies[nextEnemyIdx];
+        casualSfx.match();
+        setGame({
+          ...game,
+          party: nextParty,
+          caughtIds: updatedCaught,
+          seenIds: Array.from(new Set([...updatedSeen, nextFoe.speciesId])),
+          battle: {
+            ...b,
+            enemyParty: updatedEnemies,
+            enemyIndex: nextEnemyIdx,
+            log: `${playerMsg} ${enemy.nickname} caiu (+${xpGain} XP${lvText}${evoText}). ${b.trainerName} enviou ${nextFoe.nickname}!`,
+          },
+        });
+      } else {
+        casualSfx.victory();
+        setGame({
+          ...game,
+          party: nextParty,
+          caughtIds: updatedCaught,
+          seenIds: updatedSeen,
+          battle: {
+            ...b,
+            enemyParty: updatedEnemies,
+            phase: 'victory',
+            log: `${playerMsg} ${enemy.nickname} foi derrotado! (+${xpGain} XP${lvText}${evoText})`,
+          },
+        });
+      }
+      return;
+    }
+
+    setGame(
+      runEnemyTurn({ ...game, battle: { ...b, enemyParty: updatedEnemies } }, playerMsg)
+    );
+  };
+
+  const handleThrowBall = (ballType: 'pokeball' | 'superball' | 'ultraball') => {
+    if (!game.battle || game.battle.phase !== 'player_turn') return;
+    if (game.battle.kind !== 'wild') {
+      setGame((prev) =>
+        prev.battle
+          ? {
+              ...prev,
+              battle: {
+                ...prev.battle,
+                log: 'Não é possível capturar Pokémon de outro treinador!',
+              },
+            }
+          : prev
+      );
+      return;
+    }
+    if (game.inventory[ballType] <= 0) return;
+
+    const enemy = game.battle.enemyParty[game.battle.enemyIndex];
+    const chance = calculateCatchChance(enemy, ballType);
+    const caught = Math.random() < chance;
+    const nextInventory = { ...game.inventory, [ballType]: game.inventory[ballType] - 1 };
+    const ballLabel =
+      ballType === 'ultraball'
+        ? 'Ultra Bola'
+        : ballType === 'superball'
+        ? 'Super Bola'
+        : 'Pokébola';
+
+    if (caught) {
+      casualSfx.victory();
+      triggerVfx('enemy', '#FACC15', 'CAPTURADO!');
+      const caughtIds = Array.from(new Set([...game.caughtIds, enemy.speciesId]));
+      const intoParty = game.party.length < 6;
+      const sp = getSpecies(enemy.speciesId);
+      setGame({
+        ...game,
+        inventory: nextInventory,
+        caughtIds,
+        party: intoParty ? [...game.party, enemy] : game.party,
+        storage: intoParty ? game.storage : [...game.storage, enemy],
+        battle: {
+          ...game.battle,
+          phase: 'caught',
+          ballShakes: 3,
+          log: `Gotcha! #${String(sp.dexNumber).padStart(3, '0')} ${enemy.nickname} (Nv.${enemy.level}) foi capturado${
+            intoParty ? ' e entrou na sua equipe!' : ' e salvo no PC (Pokédex)!'
+          }`,
+        },
+      });
+    } else {
+      casualSfx.flip();
+      triggerVfx('enemy', '#CBD5E1', 'ESCAPOU!');
+      setGame(
+        runEnemyTurn(
+          { ...game, inventory: nextInventory },
+          `Você lançou ${ballLabel}... quase! ${enemy.nickname} escapou!`
+        )
+      );
+    }
+  };
+
+  const handleUsePotion = () => {
+    if (!game.battle || game.battle.phase !== 'player_turn' || game.inventory.potion <= 0) return;
+    const b = game.battle;
+    const active = game.party[b.activePartyIndex];
+    if (!active || active.hp >= active.maxHp) return;
+    const nextHp = Math.min(active.maxHp, active.hp + 55);
+    casualSfx.gem();
+    triggerVfx('player', '#34D399', `+${nextHp - active.hp} HP`);
+    const nextParty = game.party.map((m, i) =>
+      i === b.activePartyIndex ? { ...m, hp: nextHp } : m
+    );
+    setGame(
+      runEnemyTurn(
+        {
+          ...game,
+          party: nextParty,
+          inventory: { ...game.inventory, potion: game.inventory.potion - 1 },
+        },
+        `Usou Poção em ${active.nickname} (+${nextHp - active.hp} HP)!`
+      )
+    );
+  };
+
+  const handleSwitchParty = (idx: number) => {
+    if (!game.battle || game.battle.phase !== 'player_turn') return;
+    const target = game.party[idx];
+    if (!target || target.hp <= 0 || idx === game.battle.activePartyIndex) return;
+    casualSfx.switch();
+    setBattleSubMenu('moves');
+    setGame(
+      runEnemyTurn(
+        { ...game, battle: { ...game.battle, activePartyIndex: idx } },
+        `Vai, ${target.nickname}!`
+      )
+    );
+  };
+
+  const handleFlee = () => {
+    if (!game.battle || game.battle.kind !== 'wild') return;
+    casualSfx.move();
+    setGame({ ...game, battle: null, toast: 'Você fugiu com segurança para a trilha.' });
+  };
+
+  const handleBuyItem = (
+    item: 'pokeball' | 'superball' | 'ultraball' | 'potion',
+    price: number
+  ) => {
+    if (game.inventory.coins < price) return;
+    casualSfx.gem();
+    const names = {
+      pokeball: 'Pokébola',
+      superball: 'Super Bola',
+      ultraball: 'Ultra Bola',
+      potion: 'Poção',
+    };
+    setGame((prev) => ({
+      ...prev,
+      inventory: {
+        ...prev.inventory,
+        coins: prev.inventory.coins - price,
+        [item]: prev.inventory[item] + 1,
+      },
+      toast: `Comprou 1x ${names[item]}!`,
+    }));
+  };
+
+  // Classic Kanto Starter Selection (Bulbasaur #001, Charmander #004, Squirtle #007)
+  if (!game.starterChosen) {
+    const starters: Array<{
+      id: 'bulbasaur' | 'charmander' | 'squirtle';
+      desc: string;
+    }> = [
+      { id: 'bulbasaur', desc: '#001 Planta / Venenoso · Forte contra Brock e Misty.' },
+      { id: 'charmander', desc: '#004 Fogo · Alta velocidade e evolui para Charizard.' },
+      { id: 'squirtle', desc: '#007 Água · Defesa firme e evolui para Blastoise.' },
+    ];
+    return (
+      <div className="h-full flex items-center justify-center bg-gradient-to-b from-[#0E1A16] via-[#11221B] to-[#0B1210] text-slate-100 p-6">
+        <div className="max-w-3xl w-full bg-[#13221B]/95 border border-emerald-800/60 rounded-2xl p-7 space-y-6 shadow-2xl">
+          <div className="text-center space-y-1.5">
+            <p className="text-xs font-mono tracking-widest text-emerald-400">
+              REGIÃO DE KANTO · POKÉDEX COMPLETA 151 POKÉMON · 8 ROTAS
+            </p>
+            <h2 className="text-3xl font-bold text-white tracking-tight">Pocket Routes · Kanto 151</h2>
+            <p className="text-sm text-emerald-100/80 max-w-xl mx-auto">
+              Escolha seu inicial com o Prof. Carvalho para explorar de Vila Pallet até a Caverna
+              Cerulean, evoluir sua equipe e capturar todos os 151 Pokémon originais.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {starters.map(({ id, desc }) => {
+              const sp = getSpecies(id);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  data-start={id === 'charmander' ? 'true' : undefined}
+                  onClick={() => {
+                    casualSfx.victory();
+                    setGame((prev) => chooseStarter(prev, id));
+                  }}
+                  className="group flex flex-col items-center gap-3 p-4 rounded-xl border border-emerald-800/70 bg-[#0E1813] hover:border-amber-400 hover:bg-[#172820] transition-all cursor-pointer text-center"
+                >
+                  <KantoSpriteRenderer species={sp} size={112} animateIdle />
+                  <div>
+                    <div className="text-base font-bold text-white group-hover:text-amber-300 transition-colors">
+                      {sp.name}
+                    </div>
+                    <div className="text-xs font-semibold" style={{ color: TYPE_COLORS[sp.type] }}>
+                      {sp.type}
+                      {sp.secondaryType ? ` / ${sp.secondaryType}` : ''}
+                    </div>
+                  </div>
+                  <p className="text-xs text-slate-300 leading-relaxed">{desc}</p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const currentMap = ROUTE_MAPS[game.mapId];
+  const currentTheme = BIOME_THEMES[currentMap.biome];
+  const battle = game.battle;
+  const activeMon: MonsterInstance | undefined = battle
+    ? game.party[battle.activePartyIndex]
+    : game.party[0];
+  const enemyMon: MonsterInstance | undefined = battle
+    ? battle.enemyParty[battle.enemyIndex]
+    : undefined;
+
+  const hpBarColor = (hp: number, max: number) => {
+    const pct = hp / Math.max(1, max);
+    if (pct > 0.5) return 'bg-emerald-500';
+    if (pct > 0.22) return 'bg-amber-400';
+    return 'bg-rose-500';
+  };
+
+  return (
+    <div className="flex flex-col h-full bg-[#0C1411] text-slate-100">
+      {/* Compact Top Status Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-emerald-950 bg-[#121D17] text-xs shrink-0 tabular-nums">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="font-bold text-emerald-300">{currentMap.name}</span>
+          <span className="text-slate-500">·</span>
+          <span className="text-amber-300 font-semibold">{game.inventory.coins} moedas</span>
+          <span className="text-slate-500">·</span>
+          <span>
+            Pokédex <strong className="text-white">{game.caughtIds.length}</strong>/151
+          </span>
+          {game.badges > 0 && (
+            <>
+              <span className="text-slate-500">·</span>
+              <span className="inline-flex items-center gap-1 text-amber-300 font-semibold">
+                <Award className="w-3.5 h-3.5" />
+                {game.badges} {game.badges === 1 ? 'Insígnia' : 'Insígnias'}
+              </span>
+            </>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              casualSfx.match();
+              setGame((prev) => healParty(prev));
+            }}
+            disabled={Boolean(battle)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-700/85 hover:bg-emerald-600 disabled:opacity-40 text-white font-medium transition-colors cursor-pointer"
+          >
+            <Heart className="w-3.5 h-3.5" />
+            <span>Centro Pokémon</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              localStorage.removeItem(STORAGE_KEY);
+              setGame(createInitialPocketState());
+            }}
+            aria-label="Nova aventura"
+            title="Nova aventura"
+            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Main Content Split */}
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12">
+        {/* Stage Column */}
+        <div className="lg:col-span-8 flex flex-col p-4 gap-3 border-b lg:border-b-0 lg:border-r border-emerald-950 min-h-0">
+          {battle && activeMon && enemyMon ? (
+            /* SCENIC BIOME-MATCHED BATTLE SCREEN */
+            <div className="flex-1 flex flex-col justify-between rounded-2xl border border-emerald-900/70 bg-[#0E1714] p-4 gap-3 overflow-hidden">
+              {/* Panoramic Battle Stage */}
+              <div
+                className={`relative flex-1 min-h-[290px] rounded-xl border border-white/10 bg-gradient-to-b ${currentTheme.skyGrad} p-4 flex flex-col justify-between overflow-hidden`}
+              >
+                {/* Decorative horizon silhouettes */}
+                <svg
+                  className="absolute inset-x-0 bottom-0 w-full h-36 opacity-35 pointer-events-none"
+                  viewBox="0 0 600 120"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M 0 120 L 0 72 Q 90 36 180 68 T 370 52 T 600 66 L 600 120 Z"
+                    fill={currentTheme.horizonColor}
+                  />
+                </svg>
+
+                {/* Enemy Row (Status Plate Left + Sprite Right) */}
+                <div className="relative z-10 flex items-start justify-between gap-4">
+                  <div className="w-64 rounded-xl bg-slate-950/85 border border-slate-700/80 px-3.5 py-2.5 space-y-1.5 shadow-lg">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-white truncate">
+                        #{String(getSpecies(enemyMon.speciesId).dexNumber).padStart(3, '0')}{' '}
+                        {enemyMon.nickname}
+                      </span>
+                      <span className="font-mono text-amber-300 shrink-0 ml-1">
+                        Nv.{enemyMon.level}
+                      </span>
+                    </div>
+                    <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full transition-all duration-300 ${hpBarColor(enemyMon.hp, enemyMon.maxHp)}`}
+                        style={{ width: `${Math.max(0, (enemyMon.hp / enemyMon.maxHp) * 100)}%` }}
+                      />
+                    </div>
+                    <div className="flex justify-between text-[11px] font-mono text-slate-300 tabular-nums">
+                      <span>
+                        HP {enemyMon.hp}/{enemyMon.maxHp}
+                      </span>
+                      <span style={{ color: TYPE_COLORS[getSpecies(enemyMon.speciesId).type] }}>
+                        {getSpecies(enemyMon.speciesId).type}
+                        {getSpecies(enemyMon.speciesId).secondaryType
+                          ? `/${getSpecies(enemyMon.speciesId).secondaryType}`
+                          : ''}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="relative flex flex-col items-center mr-4 sm:mr-10 mt-1">
+                    <div
+                      className={`absolute bottom-1 w-36 h-8 rounded-full bg-gradient-to-b ${currentTheme.platformGrad} border border-white/20 shadow-lg`}
+                    />
+                    {vfxBurst?.target === 'enemy' && (
+                      <div
+                        className="absolute -top-3 z-20 px-2.5 py-0.5 rounded-md font-mono text-xs font-extrabold text-slate-950 shadow-lg animate-bounce"
+                        style={{ backgroundColor: vfxBurst.color }}
+                      >
+                        {vfxBurst.label}
+                      </div>
+                    )}
+                    <div className="relative z-10">
+                      <KantoSpriteRenderer
+                        species={getSpecies(enemyMon.speciesId)}
+                        size={132}
+                        hit={hitTarget === 'enemy'}
+                        animateIdle
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Player Row (Sprite Left + Status Plate Right) */}
+                <div className="relative z-10 flex items-end justify-between gap-4">
+                  <div className="relative flex flex-col items-center ml-4 sm:ml-10">
+                    <div
+                      className={`absolute bottom-1 w-40 h-9 rounded-full bg-gradient-to-b ${currentTheme.platformGrad} border border-white/20 shadow-lg`}
+                    />
+                    {vfxBurst?.target === 'player' && (
+                      <div
+                        className="absolute -top-3 z-20 px-2.5 py-0.5 rounded-md font-mono text-xs font-extrabold text-slate-950 shadow-lg animate-bounce"
+                        style={{ backgroundColor: vfxBurst.color }}
+                      >
+                        {vfxBurst.label}
+                      </div>
+                    )}
+                    <div className="relative z-10">
+                      <KantoSpriteRenderer
+                        species={getSpecies(activeMon.speciesId)}
+                        size={140}
+                        flip
+                        hit={hitTarget === 'player'}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="w-64 rounded-xl bg-slate-950/85 border border-slate-700/80 px-3.5 py-2.5 space-y-1.5 shadow-lg">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-white truncate">{activeMon.nickname}</span>
+                      <span className="font-mono text-emerald-300">Nv.{activeMon.level}</span>
+                    </div>
+                    <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full transition-all duration-300 ${hpBarColor(activeMon.hp, activeMon.maxHp)}`}
+                        style={{ width: `${Math.max(0, (activeMon.hp / activeMon.maxHp) * 100)}%` }}
+                      />
+                    </div>
+                    <div className="w-full h-1 bg-slate-800 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-sky-400 transition-all duration-300"
+                        style={{
+                          width: `${Math.min(100, (activeMon.xp / Math.max(1, activeMon.xpToNext)) * 100)}%`,
+                        }}
+                      />
+                    </div>
+                    <div className="flex justify-between text-[11px] font-mono text-slate-300 tabular-nums">
+                      <span>
+                        HP {activeMon.hp}/{activeMon.maxHp}
+                      </span>
+                      <span>
+                        XP {activeMon.xp}/{activeMon.xpToNext}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Battle Dialogue Log */}
+              <div className="rounded-xl bg-slate-950/90 border border-slate-700/80 px-4 py-3 text-sm text-slate-100 shrink-0">
+                {battle.log}
+              </div>
+
+              {/* Battle Command Deck */}
+              {battle.phase === 'victory' || battle.phase === 'caught' ? (
+                <button
+                  type="button"
+                  onClick={() => setGame((prev) => finishVictory(prev))}
+                  className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm cursor-pointer"
+                >
+                  Continuar na Rota
+                </button>
+              ) : battle.phase === 'defeat' ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setGame((prev) => ({
+                      ...healParty(prev),
+                      mapId: 'pallet_town',
+                      playerX: 6,
+                      playerY: 5,
+                      battle: null,
+                    }))
+                  }
+                  className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm cursor-pointer"
+                >
+                  Voltar ao Centro Pokémon (Vila Pallet)
+                </button>
+              ) : (
+                <div className="space-y-2.5 shrink-0">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setBattleSubMenu('moves')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                        battleSubMenu === 'moves'
+                          ? 'bg-amber-500 text-slate-950'
+                          : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                      }`}
+                    >
+                      Golpes
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBattleSubMenu('bag')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                        battleSubMenu === 'bag'
+                          ? 'bg-amber-500 text-slate-950'
+                          : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                      }`}
+                    >
+                      Mochila & Pokébolas
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBattleSubMenu('party')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                        battleSubMenu === 'party'
+                          ? 'bg-amber-500 text-slate-950'
+                          : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                      }`}
+                    >
+                      Trocar Equipe
+                    </button>
+                    {battle.kind === 'wild' && (
+                      <button
+                        type="button"
+                        onClick={handleFlee}
+                        className="ml-auto px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 cursor-pointer"
+                      >
+                        Fugir
+                      </button>
+                    )}
+                  </div>
+
+                  {battleSubMenu === 'moves' && (
+                    <div className="grid grid-cols-2 gap-2">
+                      {getSpecies(activeMon.speciesId).moves.map((mv) => (
+                        <button
+                          key={mv.id}
+                          type="button"
+                          onClick={() => handleUseMove(mv)}
+                          className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-slate-800/95 hover:bg-slate-700 border border-slate-700 text-left transition-colors cursor-pointer"
+                        >
+                          <div>
+                            <div className="text-xs font-bold text-white">{mv.name}</div>
+                            <div className="text-[11px]" style={{ color: TYPE_COLORS[mv.type] }}>
+                              {mv.type} · {mv.kind === 'heal' ? 'Cura' : `Poder ${mv.power}`}
+                            </div>
+                          </div>
+                          <Swords className="w-3.5 h-3.5 text-slate-400" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {battleSubMenu === 'bag' && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <button
+                        type="button"
+                        disabled={game.inventory.pokeball <= 0}
+                        onClick={() => handleThrowBall('pokeball')}
+                        className="inline-flex items-center justify-center gap-1.5 p-2.5 rounded-xl bg-rose-950/70 hover:bg-rose-900/70 border border-rose-700/60 disabled:opacity-40 text-xs font-semibold text-white cursor-pointer"
+                      >
+                        <PokeballIconSvg variant="pokeball" size={18} />
+                        <span>Pokébola ({game.inventory.pokeball})</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={game.inventory.superball <= 0}
+                        onClick={() => handleThrowBall('superball')}
+                        className="inline-flex items-center justify-center gap-1.5 p-2.5 rounded-xl bg-sky-950/70 hover:bg-sky-900/70 border border-sky-700/60 disabled:opacity-40 text-xs font-semibold text-white cursor-pointer"
+                      >
+                        <PokeballIconSvg variant="superball" size={18} />
+                        <span>Super ({game.inventory.superball})</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={game.inventory.ultraball <= 0}
+                        onClick={() => handleThrowBall('ultraball')}
+                        className="inline-flex items-center justify-center gap-1.5 p-2.5 rounded-xl bg-amber-950/70 hover:bg-amber-900/70 border border-amber-600/60 disabled:opacity-40 text-xs font-semibold text-white cursor-pointer"
+                      >
+                        <PokeballIconSvg variant="ultraball" size={18} />
+                        <span>Ultra ({game.inventory.ultraball})</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={game.inventory.potion <= 0}
+                        onClick={handleUsePotion}
+                        className="p-2.5 rounded-xl bg-emerald-950/70 hover:bg-emerald-900/70 border border-emerald-700/60 disabled:opacity-40 text-xs font-semibold text-white cursor-pointer"
+                      >
+                        Poção +55 ({game.inventory.potion})
+                      </button>
+                    </div>
+                  )}
+
+                  {battleSubMenu === 'party' && (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {game.party.map((mon, idx) => (
+                        <button
+                          key={mon.uid}
+                          type="button"
+                          disabled={mon.hp <= 0 || idx === battle.activePartyIndex}
+                          onClick={() => handleSwitchParty(idx)}
+                          className="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-45 text-left text-xs cursor-pointer"
+                        >
+                          <KantoSpriteRenderer species={getSpecies(mon.speciesId)} size={34} />
+                          <div className="min-w-0">
+                            <div className="font-semibold text-white truncate">
+                              {mon.nickname} Nv.{mon.level}
+                            </div>
+                            <div className="text-emerald-300 font-mono">
+                              HP {mon.hp}/{mon.maxHp}
+                            </div>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
+            /* OVERWORLD MAP VIEW + QUICK KANTO ROUTE BAR */
+            <>
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 shrink-0">
+                <Compass className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                {ROUTE_ORDER.map((rid: RouteMapId) => {
+                  const r = ROUTE_MAPS[rid];
+                  const active = game.mapId === rid;
+                  return (
+                    <button
+                      key={rid}
+                      type="button"
+                      onClick={() => {
+                        casualSfx.switch();
+                        setGame((prev) => travelToRoute(prev, rid));
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-slate-900/80 text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      {r.shortName}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex-1 min-h-0 flex items-center justify-center bg-[#09110D] rounded-2xl border border-emerald-950 p-2.5">
+                <canvas
+                  ref={canvasRef}
+                  width={14 * 48}
+                  height={10 * 48}
+                  data-testid="pocket-routes-canvas"
+                  className="w-full h-full max-w-[740px] object-contain rounded-lg border border-emerald-900/50"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
+                <div className="text-xs text-emerald-100/90 flex-1 min-w-[200px]">
+                  <p className="font-medium">{game.toast}</p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    {currentMap.subtitle} · WASD ou Setas para explorar
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    aria-label="Andar para esquerda"
+                    onClick={() => handleStep(-1, 0)}
+                    className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 cursor-pointer"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                  <div className="flex flex-col gap-1">
+                    <button
+                      type="button"
+                      aria-label="Andar para cima"
+                      onClick={() => handleStep(0, -1)}
+                      className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 cursor-pointer"
+                    >
+                      <ArrowUp className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Andar para baixo"
+                      onClick={() => handleStep(0, 1)}
+                      className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 cursor-pointer"
+                    >
+                      <ArrowDown className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Andar para direita"
+                    onClick={() => handleStep(1, 0)}
+                    className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 cursor-pointer"
+                  >
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Right Side Panel: Equipe / Pokédex 151 / Loja */}
+        <div className="lg:col-span-4 flex flex-col min-h-0 bg-[#101A15] p-4 gap-3">
+          <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-950/75 border border-emerald-950 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSideTab('equipe')}
+              className={`flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
+                sideTab === 'equipe'
+                  ? 'bg-emerald-600/30 text-emerald-300'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Equipe ({game.party.length}/6)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSideTab('dex')}
+              className={`flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
+                sideTab === 'dex'
+                  ? 'bg-emerald-600/30 text-emerald-300'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Pokédex 151</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSideTab('loja')}
+              className={`flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
+                sideTab === 'loja'
+                  ? 'bg-emerald-600/30 text-emerald-300'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <ShoppingBag className="w-3.5 h-3.5" />
+              <span>Loja</span>
+            </button>
+          </div>
+
+          {sideTab === 'equipe' && (
+            <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
+              {game.party.map((mon) => {
+                const sp = getSpecies(mon.speciesId);
+                return (
+                  <div
+                    key={mon.uid}
+                    className="flex items-center gap-3 p-2.5 rounded-xl border border-emerald-950 bg-[#0B120E]"
+                  >
+                    <KantoSpriteRenderer species={sp} size={54} />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-white truncate">
+                          #{String(sp.dexNumber).padStart(3, '0')} {mon.nickname}
+                        </span>
+                        <span className="font-mono text-emerald-300">Nv.{mon.level}</span>
+                      </div>
+                      <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden my-1.5">
+                        <div
+                          className={`h-full ${hpBarColor(mon.hp, mon.maxHp)}`}
+                          style={{ width: `${Math.max(0, (mon.hp / mon.maxHp) * 100)}%` }}
+                        />
+                      </div>
+                      <div className="flex justify-between text-[11px] text-slate-400 font-mono tabular-nums">
+                        <span>
+                          HP {mon.hp}/{mon.maxHp}
+                        </span>
+                        <span style={{ color: TYPE_COLORS[sp.type] }}>{sp.type}</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+
+              <div className="pt-2 border-t border-emerald-950 grid grid-cols-2 gap-1.5 text-xs text-slate-300 tabular-nums">
+                <div className="flex items-center gap-1.5">
+                  <PokeballIconSvg variant="pokeball" size={16} />
+                  <span>Pokébola: {game.inventory.pokeball}</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <PokeballIconSvg variant="superball" size={16} />
+                  <span>Super: {game.inventory.superball}</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <PokeballIconSvg variant="ultraball" size={16} />
+                  <span>Ultra: {game.inventory.ultraball}</span>
+                </div>
+                <div>Poções: {game.inventory.potion}</div>
+              </div>
+            </div>
+          )}
+
+          {sideTab === 'dex' && (
+            <div className="flex-1 min-h-0 flex flex-col gap-2">
+              <div className="relative shrink-0">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={dexQuery}
+                  onChange={(e) => setDexQuery(e.target.value)}
+                  placeholder="Buscar entre os 151 (nome, nº ou tipo)..."
+                  aria-label="Buscar na Pokédex 151"
+                  className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#0B120E] border border-emerald-950 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-600"
+                />
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0 text-[11px]">
+                {(
+                  [
+                    ['all', `Todos (151)`],
+                    ['caught', `Capturados (${game.caughtIds.length})`],
+                    ['seen', `Vistos (${game.seenIds.length})`],
+                  ] as const
+                ).map(([f, lbl]) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setDexFilter(f)}
+                    className={`flex-1 py-1 rounded-md font-medium cursor-pointer ${
+                      dexFilter === f
+                        ? 'bg-emerald-600/30 text-emerald-300'
+                        : 'bg-[#0B120E] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex-1 overflow-y-auto grid grid-cols-2 gap-2 pr-1">
+                {filteredDex.map((sp) => {
+                  const caught = game.caughtIds.includes(sp.id);
+                  const seen = game.seenIds.includes(sp.id) || caught;
+                  return (
+                    <div
+                      key={sp.id}
+                      className={`flex items-center gap-2 p-2 rounded-xl border text-xs ${
+                        caught
+                          ? 'border-emerald-700/70 bg-emerald-950/30'
+                          : 'border-slate-800/80 bg-[#0B120E]'
+                      }`}
+                    >
+                      <KantoSpriteRenderer species={sp} size={46} />
+                      <div className="min-w-0">
+                        <div className="font-semibold text-white truncate">
+                          #{String(sp.dexNumber).padStart(3, '0')} {sp.name}
+                        </div>
+                        <div className="text-[11px] truncate" style={{ color: TYPE_COLORS[sp.type] }}>
+                          {sp.type}
+                          {sp.secondaryType ? `/${sp.secondaryType}` : ''}
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          {caught ? 'Capturado' : seen ? 'Visto' : 'Selvagem'}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {sideTab === 'loja' && (
+            <div className="flex-1 space-y-2.5 text-xs overflow-y-auto pr-1">
+              <p className="text-slate-400">
+                Use suas moedas de batalha no PokéMart de Kanto para capturar todos os 151.
+              </p>
+              {[
+                {
+                  id: 'pokeball' as const,
+                  name: 'Pokébola',
+                  desc: 'Captura Pokémon selvagens nas rotas',
+                  price: 60,
+                },
+                {
+                  id: 'superball' as const,
+                  name: 'Super Bola',
+                  desc: 'Taxa de captura +65% maior',
+                  price: 140,
+                },
+                {
+                  id: 'ultraball' as const,
+                  name: 'Ultra Bola',
+                  desc: 'Taxa +130% — ideal para Lendários (#144–#151)',
+                  price: 260,
+                },
+                {
+                  id: 'potion' as const,
+                  name: 'Poção de Cura',
+                  desc: 'Restaura +55 HP em batalha',
+                  price: 80,
+                },
+              ].map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between gap-2 p-3 rounded-xl border border-emerald-950 bg-[#0B120E]"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {item.id !== 'potion' && <PokeballIconSvg variant={item.id} size={22} />}
+                    <div className="min-w-0">
+                      <div className="font-semibold text-white">{item.name}</div>
+                      <div className="text-[11px] text-slate-400">{item.desc}</div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={game.inventory.coins < item.price}
+                    onClick={() => handleBuyItem(item.id, item.price)}
+                    className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 font-semibold whitespace-nowrap cursor-pointer"
+                  >
+                    {item.price} moedas
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

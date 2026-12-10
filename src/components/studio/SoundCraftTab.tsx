@@ -27,6 +27,82 @@ interface SoundCraftTabProps {
   onNotify: (msg: string) => void;
 }
 
+/**
+ * Renders a StudioAudioTrackMeta (with trim, speed, gain, fade in/out, and 3-band EQ)
+ * into a fresh WAV Blob so saved Album tracks & SFX preserve every studio edit.
+ */
+export async function renderStudioTrackToWav(
+  blobId: string,
+  track: StudioAudioTrackMeta
+): Promise<{ blob: Blob; duration: number } | null> {
+  const srcBlob = await getBlob(blobId);
+  if (!srcBlob) return null;
+  const arr = await srcBlob.arrayBuffer();
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const decodeCtx = new AudioCtx();
+  let audioBuffer: AudioBuffer;
+  try {
+    audioBuffer = await decodeCtx.decodeAudioData(arr.slice(0));
+  } finally {
+    void decodeCtx.close().catch(() => {});
+  }
+  const sr = audioBuffer.sampleRate;
+  const safeStart = Math.max(0, Math.min(audioBuffer.duration - 0.05, track.trimStart));
+  const safeEnd = Math.max(safeStart + 0.05, Math.min(audioBuffer.duration, track.trimEnd));
+  const rawSpan = Math.max(0.05, safeEnd - safeStart);
+  const safeSpeed = Math.max(0.5, Math.min(2, track.speed || 1));
+  const outDuration = Math.max(0.05, rawSpan / safeSpeed);
+  const frameCount = Math.max(1, Math.round(outDuration * sr));
+
+  const offline = new OfflineAudioContext(audioBuffer.numberOfChannels, frameCount, sr);
+  const src = offline.createBufferSource();
+  src.buffer = audioBuffer;
+  src.playbackRate.value = safeSpeed;
+
+  const low = offline.createBiquadFilter();
+  low.type = 'lowshelf';
+  low.frequency.value = 180;
+  low.gain.value = track.eqLow;
+
+  const mid = offline.createBiquadFilter();
+  mid.type = 'peaking';
+  mid.frequency.value = 1200;
+  mid.gain.value = track.eqMid;
+
+  const high = offline.createBiquadFilter();
+  high.type = 'highshelf';
+  high.frequency.value = 5000;
+  high.gain.value = track.eqHigh;
+
+  const gain = offline.createGain();
+  if (track.fadeIn > 0) {
+    gain.gain.setValueAtTime(0.001, 0);
+    gain.gain.linearRampToValueAtTime(track.gain, Math.min(track.fadeIn, outDuration * 0.5));
+  } else {
+    gain.gain.setValueAtTime(track.gain, 0);
+  }
+  if (track.fadeOut > 0) {
+    const fStart = Math.max(0, outDuration - Math.min(track.fadeOut, outDuration * 0.5));
+    gain.gain.setValueAtTime(track.gain, fStart);
+    gain.gain.linearRampToValueAtTime(0.001, outDuration);
+  }
+
+  src.connect(low).connect(mid).connect(high).connect(gain).connect(offline.destination);
+  src.start(0, safeStart, rawSpan);
+  const rendered = await offline.startRendering();
+  const channels: Float32Array[] = [];
+  for (let c = 0; c < rendered.numberOfChannels; c++) {
+    channels.push(rendered.getChannelData(c));
+  }
+  const wav = encodePcmToWav(channels, rendered.sampleRate);
+  return {
+    blob: new Blob([wav], { type: 'audio/wav' }),
+    duration: Number(outDuration.toFixed(2)),
+  };
+}
+
 export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProps) {
   const { openMenu } = useContextMenu();
   const [audioBuffer, setAudioBuffer] = useState<AudioBuffer | null>(null);
@@ -41,6 +117,12 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
   const waveRef = useRef<HTMLCanvasElement>(null);
   const ctxRef = useRef<AudioContext | null>(null);
   const sourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const liveNodesRef = useRef<{
+    gain: GainNode;
+    low: BiquadFilterNode;
+    mid: BiquadFilterNode;
+    high: BiquadFilterNode;
+  } | null>(null);
   const rafRef = useRef<number>(0);
   const startClockRef = useRef<number>(0);
   const startOffsetRef = useRef<number>(0);
@@ -61,6 +143,7 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
 
   const stopPlayback = useCallback(() => {
     cancelAnimationFrame(rafRef.current);
+    rafRef.current = 0;
     if (sourceRef.current) {
       try {
         sourceRef.current.onended = null;
@@ -71,8 +154,41 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
       }
       sourceRef.current = null;
     }
+    liveNodesRef.current = null;
     setPlaying(false);
   }, []);
+
+  // Close AudioContext and stop recorder cleanly on unmount
+  useEffect(() => {
+    return () => {
+      cancelAnimationFrame(rafRef.current);
+      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+        try {
+          recorderRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+      if (ctxRef.current) {
+        void ctxRef.current.close().catch(() => {});
+        ctxRef.current = null;
+      }
+    };
+  }, []);
+
+  // Apply real-time gain / EQ / speed tweaks while playing
+  useEffect(() => {
+    if (!playing || !track || !liveNodesRef.current) return;
+    const { gain, low, mid, high } = liveNodesRef.current;
+    const now = ctxRef.current?.currentTime ?? 0;
+    gain.gain.setTargetAtTime(track.gain, now, 0.02);
+    low.gain.setTargetAtTime(track.eqLow, now, 0.02);
+    mid.gain.setTargetAtTime(track.eqMid, now, 0.02);
+    high.gain.setTargetAtTime(track.eqHigh, now, 0.02);
+    if (sourceRef.current) {
+      sourceRef.current.playbackRate.setTargetAtTime(track.speed, now, 0.02);
+    }
+  }, [playing, track?.gain, track?.eqLow, track?.eqMid, track?.eqHigh, track?.speed, track]);
 
   // Load saved blob
   useEffect(() => {
@@ -300,6 +416,7 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
     startClockRef.current = now;
     startOffsetRef.current = offset;
     sourceRef.current = src;
+    liveNodesRef.current = { gain: gainNode, low, mid, high };
     setPlaying(true);
 
     if (track.loop) {
@@ -307,12 +424,17 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
     } else {
       src.start(0, offset, Math.max(0.05, track.trimEnd - offset));
       src.onended = () => {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = 0;
+        sourceRef.current = null;
+        liveNodesRef.current = null;
         setPlaying(false);
         setPlayhead(track.trimStart);
       };
     }
 
     const tick = () => {
+      if (!sourceRef.current) return;
       const elapsed = (actx.currentTime - startClockRef.current) * track.speed;
       const segLen = Math.max(0.05, track.trimEnd - track.trimStart);
       const next = track.loop
@@ -401,52 +523,51 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
     onNotify('WAV exportado.');
   };
 
-  // Keyboard shortcuts
+  // Keyboard shortcuts (stable listener via ref — zero per-frame listener churn)
+  const keyHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  keyHandlerRef.current = (e: KeyboardEvent) => {
+    const target = e.target as HTMLElement | null;
+    const tag = target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
+    const mod = e.metaKey || e.ctrlKey;
+    const lower = e.key.toLowerCase();
+    if (mod && lower === 'z') {
+      e.preventDefault();
+      undo();
+      return;
+    }
+    if (!audioBuffer || !track) return;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (playing) stopPlayback();
+      else startPlayback();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      setPlayhead(track.trimStart);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      setPlayhead(track.trimEnd);
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      const step = e.shiftKey ? 5 : 1;
+      const delta = e.key === 'ArrowLeft' ? -step : step;
+      setPlayhead((p) => Math.max(0, Math.min(audioBuffer.duration, +(p + delta).toFixed(2))));
+    } else if (!mod && lower === 'i') {
+      const next = Math.max(0, Math.min(track.trimEnd - 0.1, +playhead.toFixed(2)));
+      updateTrack({ trimStart: next }, true);
+    } else if (!mod && lower === 'o') {
+      const next = Math.min(audioBuffer.duration, Math.max(track.trimStart + 0.1, +playhead.toFixed(2)));
+      updateTrack({ trimEnd: next }, true);
+    } else if (!mod && lower === 'l') {
+      updateTrack({ loop: !track.loop }, true);
+    }
+  };
+
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      const mod = e.metaKey || e.ctrlKey;
-      const lower = e.key.toLowerCase();
-      if (mod && lower === 'z') {
-        e.preventDefault();
-        undo();
-        return;
-      }
-      if (!mod && lower === 'r') {
-        e.preventDefault();
-        void toggleRecord();
-        return;
-      }
-      if (!audioBuffer || !track) return;
-      if (e.code === 'Space') {
-        e.preventDefault();
-        if (playing) stopPlayback();
-        else startPlayback();
-      } else if (e.key === 'Home') {
-        e.preventDefault();
-        setPlayhead(track.trimStart);
-      } else if (e.key === 'End') {
-        e.preventDefault();
-        setPlayhead(track.trimEnd);
-      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-        e.preventDefault();
-        const step = e.shiftKey ? 5 : 1;
-        const delta = e.key === 'ArrowLeft' ? -step : step;
-        setPlayhead((p) => Math.max(0, Math.min(audioBuffer.duration, +(p + delta).toFixed(2))));
-      } else if (!mod && lower === 'i') {
-        const next = Math.max(0, Math.min(track.trimEnd - 0.1, +playhead.toFixed(2)));
-        updateTrack({ trimStart: next }, true);
-      } else if (!mod && lower === 'o') {
-        const next = Math.min(audioBuffer.duration, Math.max(track.trimStart + 0.1, +playhead.toFixed(2)));
-        updateTrack({ trimEnd: next }, true);
-      } else if (!mod && lower === 'l') {
-        updateTrack({ loop: !track.loop }, true);
-      }
-    };
+    const onKey = (e: KeyboardEvent) => keyHandlerRef.current(e);
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  });
+  }, []);
 
   const getWaveHit = (clientX: number, el: HTMLCanvasElement) => {
     const rect = el.getBoundingClientRect();
@@ -507,7 +628,7 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
   };
 
   return (
-    <div className="flex-1 overflow-y-auto bg-[#090C10] p-4 sm:p-6">
+    <div className="flex-1 flex flex-col bg-[#090C10] p-4 sm:p-6">
       <input
         ref={fileRef}
         type="file"
@@ -520,31 +641,34 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
         }}
       />
 
-      <div className="max-w-3xl mx-auto space-y-5">
+      <div className="max-w-3xl w-full mx-auto flex-1 flex flex-col justify-center space-y-5">
         {!track || !audioBuffer ? (
-          <div className="min-h-[340px] flex flex-col sm:flex-row items-center justify-center gap-3">
+          <div className="py-10 flex flex-col sm:flex-row items-stretch justify-center gap-4">
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
-              className="w-full sm:w-52 py-10 px-6 rounded-2xl border border-dashed border-[var(--cg-border)] hover:border-[var(--cg-accent)] bg-[var(--cg-surface)] flex flex-col items-center gap-2.5"
+              className="w-full sm:w-56 min-h-[156px] py-8 px-6 rounded-2xl border border-dashed border-[var(--cg-border)] hover:border-[var(--cg-accent)] bg-[var(--cg-surface)] flex flex-col items-center justify-center gap-2.5 transition-colors cursor-pointer"
             >
               <Upload className="w-6 h-6 text-[var(--cg-accent-text)]" />
-              <span className="text-xs font-medium">Importar áudio</span>
+              <span className="text-xs font-medium text-[var(--cg-ink)]">Importar áudio</span>
               <span className="text-[10px] font-mono text-[var(--cg-ink-muted)]">MP3 · WAV · OGG</span>
             </button>
 
             <button
               type="button"
               onClick={() => void toggleRecord()}
-              className={`w-full sm:w-52 py-10 px-6 rounded-2xl border bg-[var(--cg-surface)] flex flex-col items-center gap-2.5 transition-colors ${
+              className={`w-full sm:w-56 min-h-[156px] py-8 px-6 rounded-2xl border bg-[var(--cg-surface)] flex flex-col items-center justify-center gap-2.5 transition-colors cursor-pointer ${
                 recording
                   ? 'border-[#EF4444] text-[#FCA5A5]'
                   : 'border-[var(--cg-border)] hover:border-[#EF4444]'
               }`}
             >
               {recording ? <Square className="w-6 h-6" /> : <Mic className="w-6 h-6 text-[#F87171]" />}
-              <span className="text-xs font-medium">
+              <span className="text-xs font-medium text-[var(--cg-ink)]">
                 {recording ? 'Parar gravação' : 'Gravar microfone'}
+              </span>
+              <span className="text-[10px] font-mono text-[var(--cg-ink-muted)]">
+                {recording ? 'Gravando ao vivo...' : 'Microfone · WebM'}
               </span>
             </button>
           </div>

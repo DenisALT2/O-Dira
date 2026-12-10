@@ -427,6 +427,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     autoUploadBooksToDrive: true,
   },
   background: { ...DEFAULT_BACKGROUND_CONFIG },
+  perWorkspaceBackgrounds: {},
   customElements: {},
   elementOrder: {},
   customTemplates: [],
@@ -473,6 +474,7 @@ export function mergeSettings(partial?: Partial<AppSettings> | null): AppSetting
     cloud: { ...DEFAULT_SETTINGS.cloud!, ...(partial.cloud || {}) },
     library: { ...DEFAULT_SETTINGS.library!, ...(partial.library || {}) },
     background: { ...DEFAULT_BACKGROUND_CONFIG, ...(partial.background || {}) },
+    perWorkspaceBackgrounds: { ...(partial.perWorkspaceBackgrounds || {}) },
     customElements: { ...(partial.customElements || {}) },
     elementOrder: { ...(partial.elementOrder || {}) },
     customTemplates: Array.isArray(partial.customTemplates) ? partial.customTemplates : [],
@@ -558,8 +560,22 @@ export function applySettingsToDocument(settings: AppSettings): void {
   root.dataset.cgMotion = settings.theme.animations ? 'on' : 'off';
   root.dataset.cgTabular = settings.theme.tabularNumbers ? 'on' : 'off';
   root.dataset.cgLegends = settings.chrome.showElementLegends === false ? 'off' : 'on';
-  root.dataset.cgHasCustomBg =
-    settings.background && settings.background.mode !== 'preset' ? '1' : '0';
+  root.dataset.reducedTransparency = settings.chrome.reducedTransparency ? 'true' : 'false';
+  const hasAnyCustomBg =
+    (settings.background && settings.background.mode !== 'preset') ||
+    Object.values(settings.perWorkspaceBackgrounds || {}).some((b) => b && b.mode !== 'preset');
+  root.dataset.cgHasCustomBg = hasAnyCustomBg ? '1' : '0';
+
+  const surfaceOpacity = Math.max(
+    20,
+    Math.min(100, Number(settings.chrome.surfaceOpacity ?? 88))
+  );
+  const backdropBlurPx = settings.chrome.reducedTransparency
+    ? 0
+    : Math.max(0, Math.min(24, Number(settings.chrome.backdropBlurPx ?? 8)));
+
+  root.style.setProperty('--cg-surface-alpha', `${surfaceOpacity}%`);
+  root.style.setProperty('--cg-surface-blur', `${backdropBlurPx}px`);
 
   root.style.setProperty('--cg-bg', preset.bg);
   root.style.setProperty('--cg-sidebar', preset.sidebar);

@@ -66,9 +66,9 @@ export const ART_MODULES: ArtModuleMeta[] = [
   {
     id: 'casual',
     label: 'Casual',
-    subtitle: 'Arkanyamon · Xadrez · Snake · Dino · TD',
+    subtitle: 'Minecraft 3D · Pocket Routes · Portaria D.D.D. · Sandbox Ragdoll',
     description:
-      '7 jogos completos para pausas criativas ou desafios pelo Chat: Arkanyamon, Xadrez, Snake, Dino Run, Velha, Memória e Tower Defense.',
+      '14 jogos completos com UI limpa para pausas criativas ou desafios pelo Chat: Sandbox Ragdoll, Portaria D.D.D., Pocket Routes, Minecraft 3D, Fogo & Água, Arkanyamon, Xadrez, Snake, Dino Run, Jogo da Velha, Memória, Tower Defense, FNAF e Campo Minado.',
     icon: Gamepad2,
     iconName: 'gamepad-2',
     accentColor: '#A78BFA',

@@ -1,0 +1,757 @@
+import { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ClipboardList,
+  FolderOpen,
+  MessageSquare,
+  PhoneCall,
+  Play,
+  RotateCcw,
+  ShieldAlert,
+} from 'lucide-react';
+import { casualSfx } from '../../utils/casualAudio';
+import {
+  BUILDING_RESIDENTS,
+  advanceToNextVisitor,
+  calculateShiftRank,
+  createShift,
+  evaluateVisitorDecision,
+  type NeighborShiftState,
+  type ResidentAppearance,
+} from '../../utils/neighborLogic';
+
+interface NotMyNeighborGameProps {
+  shiftsCleared: number;
+  onShiftCleared: (shiftNumber: number) => void;
+}
+
+const ACCESSORY_LABEL: Record<ResidentAppearance['accessory'], string> = {
+  nenhum: 'Nenhum',
+  oculos: 'Óculos',
+  chapeu: 'Chapéu',
+  boina: 'Boina',
+  brinco: 'Brinco',
+};
+
+const FEATURE_LABEL: Record<ResidentAppearance['facialFeature'], string> = {
+  nenhum: 'Nenhum',
+  bigode: 'Bigode',
+  pinta: 'Pinta',
+  cicatriz: 'Cicatriz',
+  barba: 'Barba',
+};
+
+function ResidentPortraitSvg({
+  appearance,
+  size = 160,
+  dimmed = false,
+}: {
+  appearance: ResidentAppearance;
+  size?: number;
+  dimmed?: boolean;
+}) {
+  const {
+    skinColor,
+    hairColor,
+    hairStyle,
+    eyeColor,
+    eyeAnomaly = 'normal',
+    accessory,
+    facialFeature,
+    shirtColor,
+    mouthAnomaly = 'normal',
+  } = appearance;
+
+  const uid = `res_${skinColor.replace('#', '')}_${hairColor.replace('#', '')}_${shirtColor.replace('#', '')}_${hairStyle}_${size}`;
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 160 160"
+      role="img"
+      aria-label="Retrato do visitante"
+      className={`shrink-0 ${dimmed ? 'opacity-65' : ''}`}
+    >
+      <defs>
+        <radialGradient id={`${uid}_bg`} cx="50%" cy="38%" r="70%">
+          <stop offset="0%" stopColor="#353D34" />
+          <stop offset="68%" stopColor="#222821" />
+          <stop offset="100%" stopColor="#141814" />
+        </radialGradient>
+        <radialGradient id={`${uid}_skin`} cx="38%" cy="32%" r="72%">
+          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.34" />
+          <stop offset="35%" stopColor={skinColor} />
+          <stop offset="85%" stopColor={skinColor} />
+          <stop offset="100%" stopColor="#000000" stopOpacity="0.35" />
+        </radialGradient>
+        <linearGradient id={`${uid}_shirt`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.22" />
+          <stop offset="35%" stopColor={shirtColor} />
+          <stop offset="100%" stopColor="#090D16" stopOpacity="0.45" />
+        </linearGradient>
+        <linearGradient id={`${uid}_hair`} x1="25%" y1="0%" x2="75%" y2="100%">
+          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.28" />
+          <stop offset="38%" stopColor={hairColor} />
+          <stop offset="100%" stopColor="#09090B" stopOpacity="0.42" />
+        </linearGradient>
+        <pattern id={`${uid}_weave`} width="6" height="6" patternUnits="userSpaceOnUse">
+          <path d="M 0 3 L 6 3 M 3 0 L 3 6" stroke="rgba(255,255,255,0.08)" strokeWidth="0.7" />
+        </pattern>
+      </defs>
+
+      {/* Photo Frame & Subtle Studio Vignette */}
+      <rect width="160" height="160" rx="9" fill="#151915" />
+      <rect x="6" y="6" width="148" height="148" rx="6" fill={`url(#${uid}_bg)`} stroke="#424B40" strokeWidth="2" />
+      <rect x="10" y="10" width="140" height="140" rx="4" fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="1" />
+
+      {/* Shoulders / Textured Shirt + Lapel */}
+      <path d="M 26 155 Q 33 116 80 116 Q 127 116 134 155 Z" fill={shirtColor} />
+      <path d="M 26 155 Q 33 116 80 116 Q 127 116 134 155 Z" fill={`url(#${uid}_shirt)`} />
+      <path d="M 26 155 Q 33 116 80 116 Q 127 116 134 155 Z" fill={`url(#${uid}_weave)`} />
+      <path d="M 65 117 L 80 138 L 95 117 Z" fill="#F1F5F9" opacity="0.9" />
+      <path d="M 64 117 L 75 138 L 69 141 L 58 121 Z" fill="rgba(0,0,0,0.22)" />
+      <path d="M 96 117 L 85 138 L 91 141 L 102 121 Z" fill="rgba(0,0,0,0.22)" />
+      <line x1="80" y1="138" x2="80" y2="154" stroke="rgba(0,0,0,0.28)" strokeWidth="1.4" />
+      <circle cx="80" cy="145" r="1.8" fill="rgba(255,255,255,0.55)" />
+
+      {/* Neck with cast jaw shadow */}
+      <rect x="68" y="95" width="24" height="25" rx="8" fill={skinColor} />
+      <rect x="68" y="95" width="24" height="25" rx="8" fill={`url(#${uid}_skin)`} />
+      <ellipse cx="80" cy="103" rx="13" ry="6" fill="rgba(0,0,0,0.22)" />
+
+      {/* Hair back */}
+      {hairStyle === 'ondulado' && (
+        <>
+          <ellipse cx="80" cy="65" rx="42" ry="45" fill={hairColor} />
+          <ellipse cx="80" cy="65" rx="42" ry="45" fill={`url(#${uid}_hair)`} />
+        </>
+      )}
+      {hairStyle === 'coque' && (
+        <>
+          <circle cx="80" cy="24" r="16" fill={hairColor} />
+          <circle cx="80" cy="24" r="16" fill={`url(#${uid}_hair)`} />
+          <ellipse cx="80" cy="60" rx="36" ry="34" fill={hairColor} />
+        </>
+      )}
+
+      {/* Ears with inner depth */}
+      <circle cx="44" cy="70" r="7.2" fill={skinColor} stroke="rgba(15,23,42,0.45)" strokeWidth="1" />
+      <circle cx="44.8" cy="70.5" r="3.4" fill="rgba(0,0,0,0.16)" />
+      <circle cx="116" cy="70" r="7.2" fill={skinColor} stroke="rgba(15,23,42,0.45)" strokeWidth="1" />
+      <circle cx="115.2" cy="70.5" r="3.4" fill="rgba(0,0,0,0.16)" />
+      {accessory === 'brinco' && (
+        <>
+          <circle cx="44" cy="79" r="3.6" fill="#FACC15" stroke="#713F12" strokeWidth="1.1" />
+          <circle cx="43.2" cy="78.2" r="1.1" fill="#FEF9C3" />
+          <circle cx="116" cy="79" r="3.6" fill="#FACC15" stroke="#713F12" strokeWidth="1.1" />
+          <circle cx="115.2" cy="78.2" r="1.1" fill="#FEF9C3" />
+        </>
+      )}
+
+      {/* Face with sculpted gradient & warm cheeks */}
+      <ellipse cx="80" cy="68" rx="33" ry="38" fill={skinColor} />
+      <ellipse cx="80" cy="68" rx="33" ry="38" fill={`url(#${uid}_skin)`} stroke="#1F2937" strokeWidth="1.5" />
+      <ellipse cx="58" cy="78" rx="7.5" ry="4" fill="#FB7185" opacity="0.18" />
+      <ellipse cx="102" cy="78" rx="7.5" ry="4" fill="#FB7185" opacity="0.18" />
+
+      {/* Hair front with highlight sheen */}
+      {hairStyle === 'curto' && (
+        <>
+          <path d="M 47 56 Q 52 25 80 25 Q 108 25 113 56 Q 98 42 80 44 Q 62 42 47 56 Z" fill={hairColor} />
+          <path d="M 47 56 Q 52 25 80 25 Q 108 25 113 56 Q 98 42 80 44 Q 62 42 47 56 Z" fill={`url(#${uid}_hair)`} />
+          <path d="M 58 37 Q 76 30 96 36" stroke="rgba(255,255,255,0.28)" strokeWidth="2.5" fill="none" strokeLinecap="round" />
+        </>
+      )}
+      {hairStyle === 'franja' && (
+        <>
+          <path d="M 45 64 Q 46 24 80 24 Q 114 24 115 64 L 106 50 L 94 56 L 80 48 L 66 56 L 54 50 Z" fill={hairColor} />
+          <path d="M 45 64 Q 46 24 80 24 Q 114 24 115 64 L 106 50 L 94 56 L 80 48 L 66 56 L 54 50 Z" fill={`url(#${uid}_hair)`} />
+          <path d="M 56 36 Q 78 29 102 36" stroke="rgba(255,255,255,0.25)" strokeWidth="2.4" fill="none" strokeLinecap="round" />
+        </>
+      )}
+      {hairStyle === 'ondulado' && (
+        <>
+          <path d="M 46 58 Q 52 24 80 24 Q 108 24 114 58 Q 96 42 80 44 Q 64 42 46 58 Z" fill={hairColor} />
+          <path d="M 46 58 Q 52 24 80 24 Q 108 24 114 58 Q 96 42 80 44 Q 64 42 46 58 Z" fill={`url(#${uid}_hair)`} />
+          <path d="M 58 35 Q 80 28 100 35" stroke="rgba(255,255,255,0.26)" strokeWidth="2.4" fill="none" strokeLinecap="round" />
+        </>
+      )}
+      {hairStyle === 'coque' && (
+        <>
+          <path d="M 48 54 Q 54 28 80 28 Q 106 28 112 54 Q 95 40 80 42 Q 65 40 48 54 Z" fill={hairColor} />
+          <path d="M 48 54 Q 54 28 80 28 Q 106 28 112 54 Q 95 40 80 42 Q 65 40 48 54 Z" fill={`url(#${uid}_hair)`} />
+        </>
+      )}
+
+      {/* Eyes with glassy catchlights */}
+      {eyeAnomaly === 'oco' ? (
+        <>
+          <ellipse cx="66" cy="66" rx="7.2" ry="6.2" fill="#050505" />
+          <ellipse cx="94" cy="66" rx="7.2" ry="6.2" fill="#050505" />
+        </>
+      ) : eyeAnomaly === 'desalinhado' ? (
+        <>
+          <circle cx="65" cy="61" r="6" fill="#F8FAFC" stroke="#111827" strokeWidth="1.2" />
+          <circle cx="66" cy="61" r="3" fill={eyeColor} />
+          <circle cx="66" cy="61" r="1.4" fill="#09090B" />
+          <circle cx="64.8" cy="59.6" r="1" fill="#FFFFFF" />
+          <circle cx="95" cy="72" r="6" fill="#F8FAFC" stroke="#111827" strokeWidth="1.2" />
+          <circle cx="94" cy="72" r="3" fill={eyeColor} />
+          <circle cx="94" cy="72" r="1.4" fill="#09090B" />
+          <circle cx="92.8" cy="70.6" r="1" fill="#FFFFFF" />
+        </>
+      ) : (
+        <>
+          <circle cx="66" cy="66" r="5.8" fill="#F8FAFC" stroke="#111827" strokeWidth="1.2" />
+          <circle
+            cx="66"
+            cy="66"
+            r="3.1"
+            fill={eyeAnomaly === 'vermelho' ? '#DC2626' : eyeColor}
+          />
+          <circle cx="66" cy="66" r="1.4" fill="#09090B" />
+          <circle cx="64.5" cy="64.5" r="1.1" fill="#FFFFFF" />
+          <circle cx="94" cy="66" r="5.8" fill="#F8FAFC" stroke="#111827" strokeWidth="1.2" />
+          <circle
+            cx="94"
+            cy="66"
+            r="3.1"
+            fill={eyeAnomaly === 'vermelho' ? '#DC2626' : eyeColor}
+          />
+          <circle cx="94" cy="66" r="1.4" fill="#09090B" />
+          <circle cx="92.5" cy="64.5" r="1.1" fill="#FFFFFF" />
+        </>
+      )}
+
+      {/* Eyebrows */}
+      <path d="M 57 56 Q 66 52.5 74 56" stroke="#1F2937" strokeWidth="2.3" fill="none" strokeLinecap="round" />
+      <path d="M 86 56 Q 94 52.5 103 56" stroke="#1F2937" strokeWidth="2.3" fill="none" strokeLinecap="round" />
+
+      {/* Sculpted Nose + soft shadow */}
+      <path d="M 80 68 L 77 79 L 83 79" stroke="#78350F" strokeWidth="1.6" fill="none" strokeLinecap="round" opacity="0.7" />
+      <ellipse cx="80" cy="81" rx="4" ry="1.6" fill="rgba(0,0,0,0.12)" />
+
+      {/* Facial Features */}
+      {facialFeature === 'pinta' && <circle cx="99" cy="83" r="2.3" fill="#292524" />}
+      {facialFeature === 'cicatriz' && (
+        <g>
+          <path d="M 55 75 L 65 86" stroke="#991B1B" strokeWidth="2.1" strokeLinecap="round" />
+          <path d="M 58 77 L 60 75 M 61 81 L 63 79" stroke="#7F1D1D" strokeWidth="1" strokeLinecap="round" />
+        </g>
+      )}
+      {facialFeature === 'bigode' && (
+        <path d="M 65 86 Q 73 80 80 84 Q 87 80 95 86 Q 87 90 80 87 Q 73 90 65 86 Z" fill={hairColor} stroke="rgba(0,0,0,0.25)" strokeWidth="0.6" />
+      )}
+      {facialFeature === 'barba' && (
+        <path d="M 51 80 Q 54 108 80 110 Q 106 108 109 80 Q 98 95 80 96 Q 62 95 51 80 Z" fill={hairColor} opacity="0.92" />
+      )}
+
+      {/* Mouth */}
+      {mouthAnomaly === 'sem_boca' ? null : mouthAnomaly === 'sorriso_largo' ? (
+        <path d="M 56 87 Q 80 105 104 87 Q 80 96 56 87 Z" fill="#111827" stroke="#F8FAFC" strokeWidth="1" />
+      ) : (
+        <path d="M 70 90 Q 80 95 90 90" stroke="#7C2D12" strokeWidth="2.1" fill="none" strokeLinecap="round" />
+      )}
+
+      {/* Accessories */}
+      {accessory === 'oculos' && (
+        <g stroke="#1E293B" strokeWidth="2.2" fill="rgba(224,242,254,0.2)">
+          <rect x="55" y="59" width="21" height="14" rx="4" />
+          <rect x="84" y="59" width="21" height="14" rx="4" />
+          <line x1="76" y1="66" x2="84" y2="66" />
+          <line x1="58" y1="62" x2="63" y2="62" stroke="rgba(255,255,255,0.6)" strokeWidth="1.2" />
+          <line x1="87" y1="62" x2="92" y2="62" stroke="rgba(255,255,255,0.6)" strokeWidth="1.2" />
+        </g>
+      )}
+      {accessory === 'chapeu' && (
+        <g>
+          <ellipse cx="80" cy="36" rx="44" ry="8" fill="#374151" stroke="#111827" strokeWidth="1" />
+          <path d="M 52 36 L 58 14 L 102 14 L 108 36 Z" fill="#1F2937" stroke="#111827" strokeWidth="1" />
+          <rect x="55" y="29" width="50" height="5" fill="#D97706" />
+          <line x1="60" y1="18" x2="96" y2="18" stroke="rgba(255,255,255,0.16)" strokeWidth="1.5" />
+        </g>
+      )}
+      {accessory === 'boina' && (
+        <g>
+          <path d="M 44 44 Q 54 16 92 22 Q 118 26 112 44 Q 80 34 44 44 Z" fill="#991B1B" stroke="#450A0A" strokeWidth="1" />
+          <path d="M 56 32 Q 78 24 100 30" stroke="rgba(255,255,255,0.22)" strokeWidth="2" fill="none" strokeLinecap="round" />
+        </g>
+      )}
+    </svg>
+  );
+}
+
+export function NotMyNeighborGame({
+  shiftsCleared,
+  onShiftCleared,
+}: NotMyNeighborGameProps) {
+  const [shift, setShift] = useState<NeighborShiftState>(() => ({
+    ...createShift(1),
+    status: 'title',
+  }));
+  const [drawerTab, setDrawerTab] = useState<'moradores' | 'lista'>('moradores');
+  const [selectedFloor, setSelectedFloor] = useState<number>(1);
+  const [phoneLog, setPhoneLog] = useState<string | null>(null);
+  const [dialogText, setDialogText] = useState<string | null>(null);
+  const [checks, setChecks] = useState({ rosto: false, id: false, selo: false, lista: false });
+
+  const visitor = shift.visitors[shift.currentIndex];
+  const floorResidents = useMemo(
+    () => BUILDING_RESIDENTS.filter((r) => r.floor === selectedFloor),
+    [selectedFloor]
+  );
+
+  const startNewShift = (shiftNumber: number) => {
+    const fresh = createShift(shiftNumber);
+    setShift({ ...fresh, status: 'inspecting' });
+    setPhoneLog(null);
+    setChecks({ rosto: false, id: false, selo: false, lista: false });
+    setDialogText(fresh.visitors[0]?.greeting || null);
+    casualSfx.switch();
+  };
+
+  const handleCallApartment = () => {
+    if (!visitor || shift.status !== 'inspecting') return;
+    setShift((prev) => ({ ...prev, inspectedPhone: true }));
+    setPhoneLog(visitor.phoneResponse.text);
+    casualSfx.click();
+  };
+
+  const handleAskVisitor = () => {
+    if (!visitor || shift.status !== 'inspecting') return;
+    setShift((prev) => ({ ...prev, askedQuestion: true }));
+    setDialogText(visitor.questionAnswer);
+    casualSfx.click();
+  };
+
+  const handleDecision = (decision: 'allow' | 'ddd') => {
+    if (!visitor || shift.status !== 'inspecting') return;
+    const next = evaluateVisitorDecision(shift, decision);
+    setShift(next);
+    if (next.status === 'jumpscare') {
+      casualSfx.jumpscare();
+    } else if (decision === 'ddd' && visitor.isDoppelganger) {
+      casualSfx.check();
+    } else if (decision === 'allow' && !visitor.isDoppelganger) {
+      casualSfx.match();
+    } else {
+      casualSfx.defeat();
+    }
+  };
+
+  const handleNextVisitor = () => {
+    const next = advanceToNextVisitor(shift);
+    setShift(next);
+    setPhoneLog(null);
+    setChecks({ rosto: false, id: false, selo: false, lista: false });
+    if (next.status === 'shift_complete') {
+      casualSfx.victory();
+      onShiftCleared(next.shiftNumber);
+    } else {
+      setDialogText(next.visitors[next.currentIndex]?.greeting || null);
+      casualSfx.switch();
+    }
+  };
+
+  if (shift.status === 'title') {
+    return (
+      <div className="h-full flex items-center justify-center bg-[#141713] text-stone-100 p-6">
+        <div className="max-w-lg w-full border border-stone-700/80 bg-[#1B1F19] rounded-2xl p-7 space-y-5 shadow-2xl">
+          <div className="space-y-2">
+            <p className="text-xs font-mono tracking-widest text-amber-400">
+              DEPARTAMENTO DE DETECÇÃO DE DOPPELGÄNGERS · 1955
+            </p>
+            <h2 className="text-3xl font-bold tracking-tight text-stone-50">Portaria D.D.D.</h2>
+            <p className="text-sm text-stone-300 leading-relaxed">
+              Você é o porteiro do edifício. Confira o rosto na janela, a identidade, o selo D.D.D.
+              e a Lista de Hoje antes de destrancar a porta. Se algo estiver errado, ligue para o
+              apartamento ou acione a emergência.
+            </p>
+          </div>
+
+          <div className="flex items-center justify-between text-xs text-stone-400 border-y border-stone-700/70 py-3 tabular-nums">
+            <span>Turnos concluídos: <strong className="text-amber-300">{shiftsCleared}</strong></span>
+            <span>8 Moradores · 4 Andares</span>
+          </div>
+
+          <button
+            type="button"
+            data-start="true"
+            onClick={() => startNewShift(Math.max(1, shiftsCleared + 1))}
+            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-semibold text-sm transition-colors cursor-pointer"
+          >
+            <Play className="w-4 h-4" />
+            <span>Iniciar Turno {Math.max(1, shiftsCleared + 1)}</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col h-full bg-[#141713] text-stone-100">
+      {/* Compact Shift Strip */}
+      <div className="flex items-center justify-between px-4 py-2 border-b border-stone-800 bg-[#1B1F19] text-xs shrink-0 tabular-nums">
+        <div className="flex items-center gap-4">
+          <span className="font-semibold text-amber-300">Turno {shift.shiftNumber}</span>
+          <span className="text-stone-300">
+            Visitante {Math.min(shift.currentIndex + 1, shift.visitors.length)}/{shift.visitors.length}
+          </span>
+          <span className="text-emerald-400">Acertos: {shift.correctCount}</span>
+          {shift.wronglyDeniedCount > 0 && (
+            <span className="text-rose-400">Erros: {shift.wronglyDeniedCount}</span>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => startNewShift(shift.shiftNumber)}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-200 transition-colors cursor-pointer"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span>Reiniciar</span>
+        </button>
+      </div>
+
+      {/* Main Split: Left Inspection Booth Window + Right Reference Dossier */}
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12">
+        {/* Booth Window & Controls */}
+        <div className="lg:col-span-7 flex flex-col p-5 gap-4 border-b lg:border-b-0 lg:border-r border-stone-800 bg-[#161A15] overflow-y-auto">
+          {shift.status === 'jumpscare' ? (
+            <div className="flex-1 flex flex-col items-center justify-center text-center gap-4 bg-red-950/50 border border-red-700/70 rounded-2xl p-6">
+              <AlertTriangle className="w-14 h-14 text-red-400" />
+              {visitor && <ResidentPortraitSvg appearance={visitor.appearance} size={148} />}
+              <div className="space-y-1 max-w-md">
+                <h3 className="text-2xl font-bold text-red-200">INVASÃO NO PRÉDIO!</h3>
+                <p className="text-sm text-red-100/90">{shift.lastFeedback}</p>
+              </div>
+              <button
+                type="button"
+                data-start="true"
+                onClick={() => startNewShift(shift.shiftNumber)}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-semibold text-sm cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>Tentar Turno Novamente</span>
+              </button>
+            </div>
+          ) : shift.status === 'shift_complete' ? (
+            <div className="flex-1 flex flex-col items-center justify-center text-center gap-4 bg-emerald-950/30 border border-emerald-700/60 rounded-2xl p-6">
+              <CheckCircle2 className="w-12 h-12 text-emerald-400" />
+              <div className="space-y-1">
+                <h3 className="text-2xl font-bold text-emerald-200">
+                  Turno {shift.shiftNumber} Concluído · Nota {calculateShiftRank(shift)}
+                </h3>
+                <p className="text-sm text-stone-300">
+                  Doppelgängers barrados: {shift.doppelgangersCaught} · Moradores barrados por engano:{' '}
+                  {shift.wronglyDeniedCount}
+                </p>
+              </div>
+              <button
+                type="button"
+                data-start="true"
+                onClick={() => startNewShift(shift.shiftNumber + 1)}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-semibold text-sm cursor-pointer"
+              >
+                <Play className="w-4 h-4" />
+                <span>Próximo Turno ({shift.shiftNumber + 1})</span>
+              </button>
+            </div>
+          ) : (
+            <>
+              {/* Security Window + Visitor Document */}
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-stretch">
+                {/* Glass Window */}
+                <div className="sm:col-span-5 flex flex-col items-center justify-center rounded-xl border-2 border-stone-700 bg-[#10130F] p-4 relative">
+                  <div className="text-[11px] font-mono text-stone-400 mb-2">JANELA DA PORTARIA</div>
+                  {visitor && (
+                    <ResidentPortraitSvg
+                      appearance={visitor.appearance}
+                      size={164}
+                      dimmed={shift.status !== 'inspecting'}
+                    />
+                  )}
+                  {shift.status !== 'inspecting' && (
+                    <div className="mt-2 text-xs font-semibold text-amber-300 text-center">
+                      {shift.status === 'resolved_ok'
+                        ? 'Porta liberada.'
+                        : 'Protocolo D.D.D. acionado.'}
+                    </div>
+                  )}
+                </div>
+
+                {/* Presented Documents */}
+                <div className="sm:col-span-7 flex flex-col justify-between gap-3">
+                  {visitor && (
+                    <div className="rounded-xl border border-amber-900/50 bg-[#252118] p-4 space-y-2.5 text-stone-100">
+                      <div className="flex items-center justify-between border-b border-amber-800/40 pb-2">
+                        <span className="text-xs font-mono tracking-wider text-amber-300">
+                          IDENTIDADE APRESENTADA
+                        </span>
+                        <span
+                          className={`text-[11px] font-mono font-semibold ${
+                            visitor.document.hasValidSeal ? 'text-emerald-400' : 'text-rose-400'
+                          }`}
+                        >
+                          {visitor.document.hasValidSeal ? 'SELO D.D.D. VÁLIDO' : 'SELO AUSENTE / BORRADO'}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-y-2 text-xs">
+                        <div>
+                          <div className="text-stone-400">Nome</div>
+                          <div className="font-semibold text-sm text-stone-50">
+                            {visitor.document.shownName}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-stone-400">Apartamento</div>
+                          <div className="font-semibold text-sm font-mono text-amber-200">
+                            Apto {visitor.document.shownApartment}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-stone-400">Nº Registro</div>
+                          <div className="font-semibold font-mono text-stone-100">
+                            {visitor.document.shownIdNumber}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-stone-400">Motivo</div>
+                          <div className="text-stone-200 truncate">
+                            {visitor.document.entryPassReason}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Speech & Phone Transcript */}
+                  <div className="rounded-xl border border-stone-800 bg-[#1B201A] p-3.5 space-y-2 text-xs">
+                    {dialogText && (
+                      <p className="text-stone-200 leading-relaxed">
+                        <span className="font-semibold text-amber-300">Visitante: </span>
+                        {dialogText}
+                      </p>
+                    )}
+                    {phoneLog && (
+                      <p className="text-sky-300 border-t border-stone-700/70 pt-2 leading-relaxed">
+                        <span className="font-semibold">Interfone: </span>
+                        {phoneLog}
+                      </p>
+                    )}
+                    {shift.status !== 'inspecting' && (
+                      <p className="text-amber-200 border-t border-stone-700/70 pt-2 font-medium">
+                        {shift.lastFeedback}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Interactive Inspection Checklist (Security Desk Pad) */}
+              <div className="rounded-xl border border-stone-800 bg-[#1A1E18] p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between text-[11px] font-mono text-stone-400">
+                  <span>PRANCHETA DE CONFERÊNCIA</span>
+                  <span>Marque o que já verificou na Pasta / Lista</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {(
+                    [
+                      ['rosto', 'Aparência'],
+                      ['id', 'Nº Registro & Apto'],
+                      ['selo', 'Selo D.D.D.'],
+                      ['lista', 'Lista de Hoje'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <label
+                      key={key}
+                      className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs cursor-pointer transition-colors ${
+                        checks[key]
+                          ? 'border-emerald-700/70 bg-emerald-950/35 text-emerald-200'
+                          : 'border-stone-800 bg-[#121611] text-stone-300 hover:border-stone-700'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checks[key]}
+                        onChange={(e) =>
+                          setChecks((prev) => ({ ...prev, [key]: e.target.checked }))
+                        }
+                        className="accent-emerald-500"
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              {/* Booth Action Desk */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-stone-800">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={shift.status !== 'inspecting'}
+                    onClick={handleCallApartment}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-stone-800 hover:bg-stone-700 disabled:opacity-45 text-xs font-medium text-sky-300 transition-colors cursor-pointer"
+                  >
+                    <PhoneCall className="w-3.5 h-3.5" />
+                    <span>Ligar pro Apto</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={shift.status !== 'inspecting'}
+                    onClick={handleAskVisitor}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-stone-800 hover:bg-stone-700 disabled:opacity-45 text-xs font-medium text-stone-200 transition-colors cursor-pointer"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    <span>Interrogar</span>
+                  </button>
+                </div>
+
+                {shift.status === 'inspecting' ? (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleDecision('allow')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Deixar Entrar</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDecision('ddd')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      <ShieldAlert className="w-4 h-4" />
+                      <span>Acionar D.D.D.</span>
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleNextVisitor}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    <span>
+                      {shift.currentIndex + 1 >= shift.visitors.length
+                        ? 'Finalizar Turno'
+                        : 'Chamar Próximo'}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Right Side: Reference Folder & Today's Entry List */}
+        <div className="lg:col-span-5 flex flex-col min-h-0 bg-[#1B1F19] p-4 gap-3">
+          <div className="flex items-center gap-1 p-1 rounded-lg bg-stone-900/90 border border-stone-800">
+            <button
+              type="button"
+              onClick={() => setDrawerTab('moradores')}
+              className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                drawerTab === 'moradores'
+                  ? 'bg-amber-500/20 text-amber-300'
+                  : 'text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              <span>Pasta de Moradores</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDrawerTab('lista')}
+              className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                drawerTab === 'lista'
+                  ? 'bg-amber-500/20 text-amber-300'
+                  : 'text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              <ClipboardList className="w-3.5 h-3.5" />
+              <span>Lista de Hoje ({shift.todayListIds.length})</span>
+            </button>
+          </div>
+
+          {drawerTab === 'moradores' ? (
+            <>
+              <div className="flex items-center gap-1.5">
+                {[1, 2, 3, 4].map((floor) => (
+                  <button
+                    key={floor}
+                    type="button"
+                    onClick={() => setSelectedFloor(floor)}
+                    className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                      selectedFloor === floor
+                        ? 'bg-stone-700 text-amber-300'
+                        : 'bg-stone-900/70 text-stone-400 hover:text-stone-200'
+                    }`}
+                  >
+                    {floor}º Andar
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex-1 overflow-y-auto space-y-3 pr-1">
+                {floorResidents.map((res) => (
+                  <div
+                    key={res.id}
+                    className="flex items-center gap-3 p-3 rounded-xl border border-stone-800 bg-[#141813]"
+                  >
+                    <ResidentPortraitSvg appearance={res.appearance} size={86} />
+                    <div className="min-w-0 flex-1 space-y-1 text-xs">
+                      <div className="font-semibold text-sm text-stone-100 truncate">
+                        {res.name}
+                      </div>
+                      <div className="text-amber-300 font-mono">
+                        Apto {res.apartment} · {res.idNumber}
+                      </div>
+                      <div className="text-stone-400">{res.occupation}</div>
+                      <div className="text-[11px] text-stone-400">
+                        Acessório:{' '}
+                        <span className="text-stone-200">
+                          {ACCESSORY_LABEL[res.appearance.accessory]}
+                        </span>{' '}
+                        · Traço:{' '}
+                        <span className="text-stone-200">
+                          {FEATURE_LABEL[res.appearance.facialFeature]}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="flex-1 overflow-y-auto rounded-xl border border-stone-800 bg-[#141813] p-4 space-y-2">
+              <div className="text-xs font-mono text-amber-300 border-b border-stone-800 pb-2">
+                MORADORES ESPERADOS HOJE
+              </div>
+              {shift.todayListIds.map((id) => {
+                const res = BUILDING_RESIDENTS.find((r) => r.id === id);
+                if (!res) return null;
+                return (
+                  <div
+                    key={id}
+                    className="flex items-center justify-between py-1.5 border-b border-stone-800/60 text-xs"
+                  >
+                    <span className="font-medium text-stone-100">{res.name}</span>
+                    <span className="font-mono text-stone-400">
+                      Apto {res.apartment} · {res.idNumber}
+                    </span>
+                  </div>
+                );
+              })}
+              <p className="text-[11px] text-stone-400 pt-2">
+                Qualquer visitante cujo nome não esteja nesta lista é suspeito.
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

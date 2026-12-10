@@ -158,9 +158,61 @@ export function resolveElementMeta(
   const icon = override?.icon?.trim() || defaults.icon;
   const ariaTitle = defaults.description ? `${label} — ${defaults.description}` : label;
   const style: CSSProperties = {};
+
   if (override?.bgColor) style.backgroundColor = override.bgColor;
   if (override?.textColor) style.color = override.textColor;
-  if (override?.accentColor) style.borderColor = override.accentColor;
+  if (override?.borderColor) {
+    style.borderColor = override.borderColor;
+  } else if (override?.accentColor) {
+    style.borderColor = override.accentColor;
+  }
+
+  if (override?.borderWidth && override.borderWidth !== 'none') {
+    style.borderWidth = override.borderWidth;
+    style.borderStyle = 'solid';
+  }
+
+  if (override?.borderRadius && override.borderRadius !== 'none') {
+    style.borderRadius = override.borderRadius;
+  }
+
+  if (typeof override?.opacity === 'number' && Number.isFinite(override.opacity)) {
+    style.opacity = Math.max(0.05, Math.min(1, override.opacity));
+  }
+
+  if (override?.backdropBlur && override.backdropBlur !== 'none') {
+    style.backdropFilter = `blur(${override.backdropBlur})`;
+    style.WebkitBackdropFilter = `blur(${override.backdropBlur})`;
+  }
+
+  if (override?.boxShadow) {
+    if (override.boxShadow === 'soft') {
+      style.boxShadow = '0 4px 14px rgba(0,0,0,0.22)';
+    } else if (override.boxShadow === 'glow') {
+      style.boxShadow = '0 0 16px rgba(59,130,246,0.5)';
+    } else if (override.boxShadow === 'deep') {
+      style.boxShadow = '0 12px 28px rgba(0,0,0,0.55)';
+    } else if (override.boxShadow === 'none') {
+      style.boxShadow = 'none';
+    }
+  }
+
+  if (override?.fontSize) {
+    style.fontSize = override.fontSize;
+  }
+
+  if (override?.fontWeight) {
+    style.fontWeight = override.fontWeight;
+  }
+
+  if (override?.paddingScale) {
+    if (override.paddingScale === 'compact') {
+      style.padding = '0.35rem 0.65rem';
+    } else if (override.paddingScale === 'spacious') {
+      style.padding = '0.85rem 1.4rem';
+    }
+  }
+
   return {
     label,
     icon,
@@ -169,4 +221,43 @@ export function resolveElementMeta(
     style,
     override,
   };
+}
+
+export interface WorkspaceBackgroundTarget {
+  id: string;
+  label: string;
+  category: 'global' | 'espaco' | 'modulo';
+}
+
+export const KNOWN_WORKSPACE_TARGETS: WorkspaceBackgroundTarget[] = [
+  { id: 'global', label: 'Padrão Global (Todos os Espaços)', category: 'global' },
+  { id: 'home', label: 'Área Inicial (Sem Espaços)', category: 'modulo' },
+  { id: 'visual', label: 'Módulo Visual', category: 'modulo' },
+  { id: 'literario', label: 'Módulo Literário', category: 'modulo' },
+  { id: 'musico', label: 'Módulo Músico', category: 'modulo' },
+  { id: 'cinematico', label: 'Módulo Cinemático', category: 'modulo' },
+  { id: 'casual', label: 'Módulo Casual (Jogos)', category: 'modulo' },
+  { id: 'pontual', label: 'Módulo Pontual', category: 'modulo' },
+  { id: 'chat', label: 'Chat Global', category: 'modulo' },
+];
+
+export function resolveWorkspaceBackground(
+  settings?: AppSettings | null,
+  activeWorkspaceId?: string | null,
+  activeSection?: string | null
+): BackgroundConfig {
+  if (!settings) return DEFAULT_BACKGROUND_CONFIG;
+  const perWorkspace = settings.perWorkspaceBackgrounds;
+  if (perWorkspace) {
+    if (activeWorkspaceId && perWorkspace[activeWorkspaceId]) {
+      return perWorkspace[activeWorkspaceId];
+    }
+    if (activeSection && perWorkspace[activeSection]) {
+      return perWorkspace[activeSection];
+    }
+    if (!activeWorkspaceId && perWorkspace['home']) {
+      return perWorkspace['home'];
+    }
+  }
+  return settings.background || DEFAULT_BACKGROUND_CONFIG;
 }

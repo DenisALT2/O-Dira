@@ -349,11 +349,15 @@ export function findMoodBoardPath(boards: MoodBoard[], boardId: string): MoodBoa
   return path;
 }
 
-export function createMannequinInstance(name = 'Manequim'): Scene3DModelInstance {
+export function createMannequinInstance(
+  name = 'Manequim',
+  usdzPreset: NonNullable<Scene3DModelInstance['usdzPreset']> = 'mannequin_female'
+): Scene3DModelInstance {
   return {
     id: `m3d_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     name,
     kind: 'mannequin',
+    usdzPreset,
     position: [0, 0, 0],
     rotation: [0, 0, 0],
     scale: [1, 1, 1],

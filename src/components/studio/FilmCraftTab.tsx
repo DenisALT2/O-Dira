@@ -50,6 +50,7 @@ import {
 import { deleteBlob, getBlob, saveBlob, triggerBlobDownload } from '../../store/blobDb';
 import { generateId } from '../../utils/vaultLogic';
 import { useContextMenu } from '../ContextMenu';
+import { VfxMotionPanel } from './VfxMotionPanel';
 
 interface FilmCraftTabProps {
   project: StudioProject;
@@ -177,6 +178,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
   const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
   const [pxPerSec, setPxPerSec] = useState(56);
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [vfxMode, setVfxMode] = useState(false);
   const [dragClipId, setDragClipId] = useState<string | null>(null);
   const [dropClipId, setDropClipId] = useState<string | null>(null);
   const [history, setHistory] = useState<StudioFilmClip[][]>([]);
@@ -1340,6 +1342,70 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
 
       {/* Main Column: Preview + Transport + Multi-row Timeline */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+        {/* Clean Mode Switch: Edição Ágil | Motion & VFX */}
+        <div className="px-3 py-1.5 border-b border-[var(--cg-border)] bg-[#0E1219] flex items-center justify-between gap-2 shrink-0 text-xs">
+          <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#161C27] border border-[var(--cg-border)]">
+            <button
+              type="button"
+              onClick={() => setVfxMode(false)}
+              className={`px-2.5 py-1 rounded-md font-medium ${
+                !vfxMode ? 'bg-[var(--cg-accent)] text-white' : 'text-[var(--cg-ink-muted)] hover:text-white'
+              }`}
+            >
+              Edição &amp; Timeline
+            </button>
+            <button
+              type="button"
+              onClick={() => setVfxMode(true)}
+              className={`px-2.5 py-1 rounded-md font-medium ${
+                vfxMode ? 'bg-[var(--cg-accent)] text-white' : 'text-[var(--cg-ink-muted)] hover:text-white'
+              }`}
+            >
+              Motion &amp; VFX (2.5D / Keyframes)
+            </button>
+          </div>
+          <span className="font-mono text-[10px] text-[var(--cg-ink-muted)] tabular-nums">
+            {project.width}×{project.height}
+          </span>
+        </div>
+
+        {vfxMode ? (
+          <VfxMotionPanel
+            clipName={selectedClip?.name || project.name}
+            aspectRatio={
+              project.width === project.height
+                ? '1:1'
+                : project.height > project.width
+                ? '9:16'
+                : project.width / project.height > 2
+                ? '21:9'
+                : '16:9'
+            }
+            onChangeAspectRatio={(r) => {
+              const dims =
+                r === '9:16'
+                  ? { width: 720, height: 1280 }
+                  : r === '1:1'
+                  ? { width: 1080, height: 1080 }
+                  : r === '21:9'
+                  ? { width: 1680, height: 720 }
+                  : { width: 1280, height: 720 };
+              onUpdate(dims);
+              onNotify(`Proporção ajustada para ${r} (${dims.width}×${dims.height}).`);
+            }}
+            onApplyAutoCaption={(txt) => {
+              if (selectedClip) {
+                updateClip(selectedClip.id, { caption: txt }, true);
+                onNotify('Legenda automática aplicada ao clipe selecionado.');
+              } else {
+                onUpdate({ filmTitleOverlay: txt });
+                onNotify('Legenda global aplicada ao projeto.');
+              }
+            }}
+            onNotify={onNotify}
+          />
+        ) : (
+        <>
         {/* Preview Stage */}
         <div
           onContextMenu={(e) => {
@@ -1827,6 +1893,8 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
             </div>
           </div>
         </div>
+        </>
+        )}
       </div>
 
       {/* Desktop Clip Inspector */}

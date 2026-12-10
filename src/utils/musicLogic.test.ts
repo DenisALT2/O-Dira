@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildStreamingSearchUrl,
+  clampBpm,
   extractSpotifyEmbedUrl,
   extractYouTubeEmbedUrl,
   renderBeatPatternWav,
@@ -19,10 +20,18 @@ test('renderProceduralSfxWav generates valid RIFF WAV audio and waveform bars', 
   assert.equal(header, 'RIFF');
 });
 
-test('renderBeatPatternWav renders non-empty WAV from step matrix', async () => {
+test('renderBeatPatternWav renders non-empty WAV from 5-row step matrix and clampBpm guards bounds', async () => {
+  assert.equal(clampBpm(0), 112);
+  assert.equal(clampBpm(25), 60);
+  assert.equal(clampBpm(260), 200);
+  assert.equal(clampBpm(128.4), 128);
+
   const steps = [
     [true, false, false, false, true, false, false, false],
     [false, false, true, false, false, false, true, false],
+    [true, true, true, true, true, true, true, true],
+    [true, false, false, false, false, false, false, false],
+    [false, false, false, false, true, false, false, false],
   ];
   const res = renderBeatPatternWav(steps, 120, 11025);
   assert.ok(res.blob.size > 44);

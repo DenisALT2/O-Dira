@@ -1,0 +1,1273 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Battery,
+  Building2,
+  Camera,
+  Dices,
+  DoorClosed,
+  Eye,
+  Lightbulb,
+  Music,
+  Play,
+  RotateCcw,
+  Shield,
+  Skull,
+  Trophy,
+  Volume2,
+  VolumeX,
+  Wind,
+  X,
+} from 'lucide-react';
+import {
+  ALL_ANIMATRONIC_IDS,
+  ANIMATRONIC_ROSTER,
+  buildRoomsFromCustomPizzeria,
+  calculatePizzeriaStats,
+  computeAiTotal,
+  computeUcnPointValue,
+  computeUsageBars,
+  createDefaultCustomPizzeria,
+  createInitialFnafState,
+  createZeroAiLevels,
+  FNAF_NIGHT_PRESETS,
+  FNAF_UCN_ROOMS,
+  formatFnafHour,
+  normalizeAiLevels,
+  PIZZERIA_THEMES,
+  stepFnafShift,
+  windMusicBox,
+  type AnimatronicId,
+  type CustomPizzeriaConfig,
+  type FnafAiLevels,
+  type FnafRoomId,
+  type FnafRoomMeta,
+  type FnafShiftState,
+  type FnafSoundCue,
+} from '../../utils/fnafLogic';
+import { FnafAnimatronicPortrait, FnafCameraFeedScene } from './FnafAnimatronicArt';
+import { FnafPizzeriaBuilder } from './FnafPizzeriaBuilder';
+
+const CUSTOM_PIZZERIA_STORAGE_KEY = 'odira_fnaf_custom_pizzeria_v1';
+
+interface FnafGameProps {
+  nightsCleared: number;
+  bestCustomTotal: number;
+  onShiftVictory: (nightNumber: number, aiTotal: number) => void;
+}
+
+function loadSavedPizzeria(): CustomPizzeriaConfig {
+  try {
+    const raw = localStorage.getItem(CUSTOM_PIZZERIA_STORAGE_KEY);
+    if (!raw) return createDefaultCustomPizzeria();
+    const parsed = JSON.parse(raw) as CustomPizzeriaConfig;
+    if (!parsed || !Array.isArray(parsed.cells) || parsed.cells.length !== 24) {
+      return createDefaultCustomPizzeria();
+    }
+    return parsed;
+  } catch {
+    return createDefaultCustomPizzeria();
+  }
+}
+
+function playFnafSynthCue(ctx: AudioContext, cue: FnafSoundCue) {
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+
+  if (cue === 'jumpscare') {
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(160, now);
+    osc.frequency.exponentialRampToValueAtTime(720, now + 0.14);
+    osc.frequency.exponentialRampToValueAtTime(95, now + 0.55);
+    gain.gain.setValueAtTime(0.24, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+    osc.start(now);
+    osc.stop(now + 0.6);
+    return;
+  }
+
+  if (cue === 'chime_6am') {
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+      const note = ctx.createOscillator();
+      const noteGain = ctx.createGain();
+      note.type = 'triangle';
+      note.frequency.setValueAtTime(freq, now + idx * 0.18);
+      noteGain.gain.setValueAtTime(0.14, now + idx * 0.18);
+      noteGain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.18 + 0.45);
+      note.connect(noteGain);
+      noteGain.connect(ctx.destination);
+      note.start(now + idx * 0.18);
+      note.stop(now + idx * 0.18 + 0.45);
+    });
+    return;
+  }
+
+  if (cue === 'door_bang' || cue === 'vent_thud') {
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(110, now);
+    osc.frequency.exponentialRampToValueAtTime(38, now + 0.18);
+    gain.gain.setValueAtTime(0.18, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    osc.start(now);
+    osc.stop(now + 0.2);
+    return;
+  }
+
+  if (cue === 'freddy_laugh' || cue === 'nightmare_laugh' || cue === 'bb_laugh') {
+    osc.type = cue === 'bb_laugh' ? 'sine' : 'triangle';
+    const base = cue === 'bb_laugh' ? 540 : cue === 'nightmare_laugh' ? 95 : 145;
+    osc.frequency.setValueAtTime(base, now);
+    osc.frequency.setValueAtTime(base * 0.85, now + 0.11);
+    osc.frequency.setValueAtTime(base * 0.72, now + 0.22);
+    gain.gain.setValueAtTime(0.12, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+    osc.start(now);
+    osc.stop(now + 0.35);
+    return;
+  }
+
+  osc.type = cue === 'static_burst' || cue === 'golden_appear' ? 'sawtooth' : 'sine';
+  osc.frequency.setValueAtTime(cue === 'golden_appear' ? 88 : 220, now);
+  gain.gain.setValueAtTime(0.06, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+  osc.start(now);
+  osc.stop(now + 0.14);
+}
+
+export const FnafGame: React.FC<FnafGameProps> = ({
+  nightsCleared,
+  bestCustomTotal,
+  onShiftVictory,
+}) => {
+  const [menuTab, setMenuTab] = useState<'ucn' | 'builder'>('ucn');
+  const [mapMode, setMapMode] = useState<'classic' | 'custom'>('classic');
+  const [customPizzeria, setCustomPizzeria] = useState<CustomPizzeriaConfig>(loadSavedPizzeria);
+  const [ai, setAi] = useState<FnafAiLevels>(() => FNAF_NIGHT_PRESETS[0].ai);
+  const [selectedNight, setSelectedNight] = useState<number>(1);
+  const [secondsPerHour, setSecondsPerHour] = useState<number>(30);
+  const [hoveredAnimatronic, setHoveredAnimatronic] = useState<AnimatronicId | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const [shift, setShift] = useState<FnafShiftState | null>(null);
+
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const victoryReportedRef = useRef<boolean>(false);
+
+  const handleSavePizzeria = useCallback((next: CustomPizzeriaConfig) => {
+    setCustomPizzeria(next);
+    try {
+      localStorage.setItem(CUSTOM_PIZZERIA_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore quota errors
+    }
+  }, []);
+
+  const activeRooms: FnafRoomMeta[] = useMemo(() => {
+    if (mapMode === 'custom') {
+      return buildRoomsFromCustomPizzeria(customPizzeria);
+    }
+    return FNAF_UCN_ROOMS;
+  }, [mapMode, customPizzeria]);
+
+  const ucnPoints = useMemo(() => computeUcnPointValue(ai), [ai]);
+  const activeCount = useMemo(
+    () => ALL_ANIMATRONIC_IDS.filter((id) => ai[id] > 0).length,
+    [ai]
+  );
+
+  const ensureAudio = useCallback(() => {
+    if (!soundEnabled || typeof window === 'undefined') return null;
+    if (!audioCtxRef.current) {
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (Ctx) audioCtxRef.current = new Ctx();
+    }
+    if (audioCtxRef.current?.state === 'suspended') {
+      audioCtxRef.current.resume().catch(() => {});
+    }
+    return audioCtxRef.current;
+  }, [soundEnabled]);
+
+  const launchShift = useCallback(
+    (forceMode?: 'classic' | 'custom') => {
+      const mode = forceMode ?? mapMode;
+      if (forceMode) setMapMode(forceMode);
+      const stats = calculatePizzeriaStats(customPizzeria);
+      const rooms = mode === 'custom' ? buildRoomsFromCustomPizzeria(customPizzeria) : FNAF_UCN_ROOMS;
+      const nextAi =
+        computeAiTotal(ai) > 0
+          ? ai
+          : normalizeAiLevels({ freddy: 4, bonnie: 5, chica: 4, foxy: 3, puppet: 4 });
+
+      if (computeAiTotal(ai) === 0) {
+        setAi(nextAi);
+      }
+
+      victoryReportedRef.current = false;
+      const initial = createInitialFnafState(nextAi, selectedNight, secondsPerHour, {
+        pizzeriaName: mode === 'custom' ? customPizzeria.name : "Freddy Fazbear's UCN",
+        pizzeriaTheme: mode === 'custom' ? customPizzeria.theme : 'classic_87',
+        powerBonus: mode === 'custom' ? stats.powerBonus : 0,
+      });
+      initial.activeCam = rooms[0]?.id ?? 'CAM_1A';
+      setShift(initial);
+    },
+    [ai, customPizzeria, mapMode, secondsPerHour, selectedNight]
+  );
+
+  // Simulation loop while shift is active
+  useEffect(() => {
+    if (!shift || (shift.phase !== 'playing' && shift.phase !== 'power_outage')) return;
+
+    const interval = window.setInterval(() => {
+      setShift((prev) => {
+        if (!prev || (prev.phase !== 'playing' && prev.phase !== 'power_outage')) return prev;
+        const next = stepFnafShift(prev, 0.25);
+        if (next.lastEvents.length > 0 && soundEnabled) {
+          const ctx = ensureAudio();
+          if (ctx) {
+            next.lastEvents.forEach((cue) => playFnafSynthCue(ctx, cue));
+          }
+        }
+        return next;
+      });
+    }, 250);
+
+    return () => window.clearInterval(interval);
+  }, [shift?.phase, soundEnabled, ensureAudio]);
+
+  // Report 6 AM Victory once
+  useEffect(() => {
+    if (shift?.phase === 'victory' && !victoryReportedRef.current) {
+      victoryReportedRef.current = true;
+      onShiftVictory(shift.nightNumber, computeAiTotal(shift.ai));
+    }
+  }, [shift, onShiftVictory]);
+
+  // Keyboard shortcuts during live shift
+  useEffect(() => {
+    if (!shift || shift.phase !== 'playing') return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      const key = e.key.toLowerCase();
+      if (key === 'a') {
+        setShift((s) =>
+          s && s.phase === 'playing'
+            ? { ...s, leftDoorClosed: !s.leftDoorClosed, usageBars: computeUsageBars({ ...s, leftDoorClosed: !s.leftDoorClosed }) }
+            : s
+        );
+      } else if (key === 'd') {
+        setShift((s) =>
+          s && s.phase === 'playing'
+            ? { ...s, rightDoorClosed: !s.rightDoorClosed, usageBars: computeUsageBars({ ...s, rightDoorClosed: !s.rightDoorClosed }) }
+            : s
+        );
+      } else if (key === 'w') {
+        setShift((s) =>
+          s && s.phase === 'playing'
+            ? { ...s, ventClosed: !s.ventClosed, usageBars: computeUsageBars({ ...s, ventClosed: !s.ventClosed }) }
+            : s
+        );
+      } else if (key === 'f' || key === 'm') {
+        setShift((s) =>
+          s && s.phase === 'playing'
+            ? { ...s, maskOn: !s.maskOn, monitorOpen: false }
+            : s
+        );
+      } else if (key === 'q') {
+        setShift((s) =>
+          s && s.phase === 'playing' && s.lightsDisabledSec <= 0
+            ? { ...s, leftLightOn: !s.leftLightOn, rightLightOn: false }
+            : s
+        );
+      } else if (key === 'e') {
+        setShift((s) =>
+          s && s.phase === 'playing' && s.lightsDisabledSec <= 0
+            ? { ...s, rightLightOn: !s.rightLightOn, leftLightOn: false }
+            : s
+        );
+      } else if (key === ' ') {
+        e.preventDefault();
+        setShift((s) =>
+          s && s.phase === 'playing'
+            ? { ...s, monitorOpen: !s.monitorOpen, maskOn: false, leftLightOn: false, rightLightOn: false }
+            : s
+        );
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [shift?.phase]);
+
+  const adjustAi = (id: AnimatronicId, delta: number) => {
+    setAi((prev) => ({
+      ...prev,
+      [id]: Math.max(0, Math.min(20, prev[id] + delta)),
+    }));
+  };
+
+  const cycleAiQuick = (id: AnimatronicId) => {
+    setAi((prev) => {
+      const cur = prev[id];
+      const nextVal = cur === 0 ? 10 : cur < 20 ? 20 : 0;
+      return { ...prev, [id]: nextVal };
+    });
+  };
+
+  const applyRandomAi = () => {
+    const next = createZeroAiLevels();
+    for (const id of ALL_ANIMATRONIC_IDS) {
+      next[id] = Math.random() < 0.68 ? Math.floor(Math.random() * 16) + 3 : 0;
+    }
+    setAi(next);
+    setSelectedNight(9);
+  };
+
+  // Compute which animatronics appear on a given camera room
+  const getAnimatronicsInRoom = (s: FnafShiftState, room: FnafRoomMeta): AnimatronicId[] => {
+    const list: AnimatronicId[] = [];
+    if (s.ai.freddy > 0 && s.freddyLoc === room.id) list.push('freddy');
+    if (s.ai.bonnie > 0 && s.bonnieLoc === room.id) list.push('bonnie');
+    if (s.ai.chica > 0 && s.chicaLoc === room.id) list.push('chica');
+    if (s.ai.baby > 0 && s.babyLoc === room.id) list.push('baby');
+    if (s.ai.foxy > 0 && (room.id === 'CAM_1C' || room.tileType === 'pirate_cove') && s.foxyStage >= 1 && s.foxyStage <= 2) {
+      list.push('foxy');
+    }
+    if (s.ai.puppet > 0 && room.hasMusicBox && s.musicBoxPercent < 45) {
+      list.push('puppet');
+    }
+    if (room.isVent) {
+      if (s.ai.springtrap > 0 && s.springtrapStage >= 1) list.push('springtrap');
+      if (s.ai.mangle > 0 && s.mangleStage >= 1) list.push('mangle');
+      if (s.ai.balloon_boy > 0 && s.balloonBoyStage >= 1) list.push('balloon_boy');
+    }
+    return list;
+  };
+
+  // ======================== MENU & BUILDER VIEW ========================
+  if (!shift) {
+    const hoveredMeta = hoveredAnimatronic
+      ? ANIMATRONIC_ROSTER.find((a) => a.id === hoveredAnimatronic)
+      : null;
+
+    return (
+      <div className="w-full max-w-6xl mx-auto p-3 sm:p-5 space-y-4 text-zinc-100">
+        {/* Clean Unified Top Bar */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800 pb-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-amber-400">
+              <Camera className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-black tracking-tight text-white">FNAF</h2>
+              <p className="text-xs text-zinc-400">
+                Ultimate Custom Night • 12 Animatrônicos &amp; Criador de Pizzaria
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="inline-flex rounded-xl bg-zinc-900 border border-zinc-800 p-1">
+              <button
+                type="button"
+                onClick={() => setMenuTab('ucn')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  menuTab === 'ucn'
+                    ? 'bg-amber-500 text-zinc-950'
+                    : 'text-zinc-400 hover:text-zinc-100'
+                }`}
+              >
+                Ultimate Custom Night
+              </button>
+              <button
+                type="button"
+                onClick={() => setMenuTab('builder')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  menuTab === 'builder'
+                    ? 'bg-amber-500 text-zinc-950'
+                    : 'text-zinc-400 hover:text-zinc-100'
+                }`}
+              >
+                <Building2 className="w-3.5 h-3.5" />
+                Criar Pizzaria
+              </button>
+            </div>
+
+            <div className="hidden md:flex items-center gap-3 pl-2 text-xs text-zinc-400 font-mono">
+              <span title="Noites vencidas">
+                <Trophy className="w-3.5 h-3.5 inline mr-1 text-amber-400" />
+                {nightsCleared}
+              </span>
+              <span title="Maior pontuação UCN">
+                {(bestCustomTotal * 100).toLocaleString('pt-BR')} pts
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {menuTab === 'builder' ? (
+          <FnafPizzeriaBuilder
+            config={customPizzeria}
+            onChange={handleSavePizzeria}
+            onPlayCustomPizzeria={() => launchShift('custom')}
+          />
+        ) : (
+          <div className="space-y-4">
+            {/* Compact Shift Control Bar */}
+            <div className="rounded-2xl border border-zinc-800 bg-zinc-950/90 p-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mr-1">
+                  Local:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMapMode('classic')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                    mapMode === 'classic'
+                      ? 'border-amber-400 bg-amber-500/15 text-amber-200'
+                      : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  Fazbear Clássica
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMapMode('custom')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                    mapMode === 'custom'
+                      ? 'border-amber-400 bg-amber-500/15 text-amber-200'
+                      : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  {customPizzeria.name || 'Minha Pizzaria'}
+                </button>
+
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 ml-2">
+                  Hora:
+                </span>
+                {[20, 30, 45].map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => setSecondsPerHour(sec)}
+                    className={`px-2 py-1 rounded-lg text-xs font-mono border cursor-pointer ${
+                      secondsPerHour === sec
+                        ? 'border-zinc-500 bg-zinc-800 text-white'
+                        : 'border-zinc-800 text-zinc-500 hover:text-zinc-300'
+                    }`}
+                  >
+                    {sec}s
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-3 ml-auto">
+                <div className="text-right">
+                  <div className="text-[10px] uppercase tracking-widest text-zinc-500 font-semibold">
+                    Pontuação UCN ({activeCount}/12)
+                  </div>
+                  <div className="text-base font-black font-mono text-amber-400">
+                    {ucnPoints.toLocaleString('pt-BR')} PTS
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => launchShift()}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-xs tracking-wider uppercase transition-colors cursor-pointer shadow-lg shadow-amber-500/20"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  Iniciar Turno
+                </button>
+              </div>
+            </div>
+
+            {/* Quick Presets Bar */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {FNAF_NIGHT_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => {
+                    setAi(preset.ai);
+                    setSelectedNight(preset.night);
+                  }}
+                  title={preset.description}
+                  className="px-3 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 hover:border-amber-400/60 hover:text-amber-200 text-xs font-semibold text-zinc-300 transition-colors cursor-pointer"
+                >
+                  {preset.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={applyRandomAi}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 hover:border-indigo-400 text-xs font-semibold text-indigo-300 transition-colors cursor-pointer"
+              >
+                <Dices className="w-3.5 h-3.5" />
+                Aleatório
+              </button>
+              <button
+                type="button"
+                onClick={() => setAi(createZeroAiLevels())}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 hover:border-rose-400 text-xs font-semibold text-zinc-400 hover:text-rose-300 transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Zerar
+              </button>
+            </div>
+
+            {/* 12-Animatronic UCN Roster Grid */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
+              {ANIMATRONIC_ROSTER.map((anim) => {
+                const level = ai[anim.id];
+                const isActive = level > 0;
+                return (
+                  <div
+                    key={anim.id}
+                    onMouseEnter={() => setHoveredAnimatronic(anim.id)}
+                    onMouseLeave={() => setHoveredAnimatronic((cur) => (cur === anim.id ? null : cur))}
+                    className={`rounded-xl border overflow-hidden transition-all flex flex-col ${
+                      isActive
+                        ? 'border-amber-500/70 bg-zinc-900 shadow-md shadow-black/40'
+                        : 'border-zinc-800/90 bg-zinc-950/80 opacity-85 hover:opacity-100'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => cycleAiQuick(anim.id)}
+                      aria-label={`Alternar nível de ${anim.name} (atual ${level})`}
+                      className="relative aspect-square w-full overflow-hidden bg-black cursor-pointer group"
+                    >
+                      <FnafAnimatronicPortrait
+                        id={anim.id}
+                        className={`w-full h-full transition-transform duration-200 group-hover:scale-105 ${
+                          isActive ? '' : 'grayscale opacity-65'
+                        }`}
+                      />
+                      <span
+                        className={`absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded font-mono text-[11px] font-black ${
+                          level === 20
+                            ? 'bg-rose-600 text-white'
+                            : isActive
+                              ? 'bg-amber-500 text-zinc-950'
+                              : 'bg-zinc-900/90 text-zinc-500'
+                        }`}
+                      >
+                        {level}
+                      </span>
+                    </button>
+
+                    <div className="p-2 flex flex-col gap-1.5">
+                      <div className="truncate text-xs font-bold text-zinc-100">
+                        {anim.shortName}
+                      </div>
+                      <div className="truncate text-[10px] text-zinc-400">
+                        {anim.counterShort}
+                      </div>
+                      <div className="flex items-center justify-between gap-1 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => adjustAi(anim.id, -1)}
+                          aria-label={`Diminuir IA de ${anim.name}`}
+                          className="w-7 h-6 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold text-xs cursor-pointer"
+                        >
+                          -
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => adjustAi(anim.id, level === 20 ? -20 : 20 - level)}
+                          aria-label={`Definir ${anim.name} no máximo ou zero`}
+                          className="flex-1 h-6 rounded bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[10px] font-mono text-zinc-300 cursor-pointer"
+                        >
+                          {level === 20 ? 'MAX' : `AI ${level}`}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => adjustAi(anim.id, 1)}
+                          aria-label={`Aumentar IA de ${anim.name}`}
+                          className="w-7 h-6 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold text-xs cursor-pointer"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Single Clean Contextual Tip Line */}
+            <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 px-3.5 py-2.5 text-xs text-zinc-400 flex items-center justify-between gap-3">
+              <span>
+                {hoveredMeta ? (
+                  <>
+                    <strong className="text-amber-300">{hoveredMeta.name}:</strong>{' '}
+                    {hoveredMeta.mechanicTip}
+                  </>
+                ) : (
+                  'Clique no retrato de qualquer animatrônico para alternar (0 → 10 → 20) ou passe o mouse para ver como se defender.'
+                )}
+              </span>
+              <span className="hidden sm:inline font-mono text-[11px] text-zinc-500 shrink-0">
+                Teclas: A/D Portas • W Duto • F Máscara • Espaço Câmeras
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ======================== ACTIVE SHIFT VIEW ========================
+  const activeTheme =
+    PIZZERIA_THEMES.find((t) => t.id === shift.pizzeriaTheme) ?? PIZZERIA_THEMES[0];
+  const currentCamMeta =
+    activeRooms.find((r) => r.id === shift.activeCam) ?? activeRooms[0];
+  const camPresent = currentCamMeta ? getAnimatronicsInRoom(shift, currentCamMeta) : [];
+  const ventThreatClose =
+    (shift.ai.springtrap > 0 && shift.springtrapStage >= 2) ||
+    (shift.ai.mangle > 0 && shift.mangleStage >= 2) ||
+    (shift.ai.balloon_boy > 0 && shift.balloonBoyStage >= 2);
+
+  const leftDoorAnimatronic: AnimatronicId | null =
+    shift.nightmareSide === 'left'
+      ? 'nightmare_fredbear'
+      : shift.ai.bonnie > 0 && shift.bonnieLoc === 'LEFT_DOOR'
+        ? 'bonnie'
+        : null;
+
+  const rightDoorAnimatronic: AnimatronicId | null =
+    shift.nightmareSide === 'right'
+      ? 'nightmare_fredbear'
+      : shift.ai.chica > 0 && shift.chicaLoc === 'RIGHT_DOOR'
+        ? 'chica'
+        : shift.ai.baby > 0 && shift.babyLoc === 'RIGHT_DOOR'
+          ? 'baby'
+          : shift.ai.freddy > 0 && shift.freddyLoc === 'RIGHT_DOOR'
+            ? 'freddy'
+            : null;
+
+  const killerMeta = shift.jumpscareBy
+    ? ANIMATRONIC_ROSTER.find((a) => a.id === shift.jumpscareBy)
+    : null;
+
+  return (
+    <div
+      className="w-full max-w-6xl mx-auto p-3 sm:p-4 space-y-3 text-zinc-100 select-none"
+      data-state={shift.phase}
+    >
+      {/* Shift Top HUD */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950/95 px-4 py-2.5">
+        <div className="flex items-center gap-3">
+          <span
+            className="w-2.5 h-2.5 rounded-full"
+            style={{ backgroundColor: activeTheme.accent }}
+          />
+          <span className="text-sm font-bold text-white">{shift.pizzeriaName}</span>
+          <span className="text-xs font-mono text-zinc-400">
+            {shift.ucnPoints.toLocaleString('pt-BR')} PTS
+          </span>
+        </div>
+
+        <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2 font-mono text-xs">
+            <Battery
+              className={`w-4 h-4 ${
+                shift.powerPercent < 20 ? 'text-rose-500 animate-pulse' : 'text-emerald-400'
+              }`}
+            />
+            <span className="font-bold text-white">{Math.ceil(shift.powerPercent)}%</span>
+            <div className="flex items-center gap-0.5 ml-1" aria-label={`Uso de energia ${shift.usageBars} de 4`}>
+              {[1, 2, 3, 4].map((bar) => (
+                <span
+                  key={bar}
+                  className={`w-1.5 h-3.5 rounded-xs ${
+                    bar <= shift.usageBars
+                      ? bar >= 4
+                        ? 'bg-rose-500'
+                        : bar === 3
+                          ? 'bg-amber-400'
+                          : 'bg-emerald-400'
+                      : 'bg-zinc-800'
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+
+          <div className="font-mono text-base font-black text-amber-300 tracking-wider">
+            {formatFnafHour(shift.hour)}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setSoundEnabled((v) => !v)}
+            aria-label={soundEnabled ? 'Silenciar áudio' : 'Ativar áudio'}
+            className="p-1.5 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white cursor-pointer"
+          >
+            {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShift(null)}
+            aria-label="Sair do turno para o menu"
+            className="p-1.5 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-rose-300 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Main Office Viewport */}
+      <div
+        className="relative rounded-2xl border border-zinc-800 overflow-hidden h-[470px] sm:h-[520px] flex flex-col justify-between"
+        style={{
+          background:
+            shift.phase === 'power_outage'
+              ? '#030304'
+              : `radial-gradient(circle at 50% 42%, ${activeTheme.floorTint} 0%, ${activeTheme.wallBg} 58%, #050507 100%)`,
+        }}
+      >
+        {/* Top Vent Duct */}
+        <div className="relative z-10 flex justify-center pt-3 px-4">
+          <div
+            className={`w-64 sm:w-80 h-14 rounded-b-xl border-x-2 border-b-2 flex items-center justify-between px-3 transition-all ${
+              shift.ventClosed
+                ? 'bg-slate-800 border-slate-500 text-emerald-300'
+                : ventThreatClose
+                  ? 'bg-rose-950/85 border-rose-500 text-rose-200 animate-pulse'
+                  : 'bg-zinc-950/90 border-zinc-700 text-zinc-400'
+            }`}
+          >
+            <div className="flex items-center gap-2 text-xs font-mono font-bold">
+              <Wind className="w-4 h-4" />
+              {shift.ventClosed
+                ? 'DUTO TRAVADO'
+                : ventThreatClose
+                  ? 'PERIGO NO DUTO!'
+                  : 'DUTO SUPERIOR'}
+            </div>
+            {!shift.ventClosed && ventThreatClose && (
+              <span className="text-[10px] font-black uppercase bg-rose-600 text-white px-2 py-0.5 rounded">
+                FECHE [W]
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Center Office Interior: Left Door | Desk & Threats | Right Door */}
+        <div className="relative flex-1 grid grid-cols-12 items-stretch px-3 sm:px-5 py-2 gap-3">
+          {/* Left Doorway & Controls */}
+          <div className="col-span-3 flex items-center gap-2">
+            <div className="flex flex-col gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={shift.phase !== 'playing'}
+                onClick={() =>
+                  setShift((s) =>
+                    s && s.phase === 'playing'
+                      ? {
+                          ...s,
+                          leftDoorClosed: !s.leftDoorClosed,
+                          usageBars: computeUsageBars({ ...s, leftDoorClosed: !s.leftDoorClosed }),
+                        }
+                      : s
+                  )
+                }
+                className={`px-2.5 py-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider flex flex-col items-center gap-1 cursor-pointer transition-all ${
+                  shift.leftDoorClosed
+                    ? 'bg-rose-600 border-rose-400 text-white shadow-lg shadow-rose-600/30'
+                    : 'bg-zinc-900/90 border-zinc-700 text-zinc-300 hover:border-zinc-500'
+                }`}
+              >
+                <DoorClosed className="w-4 h-4" />
+                Porta E
+              </button>
+              <button
+                type="button"
+                disabled={shift.phase !== 'playing' || shift.lightsDisabledSec > 0}
+                onClick={() =>
+                  setShift((s) =>
+                    s && s.phase === 'playing' && s.lightsDisabledSec <= 0
+                      ? { ...s, leftLightOn: !s.leftLightOn, rightLightOn: false }
+                      : s
+                  )
+                }
+                className={`px-2.5 py-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider flex flex-col items-center gap-1 cursor-pointer transition-all ${
+                  shift.lightsDisabledSec > 0
+                    ? 'bg-zinc-950 border-zinc-800 text-zinc-600 cursor-not-allowed'
+                    : shift.leftLightOn
+                      ? 'bg-amber-400 border-amber-200 text-zinc-950'
+                      : 'bg-zinc-900/90 border-zinc-700 text-zinc-300 hover:border-zinc-500'
+                }`}
+              >
+                <Lightbulb className="w-4 h-4" />
+                Luz E
+              </button>
+            </div>
+
+            {/* Left Door Frame */}
+            <div className="relative flex-1 h-full max-h-[290px] my-auto rounded-xl border-2 border-zinc-700 bg-black overflow-hidden flex items-center justify-center">
+              {shift.leftLightOn && (
+                <div className="absolute inset-0 bg-amber-200/15 pointer-events-none" />
+              )}
+              {(shift.leftLightOn || shift.nightmareSide === 'left') && leftDoorAnimatronic && !shift.leftDoorClosed && (
+                <div className="w-28 h-28 sm:w-32 sm:h-32 animate-pulse">
+                  <FnafAnimatronicPortrait id={leftDoorAnimatronic} />
+                </div>
+              )}
+              {/* Heavy Armored Steel Shutter */}
+              <div
+                className="absolute inset-x-0 top-0 bg-gradient-to-b from-zinc-700 via-zinc-800 to-zinc-900 border-b-4 border-amber-500/70 transition-all duration-200 flex items-end justify-center pb-3"
+                style={{ height: shift.leftDoorClosed ? '100%' : '0%' }}
+              >
+                {shift.leftDoorClosed && (
+                  <span className="font-mono text-[10px] font-bold text-amber-300 tracking-widest">
+                    TRAVADA
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Center Office Space & Manifestation Zone */}
+          <div className="col-span-6 relative flex flex-col items-center justify-between py-2">
+            {/* Warnings Stack (Puppet / Balloon Boy / Foxy) */}
+            <div className="flex flex-wrap items-center justify-center gap-2 min-h-[28px]">
+              {shift.ai.puppet > 0 && shift.musicBoxPercent < 40 && (
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-950/90 border border-purple-400/60 text-purple-200 text-xs font-mono animate-pulse">
+                  <Music className="w-3.5 h-3.5" />
+                  Caixa de Música: {Math.round(shift.musicBoxPercent)}%
+                </div>
+              )}
+              {shift.lightsDisabledSec > 0 && (
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-950/90 border border-sky-400/60 text-sky-200 text-xs font-mono">
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  Balloon Boy travou as luzes ({Math.ceil(shift.lightsDisabledSec)}s)
+                </div>
+              )}
+              {shift.ai.foxy > 0 && shift.foxyStage >= 3 && (
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-950/90 border border-rose-500 text-rose-200 text-xs font-mono font-bold animate-bounce">
+                  FOXY CORRENDO NO CORREDOR E!
+                </div>
+              )}
+            </div>
+
+            {/* Active Office Intruders: Golden Freddy / Toy Bonnie */}
+            <div className="relative flex-1 w-full flex items-center justify-center">
+              {shift.goldenThreatSec > 0 && (
+                <div className="flex flex-col items-center gap-2 animate-pulse">
+                  <div className="w-36 h-36 rounded-2xl overflow-hidden border-2 border-amber-400 shadow-2xl shadow-amber-500/30">
+                    <FnafAnimatronicPortrait id="golden_freddy" />
+                  </div>
+                  <span className="px-3 py-1 rounded-lg bg-amber-500 text-zinc-950 text-xs font-black uppercase">
+                    GOLDEN FREDDY! VISTA A MÁSCARA [F] OU ABRA O MONITOR!
+                  </span>
+                </div>
+              )}
+
+              {shift.toyBonnieThreatSec > 0 && shift.goldenThreatSec <= 0 && (
+                <div className="flex flex-col items-center gap-2 animate-pulse">
+                  <div className="w-36 h-36 rounded-2xl overflow-hidden border-2 border-sky-400 shadow-2xl shadow-sky-500/30">
+                    <FnafAnimatronicPortrait id="toy_bonnie" />
+                  </div>
+                  <span className="px-3 py-1 rounded-lg bg-sky-400 text-zinc-950 text-xs font-black uppercase">
+                    TOY BONNIE! COLOQUE A MÁSCARA [F] AGORA!
+                  </span>
+                </div>
+              )}
+
+              {shift.phase === 'power_outage' && (
+                <div className="flex flex-col items-center gap-2">
+                  <div className="w-32 h-32 opacity-75 animate-pulse">
+                    <FnafAnimatronicPortrait id="freddy" />
+                  </div>
+                  <span className="font-mono text-xs text-zinc-400 tracking-widest">
+                    ENERGIA ESGOTADA...
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Office Desk Silhouette */}
+            <div className="w-full max-w-md h-12 rounded-t-xl bg-zinc-900/90 border-t-2 border-x border-zinc-700/80 flex items-center justify-between px-4 text-[11px] font-mono text-zinc-500">
+              <span>CELEBRATE!</span>
+              <span className="text-zinc-400">{activeTheme.name}</span>
+              <span>FAN: ON</span>
+            </div>
+          </div>
+
+          {/* Right Doorway & Controls */}
+          <div className="col-span-3 flex items-center gap-2">
+            {/* Right Door Frame */}
+            <div className="relative flex-1 h-full max-h-[290px] my-auto rounded-xl border-2 border-zinc-700 bg-black overflow-hidden flex items-center justify-center">
+              {shift.rightLightOn && (
+                <div className="absolute inset-0 bg-amber-200/15 pointer-events-none" />
+              )}
+              {(shift.rightLightOn || shift.nightmareSide === 'right') && rightDoorAnimatronic && !shift.rightDoorClosed && (
+                <div className="w-28 h-28 sm:w-32 sm:h-32 animate-pulse">
+                  <FnafAnimatronicPortrait id={rightDoorAnimatronic} />
+                </div>
+              )}
+              <div
+                className="absolute inset-x-0 top-0 bg-gradient-to-b from-zinc-700 via-zinc-800 to-zinc-900 border-b-4 border-amber-500/70 transition-all duration-200 flex items-end justify-center pb-3"
+                style={{ height: shift.rightDoorClosed ? '100%' : '0%' }}
+              >
+                {shift.rightDoorClosed && (
+                  <span className="font-mono text-[10px] font-bold text-amber-300 tracking-widest">
+                    TRAVADA
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={shift.phase !== 'playing'}
+                onClick={() =>
+                  setShift((s) =>
+                    s && s.phase === 'playing'
+                      ? {
+                          ...s,
+                          rightDoorClosed: !s.rightDoorClosed,
+                          usageBars: computeUsageBars({ ...s, rightDoorClosed: !s.rightDoorClosed }),
+                        }
+                      : s
+                  )
+                }
+                className={`px-2.5 py-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider flex flex-col items-center gap-1 cursor-pointer transition-all ${
+                  shift.rightDoorClosed
+                    ? 'bg-rose-600 border-rose-400 text-white shadow-lg shadow-rose-600/30'
+                    : 'bg-zinc-900/90 border-zinc-700 text-zinc-300 hover:border-zinc-500'
+                }`}
+              >
+                <DoorClosed className="w-4 h-4" />
+                Porta D
+              </button>
+              <button
+                type="button"
+                disabled={shift.phase !== 'playing' || shift.lightsDisabledSec > 0}
+                onClick={() =>
+                  setShift((s) =>
+                    s && s.phase === 'playing' && s.lightsDisabledSec <= 0
+                      ? { ...s, rightLightOn: !s.rightLightOn, leftLightOn: false }
+                      : s
+                  )
+                }
+                className={`px-2.5 py-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider flex flex-col items-center gap-1 cursor-pointer transition-all ${
+                  shift.lightsDisabledSec > 0
+                    ? 'bg-zinc-950 border-zinc-800 text-zinc-600 cursor-not-allowed'
+                    : shift.rightLightOn
+                      ? 'bg-amber-400 border-amber-200 text-zinc-950'
+                      : 'bg-zinc-900/90 border-zinc-700 text-zinc-300 hover:border-zinc-500'
+                }`}
+              >
+                <Lightbulb className="w-4 h-4" />
+                Luz D
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Freddy Mask First-Person Visor Overlay */}
+        {shift.maskOn && shift.phase === 'playing' && (
+          <div className="absolute inset-0 z-20 pointer-events-none flex items-center justify-center bg-amber-950/60 backdrop-blur-[1px]">
+            <svg viewBox="0 0 800 450" className="w-full h-full" preserveAspectRatio="none">
+              <defs>
+                <mask id="freddy-mask-holes">
+                  <rect width="800" height="450" fill="white" />
+                  <ellipse cx="285" cy="215" rx="115" ry="72" fill="black" />
+                  <ellipse cx="515" cy="215" rx="115" ry="72" fill="black" />
+                </mask>
+              </defs>
+              <rect width="800" height="450" fill="#2c1709" fillOpacity="0.93" mask="url(#freddy-mask-holes)" />
+              <ellipse cx="285" cy="215" rx="115" ry="72" fill="none" stroke="#120903" strokeWidth="14" />
+              <ellipse cx="515" cy="215" rx="115" ry="72" fill="none" stroke="#120903" strokeWidth="14" />
+            </svg>
+            <div className="absolute top-16 px-3 py-1 rounded-full bg-black/70 border border-amber-500/40 text-amber-300 text-xs font-mono">
+              MÁSCARA FREDDY ATIVA — Pressione [F] para retirar
+            </div>
+          </div>
+        )}
+
+        {/* CCTV Security Camera Monitor Overlay */}
+        {shift.monitorOpen && shift.phase === 'playing' && currentCamMeta && (
+          <div className="absolute inset-0 z-30 bg-zinc-950/98 p-3 sm:p-4 grid grid-cols-1 md:grid-cols-12 gap-3">
+            {/* Camera Feed */}
+            <div className="md:col-span-8 relative rounded-xl border border-zinc-700 overflow-hidden bg-black flex flex-col">
+              <div className="absolute top-2.5 left-3 z-20 flex items-center gap-2 font-mono text-xs bg-black/70 px-2.5 py-1 rounded border border-white/10">
+                <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+                <span className="font-bold text-white">
+                  CAM {currentCamMeta.code} — {currentCamMeta.name}
+                </span>
+              </div>
+
+              <div className="flex-1">
+                <FnafCameraFeedScene
+                  roomName={currentCamMeta.name}
+                  tileType={currentCamMeta.tileType}
+                  themeId={shift.pizzeriaTheme}
+                  audioOnly={currentCamMeta.audioOnly}
+                  presentAnimatronics={camPresent}
+                  foxyStage={shift.foxyStage}
+                  musicBoxPercent={shift.musicBoxPercent}
+                  hasMusicBox={currentCamMeta.hasMusicBox}
+                  isVent={currentCamMeta.isVent}
+                  ventClosed={shift.ventClosed}
+                />
+              </div>
+
+              {/* Contextual Action Bar inside Monitor (Music Box & Vent Control) */}
+              {(currentCamMeta.hasMusicBox || shift.ai.puppet > 0) && (
+                <div className="p-2.5 bg-zinc-900/95 border-t border-zinc-800 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 flex-1">
+                    <Music className="w-4 h-4 text-purple-400 shrink-0" />
+                    <div className="flex-1">
+                      <div className="flex justify-between text-[11px] font-mono mb-1">
+                        <span className="text-purple-200">Caixa de Música (Puppet)</span>
+                        <span className="text-white font-bold">
+                          {Math.round(shift.musicBoxPercent)}%
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-zinc-800 overflow-hidden">
+                        <div
+                          className={`h-full transition-all ${
+                            shift.musicBoxPercent < 30 ? 'bg-rose-500' : 'bg-purple-500'
+                          }`}
+                          style={{ width: `${shift.musicBoxPercent}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShift((s) => (s ? windMusicBox(s, 22) : s))}
+                    className="px-3.5 py-2 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold cursor-pointer shrink-0"
+                  >
+                    Dar Corda
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Interactive Floorplan Map */}
+            <div className="md:col-span-4 rounded-xl border border-zinc-800 bg-zinc-900/80 p-3 flex flex-col justify-between">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-400">
+                  Mapa • {shift.pizzeriaName}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShift((s) => (s ? { ...s, monitorOpen: false } : s))}
+                  className="text-xs font-mono text-amber-400 hover:text-amber-300 cursor-pointer"
+                >
+                  Fechar
+                </button>
+              </div>
+
+              <div className="relative flex-1 min-h-[210px] rounded-lg border border-zinc-800 bg-zinc-950/90 overflow-hidden">
+                {activeRooms.map((room) => {
+                  const selected = shift.activeCam === room.id;
+                  const occupied = getAnimatronicsInRoom(shift, room).length > 0;
+                  return (
+                    <button
+                      key={room.id}
+                      type="button"
+                      onClick={() =>
+                        setShift((s) => (s ? { ...s, activeCam: room.id as FnafRoomId } : s))
+                      }
+                      style={{
+                        left: `${room.mapX}%`,
+                        top: `${room.mapY}%`,
+                        transform: 'translate(-50%, -50%)',
+                      }}
+                      title={room.name}
+                      className={`absolute px-1.5 py-1 rounded text-[10px] font-mono font-bold border transition-all cursor-pointer ${
+                        selected
+                          ? 'bg-emerald-500 border-emerald-200 text-zinc-950 z-10 scale-105'
+                          : occupied
+                            ? 'bg-amber-950/90 border-amber-400/80 text-amber-200'
+                            : 'bg-zinc-900/95 border-zinc-700 text-zinc-300 hover:border-zinc-500'
+                      }`}
+                    >
+                      {room.code}
+                    </button>
+                  );
+                })}
+
+                <div
+                  className="absolute left-1/2 bottom-2 -translate-x-1/2 px-2 py-0.5 rounded bg-zinc-800 border border-zinc-600 text-[9px] font-mono text-zinc-300"
+                >
+                  VOCÊ
+                </div>
+              </div>
+
+              <div className="pt-2 text-[11px] text-zinc-400 flex items-center justify-between">
+                <span>
+                  Duto: <strong className={shift.ventClosed ? 'text-emerald-400' : 'text-amber-300'}>{shift.ventClosed ? 'Fechado' : 'Aberto'}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setShift((s) =>
+                      s ? { ...s, ventClosed: !s.ventClosed, usageBars: computeUsageBars({ ...s, ventClosed: !s.ventClosed }) } : s
+                    )
+                  }
+                  className="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold cursor-pointer"
+                >
+                  {shift.ventClosed ? 'Abrir Duto' : 'Fechar Duto'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Bottom 3-Button Office Dock */}
+        <div className="relative z-40 px-4 pb-3 flex items-center justify-center gap-2.5">
+          <button
+            type="button"
+            disabled={shift.phase !== 'playing'}
+            onClick={() =>
+              setShift((s) =>
+                s && s.phase === 'playing'
+                  ? {
+                      ...s,
+                      ventClosed: !s.ventClosed,
+                      usageBars: computeUsageBars({ ...s, ventClosed: !s.ventClosed }),
+                    }
+                  : s
+              )
+            }
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-black uppercase tracking-wider cursor-pointer transition-all ${
+              shift.ventClosed
+                ? 'bg-emerald-500 border-emerald-300 text-zinc-950'
+                : 'bg-zinc-900/95 border-zinc-700 text-zinc-200 hover:border-zinc-500'
+            }`}
+          >
+            <Wind className="w-4 h-4" />
+            Duto [W]
+          </button>
+
+          <button
+            type="button"
+            disabled={shift.phase !== 'playing'}
+            onClick={() =>
+              setShift((s) =>
+                s && s.phase === 'playing'
+                  ? { ...s, maskOn: !s.maskOn, monitorOpen: false }
+                  : s
+              )
+            }
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-black uppercase tracking-wider cursor-pointer transition-all ${
+              shift.maskOn
+                ? 'bg-amber-500 border-amber-300 text-zinc-950'
+                : 'bg-zinc-900/95 border-zinc-700 text-zinc-200 hover:border-zinc-500'
+            }`}
+          >
+            <Shield className="w-4 h-4" />
+            Máscara [F]
+          </button>
+
+          <button
+            type="button"
+            disabled={shift.phase !== 'playing'}
+            onClick={() =>
+              setShift((s) =>
+                s && s.phase === 'playing'
+                  ? {
+                      ...s,
+                      monitorOpen: !s.monitorOpen,
+                      maskOn: false,
+                      leftLightOn: false,
+                      rightLightOn: false,
+                      usageBars: computeUsageBars({ ...s, monitorOpen: !s.monitorOpen, leftLightOn: false, rightLightOn: false }),
+                    }
+                  : s
+              )
+            }
+            className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border text-xs font-black uppercase tracking-wider cursor-pointer transition-all ${
+              shift.monitorOpen
+                ? 'bg-sky-500 border-sky-300 text-zinc-950'
+                : 'bg-zinc-900/95 border-zinc-600 text-white hover:border-amber-400'
+            }`}
+          >
+            <Eye className="w-4 h-4" />
+            {shift.monitorOpen ? 'Fechar Monitor' : 'Monitor [Espaço]'}
+          </button>
+        </div>
+
+        {/* Jumpscare Overlay */}
+        {shift.phase === 'jumpscare' && shift.jumpscareBy && (
+          <div className="absolute inset-0 z-50 bg-black/95 flex flex-col items-center justify-center p-6 text-center gap-4">
+            <div className="w-48 h-48 sm:w-56 sm:h-56 rounded-2xl overflow-hidden border-2 border-rose-500 shadow-2xl shadow-rose-600/40 animate-bounce">
+              <FnafAnimatronicPortrait id={shift.jumpscareBy} scare />
+            </div>
+            <div>
+              <div className="inline-flex items-center gap-2 text-rose-500 font-black text-xl uppercase tracking-widest">
+                <Skull className="w-5 h-5" />
+                GAME OVER — {killerMeta?.name ?? shift.jumpscareBy}
+              </div>
+              {killerMeta && (
+                <p className="text-xs text-zinc-400 max-w-md mx-auto mt-1.5">
+                  Dica: {killerMeta.mechanicTip}
+                </p>
+              )}
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => launchShift()}
+                className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black uppercase tracking-wider cursor-pointer"
+              >
+                Tentar Novamente
+              </button>
+              <button
+                type="button"
+                onClick={() => setShift(null)}
+                className="px-4 py-2.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs font-bold cursor-pointer"
+              >
+                Voltar ao Menu UCN
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 6 AM Victory Overlay */}
+        {shift.phase === 'victory' && (
+          <div className="absolute inset-0 z-50 bg-zinc-950/95 flex flex-col items-center justify-center p-6 text-center gap-4">
+            <Trophy className="w-14 h-14 text-amber-400" />
+            <div className="font-mono text-4xl font-black text-amber-300 tracking-widest">
+              6:00 AM
+            </div>
+            <div className="text-sm text-zinc-300">
+              Você sobreviveu ao turno em <strong>{shift.pizzeriaName}</strong>!
+            </div>
+            <div className="px-4 py-2 rounded-xl bg-amber-500/15 border border-amber-500/40 font-mono text-lg font-black text-amber-300">
+              +{shift.ucnPoints.toLocaleString('pt-BR')} PTS UCN
+            </div>
+            <div className="flex items-center gap-3 mt-1">
+              <button
+                type="button"
+                onClick={() => launchShift()}
+                className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black uppercase tracking-wider cursor-pointer"
+              >
+                Jogar Outro Turno
+              </button>
+              <button
+                type="button"
+                onClick={() => setShift(null)}
+                className="px-4 py-2.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs font-bold cursor-pointer"
+              >
+                Voltar ao Menu
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

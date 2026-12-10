@@ -54,6 +54,8 @@ import { DynamicIcon, IconPickerButton } from './IconRegistry';
 import {
   BACKGROUND_GRADIENT_PRESETS,
   DEFAULT_BACKGROUND_CONFIG,
+  KNOWN_WORKSPACE_TARGETS,
+  type BackgroundConfig,
 } from '../utils/customizationLogic';
 
 export type SettingsTab =
@@ -231,7 +233,61 @@ export function SettingsView({
   const importVaultRef = useRef<HTMLInputElement>(null);
   const bgFileInputRef = useRef<HTMLInputElement>(null);
 
-  const bgConfig = { ...DEFAULT_BACKGROUND_CONFIG, ...(settings.background || {}) };
+  const [bgTargetId, setBgTargetId] = useState<string>('global');
+
+  const workspaceBgOptions = [
+    ...KNOWN_WORKSPACE_TARGETS,
+    ...universes.map((u) => ({
+      id: u.id,
+      label: `Espaço: ${u.name}`,
+      category: 'espaco' as const,
+    })),
+  ];
+
+  const hasPerTargetOverride =
+    bgTargetId !== 'global' && Boolean(settings.perWorkspaceBackgrounds?.[bgTargetId]);
+
+  const bgConfig: BackgroundConfig =
+    bgTargetId === 'global'
+      ? { ...DEFAULT_BACKGROUND_CONFIG, ...(settings.background || {}) }
+      : {
+          ...DEFAULT_BACKGROUND_CONFIG,
+          ...(settings.perWorkspaceBackgrounds?.[bgTargetId] || settings.background || {}),
+        };
+
+  const updateTargetBg = (updater: (prev: BackgroundConfig) => BackgroundConfig) => {
+    onUpdateSettings((p) => {
+      if (bgTargetId === 'global') {
+        const cur = { ...DEFAULT_BACKGROUND_CONFIG, ...(p.background || {}) };
+        return { ...p, background: updater(cur) };
+      }
+      const cur = {
+        ...DEFAULT_BACKGROUND_CONFIG,
+        ...(p.perWorkspaceBackgrounds?.[bgTargetId] || p.background || {}),
+      };
+      return {
+        ...p,
+        perWorkspaceBackgrounds: {
+          ...(p.perWorkspaceBackgrounds || {}),
+          [bgTargetId]: updater(cur),
+        },
+      };
+    });
+  };
+
+  const clearTargetBgOverride = () => {
+    if (bgTargetId === 'global') {
+      onUpdateSettings((p) => ({ ...p, background: { ...DEFAULT_BACKGROUND_CONFIG } }));
+      return;
+    }
+    onUpdateSettings((p) => {
+      const next = { ...(p.perWorkspaceBackgrounds || {}) };
+      delete next[bgTargetId];
+      return { ...p, perWorkspaceBackgrounds: next };
+    });
+    onNotify('Esta área voltou a seguir o plano de fundo global.');
+  };
+
   const customizedCount = Object.keys(settings.customElements || {}).length;
   const reorderedGroupCount = Object.keys(settings.elementOrder || {}).length;
 
@@ -240,15 +296,11 @@ export function SettingsView({
     if (!file) return;
     const blobId = `bg_${Date.now()}`;
     await saveBlob(blobId, file, { name: file.name, type: file.type });
-    onUpdateSettings((p) => ({
-      ...p,
-      background: {
-        ...DEFAULT_BACKGROUND_CONFIG,
-        ...(p.background || {}),
-        mode: 'image',
-        imageBlobId: blobId,
-        imageUrl: '',
-      },
+    updateTargetBg((cur) => ({
+      ...cur,
+      mode: 'image',
+      imageBlobId: blobId,
+      imageUrl: '',
     }));
     onNotify('Imagem de fundo aplicada e salva!');
     e.target.value = '';
@@ -719,10 +771,42 @@ export function SettingsView({
                 </SectionCard>
 
                 <SectionCard
-                  title="Plano de fundo do site"
-                  subtitle="Use uma cor sólida, gradiente livre ou imagem pessoal atrás de todo o ateliê."
+                  title="Planos de fundo por área e transparência"
+                  subtitle="Defina um fundo global ou personalize cada espaço e módulo individualmente com imagem, gradiente ou cor sólida."
                 >
                   <div className="space-y-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="text-xs font-medium text-[var(--cg-ink-muted)]" htmlFor="bg-workspace-target">
+                        Área de trabalho:
+                      </label>
+                      <select
+                        id="bg-workspace-target"
+                        value={bgTargetId}
+                        onChange={(e) => setBgTargetId(e.target.value)}
+                        className="flex-1 min-w-[210px] px-3 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D] text-[var(--cg-ink)]"
+                      >
+                        {workspaceBgOptions.map((opt) => {
+                          const hasCustom =
+                            opt.id !== 'global' && Boolean(settings.perWorkspaceBackgrounds?.[opt.id]);
+                          return (
+                            <option key={opt.id} value={opt.id}>
+                              {opt.label}{hasCustom ? ' • personalizado' : ''}
+                            </option>
+                          );
+                        })}
+                      </select>
+                      {hasPerTargetOverride && (
+                        <button
+                          type="button"
+                          onClick={clearTargetBgOverride}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          <span>Herdar global</span>
+                        </button>
+                      )}
+                    </div>
+
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       {(
                         [
@@ -735,16 +819,7 @@ export function SettingsView({
                         <button
                           key={opt.id}
                           type="button"
-                          onClick={() =>
-                            onUpdateSettings((p) => ({
-                              ...p,
-                              background: {
-                                ...DEFAULT_BACKGROUND_CONFIG,
-                                ...(p.background || {}),
-                                mode: opt.id,
-                              },
-                            }))
-                          }
+                          onClick={() => updateTargetBg((cur) => ({ ...cur, mode: opt.id }))}
                           className={`px-3 py-2 rounded-xl border text-xs font-medium transition-colors ${
                             bgConfig.mode === opt.id
                               ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
@@ -763,14 +838,10 @@ export function SettingsView({
                           aria-label="Cor sólida de fundo"
                           value={bgConfig.solidColor || '#0E1116'}
                           onChange={(e) =>
-                            onUpdateSettings((p) => ({
-                              ...p,
-                              background: {
-                                ...DEFAULT_BACKGROUND_CONFIG,
-                                ...(p.background || {}),
-                                mode: 'solid',
-                                solidColor: e.target.value,
-                              },
+                            updateTargetBg((cur) => ({
+                              ...cur,
+                              mode: 'solid',
+                              solidColor: e.target.value,
                             }))
                           }
                           className="w-10 h-9 rounded-lg border border-[var(--cg-border)] bg-transparent cursor-pointer"
@@ -789,16 +860,12 @@ export function SettingsView({
                               key={gp.id}
                               type="button"
                               onClick={() =>
-                                onUpdateSettings((p) => ({
-                                  ...p,
-                                  background: {
-                                    ...DEFAULT_BACKGROUND_CONFIG,
-                                    ...(p.background || {}),
-                                    mode: 'gradient',
-                                    gradientType: gp.type,
-                                    gradientAngle: gp.angle,
-                                    gradientStops: [...gp.stops],
-                                  },
+                                updateTargetBg((cur) => ({
+                                  ...cur,
+                                  mode: 'gradient',
+                                  gradientType: gp.type,
+                                  gradientAngle: gp.angle,
+                                  gradientStops: [...gp.stops],
                                 }))
                               }
                               className="p-2 rounded-xl border border-[#E2E5EA] dark:border-[#242A35] hover:border-[var(--cg-accent)] text-left space-y-1.5"
@@ -823,14 +890,10 @@ export function SettingsView({
                             <select
                               value={bgConfig.gradientType || 'linear'}
                               onChange={(e) =>
-                                onUpdateSettings((p) => ({
-                                  ...p,
-                                  background: {
-                                    ...DEFAULT_BACKGROUND_CONFIG,
-                                    ...(p.background || {}),
-                                    mode: 'gradient',
-                                    gradientType: e.target.value as 'linear' | 'radial',
-                                  },
+                                updateTargetBg((cur) => ({
+                                  ...cur,
+                                  mode: 'gradient',
+                                  gradientType: e.target.value as 'linear' | 'radial',
                                 }))
                               }
                               className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
@@ -843,7 +906,7 @@ export function SettingsView({
                           <div className="space-y-1">
                             <span className="flex justify-between text-[11px] text-[var(--cg-ink-muted)]">
                               <span>Ângulo</span>
-                              <span>{bgConfig.gradientAngle ?? 135}°</span>
+                              <span className="tabular-nums">{bgConfig.gradientAngle ?? 135}°</span>
                             </span>
                             <input
                               type="range"
@@ -851,14 +914,10 @@ export function SettingsView({
                               max={360}
                               value={bgConfig.gradientAngle ?? 135}
                               onChange={(e) =>
-                                onUpdateSettings((p) => ({
-                                  ...p,
-                                  background: {
-                                    ...DEFAULT_BACKGROUND_CONFIG,
-                                    ...(p.background || {}),
-                                    mode: 'gradient',
-                                    gradientAngle: Number(e.target.value),
-                                  },
+                                updateTargetBg((cur) => ({
+                                  ...cur,
+                                  mode: 'gradient',
+                                  gradientAngle: Number(e.target.value),
                                 }))
                               }
                               className="w-full accent-[#1D4ED8]"
@@ -872,18 +931,10 @@ export function SettingsView({
                               aria-label="Cor inicial do gradiente"
                               value={bgConfig.gradientStops?.[0] || '#0F172A'}
                               onChange={(e) =>
-                                onUpdateSettings((p) => {
-                                  const prevStops = [...(p.background?.gradientStops || ['#0F172A', '#311042'])];
+                                updateTargetBg((cur) => {
+                                  const prevStops = [...(cur.gradientStops || ['#0F172A', '#311042'])];
                                   prevStops[0] = e.target.value;
-                                  return {
-                                    ...p,
-                                    background: {
-                                      ...DEFAULT_BACKGROUND_CONFIG,
-                                      ...(p.background || {}),
-                                      mode: 'gradient',
-                                      gradientStops: prevStops,
-                                    },
-                                  };
+                                  return { ...cur, mode: 'gradient', gradientStops: prevStops };
                                 })
                               }
                               className="w-full h-8 rounded border border-[var(--cg-border)] bg-transparent cursor-pointer"
@@ -897,18 +948,10 @@ export function SettingsView({
                               aria-label="Cor final do gradiente"
                               value={bgConfig.gradientStops?.[bgConfig.gradientStops.length - 1] || '#311042'}
                               onChange={(e) =>
-                                onUpdateSettings((p) => {
-                                  const prevStops = [...(p.background?.gradientStops || ['#0F172A', '#311042'])];
+                                updateTargetBg((cur) => {
+                                  const prevStops = [...(cur.gradientStops || ['#0F172A', '#311042'])];
                                   prevStops[prevStops.length - 1] = e.target.value;
-                                  return {
-                                    ...p,
-                                    background: {
-                                      ...DEFAULT_BACKGROUND_CONFIG,
-                                      ...(p.background || {}),
-                                      mode: 'gradient',
-                                      gradientStops: prevStops,
-                                    },
-                                  };
+                                  return { ...cur, mode: 'gradient', gradientStops: prevStops };
                                 })
                               }
                               className="w-full h-8 rounded border border-[var(--cg-border)] bg-transparent cursor-pointer"
@@ -940,15 +983,11 @@ export function SettingsView({
                             type="url"
                             value={bgConfig.imageUrl || ''}
                             onChange={(e) =>
-                              onUpdateSettings((p) => ({
-                                ...p,
-                                background: {
-                                  ...DEFAULT_BACKGROUND_CONFIG,
-                                  ...(p.background || {}),
-                                  mode: 'image',
-                                  imageBlobId: undefined,
-                                  imageUrl: e.target.value,
-                                },
+                              updateTargetBg((cur) => ({
+                                ...cur,
+                                mode: 'image',
+                                imageBlobId: undefined,
+                                imageUrl: e.target.value,
                               }))
                             }
                             placeholder="Ou cole uma URL de imagem (https://...)"
@@ -963,14 +1002,10 @@ export function SettingsView({
                             <select
                               value={bgConfig.sizeMode || 'cover'}
                               onChange={(e) =>
-                                onUpdateSettings((p) => ({
-                                  ...p,
-                                  background: {
-                                    ...DEFAULT_BACKGROUND_CONFIG,
-                                    ...(p.background || {}),
-                                    mode: 'image',
-                                    sizeMode: e.target.value as 'cover' | 'contain' | 'repeat',
-                                  },
+                                updateTargetBg((cur) => ({
+                                  ...cur,
+                                  mode: 'image',
+                                  sizeMode: e.target.value as 'cover' | 'contain' | 'repeat',
                                 }))
                               }
                               className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
@@ -984,7 +1019,7 @@ export function SettingsView({
                           <div className="space-y-1">
                             <span className="flex justify-between text-[11px] text-[var(--cg-ink-muted)]">
                               <span>Desfoque</span>
-                              <span>{bgConfig.blurPx ?? 0}px</span>
+                              <span className="tabular-nums">{bgConfig.blurPx ?? 0}px</span>
                             </span>
                             <input
                               type="range"
@@ -992,14 +1027,10 @@ export function SettingsView({
                               max={24}
                               value={bgConfig.blurPx ?? 0}
                               onChange={(e) =>
-                                onUpdateSettings((p) => ({
-                                  ...p,
-                                  background: {
-                                    ...DEFAULT_BACKGROUND_CONFIG,
-                                    ...(p.background || {}),
-                                    mode: 'image',
-                                    blurPx: Number(e.target.value),
-                                  },
+                                updateTargetBg((cur) => ({
+                                  ...cur,
+                                  mode: 'image',
+                                  blurPx: Number(e.target.value),
                                 }))
                               }
                               className="w-full accent-[#1D4ED8]"
@@ -1009,7 +1040,7 @@ export function SettingsView({
                           <div className="space-y-1">
                             <span className="flex justify-between text-[11px] text-[var(--cg-ink-muted)]">
                               <span>Escurecimento</span>
-                              <span>{bgConfig.dimPercent ?? 35}%</span>
+                              <span className="tabular-nums">{bgConfig.dimPercent ?? 35}%</span>
                             </span>
                             <input
                               type="range"
@@ -1017,14 +1048,10 @@ export function SettingsView({
                               max={85}
                               value={bgConfig.dimPercent ?? 35}
                               onChange={(e) =>
-                                onUpdateSettings((p) => ({
-                                  ...p,
-                                  background: {
-                                    ...DEFAULT_BACKGROUND_CONFIG,
-                                    ...(p.background || {}),
-                                    mode: 'image',
-                                    dimPercent: Number(e.target.value),
-                                  },
+                                updateTargetBg((cur) => ({
+                                  ...cur,
+                                  mode: 'image',
+                                  dimPercent: Number(e.target.value),
                                 }))
                               }
                               className="w-full accent-[#1D4ED8]"
@@ -1033,6 +1060,55 @@ export function SettingsView({
                         </div>
                       </div>
                     )}
+
+                    {/* Global Surface Opacity & Frosted Glass Controls */}
+                    <div className="pt-3 border-t border-[var(--cg-border)] grid sm:grid-cols-2 gap-4">
+                      <div className="space-y-1">
+                        <span className="flex justify-between text-xs text-[var(--cg-ink-muted)]">
+                          <span>Opacidade dos painéis</span>
+                          <span className="tabular-nums font-mono">
+                            {settings.chrome.surfaceOpacity ?? 88}%
+                          </span>
+                        </span>
+                        <input
+                          type="range"
+                          min={20}
+                          max={100}
+                          value={settings.chrome.surfaceOpacity ?? 88}
+                          onChange={(e) =>
+                            onUpdateSettings((p) => ({
+                              ...p,
+                              chrome: { ...p.chrome, surfaceOpacity: Number(e.target.value) },
+                            }))
+                          }
+                          aria-label="Opacidade dos painéis da interface"
+                          className="w-full accent-[#1D4ED8]"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <span className="flex justify-between text-xs text-[var(--cg-ink-muted)]">
+                          <span>Desfoque de vidro (Glass)</span>
+                          <span className="tabular-nums font-mono">
+                            {settings.chrome.backdropBlurPx ?? 8}px
+                          </span>
+                        </span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={24}
+                          value={settings.chrome.backdropBlurPx ?? 8}
+                          onChange={(e) =>
+                            onUpdateSettings((p) => ({
+                              ...p,
+                              chrome: { ...p.chrome, backdropBlurPx: Number(e.target.value) },
+                            }))
+                          }
+                          aria-label="Intensidade do desfoque de vidro"
+                          className="w-full accent-[#1D4ED8]"
+                        />
+                      </div>
+                    </div>
                   </div>
                 </SectionCard>
 
@@ -1631,68 +1707,6 @@ export function SettingsView({
                     </div>
                   </div>
                 </SectionCard>
-
-                <SectionCard
-                  title="Blocos da tela Início"
-                  subtitle="Monte o seu painel de abertura exatamente com o que te inspira."
-                >
-                  <SweetToggle
-                    label="Subtítulo e sinopse do universo"
-                    checked={settings.home.showTagline}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({ ...p, home: { ...p.home, showTagline: v } }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Faixa de estatísticas (notas, cronologia, mapas, genealogia)"
-                    checked={settings.home.showStats}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({ ...p, home: { ...p.home, showStats: v } }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Documentos essenciais (fixados)"
-                    checked={settings.home.showPinned}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({ ...p, home: { ...p.home, showPinned: v } }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Editados recentemente"
-                    checked={settings.home.showRecent}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({ ...p, home: { ...p.home, showRecent: v } }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Atalhos dos estúdios visuais"
-                    checked={settings.home.showStudios}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({ ...p, home: { ...p.home, showStudios: v } }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Grade de modelos rápidos"
-                    checked={settings.home.showTemplates}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({ ...p, home: { ...p.home, showTemplates: v } }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Caixa de entrada rápida"
-                    checked={settings.home.showInbox}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({ ...p, home: { ...p.home, showInbox: v } }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Lista de tarefas de escrita em aberto"
-                    checked={settings.home.showTasks}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({ ...p, home: { ...p.home, showTasks: v } }))
-                    }
-                  />
-                </SectionCard>
               </>
             )}
 
@@ -2034,74 +2048,6 @@ export function SettingsView({
                 </SectionCard>
 
                 <SectionCard
-                  title="Quadro Branco (Canvas)"
-                  subtitle="Comportamento de grupos, grade e desenho livre."
-                >
-                  <SweetToggle
-                    label="Arrastar grupo/moldura move tudo que está dentro"
-                    hint="Post-its, notas vivas, formas e traços dentro da moldura viajam juntos."
-                    checked={settings.whiteboard.dragGroupMovesChildren}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        whiteboard: { ...p.whiteboard, dragGroupMovesChildren: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Encaixar na grade (snap-to-grid)"
-                    hint={`Alinha cartões em passos de ${settings.whiteboard.gridSize}px.`}
-                    checked={settings.whiteboard.snapToGrid}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        whiteboard: { ...p.whiteboard, snapToGrid: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Barra flutuante de ferramentas no centro"
-                    checked={settings.whiteboard.showFloatingDock}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        whiteboard: { ...p.whiteboard, showFloatingDock: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Habilitar caneta de desenho livre"
-                    checked={settings.whiteboard.enableFreehand}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        whiteboard: { ...p.whiteboard, enableFreehand: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Mostrar rótulos nas setas conectoras"
-                    checked={settings.whiteboard.enableConnectorLabels}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        whiteboard: { ...p.whiteboard, enableConnectorLabels: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Mostrar contagem de cartões, setas e traços"
-                    checked={settings.whiteboard.showCounts}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        whiteboard: { ...p.whiteboard, showCounts: v },
-                      }))
-                    }
-                  />
-                </SectionCard>
-
-                <SectionCard
                   title="Atlas & Mapas"
                   subtitle="Camadas padrão e criador visual de mapas."
                 >
@@ -2164,68 +2110,8 @@ export function SettingsView({
                   </div>
                 </SectionCard>
 
-                <SectionCard title="Bases de Dados, Cronologia & Genealogia">
-                  <SweetToggle
-                    label="Bases: visualização em Tabela"
-                    checked={settings.databases.enableTable}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        databases: { ...p.databases, enableTable: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Bases: visualização em Kanban"
-                    checked={settings.databases.enableKanban}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        databases: { ...p.databases, enableKanban: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Bases: visualização em Galeria"
-                    checked={settings.databases.enableGallery}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        databases: { ...p.databases, enableGallery: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Bases: barra de fórmulas calculadas"
-                    checked={settings.databases.enableFormulas}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        databases: { ...p.databases, enableFormulas: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Genealogia: destacar linhagem ao selecionar"
-                    checked={settings.genealogy.defaultHighlightLineage}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        genealogy: { ...p.genealogy, defaultHighlightLineage: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Genealogia: mostrar legenda no canto da tela"
-                    checked={settings.genealogy.showLegend}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        genealogy: { ...p.genealogy, showLegend: v },
-                      }))
-                    }
-                  />
-                  <div className="pt-3">
+                <SectionCard title="Cronologia">
+                  <div className="pt-1">
                     <label htmlFor="tl-def" className="block text-xs font-medium mb-1">
                       Cronologia: modo inicial
                     </label>
@@ -2303,9 +2189,10 @@ export function SettingsView({
                       ['Esc', 'Sair do modo foco / fechar janela'],
                       ['Ctrl / Cmd + F', 'Buscar no leitor da Biblioteca'],
                       ['Ctrl / Cmd + Z / Y', 'Desfazer / refazer nos editores'],
-                      ['Delete / Backspace', 'Apagar seleção em Vetor / FigCraft / PDF'],
+                      ['Alt + Clique', 'Editar estilo, ícone e texto de qualquer controle'],
+                      ['Delete / Backspace', 'Apagar seleção em Vetor / MoodBoard / PDF'],
                       ['Setas / Espaço', 'Mover seleção ou navegar páginas'],
-                      ['Botão direito', 'Menu contextual em pastas, notas e canvas'],
+                      ['Botão direito', 'Paleta rápida no desenho e menu contextual'],
                     ].map(([keys, desc]) => (
                       <div
                         key={keys}

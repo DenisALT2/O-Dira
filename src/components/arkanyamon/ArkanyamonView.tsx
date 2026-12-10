@@ -10,6 +10,7 @@ import {
   FolderOpen,
   ImagePlus,
   Layers,
+  MessageCircle,
   Minus,
   Pencil,
   Plus,
@@ -42,7 +43,6 @@ import {
   ARK_ABILITY_TYPE_SHORT,
   ARK_DEFAULT_ESSENCES,
   ARK_ESSENCES,
-  ARK_ESSENCE_COMBINATIONS,
   ARK_ESSENCE_MAP,
   ARK_FRANCHISES,
   ARK_FRANCHISE_MAP,
@@ -51,7 +51,6 @@ import {
   ARK_MAX_ESSENCES,
   ARK_SUPPORTS,
   ARK_SUPPORT_IDS,
-  ARK_TITLE_LOGO_IMG,
   ARK_TRAY_COLORS,
   ARK_TRAY_DEFAULT,
   OFFICIAL_ARK_SPECIALISTS,
@@ -78,6 +77,7 @@ interface ArkanyamonViewProps {
   activeTab?: ArkTab;
   onChangeTab?: (tab: ArkTab) => void;
   onUpdateData: (updater: (prev: ArkanyamonWorkspaceData) => ArkanyamonWorkspaceData) => void;
+  onInviteFriend?: () => void;
   onNotify: (msg: string) => void;
   onRequestGoogleSignIn?: () => void;
   onMajorChange?: () => void;
@@ -155,6 +155,7 @@ export function ArkanyamonView({
   activeTab: controlledTab,
   onChangeTab,
   onUpdateData,
+  onInviteFriend,
   onNotify,
   onRequestGoogleSignIn,
   onMajorChange,
@@ -768,16 +769,11 @@ export function ArkanyamonView({
 
   return (
     <div className="h-full flex flex-col overflow-hidden bg-[var(--cg-bg)] text-[var(--cg-ink)]">
-      {/* Compact top bar (hidden when inside live Arena so battle gets max vertical space) */}
+      {/* Single unified top bar (hidden when inside live Arena so battle gets max vertical space) */}
       {showTopSubBar && (
-        <header className="px-3 sm:px-5 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2 min-w-0 overflow-x-auto">
-            <img
-              src={ARK_TITLE_LOGO_IMG}
-              alt="Arkanyamon"
-              className="h-5 object-contain mr-1 hidden md:block shrink-0"
-            />
-            <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)]">
+        <header className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)]/95 backdrop-blur-md flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0 overflow-x-auto">
+            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--cg-bg)] border border-[var(--cg-border)]">
               {(
                 [
                   ['cartas', 'Cartas', Sparkles],
@@ -790,55 +786,75 @@ export function ArkanyamonView({
                   key={id}
                   type="button"
                   onClick={() => setTab(id)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+                  title={label}
+                  aria-label={label}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
                     tab === id
-                      ? 'bg-[var(--cg-accent)] text-white'
-                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                      ? 'bg-gradient-to-r from-[#d8004c] to-[#8a0082] text-white shadow-[0_2px_10px_rgba(216,0,76,0.32)]'
+                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04]'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />
-                  <span>{label}</span>
+                  <span className="cg-legend">{label}</span>
                 </button>
               ))}
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {missingOfficialCount > 0 && (
               <button
                 type="button"
                 onClick={handleImportOfficials}
-                title="Importar os especialistas oficiais do Arkanyamon TCG com artes e sons originais"
-                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/45 text-rose-200 transition-colors"
+                title={`Importar ${missingOfficialCount} especialistas oficiais do Arkanyamon`}
+                aria-label={`Importar ${missingOfficialCount} especialistas oficiais`}
+                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-semibold bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/45 text-rose-200 transition-colors"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Importar {missingOfficialCount} oficiais</span>
-                <span className="sm:hidden">+{missingOfficialCount}</span>
+                <span>+{missingOfficialCount}</span>
               </button>
             )}
             <button
               type="button"
               onClick={handleExportJson}
               title="Exportar backup JSON do Arkanyamon"
-              className="h-8 w-8 rounded-lg border border-[var(--cg-border)] hover:bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] flex items-center justify-center"
+              aria-label="Exportar backup JSON do Arkanyamon"
+              className="h-8 w-8 rounded-lg border border-[var(--cg-border)] hover:border-white/25 hover:bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] flex items-center justify-center transition-colors"
             >
               <Download className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
               onClick={openNewAccount}
-              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium border border-[var(--cg-border)] hover:bg-[var(--cg-surface-soft)] text-[var(--cg-ink)]"
+              title="Nova conta"
+              aria-label="Nova conta"
+              className="h-8 w-8 rounded-lg border border-[var(--cg-border)] hover:border-white/25 hover:bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] flex items-center justify-center transition-colors"
             >
               <UserPlus className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Nova conta</span>
             </button>
+            {onInviteFriend && (
+              <button
+                type="button"
+                onClick={onInviteFriend}
+                title="Convidar amigo no Chat"
+                aria-label="Convidar amigo no Chat"
+                data-custom-id="cas:invite"
+                data-custom-label="Convidar"
+                data-custom-icon="message-circle"
+                className="h-8 w-8 rounded-lg border border-[var(--cg-border)] hover:border-[var(--cg-accent)] hover:bg-[var(--cg-surface-soft)] text-[#38BDF8] flex items-center justify-center transition-colors"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+              </button>
+            )}
             <button
               type="button"
               onClick={openNewCardCreator}
-              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white"
+              title="Nova carta"
+              aria-label="Nova carta"
+              className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-xs font-semibold bg-gradient-to-r from-[#d8004c] to-[#9b0b7a] hover:brightness-110 text-white shadow-sm transition-all"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Nova carta</span>
+              <span className="cg-legend">Nova carta</span>
             </button>
           </div>
         </header>
@@ -848,24 +864,24 @@ export function ArkanyamonView({
       {tab === 'cartas' && (
         <div className="flex-1 min-h-0 flex overflow-hidden">
           <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
-            {/* Search, franchise selector & 6-essence combinations reference */}
-            <div className="px-4 py-2.5 border-b border-[var(--cg-border)] space-y-2 shrink-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative flex-1 min-w-[180px] max-w-xs">
-                  <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--cg-ink-muted)]" />
+            {/* Clean search & franchise strip */}
+            <div className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-bg)]/60 shrink-0">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="relative flex-1 min-w-[200px] max-w-sm">
+                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--cg-ink-muted)]" />
                   <input
                     type="search"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Buscar carta, franquia, golpe ou habilidade..."
-                    className="w-full h-8 pl-8 pr-3 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-xs text-[var(--cg-ink)] placeholder:text-[var(--cg-ink-muted)]"
+                    placeholder="Buscar especialista, golpe ou habilidade..."
+                    className="w-full h-8.5 pl-8.5 pr-3 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] focus:border-[var(--cg-accent)] focus:outline-none text-xs text-[var(--cg-ink)] placeholder:text-[var(--cg-ink-muted)] transition-colors"
                   />
                 </div>
                 <select
                   value={franchiseFilter}
                   onChange={(e) => setFranchiseFilter(e.target.value as 'TODAS' | ArkFranchiseId)}
                   aria-label="Filtrar por franquia"
-                  className="h-8 px-2.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-xs text-[var(--cg-ink)]"
+                  className="h-8.5 px-3 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-xs font-medium text-[var(--cg-ink)]"
                 >
                   <option value="TODAS">Todas as franquias</option>
                   {ARK_FRANCHISES.map((fr) => (
@@ -874,7 +890,7 @@ export function ArkanyamonView({
                     </option>
                   ))}
                 </select>
-                <div className="ml-auto flex items-center gap-2">
+                <div className="ml-auto flex items-center gap-2.5">
                   <button
                     type="button"
                     onClick={() => {
@@ -884,28 +900,16 @@ export function ArkanyamonView({
                       ) as Record<ArkFranchiseId, boolean>;
                       setExpandedFolders(next);
                     }}
-                    className="h-7 px-2 rounded-md text-[11px] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                    className="h-8 px-2.5 rounded-lg text-[11px] font-medium border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface)] transition-colors"
                   >
                     {ARK_FRANCHISES.every((f) => expandedFolders[f.id])
-                      ? 'Recolher pastas'
-                      : 'Expandir pastas'}
+                      ? 'Recolher tudo'
+                      : 'Expandir tudo'}
                   </button>
-                  <span className="text-[11px] font-mono tabular-nums text-[var(--cg-ink-muted)]">
-                    {filteredCards.length} carta(s)
+                  <span className="text-[11px] font-mono tabular-nums px-2 py-1 rounded-md bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)]">
+                    {filteredCards.length}
                   </span>
                 </div>
-              </div>
-
-              {/* Compact 6-essence pairs guide */}
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[10.5px] text-[var(--cg-ink-muted)]">
-                {ARK_ESSENCE_COMBINATIONS.map((combo) => (
-                  <span key={combo.label} className="inline-flex items-center gap-1.5">
-                    <EssenceGlyphOrb essenceId={combo.pair[0]} size="xs" />
-                    <EssenceGlyphOrb essenceId={combo.pair[1]} size="xs" />
-                    <span className="text-[var(--cg-ink)] font-medium">{combo.label}</span>
-                    <span className="opacity-70 hidden xl:inline">({combo.description})</span>
-                  </span>
-                ))}
               </div>
             </div>
 
@@ -921,14 +925,18 @@ export function ArkanyamonView({
                 return (
                   <section
                     key={fr.id}
-                    className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-hidden"
+                    className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/85 overflow-hidden shadow-sm"
                   >
                     <button
                       type="button"
                       onClick={() => toggleFolder(fr.id)}
                       aria-expanded={isOpen}
-                      className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-white/[0.03] transition-colors text-left"
+                      className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-white/[0.03] transition-colors text-left relative"
                     >
+                      <span
+                        className="w-1 self-stretch rounded-full shrink-0"
+                        style={{ backgroundColor: fr.cor }}
+                      />
                       {isOpen ? (
                         <ChevronDown className="w-4 h-4 text-[var(--cg-ink-muted)] shrink-0" />
                       ) : (
@@ -939,8 +947,10 @@ export function ArkanyamonView({
                       ) : (
                         <Folder className="w-4 h-4 shrink-0" style={{ color: fr.cor }} />
                       )}
-                      <span className="text-xs font-semibold text-[var(--cg-ink)]">{fr.nome}</span>
-                      <span className="font-mono text-[11px] tabular-nums text-[var(--cg-ink-muted)]">
+                      <span className="text-xs font-bold tracking-tight text-[var(--cg-ink)]">
+                        {fr.nome}
+                      </span>
+                      <span className="font-mono text-[11px] tabular-nums px-1.5 py-0.5 rounded bg-white/[0.04] text-[var(--cg-ink-muted)]">
                         {folderCards.length}
                       </span>
                       {fr.id === 'customizadas' && (
@@ -949,7 +959,7 @@ export function ArkanyamonView({
                             e.stopPropagation();
                             openNewCardCreator();
                           }}
-                          className="ml-auto inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-medium rounded border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                          className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-white/30"
                         >
                           <Plus className="w-3 h-3" />
                           Criar
@@ -958,7 +968,7 @@ export function ArkanyamonView({
                     </button>
 
                     {isOpen && (
-                      <div className="px-3.5 pb-3.5 pt-1 border-t border-[var(--cg-border)]">
+                      <div className="px-4 pb-4 pt-2 border-t border-[var(--cg-border)]/80 bg-black/15">
                         {folderCards.length === 0 ? (
                           <div className="py-6 text-center text-xs text-[var(--cg-ink-muted)]">
                             {fr.id === 'customizadas'
@@ -966,7 +976,7 @@ export function ArkanyamonView({
                               : 'Nenhuma carta nesta pasta.'}
                           </div>
                         ) : (
-                          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-3 pt-2">
+                          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-3.5 pt-1">
                             {folderCards.map((card) => (
                               <SpecialistCard
                                 key={card.id}
@@ -996,8 +1006,8 @@ export function ArkanyamonView({
             const st = resolveCardBattleStats(selectedCard);
             const badge = getCardFranchiseBadge(selectedCard);
             return (
-              <aside className="w-72 xl:w-80 shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-y-auto p-4 space-y-4 hidden lg:block">
-                <div className="flex items-center justify-between gap-2">
+              <aside className="w-76 xl:w-84 shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-y-auto p-4 space-y-4 hidden lg:block">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--cg-border)]/70">
                   <div className="min-w-0">
                     <span
                       className="text-[10px] font-bold uppercase tracking-wider"
@@ -1005,7 +1015,7 @@ export function ArkanyamonView({
                     >
                       {ARK_FRANCHISE_MAP[badge.franchise].nome}
                     </span>
-                    <h3 className="text-sm font-bold text-[var(--cg-ink)] truncate">
+                    <h3 className="text-base font-bold text-[var(--cg-ink)] truncate">
                       {selectedCard.name}
                     </h3>
                   </div>

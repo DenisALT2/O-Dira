@@ -8,17 +8,12 @@ import {
   useState,
   type SetStateAction,
 } from 'react';
-import {
-  Cloud,
-  CloudUpload,
-  HardDrive,
-  Menu,
-  MessageCircle,
-  Search,
-  Settings,
-} from 'lucide-react';
+import { Menu } from 'lucide-react';
 import { CustomizationProvider } from './components/CustomizationProvider';
-import { resolveBackgroundStyles } from './utils/customizationLogic';
+import {
+  resolveBackgroundStyles,
+  resolveWorkspaceBackground,
+} from './utils/customizationLogic';
 import {
   type ActiveSection,
   type AppSettings,
@@ -132,7 +127,6 @@ import {
   QuickCaptureModal,
 } from './components/QuickModals';
 import { WorkspaceErrorBoundary } from './components/WorkspaceErrorBoundary';
-import { DynamicIcon } from './components/IconRegistry';
 import type { SettingsTab } from './components/SettingsView';
 
 const VisualModuleView = lazy(() =>
@@ -286,6 +280,9 @@ function collectReferencedBlobIds(vault: VaultDatabase): Set<string> {
   }
   if (vault.settings?.background?.imageBlobId) {
     ids.add(vault.settings.background.imageBlobId);
+  }
+  for (const wsBg of Object.values(vault.settings?.perWorkspaceBackgrounds || {})) {
+    if (wsBg?.imageBlobId) ids.add(wsBg.imageBlobId);
   }
   return ids;
 }
@@ -1468,9 +1465,34 @@ function ODirãShellInner() {
     [handleUpdateCalendar]
   );
 
+  // Resolve active per-workspace or global background cleanly
+  const activeBgSectionKey =
+    activeSection === 'chat'
+      ? 'chat'
+      : activeUniverse && activeSection === 'inicio'
+        ? activeArtModule
+        : !activeUniverse && activeSection !== 'configuracoes'
+          ? 'home'
+          : activeSection;
+
+  const activeBgConfig = useMemo(
+    () =>
+      resolveWorkspaceBackground(
+        appSettings,
+        activeUniverse?.id || null,
+        activeBgSectionKey
+      ),
+    [appSettings, activeUniverse?.id, activeBgSectionKey]
+  );
+
+  useEffect(() => {
+    document.documentElement.dataset.cgHasCustomBg =
+      activeBgConfig.mode !== 'preset' ? '1' : '0';
+  }, [activeBgConfig.mode]);
+
   // Resolve custom wallpaper blob URL cleanly
   const [bgBlobUrl, setBgBlobUrl] = useState<string | null>(null);
-  const bgBlobId = appSettings.background?.mode === 'image' ? appSettings.background.imageBlobId : undefined;
+  const bgBlobId = activeBgConfig.mode === 'image' ? activeBgConfig.imageBlobId : undefined;
   useEffect(() => {
     let active = true;
     let objectUrl: string | null = null;
@@ -1494,13 +1516,12 @@ function ODirãShellInner() {
   }, [bgBlobId]);
 
   const resolvedBg = useMemo(
-    () => resolveBackgroundStyles(appSettings.background, bgBlobUrl),
-    [appSettings.background, bgBlobUrl]
+    () => resolveBackgroundStyles(activeBgConfig, bgBlobUrl),
+    [activeBgConfig, bgBlobUrl]
   );
 
   // Header metadata
   const themePreset = getThemePreset(appSettings.theme.preset);
-  const activeModMeta = getArtModuleMeta(activeArtModule);
   const showEmptyHome = !activeUniverse && activeSection !== 'chat' && activeSection !== 'configuracoes';
 
   return (
@@ -1622,188 +1643,20 @@ function ODirãShellInner() {
 
       {/* Main Content Shell */}
       <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
-        {/* Minimal Icon-First Topbar */}
-        <header className="h-10 shrink-0 px-3 sm:px-4 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileOpen(true)}
-              aria-label="Abrir menu lateral"
-              title="Abrir menu lateral"
-              data-custom-id="hdr:menu"
-              data-custom-label="Menu"
-              data-custom-icon="layers"
-              className="lg:hidden p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.05]"
-            >
-              <Menu className="w-4 h-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveSection('inicio')}
-              aria-label={activeUniverse ? `Ir para início de ${activeUniverse.name}` : 'Ir para tela inicial'}
-              title={activeUniverse ? activeUniverse.name : appSettings.identity.brandName || 'O-Dirã'}
-              data-custom-id="hdr:brand"
-              data-custom-label={activeUniverse ? activeUniverse.name : appSettings.identity.brandName || 'O-Dirã'}
-              data-custom-icon={
-                activeUniverse
-                  ? activeUniverse.autoIcon || resolveAutoSpaceIcon(getUniverseModules(activeUniverse))
-                  : appSettings.identity.brandIcon || 'compass'
-              }
-              className="flex items-center gap-2 min-w-0 text-left hover:opacity-90"
-            >
-              <DynamicIcon
-                name={
-                  activeUniverse
-                    ? activeUniverse.autoIcon || resolveAutoSpaceIcon(getUniverseModules(activeUniverse))
-                    : appSettings.identity.brandIcon || 'compass'
-                }
-                className="w-4 h-4 text-[var(--cg-accent-text)] shrink-0"
-              />
-              <span className="cg-legend text-xs font-semibold truncate">
-                {activeUniverse ? activeUniverse.name : appSettings.identity.brandName || 'O-Dirã'}
-              </span>
-            </button>
-
-            {appSettings.chrome.showBreadcrumb && activeUniverse && activeSection === 'inicio' && (
-              <span className="cg-legend hidden sm:inline-flex items-center gap-1.5 text-xs text-[var(--cg-ink-muted)] truncate">
-                <span className="opacity-40">/</span>
-                <span style={{ color: activeModMeta.accentColor }} className="font-medium">
-                  {activeModMeta.label}
-                </span>
-              </span>
-            )}
-            {appSettings.chrome.showBreadcrumb && activeSection === 'chat' && (
-              <span className="cg-legend hidden sm:inline-flex items-center gap-1.5 text-xs text-[var(--cg-accent-text)]">
-                <span className="opacity-40">/</span>
-                <span>Chat Global</span>
-              </span>
-            )}
-            {appSettings.chrome.showBreadcrumb && activeSection === 'configuracoes' && (
-              <span className="cg-legend hidden sm:inline-flex items-center gap-1.5 text-xs text-[var(--cg-ink-muted)]">
-                <span className="opacity-40">/</span>
-                <span>Configurações</span>
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            {activeUniverse && appSettings.chrome.showSearchButton && (
-              <button
-                type="button"
-                onClick={() => setSearchOpen(true)}
-                title="Buscar no espaço (Ctrl+K)"
-                aria-label="Buscar no espaço (Ctrl+K)"
-                data-custom-id="hdr:search"
-                data-custom-label="Buscar"
-                data-custom-icon="compass"
-                className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors"
-              >
-                <Search className="w-3.5 h-3.5" />
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setActiveSection('chat')}
-              title="Chat Global"
-              aria-label="Chat Global — conversar, compartilhar arquivos e convidar para jogos"
-              data-custom-id="hdr:chat"
-              data-custom-label="Chat Global"
-              data-custom-icon="message-circle"
-              className={`p-1.5 rounded-lg border transition-colors ${
-                activeSection === 'chat'
-                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                  : 'border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-              }`}
-            >
-              <MessageCircle className="w-3.5 h-3.5" />
-            </button>
-
-            {localFolderStatus.supported && (
-              <button
-                type="button"
-                onClick={() => handlePickLocalFolder(!localFolderStatus.hasHandle)}
-                title={
-                  localFolderStatus.hasHandle
-                    ? `Pasta local vinculada: ${localFolderStatus.folderName}`
-                    : 'Escolher pasta local no PC'
-                }
-                aria-label={
-                  localFolderStatus.hasHandle
-                    ? `Pasta local: ${localFolderStatus.folderName}`
-                    : 'Escolher pasta local no PC'
-                }
-                data-custom-id="hdr:localfolder"
-                data-custom-label="Pasta Local"
-                data-custom-icon="folder"
-                className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] transition-colors"
-              >
-                <HardDrive
-                  className={`w-3.5 h-3.5 ${
-                    localFolderStatus.permission === 'granted' ? 'text-[#34D399]' : ''
-                  }`}
-                />
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                if (firebaseUser) {
-                  void handleSaveToFirebase();
-                } else {
-                  void handleFirebaseSignIn();
-                }
-              }}
-              title={
-                firebaseUser
-                  ? firebasePending
-                    ? 'Salvar alterações no Firebase'
-                    : `Firebase conectado (${firebaseUser.email})`
-                  : 'Entrar com Firebase (Google)'
-              }
-              aria-label={
-                firebaseUser
-                  ? `Firebase conectado (${firebaseUser.email})`
-                  : 'Entrar com Firebase (Google)'
-              }
-              data-custom-id="hdr:firebase"
-              data-custom-label="Firebase"
-              data-custom-icon="sparkles"
-              className={`p-1.5 rounded-lg border transition-colors ${
-                firebaseUser
-                  ? 'border-[#166534] bg-[#14532D]/30 text-[#4ADE80]'
-                  : 'border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-              }`}
-            >
-              {firebasePending ? (
-                <CloudUpload className="w-3.5 h-3.5 animate-pulse" />
-              ) : (
-                <Cloud className="w-3.5 h-3.5" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setSettingsInitialTab('aparencia');
-                setActiveSection('configuracoes');
-              }}
-              title="Configurações e personalização"
-              aria-label="Configurações e personalização"
-              data-custom-id="hdr:settings"
-              data-custom-label="Configurações"
-              data-custom-icon="settings"
-              className={`p-1.5 rounded-lg border transition-colors ${
-                activeSection === 'configuracoes'
-                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                  : 'border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-              }`}
-            >
-              <Settings className="w-3.5 h-3.5" />
-            </button>
-          </div>
+        {/* Mobile-only drawer trigger bar (desktop uses persistent sidebar + single contextual view header) */}
+        <header className="lg:hidden h-10 shrink-0 px-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            aria-label="Abrir menu lateral"
+            title="Abrir menu lateral"
+            data-custom-id="hdr:menu"
+            data-custom-label="Menu"
+            data-custom-icon="layers"
+            className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.05]"
+          >
+            <Menu className="w-4 h-4" />
+          </button>
         </header>
 
         {/* Active Viewport */}

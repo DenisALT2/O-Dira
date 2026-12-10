@@ -6,6 +6,7 @@ import {
   reorderIdList,
   resolveBackgroundStyles,
   resolveElementMeta,
+  resolveWorkspaceBackground,
 } from './customizationLogic';
 
 test('resolveBackgroundStyles builds solid, gradient, and image styles cleanly', () => {
@@ -72,6 +73,12 @@ test('resolveElementMeta applies custom label, icon, colors, and preserves ariaT
         icon: 'sparkles',
         bgColor: '#1a2030',
         textColor: '#f8fafc',
+        opacity: 0.85,
+        borderRadius: '12px',
+        borderWidth: '2px',
+        borderColor: '#3B82F6',
+        paddingScale: 'compact',
+        boxShadow: 'glow',
       },
     }
   );
@@ -79,5 +86,33 @@ test('resolveElementMeta applies custom label, icon, colors, and preserves ariaT
   assert.equal(meta.icon, 'sparkles');
   assert.equal(meta.ariaTitle, 'Ateliê — Ferramentas visuais');
   assert.equal(meta.style.backgroundColor, '#1a2030');
+  assert.equal(meta.style.opacity, 0.85);
+  assert.equal(meta.style.borderRadius, '12px');
+  assert.equal(meta.style.borderWidth, '2px');
+  assert.equal(meta.style.borderColor, '#3B82F6');
+  assert.equal(meta.style.padding, '0.35rem 0.65rem');
+  assert.ok(String(meta.style.boxShadow).includes('rgba(59,130,246'));
   assert.equal(meta.hidden, false);
+});
+
+test('resolveWorkspaceBackground picks space background, section background, or home fallback', () => {
+  const settings: any = {
+    background: { mode: 'preset' },
+    perWorkspaceBackgrounds: {
+      home: { mode: 'solid', solidColor: '#101010' },
+      universe_1: { mode: 'gradient', gradientType: 'radial', gradientStops: ['#000', '#333'] },
+      visual: { mode: 'solid', solidColor: '#002244' },
+    },
+  };
+
+  const forSpace1 = resolveWorkspaceBackground(settings, 'universe_1', 'visual');
+  assert.equal(forSpace1.mode, 'gradient');
+
+  const forVisualWithoutSpace = resolveWorkspaceBackground(settings, null, 'visual');
+  assert.equal(forVisualWithoutSpace.mode, 'solid');
+  assert.equal(forVisualWithoutSpace.solidColor, '#002244');
+
+  const forHome = resolveWorkspaceBackground(settings, null, null);
+  assert.equal(forHome.mode, 'solid');
+  assert.equal(forHome.solidColor, '#101010');
 });

@@ -1,18 +1,23 @@
 import { useMemo, useState, type DragEvent } from 'react';
 import {
   AudioLines,
+  Bomb,
   BookMarked,
   BookOpen,
   Box,
   CalendarDays,
+  Camera,
   Check,
   CheckSquare,
   ChevronDown,
   Clapperboard,
   Cloud,
+  Compass,
   Crown,
   Disc3,
   Download,
+  Flame,
+  FlaskConical,
   Folder,
   FolderCheck,
   Gamepad2,
@@ -30,6 +35,7 @@ import {
   PenTool,
   Pin,
   Plus,
+  ScanEye,
   Search,
   Shield,
   SlidersHorizontal,
@@ -66,7 +72,7 @@ import { getSectionLabel } from '../data/settingsDefaults';
 import type { LocalFolderStatus } from '../store/localFolderDb';
 import { DynamicIcon } from './IconRegistry';
 import { useContextMenu, type ContextMenuEntry } from './ContextMenu';
-import { useCustomization } from './CustomizationProvider';
+import { CustomizationModeToggle, useCustomization } from './CustomizationProvider';
 
 interface SidebarProps {
   universes: Universe[];
@@ -145,12 +151,19 @@ const MUSIC_NAV: Array<{ id: MusicSubTool; label: string; icon: typeof Music2 }>
 
 const CASUAL_NAV: Array<{ id: CasualGameId; label: string; icon: typeof Gamepad2 }> = [
   { id: 'arkanyamon', label: 'Arkanyamon', icon: Sparkles },
+  { id: 'minecraft', label: 'Minecraft 3D', icon: Box },
+  { id: 'fogo_agua', label: 'Fogo & Água', icon: Flame },
+  { id: 'playground', label: 'Sandbox Ragdoll', icon: FlaskConical },
+  { id: 'vizinho', label: 'Portaria D.D.D.', icon: ScanEye },
+  { id: 'pocket_monsters', label: 'Pocket Routes', icon: Compass },
   { id: 'xadrez', label: 'Xadrez', icon: Crown },
   { id: 'snake', label: 'Snake Game', icon: Gamepad2 },
   { id: 'dino', label: 'Dino Run', icon: Swords },
   { id: 'velha', label: 'Jogo da Velha', icon: Grid3X3 },
   { id: 'memoria', label: 'Jogo da Memória', icon: Gamepad2 },
   { id: 'tower_defense', label: 'Tower Defense', icon: Shield },
+  { id: 'fnaf1', label: 'FNAF', icon: Camera },
+  { id: 'campo_minado', label: 'Campo Minado', icon: Bomb },
 ];
 
 function BrainIcon({ className }: { className?: string }) {
@@ -959,6 +972,8 @@ export function Sidebar({
               className="w-4 h-4"
             />
           </button>
+
+          <CustomizationModeToggle variant="sidebar" />
 
           {onOpenDrive && (
             <button

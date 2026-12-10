@@ -29,6 +29,8 @@ interface EditTarget {
 interface CustomizationContextValue {
   settings: AppSettings;
   altPressed: boolean;
+  isEditMode: boolean;
+  toggleEditMode: () => void;
   showLegends: boolean;
   getElementMeta: (
     id: string,
@@ -62,6 +64,7 @@ export function CustomizationProvider({
   children: ReactNode;
 }) {
   const [altPressed, setAltPressed] = useState(false);
+  const [isEditMode, setIsEditMode] = useState(false);
   const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
 
   const [draftLabel, setDraftLabel] = useState('');
@@ -69,7 +72,18 @@ export function CustomizationProvider({
   const [draftBg, setDraftBg] = useState('');
   const [draftText, setDraftText] = useState('');
   const [draftAccent, setDraftAccent] = useState('');
+  const [draftBorderColor, setDraftBorderColor] = useState('');
+  const [draftBorderWidth, setDraftBorderWidth] = useState('none');
+  const [draftBorderRadius, setDraftBorderRadius] = useState('none');
+  const [draftOpacity, setDraftOpacity] = useState(1);
+  const [draftBackdropBlur, setDraftBackdropBlur] = useState('none');
+  const [draftBoxShadow, setDraftBoxShadow] = useState<'none' | 'soft' | 'glow' | 'deep'>('none');
+  const [draftPaddingScale, setDraftPaddingScale] = useState<'compact' | 'normal' | 'spacious'>('normal');
   const [draftHidden, setDraftHidden] = useState(false);
+
+  const toggleEditMode = useCallback(() => {
+    setIsEditMode((prev) => !prev);
+  }, []);
 
   const openElementEditor = useCallback(
     (target: EditTarget) => {
@@ -79,6 +93,13 @@ export function CustomizationProvider({
       setDraftBg(existing?.bgColor || '');
       setDraftText(existing?.textColor || '');
       setDraftAccent(existing?.accentColor || '');
+      setDraftBorderColor(existing?.borderColor || '');
+      setDraftBorderWidth(existing?.borderWidth || 'none');
+      setDraftBorderRadius(existing?.borderRadius || 'none');
+      setDraftOpacity(existing?.opacity ?? 1);
+      setDraftBackdropBlur(existing?.backdropBlur || 'none');
+      setDraftBoxShadow(existing?.boxShadow || 'none');
+      setDraftPaddingScale(existing?.paddingScale || 'normal');
       setDraftHidden(Boolean(existing?.hidden));
       setEditTarget(target);
     },
@@ -106,17 +127,21 @@ export function CustomizationProvider({
   }, []);
 
   useEffect(() => {
-    document.documentElement.dataset.cgAlt = altPressed ? 'on' : 'off';
+    document.documentElement.dataset.cgAlt = (altPressed || isEditMode) ? 'on' : 'off';
     return () => {
       document.documentElement.dataset.cgAlt = 'off';
     };
-  }, [altPressed]);
+  }, [altPressed, isEditMode]);
 
   // Capture-phase Alt+Click interception on any element bearing [data-custom-id]
   useEffect(() => {
     const onClickCapture = (e: MouseEvent) => {
-      if (!e.altKey) return;
-      const targetEl = (e.target as HTMLElement | null)?.closest?.('[data-custom-id]') as HTMLElement | null;
+      if (!e.altKey && !isEditMode) return;
+      const rawTarget = e.target as HTMLElement | null;
+      if (rawTarget?.closest?.('[data-customization-toggle="1"]') || rawTarget?.closest?.('[data-customization-modal="1"]')) {
+        return;
+      }
+      const targetEl = rawTarget?.closest?.('[data-custom-id]') as HTMLElement | null;
       if (!targetEl) return;
       const id = targetEl.dataset.customId;
       if (!id) return;
@@ -139,7 +164,7 @@ export function CustomizationProvider({
 
     document.addEventListener('click', onClickCapture, true);
     return () => document.removeEventListener('click', onClickCapture, true);
-  }, [openElementEditor]);
+  }, [openElementEditor, isEditMode]);
 
   const showLegends = settings.chrome.showElementLegends !== false;
 
@@ -193,6 +218,13 @@ export function CustomizationProvider({
       if (draftBg.trim()) override.bgColor = draftBg.trim();
       if (draftText.trim()) override.textColor = draftText.trim();
       if (draftAccent.trim()) override.accentColor = draftAccent.trim();
+      if (draftBorderColor.trim()) override.borderColor = draftBorderColor.trim();
+      if (draftBorderWidth !== 'none') override.borderWidth = draftBorderWidth;
+      if (draftBorderRadius !== 'none') override.borderRadius = draftBorderRadius;
+      if (draftOpacity < 0.99) override.opacity = Number(draftOpacity.toFixed(2));
+      if (draftBackdropBlur !== 'none') override.backdropBlur = draftBackdropBlur;
+      if (draftBoxShadow !== 'none') override.boxShadow = draftBoxShadow;
+      if (draftPaddingScale !== 'normal') override.paddingScale = draftPaddingScale;
       if (draftHidden) override.hidden = true;
 
       if (Object.keys(override).length === 0) {
@@ -219,13 +251,15 @@ export function CustomizationProvider({
     () => ({
       settings,
       altPressed,
+      isEditMode,
+      toggleEditMode,
       showLegends,
       getElementMeta,
       orderItems,
       reorderGroup,
       openElementEditor,
     }),
-    [settings, altPressed, showLegends, getElementMeta, orderItems, reorderGroup, openElementEditor]
+    [settings, altPressed, isEditMode, toggleEditMode, showLegends, getElementMeta, orderItems, reorderGroup, openElementEditor]
   );
 
   // Position editor modal cleanly inside viewport
@@ -236,24 +270,36 @@ export function CustomizationProvider({
     <CustomizationContext.Provider value={value}>
       {children}
 
-      {altPressed && !editTarget && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[120] px-3 py-1.5 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-accent)] shadow-2xl text-xs text-[var(--cg-ink)] flex items-center gap-2 pointer-events-none">
-          <Sparkles className="w-3.5 h-3.5 text-[var(--cg-accent-text)]" />
-          <span>Modo Edição (Alt): clique em qualquer item destacado para personalizar ou arraste para reordenar</span>
+      {(altPressed || isEditMode) && !editTarget && (
+        <div
+          data-customization-modal="1"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[120] px-3.5 py-1.5 rounded-xl bg-[var(--cg-surface)] border-2 border-[var(--cg-accent)] shadow-2xl text-xs text-[var(--cg-ink)] flex items-center gap-2"
+        >
+          <Sparkles className="w-4 h-4 text-[var(--cg-accent-text)] animate-pulse" />
+          <span>Modo Personalização Total: clique em qualquer elemento destacado para editar tudo</span>
+          {isEditMode && (
+            <button
+              type="button"
+              onClick={toggleEditMode}
+              className="ml-2 px-2 py-0.5 rounded text-[10px] bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] hover:bg-[var(--cg-border)] text-[var(--cg-ink)]"
+            >
+              Concluir
+            </button>
+          )}
         </div>
       )}
 
       {editTarget && (
         <div
-          className="fixed inset-0 z-[130] bg-black/35"
+          data-customization-modal="1"
+          className="fixed inset-0 z-[130] bg-black/40 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setEditTarget(null)}
         >
           <div
             role="dialog"
             aria-label={`Personalizar ${editTarget.defaultLabel}`}
             onClick={(e) => e.stopPropagation()}
-            style={{ left: modalLeft, top: modalTop }}
-            className="fixed w-[320px] rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] shadow-2xl p-4 space-y-3"
+            className="w-full max-w-[340px] max-h-[88vh] overflow-y-auto rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] shadow-2xl p-4 space-y-3.5"
           >
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--cg-border)]">
               <div className="flex items-center gap-2 min-w-0">
@@ -272,6 +318,7 @@ export function CustomizationProvider({
               </button>
             </div>
 
+            {/* Label & Icon */}
             <div className="flex items-center gap-2.5">
               <div>
                 <span className="block text-[10px] text-[var(--cg-ink-muted)] mb-1">Ícone</span>
@@ -295,6 +342,7 @@ export function CustomizationProvider({
               </div>
             </div>
 
+            {/* Colors */}
             <div className="grid grid-cols-3 gap-2">
               <div className="space-y-1">
                 <span className="block text-[10px] text-[var(--cg-ink-muted)]">Fundo</span>
@@ -348,14 +396,20 @@ export function CustomizationProvider({
                   <input
                     type="color"
                     aria-label="Cor da borda do elemento"
-                    value={draftAccent || '#3B82F6'}
-                    onChange={(e) => setDraftAccent(e.target.value)}
+                    value={draftBorderColor || draftAccent || '#3B82F6'}
+                    onChange={(e) => {
+                      setDraftBorderColor(e.target.value);
+                      setDraftAccent(e.target.value);
+                    }}
                     className="w-7 h-7 rounded border border-[var(--cg-border)] bg-transparent cursor-pointer"
                   />
-                  {draftAccent && (
+                  {(draftBorderColor || draftAccent) && (
                     <button
                       type="button"
-                      onClick={() => setDraftAccent('')}
+                      onClick={() => {
+                        setDraftBorderColor('');
+                        setDraftAccent('');
+                      }}
                       title="Limpar borda"
                       aria-label="Limpar borda"
                       className="text-[10px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
@@ -367,6 +421,106 @@ export function CustomizationProvider({
               </div>
             </div>
 
+            {/* Transparency / Opacity */}
+            <div className="space-y-1 pt-1 border-t border-[var(--cg-border)]">
+              <div className="flex justify-between text-[10px] text-[var(--cg-ink-muted)]">
+                <span>Transparência / Opacidade</span>
+                <span className="font-mono">{Math.round(draftOpacity * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min={10}
+                max={100}
+                value={Math.round(draftOpacity * 100)}
+                onChange={(e) => setDraftOpacity(Number(e.target.value) / 100)}
+                className="w-full accent-[var(--cg-accent)]"
+              />
+            </div>
+
+            {/* Border Radius & Width */}
+            <div className="grid grid-cols-2 gap-2 text-[10px] pt-1 border-t border-[var(--cg-border)]">
+              <div>
+                <span className="block text-[var(--cg-ink-muted)] mb-1">Curvatura (Raio)</span>
+                <select
+                  value={draftBorderRadius}
+                  onChange={(e) => setDraftBorderRadius(e.target.value)}
+                  className="w-full px-2 py-1 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] text-[10px]"
+                >
+                  <option value="none">Padrão</option>
+                  <option value="0px">Quadrado (0px)</option>
+                  <option value="6px">Discreto (6px)</option>
+                  <option value="12px">Médio (12px)</option>
+                  <option value="16px">Arredondado (16px)</option>
+                  <option value="9999px">Pílula (9999px)</option>
+                </select>
+              </div>
+              <div>
+                <span className="block text-[var(--cg-ink-muted)] mb-1">Espessura Borda</span>
+                <select
+                  value={draftBorderWidth}
+                  onChange={(e) => setDraftBorderWidth(e.target.value)}
+                  className="w-full px-2 py-1 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] text-[10px]"
+                >
+                  <option value="none">Padrão</option>
+                  <option value="1px">Fina (1px)</option>
+                  <option value="2px">Média (2px)</option>
+                  <option value="3px">Forte (3px)</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Backdrop Blur (Vidro) & Shadow */}
+            <div className="grid grid-cols-2 gap-2 text-[10px]">
+              <div>
+                <span className="block text-[var(--cg-ink-muted)] mb-1">Efeito Vidro (Blur)</span>
+                <select
+                  value={draftBackdropBlur}
+                  onChange={(e) => setDraftBackdropBlur(e.target.value)}
+                  className="w-full px-2 py-1 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] text-[10px]"
+                >
+                  <option value="none">Nenhum</option>
+                  <option value="4px">Sutil (4px)</option>
+                  <option value="8px">Médio (8px)</option>
+                  <option value="16px">Intenso (16px)</option>
+                </select>
+              </div>
+              <div>
+                <span className="block text-[var(--cg-ink-muted)] mb-1">Sombra / Efeito</span>
+                <select
+                  value={draftBoxShadow}
+                  onChange={(e) => setDraftBoxShadow(e.target.value as any)}
+                  className="w-full px-2 py-1 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] text-[10px]"
+                >
+                  <option value="none">Padrão</option>
+                  <option value="soft">Sombra Suave</option>
+                  <option value="glow">Brilho Neon</option>
+                  <option value="deep">Sombra Profunda</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Padding Scale */}
+            <div className="space-y-1 text-[10px]">
+              <span className="block text-[var(--cg-ink-muted)]">Espaçamento / Padding</span>
+              <div className="grid grid-cols-3 gap-1">
+                {(['compact', 'normal', 'spacious'] as const).map((pScale) => (
+                  <button
+                    key={pScale}
+                    type="button"
+                    onClick={() => setDraftPaddingScale(pScale)}
+                    className={`py-1 rounded-md border text-[10px] ${
+                      draftPaddingScale === pScale
+                        ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-semibold'
+                        : 'border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                    }`}
+                  >
+                    {pScale === 'compact' ? 'Compacto' : pScale === 'normal' ? 'Normal' : 'Amplo'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Visibility Toggle */}
             <button
               type="button"
               onClick={() => setDraftHidden((v) => !v)}
@@ -380,6 +534,7 @@ export function CustomizationProvider({
               {draftHidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             </button>
 
+            {/* Footer Buttons */}
             <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--cg-border)]">
               <button
                 type="button"
@@ -401,5 +556,44 @@ export function CustomizationProvider({
         </div>
       )}
     </CustomizationContext.Provider>
+  );
+}
+
+export function CustomizationModeToggle({ variant = 'header' }: { variant?: 'header' | 'sidebar' }) {
+  const ctx = useCustomization();
+  if (!ctx) return null;
+  const isSidebar = variant === 'sidebar';
+  return (
+    <button
+      type="button"
+      data-customization-toggle="1"
+      onClick={ctx.toggleEditMode}
+      aria-pressed={ctx.isEditMode}
+      title={
+        ctx.isEditMode
+          ? 'Sair do Modo Edição Visual (clique em qualquer elemento para editar)'
+          : 'Editar elementos da interface (ou segure Alt + Clique)'
+      }
+      aria-label={
+        ctx.isEditMode
+          ? 'Desativar modo edição de interface'
+          : 'Ativar modo edição de interface (Alt + Clique)'
+      }
+      className={
+        isSidebar
+          ? `p-2 rounded-md border transition-colors ${
+              ctx.isEditMode
+                ? 'bg-[var(--cg-accent)] text-white border-[var(--cg-accent)]'
+                : 'text-[#9CA3AF] hover:text-white hover:bg-white/[0.04] border-transparent'
+            }`
+          : `p-1.5 rounded-lg border transition-colors ${
+              ctx.isEditMode
+                ? 'border-[var(--cg-accent)] bg-[var(--cg-accent)] text-white'
+                : 'border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)]'
+            }`
+      }
+    >
+      <Sparkles className={isSidebar ? 'w-4 h-4' : 'w-3.5 h-3.5'} />
+    </button>
   );
 }
