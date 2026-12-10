@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import type { AppSettings } from '../types/vault';
+import { sanitizeAssetUrl } from './assetUrlSanitizer';
 
 export type BackgroundConfig = NonNullable<AppSettings['background']>;
 export type CustomElementOverride = NonNullable<AppSettings['customElements']>[string];
@@ -90,7 +91,7 @@ export function resolveBackgroundStyles(
   }
 
   // Image mode
-  const src = resolvedBlobUrl || (bg.imageUrl ? bg.imageUrl.trim() : '');
+  const src = sanitizeAssetUrl(resolvedBlobUrl || (bg.imageUrl ? bg.imageUrl.trim() : ''));
   if (!src) {
     return { hasCustomLayer: false, layerStyle: {}, scrimOpacity: 0, blurPx: 0 };
   }

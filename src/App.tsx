@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { Menu } from 'lucide-react';
 import { CustomizationProvider } from './components/CustomizationProvider';
 import { ContextMenuProvider } from './components/ContextMenu';
@@ -12,7 +12,13 @@ import { ConfirmDialog } from './components/ConfirmDialog';
 import { ThematicBackground } from './components/ThematicBackground';
 import { useVaultApp } from './hooks/useVaultApp';
 import { DEFAULT_SETTINGS, mergeSettings } from './data/settingsDefaults';
-import { normalizeLoadedVault, saveBlob, setStoredActiveSection } from './services/storageService';
+import {
+  BLOCKED_ASSET_URL_EVENT,
+  LOCAL_FILE_URL_WARNING,
+  normalizeLoadedVault,
+  saveBlob,
+  setStoredActiveSection,
+} from './services/storageService';
 import { generateId } from './utils/vaultLogic';
 
 const VisualModuleView = lazy(() => import('./modules/visual'));
@@ -53,6 +59,15 @@ export default function App() {
 
 function ODirãShell() {
   const app = useVaultApp();
+
+  useEffect(() => {
+    const onBlockedUrl = (event: Event) => {
+      const detail = (event as CustomEvent<{ message?: string }>).detail;
+      app.showNotice(detail?.message || LOCAL_FILE_URL_WARNING);
+    };
+    window.addEventListener(BLOCKED_ASSET_URL_EVENT, onBlockedUrl);
+    return () => window.removeEventListener(BLOCKED_ASSET_URL_EVENT, onBlockedUrl);
+  }, [app.showNotice]);
 
   const handleExportBlackboardToGallery = async (name: string, blob: Blob) => {
     const blobId = `gal_lousa_${generateId('lb')}`;

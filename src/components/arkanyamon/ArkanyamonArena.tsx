@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { sanitizeAssetUrl } from '../../services/storageService';
 import {
   ArrowRightLeft,
   Bot,
@@ -228,13 +229,14 @@ export function ArkanyamonArena({
 
   const playSound = useCallback(
     (url?: string) => {
-      if (!audioEnabled || !url || audioVolume <= 0) return;
+      const safeUrl = sanitizeAssetUrl(url);
+      if (!audioEnabled || !safeUrl || audioVolume <= 0) return;
       try {
-        let el = audioCacheRef.current.get(url);
+        let el = audioCacheRef.current.get(safeUrl);
         if (!el) {
-          el = new Audio(url);
+          el = new Audio(safeUrl);
           el.preload = 'none';
-          audioCacheRef.current.set(url, el);
+          audioCacheRef.current.set(safeUrl, el);
         }
         el.volume = Math.max(0, Math.min(1, audioVolume));
         el.currentTime = 0;

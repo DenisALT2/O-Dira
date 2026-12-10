@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { sanitizeAssetUrl } from '../../services/storageService';
 import {
   ArrowLeft,
   CheckSquare,
@@ -1451,9 +1452,9 @@ export function MoodBoardView({
                         </button>
                       </div>
 
-                      {card.kind === 'image' && card.imageUrl && (
+                      {card.kind === 'image' && card.imageUrl && sanitizeAssetUrl(card.imageUrl) && (
                         <img
-                          src={card.imageUrl}
+                          src={sanitizeAssetUrl(card.imageUrl)}
                           alt={card.title}
                           draggable={false}
                           className="w-full max-h-60 object-cover rounded-lg mb-2"

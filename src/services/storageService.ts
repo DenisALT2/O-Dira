@@ -30,6 +30,7 @@ import {
 import { pruneOrphanBlobs } from '../store/blobDb';
 import { triggerFileDownload } from '../store/vaultDb';
 import { todayIsoDate } from '../utils/vaultLogic';
+import { sanitizeAssetUrl } from '../utils/assetUrlSanitizer';
 
 export {
   clearLocalVaultStorage,
@@ -72,6 +73,13 @@ export {
   type LocalFolderStatus,
 } from '../store/localFolderDb';
 
+export {
+  BLOCKED_ASSET_URL_EVENT,
+  isBlockedLocalFileUrl,
+  LOCAL_FILE_URL_WARNING,
+  sanitizeAssetUrl,
+} from '../utils/assetUrlSanitizer';
+
 export function createWorkspaceStudioData(
   defaultTab: 'photo' | 'film' = 'film'
 ): StudioWorkspaceData {
@@ -106,8 +114,25 @@ export function normalizeLoadedVault(raw: VaultDatabase): VaultDatabase {
     nextArk[u.id] = normalizeArkanyamonData(raw.arkanyamonData?.[u.id]);
   }
 
+  const nextSettings = mergeSettings(raw.settings);
+  if (nextSettings.background?.imageUrl) {
+    nextSettings.background = {
+      ...nextSettings.background,
+      imageUrl: sanitizeAssetUrl(nextSettings.background.imageUrl) || undefined,
+    };
+  }
+  if (nextSettings.perWorkspaceBackgrounds) {
+    const cleanedWsBgs: NonNullable<typeof nextSettings.perWorkspaceBackgrounds> = {};
+    for (const [k, bg] of Object.entries(nextSettings.perWorkspaceBackgrounds)) {
+      cleanedWsBgs[k] = bg?.imageUrl
+        ? { ...bg, imageUrl: sanitizeAssetUrl(bg.imageUrl) || undefined }
+        : bg;
+    }
+    nextSettings.perWorkspaceBackgrounds = cleanedWsBgs;
+  }
+
   return {
-    ...createEmptyVault(mergeSettings(raw.settings)),
+    ...createEmptyVault(nextSettings),
     ...raw,
     version: 4,
     activeUniverseId:
@@ -116,11 +141,27 @@ export function normalizeLoadedVault(raw: VaultDatabase): VaultDatabase {
         : universes[0]?.id || '',
     universes,
     folders: Array.isArray(raw.folders) ? raw.folders : [],
-    locations: Array.isArray(raw.locations) ? raw.locations : [],
+    locations: Array.isArray(raw.locations)
+      ? raw.locations.map((loc) =>
+          loc.coverImage ? { ...loc, coverImage: sanitizeAssetUrl(loc.coverImage) || undefined } : loc
+        )
+      : [],
     characterAvatars: Array.isArray(raw.characterAvatars) ? raw.characterAvatars : [],
-    notes: Array.isArray(raw.notes) ? raw.notes : [],
+    notes: Array.isArray(raw.notes)
+      ? raw.notes.map((n) => ({
+          ...n,
+          ...(n.coverImage ? { coverImage: sanitizeAssetUrl(n.coverImage) || undefined } : {}),
+          ...(n.customAvatarUrl
+            ? { customAvatarUrl: sanitizeAssetUrl(n.customAvatarUrl) || undefined }
+            : {}),
+        }))
+      : [],
     timelineEvents: Array.isArray(raw.timelineEvents) ? raw.timelineEvents : [],
-    maps: Array.isArray(raw.maps) ? raw.maps : [],
+    maps: Array.isArray(raw.maps)
+      ? raw.maps.map((m) =>
+          m.imageUrl ? { ...m, imageUrl: sanitizeAssetUrl(m.imageUrl) || undefined } : m
+        )
+      : [],
     genealogyTrees: Array.isArray(raw.genealogyTrees) ? raw.genealogyTrees : [],
     whiteboards: Array.isArray(raw.whiteboards) ? raw.whiteboards : [],
     standaloneTasks: Array.isArray(raw.standaloneTasks) ? raw.standaloneTasks : [],
@@ -134,7 +175,7 @@ export function normalizeLoadedVault(raw: VaultDatabase): VaultDatabase {
     studioData: nextStudio,
     galleryData: nextGallery,
     arkanyamonData: nextArk,
-    settings: mergeSettings(raw.settings),
+    settings: nextSettings,
   };
 }
 
