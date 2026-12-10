@@ -522,7 +522,7 @@ export function VfxMotionPanel({
   }, [activeEasing]);
 
   return (
-    <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0 overflow-hidden bg-[var(--cg-bg)] text-xs">
+    <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0 overflow-hidden bg-transparent text-xs">
       {/* Inline SVG filter for live chromatic aberration preview in VFX stage */}
       <svg className="absolute w-0 h-0 pointer-events-none" aria-hidden="true">
         <defs>

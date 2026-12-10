@@ -66,7 +66,7 @@ export function WorldBuildingView({
   onDeleteLocation,
 }: WorldBuildingViewProps) {
   return (
-    <div className="flex flex-col h-full min-h-0 bg-[var(--cg-bg)]">
+    <div className="flex flex-col h-full min-h-0 bg-transparent">
       <div className="px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center gap-1 shrink-0">
         {SUBTABS.map(({ id, label, icon: Icon }) => {
           const active = activeSubTab === id;

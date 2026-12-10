@@ -932,7 +932,7 @@ export function VisualNewView({
   };
 
   return (
-    <div className="h-full flex flex-col overflow-hidden bg-[var(--cg-bg)]">
+    <div className="h-full flex flex-col overflow-hidden bg-transparent">
       {/* Single Unified Mode & Project Bar */}
       <div className="px-3.5 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2">

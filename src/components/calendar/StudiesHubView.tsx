@@ -50,7 +50,7 @@ export function StudiesHubView({
   onNotify,
 }: StudiesHubViewProps) {
   return (
-    <div className="h-full flex flex-col bg-[var(--cg-bg)]">
+    <div className="h-full flex flex-col bg-transparent">
       {/* Clean top subtab bar */}
       <div className="px-5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center gap-1 overflow-x-auto shrink-0">
         {SUBTABS.map(({ id, label, icon: Icon }) => {

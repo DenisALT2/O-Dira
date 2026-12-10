@@ -285,7 +285,7 @@ export function DocumentsView({
   const rootDocs = filteredDocs.filter((d) => !d.folderId || !validFolderIds.has(d.folderId));
 
   return (
-    <div className="flex h-full min-h-0 bg-[var(--cg-bg)]">
+    <div className="flex h-full min-h-0 bg-transparent">
       {/* Left folder & document tree */}
       <aside
         className={`w-64 shrink-0 border-r border-[var(--cg-border)] bg-[var(--cg-sidebar)] flex flex-col min-h-0 transition-opacity duration-200 ${

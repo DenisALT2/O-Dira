@@ -805,7 +805,7 @@ export function ArkanyamonView({
   const showTopSubBar = tab !== 'mesa';
 
   return (
-    <div className="h-full flex flex-col overflow-hidden bg-[var(--cg-bg)] text-[var(--cg-ink)]">
+    <div className="h-full flex flex-col overflow-hidden bg-transparent text-[var(--cg-ink)]">
       {/* Single unified top bar (hidden when inside live Arena so battle gets max vertical space) */}
       {showTopSubBar && (
         <header className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)]/95 backdrop-blur-md flex flex-wrap items-center justify-between gap-3 shrink-0">

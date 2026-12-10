@@ -341,7 +341,7 @@ export function VisualEditView({
   };
 
   return (
-    <div className="h-full flex flex-col overflow-hidden bg-[var(--cg-bg)]">
+    <div className="h-full flex flex-col overflow-hidden bg-transparent">
       {/* Format-Aware Top Toolbar */}
       <div className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex flex-wrap items-center gap-2">

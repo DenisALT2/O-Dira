@@ -777,7 +777,7 @@ export function MoodBoardView({
   };
 
   return (
-    <div className="h-full flex flex-col overflow-hidden bg-[var(--cg-bg)]">
+    <div className="h-full flex flex-col overflow-hidden bg-transparent">
       {/* Top Milanote-style bar */}
       <div className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">

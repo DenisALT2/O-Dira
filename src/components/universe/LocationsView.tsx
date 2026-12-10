@@ -107,7 +107,7 @@ export function LocationsView({
   );
 
   return (
-    <div className="flex h-full min-h-0 bg-[var(--cg-bg)]">
+    <div className="flex h-full min-h-0 bg-transparent">
       <input
         ref={fileRef}
         type="file"

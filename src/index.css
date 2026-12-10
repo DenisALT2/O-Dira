@@ -266,9 +266,13 @@
   box-shadow: 0 0 0 3px var(--cg-accent-soft);
 }
 
-/* Custom background transparency & glass harmonization so chosen wallpapers/gradients show through */
-:root[data-cg-has-custom-bg="1"] main > div,
-:root[data-cg-has-custom-bg="1"] .odira-bg-stage {
+/* Workspace content transparency & glass harmonization so thematic SVGs and custom wallpapers/gradients show through */
+.odira-workspace-content,
+.odira-workspace-content > div {
+  background-color: transparent;
+}
+:root[data-cg-has-custom-bg="1"] .odira-workspace-content,
+:root[data-cg-has-custom-bg="1"] .odira-workspace-content > div {
   background-color: transparent !important;
 }
 :root[data-cg-has-custom-bg="1"] header,
@@ -280,12 +284,12 @@
 :root[data-cg-has-custom-bg="1"] .bg-white,
 :root[data-cg-has-custom-bg="1"] .dark\:bg-\[\#161B22\],
 :root[data-cg-has-custom-bg="1"] .bg-\[var\(--cg-surface\)\] {
-  background-color: color-mix(in srgb, var(--cg-surface) var(--cg-surface-alpha, 88%), transparent);
+  background-color: color-mix(in srgb, var(--cg-surface) var(--cg-surface-alpha, 84%), transparent);
   backdrop-filter: blur(var(--cg-surface-blur, 8px));
   -webkit-backdrop-filter: blur(var(--cg-surface-blur, 8px));
 }
 :root[data-cg-has-custom-bg="1"] .bg-\[\#F8F9FA\],
 :root[data-cg-has-custom-bg="1"] .dark\:bg-\[\#1B202A\],
 :root[data-cg-has-custom-bg="1"] .bg-\[var\(--cg-surface-soft\)\] {
-  background-color: color-mix(in srgb, var(--cg-surface-soft) var(--cg-surface-alpha, 84%), transparent);
+  background-color: color-mix(in srgb, var(--cg-surface-soft) var(--cg-surface-alpha, 80%), transparent);
 }

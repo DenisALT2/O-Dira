@@ -15,15 +15,19 @@ export type ThematicBackgroundContext =
 interface ThematicBackgroundProps {
   context: ThematicBackgroundContext;
   enabled?: boolean;
+  hasCustomBackground?: boolean;
 }
 
 /**
  * Pure lightweight SVG thematic background pattern renderer covering all 10
  * O-Dirã workspace contexts with zero raster assets or heavy runtime cost.
+ * Positioned as Layer 2 (z-[2]) above base theme and custom background layers,
+ * and strictly below workspace content (z-10).
  */
 export const ThematicBackground = memo(function ThematicBackground({
   context,
   enabled = true,
+  hasCustomBackground = false,
 }: ThematicBackgroundProps) {
   if (!enabled) return null;
 
@@ -32,7 +36,11 @@ export const ThematicBackground = memo(function ThematicBackground({
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 z-0 overflow-hidden select-none opacity-[0.045] dark:opacity-[0.055]"
+      className={`pointer-events-none absolute inset-0 z-[2] overflow-hidden select-none transition-opacity duration-300 ${
+        hasCustomBackground
+          ? 'opacity-[0.11] dark:opacity-[0.13]'
+          : 'opacity-[0.07] dark:opacity-[0.085]'
+      }`}
     >
       <svg className="w-full h-full text-[var(--cg-ink)]" xmlns="http://www.w3.org/2000/svg">
         <defs>

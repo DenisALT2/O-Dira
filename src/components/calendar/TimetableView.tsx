@@ -351,7 +351,7 @@ export function TimetableView({
   };
 
   return (
-    <div className="h-full overflow-y-auto bg-[var(--cg-bg)]">
+    <div className="h-full overflow-y-auto bg-transparent">
       <div className="max-w-6xl mx-auto px-6 py-7 space-y-5">
         {/* Header */}
         <div className="flex items-center justify-between gap-4">

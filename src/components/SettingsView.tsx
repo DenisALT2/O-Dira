@@ -570,7 +570,7 @@ export function SettingsView({
     : [];
 
   return (
-    <div className="h-full overflow-y-auto bg-[#F6F7F8] dark:bg-[#0E1116]">
+    <div className="h-full overflow-y-auto bg-transparent">
       <div className="max-w-5xl mx-auto px-5 sm:px-8 py-8 space-y-6">
         <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E2E5EA] dark:border-[#242A35]">
           <h1 className="font-editorial text-2xl font-semibold text-[#111827] dark:text-[#F8FAFC] tracking-tight">

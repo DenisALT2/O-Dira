@@ -279,7 +279,7 @@ export function GlobalChatView({
 
   if (!user) {
     return (
-      <div className="h-full flex items-center justify-center p-6 bg-[var(--cg-bg)]">
+      <div className="h-full flex items-center justify-center p-6 bg-transparent">
         <div className="max-w-md w-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-6 text-center space-y-4">
           <div className="w-11 h-11 rounded-xl bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] mx-auto flex items-center justify-center">
             <Users className="w-5 h-5" />
@@ -304,7 +304,7 @@ export function GlobalChatView({
   }
 
   return (
-    <div className="h-full flex flex-col bg-[var(--cg-bg)] overflow-hidden">
+    <div className="h-full flex flex-col bg-transparent overflow-hidden">
       {/* Barra superior do chat */}
       <div className="shrink-0 px-5 py-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">

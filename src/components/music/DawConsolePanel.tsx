@@ -674,7 +674,7 @@ export function DawConsolePanel({
   };
 
   return (
-    <div className="flex flex-col h-full bg-[var(--cg-bg)] text-xs">
+    <div className="flex flex-col h-full bg-transparent text-xs">
       {/* Transport & Sub-View Toolbar */}
       <div className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
