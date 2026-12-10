@@ -11,6 +11,11 @@ import {
   X,
 } from 'lucide-react';
 import { blobToDataUrl, isSafeHttpsUrl } from '../utils/formatters';
+import {
+  isBlockedLocalFileUrl,
+  LOCAL_FILE_URL_WARNING,
+  sanitizeAssetUrl,
+} from '../services/storageService';
 
 export interface ImportedMediaResult {
   name: string;
@@ -38,8 +43,8 @@ export function extractSafeImageUrls(rawText: string): string[] {
   const matches = rawText.match(/https:\/\/[^\s"'<>()]+/gi) || [];
   const unique = new Set<string>();
   for (const raw of matches) {
-    const cleaned = raw.replace(/[.,;]+$/, '');
-    if (!isSafeHttpsUrl(cleaned)) continue;
+    const cleaned = sanitizeAssetUrl(raw.replace(/[.,;]+$/, ''));
+    if (!cleaned || !isSafeHttpsUrl(cleaned)) continue;
     unique.add(cleaned);
   }
   return Array.from(unique);
@@ -83,6 +88,16 @@ export function MediaImportModal({
   if (!open) return null;
 
   const handleParsePins = () => {
+    const lines = pinInput
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.some((line) => isBlockedLocalFileUrl(line))) {
+      setError(LOCAL_FILE_URL_WARNING);
+      setParsedUrls([]);
+      setSelectedUrls(new Set());
+      return;
+    }
     const urls = extractSafeImageUrls(pinInput);
     const pinBoardUrls = urls.filter(
       (u) => /pinterest\.[^/]+\//i.test(u) && !/pinimg\.com/i.test(u)

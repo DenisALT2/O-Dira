@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { User } from 'firebase/auth';
+import { sanitizeAssetUrl } from '../../services/storageService';
 import {
   FileText,
   Gamepad2,
@@ -444,11 +445,13 @@ export function GlobalChatView({
                     </p>
                   )}
 
-                  {msg.kind === 'file' && (
+                  {msg.kind === 'file' && (() => {
+                    const safeAttachmentUrl = sanitizeAssetUrl(msg.attachmentDataUrl);
+                    return (
                     <div className="rounded-xl bg-[var(--cg-bg)]/80 border border-[var(--cg-border)] p-2.5 space-y-2">
-                      {msg.attachmentDataUrl && (
+                      {safeAttachmentUrl && (
                         <img
-                          src={msg.attachmentDataUrl}
+                          src={safeAttachmentUrl}
                           alt={msg.attachmentName || 'Anexo'}
                           className="max-h-56 rounded-lg object-contain mx-auto"
                         />
@@ -464,9 +467,9 @@ export function GlobalChatView({
                             </div>
                           )}
                         </div>
-                        {msg.attachmentDataUrl && (
+                        {safeAttachmentUrl && (
                           <a
-                            href={msg.attachmentDataUrl}
+                            href={safeAttachmentUrl}
                             download={msg.attachmentName || 'arquivo.jpg'}
                             className="px-2 py-1 rounded-md border border-[var(--cg-border)] text-[11px] hover:border-[var(--cg-accent)] whitespace-nowrap"
                           >
@@ -475,7 +478,8 @@ export function GlobalChatView({
                         )}
                       </div>
                     </div>
-                  )}
+                    );
+                  })()}
 
                   {msg.kind === 'game_invite' && msg.inviteGameId && (
                     <div className="rounded-xl bg-[var(--cg-bg)]/80 border border-[var(--cg-border)] p-3 flex flex-wrap items-center justify-between gap-2">

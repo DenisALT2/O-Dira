@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { sanitizeAssetUrl } from '../../services/storageService';
 import {
   BarChart3,
   Check,
@@ -257,10 +258,11 @@ export function ArkanyamonView({
   }, []);
 
   const playPreviewAudio = (url?: string) => {
-    if (!url) return;
+    const safeUrl = sanitizeAssetUrl(url);
+    if (!safeUrl) return;
     try {
       previewAudioRef.current?.pause();
-      const audio = new Audio(url);
+      const audio = new Audio(safeUrl);
       audio.volume = typeof data.audioVolume === 'number' ? data.audioVolume : 0.7;
       previewAudioRef.current = audio;
       void audio.play().catch(() => {
