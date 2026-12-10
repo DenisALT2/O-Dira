@@ -1,6 +1,6 @@
 # Arquitetura do O-DIRÃ
 
-O **O-DIRÃ** é um ecossistema criativo **local-first com sincronização em nuvem**, construído com **React 19**, **TypeScript** (tipagem estrita), **Vite 8**, **Tailwind CSS 4**, **Three.js** e **Firebase** (Auth + Firestore).
+O **O-DIRÃ** é um ecossistema criativo **local-first com sincronização em nuvem**, construído com **React 19**, **TypeScript** (tipagem estrita, zero `any`), **Vite 8**, **Tailwind CSS 4**, **Three.js** e **Firebase** (Auth + Firestore).
 
 ---
 
@@ -13,131 +13,128 @@ O-Dira/
 ├── package.json                  # Dependências enxutas (Vite ^8.3.0, esbuild ^0.28.0)
 ├── public/                       # Assets públicos (favicon.ico)
 └── src/
-    ├── App.tsx                   # Shell enxuto (~370 linhas) com carregamento lazy dos módulos e fundos SVG
+    ├── App.tsx                   # Shell enxuto com hierarquia isolada de 4 camadas de fundo e carregamento lazy
     ├── main.tsx                  # Ponto de entrada React + ErrorBoundary
-    ├── index.css                 # Tokens de tema (--cg-*) e estilos base Tailwind 4
+    ├── index.css                 # Tokens de tema (--cg-*), translucidez glassmorphism e estilos Tailwind 4
     ├── types/
     │   ├── index.ts              # Barrel de tipagem centralizada
-    │   ├── vault.ts              # VaultDatabase, Espaços, Módulos, Ativos, Grafo, Livros, Jogos, Timeline VFX
-    │   └── customization.ts      # Inspetor visual Alt+Clique (cor, borda, raio, opacidade, glassmorphism)
+    │   └── vault.ts              # VaultDatabase, AppSettings, Espaços, Módulos, Ativos, Grafo, Livros, Jogos, VFX
     ├── hooks/
     │   └── useVaultApp.ts        # Estado global do cofre, hidratação, sync Firebase/Pasta Local e CRUD
     ├── services/
-    │   ├── firebaseService.ts    # Facade: Auth Google, Firestore sync, Chat Global e upload/download em chunks de livros
-    │   ├── firebaseClient.ts     # Inicialização singleton Firebase App/Auth/Firestore
-    │   ├── firebaseAuth.ts       # Login Google e persistência de espaços/cofre na nuvem
-    │   ├── chatService.ts        # Chat Global em tempo real com anexos intermodulares e convites dos 14 jogos
-    │   ├── storageService.ts     # Facade: IndexedDB, Pasta Local (FS Access API), backup .json e limpeza de órfãos
+    │   ├── firebaseService.ts    # Auth Google, Firestore sync, Chat Global e upload/download em chunks de livros
+    │   ├── storageService.ts     # IndexedDB, Pasta Local (FS Access API), backup .json, órfãos e sanitizeAssetUrl
     │   └── crossModuleService.ts # Ativos intermodulares, Wiki-links [[...]], Backlinks e envio para a Galeria
     ├── store/
-    │   ├── vaultDb.ts            # IndexedDB do cofre estruturado (cosmografo_local_vault) + migrações
+    │   ├── vaultDb.ts            # IndexedDB estruturado (cosmografo_local_vault) + migrações
     │   ├── blobDb.ts             # IndexedDB de mídias/áudios/livros (tugura_blobs_v1) com cache LRU
     │   └── localFolderDb.ts      # File System Access API (odira-cofre.json + arquivos/)
     ├── components/
-    │   ├── CommandPalette.tsx    # Paleta global Ctrl+K (espaços, 6 módulos, notas, livros, galeria, faixas, 14 jogos, ações)
-    │   ├── ThematicBackground.tsx# 10 fundos vetoriais em SVG puro por contexto
-    │   ├── CustomizationProvider.tsx / CustomizationInspector.tsx # Modo Edição Alt+Clique global e nos workspaces
+    │   ├── ui/index.tsx          # Design System unificado (UiButton, UiInput, UiSelect, UiBadge, UiCard, UiTabs, UiModal)
+    │   ├── ContextMenu.tsx       # Menu de contexto global flutuante (Shift + Botão Direito preserva menu nativo)
+    │   ├── CommandPalette.tsx    # Paleta global Ctrl+K (espaços, 6 módulos, notas, livros, galeria, faixas, 14 jogos)
+    │   ├── ThematicBackground.tsx# 10 fundos vetoriais em SVG puro (Camada 2 z-[2])
+    │   ├── CustomizationProvider.tsx # Inspetor Alt+Clique (borderStyle, borderGlow, reset individual, fontes/glass)
+    │   ├── SettingsView.tsx      # 8 abas + 6 Temas Prontos Curados + Exportar/Importar Tema .json
     │   ├── ConfirmDialog.tsx     # Diálogo de confirmação reutilizável
-    │   ├── GlobalChatModal.tsx   # Chat Global em tempo real com anexos e convites
-    │   ├── SettingsModal.tsx     # Configurações Avançadas em 8 abas
-    │   └── <subpastas de UI>/    # Componentes especializados por domínio (visual, avatar, studio, wordcraft, library, universe, music, arkanyamon, casual, calendar)
+    │   └── <subpastas de UI>/    # Views especializadas (visual, avatar, studio, wordcraft, library, universe, music, arkanyamon, casual, calendar, chat)
     ├── modules/
     │   ├── visual/index.tsx      # Entry point lazy do Módulo Visual
-    │   ├── literario/index.tsx   # Roteador lazy do Módulo Literário (Biblioteca, Documentos, Worldbuilding, Personagens, Grafo)
+    │   ├── literario/index.tsx   # Roteador lazy do Módulo Literário
     │   ├── musico/index.tsx      # Entry point lazy do Módulo Músico
     │   ├── cinematico/index.tsx  # Entry point lazy do Módulo Cinemático
     │   ├── casual/
     │   │   ├── index.tsx         # Entry point lazy do Módulo Casual (Hub + 14 jogos)
-    │   │   └── games/            # Jogos clássicos/arcade modularizados (ChessGame, TicTacToeGame, MemoryGame, SnakeGame, DinoRunGame, TowerDefenseGame)
-    │   └── pontual/index.tsx     # Roteador do Módulo Pontual (Hoje, Calendário, Afazeres, Hub de Estudos)
-    ├── data/                     # Defaults de configuração, formatos de espaço/módulo e bibliotecas base
-    └── utils/                    # Lógica pura testável + suíte de testes unitários (*.test.ts)
+    │   │   └── games/            # Jogos clássicos/arcade modularizados (Chess, TicTacToe, Memory, Snake, DinoRun, TowerDefense)
+    │   └── pontual/index.tsx     # Roteador do Módulo Pontual
+    ├── data/                     # Defaults, 6 Temas Curados (CURATED_THEMES), formatos de espaço e bibliotecas base
+    └── utils/                    # Lógica pura testável (assetUrlSanitizer, musicLogic, fireWaterLogic, etc.) + 17 arquivos *.test.ts
 ```
 
 ---
 
-## 2. Fluxo Híbrido de Persistência (Local-First + Cloud Sync)
+## 2. Hierarquia de Camadas da Área de Trabalho & Persistência Híbrida
 
-O O-DIRÃ combina **4 camadas de armazenamento** coordenadas por [`useVaultApp.ts`](src/hooks/useVaultApp.ts), [`storageService.ts`](src/services/storageService.ts) e [`firebaseService.ts`](src/services/firebaseService.ts):
+### 2.1 Camadas de Fundo (`<main className="relative isolate bg-[var(--cg-bg)]">`)
+- **Camada 0 (Base):** Cor base do tema (`--cg-bg`).
+- **Camada 1 (`z-[1]`, `pointer-events-none`):** Fundo personalizado do espaço/módulo (cor sólida, gradiente ou imagem + blur + scrim).
+- **Camada 2 (`z-[2]`, `pointer-events-none`):** `ThematicBackground.tsx` em SVG puro acima da cor/gradiente/imagem base com contraste calibrado.
+- **Camada 3 (`z-10`, `bg-transparent`):** Conteúdo interativo dos 6 módulos, com painéis translúcidos (`backdrop-blur`) quando há fundo personalizado ativo.
 
-```text
-Estado React (useVaultApp)
-   │
-   ├──(debounce 120ms)──▶ IndexedDB Estruturado (`cosmografo_local_vault`)
-   │                         └── Espaços, notas, timelines, mapas, cenas 3D, jogos, preferências
-   │
-   ├──(sob demanda)─────▶ IndexedDB de Blobs (`tugura_blobs_v1`, cache LRU)
-   │                         └── Imagens da Galeria, PDFs/EPUBs, áudios WAV/WebM, modelos 3D, quadros da Lousa
-   │
-   ├──(debounce 1200ms)─▶ Pasta Local no PC (File System Access API)
-   │                         └── `odira-cofre.json` + subpasta `arquivos/` (sincronização direta em disco)
-   │
-   └──(auto-sync cloud)─▶ Firebase Firestore (`users/{uid}/...`)
-                             ├── `vault/meta` & `spaces/{spaceId}` (cofre e espaços)
-                             ├── `book_chunks/{bookId}_p_NNN` (upload/download fragmentado em chunks base64 de 520 KB, até 120 partes)
-                             └── `global_chat/*` (mensagens, anexos intermodulares e convites de jogo)
-```
-
-### Backups & Higiene
-- **Exportação / Restauração `.json`:** `exportVaultBackupJson` e `parseImportedVaultJson` em `storageService.ts`.
-- **Limpeza de Órfãos:** `collectReferencedBlobIds` varre galeria, livros, faixas, projetos de vídeo, mapas, personagens, cenas 3D (`externalBlobId`) e lousas; `pruneVaultOrphanBlobs` remove blobs não referenciados do IndexedDB.
+### 2.2 Persistência Híbrida e Segurança de Mídia
+- **IndexedDB Estruturado** (`cosmografo_local_vault`, debounce 120ms) + **IndexedDB de Blobs** (`tugura_blobs_v1`, LRU).
+- **Pasta Local no PC** (File System Access API: `odira-cofre.json` + `arquivos/`, debounce 1200ms).
+- **Firebase Cloud Sync** (`users/{uid}/vault/meta`, `spaces/{id}`, `book_chunks/{bookId}_p_NNN` em partes de 520 KB, e `global_chat/*`).
+- **Sanitização de URLs (`sanitizeAssetUrl`):** bloqueia `file://`, caminhos Windows (`C:\`, UNC) e POSIX (`/Users/`, `/home/`) exibindo aviso amigável global via evento `odira:blocked-asset-url`.
 
 ---
 
-## 3. Arquitetura dos 6 Módulos e Evoluções (Fase 5)
+## 3. Sistema Global de UI, Personalização & Menu de Contexto
 
-### 3.1 Módulo Visual (`src/modules/visual`)
-- **MoodBoard (Milanote / Miro):** guias magnéticas de alinhamento (snap guides), seleção múltipla por caixa de arraste (marquee), setas conectoras com rótulos editáveis, quadros/seções redimensionáveis (`frames`) e minimapa interativo.
-- **Criador de Personagens SVG (Picrew / Gacha Life 2):** ajuste fino por camada (`layerTransforms`: X/Y, escala, rotação, inclinação e espelhamento assimétrico), paletas harmônicas coordenadas, presets rápidos e aleatorizador inteligente. Exporta para a Galeria e vincula-se às fichas do Literário.
-- **PhotoCraft & Pintura (Krita / Photoshop):** modos de mesclagem reais (`source-over`, `multiply`, `screen`, `overlay`), opacidade/visibilidade por camada, estabilizador de traço, espelhamento simétrico em tempo real e camadas de ajuste não-destrutivas (Brilho/Contraste, Matiz/Saturação).
-- **VectorCraft (Illustrator / Inkscape):** edição de nós com alças Bézier visíveis, operações booleanas (unir/subtrair formas), alinhamento de objetos e exportação limpa em `.svg` ou `.png` transparente.
-- **Estúdio 3D (PoseMy.art):** Manequim Escultórico Articulado 100% procedural em Three.js (estilos Realista, Anime, Animal e Geométrico), pose direta nos membros, FK, controle individual dos 5 dedos por mão, gizmos visuais de rotação/translação, presets de câmera + FOV, 3 luzes de estúdio (Key/Fill/Rim com temperatura em Kelvin e intensidade), botão **Espelhar Pose** (1 clique) e exportação de mapas **Render PNG, OpenPose, Depth Map, Normal Map e Canny Edges**, com `dispose` completo de geometrias/materiais/renderers.
-
-### 3.2 Módulo Literário (`src/modules/literario`)
-- **WordCraft (Notion / Obsidian / Google Docs):** menu de comandos por barra (`/`), atalhos Markdown (`#`, `-`, `>`, `[]`), Wiki-links (`[[Nome]]`) com autocompletar intermodular via `crossModuleService`, barra de status editorial (palavras, caracteres, páginas estimadas e tempo de leitura) e Modo Foco / Máquina de Escrever.
-- **Biblioteca:** estantes personalizadas, leitor de PDF/EPUB/TXT/MD com anotações, progresso automático de leitura, marca-páginas coloridos, extração rápida de trechos destacados para notas do WordCraft e sincronização fragmentada em chunks no Firestore.
-- **Worldbuilding (WorldAnvil):** Mapas Interativos com régua de distância entre dois pontos, camadas alternáveis (Político, Relevo, Rotas) e popover de pré-visualização no hover de alfinetes; Cronologia com eras paralelas e filtros por personagem/local.
-- **Personagens & Grafo Intermodular (Obsidian):** painel de **Backlinks** no rodapé das fichas e documentos; Grafo com modo **Grafo Local** (1 ou 2 graus de conexão), agrupamento por cores de módulo e física estabilizada sem sobreposição de rótulos.
-
-### 3.3 Módulo Músico (`src/modules/musico`)
-- **Sequenciador (FL Studio):** matriz de 16 passos com controle de **Swing**, seletor de escala musical (Maior, Menor, Pentatônica, Lo-fi), volume e pan individuais por trilha, exportação `.wav` e envio direto ao SoundCraft.
-- **SoundCraft (Audacity):** importação MP3/WAV/OGG e gravação via microfone, **fade-in / fade-out** arrastáveis nas pontas da onda, normalização automática de ganho (-1 dBFS), controle de pitch/velocidade, pré-escuta em loop e EQ de 3 bandas.
-- **DAW Multipista & Álbuns em Vinil:** régua de compassos com snap na grade, automação de volume por faixa, controles **Solo (S)** e **Mute (M)** e braço/agulha animado (`VinylTonearmSvg`) sincronizado com play/pause no toca-discos.
-
-### 3.4 Módulo Cinemático (`src/modules/cinematico`)
-- **FilmCraft Timeline (CapCut):** snapping magnético entre cortes e playhead, ferramenta lâmina (`B`) para dividir clipes, velocidade de reprodução (`0.5x` a `4x`), estilos pré-prontos de legendas dinâmicas e exportação em WebM com liberação de `MediaRecorder`, `requestAnimationFrame` e `ObjectURL`.
-- **Motion & VFX (After Effects):** curvas de interpolação nos keyframes (`Linear`, `Ease In`, `Ease Out`, `Ease In-Out`) com pré-visualização da curva, alças transformáveis diretamente sobre o canvas (escala, rotação e âncora) e pilha de filtros em tempo real (vinheta, aberração cromática, desfoque, grão de filme e LUTs de cor).
-
-### 3.5 Módulo Casual (`src/modules/casual`)
-- **Hub Sala de Jogos:** carregamento lazy dos 14 jogos divididos em **Destaques (1–4)** e **Arcade, Estratégia & Tabuleiro (5–14)**, com recordes e retorno rápido.
-- **Arkanyamon TCG:** curva de essência/custo no construtor de baralhos, brilho holográfico 3D ao inclinar cartas raras, histórico compacto de jogadas na Arena 2P e oponente Bot solo.
-- **Pocket Routes (Kanto 151):** indicador de efetividade de tipo em batalha, encontros Shiny raros com estrela na Pokédex, barra de progresso de captura por rota e gerenciamento de equipe ativa (até 6 Pokémon) + armazenamento no PC.
-- **Fogo & Água:** física refinada em `fireWaterLogic.ts` com *coyote time* e *jump buffering*, gemas elementais com classificação por tempo/coleta e partículas de água/lava.
-- **Minecraft 3D:** hotbar de 9 slots (`1`–`9`), ciclo dia/noite, contorno wireframe no bloco mirado, salvamento/carregamento de mundos no armazenamento local e `dispose` seguro do renderer Three.js.
-- **Portaria D.D.D.:** carimbos físicos animados (**APROVADO** / **NEGADO**), comparação de foto lado a lado com a Pasta de Moradores e modo Lupa para pistas sutis (manchas de tinta/borrão no selo e divergências de ID).
-- **FNAF UCN (+ Crie sua Pizzaria):** breakdown de drenagem de energia por sistema (Portas, Duto, Câmeras), estática visual CCTV com scanlines e burst ao trocar de câmera, seletor de IA `0–20` por animatrônico com recorde UCN e fechamento seguro do `AudioContext` no unmount.
-- **Xadrez & Clássicos:** notação algébrica do histórico de lances, peças capturadas com saldo de material e destaques visuais de xeque e último movimento.
-
-### 3.6 Módulo Pontual (`src/modules/pontual`)
-- **Início & Calendário (Samsung Calendar):** alternância entre visão Mensal, Semanal e Agenda Diária, barras contínuas para eventos de múltiplos dias e contagem regressiva para próximas Provas e Entregas.
-- **Afazeres (TickTick / Notion):** Timer Pomodoro integrado (`25/5 min`) vinculável a qualquer tarefa, subtarefas recolhíveis e filtros `Para Hoje / Atrasados / Sem Prazo`.
-- **Hub de Estudos & Lousa (Excalidraw):** quadro infinito com pan/zoom suave, traço vetorial suavizado, formas geométricas rápidas (retângulo, círculo, seta), post-its, texto livre e exportação direta para a Galeria ou Materiais de Estudo; destaque automático da aula atual/próxima em Horários e Professores.
+- **Design System (`src/components/ui/index.tsx`):** `UiButton`, `UiInput`, `UiSelect`, `UiBadge`, `UiCard`, `UiTabs`, `UiModal` com alturas e estados padronizados.
+- **Temas Prontos Curados (1 clique):** *Obsidian Padrão, Cosmos Roxo, Pergaminho Quente, Cyber Neon, Estúdio Claro* e *Alto Contraste*, além de fontes separadas (Títulos vs Interface), escala global de espaçamento (`Compacto / Padrão / Confortável`), slider de desfoque *glassmorphism* (0–24px) e **Exportar / Importar Tema `.json`**.
+- **Inspetor `Alt + Clique`:** inclui `borderStyle` (`solid / dashed / double`), brilho externo na borda (`borderGlow`) e botão de reset individual por elemento.
+- **Menu de Contexto Global (`ContextMenu.tsx`):** menu flutuante sensível ao contexto em Sidebar, Visual, Literário, Músico, Cinemático e Pontual (segure **`Shift + Botão Direito`** para acessar o menu nativo do navegador).
 
 ---
 
-## 4. Atalhos de Teclado
+## 4. Arquitetura dos 6 Módulos
+
+### 4.1 Módulo Visual (`src/modules/visual`)
+- **MoodBoard, PhotoCraft & VectorCraft:** zoom centrado na posição do cursor (`onWheel`), histórico visual navegável (`Ctrl+Z/Y`), guias magnéticas, seleção por marquee, modos de mesclagem, estabilizador, simetria, edição Bézier/booleanas e menus de contexto.
+- **Estúdio 3D (`Visual3DView.tsx`):** Manequim Escultórico Articulado procedural otimizado — arraste de ossos/gizmos desacoplado do React `setState` via `useRef` (`jointPivotMapRef`), `pixelRatio` adaptativo (`<= 1.5`, `0.85` durante movimento), *contact shadow* leve no chão, malhas de 12–16 segmentos com normais suavizadas, `dispose()` completo no unmount, `OrbitControls` responsivo (`dampingFactor = 0.12`), 3 luzes Kelvin, espelhar pose e mapas Render PNG / OpenPose / Depth / Normal / Canny.
+- **Criador de Avatar (`AvatarSvg.tsx` / `CharacterStudioView.tsx`):** desenho cartunesco proporcional sobre âncoras anatômicas rígidas (`AVATAR_ANCHORS`), *line-art* uniforme, *cel-shading* suave, brilhos duplos nos olhos, UI compacta com miniaturas SVG e gerador harmônico.
+
+### 4.2 Módulo Literário (`src/modules/literario`)
+- **WordCraft:** menu `/`, atalhos Markdown, `[[wiki-links]]` com **popover de pré-visualização no hover**, **meta diária de palavras** com barra de progresso, **templates de 1 clique** (Capítulo, Ficha, Cena/Roteiro, Pesquisa), Modo Foco e menu de contexto.
+- **Biblioteca:** leitor PDF/EPUB/TXT/MD com worker Vite (`?url`), anotações, **busca interna por texto com destaque e salto de página**, progresso automático, marcadores coloridos, extração de trechos e sync em chunks no Firestore.
+- **Worldbuilding, Personagens & Grafo:** Mapas com régua/camadas/popover, Cronologia paralela, Backlinks e Grafo Local (1–2 graus).
+
+### 4.3 Módulo Músico (`src/modules/musico`)
+- **Estúdio separado em 3 abas dedicadas:**
+  1. **Sequenciador:** matriz de 16 passos, BPM, Swing, Escalas musicais, **5 presets** (*Lo-fi, House, Trap, Synthwave, Chiptune*), volume/pan por canal, exportação `.WAV` e envio direto para SoundCraft ou DAW.
+  2. **SoundCraft (Estúdio de Áudio):** importação MP3/WAV/OGG, gravação WebM, forma de onda interativa, aparar, fade-in/out, normalização PCM, EQ de 3 bandas e salvamento em Álbum Vinil ou Pasta de SFX.
+  3. **DAW Multipista & Piano-Roll:** régua de compassos com snap, Solo (`S`), Mute (`M`), automação de volume e importação direta do Sequenciador/SoundCraft/Álbuns.
+- **Menu de contexto** em canais, faixas, SoundCraft, DAW e discos de vinil (com braço animado `VinylTonearmSvg`).
+
+### 4.4 Módulo Cinemático (`src/modules/cinematico`)
+- **FilmCraft:** *scrubbing* contínuo via `requestAnimationFrame` + pointer capture, snapping magnético, lâmina (`B`), velocidade `0.5x–4x`, **4 presets de títulos animados**, transições entre clipes (*Corte seco, Fade, Dissolve, Wipe*), **VU meter estéreo animado**, curvas de easing nos keyframes, alças no canvas, pilha de VFX/LUTs, menu de contexto nos clipes e exportação WebM.
+
+### 4.5 Módulo Casual (`src/modules/casual` — 14 Jogos)
+1. **Arkanyamon TCG:** molduras por raridade + holográfico 3D no cursor, partículas elementais na Arena 2P, histórico visual de turnos e Bot tático.
+2. **Pocket Routes (Kanto 151):** cenários ilustrados em SVG por bioma, animação em 3 estágios de Pokébola/captura, barras de HP/XP suaves, efetividade de tipo, Shiny, equipe 6 + Box PC.
+3. **Fogo & Água:** **8 fases** (incluindo portais elementais, botões temporizados e plataformas móveis), física com *coyote time*/*jump buffering*, brilho dinâmico e ranking de 1–3 estrelas.
+4. **Minecraft 3D:** texturas procedurais `CanvasTexture`, **4 biomas**, névoa `THREE.FogExp2` sincronizada com dia/noite, partículas ao quebrar/colocar blocos, hotbar `1–9` e múltiplos slots salvos.
+5. **Sandbox Ragdoll:** 3 cenários temáticos, ondas de choque + screen shake, molas/turbinas, rastros e **Bullet Time `0.35x`**.
+6. **Portaria D.D.D.:** selo D.D.D. SVG, validades, anomalias sob a Lupa, comparação lado a lado de moradores e carimbos físicos animados.
+7. **Xadrez:** 3 temas de tabuleiro (*Madeira Nobre, Mármore, Neon*), relógio opcional (*Blitz 5+0 / Rápido 10+0 / Livre*), notação algébrica e 3 níveis de IA.
+8. **Snake:** cobra articulada mirando a fruta, rastro luminoso, fruta dourada cronometrada e 3 modos (*Clássico, Sem Paredes, Progressivo*).
+9. **Dino Run:** paralaxe multicamada com ciclo dia/noite e estrelas, power-ups (*Escudo* e *Ímã*) e loja de skins.
+10. **Jogo da Velha:** traços neon animados, indicador `SUMIRÁ` no Modo Infinito, tabuleiro `3×3` ou `4×4` e 3 níveis de IA.
+11. **Jogo da Memória:** virada 3D (`rotateY`), 4 baralhos ilustrados, multiplicador de combo e modo *Contra o Relógio*.
+12. **Tower Defense:** caminhos texturizados, 4 torres evoluíveis (*Arqueira, Canhão, Criogênica, Tesla*), raio de alcance, rastros e chefes.
+13. **FNAF UCN + Pizzaria:** estática CCTV em `<canvas>`, iluminação dramática, IA `0–20` com recorde UCN e clientes animados + 6 decorações no *Crie sua Pizzaria*.
+14. **Campo Minado:** relevo 3D, bandeiras animadas, explosão em cadeia radial, *Zero Guess* no 1º clique e recordes por dificuldade.
+
+### 4.6 Módulo Pontual (`src/modules/pontual`)
+- **Calendário:** visões Mensal/Semanal/Agenda, **arrastar e soltar (Drag & Drop)** compromissos entre dias/horários, contagem regressiva e menu de contexto.
+- **Afazeres:** Timer Pomodoro integrado (`25/5 min`), **Resumo Semanal** de tarefas/foco com gráfico de 7 dias, subtarefas recolhíveis e menu de contexto.
+- **Hub de Estudos & Lousa:** Lousa infinita estilo Excalidraw com exportação para Galeria/Estudos, modo de revisão rápida (**Flashcards** gerados dos materiais) e destaque da aula atual/próxima.
+
+---
+
+## 5. Atalhos de Teclado
 
 | Contexto | Atalho | Ação |
 | --- | --- | --- |
-| **Global** | `Ctrl + K` / `Cmd + K` | Abrir Paleta de Comandos global |
-| **Global** | `Ctrl + Shift + N` | Criar novo documento / nota rápida |
-| **Global & Workspaces** | `Alt + Clique` | Abrir Inspetor de Customização visual do elemento |
-| **WordCraft (Literário)** | `/` | Abrir menu de inserção rápida de blocos |
-| **WordCraft (Literário)** | `[[` | Autocompletar Wiki-links intermodulares |
-| **WordCraft (Literário)** | `#`, `-`, `>`, `[]` | Atalhos Markdown de cabeçalho, lista, citação e tarefa |
-| **PhotoCraft (Visual)** | `B` / `E` / `G` / `I` | Pincel / Borracha / Balde / Conta-gotas |
-| **PhotoCraft (Visual)** | `Ctrl + Z` / `Ctrl + Y` | Desfazer / Refazer traço |
+| **Global** | `Ctrl + K` / `Cmd + K` | Paleta de Comandos global |
+| **Global** | `Ctrl + Shift + N` | Novo documento / nota rápida |
+| **Global** | `Alt + Clique` | Inspetor visual de customização |
+| **Global** | `Botão Direito` / `Shift + Botão Direito` | Menu de contexto O-DIRÃ / Menu nativo do navegador |
+| **Estúdio 3D (Visual)** | `R` / `G` / `M` | Centralizar câmera / Alternar gizmo / Espelhar pose |
+| **PhotoCraft (Visual)** | `B` / `E` / `G` / `I` / `Ctrl+Z/Y` | Pincel / Borracha / Balde / Conta-gotas / Desfazer-Refazer |
+| **WordCraft (Literário)** | `/` · `[[` · `# - > []` | Menu de blocos · Wiki-links · Atalhos Markdown |
 | **FilmCraft (Cinemático)** | `B` | Ferramenta Lâmina (dividir clipe no playhead) |
 | **Minecraft 3D (Casual)** | `1` – `9` | Selecionar slot da hotbar |
 | **FNAF UCN (Casual)** | `A` / `D` / `W` / `F` / `Espaço` | Porta E / Porta D / Duto / Máscara / Câmeras |
-| **Lousa (Pontual)** | `Espaço + Arrastar` / `Roda do mouse` | Pan e Zoom suave no quadro infinito |
+| **Lousa (Pontual)** | `Espaço + Arrastar` / `Roda` | Pan e Zoom no quadro infinito |

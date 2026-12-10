@@ -1,40 +1,56 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ArrowUpCircle,
-  FastForward,
-  Pause,
-  Play,
-  RotateCcw,
-  Shield,
-  Shuffle,
-  Sparkles,
-  Trash2,
-  Volume2,
-  VolumeX,
-  Zap,
-} from 'lucide-react';
-import {
-  buildWaveEnemies,
-  canPlaceTowerAt,
-  DINO_SKINS,
-  generateRandomTdPath,
-  generateTdTrees,
-  getTowerUpgradeStats,
-  TD_DIFFICULTY_SPECS,
-  TD_ENEMY_SPECS,
-  TD_MAP_SIZE_SPECS,
-  TD_TOWER_SPECS,
-  type TdDifficulty,
-  type TdEnemyKind,
-  type TdMapSize,
-  type TowerKind,
-} from '../../../utils/casualGamesLogic';
-import { casualSfx, isCasualAudioMuted, setCasualAudioMuted } from '../../../utils/casualAudio';
-
+import React, { useEffect, useRef, useState } from 'react';
+import { Magnet, Shield, Sparkles } from 'lucide-react';
+import { DINO_SKINS } from '../../../utils/casualGamesLogic';
+import { casualSfx } from '../../../utils/casualAudio';
 
 // ========================
-// 2. DINO RUN PREMIUM (Double Jump + Duck, Pterodactyls, Golden Feathers, Shield, Day/Night Sky)
+// 9. DINO RUN PREMIUM (Paralaxe Multi-Camada, Dia/Noite c/ Estrelas, Corrida/Agachar, Escudo & Ímã, Skins)
 // ========================
+interface CloudLayerItem {
+  x: number;
+  y: number;
+  w: number;
+  speedMult: number;
+}
+
+interface StarItem {
+  x: number;
+  y: number;
+  r: number;
+  phase: number;
+}
+
+interface Obstacle {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  kind: 'cactus_s' | 'cactus_t' | 'cactus_double' | 'ptero';
+  wing: number;
+}
+
+interface Pickup {
+  x: number;
+  y: number;
+  kind: 'feather' | 'shield' | 'magnet';
+}
+
+interface ScorePopup {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  life: number;
+}
+
+function lerpColor(a: [number, number, number], b: [number, number, number], t: number): string {
+  const clamped = Math.max(0, Math.min(1, t));
+  const r = Math.round(a[0] + (b[0] - a[0]) * clamped);
+  const g = Math.round(a[1] + (b[1] - a[1]) * clamped);
+  const bl = Math.round(a[2] + (b[2] - a[2]) * clamped);
+  return `rgb(${r}, ${g}, ${bl})`;
+}
+
 export function DinoRunPanel({
   bestScore,
   unlockedSkins,
@@ -52,6 +68,7 @@ export function DinoRunPanel({
   const [phase, setPhase] = useState<'title' | 'playing' | 'gameover'>('title');
   const [score, setScore] = useState(0);
   const [hasShield, setHasShield] = useState(false);
+  const [magnetSec, setMagnetSec] = useState(0);
 
   const skinRef = useRef(DINO_SKINS.find((s) => s.id === selectedSkinId) || DINO_SKINS[0]);
   const phaseRef = useRef(phase);
@@ -89,21 +106,46 @@ export function DinoRunPanel({
     let jumpsLeft = 2;
     let ducking = false;
     let shield = false;
+    let magnetTimer = 0;
     let invuln = 0;
     let speed = 340;
     let distScore = 0;
     let spawnCooldown = 1.1;
-    let bonusCooldown = 3.2;
+    let bonusCooldown = 2.6;
     let groundOffset = 0;
-    let mountainOffset = 0;
+    let farMountainOffset = 0;
+    let nearHillOffset = 0;
+    let runDustTimer = 0;
     let hitstop = 0;
 
-    type Obstacle = { x: number; y: number; w: number; h: number; kind: 'cactus_s' | 'cactus_t' | 'ptero'; wing: number };
-    type Pickup = { x: number; y: number; kind: 'feather' | 'shield' };
     let obstacles: Obstacle[] = [];
     let pickups: Pickup[] = [];
+    let popups: ScorePopup[] = [];
 
-    const dust = Array.from({ length: 24 }, () => ({ active: false, x: 0, y: 0, vx: 0, vy: 0, life: 0, color: '#CBD5E1' }));
+    const stars: StarItem[] = Array.from({ length: 42 }, (_, idx) => ({
+      x: ((idx * 173 + 31) % (W - 20)) + 10,
+      y: ((idx * 89 + 17) % 135) + 12,
+      r: idx % 5 === 0 ? 1.8 : 1.1,
+      phase: idx * 0.9,
+    }));
+
+    const clouds: CloudLayerItem[] = [
+      { x: 90, y: 44, w: 68, speedMult: 0.06 },
+      { x: 270, y: 68, w: 84, speedMult: 0.085 },
+      { x: 470, y: 38, w: 62, speedMult: 0.055 },
+      { x: 640, y: 74, w: 92, speedMult: 0.095 },
+    ];
+
+    const dust = Array.from({ length: 32 }, () => ({
+      active: false,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      life: 0,
+      color: '#CBD5E1',
+    }));
+
     const spawnDust = (x: number, y: number, color = '#CBD5E1', count = 6) => {
       let n = 0;
       for (const p of dust) {
@@ -111,9 +153,9 @@ export function DinoRunPanel({
           p.active = true;
           p.x = x;
           p.y = y;
-          p.vx = -60 - Math.random() * 80;
-          p.vy = -25 - Math.random() * 55;
-          p.life = 0.28 + Math.random() * 0.2;
+          p.vx = -65 - Math.random() * 85;
+          p.vy = -22 - Math.random() * 58;
+          p.life = 0.28 + Math.random() * 0.22;
           p.color = color;
           n++;
           if (n >= count) break;
@@ -127,15 +169,18 @@ export function DinoRunPanel({
       jumpsLeft = 2;
       ducking = false;
       shield = false;
+      magnetTimer = 0;
       invuln = 0;
       speed = 350;
       distScore = 0;
       spawnCooldown = 0.95;
-      bonusCooldown = 2.8;
+      bonusCooldown = 2.4;
       obstacles = [];
       pickups = [];
+      popups = [];
       setScore(0);
       setHasShield(false);
+      setMagnetSec(0);
       setPhase('playing');
       casualSfx.match();
     };
@@ -182,14 +227,28 @@ export function DinoRunPanel({
       if (hitstop > 0) {
         hitstop -= dt;
       } else if (phaseRef.current === 'playing') {
-        speed = Math.min(690, speed + dt * 11);
+        speed = Math.min(710, speed + dt * 11);
         distScore += dt * 16;
-        groundOffset = (groundOffset + speed * dt) % 40;
-        mountainOffset = (mountainOffset + speed * 0.16 * dt) % 260;
-        if (invuln > 0) invuln -= dt;
+        groundOffset = (groundOffset + speed * dt) % 48;
+        farMountainOffset = (farMountainOffset + speed * 0.11 * dt) % 280;
+        nearHillOffset = (nearHillOffset + speed * 0.26 * dt) % 220;
 
-        const dinoH = ducking && jumpsLeft === 2 ? 28 : 46;
-        const dinoW = ducking && jumpsLeft === 2 ? 44 : 34;
+        for (const cl of clouds) {
+          cl.x -= speed * cl.speedMult * dt;
+          if (cl.x + cl.w < -20) {
+            cl.x = W + 30 + Math.random() * 80;
+            cl.y = 32 + Math.random() * 58;
+          }
+        }
+
+        if (invuln > 0) invuln -= dt;
+        if (magnetTimer > 0) {
+          magnetTimer = Math.max(0, magnetTimer - dt);
+        }
+
+        const isGrounded = jumpsLeft === 2;
+        const dinoH = ducking && isGrounded ? 28 : 46;
+        const dinoW = ducking && isGrounded ? 44 : 34;
 
         dinoVy += 1550 * dt;
         dinoY += dinoVy * dt;
@@ -203,13 +262,22 @@ export function DinoRunPanel({
           jumpsLeft = 2;
         }
 
+        // Running / ducking footstep dust
+        if (jumpsLeft === 2) {
+          runDustTimer -= dt;
+          if (runDustTimer <= 0) {
+            runDustTimer = ducking ? 0.08 : 0.14;
+            spawnDust(86, GROUND_Y - 2, ducking ? '#FDE68A' : '#94A3B8', 1);
+          }
+        }
+
         // Spawn obstacles
         spawnCooldown -= dt;
         if (spawnCooldown <= 0) {
-          spawnCooldown = Math.max(0.68, 1.45 - speed / 1000) + Math.random() * 0.45;
+          spawnCooldown = Math.max(0.65, 1.44 - speed / 1000) + Math.random() * 0.42;
           const r = Math.random();
-          if (distScore > 80 && r < 0.34) {
-            const high = Math.random() < 0.5;
+          if (distScore > 70 && r < 0.34) {
+            const high = Math.random() < 0.55;
             obstacles.push({
               x: W + 30,
               y: high ? GROUND_Y - 62 : GROUND_Y - 36,
@@ -218,21 +286,27 @@ export function DinoRunPanel({
               kind: 'ptero',
               wing: 0,
             });
-          } else if (r < 0.68) {
+          } else if (r < 0.58) {
             obstacles.push({ x: W + 30, y: GROUND_Y - 40, w: 30, h: 40, kind: 'cactus_s', wing: 0 });
-          } else {
+          } else if (r < 0.8) {
             obstacles.push({ x: W + 30, y: GROUND_Y - 56, w: 26, h: 56, kind: 'cactus_t', wing: 0 });
+          } else {
+            obstacles.push({ x: W + 30, y: GROUND_Y - 44, w: 46, h: 44, kind: 'cactus_double', wing: 0 });
           }
         }
 
-        // Spawn golden feathers & shields
+        // Spawn golden feathers, shields & point magnets
         bonusCooldown -= dt;
         if (bonusCooldown <= 0) {
-          bonusCooldown = 4.0 + Math.random() * 3.5;
+          bonusCooldown = 2.9 + Math.random() * 2.4;
+          const roll = Math.random();
+          let kind: Pickup['kind'] = 'feather';
+          if (!shield && roll < 0.22) kind = 'shield';
+          else if (magnetTimer <= 0 && roll >= 0.22 && roll < 0.44) kind = 'magnet';
           pickups.push({
             x: W + 40,
-            y: GROUND_Y - 75 - Math.random() * 45,
-            kind: !shield && Math.random() < 0.35 ? 'shield' : 'feather',
+            y: GROUND_Y - 68 - Math.random() * 56,
+            kind,
           });
         }
 
@@ -260,6 +334,7 @@ export function DinoRunPanel({
               casualSfx.defeat();
               const finalScore = Math.floor(distScore);
               setScore(finalScore);
+              setMagnetSec(0);
               onRecordScoreRef.current(finalScore);
               setPhase('gameover');
               break;
@@ -268,19 +343,43 @@ export function DinoRunPanel({
         }
         obstacles = obstacles.filter((o) => o.x > -80);
 
-        // Step pickups
+        // Step pickups (with active Magnet attraction!)
+        const dinoCenterX = 84 + dinoW / 2;
+        const dinoCenterY = dinoY + dinoH / 2;
         for (const pk of pickups) {
-          pk.x -= speed * dt;
-          if (Math.hypot(pk.x - (84 + dinoW / 2), pk.y - (dinoY + dinoH / 2)) < 28) {
+          if (magnetTimer > 0 && pk.kind === 'feather') {
+            const dx = dinoCenterX - pk.x;
+            const dy = dinoCenterY - pk.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist < 260 && dist > 1) {
+              pk.x += (dx / dist) * 520 * dt;
+              pk.y += (dy / dist) * 520 * dt;
+            } else {
+              pk.x -= speed * dt;
+            }
+          } else {
+            pk.x -= speed * dt;
+          }
+
+          if (Math.hypot(pk.x - dinoCenterX, pk.y - dinoCenterY) < 30) {
             if (pk.kind === 'shield') {
               shield = true;
               setHasShield(true);
               casualSfx.match();
               spawnDust(pk.x, pk.y, '#38BDF8', 12);
+              popups.push({ x: pk.x, y: pk.y - 10, text: 'ESCUDO!', color: '#38BDF8', life: 0.85 });
+            } else if (pk.kind === 'magnet') {
+              magnetTimer = 8.0;
+              setMagnetSec(8);
+              casualSfx.match();
+              spawnDust(pk.x, pk.y, '#F472B6', 14);
+              popups.push({ x: pk.x, y: pk.y - 10, text: 'ÍMÃ 8s!', color: '#F472B6', life: 0.9 });
             } else {
-              distScore += 50;
+              const bonus = magnetTimer > 0 ? 75 : 50;
+              distScore += bonus;
               casualSfx.gem();
               spawnDust(pk.x, pk.y, '#FDE047', 10);
+              popups.push({ x: pk.x, y: pk.y - 8, text: `+${bonus}`, color: '#FDE047', life: 0.75 });
             }
             pk.x = -200;
           }
@@ -291,10 +390,11 @@ export function DinoRunPanel({
         if (scoreTick >= 0.08) {
           scoreTick = 0;
           setScore(Math.floor(distScore));
+          setMagnetSec(Math.ceil(magnetTimer));
         }
       }
 
-      // Dust particles
+      // Dust & popups
       for (const p of dust) {
         if (!p.active) continue;
         p.life -= dt;
@@ -302,77 +402,196 @@ export function DinoRunPanel({
         p.y += p.vy * dt;
         if (p.life <= 0) p.active = false;
       }
+      popups = popups.filter((pp) => {
+        pp.life -= dt;
+        pp.y -= 34 * dt;
+        return pp.life > 0;
+      });
 
-      // Sky gradient shifts smoothly Day -> Sunset -> Night as score climbs
-      const cycle = Math.floor(distScore / 260) % 3;
-      const sky = ctx.createLinearGradient(0, 0, 0, H);
-      if (cycle === 0) {
-        sky.addColorStop(0, '#0F172A');
-        sky.addColorStop(1, '#1E293B');
-      } else if (cycle === 1) {
-        sky.addColorStop(0, '#3B1830');
-        sky.addColorStop(1, '#7C2D12');
+      // === MULTI-LAYER PARALLAX SKY (Smooth Day -> Sunset -> Night Cycle) ===
+      const cyclePos = (distScore / 260) % 3; // 0..1 Day, 1..2 Sunset, 2..3 Night
+      const dayTop: [number, number, number] = [28, 78, 128];
+      const dayBot: [number, number, number] = [56, 132, 178];
+      const sunsetTop: [number, number, number] = [66, 26, 62];
+      const sunsetBot: [number, number, number] = [180, 74, 34];
+      const nightTop: [number, number, number] = [6, 10, 24];
+      const nightBot: [number, number, number] = [23, 37, 84];
+
+      let topCol: string;
+      let botCol: string;
+      let nightFactor = 0;
+      if (cyclePos < 1) {
+        topCol = lerpColor(dayTop, sunsetTop, Math.max(0, (cyclePos - 0.65) / 0.35));
+        botCol = lerpColor(dayBot, sunsetBot, Math.max(0, (cyclePos - 0.65) / 0.35));
+        nightFactor = 0;
+      } else if (cyclePos < 2) {
+        const t = Math.max(0, (cyclePos - 1.55) / 0.45);
+        topCol = lerpColor(sunsetTop, nightTop, t);
+        botCol = lerpColor(sunsetBot, nightBot, t);
+        nightFactor = t;
       } else {
-        sky.addColorStop(0, '#060913');
-        sky.addColorStop(1, '#172554');
+        const t = Math.max(0, (cyclePos - 2.65) / 0.35);
+        topCol = lerpColor(nightTop, dayTop, t);
+        botCol = lerpColor(nightBot, dayBot, t);
+        nightFactor = 1 - t;
       }
+
+      const sky = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+      sky.addColorStop(0, topCol);
+      sky.addColorStop(1, botCol);
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, W, H);
 
-      // Moon / Sun & distant parallax mesas
-      ctx.fillStyle = cycle === 1 ? '#FDBA74' : '#FDE68A';
+      // Twinkling stars during dusk & night
+      if (nightFactor > 0.05) {
+        for (const st of stars) {
+          const twinkle = 0.45 + 0.55 * Math.sin(now / 320 + st.phase);
+          ctx.fillStyle = `rgba(248, 250, 252, ${(nightFactor * twinkle).toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Sun / Crescent Moon with soft glow halo
+      const celestialY = 52 + Math.sin(cyclePos * Math.PI) * 14;
+      const halo = ctx.createRadialGradient(640, celestialY, 8, 640, celestialY, 44);
+      if (nightFactor > 0.5) {
+        halo.addColorStop(0, 'rgba(226, 232, 240, 0.35)');
+        halo.addColorStop(1, 'rgba(226, 232, 240, 0)');
+      } else {
+        halo.addColorStop(0, 'rgba(253, 224, 71, 0.45)');
+        halo.addColorStop(1, 'rgba(253, 186, 116, 0)');
+      }
+      ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(640, 56, 20, 0, Math.PI * 2);
+      ctx.arc(640, celestialY, 44, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = 'rgba(255,255,255,0.06)';
-      for (let mx = -mountainOffset; mx < W + 260; mx += 260) {
+      ctx.fillStyle = nightFactor > 0.5 ? '#F1F5F9' : '#FDE68A';
+      ctx.beginPath();
+      ctx.arc(640, celestialY, 19, 0, Math.PI * 2);
+      ctx.fill();
+      if (nightFactor > 0.5) {
+        ctx.fillStyle = topCol;
+        ctx.beginPath();
+        ctx.arc(647, celestialY - 4, 15, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Parallax Layer 2: Soft Drifting Clouds
+      ctx.fillStyle = nightFactor > 0.5 ? 'rgba(148, 163, 184, 0.14)' : 'rgba(255, 255, 255, 0.24)';
+      for (const cl of clouds) {
+        ctx.beginPath();
+        ctx.ellipse(cl.x, cl.y, cl.w * 0.42, 12, 0, 0, Math.PI * 2);
+        ctx.ellipse(cl.x - cl.w * 0.24, cl.y + 4, cl.w * 0.28, 9, 0, 0, Math.PI * 2);
+        ctx.ellipse(cl.x + cl.w * 0.26, cl.y + 4, cl.w * 0.3, 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Parallax Layer 3A: Far Mountains
+      ctx.fillStyle = nightFactor > 0.5 ? 'rgba(15, 23, 42, 0.65)' : 'rgba(15, 23, 42, 0.24)';
+      for (let mx = -farMountainOffset; mx < W + 280; mx += 280) {
         ctx.beginPath();
         ctx.moveTo(mx, GROUND_Y);
-        ctx.lineTo(mx + 80, 155);
-        ctx.lineTo(mx + 170, 175);
-        ctx.lineTo(mx + 260, GROUND_Y);
+        ctx.lineTo(mx + 85, 134);
+        ctx.lineTo(mx + 150, 168);
+        ctx.lineTo(mx + 210, 144);
+        ctx.lineTo(mx + 280, GROUND_Y);
         ctx.closePath();
         ctx.fill();
       }
 
-      // Desert track
-      ctx.fillStyle = '#1E293B';
-      ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
-      ctx.fillStyle = '#475569';
-      ctx.fillRect(0, GROUND_Y, W, 3);
-      ctx.fillStyle = '#334155';
-      for (let gx = -groundOffset; gx < W; gx += 40) {
-        ctx.fillRect(gx, GROUND_Y + 12, 16, 3);
+      // Parallax Layer 3B: Near Rolling Dunes / Mesas
+      ctx.fillStyle = nightFactor > 0.5 ? 'rgba(30, 41, 59, 0.72)' : 'rgba(30, 41, 59, 0.38)';
+      for (let hx = -nearHillOffset; hx < W + 220; hx += 220) {
+        ctx.beginPath();
+        ctx.moveTo(hx, GROUND_Y);
+        ctx.quadraticCurveTo(hx + 65, 184, hx + 120, 206);
+        ctx.quadraticCurveTo(hx + 170, 192, hx + 220, GROUND_Y);
+        ctx.closePath();
+        ctx.fill();
       }
 
-      // Pickups
+      // Parallax Layer 4: Desert Track
+      ctx.fillStyle = '#1E293B';
+      ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
+      ctx.fillStyle = '#64748B';
+      ctx.fillRect(0, GROUND_Y, W, 3);
+      ctx.fillStyle = '#334155';
+      for (let gx = -groundOffset; gx < W + 48; gx += 48) {
+        ctx.fillRect(gx, GROUND_Y + 12, 18, 3);
+        ctx.fillRect(gx + 24, GROUND_Y + 26, 9, 2.5);
+      }
+
+      // Pickups (Golden Feather, Shield, Magnet)
       for (const pk of pickups) {
         ctx.save();
         ctx.translate(pk.x, pk.y + Math.sin(now / 150) * 4);
-        ctx.fillStyle = pk.kind === 'shield' ? '#38BDF8' : '#FACC15';
+        const haloColor =
+          pk.kind === 'shield'
+            ? 'rgba(56, 189, 248, 0.28)'
+            : pk.kind === 'magnet'
+              ? 'rgba(244, 114, 182, 0.3)'
+              : 'rgba(250, 204, 21, 0.28)';
+        ctx.fillStyle = haloColor;
         ctx.beginPath();
-        ctx.arc(0, 0, 10, 0, Math.PI * 2);
+        ctx.arc(0, 0, 15, 0, Math.PI * 2);
         ctx.fill();
+
+        ctx.fillStyle =
+          pk.kind === 'shield' ? '#38BDF8' : pk.kind === 'magnet' ? '#F472B6' : '#FACC15';
+        ctx.beginPath();
+        ctx.arc(0, 0, 10.5, 0, Math.PI * 2);
+        ctx.fill();
+
         ctx.fillStyle = '#0F172A';
         ctx.font = 'bold 11px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(pk.kind === 'shield' ? 'S' : '★', 0, 1);
+        ctx.fillText(pk.kind === 'shield' ? 'S' : pk.kind === 'magnet' ? 'U' : '★', 0, 1);
         ctx.restore();
       }
 
-      // Textured Obstacles (Crested Pterodactyls & Ribbed Desert Cacti)
+      // Textured Obstacles
+      const drawSingleCactus = (cx: number, cy: number, cw: number, ch: number) => {
+        ctx.fillStyle = 'rgba(0,0,0,0.28)';
+        ctx.beginPath();
+        ctx.ellipse(cx + cw / 2, GROUND_Y + 1, cw * 0.55, 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        const cg = ctx.createLinearGradient(cx + 6, cy, cx + cw - 6, cy);
+        cg.addColorStop(0, '#4ADE80');
+        cg.addColorStop(0.5, '#16A34A');
+        cg.addColorStop(1, '#14532D');
+        ctx.fillStyle = cg;
+        ctx.beginPath();
+        ctx.roundRect(cx + 8, cy, Math.max(10, cw - 16), ch, [7, 7, 2, 2]);
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.roundRect(cx, cy + 4, 6, 15, 3);
+        ctx.roundRect(cx, cy + 13, 10, 6, 3);
+        ctx.roundRect(cx + cw - 6, cy + 10, 6, 15, 3);
+        ctx.roundRect(cx + cw - 10, cy + 19, 10, 6, 3);
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(187, 247, 208, 0.45)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(cx + 11, cy + 5);
+        ctx.lineTo(cx + 11, cy + ch - 3);
+        ctx.stroke();
+      };
+
       for (const o of obstacles) {
         if (o.kind === 'ptero') {
           const flap = Math.sin(o.wing) * 9;
           ctx.save();
-          // Shadow
           ctx.fillStyle = 'rgba(0,0,0,0.22)';
           ctx.beginPath();
           ctx.ellipse(o.x + 21, GROUND_Y + 2, 16, 3.5, 0, 0, Math.PI * 2);
           ctx.fill();
-          // Back membrane wing
           ctx.fillStyle = '#9F1239';
           ctx.beginPath();
           ctx.moveTo(o.x + 15, o.y + 11);
@@ -380,7 +599,6 @@ export function DinoRunPanel({
           ctx.lineTo(o.x + 35, o.y + 10);
           ctx.closePath();
           ctx.fill();
-          // Body with gradient
           const pGrad = ctx.createLinearGradient(o.x, o.y + 4, o.x, o.y + 20);
           pGrad.addColorStop(0, '#FB7185');
           pGrad.addColorStop(1, '#BE123C');
@@ -388,7 +606,6 @@ export function DinoRunPanel({
           ctx.beginPath();
           ctx.ellipse(o.x + 21, o.y + 13, 15, 6.5, -0.06, 0, Math.PI * 2);
           ctx.fill();
-          // Head crest & sharp beak
           ctx.fillStyle = '#F43F5E';
           ctx.beginPath();
           ctx.moveTo(o.x + 10, o.y + 10);
@@ -403,7 +620,6 @@ export function DinoRunPanel({
           ctx.lineTo(o.x + 17, o.y + 11);
           ctx.closePath();
           ctx.fill();
-          // Front wing
           ctx.fillStyle = '#FB7185';
           ctx.beginPath();
           ctx.moveTo(o.x + 13, o.y + 12);
@@ -411,52 +627,30 @@ export function DinoRunPanel({
           ctx.lineTo(o.x + 32, o.y + 12);
           ctx.closePath();
           ctx.fill();
-          // Eye
           ctx.fillStyle = '#FEF08A';
           ctx.beginPath();
           ctx.arc(o.x + 10, o.y + 11.5, 2, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
+        } else if (o.kind === 'cactus_double') {
+          ctx.save();
+          drawSingleCactus(o.x, o.y, 26, o.h);
+          drawSingleCactus(o.x + 20, o.y + 10, 24, o.h - 10);
+          ctx.restore();
         } else {
           ctx.save();
-          // Ground shadow
-          ctx.fillStyle = 'rgba(0,0,0,0.28)';
-          ctx.beginPath();
-          ctx.ellipse(o.x + o.w / 2, GROUND_Y + 1, o.w * 0.55, 4, 0, 0, Math.PI * 2);
-          ctx.fill();
-          // Ribbed cactus gradient
-          const cg = ctx.createLinearGradient(o.x + 6, o.y, o.x + o.w - 6, o.y);
-          cg.addColorStop(0, '#4ADE80');
-          cg.addColorStop(0.5, '#16A34A');
-          cg.addColorStop(1, '#14532D');
-          ctx.fillStyle = cg;
-          ctx.beginPath();
-          ctx.roundRect(o.x + 8, o.y, o.w - 16, o.h, [7, 7, 2, 2]);
-          ctx.fill();
-          // Side arms with rounded elbow joints
-          ctx.beginPath();
-          ctx.roundRect(o.x, o.y + 4, 6, 15, 3);
-          ctx.roundRect(o.x, o.y + 13, 10, 6, 3);
-          ctx.roundRect(o.x + o.w - 6, o.y + 10, 6, 15, 3);
-          ctx.roundRect(o.x + o.w - 10, o.y + 19, 10, 6, 3);
-          ctx.fill();
-          // Vertical cactus rib highlights
-          ctx.strokeStyle = 'rgba(187, 247, 208, 0.45)';
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.moveTo(o.x + 11, o.y + 5);
-          ctx.lineTo(o.x + 11, o.y + o.h - 3);
-          ctx.stroke();
+          drawSingleCactus(o.x, o.y, o.w, o.h);
           ctx.restore();
         }
       }
 
-      // Sculpted Textured Dinosaur Character (or Tung Tung Tung Sahur Hardwood Skin!)
+      // Sculpted Textured Dinosaur Character
       const skin = skinRef.current;
       const isDuck = ducking && jumpsLeft === 2;
       const dinoH = isDuck ? 28 : 46;
       const dinoW = isDuck ? 44 : 34;
-      const stride = phaseRef.current === 'playing' ? Math.sin(now / 52) * 5.5 : 0;
+      const stride = phaseRef.current === 'playing' ? Math.sin(now / 48) * 6 : 0;
+      const runBob = phaseRef.current === 'playing' && jumpsLeft === 2 ? Math.abs(Math.sin(now / 48)) * -2.2 : 0;
 
       ctx.save();
       if (invuln > 0 && Math.floor(now / 70) % 2 === 0) ctx.globalAlpha = 0.5;
@@ -468,6 +662,19 @@ export function DinoRunPanel({
       ctx.ellipse(84 + dinoW / 2, GROUND_Y + 2, 18 * heightRatio, 4 * heightRatio, 0, 0, Math.PI * 2);
       ctx.fill();
 
+      // Active Magnet Field Aura
+      if (magnetTimer > 0) {
+        const pulseR = 34 + Math.sin(now / 110) * 5;
+        ctx.strokeStyle = 'rgba(244, 114, 182, 0.55)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.arc(84 + dinoW / 2, dinoY + dinoH / 2, pulseR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Active Energy Shield Aura
       if (shield) {
         const shGrad = ctx.createRadialGradient(
           84 + dinoW / 2,
@@ -489,13 +696,11 @@ export function DinoRunPanel({
       }
 
       if (skin.id === 'tung_sahur') {
-        // Bespoke Tung Tung Tung Sahur carved wood-log runner with wooden bat!
         const cx = 84 + dinoW / 2;
-        const bodyTop = dinoY + (isDuck ? 4 : 0);
+        const bodyTop = dinoY + runBob + (isDuck ? 4 : 0);
         const bodyHeight = isDuck ? 22 : 38;
         const bodyWidth = isDuck ? 34 : 22;
 
-        // Running legs
         ctx.strokeStyle = '#5C3415';
         ctx.lineWidth = 4.5;
         ctx.lineCap = 'round';
@@ -506,7 +711,6 @@ export function DinoRunPanel({
         ctx.lineTo(cx + 6 - stride, dinoY + dinoH - 2);
         ctx.stroke();
 
-        // Carved hardwood cylinder with wood-grain gradient
         const woodGrad = ctx.createLinearGradient(cx - bodyWidth / 2, bodyTop, cx + bodyWidth / 2, bodyTop);
         woodGrad.addColorStop(0, '#7C4A1D');
         woodGrad.addColorStop(0.35, '#C98E55');
@@ -520,7 +724,6 @@ export function DinoRunPanel({
         ctx.fill();
         ctx.stroke();
 
-        // Vertical wood grain lines
         ctx.strokeStyle = 'rgba(63, 34, 11, 0.38)';
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -530,7 +733,6 @@ export function DinoRunPanel({
         ctx.lineTo(cx + 4, bodyTop + bodyHeight - 5);
         ctx.stroke();
 
-        // Expressive cartoon eyes & thick brow
         ctx.fillStyle = '#FFFFFF';
         ctx.beginPath();
         ctx.ellipse(cx + 2, bodyTop + 12, 3.6, 4.2, 0, 0, Math.PI * 2);
@@ -541,14 +743,12 @@ export function DinoRunPanel({
         ctx.arc(cx + 3.2, bodyTop + 12.2, 1.8, 0, Math.PI * 2);
         ctx.arc(cx + 9.0, bodyTop + 12.2, 1.6, 0, Math.PI * 2);
         ctx.fill();
-        // Smile
         ctx.strokeStyle = '#3F220B';
         ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.arc(cx + 5, bodyTop + 19, 4, 0.1, Math.PI - 0.1);
         ctx.stroke();
 
-        // Signature wooden baseball bat held forward
         ctx.save();
         ctx.translate(cx + 9, bodyTop + 21);
         ctx.rotate(-0.45 + Math.sin(now / 90) * 0.18);
@@ -564,9 +764,8 @@ export function DinoRunPanel({
         ctx.stroke();
         ctx.restore();
       } else {
-        // Sculpted Shaded T-Rex with snout, teeth, dorsal ridges, belly scales, curled tail & clawed legs
         const bx = 84;
-        const by = dinoY;
+        const by = dinoY + runBob;
         const bodyGrad = ctx.createLinearGradient(bx, by, bx, by + dinoH);
         bodyGrad.addColorStop(0, skin.bodyColor);
         bodyGrad.addColorStop(1, skin.accentColor);
@@ -574,20 +773,20 @@ export function DinoRunPanel({
         // Far leg
         ctx.fillStyle = skin.accentColor;
         ctx.beginPath();
-        ctx.roundRect(bx + 8 - stride * 0.45, by + dinoH - 12, 7, 12, 3);
+        ctx.roundRect(bx + 8 - stride * 0.5, by + dinoH - 12, 7, 12, 3);
         ctx.fill();
 
-        // Curled muscular tail
+        // Wagging muscular tail
+        const tailWag = Math.sin(now / 70) * 2.5;
         ctx.fillStyle = bodyGrad;
         ctx.beginPath();
         ctx.moveTo(bx + 6, by + dinoH - 18);
-        ctx.quadraticCurveTo(bx - 12, by + dinoH - 20, bx - 16, by + dinoH - 27);
+        ctx.quadraticCurveTo(bx - 12, by + dinoH - 20 + tailWag, bx - 16, by + dinoH - 27 + tailWag);
         ctx.quadraticCurveTo(bx - 6, by + dinoH - 12, bx + 10, by + dinoH - 10);
         ctx.closePath();
         ctx.fill();
 
         if (isDuck) {
-          // Streamlined ducking raptor posture
           ctx.fillStyle = bodyGrad;
           ctx.beginPath();
           ctx.roundRect(bx + 2, by + 4, 34, 18, 8);
@@ -596,7 +795,6 @@ export function DinoRunPanel({
           ctx.beginPath();
           ctx.roundRect(bx + 8, by + 13, 22, 7, 4);
           ctx.fill();
-          // Forward head & snout
           ctx.fillStyle = bodyGrad;
           ctx.beginPath();
           ctx.roundRect(bx + 26, by + 1, 20, 14, 5);
@@ -610,7 +808,6 @@ export function DinoRunPanel({
           ctx.arc(bx + 37.2, by + 6, 1.6, 0, Math.PI * 2);
           ctx.fill();
         } else {
-          // Dorsal spine ridges
           ctx.fillStyle = skin.accentColor;
           for (let r = 0; r < 3; r++) {
             ctx.beginPath();
@@ -621,13 +818,11 @@ export function DinoRunPanel({
             ctx.fill();
           }
 
-          // Torso
           ctx.fillStyle = bodyGrad;
           ctx.beginPath();
           ctx.roundRect(bx + 4, by + 14, 24, 24, 9);
           ctx.fill();
 
-          // Textured striped belly
           ctx.fillStyle = skin.bellyColor;
           ctx.beginPath();
           ctx.roundRect(bx + 15, by + 18, 12, 16, 5);
@@ -641,7 +836,6 @@ export function DinoRunPanel({
             ctx.stroke();
           }
 
-          // Tiny T-Rex forearm
           ctx.strokeStyle = skin.accentColor;
           ctx.lineWidth = 3;
           ctx.lineCap = 'round';
@@ -650,17 +844,14 @@ export function DinoRunPanel({
           ctx.lineTo(bx + 31, by + 25);
           ctx.stroke();
 
-          // Sculpted T-Rex Head & Snout
           ctx.fillStyle = bodyGrad;
           ctx.beginPath();
           ctx.roundRect(bx + 11, by, 26, 17, [7, 8, 4, 5]);
           ctx.fill();
-          // Lower jaw
           ctx.fillStyle = skin.accentColor;
           ctx.beginPath();
           ctx.roundRect(bx + 18, by + 13, 17, 5, 2.5);
           ctx.fill();
-          // White teeth along snout
           ctx.fillStyle = '#FFFFFF';
           ctx.beginPath();
           ctx.moveTo(bx + 24, by + 13);
@@ -670,7 +861,6 @@ export function DinoRunPanel({
           ctx.lineTo(bx + 31, by + 16);
           ctx.lineTo(bx + 33, by + 13);
           ctx.fill();
-          // Glossy eye with catchlight
           ctx.fillStyle = '#FFFFFF';
           ctx.beginPath();
           ctx.arc(bx + 24, by + 6.5, 3.6, 0, Math.PI * 2);
@@ -685,12 +875,12 @@ export function DinoRunPanel({
           ctx.fill();
         }
 
-        // Near leg + toes
+        // Near leg
         ctx.fillStyle = skin.bodyColor;
         ctx.strokeStyle = skin.accentColor;
         ctx.lineWidth = 1.4;
         ctx.beginPath();
-        ctx.roundRect(bx + 16 + stride * 0.45, by + dinoH - 12, 8, 12, 3);
+        ctx.roundRect(bx + 16 + stride * 0.5, by + dinoH - 12, 8, 12, 3);
         ctx.fill();
         ctx.stroke();
       }
@@ -702,6 +892,16 @@ export function DinoRunPanel({
         ctx.globalAlpha = Math.max(0, p.life * 2.5);
         ctx.fillStyle = p.color;
         ctx.fillRect(p.x, p.y, 4, 4);
+      }
+      ctx.globalAlpha = 1;
+
+      // Floating popups
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      for (const pp of popups) {
+        ctx.globalAlpha = Math.min(1, pp.life * 1.5);
+        ctx.fillStyle = pp.color;
+        ctx.fillText(pp.text, pp.x, pp.y);
       }
       ctx.globalAlpha = 1;
 
@@ -718,8 +918,8 @@ export function DinoRunPanel({
 
   return (
     <div className="w-full h-full flex flex-col items-center justify-center p-4 overflow-y-auto">
-      <div className="w-full max-w-[760px] flex items-center justify-between gap-2 mb-2.5">
-        <div className="flex items-center gap-2 text-xs">
+      <div className="w-full max-w-[760px] flex flex-wrap items-center justify-between gap-2 mb-2.5">
+        <div className="flex items-center gap-2 text-xs flex-wrap">
           <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 font-bold font-mono">
             {score} pts
           </span>
@@ -727,8 +927,13 @@ export function DinoRunPanel({
             Recorde: <strong className="text-emerald-400">{Math.max(bestScore, score)}</strong>
           </span>
           {hasShield && (
-            <span className="px-2 py-1 rounded-lg bg-sky-500/20 text-sky-300 font-semibold flex items-center gap-1">
-              <Shield className="w-3 h-3" /> Escudo Ativo
+            <span className="px-2 py-1 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-300 font-semibold flex items-center gap-1">
+              <Shield className="w-3 h-3" /> Escudo
+            </span>
+          )}
+          {magnetSec > 0 && (
+            <span className="px-2 py-1 rounded-lg bg-pink-500/20 border border-pink-400/40 text-pink-300 font-semibold flex items-center gap-1">
+              <Magnet className="w-3 h-3" /> Ímã {magnetSec}s
             </span>
           )}
         </div>
@@ -747,9 +952,10 @@ export function DinoRunPanel({
                 {phase === 'gameover' ? `FIM DA CORRIDA · ${score} PTS` : 'DINO RUN TURBO'}
               </h3>
               <p className="mt-1 text-xs text-zinc-300">
-                Pulo duplo, pterodáctilos, penas douradas (+50) e escudos de energia.
+                Paralaxe dia/noite com estrelas, pterodáctilos, Escudo Protetor e Ímã de Pontos!
               </p>
               <button
+                type="button"
                 data-start="true"
                 onClick={() => startRef.current?.()}
                 className="mt-4 px-6 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-black text-xs cursor-pointer"
@@ -774,6 +980,7 @@ export function DinoRunPanel({
             return (
               <button
                 key={skin.id}
+                type="button"
                 disabled={!unlocked}
                 onClick={() => {
                   onSelectSkin(skin.id);

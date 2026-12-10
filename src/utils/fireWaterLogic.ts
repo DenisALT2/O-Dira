@@ -31,6 +31,8 @@ export interface PressurePlate {
   color: string;
   targetPlatformId: string;
   pressed: boolean;
+  timedHoldSec?: number;
+  holdTimer?: number;
 }
 
 export interface LeverSwitch {
@@ -55,6 +57,20 @@ export interface MovingPlatform {
   activeY: number;
   color: string;
   speed: number;
+  autoCycle?: boolean;
+}
+
+export interface ElementalPortal {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  targetX: number;
+  targetY: number;
+  color: string;
+  allowedHero?: HeroKind | 'both';
+  cooldown: number;
 }
 
 export interface PushCrate {
@@ -104,9 +120,10 @@ export interface FireWaterLevelDef {
   walls: RectBox[];
   hazards: HazardZone[];
   gems: Array<{ id: string; x: number; y: number; kind: HeroKind }>;
-  plates: Array<Omit<PressurePlate, 'pressed'>>;
+  plates: Array<Omit<PressurePlate, 'pressed' | 'holdTimer'>>;
   levers: Array<Omit<LeverSwitch, 'active' | 'cooldown'>>;
   platforms: Array<Omit<MovingPlatform, 'x' | 'y'>>;
+  portals?: Array<Omit<ElementalPortal, 'cooldown'>>;
   crates: Array<{ id: string; x: number; y: number; size?: number }>;
   doors: ExitDoor[];
 }
@@ -124,9 +141,10 @@ export interface FireWaterState {
   plates: PressurePlate[];
   levers: LeverSwitch[];
   platforms: MovingPlatform[];
+  portals: ElementalPortal[];
   crates: PushCrate[];
   doors: ExitDoor[];
-  events: Array<'jump' | 'gem' | 'switch' | 'death' | 'victory'>;
+  events: Array<'jump' | 'gem' | 'switch' | 'portal' | 'death' | 'victory'>;
 }
 
 export interface DualHeroInput {
@@ -663,6 +681,394 @@ export const FIRE_WATER_LEVELS: FireWaterLevelDef[] = [
   },
 ];
 
+// Bonus expansion levels (Phases 6, 7, 8) featuring elemental portals, timed buttons & auto-patrol platforms
+export const FIRE_WATER_BONUS_LEVELS: FireWaterLevelDef[] = [
+  // LEVEL 6: Câmara dos Portais
+  {
+    id: 6,
+    name: 'Câmara dos Portais',
+    subtitle: 'Use os portais elementais para cruzar abismos e abrir o caminho do parceiro',
+    width: FW_WIDTH,
+    height: FW_HEIGHT,
+    fireSpawn: [54, FW_HEIGHT - 28 - HERO_H],
+    waterSpawn: [106, FW_HEIGHT - 28 - HERO_H],
+    walls: [
+      ...borderWalls(),
+      // Lower right step (532 -> 468, delta 64)
+      { x: 745, y: 468, w: 151, h: 20 },
+      // Tier 2 split ledges (y=396) with central acid pit
+      { x: 24, y: 396, w: 340, h: 20 },
+      { x: 556, y: 396, w: 340, h: 20 },
+      // Tier 3 central sanctuary (y=276)
+      { x: 175, y: 276, w: 570, h: 20 },
+      // Top Sanctuary (y=164)
+      { x: 24, y: 164, w: 726, h: 20 },
+    ],
+    hazards: [
+      { x: 245, y: FW_HEIGHT - 36, w: 108, h: 12, kind: 'lava' },
+      { x: 455, y: FW_HEIGHT - 36, w: 108, h: 12, kind: 'water' },
+      { x: 375, y: 268, w: 140, h: 12, kind: 'acid' },
+    ],
+    gems: [
+      { id: 'l6_g1', x: 299, y: FW_HEIGHT - 70, kind: 'fire' },
+      { id: 'l6_g2', x: 509, y: FW_HEIGHT - 70, kind: 'water' },
+      { id: 'l6_g3', x: 160, y: 356, kind: 'fire' },
+      { id: 'l6_g4', x: 720, y: 356, kind: 'water' },
+      { id: 'l6_g5', x: 290, y: 234, kind: 'water' },
+      { id: 'l6_g6', x: 600, y: 234, kind: 'fire' },
+      { id: 'l6_g7', x: 320, y: 122, kind: 'fire' },
+      { id: 'l6_g8', x: 480, y: 122, kind: 'water' },
+    ],
+    plates: [
+      {
+        id: 'l6_p1',
+        x: 220,
+        y: 268,
+        w: 48,
+        h: 8,
+        color: '#A855F7',
+        targetPlatformId: 'l6_bridge',
+        timedHoldSec: 4.5,
+      },
+    ],
+    levers: [
+      {
+        id: 'l6_lv1',
+        x: 680,
+        y: 276,
+        color: '#38BDF8',
+        targetPlatformId: 'l6_elev_top',
+      },
+    ],
+    platforms: [
+      {
+        id: 'l6_bridge',
+        w: 152,
+        h: 16,
+        restX: 370,
+        restY: 220,
+        activeX: 370,
+        activeY: 262,
+        color: '#A855F7',
+        speed: 195,
+      },
+      {
+        id: 'l6_elev_top',
+        w: 128,
+        h: 16,
+        restX: 756,
+        restY: 276,
+        activeX: 756,
+        activeY: 164,
+        color: '#38BDF8',
+        speed: 185,
+      },
+    ],
+    portals: [
+      {
+        id: 'l6_pt_fire',
+        x: 816,
+        y: 416,
+        w: 32,
+        h: 50,
+        targetX: 72,
+        targetY: 396 - HERO_H - 4,
+        color: '#F97316',
+        allowedHero: 'fire',
+      },
+      {
+        id: 'l6_pt_water',
+        x: 74,
+        y: 344,
+        w: 32,
+        h: 50,
+        targetX: 620,
+        targetY: 396 - HERO_H - 4,
+        color: '#38BDF8',
+        allowedHero: 'both',
+      },
+      {
+        id: 'l6_pt_up',
+        x: 824,
+        y: 344,
+        w: 32,
+        h: 50,
+        targetX: 210,
+        targetY: 276 - HERO_H - 4,
+        color: '#C084FC',
+        allowedHero: 'both',
+      },
+    ],
+    crates: [],
+    doors: [
+      { x: 64, y: 164 - 54, w: 42, h: 54, kind: 'fire' },
+      { x: 132, y: 164 - 54, w: 42, h: 54, kind: 'water' },
+    ],
+  },
+
+  // LEVEL 7: Relógio do Templo
+  {
+    id: 7,
+    name: 'Relógio do Templo',
+    subtitle: 'Botões temporizados e plataformas móveis exigem sincronia rápida entre os heróis',
+    width: FW_WIDTH,
+    height: FW_HEIGHT,
+    fireSpawn: [54, FW_HEIGHT - 28 - HERO_H],
+    waterSpawn: [106, FW_HEIGHT - 28 - HERO_H],
+    walls: [
+      ...borderWalls(),
+      // Tier 2 (y=404)
+      { x: 175, y: 404, w: 560, h: 20 },
+      // Tier 3 (y=286)
+      { x: 175, y: 286, w: 560, h: 20 },
+      // Top Sanctuary (y=164)
+      { x: 175, y: 164, w: 721, h: 20 },
+    ],
+    hazards: [
+      { x: 230, y: FW_HEIGHT - 36, w: 104, h: 12, kind: 'lava' },
+      { x: 430, y: FW_HEIGHT - 36, w: 104, h: 12, kind: 'water' },
+      { x: 300, y: 396, w: 106, h: 12, kind: 'acid' },
+      { x: 510, y: 396, w: 106, h: 12, kind: 'lava' },
+      { x: 395, y: 278, w: 112, h: 12, kind: 'water' },
+    ],
+    gems: [
+      { id: 'l7_g1', x: 282, y: FW_HEIGHT - 70, kind: 'fire' },
+      { id: 'l7_g2', x: 482, y: FW_HEIGHT - 70, kind: 'water' },
+      { id: 'l7_g3', x: 353, y: 344, kind: 'water' },
+      { id: 'l7_g4', x: 563, y: 356, kind: 'fire' },
+      { id: 'l7_g5', x: 451, y: 242, kind: 'water' },
+      { id: 'l7_g6', x: 640, y: 242, kind: 'fire' },
+      { id: 'l7_g7', x: 420, y: 122, kind: 'fire' },
+      { id: 'l7_g8', x: 560, y: 122, kind: 'water' },
+    ],
+    plates: [
+      {
+        id: 'l7_p1',
+        x: 635,
+        y: FW_HEIGHT - 36,
+        w: 52,
+        h: 8,
+        color: '#F59E0B',
+        targetPlatformId: 'l7_e1',
+        timedHoldSec: 5.0,
+      },
+      {
+        id: 'l7_p2',
+        x: 205,
+        y: 396,
+        w: 52,
+        h: 8,
+        color: '#38BDF8',
+        targetPlatformId: 'l7_e2',
+        timedHoldSec: 5.0,
+      },
+      {
+        id: 'l7_p3',
+        x: 642,
+        y: 278,
+        w: 52,
+        h: 8,
+        color: '#EC4899',
+        targetPlatformId: 'l7_e3',
+        timedHoldSec: 5.5,
+      },
+    ],
+    levers: [],
+    platforms: [
+      {
+        id: 'l7_e1',
+        w: 132,
+        h: 16,
+        restX: 748,
+        restY: 476,
+        activeX: 748,
+        activeY: 404,
+        color: '#F59E0B',
+        speed: 195,
+      },
+      {
+        id: 'l7_e2',
+        w: 132,
+        h: 16,
+        restX: 34,
+        restY: 404,
+        activeX: 34,
+        activeY: 286,
+        color: '#38BDF8',
+        speed: 195,
+      },
+      {
+        id: 'l7_e3',
+        w: 132,
+        h: 16,
+        restX: 34,
+        restY: 286,
+        activeX: 34,
+        activeY: 164,
+        color: '#EC4899',
+        speed: 190,
+      },
+      {
+        id: 'l7_patrol',
+        w: 112,
+        h: 14,
+        restX: 255,
+        restY: 350,
+        activeX: 435,
+        activeY: 350,
+        color: '#22C55E',
+        speed: 120,
+        autoCycle: true,
+      },
+    ],
+    portals: [],
+    crates: [],
+    doors: [
+      { x: 748, y: 164 - 54, w: 42, h: 54, kind: 'fire' },
+      { x: 816, y: 164 - 54, w: 42, h: 54, kind: 'water' },
+    ],
+  },
+
+  // LEVEL 8: Cidadela do Eclipse
+  {
+    id: 8,
+    name: 'Cidadela do Eclipse',
+    subtitle: 'O teste supremo: portais elementais, botões temporizados, plataforma automática e caixa',
+    width: FW_WIDTH,
+    height: FW_HEIGHT,
+    fireSpawn: [54, FW_HEIGHT - 28 - HERO_H],
+    waterSpawn: [106, FW_HEIGHT - 28 - HERO_H],
+    walls: [
+      ...borderWalls(),
+      // Tier 2 (y=402)
+      { x: 175, y: 402, w: 560, h: 20 },
+      // Tier 3 (y=282)
+      { x: 175, y: 282, w: 560, h: 20 },
+      // Top Sanctuary (y=160)
+      { x: 245, y: 160, w: 495, h: 20 },
+    ],
+    hazards: [
+      { x: 205, y: FW_HEIGHT - 36, w: 96, h: 12, kind: 'lava' },
+      { x: 355, y: FW_HEIGHT - 36, w: 96, h: 12, kind: 'water' },
+      { x: 505, y: FW_HEIGHT - 36, w: 86, h: 12, kind: 'acid' },
+      { x: 270, y: 394, w: 100, h: 12, kind: 'water' },
+      { x: 485, y: 394, w: 100, h: 12, kind: 'lava' },
+      { x: 390, y: 274, w: 112, h: 12, kind: 'acid' },
+    ],
+    gems: [
+      { id: 'l8_g1', x: 253, y: FW_HEIGHT - 70, kind: 'fire' },
+      { id: 'l8_g2', x: 403, y: FW_HEIGHT - 70, kind: 'water' },
+      { id: 'l8_g3', x: 320, y: 354, kind: 'water' },
+      { id: 'l8_g4', x: 535, y: 354, kind: 'fire' },
+      { id: 'l8_g5', x: 446, y: 222, kind: 'fire' },
+      { id: 'l8_g6', x: 300, y: 240, kind: 'water' },
+      { id: 'l8_g7', x: 320, y: 118, kind: 'fire' },
+      { id: 'l8_g8', x: 640, y: 118, kind: 'water' },
+    ],
+    plates: [
+      {
+        id: 'l8_p1',
+        x: 668,
+        y: FW_HEIGHT - 36,
+        w: 48,
+        h: 8,
+        color: '#F59E0B',
+        targetPlatformId: 'l8_e1',
+        timedHoldSec: 4.5,
+      },
+      {
+        id: 'l8_p2',
+        x: 205,
+        y: 394,
+        w: 48,
+        h: 8,
+        color: '#38BDF8',
+        targetPlatformId: 'l8_e2',
+        timedHoldSec: 5.0,
+      },
+    ],
+    levers: [
+      {
+        id: 'l8_lv1',
+        x: 664,
+        y: 282,
+        color: '#C084FC',
+        targetPlatformId: 'l8_e3',
+      },
+    ],
+    platforms: [
+      {
+        id: 'l8_e1',
+        w: 132,
+        h: 16,
+        restX: 748,
+        restY: 474,
+        activeX: 748,
+        activeY: 402,
+        color: '#F59E0B',
+        speed: 195,
+      },
+      {
+        id: 'l8_e2',
+        w: 132,
+        h: 16,
+        restX: 34,
+        restY: 402,
+        activeX: 34,
+        activeY: 282,
+        color: '#38BDF8',
+        speed: 195,
+      },
+      {
+        id: 'l8_e3',
+        w: 132,
+        h: 16,
+        restX: 748,
+        restY: 282,
+        activeX: 748,
+        activeY: 160,
+        color: '#C084FC',
+        speed: 190,
+      },
+      {
+        id: 'l8_auto',
+        w: 112,
+        h: 14,
+        restX: 350,
+        restY: 228,
+        activeX: 520,
+        activeY: 228,
+        color: '#22C55E',
+        speed: 115,
+        autoCycle: true,
+      },
+    ],
+    portals: [
+      {
+        id: 'l8_pt_1',
+        x: 682,
+        y: 350,
+        w: 32,
+        h: 50,
+        targetX: 220,
+        targetY: 282 - HERO_H - 4,
+        color: '#C084FC',
+        allowedHero: 'both',
+      },
+    ],
+    crates: [{ id: 'l8_c1', x: 616, y: FW_HEIGHT - 28 - 32, size: 32 }],
+    doors: [
+      { x: 438, y: 160 - 54, w: 42, h: 54, kind: 'fire' },
+      { x: 512, y: 160 - 54, w: 42, h: 54, kind: 'water' },
+    ],
+  },
+];
+
+export const ALL_FIRE_WATER_LEVELS: FireWaterLevelDef[] = [
+  ...FIRE_WATER_LEVELS,
+  ...FIRE_WATER_BONUS_LEVELS,
+];
+
 function createHero(kind: HeroKind, spawn: [number, number]): HeroEntity {
   return {
     kind,
@@ -697,9 +1103,10 @@ export function createFireWaterStateFromDef(
     walls: def.walls.map((w) => ({ ...w })),
     hazards: def.hazards.map((h) => ({ ...h })),
     gems: def.gems.map((g) => ({ ...g, collected: false })),
-    plates: def.plates.map((p) => ({ ...p, pressed: false })),
+    plates: def.plates.map((p) => ({ ...p, pressed: false, holdTimer: 0 })),
     levers: def.levers.map((l) => ({ ...l, active: false, cooldown: 0 })),
     platforms: def.platforms.map((p) => ({ ...p, x: p.restX, y: p.restY })),
+    portals: (def.portals || []).map((pt) => ({ ...pt, cooldown: 0 })),
     crates: def.crates.map((c) => ({
       id: c.id,
       x: c.x,
@@ -715,8 +1122,8 @@ export function createFireWaterStateFromDef(
 }
 
 export function createFireWaterState(levelIndex = 0): FireWaterState {
-  const safeIdx = Math.max(0, Math.min(FIRE_WATER_LEVELS.length - 1, levelIndex));
-  return createFireWaterStateFromDef(FIRE_WATER_LEVELS[safeIdx], safeIdx);
+  const safeIdx = Math.max(0, Math.min(ALL_FIRE_WATER_LEVELS.length - 1, levelIndex));
+  return createFireWaterStateFromDef(ALL_FIRE_WATER_LEVELS[safeIdx], safeIdx);
 }
 
 const TEMPLE_ADJECTIVES = [
@@ -954,25 +1361,47 @@ export function stepFireWaterState(
   for (const p of state.plates) {
     const plateHit: RectBox = { x: p.x - 2, y: p.y - 6, w: p.w + 4, h: p.h + 8 };
     const wasPressed = p.pressed;
-    p.pressed =
+    const physicallyPressed =
       aabbOverlap(state.fire, plateHit) ||
       aabbOverlap(state.water, plateHit) ||
       state.crates.some((c) => aabbOverlap(c, plateHit));
+    if (p.timedHoldSec && p.timedHoldSec > 0) {
+      if (physicallyPressed) {
+        p.holdTimer = p.timedHoldSec;
+        p.pressed = true;
+      } else if ((p.holdTimer ?? 0) > 0) {
+        p.holdTimer = Math.max(0, (p.holdTimer ?? 0) - dt);
+        p.pressed = p.holdTimer > 0;
+      } else {
+        p.pressed = false;
+      }
+    } else {
+      p.pressed = physicallyPressed;
+    }
     if (p.pressed && !wasPressed) state.events.push('switch');
   }
 
   // 2. Move elevators/bridges smoothly and track deltas so riding heroes move with them
   const platDeltas = new Map<string, [number, number]>();
   for (const plat of state.platforms) {
-    const activated =
-      state.plates.some((p) => p.targetPlatformId === plat.id && p.pressed) ||
-      state.levers.some((l) => l.targetPlatformId === plat.id && l.active);
-    const tx = activated ? plat.activeX : plat.restX;
-    const ty = activated ? plat.activeY : plat.restY;
+    let tx: number;
+    let ty: number;
+    if (plat.autoCycle) {
+      const span = Math.max(1, Math.hypot(plat.activeX - plat.restX, plat.activeY - plat.restY));
+      const t = 0.5 - 0.5 * Math.cos((state.elapsedSec * plat.speed) / span * Math.PI * 0.7);
+      tx = plat.restX + (plat.activeX - plat.restX) * t;
+      ty = plat.restY + (plat.activeY - plat.restY) * t;
+    } else {
+      const activated =
+        state.plates.some((p) => p.targetPlatformId === plat.id && p.pressed) ||
+        state.levers.some((l) => l.targetPlatformId === plat.id && l.active);
+      tx = activated ? plat.activeX : plat.restX;
+      ty = activated ? plat.activeY : plat.restY;
+    }
     const dx = tx - plat.x;
     const dy = ty - plat.y;
     const dist = Math.hypot(dx, dy);
-    const step = plat.speed * dt;
+    const step = plat.autoCycle ? dist : plat.speed * dt;
     let mx = 0;
     let my = 0;
     if (dist <= step) {
@@ -1090,6 +1519,27 @@ export function stepFireWaterState(
     input.waterJump,
     input.waterJumpPressed
   );
+
+  // 4b. Elemental portals teleportation
+  for (const portal of state.portals) {
+    if (portal.cooldown > 0) portal.cooldown = Math.max(0, portal.cooldown - dt);
+    if (portal.cooldown > 0) continue;
+    const allowed = portal.allowedHero ?? 'both';
+    for (const hero of [state.fire, state.water]) {
+      if (allowed !== 'both' && allowed !== hero.kind) continue;
+      if (aabbOverlap(hero, portal)) {
+        hero.x = portal.targetX;
+        hero.y = portal.targetY;
+        hero.vx = 0;
+        hero.vy = 0;
+        hero.squashX = 0.72;
+        hero.squashY = 1.32;
+        portal.cooldown = 0.85;
+        state.events.push('portal');
+        break;
+      }
+    }
+  }
 
   // 5. Collect elemental gems
   for (const gem of state.gems) {

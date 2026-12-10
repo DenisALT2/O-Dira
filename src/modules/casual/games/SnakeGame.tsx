@@ -1,41 +1,11 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ArrowUpCircle,
-  FastForward,
-  Pause,
-  Play,
-  RotateCcw,
-  Shield,
-  Shuffle,
-  Sparkles,
-  Trash2,
-  Volume2,
-  VolumeX,
-  Zap,
-} from 'lucide-react';
-import {
-  buildWaveEnemies,
-  canPlaceTowerAt,
-  DINO_SKINS,
-  generateRandomTdPath,
-  generateTdTrees,
-  getTowerUpgradeStats,
-  TD_DIFFICULTY_SPECS,
-  TD_ENEMY_SPECS,
-  TD_MAP_SIZE_SPECS,
-  TD_TOWER_SPECS,
-  type TdDifficulty,
-  type TdEnemyKind,
-  type TdMapSize,
-  type TowerKind,
-} from '../../../utils/casualGamesLogic';
+import React, { useEffect, useRef, useState } from 'react';
+import { Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { casualSfx, isCasualAudioMuted, setCasualAudioMuted } from '../../../utils/casualAudio';
 
-
 // ========================
-// 1. SNAKE GAME PREMIUM (60 FPS Interpolated, 3 Modes, Golden Apple, Combo, Particles)
+// 8. SNAKE GAME PREMIUM (Cobra Articulada + Olhos na Fruta + Rastro Brilhante + Dourada +30 + 3 Modos)
 // ========================
-type SnakeMode = 'classico' | 'sem_paredes' | 'turbo';
+type SnakeMode = 'classico' | 'sem_paredes' | 'progressivo';
 
 interface SnakeParticle {
   active: boolean;
@@ -43,6 +13,24 @@ interface SnakeParticle {
   y: number;
   vx: number;
   vy: number;
+  life: number;
+  maxLife: number;
+  size: number;
+  color: string;
+}
+
+interface TrailNode {
+  x: number;
+  y: number;
+  life: number;
+  color: string;
+}
+
+interface CollectRing {
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
   life: number;
   color: string;
 }
@@ -54,6 +42,12 @@ interface FloatingPopup {
   color: string;
   life: number;
 }
+
+const SNAKE_MODES: Array<{ id: SnakeMode; label: string; desc: string }> = [
+  { id: 'classico', label: 'Clássico', desc: 'Paredes sólidas e ritmo equilibrado' },
+  { id: 'sem_paredes', label: 'Sem Paredes', desc: 'Atravesse as bordas da arena' },
+  { id: 'progressivo', label: 'Velocidade Progressiva', desc: 'Acelera a cada fruta coletada' },
+];
 
 export function SnakeGamePanel({
   bestScore,
@@ -67,6 +61,7 @@ export function SnakeGamePanel({
   const [phase, setPhase] = useState<'title' | 'playing' | 'paused' | 'gameover'>('title');
   const [score, setScore] = useState(0);
   const [combo, setCombo] = useState(1);
+  const [speedLevel, setSpeedLevel] = useState(1);
   const [muted, setMuted] = useState(isCasualAudioMuted());
 
   const phaseRef = useRef(phase);
@@ -103,6 +98,7 @@ export function SnakeGamePanel({
 
     const GRID = 20;
     const CELL = 24; // 480x480 crisp canvas
+    const GOLDEN_TTL = 7.0;
 
     let snake: Array<{ x: number; y: number }> = [
       { x: 10, y: 10 },
@@ -113,36 +109,47 @@ export function SnakeGamePanel({
     let dir = { x: 1, y: 0 };
     const dirQueue: Array<{ x: number; y: number }> = [];
     let food = { x: 15, y: 10 };
-    let goldenFood: { x: number; y: number; ttl: number } | null = null;
+    let goldenFood: { x: number; y: number; ttl: number; maxTtl: number } | null = null;
     let curScore = 0;
+    let fruitsEaten = 0;
     let curCombo = 1;
     let comboTimer = 0;
     let accum = 0;
     let shake = 0;
+    let trailAccum = 0;
+    let trail: TrailNode[] = [];
+    let rings: CollectRing[] = [];
     let popups: FloatingPopup[] = [];
 
-    const particles: SnakeParticle[] = Array.from({ length: 48 }, () => ({
+    const particles: SnakeParticle[] = Array.from({ length: 64 }, () => ({
       active: false,
       x: 0,
       y: 0,
       vx: 0,
       vy: 0,
       life: 0,
+      maxLife: 0.4,
+      size: 3,
       color: '#34D399',
     }));
 
-    const spawnBurst = (gx: number, gy: number, color: string, count = 12) => {
+    const spawnBurst = (gx: number, gy: number, color: string, count = 14) => {
+      const cx = gx * CELL + CELL / 2;
+      const cy = gy * CELL + CELL / 2;
+      rings.push({ x: cx, y: cy, radius: 6, maxRadius: 28, life: 0.36, color });
       let n = 0;
       for (const p of particles) {
         if (!p.active) {
           p.active = true;
-          p.x = gx * CELL + CELL / 2;
-          p.y = gy * CELL + CELL / 2;
+          p.x = cx;
+          p.y = cy;
           const a = Math.random() * Math.PI * 2;
-          const spd = 45 + Math.random() * 140;
+          const spd = 45 + Math.random() * 145;
           p.vx = Math.cos(a) * spd;
           p.vy = Math.sin(a) * spd;
-          p.life = 0.36 + Math.random() * 0.2;
+          p.maxLife = 0.36 + Math.random() * 0.24;
+          p.life = p.maxLife;
+          p.size = 2 + Math.random() * 2.5;
           p.color = color;
           n++;
           if (n >= count) break;
@@ -151,10 +158,13 @@ export function SnakeGamePanel({
     };
 
     const randomFreeCell = () => {
-      for (let tries = 0; tries < 80; tries++) {
+      for (let tries = 0; tries < 100; tries++) {
         const x = Math.floor(Math.random() * GRID);
         const y = Math.floor(Math.random() * GRID);
-        if (!snake.some((s) => s.x === x && s.y === y)) return { x, y };
+        const onSnake = snake.some((s) => s.x === x && s.y === y);
+        const onFood = food.x === x && food.y === y;
+        const onGolden = goldenFood !== null && goldenFood.x === x && goldenFood.y === y;
+        if (!onSnake && !onFood && !onGolden) return { x, y };
       }
       return { x: 2, y: 2 };
     };
@@ -168,16 +178,20 @@ export function SnakeGamePanel({
       prevSnake = snake.map((s) => ({ ...s }));
       dir = { x: 1, y: 0 };
       dirQueue.length = 0;
-      food = randomFreeCell();
       goldenFood = null;
+      food = randomFreeCell();
       curScore = 0;
+      fruitsEaten = 0;
       curCombo = 1;
       comboTimer = 0;
       accum = 0;
       shake = 0;
+      trail = [];
+      rings = [];
       popups = [];
       setScore(0);
       setCombo(1);
+      setSpeedLevel(1);
       setPhase('playing');
       casualSfx.match();
     };
@@ -231,9 +245,9 @@ export function SnakeGamePanel({
       prevTime = now;
 
       const baseStep =
-        modeRef.current === 'turbo'
-          ? Math.max(0.055, 0.095 - curScore * 0.00018)
-          : Math.max(0.075, 0.135 - curScore * 0.00022);
+        modeRef.current === 'progressivo'
+          ? Math.max(0.052, 0.132 - fruitsEaten * 0.0045)
+          : Math.max(0.088, 0.132 - fruitsEaten * 0.0012);
 
       if (phaseRef.current === 'playing') {
         if (comboTimer > 0) {
@@ -282,43 +296,47 @@ export function SnakeGamePanel({
           let ate = false;
           if (nx === food.x && ny === food.y) {
             ate = true;
+            fruitsEaten += 1;
             const gained = 10 * curCombo;
             curScore += gained;
             curCombo = Math.min(5, curCombo + 1);
             comboTimer = 4.2;
             setScore(curScore);
             setCombo(curCombo);
+            setSpeedLevel(1 + Math.floor(fruitsEaten / 3));
             if (curScore > bestRef.current) onSaveBestRef.current(curScore);
-            spawnBurst(nx, ny, '#F43F5E', 12);
+            spawnBurst(nx, ny, '#F43F5E', 14);
             popups.push({
               x: nx * CELL + CELL / 2,
               y: ny * CELL,
               text: `+${gained}`,
               color: '#FDE047',
-              life: 0.75,
+              life: 0.78,
             });
             casualSfx.eat();
             food = randomFreeCell();
-            if (!goldenFood && Math.random() < 0.28) {
+            if (!goldenFood && (fruitsEaten % 4 === 0 || Math.random() < 0.25)) {
               const gf = randomFreeCell();
-              goldenFood = { ...gf, ttl: 6.5 };
+              goldenFood = { ...gf, ttl: GOLDEN_TTL, maxTtl: GOLDEN_TTL };
             }
           } else if (goldenFood && nx === goldenFood.x && ny === goldenFood.y) {
             ate = true;
-            const gained = 35 * curCombo;
+            fruitsEaten += 1;
+            const gained = 30 * curCombo;
             curScore += gained;
             curCombo = Math.min(5, curCombo + 1);
             comboTimer = 5.0;
             setScore(curScore);
             setCombo(curCombo);
+            setSpeedLevel(1 + Math.floor(fruitsEaten / 3));
             if (curScore > bestRef.current) onSaveBestRef.current(curScore);
-            spawnBurst(nx, ny, '#FACC15', 18);
+            spawnBurst(nx, ny, '#FACC15', 22);
             popups.push({
               x: nx * CELL + CELL / 2,
               y: ny * CELL,
               text: `+${gained} ★`,
               color: '#FACC15',
-              life: 0.9,
+              life: 0.95,
             });
             casualSfx.gem();
             goldenFood = null;
@@ -332,12 +350,50 @@ export function SnakeGamePanel({
         }
       }
 
+      // Compute interpolated snake positions
+      const alpha = phaseRef.current === 'playing' ? Math.min(1, accum / baseStep) : 1;
+      const interpPts = snake.map((cur, i) => {
+        const prev = prevSnake[i] || cur;
+        const wrapJump = Math.abs(cur.x - prev.x) > 1 || Math.abs(cur.y - prev.y) > 1;
+        const ix = wrapJump ? cur.x : prev.x + (cur.x - prev.x) * alpha;
+        const iy = wrapJump ? cur.y : prev.y + (cur.y - prev.y) * alpha;
+        return { px: ix * CELL + CELL / 2, py: iy * CELL + CELL / 2, wrapJump };
+      });
+
+      // Emit soft glowing trail from tail/body while moving
+      if (phaseRef.current === 'playing') {
+        trailAccum += dt;
+        if (trailAccum >= 0.025 && interpPts.length > 0) {
+          trailAccum = 0;
+          const tail = interpPts[interpPts.length - 1];
+          trail.push({
+            x: tail.px,
+            y: tail.py,
+            life: 0.45,
+            color: curCombo >= 3 ? '#FACC15' : '#34D399',
+          });
+          if (trail.length > 36) trail.shift();
+        }
+      }
+
+      trail = trail.filter((t) => {
+        t.life -= dt;
+        return t.life > 0;
+      });
+      rings = rings.filter((r) => {
+        r.life -= dt;
+        r.radius += (r.maxRadius - r.radius) * Math.min(1, dt * 11);
+        return r.life > 0;
+      });
+
       // Step particles & floating popups
       for (const p of particles) {
         if (!p.active) continue;
         p.life -= dt;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
+        p.vx *= 0.95;
+        p.vy *= 0.95;
         if (p.life <= 0) p.active = false;
       }
       popups = popups.filter((pp) => {
@@ -355,18 +411,42 @@ export function SnakeGamePanel({
       // Dark checkerboard meadow
       for (let r = 0; r < GRID; r++) {
         for (let c = 0; c < GRID; c++) {
-          ctx.fillStyle = (r + c) % 2 === 0 ? '#0C1220' : '#10182B';
+          ctx.fillStyle = (r + c) % 2 === 0 ? '#0B1120' : '#0F182C';
           ctx.fillRect(c * CELL, r * CELL, CELL, CELL);
         }
+      }
+
+      // Soft ambient border glow when in Sem Paredes mode
+      if (modeRef.current === 'sem_paredes') {
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+        ctx.lineWidth = 4;
+        ctx.setLineDash([8, 8]);
+        ctx.strokeRect(2, 2, GRID * CELL - 4, GRID * CELL - 4);
+        ctx.setLineDash([]);
+      }
+
+      // Soft Glowing Trail behind Snake
+      for (const node of trail) {
+        const ratio = Math.max(0, node.life / 0.45);
+        ctx.save();
+        ctx.globalAlpha = ratio * 0.36;
+        const glow = ctx.createRadialGradient(node.x, node.y, 1, node.x, node.y, 10 * ratio + 3);
+        glow.addColorStop(0, node.color);
+        glow.addColorStop(1, 'rgba(16, 185, 129, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, 10 * ratio + 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
 
       // Regular Apple with layered radial shading, leaf & specular shine
       const pulse = 1 + Math.sin(now / 160) * 0.1;
       const fx = food.x * CELL + CELL / 2;
       const fy = food.y * CELL + CELL / 2;
-      ctx.fillStyle = 'rgba(244, 63, 94, 0.25)';
+      ctx.fillStyle = 'rgba(244, 63, 94, 0.26)';
       ctx.beginPath();
-      ctx.arc(fx, fy, 11.5 * pulse, 0, Math.PI * 2);
+      ctx.arc(fx, fy, 12 * pulse, 0, Math.PI * 2);
       ctx.fill();
       const appleGrad = ctx.createRadialGradient(fx - 2.5, fy - 2.5, 1.5, fx, fy, 8.5 * pulse);
       appleGrad.addColorStop(0, '#FDA4AF');
@@ -387,21 +467,32 @@ export function SnakeGamePanel({
       ctx.ellipse(fx + 3, fy - 10, 3.2, 1.6, -0.45, 0, Math.PI * 2);
       ctx.fill();
 
-      // Golden Star Apple with metallic gleam
+      // Timed Golden Special Fruit (+30 pts) with countdown ring
       if (goldenFood) {
         const gx = goldenFood.x * CELL + CELL / 2;
         const gy = goldenFood.y * CELL + CELL / 2;
-        ctx.fillStyle = 'rgba(250, 204, 21, 0.34)';
+        const pct = Math.max(0, goldenFood.ttl / goldenFood.maxTtl);
+
+        // Countdown halo arc
+        ctx.save();
+        ctx.strokeStyle = pct < 0.3 ? '#FB7185' : '#FACC15';
+        ctx.lineWidth = 2.4;
         ctx.beginPath();
-        ctx.arc(gx, gy, 13.5 * pulse, 0, Math.PI * 2);
+        ctx.arc(gx, gy, 13.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.32)';
+        ctx.beginPath();
+        ctx.arc(gx, gy, 12.5 * pulse, 0, Math.PI * 2);
         ctx.fill();
-        const goldGrad = ctx.createRadialGradient(gx - 2.5, gy - 2.5, 1.5, gx, gy, 9);
+        const goldGrad = ctx.createRadialGradient(gx - 2.5, fy ? gy - 2.5 : gy, 1.5, gx, gy, 9);
         goldGrad.addColorStop(0, '#FEF9C3');
         goldGrad.addColorStop(0.5, '#FACC15');
         goldGrad.addColorStop(1, '#B45309');
         ctx.fillStyle = goldGrad;
         ctx.beginPath();
-        ctx.arc(gx, gy, 8.6, 0, Math.PI * 2);
+        ctx.arc(gx, gy, 8.4, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#FFFFFF';
         ctx.beginPath();
@@ -409,17 +500,7 @@ export function SnakeGamePanel({
         ctx.fill();
       }
 
-      // Smoothly interpolated snake segments with textured emerald scales & shading
-      const alpha = phaseRef.current === 'playing' ? Math.min(1, accum / baseStep) : 1;
-      const interpPts = snake.map((cur, i) => {
-        const prev = prevSnake[i] || cur;
-        const wrapJump = Math.abs(cur.x - prev.x) > 1 || Math.abs(cur.y - prev.y) > 1;
-        const ix = wrapJump ? cur.x : prev.x + (cur.x - prev.x) * alpha;
-        const iy = wrapJump ? cur.y : prev.y + (cur.y - prev.y) * alpha;
-        return { px: ix * CELL + CELL / 2, py: iy * CELL + CELL / 2, wrapJump };
-      });
-
-      // Soft ground drop-shadow along body
+      // Articulated snake spine & soft glow
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       for (let i = interpPts.length - 1; i > 0; i--) {
@@ -442,10 +523,25 @@ export function SnakeGamePanel({
         ctx.stroke();
       }
 
+      // Target fruit for eye tracking (golden if closer, else regular apple)
+      const headPt = interpPts[0];
+      let targetX = fx;
+      let targetY = fy;
+      if (goldenFood && headPt) {
+        const gx = goldenFood.x * CELL + CELL / 2;
+        const gy = goldenFood.y * CELL + CELL / 2;
+        const distGold = Math.hypot(gx - headPt.px, gy - headPt.py);
+        const distReg = Math.hypot(fx - headPt.px, fy - headPt.py);
+        if (distGold <= distReg) {
+          targetX = gx;
+          targetY = gy;
+        }
+      }
+
       for (let i = interpPts.length - 1; i >= 0; i--) {
         const { px, py } = interpPts[i];
         const t = i / Math.max(1, interpPts.length);
-        const radius = i === 0 ? 11.4 : Math.max(6.2, 9.8 - t * 3);
+        const radius = i === 0 ? 11.8 : Math.max(6.0, 9.8 - t * 3.2);
 
         const segGrad = ctx.createRadialGradient(px - radius * 0.3, py - radius * 0.3, 1, px, py, radius);
         if (i === 0) {
@@ -466,9 +562,9 @@ export function SnakeGamePanel({
         ctx.arc(px, py, radius, 0, Math.PI * 2);
         ctx.fill();
 
-        // Dorsal scale diamond pattern on body segments
+        // Articulated scale joint highlight
         if (i > 0 && i % 2 === 0) {
-          ctx.fillStyle = 'rgba(167, 243, 208, 0.36)';
+          ctx.fillStyle = 'rgba(167, 243, 208, 0.38)';
           ctx.beginPath();
           ctx.moveTo(px, py - radius * 0.48);
           ctx.lineTo(px + radius * 0.42, py);
@@ -479,42 +575,71 @@ export function SnakeGamePanel({
         }
 
         if (i === 0) {
-          // Forked tongue + brow ridge + glossy eyes
-          const tongue = Math.sin(now / 90) > 0.15 ? 7 : 2;
+          // Forked tongue
+          const tongue = Math.sin(now / 90) > 0.1 ? 7.5 : 2.5;
+          const tipX = px + dir.x * (10 + tongue);
+          const tipY = py + dir.y * (10 + tongue);
           ctx.strokeStyle = '#FB7185';
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.moveTo(px + dir.x * 9.5, py + dir.y * 9.5);
-          ctx.lineTo(px + dir.x * (9.5 + tongue), py + dir.y * (9.5 + tongue));
+          ctx.lineTo(tipX, tipY);
           ctx.stroke();
 
-          const perpX = -dir.y * 4.3;
-          const perpY = dir.x * 4.3;
+          // Eyes that actively track the nearest fruit!
+          const perpX = -dir.y * 4.5;
+          const perpY = dir.x * 4.5;
+          const leftEyeX = px + dir.x * 3.2 + perpX;
+          const leftEyeY = py + dir.y * 3.2 + perpY;
+          const rightEyeX = px + dir.x * 3.2 - perpX;
+          const rightEyeY = py + dir.y * 3.2 - perpY;
+
+          const angleToFruit = Math.atan2(targetY - py, targetX - px);
+          const lookX = Math.cos(angleToFruit) * 1.55;
+          const lookY = Math.sin(angleToFruit) * 1.55;
+
+          // Sclera
           ctx.fillStyle = '#FEF3C7';
           ctx.beginPath();
-          ctx.arc(px + dir.x * 3.2 + perpX, py + dir.y * 3.2 + perpY, 3.1, 0, Math.PI * 2);
-          ctx.arc(px + dir.x * 3.2 - perpX, py + dir.y * 3.2 - perpY, 3.1, 0, Math.PI * 2);
+          ctx.arc(leftEyeX, leftEyeY, 3.4, 0, Math.PI * 2);
+          ctx.arc(rightEyeX, rightEyeY, 3.4, 0, Math.PI * 2);
           ctx.fill();
+
+          // Pupils aimed at fruit
           ctx.fillStyle = '#090D16';
           ctx.beginPath();
-          ctx.arc(px + dir.x * 4.3 + perpX, py + dir.y * 4.3 + perpY, 1.5, 0, Math.PI * 2);
-          ctx.arc(px + dir.x * 4.3 - perpX, py + dir.y * 4.3 - perpY, 1.5, 0, Math.PI * 2);
+          ctx.arc(leftEyeX + lookX, leftEyeY + lookY, 1.65, 0, Math.PI * 2);
+          ctx.arc(rightEyeX + lookX, rightEyeY + lookY, 1.65, 0, Math.PI * 2);
           ctx.fill();
+
+          // Catchlight
           ctx.fillStyle = '#FFFFFF';
           ctx.beginPath();
-          ctx.arc(px + dir.x * 3.7 + perpX - 0.7, py + dir.y * 3.7 + perpY - 0.7, 0.7, 0, Math.PI * 2);
-          ctx.arc(px + dir.x * 3.7 - perpX - 0.7, py + dir.y * 3.7 - perpY - 0.7, 0.7, 0, Math.PI * 2);
+          ctx.arc(leftEyeX + lookX * 0.5 - 0.7, leftEyeY + lookY * 0.5 - 0.7, 0.75, 0, Math.PI * 2);
+          ctx.arc(rightEyeX + lookX * 0.5 - 0.7, rightEyeY + lookY * 0.5 - 0.7, 0.75, 0, Math.PI * 2);
           ctx.fill();
         }
       }
 
-      // Pooled particles
+      // Collect expanding rings
+      for (const r of rings) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, r.life * 2.4);
+        ctx.strokeStyle = r.color;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Pooled collection particles
       for (const p of particles) {
         if (!p.active) continue;
-        ctx.globalAlpha = Math.max(0, p.life * 2);
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
         ctx.fillStyle = p.color;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.globalAlpha = 1;
@@ -543,28 +668,37 @@ export function SnakeGamePanel({
   return (
     <div className="w-full h-full flex flex-col items-center justify-center p-4 overflow-y-auto">
       <div className="w-full max-w-[480px] flex items-center justify-between gap-2 mb-2.5">
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex items-center gap-2 text-xs flex-wrap">
           <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold">
             Pontos: {score} {combo > 1 ? `(${combo}x)` : ''}
           </span>
           <span className="px-2.5 py-1 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)]">
             Recorde: <strong className="text-amber-300">{Math.max(bestScore, score)}</strong>
           </span>
+          {mode === 'progressivo' && phase === 'playing' && (
+            <span className="px-2 py-1 rounded-lg bg-sky-500/15 border border-sky-400/30 text-sky-300 font-mono font-bold text-[11px]">
+              Vel. {speedLevel}
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-1.5">
           <button
+            type="button"
             onClick={() => {
               const next = !muted;
               setCasualAudioMuted(next);
               setMuted(next);
             }}
+            aria-label={muted ? 'Ativar som' : 'Silenciar'}
             className="p-1.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] cursor-pointer"
           >
             {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
           </button>
           {phase === 'playing' || phase === 'paused' ? (
             <button
+              type="button"
               onClick={() => setPhase((p) => (p === 'paused' ? 'playing' : 'paused'))}
+              aria-label={phase === 'paused' ? 'Continuar' : 'Pausar'}
               className="p-1.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)] cursor-pointer"
             >
               {phase === 'paused' ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
@@ -573,7 +707,7 @@ export function SnakeGamePanel({
         </div>
       </div>
 
-      <div className="relative w-full max-w-[480px] aspect-square rounded-2xl overflow-hidden border-2 border-emerald-500/30 shadow-2xl bg-[#0C1220]">
+      <div className="relative w-full max-w-[480px] aspect-square rounded-2xl overflow-hidden border-2 border-emerald-500/30 shadow-2xl bg-[#0B1120]">
         <canvas ref={canvasRef} width={480} height={480} className="w-full h-full block" />
 
         {phase === 'title' && (
@@ -581,24 +715,29 @@ export function SnakeGamePanel({
             <div className="w-full max-w-xs rounded-2xl bg-[#111827] border border-emerald-400/30 p-6 text-center shadow-2xl">
               <h3 className="text-2xl font-black text-emerald-400">SNAKE NÉON</h3>
               <p className="mt-1 text-xs text-zinc-300">
-                Movimento suave 60 FPS, Maçã Dourada e multiplicador de combo!
+                Cobra articulada, rastro brilhante e Fruta Dourada cronometrada (+30 pts)!
               </p>
-              <div className="mt-4 flex justify-center gap-1.5">
-                {(['classico', 'sem_paredes', 'turbo'] as SnakeMode[]).map((m) => (
+              <div className="mt-4 flex flex-col gap-1.5">
+                {SNAKE_MODES.map((m) => (
                   <button
-                    key={m}
-                    onClick={() => setMode(m)}
-                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
-                      mode === m
+                    key={m.id}
+                    type="button"
+                    onClick={() => setMode(m.id)}
+                    className={`px-3 py-1.5 rounded-lg text-left border transition cursor-pointer ${
+                      mode === m.id
                         ? 'bg-emerald-500 text-zinc-950 border-emerald-300'
-                        : 'bg-zinc-900 text-zinc-300 border-white/10'
+                        : 'bg-zinc-900 text-zinc-300 border-white/10 hover:border-white/25'
                     }`}
                   >
-                    {m === 'classico' ? 'Clássico' : m === 'sem_paredes' ? 'Sem Paredes' : 'Turbo'}
+                    <div className="text-xs font-bold">{m.label}</div>
+                    <div className={`text-[10px] ${mode === m.id ? 'text-zinc-900/80' : 'text-zinc-400'}`}>
+                      {m.desc}
+                    </div>
                   </button>
                 ))}
               </div>
               <button
+                type="button"
                 data-start="true"
                 onClick={() => restartRef.current?.()}
                 className="mt-4 w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-sm cursor-pointer"
@@ -614,6 +753,7 @@ export function SnakeGamePanel({
             <div className="rounded-2xl bg-[#111827] border border-white/15 p-6 text-center">
               <h4 className="text-lg font-bold text-white mb-3">Pausado</h4>
               <button
+                type="button"
                 onClick={() => setPhase('playing')}
                 className="px-5 py-2 rounded-xl bg-emerald-500 text-zinc-950 font-bold text-xs cursor-pointer"
               >
@@ -630,7 +770,24 @@ export function SnakeGamePanel({
               <p className="mt-2 text-sm text-zinc-200">
                 Pontuação: <strong className="text-amber-300">{score}</strong>
               </p>
+              <div className="mt-3 flex justify-center gap-1 flex-wrap">
+                {SNAKE_MODES.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setMode(m.id)}
+                    className={`px-2 py-1 rounded-md text-[10px] font-bold border cursor-pointer ${
+                      mode === m.id
+                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400'
+                        : 'bg-zinc-900 text-zinc-400 border-white/10'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
               <button
+                type="button"
                 onClick={() => restartRef.current?.()}
                 className="mt-4 w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-sm cursor-pointer"
               >
@@ -641,12 +798,11 @@ export function SnakeGamePanel({
         )}
       </div>
 
-      <p className="mt-2 text-[11px] text-[var(--cg-ink-muted)]">
-        WASD ou Setas para mover · P para pausar · Pegue Maçãs Douradas para bônus!
+      <p className="mt-2 text-[11px] text-[var(--cg-ink-muted)] text-center">
+        WASD ou Setas para mover · P para pausar · Fruta Dourada cronometrada vale +30 pts base!
       </p>
     </div>
   );
 }
-
 
 export default SnakeGamePanel;

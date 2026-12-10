@@ -129,6 +129,8 @@ export function SamsungCalendarView({
   const [sheetOpen, setSheetOpen] = useState(true);
   const [showTasksOnGrid, setShowTasksOnGrid] = useState(true);
   const [showClassesOnSheet, setShowClassesOnSheet] = useState(true);
+  const [draggingEventId, setDraggingEventId] = useState<string | null>(null);
+  const [dropTargetIso, setDropTargetIso] = useState<string | null>(null);
 
   // Instant inline quick-add in day sheet
   const [quickTitle, setQuickTitle] = useState('');
@@ -408,6 +410,34 @@ export function SamsungCalendarView({
     setSheetOpen(true);
   };
 
+  const moveEventToDate = (eventId: string, targetIso: string, nextStartTime?: string) => {
+    onUpdateData((prev) => ({
+      ...prev,
+      events: prev.events.map((ev) => {
+        if (ev.id !== eventId) return ev;
+        const spanDays =
+          ev.endDate && ev.endDate > ev.date
+            ? Math.round(
+                (new Date(ev.endDate).getTime() - new Date(ev.date).getTime()) / 86400000
+              )
+            : 0;
+        return {
+          ...ev,
+          date: targetIso,
+          endDate: spanDays > 0 ? shiftIsoDate(targetIso, spanDays) : undefined,
+          ...(nextStartTime ? { allDay: false, startTime: nextStartTime } : {}),
+        };
+      }),
+    }));
+    setSelectedIso(targetIso);
+  };
+
+  const postponeEventToTomorrow = (ev: CalendarEvent) => {
+    const baseIso = ev.date < todayIso ? todayIso : ev.date;
+    const tomorrowIso = shiftIsoDate(baseIso, 1);
+    moveEventToDate(ev.id, tomorrowIso);
+  };
+
   const openEventContextMenu = (e: React.MouseEvent, ev: CalendarEvent) => {
     e.stopPropagation();
     openMenu(
@@ -420,15 +450,15 @@ export function SamsungCalendarView({
         },
         {
           id: 'ev_dup',
-          label: 'Duplicar',
+          label: 'Duplicar Evento',
           icon: <Copy className="w-3.5 h-3.5" />,
           onSelect: () => duplicateEvent(ev, 0),
         },
         {
-          id: 'ev_next',
-          label: 'Duplicar p/ dia seguinte',
+          id: 'ev_postpone',
+          label: 'Adiar para Amanhã',
           icon: <CalendarRange className="w-3.5 h-3.5" />,
-          onSelect: () => duplicateEvent(ev, 1),
+          onSelect: () => postponeEventToTomorrow(ev),
         },
         {
           id: 'ev_next_week',
@@ -860,9 +890,27 @@ export function SamsungCalendarView({
                                 openNewEventModal(cell.iso);
                               }}
                               onContextMenu={(e) => openDayContextMenu(e, cell.iso)}
+                              onDragOver={(e) => {
+                                e.preventDefault();
+                                e.dataTransfer.dropEffect = 'move';
+                                if (dropTargetIso !== cell.iso) setDropTargetIso(cell.iso);
+                              }}
+                              onDragLeave={() => {
+                                if (dropTargetIso === cell.iso) setDropTargetIso(null);
+                              }}
+                              onDrop={(e) => {
+                                e.preventDefault();
+                                const evId =
+                                  e.dataTransfer.getData('text/plain') || draggingEventId;
+                                setDropTargetIso(null);
+                                setDraggingEventId(null);
+                                if (evId) moveEventToDate(evId, cell.iso);
+                              }}
                               aria-label={formatDateHeaderPt(cell.iso)}
                               className={`h-full w-full text-left transition-colors relative focus-visible:outline-none ${
-                                isSelected
+                                dropTargetIso === cell.iso
+                                  ? 'bg-[var(--cg-accent)]/20 ring-2 ring-inset ring-[var(--cg-accent)] rounded-xl'
+                                  : isSelected
                                   ? 'bg-[var(--cg-accent)]/[0.08] ring-1 ring-inset ring-[var(--cg-accent)]/60 rounded-xl'
                                   : 'hover:bg-white/[0.025]'
                               }`}
@@ -940,6 +988,17 @@ export function SamsungCalendarView({
                                   <button
                                     key={`${ev.id}_${seg.startCol}`}
                                     type="button"
+                                    draggable
+                                    onDragStart={(e) => {
+                                      e.stopPropagation();
+                                      e.dataTransfer.setData('text/plain', ev.id);
+                                      e.dataTransfer.effectAllowed = 'move';
+                                      setDraggingEventId(ev.id);
+                                    }}
+                                    onDragEnd={() => {
+                                      setDraggingEventId(null);
+                                      setDropTargetIso(null);
+                                    }}
                                     style={{
                                       gridRow: 1,
                                       gridColumn: `${seg.startCol + 1} / span ${seg.span}`,
@@ -954,8 +1013,10 @@ export function SamsungCalendarView({
                                       openEditEventModal(ev);
                                     }}
                                     onContextMenu={(e) => openEventContextMenu(e, ev)}
-                                    title={`${ev.title}${ev.startTime ? ` · ${ev.startTime}` : ''}`}
-                                    className={`pointer-events-auto h-[18px] px-1.5 flex items-center gap-1 text-[10.5px] font-medium leading-none truncate text-left hover:brightness-125 transition-all ${radiusClass} ${marginClass}`}
+                                    title={`${ev.title}${ev.startTime ? ` · ${ev.startTime}` : ''} (arraste para mover de dia)`}
+                                    className={`pointer-events-auto h-[18px] px-1.5 flex items-center gap-1 text-[10.5px] font-medium leading-none truncate text-left hover:brightness-125 transition-all cursor-grab active:cursor-grabbing ${
+                                      draggingEventId === ev.id ? 'opacity-50' : ''
+                                    } ${radiusClass} ${marginClass}`}
                                   >
                                     {!seg.continuesLeft && (
                                       <span
@@ -1158,7 +1219,29 @@ export function SamsungCalendarView({
                               key={`${cell.iso}_${hr}`}
                               onClick={() => openNewEventModal(cell.iso, hh)}
                               onContextMenu={(e) => openDayContextMenu(e, cell.iso)}
-                              className="h-12 border-l border-b border-white/[0.04] p-0.5 space-y-0.5 hover:bg-white/[0.03] cursor-pointer overflow-hidden"
+                              onDragOver={(e) => {
+                                e.preventDefault();
+                                e.dataTransfer.dropEffect = 'move';
+                                const slotKey = `${cell.iso}_${hh}`;
+                                if (dropTargetIso !== slotKey) setDropTargetIso(slotKey);
+                              }}
+                              onDragLeave={() => {
+                                const slotKey = `${cell.iso}_${hh}`;
+                                if (dropTargetIso === slotKey) setDropTargetIso(null);
+                              }}
+                              onDrop={(e) => {
+                                e.preventDefault();
+                                const evId =
+                                  e.dataTransfer.getData('text/plain') || draggingEventId;
+                                setDropTargetIso(null);
+                                setDraggingEventId(null);
+                                if (evId) moveEventToDate(evId, cell.iso, hh);
+                              }}
+                              className={`h-12 border-l border-b border-white/[0.04] p-0.5 space-y-0.5 cursor-pointer overflow-hidden ${
+                                dropTargetIso === `${cell.iso}_${hh}`
+                                  ? 'bg-[var(--cg-accent)]/20 ring-1 ring-inset ring-[var(--cg-accent)]'
+                                  : 'hover:bg-white/[0.03]'
+                              }`}
                             >
                               {slotClasses.map((cl) => (
                                 <div
@@ -1174,13 +1257,24 @@ export function SamsungCalendarView({
                                 <button
                                   key={ev.id}
                                   type="button"
+                                  draggable
+                                  onDragStart={(e) => {
+                                    e.stopPropagation();
+                                    e.dataTransfer.setData('text/plain', ev.id);
+                                    e.dataTransfer.effectAllowed = 'move';
+                                    setDraggingEventId(ev.id);
+                                  }}
+                                  onDragEnd={() => {
+                                    setDraggingEventId(null);
+                                    setDropTargetIso(null);
+                                  }}
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     openEditEventModal(ev);
                                   }}
                                   onContextMenu={(e) => openEventContextMenu(e, ev)}
                                   style={{ backgroundColor: hexAlpha(ev.color, 0.3) }}
-                                  className="w-full px-1.5 py-0.5 rounded text-[10px] font-medium text-white truncate text-left"
+                                  className="w-full px-1.5 py-0.5 rounded text-[10px] font-medium text-white truncate text-left cursor-grab active:cursor-grabbing"
                                 >
                                   {ev.startTime} {ev.title}
                                 </button>

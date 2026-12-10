@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Dices,
   Download,
@@ -13,6 +15,7 @@ import {
   Redo2,
   RotateCcw,
   Save,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Undo2,
@@ -375,10 +378,29 @@ export function CharacterStudioView({
   const [locks, setLocks] = useState<Partial<Record<AvatarCategoryKey, boolean>>>({});
   const [transparentExport, setTransparentExport] = useState(false);
   const [stageOpen, setStageOpen] = useState(false);
+  const [fineTuneOpen, setFineTuneOpen] = useState(false);
 
   const svgRef = useRef<SVGSVGElement>(null);
   const importRef = useRef<HTMLInputElement>(null);
   const totalOptions = useMemo(() => countTotalAvatarOptions(), []);
+  const previewColors = useMemo(
+    () => ({
+      skin: config.skinColor || '#e8bc96',
+      hair: config.hairColor || '#262b5c',
+      eye: config.eyeColorLeft || '#469ad4',
+      outfit: config.outfitColor || '#1d2432',
+      accent: config.outfitAccent || '#d4ad55',
+      ink: config.outlineColor || '#181826',
+    }),
+    [
+      config.skinColor,
+      config.hairColor,
+      config.eyeColorLeft,
+      config.outfitColor,
+      config.outfitAccent,
+      config.outlineColor,
+    ]
+  );
 
   const commitConfig = useCallback(
     (next: CharacterAvatarConfig) => {
@@ -984,8 +1006,8 @@ export function CharacterStudioView({
 
       {/* Right: Studio Controls */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        {/* Category Tab Bar */}
-        <div className="px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2">
+        {/* Compact Category Tab Bar */}
+        <div className="px-3.5 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2">
           <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
             {TABS.map((t) => {
               const active = tab === t.id;
@@ -995,7 +1017,7 @@ export function CharacterStudioView({
                   key={t.id}
                   type="button"
                   onClick={() => setTab(t.id)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
                     active
                       ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/40'
                       : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] border border-transparent'
@@ -1012,36 +1034,103 @@ export function CharacterStudioView({
           </span>
         </div>
 
-        {/* Per-category Lock & Randomize utility bar */}
-        {tab !== 'presets' && tab !== 'camadas' && (
-          <div className="px-5 py-2 border-b border-[var(--cg-border)]/70 bg-[var(--cg-surface)]/40 flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-[var(--cg-ink)]">
-              {TABS.find((t) => t.id === tab)?.label}
-            </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => toggleLock(tab)}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] transition-colors ${
-                  locks[tab]
-                    ? 'border-[var(--cg-accent)]/50 bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                    : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                }`}
+        {/* Quick Color Strip (Skin, Hair, Eyes, Outfit Primary/Secondary) + Cohesive Randomizer */}
+        <div className="px-3.5 py-1.5 border-b border-[var(--cg-border)]/70 bg-[var(--cg-surface)]/55 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                {
+                  label: 'Pele',
+                  value: config.skinColor,
+                  onChange: (v: string) => patch({ skinColor: v, skinShadeColor: '' }),
+                },
+                {
+                  label: 'Cabelo',
+                  value: config.hairColor,
+                  onChange: (v: string) =>
+                    patch({
+                      hairColor: v,
+                      eyebrowColor: config.eyebrowColor === config.hairColor ? v : config.eyebrowColor,
+                      facialHairColor:
+                        config.facialHairColor === config.hairColor ? v : config.facialHairColor,
+                    }),
+                },
+                {
+                  label: 'Olhos',
+                  value: config.eyeColorLeft,
+                  onChange: (v: string) =>
+                    patch({
+                      eyeColorLeft: v,
+                      ...(config.heterochromia ? {} : { eyeColorRight: v }),
+                    }),
+                },
+                {
+                  label: 'Roupa 1',
+                  value: config.outfitColor,
+                  onChange: (v: string) => patch({ outfitColor: v }),
+                },
+                {
+                  label: 'Roupa 2',
+                  value: config.outfitAccent,
+                  onChange: (v: string) => patch({ outfitAccent: v }),
+                },
+              ] as const
+            ).map((swatch) => (
+              <label
+                key={swatch.label}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[10px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer select-none"
+                title={`Cor rápida: ${swatch.label}`}
               >
-                {locks[tab] ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
-                <span>{locks[tab] ? 'Travado' : 'Travar'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => commitConfig(randomizeAvatarConfig(config, {}, tab))}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[11px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors"
-              >
-                <Dices className="w-3 h-3" />
-                <span>Sortear aba</span>
-              </button>
-            </div>
+                <input
+                  type="color"
+                  value={swatch.value}
+                  onChange={(e) => swatch.onChange(e.target.value)}
+                  aria-label={`Cor rápida ${swatch.label}`}
+                  className="w-4 h-4 rounded-sm border-0 bg-transparent cursor-pointer p-0"
+                />
+                <span>{swatch.label}</span>
+              </label>
+            ))}
           </div>
-        )}
+
+          <div className="flex items-center gap-1.5">
+            {tab !== 'presets' && tab !== 'camadas' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => toggleLock(tab)}
+                  title={locks[tab] ? 'Destravar aba' : 'Travar aba ao sortear'}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] transition-colors ${
+                    locks[tab]
+                      ? 'border-[var(--cg-accent)]/50 bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                      : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  }`}
+                >
+                  {locks[tab] ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                  <span className="hidden sm:inline">{locks[tab] ? 'Travado' : 'Travar'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => commitConfig(randomizeAvatarConfig(config, {}, tab))}
+                  title="Sortear apenas esta aba"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[11px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors"
+                >
+                  <Dices className="w-3 h-3" />
+                  <span className="hidden sm:inline">Aba</span>
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={randomizeSmart}
+              title="Gerar personagem aleatório esteticamente harmônico (respeita travas)"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-[11px] font-medium transition-colors"
+            >
+              <Sparkles className="w-3 h-3" />
+              <span>Harmônico</span>
+            </button>
+          </div>
+        </div>
 
         {/* Scrollable options area */}
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
@@ -1137,12 +1226,16 @@ export function CharacterStudioView({
                 options={AVATAR_FACE_SHAPES}
                 value={config.faceShape}
                 onChange={(v) => patch({ faceShape: v })}
+                thumbKind="faceShape"
+                previewColors={previewColors}
               />
               <OptionSection
                 title="Orelhas"
                 options={AVATAR_EARS}
                 value={config.ears}
                 onChange={(v) => patch({ ears: v })}
+                thumbKind="ears"
+                previewColors={previewColors}
               />
 
               <section className="space-y-2">
@@ -1333,12 +1426,16 @@ export function CharacterStudioView({
                 options={AVATAR_HAIR_BACK}
                 value={config.hairBack}
                 onChange={(v) => patch({ hairBack: v })}
+                thumbKind="hairBack"
+                previewColors={previewColors}
               />
               <OptionSection
                 title="Franja"
                 options={AVATAR_HAIR_FRONT}
                 value={config.hairFront}
                 onChange={(v) => patch({ hairFront: v })}
+                thumbKind="hairFront"
+                previewColors={previewColors}
               />
               <OptionSection
                 title="Mechas laterais"
@@ -1382,6 +1479,8 @@ export function CharacterStudioView({
                 options={AVATAR_EYES}
                 value={config.eyes}
                 onChange={(v) => patch({ eyes: v })}
+                thumbKind="eyes"
+                previewColors={previewColors}
               />
               <OptionSection
                 title="Direção do olhar"
@@ -1465,6 +1564,8 @@ export function CharacterStudioView({
                 options={AVATAR_EYEBROWS}
                 value={config.eyebrows}
                 onChange={(v) => patch({ eyebrows: v })}
+                thumbKind="eyebrows"
+                previewColors={previewColors}
                 rightSlot={
                   <ColorInline
                     label="Cor"
@@ -1498,6 +1599,8 @@ export function CharacterStudioView({
                 options={AVATAR_NOSES}
                 value={config.nose}
                 onChange={(v) => patch({ nose: v })}
+                thumbKind="nose"
+                previewColors={previewColors}
               />
               <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <SliderField
@@ -1524,6 +1627,8 @@ export function CharacterStudioView({
                 options={AVATAR_MOUTHS}
                 value={config.mouth}
                 onChange={(v) => patch({ mouth: v })}
+                thumbKind="mouth"
+                previewColors={previewColors}
               />
               <ColorPaletteSection
                 title="Cor dos lábios / batom"
@@ -1656,6 +1761,8 @@ export function CharacterStudioView({
                 options={AVATAR_OUTFITS}
                 value={config.outfit}
                 onChange={(v) => patch({ outfit: v })}
+                thumbKind="outfit"
+                previewColors={previewColors}
               />
               <ColorPaletteSection
                 title="Cor principal da roupa"
@@ -1674,6 +1781,8 @@ export function CharacterStudioView({
                 options={AVATAR_COLLARS}
                 value={config.collar}
                 onChange={(v) => patch({ collar: v })}
+                thumbKind="collar"
+                previewColors={previewColors}
                 rightSlot={
                   config.collar !== 'nenhum' ? (
                     <ColorInline
@@ -1709,6 +1818,8 @@ export function CharacterStudioView({
                 options={AVATAR_GLASSES}
                 value={config.glasses}
                 onChange={(v) => patch({ glasses: v })}
+                thumbKind="glasses"
+                previewColors={previewColors}
                 rightSlot={
                   config.glasses !== 'nenhum' ? (
                     <ColorInline
@@ -1724,6 +1835,8 @@ export function CharacterStudioView({
                 options={AVATAR_HEADGEAR}
                 value={config.headgear}
                 onChange={(v) => patch({ headgear: v })}
+                thumbKind="headgear"
+                previewColors={previewColors}
                 rightSlot={
                   config.headgear !== 'nenhum' ? (
                     <ColorInline
@@ -2203,6 +2316,146 @@ export function CharacterStudioView({
             </section>
           )}
         </div>
+
+        {/* Collapsible Layer Fine-Tuning Panel (layerTransforms) accessible from any tab */}
+        {tab !== 'camadas' && (() => {
+          const cur = config.layerTransforms?.[activeLayerTarget] || {};
+          const hasAnyTransform = Object.values(config.layerTransforms || {}).some(
+            (t) =>
+              (t?.dx ?? 0) !== 0 ||
+              (t?.dy ?? 0) !== 0 ||
+              (t?.scale ?? 1) !== 1 ||
+              (t?.rotate ?? 0) !== 0 ||
+              (t?.skewX ?? 0) !== 0 ||
+              Boolean(t?.mirror)
+          );
+          return (
+            <div className="border-t border-[var(--cg-border)] bg-[var(--cg-surface)] shrink-0">
+              <button
+                type="button"
+                onClick={() => setFineTuneOpen((v) => !v)}
+                aria-expanded={fineTuneOpen}
+                className="w-full px-4 py-2 flex items-center justify-between text-xs font-medium text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] transition-colors"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--cg-accent-text)]" />
+                  <span>Ajuste Fino (Camadas)</span>
+                  {hasAnyTransform && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--cg-accent)]" />
+                  )}
+                </span>
+                {fineTuneOpen ? (
+                  <ChevronDown className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
+                ) : (
+                  <ChevronUp className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
+                )}
+              </button>
+
+              {fineTuneOpen && (
+                <div className="px-4 pb-3 pt-1 space-y-2.5 border-t border-[var(--cg-border)]/60 max-h-60 overflow-y-auto">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap gap-1">
+                      {LAYER_TRANSFORM_TARGETS.map((layer) => {
+                        const active = activeLayerTarget === layer.id;
+                        return (
+                          <button
+                            key={layer.id}
+                            type="button"
+                            onClick={() => setActiveLayerTarget(layer.id)}
+                            className={`px-2 py-1 rounded-md border text-[10px] font-medium transition-colors ${
+                              active
+                                ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                                : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                            }`}
+                          >
+                            {layer.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => resetLayerTransform(activeLayerTarget)}
+                        className="px-2 py-1 rounded-md border border-[var(--cg-border)] text-[10px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                      >
+                        Zerar
+                      </button>
+                      {hasAnyTransform && (
+                        <button
+                          type="button"
+                          onClick={resetAllLayerTransforms}
+                          className="px-2 py-1 rounded-md border border-[var(--cg-border)] text-[10px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                        >
+                          Todas
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    <SliderField
+                      label="X"
+                      value={cur.dx ?? 0}
+                      min={-40}
+                      max={40}
+                      step={1}
+                      format={(v) => `${v > 0 ? '+' : ''}${v}`}
+                      onChange={(v) => patchLayerTransform(activeLayerTarget, { dx: v })}
+                    />
+                    <SliderField
+                      label="Y"
+                      value={cur.dy ?? 0}
+                      min={-40}
+                      max={40}
+                      step={1}
+                      format={(v) => `${v > 0 ? '+' : ''}${v}`}
+                      onChange={(v) => patchLayerTransform(activeLayerTarget, { dy: v })}
+                    />
+                    <SliderField
+                      label="Escala"
+                      value={cur.scale ?? 1}
+                      min={0.5}
+                      max={1.6}
+                      step={0.02}
+                      format={(v) => `${Math.round(v * 100)}%`}
+                      onChange={(v) => patchLayerTransform(activeLayerTarget, { scale: v })}
+                    />
+                    <SliderField
+                      label="Giro"
+                      value={cur.rotate ?? 0}
+                      min={-45}
+                      max={45}
+                      step={1}
+                      format={(v) => `${v}°`}
+                      onChange={(v) => patchLayerTransform(activeLayerTarget, { rotate: v })}
+                    />
+                    <SliderField
+                      label="Inclinar"
+                      value={cur.skewX ?? 0}
+                      min={-30}
+                      max={30}
+                      step={1}
+                      format={(v) => `${v}°`}
+                      onChange={(v) => patchLayerTransform(activeLayerTarget, { skewX: v })}
+                    />
+                    <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[10px] text-[var(--cg-ink)] cursor-pointer self-end">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(cur.mirror)}
+                        onChange={(e) =>
+                          patchLayerTransform(activeLayerTarget, { mirror: e.target.checked })
+                        }
+                        className="accent-[var(--cg-accent)]"
+                      />
+                      <span>Espelhar</span>
+                    </label>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </div>
 
       {stageOpen && (
@@ -2222,6 +2475,195 @@ export function CharacterStudioView({
   );
 }
 
+type ThumbKind =
+  | 'faceShape'
+  | 'ears'
+  | 'hairBack'
+  | 'hairFront'
+  | 'eyes'
+  | 'eyebrows'
+  | 'nose'
+  | 'mouth'
+  | 'outfit'
+  | 'collar'
+  | 'glasses'
+  | 'headgear';
+
+interface ThumbColors {
+  skin: string;
+  hair: string;
+  eye: string;
+  outfit: string;
+  accent: string;
+  ink: string;
+}
+
+/** Crisp, lightweight cartoon SVG thumbnail (48×48, strokeWidth 2.2) for clean option grids */
+function OptionThumbSvg({
+  kind,
+  id,
+  colors,
+}: {
+  kind: ThumbKind;
+  id: string;
+  colors: ThumbColors;
+}) {
+  const { skin, hair, eye, outfit, accent, ink } = colors;
+  const sw = 2.2;
+  const isNone = id === 'nenhum' || id === 'nenhuma' || id === 'oculto';
+
+  return (
+    <svg
+      viewBox="0 0 48 48"
+      className="w-8 h-8 mx-auto mb-1 shrink-0"
+      aria-hidden="true"
+    >
+      {isNone ? (
+        <g stroke={ink} strokeWidth={sw} strokeLinecap="round" opacity="0.45">
+          <circle cx="24" cy="24" r="12" fill="none" />
+          <line x1="16" y1="32" x2="32" y2="16" />
+        </g>
+      ) : kind === 'faceShape' ? (
+        <path
+          d={
+            id === 'quadrado' || id === 'angular'
+              ? 'M12,14 Q12,8 24,8 Q36,8 36,14 L35,31 Q34,38 24,40 Q14,38 13,31 Z'
+              : id === 'redondo' || id === 'chibi'
+                ? 'M10,22 C10,10 38,10 38,22 C38,34 32,39 24,39 C16,39 10,34 10,22 Z'
+                : id === 'alongado'
+                  ? 'M14,12 C14,6 34,6 34,12 L34,30 C34,39 28,42 24,42 C20,42 14,39 14,30 Z'
+                  : 'M12,18 C12,8 36,8 36,18 C36,29 31,39 24,40 C17,39 12,29 12,18 Z'
+          }
+          fill={skin}
+          stroke={ink}
+          strokeWidth={sw}
+          strokeLinejoin="round"
+        />
+      ) : kind === 'ears' ? (
+        <g fill={skin} stroke={ink} strokeWidth={sw} strokeLinejoin="round">
+          {id.includes('elfo') ? (
+            <path d="M20,16 L6,10 L14,30 Q18,34 22,30 Z M28,16 L42,10 L34,30 Q30,34 26,30 Z" />
+          ) : id === 'gato' || id === 'lobo' || id === 'raposa' ? (
+            <path d="M12,34 L16,10 L26,28 Z M36,34 L32,10 L22,28 Z" fill={hair} />
+          ) : id === 'coelho' ? (
+            <path d="M17,34 C12,18 14,8 19,8 C23,8 23,20 21,34 Z M31,34 C36,18 34,8 29,8 C25,8 25,20 27,34 Z" fill={hair} />
+          ) : (
+            <path d="M18,16 C11,16 11,32 18,32 Z M30,16 C37,16 37,32 30,32 Z" />
+          )}
+        </g>
+      ) : kind === 'hairBack' || kind === 'hairFront' ? (
+        <g stroke={ink} strokeWidth={sw} strokeLinejoin="round" strokeLinecap="round">
+          <circle cx="24" cy="26" r="12" fill={skin} />
+          {kind === 'hairBack' ? (
+            <path
+              d={
+                id.includes('longo') || id.includes('ondulado') || id.includes('tranca')
+                  ? 'M10,20 C10,7 38,7 38,20 L40,42 L8,42 Z'
+                  : id.includes('rabo') || id.includes('maria') || id.includes('coque')
+                    ? 'M12,22 C12,9 36,9 36,22 C42,24 44,34 38,38 L10,38 C4,34 6,24 12,22 Z'
+                    : 'M11,22 C11,8 37,8 37,22 C37,30 33,34 24,34 C15,34 11,30 11,22 Z'
+              }
+              fill={hair}
+            />
+          ) : (
+            <path
+              d={
+                id.includes('reta')
+                  ? 'M12,22 C12,9 36,9 36,22 L12,22 Z'
+                  : id.includes('lateral') || id.includes('espetad')
+                    ? 'M12,24 C12,9 36,9 36,22 L28,18 L24,25 L18,19 Z'
+                    : 'M12,23 C12,9 36,9 36,23 Q28,16 24,22 Q20,16 12,23 Z'
+              }
+              fill={hair}
+            />
+          )}
+        </g>
+      ) : kind === 'eyes' ? (
+        <g stroke={ink} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
+          {id === 'fechado' || id === 'alegre' || id === 'arco' ? (
+            <path
+              d={id === 'fechado' ? 'M10,24 Q24,31 38,24' : 'M10,27 Q24,16 38,27'}
+              fill="none"
+            />
+          ) : (
+            <>
+              <path d="M8,24 Q24,13 40,24 Q24,34 8,24 Z" fill="#f8fafc" />
+              <circle cx="24" cy="24" r="6.5" fill={eye} stroke="none" />
+              <circle cx="24" cy="24" r="3" fill="#0f172a" stroke="none" />
+              <circle cx="21.8" cy="21.8" r="2.1" fill="#ffffff" stroke="none" />
+              <circle cx="26.5" cy="26.2" r="1.0" fill="#ffffff" stroke="none" />
+              <path d="M8,24 Q24,13 40,24" fill="none" strokeWidth="2.8" />
+            </>
+          )}
+        </g>
+      ) : kind === 'eyebrows' ? (
+        <path
+          d={
+            id === 'brava'
+              ? 'M10,20 L38,28'
+              : id === 'triste'
+                ? 'M10,28 L38,20'
+                : id === 'arqueada'
+                  ? 'M10,27 Q24,14 38,25'
+                  : 'M10,25 Q24,20 38,25'
+          }
+          fill="none"
+          stroke={hair}
+          strokeWidth={id === 'grossa' ? 4.5 : 3}
+          strokeLinecap="round"
+        />
+      ) : kind === 'nose' ? (
+        <path
+          d={
+            id === 'ponto'
+              ? 'M22,26 Q24,28 26,26'
+              : id === 'largo' || id === 'romano'
+                ? 'M24,14 L26,27 Q24,31 19,28 M26,27 Q29,29 30,27'
+                : 'M24,14 L25,27 Q23,30 20,28'
+          }
+          fill="none"
+          stroke={ink}
+          strokeWidth={sw}
+          strokeLinecap="round"
+        />
+      ) : kind === 'mouth' ? (
+        <g stroke={ink} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
+          {id === 'aberto' || id === 'risada' ? (
+            <path d="M12,20 Q24,24 36,20 C34,32 14,32 12,20 Z" fill="#b85a62" />
+          ) : id === 'surpreso' || id === 'assobio' ? (
+            <circle cx="24" cy="24" r="5" fill="#b85a62" />
+          ) : id === 'triste' ? (
+            <path d="M13,28 Q24,20 35,28" fill="none" />
+          ) : id === 'gato' ? (
+            <path d="M12,23 Q18,29 24,23 Q30,29 36,23" fill="none" />
+          ) : (
+            <path d="M12,22 Q24,30 36,22" fill="none" />
+          )}
+        </g>
+      ) : kind === 'outfit' || kind === 'collar' ? (
+        <g stroke={ink} strokeWidth={sw} strokeLinejoin="round">
+          <path
+            d="M10,40 L12,20 L19,14 L24,20 L29,14 L36,20 L38,40 Z"
+            fill={kind === 'collar' ? accent : outfit}
+          />
+          <path d="M19,14 L24,22 L29,14" fill="none" stroke={accent} strokeWidth="2.2" />
+        </g>
+      ) : kind === 'glasses' ? (
+        <g fill="none" stroke={ink} strokeWidth={sw} strokeLinecap="round">
+          <rect x="7" y="18" width="13" height="11" rx={id.includes('redondo') ? 6 : 2.5} fill="#93c5fd" fillOpacity="0.28" />
+          <rect x="28" y="18" width="13" height="11" rx={id.includes('redondo') ? 6 : 2.5} fill="#93c5fd" fillOpacity="0.28" />
+          <line x1="20" y1="23" x2="28" y2="23" />
+        </g>
+      ) : (
+        <g stroke={ink} strokeWidth={sw} strokeLinejoin="round">
+          <path d="M10,32 Q24,26 38,32 L34,16 Q24,11 14,16 Z" fill={accent} />
+          <line x1="8" y1="32" x2="40" y2="32" strokeLinecap="round" />
+        </g>
+      )}
+    </svg>
+  );
+}
+
 function OptionSection({
   title,
   options,
@@ -2229,6 +2671,8 @@ function OptionSection({
   onChange,
   columns,
   rightSlot,
+  thumbKind,
+  previewColors,
 }: {
   title: string;
   options: AvatarOption[];
@@ -2236,6 +2680,8 @@ function OptionSection({
   onChange: (id: string) => void;
   columns?: 3 | 4 | 5;
   rightSlot?: React.ReactNode;
+  thumbKind?: ThumbKind;
+  previewColors?: ThumbColors;
 }) {
   const gridCls =
     columns === 5
@@ -2266,7 +2712,10 @@ function OptionSection({
               }`}
               title={opt.label}
             >
-              {opt.label}
+              {thumbKind && previewColors && (
+                <OptionThumbSvg kind={thumbKind} id={opt.id} colors={previewColors} />
+              )}
+              <span className="block truncate">{opt.label}</span>
             </button>
           );
         })}

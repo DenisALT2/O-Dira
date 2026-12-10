@@ -60,8 +60,126 @@ const SPAWNS: Array<{ id: PlaygroundSpawnKind; label: string; icon: typeof Box }
   { id: 'fan', label: 'Turbina', icon: Wind },
 ];
 
-function drawLabGrid(ctx: CanvasRenderingContext2D, w: number, h: number, slowMo: boolean) {
-  ctx.fillStyle = slowMo ? '#0E1520' : '#11151C';
+type RagdollSceneTheme = 'lab' | 'space' | 'park';
+
+const SCENE_THEMES: Array<{ id: RagdollSceneTheme; label: string }> = [
+  { id: 'lab', label: 'Laboratório' },
+  { id: 'space', label: 'Arena Espacial' },
+  { id: 'park', label: 'Parque' },
+];
+
+function drawSceneBackground(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  theme: RagdollSceneTheme,
+  bulletTime: boolean,
+  now: number
+) {
+  if (theme === 'space') {
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, bulletTime ? '#050B1C' : '#070B18');
+    grad.addColorStop(0.65, '#111633');
+    grad.addColorStop(1, '#1A1E3D');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle nebula glow
+    const neb = ctx.createRadialGradient(w * 0.72, h * 0.32, 20, w * 0.72, h * 0.32, 240);
+    neb.addColorStop(0, 'rgba(139, 92, 246, 0.22)');
+    neb.addColorStop(0.55, 'rgba(56, 189, 248, 0.08)');
+    neb.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = neb;
+    ctx.fillRect(0, 0, w, h);
+
+    // Deterministic twinkling starfield
+    for (let i = 0; i < 42; i++) {
+      const sx = ((i * 197 + 43) % (w - 48)) + 24;
+      const sy = ((i * 131 + 29) % (h - 90)) + 24;
+      const alpha = 0.35 + 0.5 * Math.abs(Math.sin(now * 0.0018 + i * 1.7));
+      ctx.fillStyle = i % 5 === 0 ? `rgba(125,211,252,${alpha})` : `rgba(248,250,252,${alpha})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, i % 4 === 0 ? 1.8 : 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Sci-fi containment frame & neon deck
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(18, 18, w - 36, h - 44);
+
+    ctx.fillStyle = '#0F172A';
+    ctx.fillRect(18, h - 26, w - 36, 26);
+    ctx.strokeStyle = '#38BDF8';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(18, h - 26);
+    ctx.lineTo(w - 18, h - 26);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+    for (let x = 32; x < w - 44; x += 56) {
+      ctx.fillRect(x, h - 20, 24, 3);
+    }
+    return;
+  }
+
+  if (theme === 'park') {
+    const sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, bulletTime ? '#16344A' : '#1E4A68');
+    sky.addColorStop(0.55, '#35748A');
+    sky.addColorStop(1, '#265344');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    // Warm sun & clouds
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.22)';
+    ctx.beginPath();
+    ctx.arc(w - 135, 92, 42, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(254, 249, 195, 0.55)';
+    ctx.beginPath();
+    ctx.arc(w - 135, 92, 22, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rolling distant hills
+    ctx.fillStyle = 'rgba(22, 78, 56, 0.55)';
+    ctx.beginPath();
+    ctx.moveTo(18, h - 26);
+    ctx.quadraticCurveTo(w * 0.28, h - 155, w * 0.56, h - 75);
+    ctx.quadraticCurveTo(w * 0.8, h - 140, w - 18, h - 60);
+    ctx.lineTo(w - 18, h - 26);
+    ctx.closePath();
+    ctx.fill();
+
+    // Park trees
+    for (const tx of [120, 310, 680, 845]) {
+      ctx.fillStyle = '#3F2A1A';
+      ctx.fillRect(tx - 6, h - 98, 12, 72);
+      ctx.fillStyle = '#1E5B37';
+      ctx.beginPath();
+      ctx.arc(tx, h - 115, 34, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#2B7A4B';
+      ctx.beginPath();
+      ctx.arc(tx - 12, h - 122, 22, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Arena boundary & lush park turf
+    ctx.strokeStyle = 'rgba(134, 239, 172, 0.38)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(18, 18, w - 36, h - 44);
+
+    ctx.fillStyle = '#14532D';
+    ctx.fillRect(18, h - 26, w - 36, 26);
+    ctx.fillStyle = '#22C55E';
+    ctx.fillRect(18, h - 26, w - 36, 5);
+    return;
+  }
+
+  // Default: Laboratório
+  ctx.fillStyle = bulletTime ? '#0E1520' : '#11151C';
   ctx.fillRect(0, 0, w, h);
 
   // Subtle metric grid
@@ -152,6 +270,14 @@ export function RagdollPlaygroundGame({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const worldRef = useRef<PlaygroundWorld>(createPlaygroundWorld(960, 540));
   const toolRef = useRef<PlaygroundToolId>('grab');
+  const sceneThemeRef = useRef<RagdollSceneTheme>('lab');
+  const bulletTimeRef = useRef(false);
+  const shockwavesRef = useRef<
+    Array<{ x: number; y: number; r: number; maxR: number; color: string; alpha: number }>
+  >([]);
+  const trailsRef = useRef<
+    Array<{ x: number; y: number; r: number; color: string; alpha: number }>
+  >([]);
   const dragPointRef = useRef<PlaygroundPoint | null>(null);
   const ropeStartRef = useRef<string | null>(null);
   const pointerRef = useRef<{ x: number; y: number; prevX: number; prevY: number }>({
@@ -164,6 +290,7 @@ export function RagdollPlaygroundGame({
   onRecordRef.current = onRecordInteractions;
 
   const [tool, setTool] = useState<PlaygroundToolId>('grab');
+  const [sceneTheme, setSceneTheme] = useState<RagdollSceneTheme>('lab');
   const [paused, setPaused] = useState(false);
   const [slowMo, setSlowMo] = useState(false);
   const [gravityEnabled, setGravityEnabled] = useState(true);
@@ -174,6 +301,14 @@ export function RagdollPlaygroundGame({
     toolRef.current = tool;
     ropeStartRef.current = null;
   }, [tool]);
+
+  useEffect(() => {
+    sceneThemeRef.current = sceneTheme;
+  }, [sceneTheme]);
+
+  useEffect(() => {
+    bulletTimeRef.current = slowMo;
+  }, [slowMo]);
 
   const syncCounts = () => {
     const w = worldRef.current;
@@ -195,8 +330,11 @@ export function RagdollPlaygroundGame({
         worldRef.current.paused = !worldRef.current.paused;
         setPaused(worldRef.current.paused);
       } else if (e.key.toLowerCase() === 't') {
-        worldRef.current.slowMo = !worldRef.current.slowMo;
-        setSlowMo(worldRef.current.slowMo);
+        setSlowMo((prev) => {
+          const next = !prev;
+          bulletTimeRef.current = next;
+          return next;
+        });
       } else if (e.key.toLowerCase() === 'g') {
         worldRef.current.gravityEnabled = !worldRef.current.gravityEnabled;
         setGravityEnabled(worldRef.current.gravityEnabled);
@@ -211,10 +349,13 @@ export function RagdollPlaygroundGame({
     let last = performance.now();
 
     const render = (now: number) => {
-      const dt = Math.min(0.035, (now - last) / 1000);
+      const rawDt = Math.min(0.035, (now - last) / 1000);
       last = now;
+      const isBulletTime = bulletTimeRef.current;
+      const simDt = isBulletTime ? rawDt * 0.35 : rawDt;
 
       const world = worldRef.current;
+      world.slowMo = false;
 
       // Follow dragged joint smoothly
       if (dragPointRef.current) {
@@ -230,18 +371,81 @@ export function RagdollPlaygroundGame({
         p.prevY = p.y;
       }
 
-      stepPlaygroundWorld(world, dt);
+      const prevBarrels = world.props.filter((pr) => pr.kind === 'barrel').map((pr) => {
+        const pt = world.points.find((p) => p.id === pr.pointId);
+        return { id: pr.id, x: pt?.x ?? 0, y: pt?.y ?? 0 };
+      });
+
+      stepPlaygroundWorld(world, simDt);
+
+      // Detect detonated TNT barrels and emit shockwave rings
+      if (prevBarrels.length > 0) {
+        const aliveIds = new Set(world.props.map((pr) => pr.id));
+        for (const b of prevBarrels) {
+          if (!aliveIds.has(b.id)) {
+            shockwavesRef.current.push({
+              x: b.x,
+              y: b.y,
+              r: 14,
+              maxR: 220,
+              color: '#F97316',
+              alpha: 0.95,
+            });
+          }
+        }
+      }
+
+      // Record motion trails for fast-moving points
+      if (!world.paused) {
+        for (const pt of world.points) {
+          const speed = Math.hypot(pt.x - pt.oldX, pt.y - pt.oldY);
+          if (speed > 4.2) {
+            trailsRef.current.push({
+              x: pt.x,
+              y: pt.y,
+              r: Math.min(7, Math.max(2.5, pt.radius * 0.42)),
+              color: isBulletTime ? '#38BDF8' : '#F59E0B',
+              alpha: Math.min(0.6, speed * 0.045),
+            });
+          }
+        }
+        if (trailsRef.current.length > 140) {
+          trailsRef.current.splice(0, trailsRef.current.length - 140);
+        }
+      }
+
+      // Advance trails & shockwaves
+      for (let i = trailsRef.current.length - 1; i >= 0; i--) {
+        trailsRef.current[i].alpha -= rawDt * (isBulletTime ? 0.95 : 2.1);
+        if (trailsRef.current[i].alpha <= 0) trailsRef.current.splice(i, 1);
+      }
+      for (let i = shockwavesRef.current.length - 1; i >= 0; i--) {
+        const sw = shockwavesRef.current[i];
+        sw.r += (sw.maxR - sw.r) * Math.min(1, rawDt * 8.5) + rawDt * 90;
+        sw.alpha -= rawDt * 1.9;
+        if (sw.alpha <= 0 || sw.r >= sw.maxR) shockwavesRef.current.splice(i, 1);
+      }
 
       const canvas = canvasRef.current;
       if (canvas) {
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          const sx = world.shake > 0 ? (Math.random() - 0.5) * 14 * world.shake * world.shake : 0;
-          const sy = world.shake > 0 ? (Math.random() - 0.5) * 14 * world.shake * world.shake : 0;
+          const sx = world.shake > 0 ? (Math.random() - 0.5) * 16 * world.shake * world.shake : 0;
+          const sy = world.shake > 0 ? (Math.random() - 0.5) * 16 * world.shake * world.shake : 0;
 
           ctx.save();
           ctx.translate(sx, sy);
-          drawLabGrid(ctx, world.width, world.height, world.slowMo);
+          drawSceneBackground(ctx, world.width, world.height, sceneThemeRef.current, isBulletTime, now);
+
+          // Draw motion trails behind ragdolls & props
+          for (const tr of trailsRef.current) {
+            ctx.globalAlpha = Math.max(0, tr.alpha);
+            ctx.fillStyle = tr.color;
+            ctx.beginPath();
+            ctx.arc(tr.x, tr.y, tr.r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.globalAlpha = 1;
 
           const pointMap = new Map<string, PlaygroundPoint>();
           for (const p of world.points) pointMap.set(p.id, p);
@@ -565,6 +769,24 @@ export function RagdollPlaygroundGame({
             }
           }
 
+          // Expanding shockwave rings (TNT barrels, explosions, kinetic pulses)
+          for (const sw of shockwavesRef.current) {
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, sw.alpha);
+            ctx.strokeStyle = sw.color;
+            ctx.lineWidth = Math.max(1.5, 6 * sw.alpha);
+            ctx.beginPath();
+            ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+            ctx.stroke();
+
+            ctx.strokeStyle = '#FEF08A';
+            ctx.lineWidth = Math.max(1, 2.5 * sw.alpha);
+            ctx.beginPath();
+            ctx.arc(sw.x, sw.y, Math.max(4, sw.r * 0.72), 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+
           // Particles
           for (const pt of world.particles) {
             ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
@@ -575,14 +797,19 @@ export function RagdollPlaygroundGame({
           }
           ctx.globalAlpha = 1;
 
-          // Slow-mo corner label inside chamber
-          if (world.slowMo || world.paused) {
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-            ctx.fillRect(28, 28, 128, 24);
+          // Bullet-time 0.35x cyan frame & status badge inside chamber
+          if (isBulletTime) {
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+            ctx.lineWidth = 6;
+            ctx.strokeRect(21, 21, world.width - 42, world.height - 50);
+          }
+          if (isBulletTime || world.paused) {
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+            ctx.fillRect(28, 28, 152, 24);
             ctx.fillStyle = world.paused ? '#F59E0B' : '#38BDF8';
             ctx.font = 'bold 11px monospace';
             ctx.textAlign = 'left';
-            ctx.fillText(world.paused ? 'PAUSADO [ESPAÇO]' : 'CÂMERA LENTA 0.25x', 36, 44);
+            ctx.fillText(world.paused ? 'PAUSADO [ESPAÇO]' : 'BULLET TIME 0.35x', 36, 44);
           }
 
           ctx.restore();
@@ -620,11 +847,27 @@ export function RagdollPlaygroundGame({
       }
     } else if (currentTool === 'impulse') {
       applyKineticPulse(world, pos.x, pos.y, 0, -1);
+      shockwavesRef.current.push({
+        x: pos.x,
+        y: pos.y,
+        r: 10,
+        maxR: 155,
+        color: '#38BDF8',
+        alpha: 0.9,
+      });
       casualSfx.zap();
       setStatusHint('Onda cinética disparada!');
       syncCounts();
     } else if (currentTool === 'bomb') {
       applyExplosion(world, pos.x, pos.y, 215, 26);
+      shockwavesRef.current.push({
+        x: pos.x,
+        y: pos.y,
+        r: 14,
+        maxR: 235,
+        color: '#F97316',
+        alpha: 1,
+      });
       casualSfx.explosion();
       setStatusHint('Explosão C4 detonada!');
       syncCounts();
@@ -696,8 +939,11 @@ export function RagdollPlaygroundGame({
 
   const handleResetChamber = () => {
     worldRef.current = createPlaygroundWorld(960, 540);
+    trailsRef.current = [];
+    shockwavesRef.current = [];
     setPaused(false);
     setSlowMo(false);
+    bulletTimeRef.current = false;
     setGravityEnabled(true);
     setStatusHint('Câmara reiniciada com 1 boneco e itens de teste.');
     casualSfx.click();
@@ -706,6 +952,8 @@ export function RagdollPlaygroundGame({
 
   const handleClearAll = () => {
     clearPlaygroundWorld(worldRef.current);
+    trailsRef.current = [];
+    shockwavesRef.current = [];
     setStatusHint('Câmara limpa. Use os botões acima para adicionar bonecos ou objetos.');
     casualSfx.blockBreak();
     syncCounts();
@@ -752,16 +1000,19 @@ export function RagdollPlaygroundGame({
             tabIndex={-1}
             onClick={(e) => {
               e.currentTarget.blur();
-              worldRef.current.slowMo = !worldRef.current.slowMo;
-              setSlowMo(worldRef.current.slowMo);
+              setSlowMo((prev) => {
+                const next = !prev;
+                bulletTimeRef.current = next;
+                return next;
+              });
             }}
-            aria-label="Alternar câmera lenta"
+            aria-label="Alternar câmera lenta bullet time 0.35x"
             className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-              slowMo ? 'bg-sky-500 text-slate-950' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+              slowMo ? 'bg-sky-500 text-slate-950 font-bold' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
             }`}
           >
             <Clock className="w-3.5 h-3.5" />
-            <span>0.25x</span>
+            <span>0.35x</span>
           </button>
 
           <button
@@ -806,7 +1057,7 @@ export function RagdollPlaygroundGame({
 
       {/* Main Arena + Left Tool Dock */}
       <div className="flex-1 min-h-0 flex">
-        <aside className="w-36 shrink-0 border-r border-slate-800 bg-[#0F141F] p-2 flex flex-col gap-1.5">
+        <aside className="w-40 shrink-0 border-r border-slate-800 bg-[#0F141F] p-2 flex flex-col gap-1.5 overflow-y-auto">
           <p className="text-[11px] font-semibold text-slate-400 px-1.5 pb-1">Ferramentas</p>
           {TOOLS.map(({ id, label, icon: Icon }) => {
             const active = tool === id;
@@ -830,6 +1081,32 @@ export function RagdollPlaygroundGame({
               </button>
             );
           })}
+
+          <div className="pt-2.5 mt-1 border-t border-slate-800/80 space-y-1">
+            <p className="text-[11px] font-semibold text-slate-400 px-1.5">Cenário</p>
+            {SCENE_THEMES.map((sc) => {
+              const active = sceneTheme === sc.id;
+              return (
+                <button
+                  key={sc.id}
+                  type="button"
+                  onClick={() => {
+                    setSceneTheme(sc.id);
+                    sceneThemeRef.current = sc.id;
+                    setStatusHint(`Cenário alterado para ${sc.label}.`);
+                    casualSfx.click();
+                  }}
+                  className={`w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-left transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-sky-500/20 text-sky-300 border border-sky-400/45'
+                      : 'text-slate-300 hover:bg-slate-800/80 border border-transparent'
+                  }`}
+                >
+                  {sc.label}
+                </button>
+              );
+            })}
+          </div>
 
           <div className="mt-auto pt-3 border-t border-slate-800/80 px-1.5 space-y-1 text-[11px] text-slate-400 tabular-nums">
             <div>Bonecos: <span className="text-slate-100 font-semibold">{counts.ragdolls}</span></div>

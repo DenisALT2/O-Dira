@@ -310,17 +310,41 @@ export function NotMyNeighborGame({
     [comparedResidentId]
   );
 
-  // Subtle visual clues derived deterministically from the presented document
+  // Subtle visual clues derived deterministically from the presented document & portrait
   const documentClues = useMemo(() => {
-    if (!visitor) return { hasInkSmudge: false, idPatternOdd: false, aptMismatch: false };
+    if (!visitor) {
+      return {
+        hasInkSmudge: false,
+        idPatternOdd: false,
+        aptMismatch: false,
+        isExpiredDoc: false,
+        validityDate: '12/1956',
+        hasPortraitAnomaly: false,
+      };
+    }
     const hasInkSmudge = !visitor.document.hasValidSeal;
     const idPatternOdd = !/^DDD-\d{4}$/.test(visitor.document.shownIdNumber);
+    const isExpiredDoc = hasInkSmudge || idPatternOdd;
+    const seedNum = visitor.document.shownIdNumber.charCodeAt(visitor.document.shownIdNumber.length - 1) || 5;
+    const validityDate = isExpiredDoc
+      ? `${String((seedNum % 9) + 1).padStart(2, '0')}/1954`
+      : `${String((seedNum % 11) + 1).padStart(2, '0')}/1957`;
+    const hasPortraitAnomaly =
+      (visitor.appearance.eyeAnomaly && visitor.appearance.eyeAnomaly !== 'normal') ||
+      (visitor.appearance.mouthAnomaly && visitor.appearance.mouthAnomaly !== 'normal');
     const aptMismatch = comparedResident
       ? comparedResident.apartment !== visitor.document.shownApartment ||
         comparedResident.idNumber !== visitor.document.shownIdNumber ||
         comparedResident.name !== visitor.document.shownName
       : false;
-    return { hasInkSmudge, idPatternOdd, aptMismatch };
+    return {
+      hasInkSmudge,
+      idPatternOdd,
+      aptMismatch,
+      isExpiredDoc,
+      validityDate,
+      hasPortraitAnomaly: Boolean(hasPortraitAnomaly),
+    };
   }, [visitor, comparedResident]);
 
   const startNewShift = (shiftNumber: number) => {
@@ -551,30 +575,49 @@ export function NotMyNeighborGame({
                 <div className="sm:col-span-7 flex flex-col justify-between gap-3">
                   {visitor && (
                     <div className="relative overflow-hidden rounded-xl border border-amber-900/50 bg-[#252118] p-4 space-y-2.5 text-stone-100">
-                      {/* Subtle Coffee/Ink Stain Clues on paper */}
+                      <style>{`
+                        @keyframes dddStampSlam {
+                          0% { transform: scale(2.15) rotate(-22deg); opacity: 0; }
+                          65% { transform: scale(0.94) rotate(-11deg); opacity: 1; }
+                          100% { transform: scale(1) rotate(-12deg); opacity: 1; }
+                        }
+                      `}</style>
+
+                      {/* Subtle Coffee Ring & Ink Stain Clues on paper */}
                       <div
                         className="pointer-events-none absolute -top-4 -right-4 w-20 h-20 rounded-full border-4 border-amber-900/20 opacity-45"
                         aria-hidden="true"
                       />
+                      <div
+                        className="pointer-events-none absolute -bottom-5 left-10 w-16 h-16 rounded-full border-[3px] border-amber-800/15 opacity-40"
+                        aria-hidden="true"
+                      />
                       {documentClues.hasInkSmudge && (
-                        <div
-                          className="pointer-events-none absolute top-7 right-6 w-12 h-5 rounded-full bg-rose-950/60 blur-[2px] -rotate-6"
-                          title="Mancha suspeita sobre a área do selo"
-                          aria-hidden="true"
-                        />
+                        <>
+                          <div
+                            className="pointer-events-none absolute top-7 right-6 w-14 h-6 rounded-full bg-rose-950/65 blur-[2px] -rotate-6"
+                            title="Mancha suspeita sobre a área do selo"
+                            aria-hidden="true"
+                          />
+                          <div
+                            className="pointer-events-none absolute bottom-6 right-16 w-7 h-3 rounded-full bg-stone-950/55 blur-[1.5px] rotate-12"
+                            aria-hidden="true"
+                          />
+                        </>
                       )}
 
-                      {/* Animated Physical Rubber Stamp */}
+                      {/* Animated Physical Rubber Stamp Slam */}
                       {stampState && (
                         <div
                           key={stampState.seq}
-                          className={`pointer-events-none absolute inset-0 z-10 flex items-center justify-center`}
+                          className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center"
                         >
                           <div
-                            className={`px-5 py-2 rounded-lg border-4 font-mono font-black tracking-[0.22em] text-xl uppercase -rotate-12 shadow-lg transition-transform duration-200 scale-100 ${
+                            style={{ animation: 'dddStampSlam 260ms cubic-bezier(0.18, 0.89, 0.32, 1.28) forwards' }}
+                            className={`px-5 py-2 rounded-lg border-4 font-mono font-black tracking-[0.22em] text-xl uppercase shadow-lg ${
                               stampState.kind === 'APROVADO'
-                                ? 'border-emerald-400/90 text-emerald-300 bg-emerald-950/75 shadow-emerald-950/60'
-                                : 'border-rose-500/90 text-rose-300 bg-rose-950/80 shadow-rose-950/60'
+                                ? 'border-emerald-400/90 text-emerald-300 bg-emerald-950/80 shadow-emerald-950/60'
+                                : 'border-rose-500/90 text-rose-300 bg-rose-950/85 shadow-rose-950/60'
                             }`}
                           >
                             {stampState.kind}
@@ -582,20 +625,45 @@ export function NotMyNeighborGame({
                         </div>
                       )}
 
-                      <div className="flex items-center justify-between border-b border-amber-800/40 pb-2 relative">
+                      <div className="flex items-center justify-between border-b border-amber-800/40 pb-2 relative gap-2">
                         <span className="text-xs font-mono tracking-wider text-amber-300">
                           IDENTIDADE APRESENTADA
                         </span>
-                        <span
-                          className={`text-[11px] font-mono font-semibold ${
-                            visitor.document.hasValidSeal ? 'text-emerald-400' : 'text-rose-400'
-                          }`}
-                        >
-                          {visitor.document.hasValidSeal ? 'SELO D.D.D. VÁLIDO' : 'SELO AUSENTE / BORRADO'}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {/* Embossed Official vs Forged D.D.D. SVG Seal */}
+                          <svg
+                            width="22"
+                            height="22"
+                            viewBox="0 0 24 24"
+                            aria-hidden="true"
+                            className="shrink-0"
+                          >
+                            {visitor.document.hasValidSeal ? (
+                              <g>
+                                <circle cx="12" cy="12" r="10" fill="rgba(16,185,129,0.22)" stroke="#34D399" strokeWidth="1.6" />
+                                <circle cx="12" cy="12" r="7" fill="none" stroke="#A7F3D0" strokeWidth="0.9" strokeDasharray="2 1.5" />
+                                <text x="12" y="14.5" textAnchor="middle" fill="#6EE7B7" fontSize="6" fontWeight="bold" fontFamily="monospace">
+                                  DDD
+                                </text>
+                              </g>
+                            ) : (
+                              <g>
+                                <circle cx="12" cy="12" r="10" fill="rgba(225,29,72,0.18)" stroke="#FB7185" strokeWidth="1.4" strokeDasharray="4 3" />
+                                <path d="M7 7 L17 17 M17 7 L7 17" stroke="#FDA4AF" strokeWidth="1.4" opacity="0.8" />
+                              </g>
+                            )}
+                          </svg>
+                          <span
+                            className={`text-[11px] font-mono font-semibold ${
+                              visitor.document.hasValidSeal ? 'text-emerald-400' : 'text-rose-400'
+                            }`}
+                          >
+                            {visitor.document.hasValidSeal ? 'SELO D.D.D. VÁLIDO' : 'SELO AUSENTE / BORRADO'}
+                          </span>
+                        </div>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-y-2 text-xs relative">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-y-2 gap-x-2 text-xs relative">
                         <div>
                           <div className="text-stone-400">Nome</div>
                           <div className="font-semibold text-sm text-stone-50">
@@ -606,6 +674,20 @@ export function NotMyNeighborGame({
                           <div className="text-stone-400">Apartamento</div>
                           <div className="font-semibold text-sm font-mono text-amber-200">
                             Apto {visitor.document.shownApartment}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-stone-400">Validade</div>
+                          <div
+                            className={`font-semibold font-mono ${
+                              inspectLens && documentClues.isExpiredDoc
+                                ? 'text-rose-300 underline decoration-wavy'
+                                : documentClues.isExpiredDoc
+                                  ? 'text-amber-200/85'
+                                  : 'text-emerald-300/90'
+                            }`}
+                          >
+                            {documentClues.validityDate}
                           </div>
                         </div>
                         <div>
@@ -620,7 +702,7 @@ export function NotMyNeighborGame({
                             {visitor.document.shownIdNumber}
                           </div>
                         </div>
-                        <div>
+                        <div className="sm:col-span-2">
                           <div className="text-stone-400">Motivo</div>
                           <div className="text-stone-200 truncate">
                             {visitor.document.entryPassReason}
@@ -641,6 +723,17 @@ export function NotMyNeighborGame({
                           </span>
                           <span
                             className={`px-2 py-0.5 rounded ${
+                              documentClues.isExpiredDoc
+                                ? 'bg-rose-950/80 text-rose-300 border border-rose-700/50'
+                                : 'bg-emerald-950/60 text-emerald-300'
+                            }`}
+                          >
+                            {documentClues.isExpiredDoc
+                              ? `Validade vencida (${documentClues.validityDate})`
+                              : `Validade OK (${documentClues.validityDate})`}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded ${
                               documentClues.idPatternOdd
                                 ? 'bg-rose-950/80 text-rose-300 border border-rose-700/50'
                                 : 'bg-stone-900 text-stone-300'
@@ -648,6 +741,11 @@ export function NotMyNeighborGame({
                           >
                             {documentClues.idPatternOdd ? 'Pista: formato ID atípico' : 'Padrão ID DDD-####'}
                           </span>
+                          {documentClues.hasPortraitAnomaly && (
+                            <span className="px-2 py-0.5 rounded bg-rose-950/80 text-rose-300 border border-rose-700/50">
+                              Lupa: traço facial anômalo!
+                            </span>
+                          )}
                           {comparedResident && (
                             <span
                               className={`px-2 py-0.5 rounded ${

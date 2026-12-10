@@ -180,12 +180,29 @@ export function SpecialistCard({
   const isCompact = size === 'compacta';
   const isLarge = size === 'grande';
   const isPokemonArt = badge.franchise === 'pokemon';
-  const isRareCard =
-    Boolean(card.foil) ||
-    card.tcgRarity === 'ENTIDADE' ||
-    card.tcgRarity === 'CUSTOM' ||
-    /raro|épico|epico|lend|entidade|mítico/i.test(card.rarity || '');
-  const holoEnabled = (interactiveHolo ?? (isLarge || isRareCard)) && !isMini && !disabled;
+
+  type RarityTier = 'entidade' | 'raro' | 'custom' | 'basico';
+  const rarityTier: RarityTier = (() => {
+    if (
+      card.tcgRarity === 'ENTIDADE' ||
+      /entidade|lend|m[ií]tico|supremo/i.test(card.rarity || '')
+    ) {
+      return 'entidade';
+    }
+    if (
+      Boolean(card.foil) ||
+      /raro|[eé]pico|foil|ex\b|holo/i.test(card.rarity || '')
+    ) {
+      return 'raro';
+    }
+    if (card.tcgRarity === 'CUSTOM' || card.customizada) {
+      return 'custom';
+    }
+    return 'basico';
+  })();
+
+  const isRareCard = rarityTier === 'entidade' || rarityTier === 'raro' || rarityTier === 'custom';
+  const holoEnabled = (interactiveHolo ?? !isMini) && !isMini && !disabled;
 
   const handleHoloMove = (e: MouseEvent<HTMLElement>) => {
     if (!holoEnabled) return;
@@ -193,7 +210,7 @@ export function SpecialistCard({
     if (rect.width <= 0 || rect.height <= 0) return;
     const px = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     const py = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-    const maxTilt = isLarge ? 9 : 6;
+    const maxTilt = isLarge ? 10 : rarityTier === 'entidade' ? 8 : 6;
     setHoloState({
       active: true,
       rotX: (0.5 - py) * maxTilt * 2,
@@ -211,12 +228,30 @@ export function SpecialistCard({
   const tiltStyle: CSSProperties | undefined = holoEnabled
     ? {
         transform: holoState.active
-          ? `perspective(720px) rotateX(${holoState.rotX.toFixed(2)}deg) rotateY(${holoState.rotY.toFixed(2)}deg) scale3d(1.018, 1.018, 1.018)`
-          : 'perspective(720px) rotateX(0deg) rotateY(0deg) scale3d(1, 1, 1)',
-        transition: holoState.active ? 'transform 80ms ease-out' : 'transform 280ms ease-out',
+          ? `perspective(760px) rotateX(${holoState.rotX.toFixed(2)}deg) rotateY(${holoState.rotY.toFixed(2)}deg) scale3d(1.022, 1.022, 1.022)`
+          : 'perspective(760px) rotateX(0deg) rotateY(0deg) scale3d(1, 1, 1)',
+        transition: holoState.active ? 'transform 75ms ease-out' : 'transform 280ms ease-out',
         willChange: holoState.active ? 'transform' : undefined,
       }
     : undefined;
+
+  const rarityFrameClass =
+    rarityTier === 'entidade'
+      ? 'border-amber-300/90 ring-1 ring-amber-400/70 shadow-[0_10px_28px_rgba(251,191,36,0.32)] hover:border-amber-200'
+      : rarityTier === 'raro'
+        ? 'border-fuchsia-400/80 ring-1 ring-cyan-300/45 shadow-[0_10px_26px_rgba(192,132,252,0.28)] hover:border-fuchsia-300'
+        : rarityTier === 'custom'
+          ? 'border-emerald-400/75 ring-1 ring-teal-300/35 shadow-[0_8px_24px_rgba(16,185,129,0.24)] hover:border-emerald-300'
+          : 'border-white/22 hover:border-white/50';
+
+  const innerBezelClass =
+    rarityTier === 'entidade'
+      ? 'border-amber-200/45'
+      : rarityTier === 'raro'
+        ? 'border-fuchsia-200/35'
+        : rarityTier === 'custom'
+          ? 'border-emerald-200/30'
+          : 'border-white/12';
 
   const borderClass = aura
     ? AURA_RING[aura]
@@ -224,7 +259,27 @@ export function SpecialistCard({
       ? 'ring-2 ring-[var(--cg-accent)] border-[var(--cg-accent)] shadow-[0_10px_28px_rgba(216,0,76,0.28)]'
       : inDeck
         ? 'ring-2 ring-emerald-400/85 border-emerald-400/90 shadow-[0_8px_22px_rgba(16,185,129,0.22)]'
-        : 'border-white/20 hover:border-white/45';
+        : rarityFrameClass;
+
+  const holoOpacity = holoState.active
+    ? rarityTier === 'entidade'
+      ? 0.68
+      : rarityTier === 'raro'
+        ? 0.56
+        : rarityTier === 'custom'
+          ? 0.44
+          : 0.24
+    : 0;
+
+  const holoAngle = 110 + (holoState.glareX - 50) * 1.6;
+  const holoGradient =
+    rarityTier === 'entidade'
+      ? `radial-gradient(circle at ${holoState.glareX}% ${holoState.glareY}%, rgba(255,251,235,0.72) 0%, rgba(251,191,36,0.38) 22%, rgba(232,121,249,0.34) 46%, rgba(56,189,248,0.28) 68%, transparent 84%), linear-gradient(${holoAngle}deg, transparent 12%, rgba(253,224,71,0.34) 34%, rgba(244,114,182,0.32) 50%, rgba(56,189,248,0.3) 66%, transparent 88%)`
+      : rarityTier === 'raro'
+        ? `radial-gradient(circle at ${holoState.glareX}% ${holoState.glareY}%, rgba(255,255,255,0.6) 0%, rgba(192,132,252,0.32) 25%, rgba(56,189,248,0.28) 48%, rgba(251,191,36,0.2) 68%, transparent 84%), linear-gradient(${holoAngle}deg, transparent 15%, rgba(244,114,182,0.26) 38%, rgba(56,189,248,0.28) 54%, rgba(167,139,250,0.24) 70%, transparent 86%)`
+        : rarityTier === 'custom'
+          ? `radial-gradient(circle at ${holoState.glareX}% ${holoState.glareY}%, rgba(236,253,245,0.55) 0%, rgba(52,211,153,0.28) 28%, rgba(192,132,252,0.24) 56%, transparent 82%), linear-gradient(${holoAngle}deg, transparent 18%, rgba(52,211,153,0.24) 44%, rgba(232,121,249,0.2) 62%, transparent 84%)`
+          : `radial-gradient(circle at ${holoState.glareX}% ${holoState.glareY}%, rgba(255,255,255,0.42) 0%, rgba(226,232,240,0.16) 34%, transparent 72%)`;
 
   const content = (
     <>
@@ -269,13 +324,18 @@ export function SpecialistCard({
         </div>
       )}
 
-      {/* Subtle metallic sheen for foil cards */}
-      {(card.foil || isRareCard) && (
+      {/* Rarity ambient foil shimmer */}
+      {isRareCard && (
         <div
-          className="absolute inset-0 pointer-events-none opacity-20 mix-blend-screen"
+          className="absolute inset-0 pointer-events-none mix-blend-screen"
           style={{
+            opacity: rarityTier === 'entidade' ? 0.3 : 0.2,
             background:
-              'linear-gradient(125deg, transparent 20%, rgba(255,215,240,0.45) 45%, transparent 65%, rgba(255,77,109,0.35) 88%)',
+              rarityTier === 'entidade'
+                ? 'linear-gradient(125deg, transparent 14%, rgba(253,224,71,0.48) 38%, rgba(244,114,182,0.34) 55%, transparent 72%, rgba(251,191,36,0.42) 90%)'
+                : rarityTier === 'custom'
+                  ? 'linear-gradient(125deg, transparent 20%, rgba(52,211,153,0.42) 46%, transparent 66%, rgba(192,132,252,0.32) 88%)'
+                  : 'linear-gradient(125deg, transparent 20%, rgba(255,215,240,0.45) 45%, transparent 65%, rgba(56,189,248,0.35) 88%)',
           }}
         />
       )}
@@ -286,15 +346,35 @@ export function SpecialistCard({
           aria-hidden="true"
           className="absolute inset-0 pointer-events-none z-[3] transition-opacity duration-200"
           style={{
-            opacity: holoState.active ? (card.foil || isLarge ? 0.55 : 0.36) : 0,
+            opacity: holoOpacity,
             mixBlendMode: 'color-dodge',
-            background: `radial-gradient(circle at ${holoState.glareX}% ${holoState.glareY}%, rgba(255,255,255,0.52) 0%, rgba(168,85,247,0.28) 24%, rgba(56,189,248,0.24) 46%, rgba(251,191,36,0.22) 66%, transparent 82%), linear-gradient(${105 + (holoState.glareX - 50) * 1.4}deg, transparent 15%, rgba(244,114,182,0.22) 38%, rgba(56,189,248,0.25) 54%, rgba(250,204,21,0.2) 68%, transparent 85%)`,
+            background: holoGradient,
           }}
         />
       )}
 
-      {/* Subtle inner metallic bezel */}
-      <div className="absolute inset-[2px] rounded-[10px] border border-white/10 pointer-events-none z-[1]" />
+      {/* Rarity metallic inner bezel & corner filigree */}
+      <div className={`absolute inset-[2px] rounded-[10px] border pointer-events-none z-[1] ${innerBezelClass}`} />
+      {!isMini && rarityTier === 'entidade' && (
+        <>
+          <span
+            aria-hidden="true"
+            className="absolute top-[3px] left-[3px] w-2.5 h-2.5 border-t-2 border-l-2 border-amber-300/90 rounded-tl-[6px] pointer-events-none z-[4]"
+          />
+          <span
+            aria-hidden="true"
+            className="absolute top-[3px] right-[3px] w-2.5 h-2.5 border-t-2 border-r-2 border-amber-300/90 rounded-tr-[6px] pointer-events-none z-[4]"
+          />
+          <span
+            aria-hidden="true"
+            className="absolute bottom-[3px] left-[3px] w-2.5 h-2.5 border-b-2 border-l-2 border-amber-300/90 rounded-bl-[6px] pointer-events-none z-[4]"
+          />
+          <span
+            aria-hidden="true"
+            className="absolute bottom-[3px] right-[3px] w-2.5 h-2.5 border-b-2 border-r-2 border-amber-300/90 rounded-br-[6px] pointer-events-none z-[4]"
+          />
+        </>
+      )}
 
       {/* Translucent header: franchise tag + name + HP */}
       <div

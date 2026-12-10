@@ -49,11 +49,80 @@ import { FnafAnimatronicPortrait, FnafCameraFeedScene } from './FnafAnimatronicA
 import { FnafPizzeriaBuilder } from './FnafPizzeriaBuilder';
 
 const CUSTOM_PIZZERIA_STORAGE_KEY = 'odira_fnaf_custom_pizzeria_v1';
+const UCN_BEST_POINTS_STORAGE_KEY = 'odira_fnaf_ucn_best_points_v1';
 
 interface FnafGameProps {
   nightsCleared: number;
   bestCustomTotal: number;
   onShiftVictory: (nightNumber: number, aiTotal: number) => void;
+}
+
+function loadSavedUcnBestPoints(fallbackTotal: number): number {
+  const propPoints = Math.max(0, fallbackTotal * 100);
+  try {
+    const raw = localStorage.getItem(UCN_BEST_POINTS_STORAGE_KEY);
+    if (!raw) return propPoints;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed < 0) return propPoints;
+    return Math.max(propPoints, Math.floor(parsed));
+  } catch {
+    return propPoints;
+  }
+}
+
+function CctvStaticCanvas({ intense }: { intense: boolean }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const W = 200;
+    const H = 120;
+    const imageData = ctx.createImageData(W, H);
+    const data = imageData.data;
+    let rafId = 0;
+    let lastDraw = 0;
+
+    const render = (now: number) => {
+      if (now - lastDraw >= 55) {
+        lastDraw = now;
+        const alpha = intense ? 92 : 34;
+        for (let i = 0; i < data.length; i += 4) {
+          const grain = Math.random() > 0.5 ? 235 : 25;
+          data[i] = grain;
+          data[i + 1] = grain;
+          data[i + 2] = grain;
+          data[i + 3] = Math.random() < (intense ? 0.55 : 0.24) ? alpha : 0;
+        }
+        ctx.putImageData(imageData, 0, 0);
+
+        // Occasional horizontal CRT glitch tear
+        if (intense || Math.random() < 0.22) {
+          const bandY = Math.floor(Math.random() * H);
+          const bandH = 2 + Math.floor(Math.random() * (intense ? 12 : 4));
+          ctx.fillStyle = intense ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.12)';
+          ctx.fillRect(0, bandY, W, bandH);
+        }
+      }
+      rafId = requestAnimationFrame(render);
+    };
+
+    rafId = requestAnimationFrame(render);
+    return () => cancelAnimationFrame(rafId);
+  }, [intense]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      width={200}
+      height={120}
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 w-full h-full z-10 mix-blend-screen opacity-80"
+    />
+  );
 }
 
 function loadSavedPizzeria(): CustomPizzeriaConfig {
@@ -152,9 +221,17 @@ export const FnafGame: React.FC<FnafGameProps> = ({
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [shift, setShift] = useState<FnafShiftState | null>(null);
   const [camStaticBurst, setCamStaticBurst] = useState<number>(0);
+  const [bestUcnPoints, setBestUcnPoints] = useState<number>(() =>
+    loadSavedUcnBestPoints(bestCustomTotal)
+  );
+  const [newRecordAchieved, setNewRecordAchieved] = useState<boolean>(false);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
   const victoryReportedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    setBestUcnPoints((prev) => Math.max(prev, bestCustomTotal * 100));
+  }, [bestCustomTotal]);
 
   // Release Web Audio context when unmounting to prevent audio leaks
   useEffect(() => {
@@ -223,6 +300,7 @@ export const FnafGame: React.FC<FnafGameProps> = ({
       }
 
       victoryReportedRef.current = false;
+      setNewRecordAchieved(false);
       const initial = createInitialFnafState(nextAi, selectedNight, secondsPerHour, {
         pizzeriaName: mode === 'custom' ? customPizzeria.name : "Freddy Fazbear's UCN",
         pizzeriaTheme: mode === 'custom' ? customPizzeria.theme : 'classic_87',
@@ -255,13 +333,22 @@ export const FnafGame: React.FC<FnafGameProps> = ({
     return () => window.clearInterval(interval);
   }, [shift?.phase, soundEnabled, ensureAudio]);
 
-  // Report 6 AM Victory once
+  // Report 6 AM Victory once & persist UCN high score
   useEffect(() => {
     if (shift?.phase === 'victory' && !victoryReportedRef.current) {
       victoryReportedRef.current = true;
       onShiftVictory(shift.nightNumber, computeAiTotal(shift.ai));
+      if (shift.ucnPoints > bestUcnPoints) {
+        setBestUcnPoints(shift.ucnPoints);
+        setNewRecordAchieved(true);
+        try {
+          localStorage.setItem(UCN_BEST_POINTS_STORAGE_KEY, String(shift.ucnPoints));
+        } catch {
+          // ignore quota errors
+        }
+      }
     }
-  }, [shift, onShiftVictory]);
+  }, [bestUcnPoints, shift, onShiftVictory]);
 
   // Keyboard shortcuts during live shift
   useEffect(() => {
@@ -419,8 +506,8 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                 <Trophy className="w-3.5 h-3.5 inline mr-1 text-amber-400" />
                 {nightsCleared}
               </span>
-              <span title="Maior pontuação UCN">
-                {(bestCustomTotal * 100).toLocaleString('pt-BR')} pts
+              <span title="Maior pontuação UCN" className="text-amber-300 font-bold">
+                Recorde: {bestUcnPoints.toLocaleString('pt-BR')} pts
               </span>
             </div>
           </div>
@@ -687,10 +774,10 @@ export const FnafGame: React.FC<FnafGameProps> = ({
           <span className="text-xs font-mono text-amber-300/90">
             {shift.ucnPoints.toLocaleString('pt-BR')} PTS
           </span>
-          {bestCustomTotal > 0 && (
-            <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-mono text-zinc-400 bg-zinc-900 border border-zinc-800 px-2 py-0.5 rounded">
+          {bestUcnPoints > 0 && (
+            <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-mono text-zinc-300 bg-zinc-900 border border-amber-500/30 px-2 py-0.5 rounded">
               <Trophy className="w-3 h-3 text-amber-400" />
-              Recorde: {(bestCustomTotal * 10).toLocaleString('pt-BR')}
+              Recorde UCN: {bestUcnPoints.toLocaleString('pt-BR')}
             </span>
           )}
         </div>
@@ -785,10 +872,42 @@ export const FnafGame: React.FC<FnafGameProps> = ({
         style={{
           background:
             shift.phase === 'power_outage'
-              ? '#030304'
-              : `radial-gradient(circle at 50% 42%, ${activeTheme.floorTint} 0%, ${activeTheme.wallBg} 58%, #050507 100%)`,
+              ? '#020203'
+              : `radial-gradient(circle at 50% 44%, ${activeTheme.floorTint} 0%, ${activeTheme.wallBg} 52%, #030305 100%)`,
         }}
       >
+        {/* Dramatic Atmospheric Lighting Vignette & Emergency Red Pulse */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-[5]"
+          style={{
+            background:
+              shift.phase === 'power_outage'
+                ? 'radial-gradient(circle at 50% 50%, rgba(0,0,0,0.2) 0%, rgba(0,0,0,0.94) 70%)'
+                : 'radial-gradient(circle at 50% 42%, rgba(0,0,0,0) 32%, rgba(0,0,0,0.72) 100%)',
+          }}
+        />
+        {(shift.powerPercent < 20 || ventThreatClose) && shift.phase === 'playing' && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-[6] bg-rose-600/12 animate-pulse"
+            style={{
+              boxShadow: 'inset 0 0 70px rgba(225, 29, 72, 0.35)',
+            }}
+          />
+        )}
+        {/* Overhead Office Lamp Cone */}
+        {shift.phase === 'playing' && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-56 z-[4]"
+            style={{
+              background:
+                'radial-gradient(ellipse 46% 80% at 50% 0%, rgba(254, 243, 199, 0.14) 0%, rgba(254, 243, 199, 0) 75%)',
+            }}
+          />
+        )}
+
         {/* Top Vent Duct */}
         <div className="relative z-10 flex justify-center pt-3 px-4">
           <div
@@ -817,7 +936,7 @@ export const FnafGame: React.FC<FnafGameProps> = ({
         </div>
 
         {/* Center Office Interior: Left Door | Desk & Threats | Right Door */}
-        <div className="relative flex-1 grid grid-cols-12 items-stretch px-3 sm:px-5 py-2 gap-3">
+        <div className="relative z-10 flex-1 grid grid-cols-12 items-stretch px-3 sm:px-5 py-2 gap-3">
           {/* Left Doorway & Controls */}
           <div className="col-span-3 flex items-center gap-2">
             <div className="flex flex-col gap-2 shrink-0">
@@ -858,7 +977,7 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                   shift.lightsDisabledSec > 0
                     ? 'bg-zinc-950 border-zinc-800 text-zinc-600 cursor-not-allowed'
                     : shift.leftLightOn
-                      ? 'bg-amber-400 border-amber-200 text-zinc-950'
+                      ? 'bg-amber-400 border-amber-200 text-zinc-950 shadow-[0_0_16px_rgba(251,191,36,0.45)]'
                       : 'bg-zinc-900/90 border-zinc-700 text-zinc-300 hover:border-zinc-500'
                 }`}
               >
@@ -868,12 +987,18 @@ export const FnafGame: React.FC<FnafGameProps> = ({
             </div>
 
             {/* Left Door Frame */}
-            <div className="relative flex-1 h-full max-h-[290px] my-auto rounded-xl border-2 border-zinc-700 bg-black overflow-hidden flex items-center justify-center">
+            <div className="relative flex-1 h-full max-h-[290px] my-auto rounded-xl border-2 border-zinc-700 bg-black overflow-hidden flex items-center justify-center shadow-[inset_0_0_32px_rgba(0,0,0,0.95)]">
               {shift.leftLightOn && (
-                <div className="absolute inset-0 bg-amber-200/15 pointer-events-none" />
+                <div
+                  className="absolute inset-0 pointer-events-none"
+                  style={{
+                    background:
+                      'radial-gradient(ellipse 85% 95% at 50% 25%, rgba(254, 240, 138, 0.34) 0%, rgba(251, 191, 36, 0.12) 55%, rgba(0, 0, 0, 0.7) 100%)',
+                  }}
+                />
               )}
               {(shift.leftLightOn || shift.nightmareSide === 'left') && leftDoorAnimatronic && !shift.leftDoorClosed && (
-                <div className="w-28 h-28 sm:w-32 sm:h-32 animate-pulse">
+                <div className="w-28 h-28 sm:w-32 sm:h-32 animate-pulse drop-shadow-[0_0_18px_rgba(0,0,0,0.95)]">
                   <FnafAnimatronicPortrait id={leftDoorAnimatronic} />
                 </div>
               )}
@@ -961,12 +1086,18 @@ export const FnafGame: React.FC<FnafGameProps> = ({
           {/* Right Doorway & Controls */}
           <div className="col-span-3 flex items-center gap-2">
             {/* Right Door Frame */}
-            <div className="relative flex-1 h-full max-h-[290px] my-auto rounded-xl border-2 border-zinc-700 bg-black overflow-hidden flex items-center justify-center">
+            <div className="relative flex-1 h-full max-h-[290px] my-auto rounded-xl border-2 border-zinc-700 bg-black overflow-hidden flex items-center justify-center shadow-[inset_0_0_32px_rgba(0,0,0,0.95)]">
               {shift.rightLightOn && (
-                <div className="absolute inset-0 bg-amber-200/15 pointer-events-none" />
+                <div
+                  className="absolute inset-0 pointer-events-none"
+                  style={{
+                    background:
+                      'radial-gradient(ellipse 85% 95% at 50% 25%, rgba(254, 240, 138, 0.34) 0%, rgba(251, 191, 36, 0.12) 55%, rgba(0, 0, 0, 0.7) 100%)',
+                  }}
+                />
               )}
               {(shift.rightLightOn || shift.nightmareSide === 'right') && rightDoorAnimatronic && !shift.rightDoorClosed && (
-                <div className="w-28 h-28 sm:w-32 sm:h-32 animate-pulse">
+                <div className="w-28 h-28 sm:w-32 sm:h-32 animate-pulse drop-shadow-[0_0_18px_rgba(0,0,0,0.95)]">
                   <FnafAnimatronicPortrait id={rightDoorAnimatronic} />
                 </div>
               )}
@@ -1057,19 +1188,24 @@ export const FnafGame: React.FC<FnafGameProps> = ({
           <div className="absolute inset-0 z-30 bg-zinc-950/98 p-3 sm:p-4 grid grid-cols-1 md:grid-cols-12 gap-3">
             {/* Camera Feed */}
             <div className="md:col-span-8 relative rounded-xl border border-zinc-700 overflow-hidden bg-black flex flex-col">
-              <div className="absolute top-2.5 left-3 z-20 flex items-center gap-2 font-mono text-xs bg-black/70 px-2.5 py-1 rounded border border-white/10">
+              <div className="absolute top-2.5 left-3 z-20 flex items-center gap-2 font-mono text-xs bg-black/75 px-2.5 py-1 rounded border border-white/15">
                 <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
                 <span className="font-bold text-white">
                   CAM {currentCamMeta.code} — {currentCamMeta.name}
                 </span>
               </div>
+              <div className="absolute top-2.5 right-3 z-20 font-mono text-[10px] tracking-widest text-rose-300 bg-black/70 px-2 py-1 rounded border border-rose-500/30">
+                REC ● CCTV-0{Math.max(1, shift.nightNumber)}
+              </div>
 
-              {/* CCTV Static & CRT Scanlines Overlay */}
+              {/* Animated Grainy CCTV Static + CRT Scanlines & Vignette */}
+              <CctvStaticCanvas intense={camStaticBurst > 0} />
               <div
                 className="pointer-events-none absolute inset-0 z-10"
                 style={{
                   backgroundImage:
-                    'repeating-linear-gradient(0deg, rgba(255,255,255,0.035) 0px, rgba(255,255,255,0.035) 1px, transparent 1px, transparent 3px)',
+                    'repeating-linear-gradient(0deg, rgba(255,255,255,0.045) 0px, rgba(255,255,255,0.045) 1px, transparent 1px, transparent 3px)',
+                  boxShadow: 'inset 0 0 60px rgba(0, 0, 0, 0.85)',
                 }}
                 aria-hidden="true"
               />
@@ -1331,6 +1467,14 @@ export const FnafGame: React.FC<FnafGameProps> = ({
             </div>
             <div className="px-4 py-2 rounded-xl bg-amber-500/15 border border-amber-500/40 font-mono text-lg font-black text-amber-300">
               +{shift.ucnPoints.toLocaleString('pt-BR')} PTS UCN
+            </div>
+            {newRecordAchieved && (
+              <div className="px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/60 text-emerald-300 text-xs font-black tracking-wider uppercase animate-bounce">
+                ★ NOVO RECORDE UCN! ★
+              </div>
+            )}
+            <div className="text-xs font-mono text-zinc-400">
+              Recorde Atual: <strong className="text-amber-300">{bestUcnPoints.toLocaleString('pt-BR')} PTS</strong>
             </div>
             <div className="flex items-center gap-3 mt-1">
               <button

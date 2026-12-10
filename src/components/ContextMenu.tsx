@@ -87,6 +87,8 @@ export function ContextMenuProvider({
   const openMenu = useCallback(
     (e: ReactMouseEvent | MouseEvent, entries: ContextMenuEntry[], title?: string) => {
       if (!enabled) return;
+      // Hold Shift + Right-Click to access the browser's native context menu
+      if (e.shiftKey) return;
       const valid = entries.filter(Boolean);
       if (valid.length === 0) return;
       e.preventDefault();
@@ -96,6 +98,69 @@ export function ContextMenuProvider({
     },
     [enabled]
   );
+
+  // Global fallback context menu (suppresses native browser menu unless Shift is held)
+  useEffect(() => {
+    if (!enabled) return;
+    const onGlobalContextMenu = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.shiftKey) return;
+      const target = e.target as HTMLElement | null;
+      // Preserve native spellcheck/copy menu inside editable text inputs
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      const customEl = target?.closest('[data-custom-id]') as HTMLElement | null;
+      const entries: ContextMenuEntry[] = [
+        {
+          id: 'global:search',
+          label: 'Paleta de Comandos',
+          shortcut: 'Ctrl+K',
+          onSelect: () => {
+            window.dispatchEvent(
+              new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })
+            );
+          },
+        },
+        ...(customEl
+          ? [
+              {
+                id: 'global:customize',
+                label: `Personalizar "${customEl.getAttribute('data-custom-label') || 'Elemento'}"`,
+                shortcut: 'Alt+Clique',
+                onSelect: () => {
+                  customEl.dispatchEvent(
+                    new MouseEvent('click', {
+                      bubbles: true,
+                      cancelable: true,
+                      altKey: true,
+                      clientX: e.clientX,
+                      clientY: e.clientY,
+                    })
+                  );
+                },
+              } as ContextMenuEntry,
+            ]
+          : []),
+        { type: 'divider', id: 'global:div1' },
+        {
+          id: 'global:native-hint',
+          label: 'Segure Shift + Botão Direito para menu nativo',
+          disabled: true,
+          onSelect: () => {},
+        },
+      ];
+      setPos({ left: e.clientX, top: e.clientY });
+      setMenu({ x: e.clientX, y: e.clientY, title: 'O-DIRÃ · Ações Rápidas', entries });
+    };
+    window.addEventListener('contextmenu', onGlobalContextMenu);
+    return () => window.removeEventListener('contextmenu', onGlobalContextMenu);
+  }, [enabled]);
 
   // Clamp position strictly inside viewport after measuring
   useLayoutEffect(() => {
@@ -141,11 +206,13 @@ export function ContextMenuProvider({
           role="menu"
           aria-label={menu.title || 'Menu de opções rápidas'}
           style={{ left: `${pos.left}px`, top: `${pos.top}px` }}
-          onContextMenu={(e) => e.preventDefault()}
-          className="fixed z-[90] min-w-[216px] max-w-[280px] py-1.5 rounded-xl bg-white/98 dark:bg-[#161B22]/98 backdrop-blur-md border border-[#DCE0E6] dark:border-[#2C3442] shadow-[0_14px_38px_rgba(15,23,42,0.18)] text-[#111827] dark:text-[#EDF2F7] select-none"
+          onContextMenu={(e) => {
+            if (!e.shiftKey) e.preventDefault();
+          }}
+          className="fixed z-[95] min-w-[224px] max-w-[290px] py-1.5 rounded-xl bg-[var(--cg-surface)]/95 backdrop-blur-xl border border-[var(--cg-border)] shadow-[0_18px_48px_rgba(0,0,0,0.35)] text-[var(--cg-ink)] select-none"
         >
           {menu.title && (
-            <div className="px-3 pt-1 pb-1.5 mb-1 border-b border-[#ECEFF3] dark:border-[#242B37] text-[11px] font-medium text-[#6B7280] dark:text-[#94A3B8] truncate">
+            <div className="px-3 pt-1 pb-1.5 mb-1 border-b border-[var(--cg-border)] text-[11px] font-semibold text-[var(--cg-ink-muted)] truncate">
               {menu.title}
             </div>
           )}

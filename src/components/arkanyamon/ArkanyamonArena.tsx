@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { sanitizeAssetUrl } from '../../services/storageService';
 import {
   ArrowRightLeft,
@@ -66,11 +66,20 @@ import {
 } from '../../utils/arkanyamonEngine';
 import { CardBackSlot, EssenceGlyphOrb, SpecialistCard } from './SpecialistCard';
 
+interface ElementalBurst {
+  id: number;
+  color: string;
+  secondary: string;
+  kind: 'atk' | 'heal' | 'shield' | 'ko';
+  particles: Array<{ angle: number; dist: number; size: number }>;
+}
+
 interface SideFx {
   anim: '' | 'ark-anim-avanco-dir' | 'ark-anim-avanco-esq' | 'ark-anim-dano';
   floating: BattleFloatingText | null;
   aura: '' | 'essys' | 'medo' | 'hannya' | 'hugo' | 'monah';
   supportImg: string | null;
+  burst: ElementalBurst | null;
 }
 
 interface ArkanyamonArenaProps {
@@ -83,7 +92,7 @@ interface ArkanyamonArenaProps {
   onNotify: (msg: string) => void;
 }
 
-const EMPTY_FX: SideFx = { anim: '', floating: null, aura: '', supportImg: null };
+const EMPTY_FX: SideFx = { anim: '', floating: null, aura: '', supportImg: null, burst: null };
 
 export function ArkanyamonArena({
   data,
@@ -282,6 +291,37 @@ export function ArkanyamonArena({
             : prev
         );
       }, 950);
+    },
+    [schedule]
+  );
+
+  const burstSeqRef = useRef(1);
+
+  const triggerElementalBurst = useCallback(
+    (
+      num: BattlePlayerNum,
+      color: string,
+      secondary: string,
+      kind: ElementalBurst['kind'] = 'atk',
+      count = 14
+    ) => {
+      const id = burstSeqRef.current++;
+      const particles = Array.from({ length: count }, (_, i) => {
+        const baseAngle = (Math.PI * 2 * i) / count;
+        const jitter = (Math.random() - 0.5) * 0.35;
+        return {
+          angle: baseAngle + jitter,
+          dist: (kind === 'ko' ? 76 : 54) + Math.random() * 44,
+          size: (kind === 'ko' ? 7 : 5) + Math.random() * 6,
+        };
+      });
+      const burst: ElementalBurst = { id, color, secondary, kind, particles };
+      setFx((prev) => ({ ...prev, [num]: { ...prev[num], burst } }));
+      schedule(() => {
+        setFx((prev) =>
+          prev[num].burst?.id === id ? { ...prev, [num]: { ...prev[num], burst: null } } : prev
+        );
+      }, kind === 'ko' ? 780 : 560);
     },
     [schedule]
   );
@@ -505,6 +545,18 @@ export function ArkanyamonArena({
     (num: BattlePlayerNum, attackNum: 1 | 2) => {
       if (!battle) return;
       const attackerName = battle[num].perfil.nome;
+      const attackerCard = battle[num].ativa?.carta;
+      const attackerStats = attackerCard ? resolveCardBattleStats(attackerCard) : null;
+      const attackCost = attackerStats
+        ? attackNum === 2 && attackerStats.custo2.length > 0
+          ? attackerStats.custo2
+          : attackerStats.custo1
+        : [];
+      const primaryEssId = attackCost[0] ? migrateLegacyEssenceId(attackCost[0].tipo) : 'fervor';
+      const primaryEss = ARK_ESSENCE_MAP[primaryEssId];
+      const burstColor = primaryEss?.cor || '#fb7185';
+      const burstSecondary = attackerStats?.corHp || primaryEss?.corFundo || '#fde047';
+
       const next = cloneBattleState(battle);
       const res = executeAttack(next, num, attackNum, nextItemId);
       if (!res.ok) {
@@ -516,6 +568,13 @@ export function ArkanyamonArena({
       playSound(ARK_SOUNDS.dano);
       triggerAnim(num, num === 1 ? 'ark-anim-avanco-dir' : 'ark-anim-avanco-esq', 360);
       triggerAnim(res.numAlvo, 'ark-anim-dano', 400);
+      triggerElementalBurst(
+        res.numAlvo,
+        burstColor,
+        burstSecondary,
+        res.abate || res.vencedor ? 'ko' : 'atk',
+        res.abate || res.vencedor ? 22 : attackNum === 2 ? 16 : 12
+      );
       triggerFloat(res.numAlvo, {
         texto: res.absorvido > 0 ? `-${res.dano} (${res.absorvido} esc)` : `-${res.dano}`,
         cura: false,
@@ -552,7 +611,16 @@ export function ArkanyamonArena({
         showBanner(`${res.nomeGolpe}: -${res.dano} HP!`);
       }
     },
-    [battle, nextItemId, playSound, pushLog, showBanner, triggerAnim, triggerFloat]
+    [
+      battle,
+      nextItemId,
+      playSound,
+      pushLog,
+      showBanner,
+      triggerAnim,
+      triggerElementalBurst,
+      triggerFloat,
+    ]
   );
 
   const handleUseAbility = useCallback(
@@ -567,10 +635,26 @@ export function ArkanyamonArena({
       }
       setBattle(next);
       playSound(ARK_SOUNDS.entrar);
-      if (res.flutuanteProprio) triggerFloat(num, res.flutuanteProprio);
+      if (res.flutuanteProprio) {
+        triggerFloat(num, res.flutuanteProprio);
+        triggerElementalBurst(
+          num,
+          res.flutuanteProprio.cura ? '#34d399' : '#38bdf8',
+          '#fde047',
+          res.flutuanteProprio.cura ? 'heal' : 'shield',
+          12
+        );
+      }
       if (res.flutuanteOponente) {
         triggerAnim(res.numOponente, 'ark-anim-dano', 400);
         triggerFloat(res.numOponente, res.flutuanteOponente);
+        triggerElementalBurst(
+          res.numOponente,
+          '#f43f5e',
+          '#fbbf24',
+          res.abate || res.vencedor ? 'ko' : 'atk',
+          res.abate || res.vencedor ? 20 : 14
+        );
       }
       pushLog(next.rodada, next[num].perfil.nome, `Habilidade: ${res.mensagem}`, 'hab');
       showBanner(res.mensagem);
@@ -581,7 +665,16 @@ export function ArkanyamonArena({
         playSound(ARK_SOUNDS.morte);
       }
     },
-    [battle, nextItemId, playSound, pushLog, showBanner, triggerAnim, triggerFloat]
+    [
+      battle,
+      nextItemId,
+      playSound,
+      pushLog,
+      showBanner,
+      triggerAnim,
+      triggerElementalBurst,
+      triggerFloat,
+    ]
   );
 
   const handleUseSupport = useCallback(
@@ -597,10 +690,20 @@ export function ArkanyamonArena({
       setBattle(next);
       playSound(res.suporte.som);
       triggerSupportSplash(num, res.suporte.aura, res.suporte.img);
-      if (res.flutuanteProprio) triggerFloat(num, res.flutuanteProprio);
+      if (res.flutuanteProprio) {
+        triggerFloat(num, res.flutuanteProprio);
+        triggerElementalBurst(num, '#e879f9', '#38bdf8', 'shield', 12);
+      }
       if (res.flutuanteOponente) {
         triggerAnim(res.numOponente, 'ark-anim-dano', 400);
         triggerFloat(res.numOponente, res.flutuanteOponente);
+        triggerElementalBurst(
+          res.numOponente,
+          '#f43f5e',
+          '#e879f9',
+          res.abate || res.vencedor ? 'ko' : 'atk',
+          14
+        );
       }
       pushLog(next.rodada, next[num].perfil.nome, `Suporte ${res.suporte.nome}: ${res.mensagem}`, 'sup');
       showBanner(res.mensagem);
@@ -611,7 +714,17 @@ export function ArkanyamonArena({
         playSound(ARK_SOUNDS.morte);
       }
     },
-    [battle, nextItemId, playSound, pushLog, showBanner, triggerAnim, triggerFloat, triggerSupportSplash]
+    [
+      battle,
+      nextItemId,
+      playSound,
+      pushLog,
+      showBanner,
+      triggerAnim,
+      triggerElementalBurst,
+      triggerFloat,
+      triggerSupportSplash,
+    ]
   );
 
   const handlePassTurn = useCallback(() => {
@@ -651,19 +764,48 @@ export function ArkanyamonArena({
     const p1 = battle[1];
     const botNeedsReplacement = bot.deckSorteado && !bot.ativa && bot.banco.some(Boolean);
 
+    const pickBestBenchIndex = (): number => {
+      const heldCounts: Partial<Record<ArkEssenceId, number>> = {};
+      for (const it of bot.itens) {
+        if (it.categoria !== 'essencia') continue;
+        const k = migrateLegacyEssenceId(it.tipo);
+        heldCounts[k] = (heldCounts[k] || 0) + 1;
+      }
+      const oppEffectiveHp = p1.ativa ? p1.ativa.hp + p1.ativa.escudo : 0;
+
+      let bestIdx = -1;
+      let bestScore = -1;
+      bot.banco.forEach((inst, idx) => {
+        if (!inst) return;
+        const st = resolveCardBattleStats(inst.carta);
+        const canAfford1 = st.custo1.every(
+          (c) => (heldCounts[migrateLegacyEssenceId(c.tipo)] || 0) >= c.qtd
+        );
+        const canAfford2 =
+          inst.atk2 > 0 &&
+          st.custo2.length > 0 &&
+          st.custo2.every((c) => (heldCounts[migrateLegacyEssenceId(c.tipo)] || 0) >= c.qtd);
+        const maxAtk = Math.max(inst.atk1, inst.atk2);
+        const synergyBonus = (canAfford2 ? 65 : 0) + (canAfford1 ? 40 : 0);
+        const lethalBonus =
+          oppEffectiveHp > 0 &&
+          ((canAfford1 && inst.atk1 >= oppEffectiveHp) ||
+            (canAfford2 && inst.atk2 >= oppEffectiveHp))
+            ? 120
+            : 0;
+        const score = inst.hp * 0.65 + maxAtk * 1.45 + synergyBonus + lethalBonus;
+        if (score > bestScore) {
+          bestScore = score;
+          bestIdx = idx;
+        }
+      });
+      return bestIdx;
+    };
+
     // Immediate bench replacement if Player 1 knocked out Bot's active specialist
     if (botNeedsReplacement && battle.turno === 1) {
       const id = window.setTimeout(() => {
-        let bestIdx = -1;
-        let bestScore = -1;
-        bot.banco.forEach((inst, idx) => {
-          if (!inst) return;
-          const score = inst.hp + Math.max(inst.atk1, inst.atk2);
-          if (score > bestScore) {
-            bestScore = score;
-            bestIdx = idx;
-          }
-        });
+        const bestIdx = pickBestBenchIndex();
         if (bestIdx >= 0) handleSwapBench(2, bestIdx);
       }, 550);
       return () => window.clearTimeout(id);
@@ -691,16 +833,7 @@ export function ArkanyamonArena({
 
       // 2. Deploy best specialist if active slot is empty
       if (!bot.ativa) {
-        let bestIdx = -1;
-        let bestScore = -1;
-        bot.banco.forEach((inst, idx) => {
-          if (!inst) return;
-          const score = inst.hp + Math.max(inst.atk1, inst.atk2);
-          if (score > bestScore) {
-            bestScore = score;
-            bestIdx = idx;
-          }
-        });
+        const bestIdx = pickBestBenchIndex();
         if (bestIdx >= 0) {
           handleSwapBench(2, bestIdx);
         } else {
@@ -721,62 +854,80 @@ export function ArkanyamonArena({
       // 4. Use charged active ability when ready
       if (activeStats.habTipo !== 'passiva' && isAbilityReady(bot.ativa)) {
         const needHeal =
-          activeStats.habEfeito === 'cura' && bot.ativa.hp >= bot.ativa.maxHp * 0.9;
+          activeStats.habEfeito === 'cura' && bot.ativa.hp >= bot.ativa.maxHp * 0.85;
         if (!needHeal) {
           handleUseAbility(2);
           return;
         }
       }
 
-      // 5. Play a beneficial support card from hand
-      const supportItem = bot.itens.find((it) => {
+      // 5. Play a beneficial support card from hand (prioritize lethal/buff/shield/heal smartly)
+      const supportCandidates = bot.itens.filter((it) => {
         if (it.categoria !== 'suporte') return false;
         const sid = it.tipo as ArkSupportId;
         if (sid === 'cura' && bot.ativa && bot.ativa.hp >= bot.ativa.maxHp * 0.8) return false;
         return true;
       });
-      if (supportItem && p1.ativa) {
-        handleUseSupport(2, supportItem.idItem);
+      if (supportCandidates.length > 0 && p1.ativa) {
+        const lowHp = bot.ativa.hp <= bot.ativa.maxHp * 0.5;
+        const preferred =
+          (lowHp
+            ? supportCandidates.find((it) => it.tipo === 'cura' || it.tipo === 'escudo')
+            : supportCandidates.find((it) => it.tipo !== 'cura')) || supportCandidates[0];
+        handleUseSupport(2, preferred.idItem);
         return;
       }
 
-      // 6. Check if ready to attack (prefer Attack 2 if stronger & ready, else Attack 1)
+      // 6. Strategic attack & essence activation (prioritize lethal KO, then highest effective damage)
       if (p1.ativa) {
-        const canAtk2 =
-          bot.ativa.atk2 > 0 &&
-          activeStats.custo2.length > 0 &&
-          canPayCost(bot.itens, activeStats.custo2);
-        if (canAtk2) {
+        const oppEffectiveHp = p1.ativa.hp + p1.ativa.escudo;
+        const hasAtk2 = bot.ativa.atk2 > 0 && activeStats.custo2.length > 0;
+        const canAtk1Now = canPayCost(bot.itens, activeStats.custo1);
+        const canAtk2Now = hasAtk2 && canPayCost(bot.itens, activeStats.custo2);
+
+        const combinedCounts: Partial<Record<ArkEssenceId, number>> = {};
+        const activeCounts: Partial<Record<ArkEssenceId, number>> = {};
+        for (const it of bot.itens) {
+          if (it.categoria !== 'essencia') continue;
+          const k = migrateLegacyEssenceId(it.tipo);
+          combinedCounts[k] = (combinedCounts[k] || 0) + 1;
+          if (it.zona === 'ativa') activeCounts[k] = (activeCounts[k] || 0) + 1;
+        }
+
+        const isAffordableFromHand = (cost: typeof activeStats.custo1) =>
+          cost.every((c) => (combinedCounts[migrateLegacyEssenceId(c.tipo)] || 0) >= c.qtd);
+
+        const atk1Lethal = bot.ativa.atk1 >= oppEffectiveHp;
+        const atk2Lethal = hasAtk2 && bot.ativa.atk2 >= oppEffectiveHp;
+        const atk2AffordableThisTurn = hasAtk2 && isAffordableFromHand(activeStats.custo2);
+
+        // Immediate lethal check: never waste extra essences if Attack 1 already KOs
+        if (canAtk1Now && atk1Lethal) {
+          handleAttack(2, 1);
+          return;
+        }
+        if (canAtk2Now && (atk2Lethal || bot.ativa.atk2 >= bot.ativa.atk1)) {
           handleAttack(2, 2);
           return;
         }
-        const canAtk1 = canPayCost(bot.itens, activeStats.custo1);
-        if (canAtk1) {
+        // If Attack 2 is strictly stronger and we can charge it THIS turn, activate its essences before firing Attack 1
+        const shouldChargeAtk2First =
+          !canAtk2Now && atk2AffordableThisTurn && bot.ativa.atk2 > bot.ativa.atk1;
+
+        if (canAtk1Now && !shouldChargeAtk2First) {
           handleAttack(2, 1);
           return;
         }
 
-        // 7. Activate needed essences from hand toward Attack 2 (if achievable) or Attack 1
-        const allCostOptions =
-          bot.ativa.atk2 > 0 && activeStats.custo2.length > 0
+        // 7. Activate needed essences from hand toward the highest-value achievable attack
+        const rankedCosts = hasAtk2
+          ? bot.ativa.atk2 >= bot.ativa.atk1
             ? [activeStats.custo2, activeStats.custo1]
-            : [activeStats.custo1];
+            : [activeStats.custo1, activeStats.custo2]
+          : [activeStats.custo1];
 
-        for (const cost of allCostOptions) {
-          // Check if hand + active combined can pay this cost
-          const combinedCounts: Partial<Record<ArkEssenceId, number>> = {};
-          const activeCounts: Partial<Record<ArkEssenceId, number>> = {};
-          for (const it of bot.itens) {
-            if (it.categoria !== 'essencia') continue;
-            const k = migrateLegacyEssenceId(it.tipo);
-            combinedCounts[k] = (combinedCounts[k] || 0) + 1;
-            if (it.zona === 'ativa') activeCounts[k] = (activeCounts[k] || 0) + 1;
-          }
-          const affordable = cost.every(
-            (c) => (combinedCounts[migrateLegacyEssenceId(c.tipo)] || 0) >= c.qtd
-          );
-          if (affordable) {
-            // Find the first missing essence in hand and activate it
+        for (const cost of rankedCosts) {
+          if (isAffordableFromHand(cost)) {
             for (const c of cost) {
               const k = migrateLegacyEssenceId(c.tipo);
               if ((activeCounts[k] || 0) < c.qtd) {
@@ -1299,6 +1450,44 @@ export function ArkanyamonArena({
                   {sideFx.floating.texto}
                 </span>
               )}
+
+              {sideFx.burst && (
+                <div
+                  key={sideFx.burst.id}
+                  aria-hidden="true"
+                  className="absolute inset-0 z-30 pointer-events-none overflow-visible flex items-center justify-center"
+                >
+                  <span
+                    className="absolute w-16 h-16 rounded-full"
+                    style={{
+                      border: `3px solid ${sideFx.burst.color}`,
+                      boxShadow: `0 0 22px ${sideFx.burst.color}, inset 0 0 14px ${sideFx.burst.secondary}`,
+                      animation: 'arkBurstRing 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards',
+                    }}
+                  />
+                  {sideFx.burst.particles.map((pt, idx) => {
+                    const tx = Math.cos(pt.angle) * pt.dist;
+                    const ty = Math.sin(pt.angle) * pt.dist;
+                    return (
+                      <span
+                        key={idx}
+                        className="absolute rounded-full"
+                        style={
+                          {
+                            width: `${pt.size}px`,
+                            height: `${pt.size}px`,
+                            background: idx % 2 === 0 ? sideFx.burst!.color : sideFx.burst!.secondary,
+                            boxShadow: `0 0 10px ${sideFx.burst!.color}`,
+                            '--ark-tx': `${tx.toFixed(1)}px`,
+                            '--ark-ty': `${ty.toFixed(1)}px`,
+                            animation: 'arkBurstSpark 540ms cubic-bezier(0.12, 0.8, 0.32, 1) forwards',
+                          } as CSSProperties
+                        }
+                      />
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Chargeable Ability Box */}
@@ -1535,14 +1724,25 @@ export function ArkanyamonArena({
         </div>
       </div>
 
-      {/* Collapsible Compact Turn Log (Histórico Compacto de Jogadas) */}
+      <style>{`
+        @keyframes arkBurstRing {
+          0% { transform: scale(0.35); opacity: 0.95; }
+          100% { transform: scale(2.8); opacity: 0; }
+        }
+        @keyframes arkBurstSpark {
+          0% { transform: translate(0, 0) scale(1.1); opacity: 1; }
+          100% { transform: translate(var(--ark-tx), var(--ark-ty)) scale(0.2); opacity: 0; }
+        }
+      `}</style>
+
+      {/* Collapsible Visual Turn Log (Histórico Visual de Turnos) */}
       {turnLogOpen && (
         <div className="px-3 pt-2 shrink-0">
           <div className="max-w-[1400px] mx-auto rounded-xl bg-[#11020d]/90 border border-white/15 overflow-hidden">
             <div className="px-3 py-1.5 border-b border-white/10 flex items-center justify-between text-[10.5px] text-purple-200/80">
               <span className="font-bold uppercase tracking-wider inline-flex items-center gap-1.5">
                 <ScrollText className="w-3 h-3 text-fuchsia-400" />
-                Histórico de Jogadas
+                Histórico Visual de Turnos
               </span>
               <span className="font-mono tabular-nums opacity-75">
                 {turnLog.length} evento(s) · Rodada {battle.rodada}
@@ -1550,26 +1750,53 @@ export function ArkanyamonArena({
             </div>
             <div
               ref={logListRef}
-              className="max-h-20 overflow-y-auto px-3 py-1.5 space-y-1 text-[11px]"
+              className="max-h-24 overflow-y-auto px-3 py-1.5 space-y-1 text-[11px]"
             >
               {turnLog.map((entry) => {
-                const badgeColor =
+                const pillStyle =
                   entry.kind === 'atk'
-                    ? 'text-rose-300'
+                    ? 'bg-rose-500/20 border-rose-400/40 text-rose-200'
                     : entry.kind === 'hab'
-                      ? 'text-amber-300'
+                      ? 'bg-amber-500/20 border-amber-400/40 text-amber-200'
                       : entry.kind === 'sup'
-                        ? 'text-fuchsia-300'
+                        ? 'bg-fuchsia-500/20 border-fuchsia-400/40 text-fuchsia-200'
                         : entry.kind === 'swap'
-                          ? 'text-sky-300'
-                          : 'text-purple-200/80';
+                          ? 'bg-sky-500/20 border-sky-400/40 text-sky-200'
+                          : entry.kind === 'turn'
+                            ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
+                            : 'bg-white/10 border-white/15 text-purple-200';
+                const kindLabel =
+                  entry.kind === 'atk'
+                    ? 'ATK'
+                    : entry.kind === 'hab'
+                      ? 'HAB'
+                      : entry.kind === 'sup'
+                        ? 'SUP'
+                        : entry.kind === 'swap'
+                          ? 'TROCA'
+                          : entry.kind === 'turn'
+                            ? 'TURNO'
+                            : 'INFO';
                 return (
-                  <div key={entry.id} className="flex items-baseline gap-2 leading-snug">
-                    <span className="font-mono text-[10px] text-purple-300/60 shrink-0 tabular-nums">
+                  <div
+                    key={entry.id}
+                    className="flex items-center gap-1.5 leading-snug py-0.5 border-b border-white/5 last:border-b-0"
+                  >
+                    <span className="font-mono text-[9.5px] px-1.5 py-0.5 rounded bg-white/5 text-purple-300/75 shrink-0 tabular-nums">
                       R{entry.rodada}
                     </span>
-                    <span className={`font-bold shrink-0 ${badgeColor}`}>{entry.player}</span>
-                    <span className="text-purple-100/90">{entry.text}</span>
+                    <span
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9px] font-extrabold tracking-wide shrink-0 ${pillStyle}`}
+                    >
+                      {entry.kind === 'atk' && <Swords className="w-2.5 h-2.5" />}
+                      {entry.kind === 'hab' && <Sparkles className="w-2.5 h-2.5" />}
+                      {entry.kind === 'sup' && <Shield className="w-2.5 h-2.5" />}
+                      {entry.kind === 'swap' && <ArrowRightLeft className="w-2.5 h-2.5" />}
+                      {entry.kind === 'turn' && <RotateCcw className="w-2.5 h-2.5" />}
+                      {kindLabel}
+                    </span>
+                    <span className="font-bold text-white shrink-0">{entry.player}</span>
+                    <span className="text-purple-100/85 truncate">{entry.text}</span>
                   </div>
                 );
               })}

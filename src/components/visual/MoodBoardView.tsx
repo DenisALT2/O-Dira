@@ -1,24 +1,39 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent,
+  type WheelEvent,
+} from 'react';
 import { sanitizeAssetUrl } from '../../services/storageService';
 import {
+  ArrowDownToLine,
   ArrowLeft,
+  ArrowUpToLine,
   CheckSquare,
   ChevronRight,
   Columns,
+  Copy,
   FolderKanban,
   Frame,
   Group,
   Hand,
   Heading2,
+  History,
   ImagePlus,
   Link2,
   MousePointer2,
   PenTool,
   Plus,
+  Redo2,
   Spline,
   StickyNote,
   Tag,
   Trash2,
+  Undo2,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -35,6 +50,7 @@ import { ART_MODULES } from '../../data/workspaceFormats';
 import { findMoodBoardPath } from '../../utils/visualLogic';
 import { generateId } from '../../utils/vaultLogic';
 import { MediaImportModal } from '../MediaImportModal';
+import { useContextMenu, type ContextMenuEntry } from '../ContextMenu';
 
 interface MoodBoardViewProps {
   boards: MoodBoard[];
@@ -73,6 +89,16 @@ interface SnapGuideLine {
   pos: number;
 }
 
+interface MoodHistoryEntry {
+  id: string;
+  label: string;
+  timestamp: string;
+  cards: MoodCard[];
+  frames: MoodBoardSection[];
+  connectors: MoodConnector[];
+  strokes: MoodBoard['strokes'];
+}
+
 function estimateCardHeight(card: MoodCard): number {
   if (card.height) return card.height;
   if (card.kind === 'column') return 380;
@@ -95,6 +121,7 @@ export function MoodBoardView({
   onJumpToModule,
   onNotify,
 }: MoodBoardViewProps) {
+  const { openMenu } = useContextMenu();
   const activeBoard = useMemo(
     () => boards.find((b) => b.id === activeBoardId) || boards[0],
     [boards, activeBoardId]
@@ -124,6 +151,9 @@ export function MoodBoardView({
   );
   const [spaceDown, setSpaceDown] = useState(false);
   const [stageSize, setStageSize] = useState({ w: 960, h: 640 });
+  const [historyEntries, setHistoryEntries] = useState<MoodHistoryEntry[]>([]);
+  const [historyCursor, setHistoryCursor] = useState<number>(-1);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<
@@ -162,6 +192,76 @@ export function MoodBoardView({
     | null
   >(null);
 
+  // Initialize / reset compact action history when switching boards
+  useEffect(() => {
+    if (!activeBoard) return;
+    const initial: MoodHistoryEntry = {
+      id: generateId('mh'),
+      label: 'Estado inicial',
+      timestamp: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+      cards: activeBoard.cards,
+      frames: activeBoard.frames || [],
+      connectors: activeBoard.connectors,
+      strokes: activeBoard.strokes,
+    };
+    setHistoryEntries([initial]);
+    setHistoryCursor(0);
+    setHistoryOpen(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeBoard?.id]);
+
+  const applyBoardMutation = useCallback(
+    (label: string, updater: (b: MoodBoard) => MoodBoard) => {
+      if (!activeBoard) return;
+      const nextBoard = updater(activeBoard);
+      onUpdateBoard(activeBoard.id, () => nextBoard);
+      const entry: MoodHistoryEntry = {
+        id: generateId('mh'),
+        label,
+        timestamp: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+        cards: nextBoard.cards,
+        frames: nextBoard.frames || [],
+        connectors: nextBoard.connectors,
+        strokes: nextBoard.strokes,
+      };
+      setHistoryEntries((prev) => {
+        const sliced = prev.slice(0, Math.max(0, historyCursor + 1));
+        return [...sliced.slice(-29), entry];
+      });
+      setHistoryCursor((prev) => Math.min(29, Math.max(0, prev + 1)));
+    },
+    [activeBoard, historyCursor, onUpdateBoard]
+  );
+
+  const jumpHistory = useCallback(
+    (targetIdx: number) => {
+      if (!activeBoard) return;
+      if (targetIdx < 0 || targetIdx >= historyEntries.length) return;
+      const target = historyEntries[targetIdx];
+      onUpdateBoard(activeBoard.id, (b) => ({
+        ...b,
+        cards: target.cards,
+        frames: target.frames,
+        connectors: target.connectors,
+        strokes: target.strokes,
+        updatedAt: new Date().toISOString(),
+      }));
+      setHistoryCursor(targetIdx);
+      setSelectedCardIds([]);
+      setSelectedFrameId(null);
+      setSelectedConnectorId(null);
+    },
+    [activeBoard, historyEntries, onUpdateBoard]
+  );
+
+  const undoBoard = useCallback(() => {
+    if (historyCursor > 0) jumpHistory(historyCursor - 1);
+  }, [historyCursor, jumpHistory]);
+
+  const redoBoard = useCallback(() => {
+    if (historyCursor < historyEntries.length - 1) jumpHistory(historyCursor + 1);
+  }, [historyCursor, historyEntries.length, jumpHistory]);
+
   // Measure stage dimensions for accurate minimap viewport rectangle
   useEffect(() => {
     const el = stageRef.current;
@@ -179,12 +279,24 @@ export function MoodBoardView({
     return () => ro.disconnect();
   }, []);
 
-  // Space-to-pan + Delete selected shortcut (guarded against text inputs)
+  // Space-to-pan + Ctrl+Z / Ctrl+Y undo/redo shortcuts (guarded against text inputs)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       const tag = el?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable) {
+        return;
+      }
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redoBoard();
+        else undoBoard();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redoBoard();
         return;
       }
       if (e.code === 'Space' && !e.repeat) {
@@ -201,7 +313,7 @@ export function MoodBoardView({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, []);
+  }, [redoBoard, undoBoard]);
 
   if (!activeBoard) return null;
 
@@ -273,7 +385,7 @@ export function MoodBoardView({
       order: count,
     };
 
-    onUpdateBoard(activeBoard.id, (b) => ({
+    applyBoardMutation(`Adicionar ${card.title}`, (b) => ({
       ...b,
       cards: [...b.cards, card],
       updatedAt: new Date().toISOString(),
@@ -296,7 +408,7 @@ export function MoodBoardView({
       height: custom?.height ?? 360,
       color: custom?.color ?? FRAME_TONES[count % FRAME_TONES.length].id,
     };
-    onUpdateBoard(activeBoard.id, (b) => ({
+    applyBoardMutation(`Criar seção ${frame.title}`, (b) => ({
       ...b,
       frames: [...(b.frames || []), frame],
       updatedAt: new Date().toISOString(),
@@ -306,9 +418,12 @@ export function MoodBoardView({
     setSelectedConnectorId(null);
   };
 
-  const groupSelectionIntoFrame = () => {
-    const selCards = activeBoard.cards.filter((c) => selectedCardIds.includes(c.id));
-    if (selCards.length < 2) return;
+  const groupSelectionIntoFrame = (overrideCards?: MoodCard[]) => {
+    const selCards =
+      overrideCards && overrideCards.length > 0
+        ? overrideCards
+        : activeBoard.cards.filter((c) => selectedCardIds.includes(c.id));
+    if (selCards.length === 0) return;
     const pad = 28;
     const topPad = 48;
     const minX = Math.min(...selCards.map((c) => c.x)) - pad;
@@ -322,7 +437,7 @@ export function MoodBoardView({
       width: Math.max(260, Math.round(maxX - minX)),
       height: Math.max(200, Math.round(maxY - minY)),
     });
-    onNotify(`Grupo criado com ${selCards.length} cartões.`);
+    onNotify(`Grupo criado com ${selCards.length} ${selCards.length === 1 ? 'cartão' : 'cartões'}.`);
   };
 
   const updateFrame = (frameId: string, updater: (f: MoodBoardSection) => MoodBoardSection) => {
@@ -334,7 +449,7 @@ export function MoodBoardView({
   };
 
   const removeFrame = (frameId: string) => {
-    onUpdateBoard(activeBoard.id, (b) => ({
+    applyBoardMutation('Remover seção', (b) => ({
       ...b,
       frames: (b.frames || []).filter((f) => f.id !== frameId),
       updatedAt: new Date().toISOString(),
@@ -351,7 +466,7 @@ export function MoodBoardView({
   };
 
   const removeCard = (cardId: string) => {
-    onUpdateBoard(activeBoard.id, (b) => ({
+    applyBoardMutation('Excluir cartão', (b) => ({
       ...b,
       cards: b.cards.filter((c) => c.id !== cardId),
       connectors: b.connectors.filter((cn) => cn.fromId !== cardId && cn.toId !== cardId),
@@ -360,10 +475,151 @@ export function MoodBoardView({
     setSelectedCardIds((prev) => prev.filter((id) => id !== cardId));
   };
 
+  const duplicateCard = (card: MoodCard) => {
+    const copy: MoodCard = {
+      ...card,
+      id: generateId('mc'),
+      x: card.x + 28,
+      y: card.y + 28,
+      title: card.title ? `${card.title} (cópia)` : 'Cópia',
+      todos: card.todos?.map((t) => ({ ...t, id: generateId('td') })),
+      order: activeBoard.cards.length,
+    };
+    applyBoardMutation(`Duplicar ${card.title || 'cartão'}`, (b) => ({
+      ...b,
+      cards: [...b.cards, copy],
+      updatedAt: new Date().toISOString(),
+    }));
+    setSelectedCardIds([copy.id]);
+    onNotify('Cartão duplicado.');
+  };
+
+  const bringCardToFront = (cardId: string) => {
+    applyBoardMutation('Trazer para frente', (b) => {
+      const target = b.cards.find((c) => c.id === cardId);
+      if (!target) return b;
+      const ordered = [...b.cards.filter((c) => c.id !== cardId), target].map((c, idx) => ({
+        ...c,
+        order: idx,
+      }));
+      return { ...b, cards: ordered, updatedAt: new Date().toISOString() };
+    });
+  };
+
+  const sendCardToBack = (cardId: string) => {
+    applyBoardMutation('Enviar para trás', (b) => {
+      const target = b.cards.find((c) => c.id === cardId);
+      if (!target) return b;
+      const ordered = [target, ...b.cards.filter((c) => c.id !== cardId)].map((c, idx) => ({
+        ...c,
+        order: idx,
+      }));
+      return { ...b, cards: ordered, updatedAt: new Date().toISOString() };
+    });
+  };
+
+  const copyCardPayload = async (card: MoodCard) => {
+    const text =
+      card.kind === 'image' && card.imageUrl
+        ? card.imageUrl
+        : [card.title, card.content, card.linkUrl].filter(Boolean).join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      onNotify(
+        card.kind === 'image' && card.imageUrl
+          ? 'Referência da imagem copiada.'
+          : 'Texto do cartão copiado.'
+      );
+    } catch {
+      onNotify('Não foi possível acessar a área de transferência.');
+    }
+  };
+
+  const handleStageWheel = (e: WheelEvent<HTMLDivElement>) => {
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    e.preventDefault();
+    const mouseX = e.clientX - rect.left;
+    const mouseY = e.clientY - rect.top;
+    const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+    const nextZoom = Math.max(0.25, Math.min(3, Number((zoom * factor).toFixed(3))));
+    if (nextZoom === zoom) return;
+    const worldX = (mouseX - pan.x) / zoom;
+    const worldY = (mouseY - pan.y) / zoom;
+    setZoom(nextZoom);
+    setPan({
+      x: Math.round(mouseX - worldX * nextZoom),
+      y: Math.round(mouseY - worldY * nextZoom),
+    });
+  };
+
+  const handleCardContextMenu = (e: ReactMouseEvent<HTMLDivElement>, card: MoodCard) => {
+    const groupTargets =
+      selectedCardIds.length >= 2 && selectedCardIds.includes(card.id)
+        ? activeBoard.cards.filter((c) => selectedCardIds.includes(c.id))
+        : [card];
+    const entries: ContextMenuEntry[] = [
+      {
+        id: 'copy-card',
+        label: card.kind === 'image' ? 'Copiar Imagem' : 'Copiar Texto',
+        icon: <Copy className="w-3.5 h-3.5" />,
+        onSelect: () => {
+          void copyCardPayload(card);
+        },
+      },
+      {
+        id: 'group-items',
+        label:
+          groupTargets.length > 1
+            ? `Agrupar Itens (${groupTargets.length})`
+            : 'Agrupar Itens em Seção',
+        icon: <Group className="w-3.5 h-3.5" />,
+        onSelect: () => groupSelectionIntoFrame(groupTargets),
+      },
+      { type: 'divider', id: 'div-order' },
+      {
+        id: 'bring-front',
+        label: 'Trazer para Frente',
+        icon: <ArrowUpToLine className="w-3.5 h-3.5" />,
+        onSelect: () => bringCardToFront(card.id),
+      },
+      {
+        id: 'send-back',
+        label: 'Enviar para Trás',
+        icon: <ArrowDownToLine className="w-3.5 h-3.5" />,
+        onSelect: () => sendCardToBack(card.id),
+      },
+      { type: 'divider', id: 'div-edit' },
+      {
+        id: 'duplicate-card',
+        label: 'Duplicar',
+        icon: <Copy className="w-3.5 h-3.5" />,
+        onSelect: () => duplicateCard(card),
+      },
+      {
+        id: 'delete-card',
+        label:
+          selectedCardIds.length > 1 && selectedCardIds.includes(card.id)
+            ? `Excluir Selecionados (${selectedCardIds.length})`
+            : 'Excluir',
+        icon: <Trash2 className="w-3.5 h-3.5" />,
+        danger: true,
+        onSelect: () => {
+          if (selectedCardIds.length > 1 && selectedCardIds.includes(card.id)) {
+            removeSelectedCards();
+          } else {
+            removeCard(card.id);
+          }
+        },
+      },
+    ];
+    openMenu(e, entries, card.title || 'Cartão');
+  };
+
   const removeSelectedCards = () => {
     if (selectedCardIds.length === 0) return;
     const delSet = new Set(selectedCardIds);
-    onUpdateBoard(activeBoard.id, (b) => ({
+    applyBoardMutation(`Excluir ${selectedCardIds.length} cartões`, (b) => ({
       ...b,
       cards: b.cards.filter((c) => !delSet.has(c.id)),
       connectors: b.connectors.filter((cn) => !delSet.has(cn.fromId) && !delSet.has(cn.toId)),
@@ -594,13 +850,35 @@ export function MoodBoardView({
   };
 
   const handleStagePointerUp = () => {
+    const dr = dragRef.current;
     if (tool === 'draw' && liveStroke && liveStroke.length >= 2) {
       const stroke = { id: generateId('st'), color: drawColor, width: 3, points: liveStroke };
-      onUpdateBoard(activeBoard.id, (b) => ({
+      applyBoardMutation('Traço livre', (b) => ({
         ...b,
         strokes: [...b.strokes, stroke],
         updatedAt: new Date().toISOString(),
       }));
+    } else if (dr && (dr.kind === 'cards' || dr.kind === 'frame_move' || dr.kind === 'frame_resize')) {
+      const label =
+        dr.kind === 'cards'
+          ? 'Mover cartão'
+          : dr.kind === 'frame_move'
+          ? 'Mover seção'
+          : 'Redimensionar seção';
+      const entry: MoodHistoryEntry = {
+        id: generateId('mh'),
+        label,
+        timestamp: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+        cards: activeBoard.cards,
+        frames: activeBoard.frames || [],
+        connectors: activeBoard.connectors,
+        strokes: activeBoard.strokes,
+      };
+      setHistoryEntries((prev) => {
+        const sliced = prev.slice(0, Math.max(0, historyCursor + 1));
+        return [...sliced.slice(-29), entry];
+      });
+      setHistoryCursor((prev) => Math.min(29, Math.max(0, prev + 1)));
     }
     setLiveStroke(null);
     setMarquee(null);
@@ -906,7 +1184,7 @@ export function MoodBoardView({
             </span>
             <button
               type="button"
-              onClick={groupSelectionIntoFrame}
+              onClick={() => groupSelectionIntoFrame()}
               className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--cg-accent)] text-white text-[11px]"
             >
               <Group className="w-3 h-3" />
@@ -923,8 +1201,91 @@ export function MoodBoardView({
           </div>
         )}
 
-        {/* Tools & Zoom */}
+        {/* Tools, Compact History & Zoom */}
         <div className="flex items-center gap-1.5">
+          {/* Compact Visual Action History (Ctrl+Z / Ctrl+Y) */}
+          <div className="relative flex items-center gap-0.5 px-1 py-0.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-xs">
+            <button
+              type="button"
+              onClick={undoBoard}
+              disabled={historyCursor <= 0}
+              title="Desfazer (Ctrl+Z)"
+              aria-label="Desfazer"
+              className="p-1 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-35"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={redoBoard}
+              disabled={historyCursor >= historyEntries.length - 1}
+              title="Refazer (Ctrl+Y)"
+              aria-label="Refazer"
+              className="p-1 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-35"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setHistoryOpen((v) => !v)}
+              title="Histórico visual de ações"
+              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums transition-colors ${
+                historyOpen
+                  ? 'bg-[var(--cg-accent)] text-white'
+                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+              }`}
+            >
+              <History className="w-3 h-3" />
+              <span>
+                {Math.max(1, historyCursor + 1)}/{Math.max(1, historyEntries.length)}
+              </span>
+            </button>
+            {historyOpen && (
+              <div className="absolute right-0 top-full mt-1.5 z-40 w-56 max-h-64 overflow-y-auto rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] shadow-2xl p-1.5 space-y-0.5">
+                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)] flex items-center justify-between">
+                  <span>Histórico</span>
+                  <span className="font-mono">
+                    {historyCursor + 1}/{historyEntries.length}
+                  </span>
+                </div>
+                {historyEntries.map((entry, idx) => {
+                  const isCurrent = idx === historyCursor;
+                  const isFuture = idx > historyCursor;
+                  return (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      onClick={() => jumpHistory(idx)}
+                      className={`w-full text-left px-2 py-1 rounded-lg text-[11px] flex items-center justify-between gap-2 transition-colors ${
+                        isCurrent
+                          ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                          : isFuture
+                          ? 'text-[var(--cg-ink-muted)]/60 hover:bg-[var(--cg-surface-soft)]'
+                          : 'text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
+                      }`}
+                    >
+                      <span className="truncate flex items-center gap-1.5">
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                            isCurrent
+                              ? 'bg-[var(--cg-accent)]'
+                              : isFuture
+                              ? 'bg-[var(--cg-border)]'
+                              : 'bg-[var(--cg-ink-muted)]/50'
+                          }`}
+                        />
+                        <span className="truncate">{entry.label}</span>
+                      </span>
+                      <span className="text-[9px] font-mono text-[var(--cg-ink-muted)] shrink-0">
+                        {entry.timestamp}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)]">
             {[
               { id: 'select' as const, icon: MousePointer2, label: 'Selecionar / Marquee (arraste no fundo)' },
@@ -1066,6 +1427,7 @@ export function MoodBoardView({
         {/* Infinite Board Stage */}
         <div
           ref={stageRef}
+          onWheel={handleStageWheel}
           onPointerDown={handleStagePointerDown}
           onPointerMove={handleStagePointerMove}
           onPointerUp={handleStagePointerUp}
@@ -1403,6 +1765,7 @@ export function MoodBoardView({
                   key={card.id}
                   data-mood-card
                   onPointerDown={(e) => handleCardPointerDown(e, card)}
+                  onContextMenu={(e) => handleCardContextMenu(e, card)}
                   style={{
                     left: card.x,
                     top: card.y,

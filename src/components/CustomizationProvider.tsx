@@ -12,10 +12,12 @@ import { Eye, EyeOff, RotateCcw, Sparkles, X } from 'lucide-react';
 import type { AppSettings } from '../types/vault';
 import {
   applyCustomElementOrder,
+  buildElementBoxShadow,
   reorderIdList,
   resolveElementMeta,
   type CustomElementOverride,
 } from '../utils/customizationLogic';
+import { resolveFontStack } from '../data/settingsDefaults';
 import { IconPickerButton } from './IconRegistry';
 
 interface EditTarget {
@@ -74,6 +76,8 @@ export function CustomizationProvider({
   const [draftAccent, setDraftAccent] = useState('');
   const [draftBorderColor, setDraftBorderColor] = useState('');
   const [draftBorderWidth, setDraftBorderWidth] = useState('none');
+  const [draftBorderStyle, setDraftBorderStyle] = useState<'solid' | 'dashed' | 'double'>('solid');
+  const [draftBorderGlow, setDraftBorderGlow] = useState('');
   const [draftBorderRadius, setDraftBorderRadius] = useState('none');
   const [draftOpacity, setDraftOpacity] = useState(1);
   const [draftBackdropBlur, setDraftBackdropBlur] = useState('none');
@@ -95,6 +99,8 @@ export function CustomizationProvider({
       setDraftAccent(existing?.accentColor || '');
       setDraftBorderColor(existing?.borderColor || '');
       setDraftBorderWidth(existing?.borderWidth || 'none');
+      setDraftBorderStyle(existing?.borderStyle || 'solid');
+      setDraftBorderGlow(existing?.borderGlow || '');
       setDraftBorderRadius(existing?.borderRadius || 'none');
       setDraftOpacity(existing?.opacity ?? 1);
       setDraftBackdropBlur(existing?.backdropBlur || 'none');
@@ -105,6 +111,118 @@ export function CustomizationProvider({
     },
     [settings.customElements]
   );
+
+  // Sync typography, spacing scale, and glass blur variables on :root
+  useEffect(() => {
+    const root = document.documentElement;
+    const headingStack = resolveFontStack(settings.theme.headingFont);
+    if (headingStack) {
+      root.style.setProperty('--cg-font-heading', headingStack);
+      root.style.setProperty('--cg-font-display', headingStack);
+    } else {
+      root.style.removeProperty('--cg-font-heading');
+      root.style.removeProperty('--cg-font-display');
+    }
+
+    const bodyStack = resolveFontStack(settings.theme.bodyFont);
+    if (bodyStack) {
+      root.style.setProperty('--cg-font-body', bodyStack);
+    } else {
+      root.style.removeProperty('--cg-font-body');
+    }
+
+    const spacingScale = settings.theme.spacingScale || 'normal';
+    root.dataset.cgSpacing = spacingScale;
+    const spacingMultiplier =
+      spacingScale === 'compact' ? '0.85' : spacingScale === 'comfortable' ? '1.15' : '1';
+    root.style.setProperty('--cg-spacing-scale', spacingMultiplier);
+
+    const rawBlur =
+      typeof settings.theme.glassBlurPx === 'number'
+        ? settings.theme.glassBlurPx
+        : Number(settings.chrome.backdropBlurPx ?? 8);
+    const effectiveBlur = settings.chrome.reducedTransparency
+      ? 0
+      : Math.max(0, Math.min(24, rawBlur));
+    root.style.setProperty('--cg-surface-blur', `${effectiveBlur}px`);
+  }, [
+    settings.theme.headingFont,
+    settings.theme.bodyFont,
+    settings.theme.spacingScale,
+    settings.theme.glassBlurPx,
+    settings.chrome.backdropBlurPx,
+    settings.chrome.reducedTransparency,
+  ]);
+
+  // Apply borderStyle and borderGlow directly to DOM nodes with [data-custom-id]
+  useEffect(() => {
+    const customMap = settings.customElements || {};
+
+    const syncCustomDomStyles = () => {
+      const nodes = document.querySelectorAll<HTMLElement>('[data-custom-id]');
+      nodes.forEach((el) => {
+        const id = el.dataset.customId;
+        if (!id) return;
+        const override = customMap[id];
+        if (!override) {
+          if (el.dataset.cgDomStyled === '1') {
+            el.style.removeProperty('border-style');
+            el.style.removeProperty('box-shadow');
+            el.style.removeProperty('border-color');
+            el.style.removeProperty('border-width');
+            delete el.dataset.cgDomStyled;
+          }
+          return;
+        }
+
+        let touched = false;
+        if (override.borderStyle) {
+          el.style.borderStyle = override.borderStyle;
+          if (!override.borderWidth || override.borderWidth === 'none') {
+            if (!el.style.borderWidth) {
+              el.style.borderWidth = '1px';
+            }
+          }
+          touched = true;
+        } else if (el.dataset.cgDomStyled === '1') {
+          el.style.removeProperty('border-style');
+        }
+
+        if (override.borderWidth && override.borderWidth !== 'none') {
+          el.style.borderWidth = override.borderWidth;
+          if (!override.borderStyle) {
+            el.style.borderStyle = 'solid';
+          }
+          touched = true;
+        }
+
+        if (override.borderColor || override.accentColor) {
+          el.style.borderColor = override.borderColor || override.accentColor || '';
+          touched = true;
+        }
+
+        const shadow = buildElementBoxShadow(override.boxShadow, override.borderGlow);
+        if (shadow) {
+          el.style.boxShadow = shadow;
+          touched = true;
+        } else if (el.dataset.cgDomStyled === '1') {
+          el.style.removeProperty('box-shadow');
+        }
+
+        if (touched) {
+          el.dataset.cgDomStyled = '1';
+        }
+      });
+    };
+
+    syncCustomDomStyles();
+
+    const observer = new MutationObserver(() => {
+      syncCustomDomStyles();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [settings.customElements]);
 
   // Track Alt key globally so users see dashed outlines on customizable elements
   useEffect(() => {
@@ -220,6 +338,10 @@ export function CustomizationProvider({
       if (draftAccent.trim()) override.accentColor = draftAccent.trim();
       if (draftBorderColor.trim()) override.borderColor = draftBorderColor.trim();
       if (draftBorderWidth !== 'none') override.borderWidth = draftBorderWidth;
+      if (draftBorderStyle !== 'solid' || draftBorderWidth !== 'none') {
+        override.borderStyle = draftBorderStyle;
+      }
+      if (draftBorderGlow.trim()) override.borderGlow = draftBorderGlow.trim();
       if (draftBorderRadius !== 'none') override.borderRadius = draftBorderRadius;
       if (draftOpacity < 0.99) override.opacity = Number(draftOpacity.toFixed(2));
       if (draftBackdropBlur !== 'none') override.backdropBlur = draftBackdropBlur;
@@ -262,10 +384,6 @@ export function CustomizationProvider({
     [settings, altPressed, isEditMode, toggleEditMode, showLegends, getElementMeta, orderItems, reorderGroup, openElementEditor]
   );
 
-  // Position editor modal cleanly inside viewport
-  const modalLeft = editTarget ? Math.min(Math.max(12, editTarget.x - 160), window.innerWidth - 340) : 0;
-  const modalTop = editTarget ? Math.min(Math.max(12, editTarget.y + 12), window.innerHeight - 360) : 0;
-
   return (
     <CustomizationContext.Provider value={value}>
       {children}
@@ -299,7 +417,7 @@ export function CustomizationProvider({
             role="dialog"
             aria-label={`Personalizar ${editTarget.defaultLabel}`}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[340px] max-h-[88vh] overflow-y-auto rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] shadow-2xl p-4 space-y-3.5"
+            className="w-full max-w-[360px] max-h-[88vh] overflow-y-auto rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] shadow-2xl p-4 space-y-3.5"
           >
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--cg-border)]">
               <div className="flex items-center gap-2 min-w-0">
@@ -469,6 +587,51 @@ export function CustomizationProvider({
               </div>
             </div>
 
+            {/* Border Style & Border Glow */}
+            <div className="grid grid-cols-2 gap-2 text-[10px]">
+              <div>
+                <span className="block text-[var(--cg-ink-muted)] mb-1">Estilo da Borda</span>
+                <select
+                  aria-label="Estilo da borda do elemento"
+                  value={draftBorderStyle}
+                  onChange={(e) =>
+                    setDraftBorderStyle(e.target.value as 'solid' | 'dashed' | 'double')
+                  }
+                  className="w-full px-2 py-1 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] text-[10px]"
+                >
+                  <option value="solid">Sólida (solid)</option>
+                  <option value="dashed">Tracejada (dashed)</option>
+                  <option value="double">Dupla (double)</option>
+                </select>
+              </div>
+              <div>
+                <span className="block text-[var(--cg-ink-muted)] mb-1">Brilho na Borda (Glow)</span>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="color"
+                    aria-label="Cor de brilho externo na borda"
+                    value={draftBorderGlow || '#3B82F6'}
+                    onChange={(e) => setDraftBorderGlow(e.target.value)}
+                    className="w-7 h-7 rounded border border-[var(--cg-border)] bg-transparent cursor-pointer shrink-0"
+                  />
+                  <span className="text-[10px] font-mono text-[var(--cg-ink-muted)] truncate flex-1">
+                    {draftBorderGlow || 'Sem brilho'}
+                  </span>
+                  {draftBorderGlow && (
+                    <button
+                      type="button"
+                      onClick={() => setDraftBorderGlow('')}
+                      title="Remover brilho da borda"
+                      aria-label="Remover brilho da borda"
+                      className="text-xs px-1 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
             {/* Backdrop Blur (Vidro) & Shadow */}
             <div className="grid grid-cols-2 gap-2 text-[10px]">
               <div>
@@ -541,15 +704,15 @@ export function CustomizationProvider({
               <button
                 type="button"
                 onClick={handleResetTarget}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04]"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-[#FCA5A5] hover:text-white hover:bg-[#EF4444]/15 border border-transparent hover:border-[#EF4444]/40 transition-colors"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Padrão</span>
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                <span>Resetar estilo deste elemento</span>
               </button>
               <button
                 type="button"
                 onClick={handleSaveTarget}
-                className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)]"
+                className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)] shrink-0"
               >
                 Aplicar
               </button>

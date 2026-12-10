@@ -2,21 +2,15 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowUpCircle,
   FastForward,
-  Pause,
   Play,
   RotateCcw,
-  Shield,
   Shuffle,
-  Sparkles,
+  Skull,
   Trash2,
-  Volume2,
-  VolumeX,
-  Zap,
 } from 'lucide-react';
 import {
   buildWaveEnemies,
   canPlaceTowerAt,
-  DINO_SKINS,
   generateRandomTdPath,
   generateTdTrees,
   getTowerUpgradeStats,
@@ -29,13 +23,30 @@ import {
   type TdMapSize,
   type TowerKind,
 } from '../../../utils/casualGamesLogic';
-import { casualSfx, isCasualAudioMuted, setCasualAudioMuted } from '../../../utils/casualAudio';
-
-
+import { casualSfx } from '../../../utils/casualAudio';
 
 // ========================
-// 3. TOWER DEFENSE PREMIUM (4 Towers incl. Tesla, AoE Splash, Frost Slow, Upgrade Nv1-3 & Sell, 4 Enemy Types + Bosses)
+// 12. TOWER DEFENSE PREMIUM (Caminhos Texturizados + Luz Suave, 4 Torres Evoluíveis, Rastro de Projéteis, Explosões e Chefes)
 // ========================
+interface FloatingPopup {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  life: number;
+}
+
+interface TdParticle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  size: number;
+  color: string;
+}
+
 interface TdTowerEntity {
   id: string;
   kind: TowerKind;
@@ -71,6 +82,7 @@ interface TdProjectile {
   splashRadius?: number;
   slowFactor?: number;
   targetId: string;
+  trail: Array<[number, number]>;
 }
 
 interface TdLightningArc {
@@ -78,6 +90,13 @@ interface TdLightningArc {
   life: number;
   color: string;
 }
+
+const TOWER_DISPLAY_NAME: Record<TowerKind, string> = {
+  arqueiro: 'Arqueira',
+  canhao: 'Canhão',
+  arcana: 'Criogênica',
+  tesla: 'Tesla',
+};
 
 export function TowerDefensePanel({
   bestWave,
@@ -103,6 +122,7 @@ export function TowerDefensePanel({
     running: false,
     gameover: false,
     towerCount: 0,
+    bossActive: false,
   });
 
   const initialPath = useRef<Array<[number, number]>>(generateRandomTdPath('medio'));
@@ -126,6 +146,7 @@ export function TowerDefensePanel({
     spawnTimer: 0,
     projectiles: [] as TdProjectile[],
     arcs: [] as TdLightningArc[],
+    particles: [] as TdParticle[],
     popups: [] as FloatingPopup[],
     hoverPos: null as { x: number; y: number } | null,
   });
@@ -154,6 +175,8 @@ export function TowerDefensePanel({
 
   const syncHud = useCallback(() => {
     const s = simRef.current;
+    const bossActive =
+      s.enemies.some((e) => e.kind === 'chefe') || s.spawnQueue.some((e) => e.kind === 'chefe');
     setHud({
       gold: s.gold,
       lives: s.lives,
@@ -161,6 +184,7 @@ export function TowerDefensePanel({
       running: s.running,
       gameover: s.gameover,
       towerCount: s.towers.length,
+      bossActive,
     });
   }, []);
 
@@ -188,6 +212,7 @@ export function TowerDefensePanel({
       s.spawnQueue = [];
       s.projectiles = [];
       s.arcs = [];
+      s.particles = [];
       s.popups = [];
       setSelectedTowerId(null);
       casualSfx.click();
@@ -230,6 +255,19 @@ export function TowerDefensePanel({
     s.gold -= stats.upgradeCost;
     t.level += 1;
     s.popups.push({ x: t.x, y: t.y - 16, text: `Nv ${t.level}!`, color: '#FDE047', life: 0.9 });
+    for (let i = 0; i < 12; i++) {
+      const a = (Math.PI * 2 * i) / 12;
+      s.particles.push({
+        x: t.x,
+        y: t.y,
+        vx: Math.cos(a) * 65,
+        vy: Math.sin(a) * 65,
+        life: 0.4,
+        maxLife: 0.4,
+        size: 3,
+        color: '#FDE047',
+      });
+    }
     casualSfx.match();
     syncHud();
   };
@@ -256,6 +294,28 @@ export function TowerDefensePanel({
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+
+    const spawnExplosion = (x: number, y: number, color: string, count: number, speedMax = 115) => {
+      const s = simRef.current;
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = 24 + Math.random() * speedMax;
+        const maxLife = 0.25 + Math.random() * 0.3;
+        s.particles.push({
+          x,
+          y,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          life: maxLife,
+          maxLife,
+          size: 2 + Math.random() * 3.2,
+          color,
+        });
+      }
+      if (s.particles.length > 180) {
+        s.particles.splice(0, s.particles.length - 180);
+      }
+    };
 
     let rafId = 0;
     let prev = performance.now();
@@ -302,7 +362,7 @@ export function TowerDefensePanel({
           const dx = target[0] - e.x;
           const dy = target[1] - e.y;
           const dist = Math.hypot(dx, dy);
-          const effSpeed = e.speed * (e.slowTimer > 0 ? 0.5 : 1);
+          const effSpeed = e.speed * (e.slowTimer > 0 ? 0.48 : 1);
           const step = effSpeed * dt;
           if (dist <= step) {
             e.x = target[0];
@@ -340,11 +400,12 @@ export function TowerDefensePanel({
           t.cooldown = upg.fireRateMs;
 
           if (spec.chainCount) {
-            const targets = inRange.slice(0, spec.chainCount);
+            const targets = inRange.slice(0, spec.chainCount + (t.level === 3 ? 1 : 0));
             const pts: Array<[number, number]> = [[t.x, t.y]];
             for (const tgt of targets) {
               pts.push([tgt.x, tgt.y]);
               tgt.hp -= upg.damage;
+              spawnExplosion(tgt.x, tgt.y, '#C084FC', 6, 75);
             }
             s.arcs.push({ points: pts, life: 0.22, color: spec.color });
             casualSfx.zap();
@@ -354,12 +415,13 @@ export function TowerDefensePanel({
               y: t.y,
               tx: primary.x,
               ty: primary.y,
-              speed: t.kind === 'canhao' ? 280 : 420,
+              speed: t.kind === 'canhao' ? 285 : 430,
               damage: upg.damage,
               color: spec.color,
               splashRadius: spec.splashRadius,
               slowFactor: spec.slowFactor,
               targetId: primary.id,
+              trail: [[t.x, t.y]],
             });
             casualSfx.shoot();
           }
@@ -379,7 +441,9 @@ export function TowerDefensePanel({
           if (dist <= pr.speed * dt + 6) {
             if (pr.splashRadius) {
               casualSfx.explosion();
-              s.arcs.push({ points: [[pr.tx, pr.ty]], life: 0.22, color: '#FB923C' });
+              s.arcs.push({ points: [[pr.tx, pr.ty]], life: 0.24, color: '#FB923C' });
+              spawnExplosion(pr.tx, pr.ty, '#FB923C', 14, 130);
+              spawnExplosion(pr.tx, pr.ty, '#FDE047', 6, 80);
               for (const e of s.enemies) {
                 if (e.hp > 0 && Math.hypot(e.x - pr.tx, e.y - pr.ty) <= pr.splashRadius) {
                   e.hp -= pr.damage;
@@ -387,11 +451,18 @@ export function TowerDefensePanel({
               }
             } else if (tgt) {
               tgt.hp -= pr.damage;
-              if (pr.slowFactor) tgt.slowTimer = 2.4;
+              if (pr.slowFactor) {
+                tgt.slowTimer = 2.6;
+                spawnExplosion(pr.tx, pr.ty, '#7DD3FC', 8, 70);
+              } else {
+                spawnExplosion(pr.tx, pr.ty, pr.color, 5, 60);
+              }
             }
           } else {
             pr.x += (dx / dist) * pr.speed * dt;
             pr.y += (dy / dist) * pr.speed * dt;
+            pr.trail.push([pr.x, pr.y]);
+            if (pr.trail.length > 8) pr.trail.shift();
             aliveProj.push(pr);
           }
         }
@@ -403,12 +474,19 @@ export function TowerDefensePanel({
           if (e.hp <= 0) {
             if (e.pathIdx < pathPts.length) {
               s.gold += e.reward;
+              spawnExplosion(
+                e.x,
+                e.y,
+                e.kind === 'chefe' ? '#FDE047' : TD_ENEMY_SPECS[e.kind].color,
+                e.kind === 'chefe' ? 24 : 10,
+                e.kind === 'chefe' ? 155 : 95
+              );
               s.popups.push({
                 x: e.x,
                 y: e.y - 8,
-                text: `+${e.reward}g`,
+                text: e.kind === 'chefe' ? `CHEFE +${e.reward}g!` : `+${e.reward}g`,
                 color: '#FDE047',
-                life: 0.75,
+                life: e.kind === 'chefe' ? 1.15 : 0.75,
               });
             }
           } else {
@@ -440,17 +518,25 @@ export function TowerDefensePanel({
         a.life -= rawDt;
         return a.life > 0;
       });
+      s.particles = s.particles.filter((p) => {
+        p.life -= rawDt;
+        p.x += p.vx * rawDt;
+        p.y += p.vy * rawDt;
+        p.vx *= 0.94;
+        p.vy *= 0.94;
+        return p.life > 0;
+      });
       s.popups = s.popups.filter((p) => {
         p.life -= rawDt;
         p.y -= 28 * rawDt;
         return p.life > 0;
       });
 
-      // === RENDER TEXTURED BATTLEFIELD ===
+      // === RENDER TEXTURED BATTLEFIELD WITH SOFT LIGHTING ===
       const bg = ctx.createLinearGradient(0, 0, 0, H);
       bg.addColorStop(0, '#143322');
       bg.addColorStop(0.5, '#10271B');
-      bg.addColorStop(1, '#0C1E15');
+      bg.addColorStop(1, '#0B1C14');
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, W, H);
 
@@ -484,10 +570,16 @@ export function TowerDefensePanel({
         ctx.fill();
       }
 
-      // Textured stone cobblestone road
+      // Textured stone cobblestone road with outer shadow & curb
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.strokeStyle = '#29221B';
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.38)';
+      ctx.lineWidth = 48;
+      ctx.beginPath();
+      pathPts.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py + 3) : ctx.lineTo(px, py + 3)));
+      ctx.stroke();
+
+      ctx.strokeStyle = '#31271F';
       ctx.lineWidth = 42;
       ctx.beginPath();
       pathPts.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
@@ -497,11 +589,23 @@ export function TowerDefensePanel({
       ctx.lineWidth = 34;
       ctx.stroke();
 
-      ctx.strokeStyle = 'rgba(214, 198, 176, 0.28)';
+      ctx.strokeStyle = 'rgba(214, 198, 176, 0.3)';
       ctx.lineWidth = 24;
       ctx.setLineDash([10, 12]);
       ctx.stroke();
       ctx.setLineDash([]);
+
+      // Soft warm lantern lights at path waypoints
+      for (let i = 1; i < pathPts.length - 1; i++) {
+        const [wx, wy] = pathPts[i];
+        const glow = ctx.createRadialGradient(wx, wy, 2, wx, wy, 48);
+        glow.addColorStop(0, 'rgba(251, 191, 36, 0.14)');
+        glow.addColorStop(1, 'rgba(251, 191, 36, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(wx, wy, 48, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       // Spawn Banner at road start
       const [sx, sy] = pathPts[0];
@@ -510,8 +614,16 @@ export function TowerDefensePanel({
       ctx.fillStyle = '#F87171';
       ctx.fillRect(sx + 4, sy - 12, 6, 24);
 
-      // Ornate Fortress Gate at road exit
+      // Ornate Fortress Gate at road exit with warm torch light
       const [fx, fy] = pathPts[pathPts.length - 1];
+      const gateLight = ctx.createRadialGradient(fx - 12, fy, 6, fx - 12, fy, 64);
+      gateLight.addColorStop(0, 'rgba(245, 158, 11, 0.28)');
+      gateLight.addColorStop(1, 'rgba(245, 158, 11, 0)');
+      ctx.fillStyle = gateLight;
+      ctx.beginPath();
+      ctx.arc(fx - 12, fy, 64, 0, Math.PI * 2);
+      ctx.fill();
+
       ctx.fillStyle = '#334155';
       ctx.fillRect(fx - 28, fy - 28, 28, 56);
       ctx.fillStyle = '#64748B';
@@ -528,45 +640,63 @@ export function TowerDefensePanel({
         const spec = TD_TOWER_SPECS[selectedKindRef.current];
         const valid =
           canPlaceTowerAt(x, y, s.towers, 28, pathPts, W, H) && s.gold >= spec.cost;
+        ctx.save();
         ctx.fillStyle = valid ? 'rgba(52, 211, 153, 0.14)' : 'rgba(244, 63, 94, 0.18)';
         ctx.strokeStyle = valid ? '#34D399' : '#F43F5E';
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([6, 5]);
         ctx.beginPath();
         ctx.arc(x, y, spec.range, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+        ctx.restore();
       }
 
-      // Rich Textured Towers
+      // Rich Textured Evolvable Towers
       for (const t of s.towers) {
         const spec = TD_TOWER_SPECS[t.kind];
         const upg = getTowerUpgradeStats(t.kind, t.level);
         if (t.id === selectedTowerIdRef.current) {
+          ctx.save();
           ctx.fillStyle = 'rgba(253, 224, 71, 0.12)';
           ctx.strokeStyle = '#FDE047';
-          ctx.lineWidth = 1.5;
+          ctx.lineWidth = 1.8;
+          ctx.setLineDash([7, 5]);
           ctx.beginPath();
           ctx.arc(t.x, t.y, upg.range, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
+          ctx.restore();
         }
+
+        // Level 3 prestige aura
+        if (t.level === 3) {
+          const aura = ctx.createRadialGradient(t.x, t.y, 10, t.x, t.y, 26);
+          aura.addColorStop(0, `${spec.color}44`);
+          aura.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = aura;
+          ctx.beginPath();
+          ctx.arc(t.x, t.y, 26, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
         // Cast ground shadow
         ctx.fillStyle = 'rgba(0,0,0,0.42)';
         ctx.beginPath();
         ctx.ellipse(t.x + 2, t.y + 6, 18, 13, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Carved stone bastion pedestal
+        // Carved stone bastion pedestal (evolves with level)
         const baseGrad = ctx.createRadialGradient(t.x - 5, t.y - 5, 2, t.x, t.y, 17);
-        baseGrad.addColorStop(0, '#64748B');
+        baseGrad.addColorStop(0, t.level >= 2 ? '#94A3B8' : '#64748B');
         baseGrad.addColorStop(0.65, '#334155');
         baseGrad.addColorStop(1, '#0F172A');
         ctx.fillStyle = baseGrad;
         ctx.beginPath();
         ctx.arc(t.x, t.y, 16.5, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = spec.color;
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = t.level === 3 ? '#FDE047' : spec.color;
+        ctx.lineWidth = t.level >= 2 ? 2.6 : 2;
         ctx.stroke();
 
         // Distinct textured turret by kind
@@ -574,13 +704,11 @@ export function TowerDefensePanel({
         ctx.translate(t.x, t.y);
         if (t.kind === 'arqueiro') {
           ctx.rotate(t.angle);
-          // Crossbow arms
-          ctx.strokeStyle = '#92400E';
+          ctx.strokeStyle = t.level >= 2 ? '#D97706' : '#92400E';
           ctx.lineWidth = 3;
           ctx.beginPath();
           ctx.arc(4, 0, 11, -1.1, 1.1);
           ctx.stroke();
-          // Bowstring
           ctx.strokeStyle = '#E2E8F0';
           ctx.lineWidth = 1;
           ctx.beginPath();
@@ -588,7 +716,6 @@ export function TowerDefensePanel({
           ctx.lineTo(-4, 0);
           ctx.lineTo(9, 10);
           ctx.stroke();
-          // Emerald arrow bolt
           ctx.strokeStyle = '#34D399';
           ctx.lineWidth = 2.6;
           ctx.beginPath();
@@ -603,15 +730,13 @@ export function TowerDefensePanel({
           barrelGrad.addColorStop(1, '#0F172A');
           ctx.fillStyle = barrelGrad;
           ctx.beginPath();
-          ctx.roundRect(-7, -6, 24, 12, 3);
+          ctx.roundRect(-7, -6.5, 24 + t.level * 1.2, 13, 3);
           ctx.fill();
-          // Brass reinforcing rings
           ctx.fillStyle = '#F59E0B';
-          ctx.fillRect(-3, -6.5, 3, 13);
-          ctx.fillRect(12, -6.5, 3, 13);
+          ctx.fillRect(-3, -7, 3, 14);
+          ctx.fillRect(12, -7, 3, 14);
         } else if (t.kind === 'arcana') {
-          // Faceted frost crystal with orbiting ice shards
-          const spin = now / 700;
+          const spin = now / 650;
           ctx.fillStyle = '#0284C7';
           ctx.beginPath();
           ctx.moveTo(0, -13);
@@ -629,14 +754,14 @@ export function TowerDefensePanel({
           ctx.closePath();
           ctx.fill();
           ctx.fillStyle = '#7DD3FC';
-          for (let k = 0; k < 2; k++) {
-            const ang = spin + k * Math.PI;
+          const shards = t.level + 1;
+          for (let k = 0; k < shards; k++) {
+            const ang = spin + (k * Math.PI * 2) / shards;
             ctx.beginPath();
             ctx.arc(Math.cos(ang) * 12, Math.sin(ang) * 12, 2.5, 0, Math.PI * 2);
             ctx.fill();
           }
         } else {
-          // Copper Tesla coil with crackling violet plasma orb
           ctx.strokeStyle = '#D97706';
           ctx.lineWidth = 2.2;
           ctx.beginPath();
@@ -663,14 +788,13 @@ export function TowerDefensePanel({
         ctx.fillText('★'.repeat(t.level), t.x, t.y + 26);
       }
 
-      // Rich Textured Enemies (Goblin, Armored Knight, Spectral Runner, Rune Boss Golem)
+      // Rich Textured Enemies
       for (const e of s.enemies) {
         const spec = TD_ENEMY_SPECS[e.kind];
         const r = e.radius;
         const frozen = e.slowTimer > 0;
         const bob = Math.sin(now / 110 + e.x * 0.1) * 1.4;
 
-        // Ground shadow
         ctx.fillStyle = 'rgba(0,0,0,0.38)';
         ctx.beginPath();
         ctx.ellipse(e.x, e.y + r * 0.85, r * 0.95, r * 0.45, 0, 0, Math.PI * 2);
@@ -680,7 +804,6 @@ export function TowerDefensePanel({
         ctx.translate(e.x, e.y + bob);
 
         if (e.kind === 'goblin') {
-          // Pointy goblin ears
           ctx.fillStyle = frozen ? '#38BDF8' : '#22C55E';
           ctx.beginPath();
           ctx.moveTo(-r, -2);
@@ -690,7 +813,6 @@ export function TowerDefensePanel({
           ctx.lineTo(r + 5, -5);
           ctx.lineTo(r - 2, 2);
           ctx.fill();
-          // Shaded head
           const gGrad = ctx.createRadialGradient(-2, -3, 1, 0, 0, r);
           gGrad.addColorStop(0, frozen ? '#BAE6FD' : '#86EFAC');
           gGrad.addColorStop(1, frozen ? '#0284C7' : '#166534');
@@ -698,12 +820,10 @@ export function TowerDefensePanel({
           ctx.beginPath();
           ctx.arc(0, 0, r, 0, Math.PI * 2);
           ctx.fill();
-          // Fierce yellow eyes
           ctx.fillStyle = '#FEF08A';
           ctx.fillRect(-4, -2, 3, 2.4);
           ctx.fillRect(1, -2, 3, 2.4);
         } else if (e.kind === 'guerreiro') {
-          // Steel helmet & crimson plume
           ctx.fillStyle = '#F43F5E';
           ctx.beginPath();
           ctx.ellipse(0, -r + 1, 4, 5, 0, 0, Math.PI * 2);
@@ -719,14 +839,12 @@ export function TowerDefensePanel({
           ctx.strokeStyle = '#9F1239';
           ctx.lineWidth = 2;
           ctx.stroke();
-          // Visor slit
           ctx.fillStyle = '#090D16';
           ctx.fillRect(-6, -1.5, 12, 3);
           ctx.fillStyle = '#FB7185';
           ctx.fillRect(-4, -0.8, 3, 1.5);
           ctx.fillRect(1, -0.8, 3, 1.5);
         } else if (e.kind === 'etereo') {
-          // Glowing spectral runner
           const eGrad = ctx.createRadialGradient(0, -2, 1, 0, 0, r * 1.25);
           eGrad.addColorStop(0, '#FFFFFF');
           eGrad.addColorStop(0.45, '#38BDF8');
@@ -741,7 +859,7 @@ export function TowerDefensePanel({
           ctx.arc(3, -1, 1.8, 0, Math.PI * 2);
           ctx.fill();
         } else {
-          // Cracked Obsidian Boss Golem with golden rune core & shoulder horns
+          // Boss Golem with glowing aura
           const bGrad = ctx.createRadialGradient(-4, -5, 2, 0, 0, r);
           bGrad.addColorStop(0, frozen ? '#7DD3FC' : '#7E22CE');
           bGrad.addColorStop(0.65, frozen ? '#0369A1' : '#3B0764');
@@ -751,9 +869,8 @@ export function TowerDefensePanel({
           ctx.roundRect(-r, -r, r * 2, r * 2, 6);
           ctx.fill();
           ctx.strokeStyle = spec.armorColor;
-          ctx.lineWidth = 2.4;
+          ctx.lineWidth = 2.6;
           ctx.stroke();
-          // Glowing golden rune core & eyes
           ctx.fillStyle = '#FDE047';
           ctx.beginPath();
           ctx.moveTo(0, -7);
@@ -769,16 +886,38 @@ export function TowerDefensePanel({
         ctx.restore();
 
         // Crisp HP bar
-        const bw = e.radius * 2.5;
+        const bw = e.kind === 'chefe' ? e.radius * 3.1 : e.radius * 2.5;
+        const bh = e.kind === 'chefe' ? 6 : 4.5;
         const hpRatio = Math.max(0, e.hp / e.maxHp);
         ctx.fillStyle = '#090D16';
-        ctx.fillRect(e.x - bw / 2, e.y - e.radius - 10, bw, 4.5);
-        ctx.fillStyle = hpRatio > 0.5 ? '#4ADE80' : hpRatio > 0.25 ? '#FACC15' : '#F43F5E';
-        ctx.fillRect(e.x - bw / 2, e.y - e.radius - 10, bw * hpRatio, 4.5);
+        ctx.fillRect(e.x - bw / 2, e.y - e.radius - 11, bw, bh);
+        ctx.fillStyle =
+          e.kind === 'chefe'
+            ? '#F43F5E'
+            : hpRatio > 0.5
+              ? '#4ADE80'
+              : hpRatio > 0.25
+                ? '#FACC15'
+                : '#F43F5E';
+        ctx.fillRect(e.x - bw / 2, e.y - e.radius - 11, bw * hpRatio, bh);
       }
 
-      // Projectiles with glow core
+      // Projectiles with glowing trails
       for (const pr of s.projectiles) {
+        if (pr.trail.length > 1) {
+          for (let i = 1; i < pr.trail.length; i++) {
+            const ratio = i / pr.trail.length;
+            ctx.save();
+            ctx.globalAlpha = ratio * 0.55;
+            ctx.strokeStyle = pr.color;
+            ctx.lineWidth = (pr.splashRadius ? 5 : 3) * ratio;
+            ctx.beginPath();
+            ctx.moveTo(pr.trail[i - 1][0], pr.trail[i - 1][1]);
+            ctx.lineTo(pr.trail[i][0], pr.trail[i][1]);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
         ctx.fillStyle = pr.color;
         ctx.beginPath();
         ctx.arc(pr.x, pr.y, pr.splashRadius ? 5.8 : 3.8, 0, Math.PI * 2);
@@ -787,6 +926,17 @@ export function TowerDefensePanel({
         ctx.beginPath();
         ctx.arc(pr.x - 1, pr.y - 1, pr.splashRadius ? 2 : 1.4, 0, Math.PI * 2);
         ctx.fill();
+      }
+
+      // Explosion & impact particles
+      for (const p of s.particles) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
 
       // Lightning arcs & cannon blast rings
@@ -808,6 +958,20 @@ export function TowerDefensePanel({
         }
         ctx.restore();
       }
+
+      // Soft ambient edge vignette for atmospheric depth
+      const vignette = ctx.createRadialGradient(
+        W * 0.5,
+        H * 0.5,
+        Math.min(W, H) * 0.35,
+        W * 0.5,
+        H * 0.5,
+        Math.max(W, H) * 0.72
+      );
+      vignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      vignette.addColorStop(1, 'rgba(2, 6, 12, 0.36)');
+      ctx.fillStyle = vignette;
+      ctx.fillRect(0, 0, W, H);
 
       // Popups
       ctx.font = 'bold 11px sans-serif';
@@ -885,6 +1049,7 @@ export function TowerDefensePanel({
             {(['pequeno', 'medio', 'grande', 'gigante'] as TdMapSize[]).map((sz) => (
               <button
                 key={sz}
+                type="button"
                 onClick={() => handleSelectSize(sz)}
                 className={`px-2 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
                   mapSize === sz
@@ -904,14 +1069,15 @@ export function TowerDefensePanel({
             {(['facil', 'normal', 'dificil', 'pesadelo'] as TdDifficulty[]).map((df) => (
               <button
                 key={df}
+                type="button"
                 onClick={() => handleSelectDifficulty(df)}
                 className={`px-2 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
                   difficulty === df
                     ? df === 'pesadelo'
                       ? 'bg-rose-500 text-white'
                       : df === 'dificil'
-                      ? 'bg-amber-500 text-zinc-950'
-                      : 'bg-sky-500 text-zinc-950'
+                        ? 'bg-amber-500 text-zinc-950'
+                        : 'bg-sky-500 text-zinc-950'
                     : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
                 }`}
               >
@@ -922,6 +1088,7 @@ export function TowerDefensePanel({
         </div>
 
         <button
+          type="button"
           onClick={() => resetDefense(mapSize, difficulty, true)}
           className="px-2.5 py-1.5 rounded-lg bg-[var(--cg-surface)] hover:border-emerald-400 border border-[var(--cg-border)] text-[var(--cg-ink)] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
         >
@@ -932,7 +1099,7 @@ export function TowerDefensePanel({
 
       {/* Compact HUD Bar */}
       <div className="w-full max-w-[920px] flex flex-wrap items-center justify-between gap-2 mb-2">
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex items-center gap-2 text-xs flex-wrap">
           <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 font-bold">
             Ouro: {hud.gold}g
           </span>
@@ -942,10 +1109,17 @@ export function TowerDefensePanel({
           <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold">
             Onda {hud.wave} (Rec: {bestWave})
           </span>
+          {hud.bossActive && (
+            <span className="px-2.5 py-1 rounded-lg bg-purple-600/25 border border-purple-400 text-purple-200 font-black flex items-center gap-1 animate-pulse">
+              <Skull className="w-3.5 h-3.5 text-amber-300" />
+              ONDA DE CHEFE!
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5">
           <button
+            type="button"
             onClick={() => setSpeedMult((m) => (m === 1 ? 2 : 1))}
             className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border flex items-center gap-1 cursor-pointer ${
               speedMult === 2
@@ -958,6 +1132,7 @@ export function TowerDefensePanel({
           </button>
 
           <button
+            type="button"
             onClick={() => setAutoWave((a) => !a)}
             className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
               autoWave
@@ -969,6 +1144,7 @@ export function TowerDefensePanel({
           </button>
 
           <button
+            type="button"
             disabled={hud.running || hud.gameover}
             onClick={startNextWave}
             className="px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-45 text-zinc-950 text-xs font-black flex items-center gap-1 cursor-pointer"
@@ -978,6 +1154,7 @@ export function TowerDefensePanel({
           </button>
 
           <button
+            type="button"
             onClick={() => resetDefense(mapSize, difficulty, false)}
             title="Reiniciar"
             className="p-1.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] cursor-pointer"
@@ -1022,6 +1199,7 @@ export function TowerDefensePanel({
                 {activeSizeSpec.label}).
               </p>
               <button
+                type="button"
                 onClick={() => resetDefense(mapSize, difficulty, true)}
                 className="mt-4 px-5 py-2 rounded-xl bg-emerald-500 text-zinc-950 font-bold text-xs cursor-pointer"
               >
@@ -1038,7 +1216,7 @@ export function TowerDefensePanel({
           <div className="rounded-2xl bg-[var(--cg-surface)] border border-amber-400/40 p-3 flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="text-xs font-bold text-amber-300">
-                {TD_TOWER_SPECS[inspectedTower.kind].name} · Nível {inspectedTower.level}/3
+                {TOWER_DISPLAY_NAME[inspectedTower.kind]} · Nível {inspectedTower.level}/3
               </div>
               <div className="text-[11px] text-[var(--cg-ink-muted)]">
                 Dano: {inspectedStats.damage} · Alcance: {inspectedStats.range}
@@ -1047,6 +1225,7 @@ export function TowerDefensePanel({
             <div className="flex items-center gap-2">
               {inspectedStats.upgradeCost !== null && (
                 <button
+                  type="button"
                   disabled={hud.gold < inspectedStats.upgradeCost}
                   onClick={upgradeSelectedTower}
                   className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-zinc-950 text-xs font-bold flex items-center gap-1 cursor-pointer"
@@ -1056,6 +1235,7 @@ export function TowerDefensePanel({
                 </button>
               )}
               <button
+                type="button"
                 onClick={sellSelectedTower}
                 className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-300 text-xs font-bold flex items-center gap-1 cursor-pointer"
               >
@@ -1073,6 +1253,7 @@ export function TowerDefensePanel({
               return (
                 <button
                   key={kind}
+                  type="button"
                   onClick={() => {
                     setSelectedKind(kind);
                     casualSfx.click();
@@ -1089,7 +1270,7 @@ export function TowerDefensePanel({
                         className="w-2.5 h-2.5 rounded-full"
                         style={{ backgroundColor: spec.color }}
                       />
-                      {spec.name}
+                      {TOWER_DISPLAY_NAME[kind]}
                     </span>
                     <span className="text-[11px] font-bold text-amber-300">{spec.cost}g</span>
                   </div>

@@ -90,11 +90,87 @@ const FILTER_CSS: Record<StudioFilmFilter, string> = {
 };
 
 const TRANSITION_LABELS: Record<StudioFilmTransition, string> = {
-  none: 'Nenhuma',
+  none: 'Corte seco',
   fade: 'Fade',
-  dissolve: 'Dissolver',
-  slide: 'Deslizar',
+  dissolve: 'Dissolve',
+  slide: 'Wipe',
 };
+
+interface AnimatedTitlePreset {
+  id: string;
+  label: string;
+  bgColor: string;
+  textColor: string;
+  fontSize: number;
+  transition: StudioFilmTransition;
+  filter: StudioFilmFilter;
+  vfxChroma: number;
+  keyframes: StudioFilmKeyframe[];
+}
+
+const ANIMATED_TITLE_PRESETS: AnimatedTitlePreset[] = [
+  {
+    id: 'kinetic-fade',
+    label: 'Fade Cinético',
+    bgColor: '#0B1020',
+    textColor: '#F8FAFC',
+    fontSize: 60,
+    transition: 'fade',
+    filter: 'none',
+    vfxChroma: 0,
+    keyframes: [
+      { timeOffset: 0, x: 0, y: 4, scale: 0.92, rotation: 0, opacity: 0, anchorX: 50, anchorY: 50, easing: 'ease-out' },
+      { timeOffset: 0.25, x: 0, y: 0, scale: 1, rotation: 0, opacity: 1, anchorX: 50, anchorY: 50, easing: 'ease-in-out' },
+      { timeOffset: 1, x: 0, y: 0, scale: 1.05, rotation: 0, opacity: 1, anchorX: 50, anchorY: 50, easing: 'linear' },
+    ],
+  },
+  {
+    id: 'lower-slide',
+    label: 'Slide Inferior',
+    bgColor: '#111827',
+    textColor: '#E2E8F0',
+    fontSize: 44,
+    transition: 'slide',
+    filter: 'none',
+    vfxChroma: 0,
+    keyframes: [
+      { timeOffset: 0, x: 0, y: 24, scale: 1, rotation: 0, opacity: 0, anchorX: 50, anchorY: 50, easing: 'ease-out' },
+      { timeOffset: 0.22, x: 0, y: 12, scale: 1, rotation: 0, opacity: 1, anchorX: 50, anchorY: 50, easing: 'ease-in-out' },
+      { timeOffset: 1, x: 0, y: 12, scale: 1, rotation: 0, opacity: 1, anchorX: 50, anchorY: 50, easing: 'linear' },
+    ],
+  },
+  {
+    id: 'editorial-card',
+    label: 'Cartão Editorial',
+    bgColor: '#1C1917',
+    textColor: '#F5E6C8',
+    fontSize: 54,
+    transition: 'dissolve',
+    filter: 'warm',
+    vfxChroma: 0,
+    keyframes: [
+      { timeOffset: 0, x: 0, y: 0, scale: 1.06, rotation: 0, opacity: 0, anchorX: 50, anchorY: 50, easing: 'ease-out' },
+      { timeOffset: 0.3, x: 0, y: 0, scale: 1, rotation: 0, opacity: 1, anchorX: 50, anchorY: 50, easing: 'ease-in-out' },
+      { timeOffset: 1, x: 0, y: 0, scale: 1, rotation: 0, opacity: 1, anchorX: 50, anchorY: 50, easing: 'linear' },
+    ],
+  },
+  {
+    id: 'neon-glitch',
+    label: 'Neon Glitch',
+    bgColor: '#090614',
+    textColor: '#38BDF8',
+    fontSize: 62,
+    transition: 'none',
+    filter: 'neon',
+    vfxChroma: 6,
+    keyframes: [
+      { timeOffset: 0, x: -3, y: 0, scale: 1.08, rotation: -1, opacity: 0.4, anchorX: 50, anchorY: 50, easing: 'linear' },
+      { timeOffset: 0.14, x: 2, y: -1, scale: 0.98, rotation: 1, opacity: 1, anchorX: 50, anchorY: 50, easing: 'ease-out' },
+      { timeOffset: 0.28, x: 0, y: 0, scale: 1, rotation: 0, opacity: 1, anchorX: 50, anchorY: 50, easing: 'ease-in-out' },
+      { timeOffset: 1, x: 0, y: 0, scale: 1.02, rotation: 0, opacity: 1, anchorX: 50, anchorY: 50, easing: 'linear' },
+    ],
+  },
+];
 
 const SPEED_PRESETS = [0.5, 1, 1.5, 2, 4] as const;
 
@@ -327,6 +403,9 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
   } | null>(null);
 
   const scrubRef = useRef(false);
+  const scrubRafRef = useRef<number | null>(null);
+  const scrubClientXRef = useRef<number>(0);
+  const [vuLevels, setVuLevels] = useState<{ l: number; r: number }>({ l: 0, r: 0 });
 
   const { spans, totalDuration } = useMemo(() => computeTimelineLayout(clips), [clips]);
   const spansRef = useRef(spans);
@@ -340,6 +419,36 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
     () => clips.find((c) => c.id === selectedId) || previewClip || clips[0] || null,
     [clips, previewClip, selectedId]
   );
+
+  // Animated stereo VU meter during playback
+  useEffect(() => {
+    if (!playing) {
+      setVuLevels({ l: 0, r: 0 });
+      return;
+    }
+    let rafId = 0;
+    const tick = (now: number) => {
+      const hasAudio = previewClip ? !previewClip.muted && (previewClip.volume ?? 1) > 0 : false;
+      if (!hasAudio) {
+        setVuLevels({ l: 4, r: 4 });
+      } else {
+        const vol = previewClip ? Math.min(1, previewClip.volume ?? 1) : 0.85;
+        const t = now * 0.008;
+        const l = Math.min(
+          100,
+          Math.max(12, Math.round((48 + Math.sin(t * 1.7) * 24 + Math.cos(t * 3.1) * 18) * vol))
+        );
+        const r = Math.min(
+          100,
+          Math.max(12, Math.round((46 + Math.cos(t * 1.5) * 25 + Math.sin(t * 2.9) * 17) * vol))
+        );
+        setVuLevels({ l, r });
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [playing, previewClip]);
 
   // Phase 3: Guaranteed cleanup of RAF, video element, MediaRecorder, and MediaStream on unmount
   useEffect(() => {
@@ -985,11 +1094,33 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
           patchClipOrKeyframe({ anchorX: ax, anchorY: ay });
         }
       }
+      if (scrubRef.current) {
+        scrubClientXRef.current = e.clientX;
+        if (scrubRafRef.current === null) {
+          scrubRafRef.current = requestAnimationFrame(() => {
+            scrubRafRef.current = null;
+            const el = trackRef.current;
+            if (!el) return;
+            const rect = el.getBoundingClientRect();
+            const x = scrubClientXRef.current - rect.left + el.scrollLeft - 16;
+            const rawSec = Math.max(0, Math.min(totalDurationRef.current, x / pxPerSec));
+            const { snapped, guide } = snapTimelineTime(rawSec, { includePlayhead: false });
+            setSnapGuideTime(guide);
+            setPlayhead(snapped);
+            const hit = findClipAtTime(clipsRef.current, snapped);
+            if (hit) setSelectedId(hit.span.clip.id);
+          });
+        }
+      }
     };
 
     const onUp = () => {
       if (trimDragRef.current || scrubRef.current) {
         setSnapGuideTime(null);
+      }
+      if (scrubRafRef.current !== null) {
+        cancelAnimationFrame(scrubRafRef.current);
+        scrubRafRef.current = null;
       }
       if (canvasTransformDragRef.current) {
         canvasTransformDragRef.current = null;
@@ -1002,6 +1133,10 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     return () => {
+      if (scrubRafRef.current !== null) {
+        cancelAnimationFrame(scrubRafRef.current);
+        scrubRafRef.current = null;
+      }
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     };
@@ -1021,14 +1156,22 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
   };
 
   const handleRulerPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
     setPlaying(false);
     scrubRef.current = true;
+    scrubClientXRef.current = e.clientX;
     seekFromClientX(e.clientX);
   };
 
   const handleRulerPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     if (!scrubRef.current) return;
-    seekFromClientX(e.clientX);
+    scrubClientXRef.current = e.clientX;
+    if (scrubRafRef.current === null) {
+      scrubRafRef.current = requestAnimationFrame(() => {
+        scrubRafRef.current = null;
+        seekFromClientX(scrubClientXRef.current);
+      });
+    }
   };
 
   const handleDropClip = (e: DragEvent, targetId: string) => {
@@ -1043,6 +1186,63 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
     setDropClipId(null);
   };
 
+  const addKeyframeForClip = (c: StudioFilmClip) => {
+    const targetSpan = spansRef.current.find((s) => s.clip.id === c.id);
+    const existingKfs = [...(c.keyframes || [])].sort((a, b) => a.timeOffset - b.timeOffset);
+    const tNorm =
+      targetSpan && playheadRef.current >= targetSpan.start && playheadRef.current <= targetSpan.end
+        ? +Math.max(
+            0,
+            Math.min(
+              1,
+              (playheadRef.current - targetSpan.start) / Math.max(0.01, targetSpan.effectiveDuration)
+            )
+          ).toFixed(2)
+        : existingKfs.length === 0
+        ? 0
+        : 0.5;
+    const xf = interpolateClipKeyframes(c, tNorm);
+    const nextKf: StudioFilmKeyframe = {
+      timeOffset: tNorm,
+      x: +xf.x.toFixed(1),
+      y: +xf.y.toFixed(1),
+      scale: +xf.scale.toFixed(2),
+      rotation: Math.round(xf.rotation),
+      opacity: +xf.opacity.toFixed(2),
+      anchorX: Math.round(xf.anchorX),
+      anchorY: Math.round(xf.anchorY),
+      easing: 'ease-in-out',
+    };
+    const existingIdx = existingKfs.findIndex((k) => Math.abs(k.timeOffset - tNorm) < 0.03);
+    const merged =
+      existingIdx >= 0
+        ? existingKfs.map((k, i) => (i === existingIdx ? nextKf : k))
+        : [...existingKfs, nextKf].sort((a, b) => a.timeOffset - b.timeOffset);
+    updateClip(c.id, { keyframes: merged }, true);
+    onNotify(`Keyframe adicionado em ${Math.round(tNorm * 100)}% do clipe.`);
+  };
+
+  const applyQuickEffectToClip = (c: StudioFilmClip) => {
+    const cycle: Array<{ label: string; patch: Partial<StudioFilmClip> }> = [
+      {
+        label: 'Cinema Teal & Orange',
+        patch: { filter: 'cinematic', vfxLut: 'teal-orange', vfxVignette: 28, contrast: 108 },
+      },
+      {
+        label: 'Noir Dramático',
+        patch: { filter: 'bw', vfxLut: 'noir', vfxVignette: 42, contrast: 118, vfxGrain: 18 },
+      },
+      {
+        label: 'Neon Glitch',
+        patch: { filter: 'neon', vfxLut: 'cyberpunk', vfxChroma: 5, vfxVignette: 20 },
+      },
+    ];
+    const currentIdx = cycle.findIndex((p) => p.patch.filter === c.filter);
+    const next = cycle[(currentIdx + 1) % cycle.length];
+    updateClip(c.id, next.patch, true);
+    onNotify(`Efeito rápido aplicado: ${next.label}.`);
+  };
+
   const openClipContextMenu = (e: ReactMouseEvent, c: StudioFilmClip) => {
     e.preventDefault();
     e.stopPropagation();
@@ -1052,17 +1252,29 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
       [
         {
           id: 'split',
-          label: 'Dividir no cursor',
+          label: 'Dividir Clipe',
           icon: <Scissors className="w-3.5 h-3.5" />,
-          shortcut: 'S',
+          shortcut: 'B',
           onSelect: () => splitAtPlayheadOrMid(c),
         },
         {
           id: 'dup',
-          label: 'Duplicar',
+          label: 'Duplicar Clipe',
           icon: <Copy className="w-3.5 h-3.5" />,
           shortcut: 'Ctrl+D',
           onSelect: () => duplicateClip(c),
+        },
+        {
+          id: 'add_kf',
+          label: 'Adicionar Keyframe',
+          icon: <Diamond className="w-3.5 h-3.5" />,
+          onSelect: () => addKeyframeForClip(c),
+        },
+        {
+          id: 'quick_fx',
+          label: 'Aplicar Efeito Rápido',
+          icon: <Sparkles className="w-3.5 h-3.5" />,
+          onSelect: () => applyQuickEffectToClip(c),
         },
         { type: 'divider', id: 'd_mv' },
         {
@@ -1117,7 +1329,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
         { type: 'divider', id: 'd_del' },
         {
           id: 'del',
-          label: 'Remover clipe',
+          label: 'Excluir',
           icon: <Trash2 className="w-3.5 h-3.5" />,
           shortcut: 'Del',
           danger: true,
@@ -1773,6 +1985,38 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
               className="w-full accent-[var(--cg-accent)]"
             />
           </label>
+          <div className="space-y-1 pt-1">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+              Presets de Título Animado
+            </div>
+            <div className="grid grid-cols-2 gap-1">
+              {ANIMATED_TITLE_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => {
+                    updateClip(
+                      selectedClip.id,
+                      {
+                        bgColor: preset.bgColor,
+                        textColor: preset.textColor,
+                        fontSize: preset.fontSize,
+                        transition: preset.transition,
+                        filter: preset.filter,
+                        vfxChroma: preset.vfxChroma,
+                        keyframes: preset.keyframes,
+                      },
+                      true
+                    );
+                    onNotify(`Preset de título "${preset.label}" aplicado.`);
+                  }}
+                  className="px-2 py-1 rounded border border-[var(--cg-border)] bg-[#0E1116] text-[10px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] hover:text-[var(--cg-accent-text)] transition-colors text-left truncate"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       )}
 
@@ -2846,6 +3090,43 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
               {formatTimecode(playhead)}
               <span className="text-[var(--cg-ink-muted)]"> / {formatTimecode(totalDuration)}</span>
             </span>
+            {/* Stereo VU Audio Level Meter */}
+            <div
+              className="hidden sm:flex flex-col gap-0.5 ml-2 px-1.5 py-1 rounded-md bg-[#0E1116] border border-[var(--cg-border)]"
+              title="Medidor de nível de áudio estéreo (VU)"
+              aria-label="Medidor de nível de áudio estéreo"
+            >
+              {(
+                [
+                  ['L', vuLevels.l],
+                  ['R', vuLevels.r],
+                ] as const
+              ).map(([ch, level]) => (
+                <div key={ch} className="flex items-center gap-1">
+                  <span className="text-[8px] font-mono text-[var(--cg-ink-muted)] w-2">{ch}</span>
+                  <div className="w-16 h-1.5 rounded-full bg-white/[0.06] overflow-hidden flex gap-px">
+                    {Array.from({ length: 12 }).map((_, seg) => {
+                      const threshold = ((seg + 1) / 12) * 100;
+                      const lit = level >= threshold - 4;
+                      const color =
+                        seg >= 10
+                          ? 'bg-rose-500'
+                          : seg >= 7
+                          ? 'bg-amber-400'
+                          : 'bg-emerald-400';
+                      return (
+                        <span
+                          key={seg}
+                          className={`flex-1 h-full rounded-[1px] transition-opacity duration-75 ${
+                            lit ? `${color} opacity-95` : 'bg-white/10 opacity-30'
+                          }`}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
 
           {/* Right actions: zoom, fixed caption, mobile inspector, export */}

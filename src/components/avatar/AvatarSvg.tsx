@@ -45,7 +45,32 @@ interface AvatarSvgProps {
   svgRef?: React.Ref<SVGSVGElement>;
 }
 
-/** Build anatomical face silhouette matching master grid (temples x=136..264, crown y=94, chin y=256+fl) */
+/**
+ * Rigid anatomical anchor system in unified compatible SVG space (0 0 400 400 bust / 0 0 400 700 full-body).
+ * Guarantees zero misalignment across back/front hair, eyes, eyebrows, nose, mouth, outfits, footwear, and accessories.
+ */
+const AVATAR_ANCHORS = {
+  cx: 200,
+  crownY: 94,
+  browY: 162,
+  eyeY: 180,
+  eyeHalfSpan: 30,
+  earLx: 136,
+  earRx: 264,
+  noseY: 211,
+  mouthY: 232,
+  chinY: 256,
+  neckTopY: 248,
+  neckBottomY: 288,
+  shoulderY: 304,
+  headPivotY: 196,
+  bodyPivotY: 320,
+  bustViewBox: '0 0 400 400',
+  fullBodyViewBox: '0 0 400 700',
+  cartoonStrokeWidth: 2.2,
+} as const;
+
+/** Build anatomical face silhouette matching AVATAR_ANCHORS (temples x=136..264, crown y=94, chin y=256+fl) */
 function buildFacePath(shape: string, jawDelta: number, lengthDelta: number): string {
   const jw = clamp(jawDelta, -12, 12);
   const fl = clamp(lengthDelta, -10, 12);
@@ -57,7 +82,7 @@ function buildFacePath(shape: string, jawDelta: number, lengthDelta: number): st
   let jawW = 49 + jw;
   let jawY = 228 + fl * 0.45;
   let chinW = 19 + jw * 0.45;
-  let chinY = 256 + fl;
+  let chinY = AVATAR_ANCHORS.chinY + fl;
 
   switch (shape) {
     case 'suave':
@@ -430,8 +455,8 @@ function getEyeSpec(style: string, side: 'left' | 'right') {
 }
 
 /**
- * Semi-realistic stylized portrait renderer (Arcane / Hades / Korra aesthetic).
- * ViewBox: 0 0 400 400 — backwards-compatible with all saved CharacterAvatarConfig records.
+ * Stylized cartoon / cel-shaded avatar renderer with uniform line-art (2.2px baseline)
+ * and rigid AVATAR_ANCHORS alignment across portrait (0 0 400 400) and full-body (0 0 400 700).
  */
 export function AvatarSvg({
   config: rawConfig,
@@ -444,18 +469,21 @@ export function AvatarSvg({
   const c = normalizeAvatarConfig(rawConfig);
 
   const renderStyle = c.renderStyle || 'semi_realista';
-  const baseSw = c.outlineWidth ?? 1.6;
   const isHq = renderStyle === 'hq';
   const isSuave = renderStyle === 'suave';
   const isIlustrado = renderStyle === 'ilustrado';
 
+  // Crisp uniform cartoon line-art (default 2.2px when outlineWidth is default ~1.6-2.2)
+  const rawOutline = c.outlineWidth ?? AVATAR_ANCHORS.cartoonStrokeWidth;
+  const normalizedBaseSw =
+    Math.abs(rawOutline - 1.6) < 0.05 ? AVATAR_ANCHORS.cartoonStrokeWidth : rawOutline;
   const sw = isHq
-    ? Math.max(1.4, baseSw * 1.32)
+    ? Math.max(2.2, normalizedBaseSw * 1.16)
     : isSuave
-      ? Math.max(0.45, baseSw * 0.45)
+      ? Math.max(1.3, normalizedBaseSw * 0.68)
       : isIlustrado
-        ? Math.max(0.9, baseSw * 1.05)
-        : Math.max(0.8, baseSw * 0.9);
+        ? Math.max(2.0, normalizedBaseSw * 1.05)
+        : Math.max(1.6, normalizedBaseSw);
 
   const skin = deriveSkinRamp(c.skinColor, c.skinShadeColor, c.outlineColor);
   const hair = deriveHairRamp(
@@ -489,9 +517,9 @@ export function AvatarSvg({
   const poseMeta = (() => {
     switch (c.pose) {
       case 'inclinado_esq':
-        return { body: 'rotate(-5 200 320)', headTilt: -6, headY: 0, headX: -2 };
+        return { body: `rotate(-5 ${AVATAR_ANCHORS.cx} ${AVATAR_ANCHORS.bodyPivotY})`, headTilt: -6, headY: 0, headX: -2 };
       case 'inclinado_dir':
-        return { body: 'rotate(5 200 320)', headTilt: 6, headY: 0, headX: 2 };
+        return { body: `rotate(5 ${AVATAR_ANCHORS.cx} ${AVATAR_ANCHORS.bodyPivotY})`, headTilt: 6, headY: 0, headX: 2 };
       case 'heroico':
         return { body: 'translate(0 -6) scale(1.03)', headTilt: -2, headY: -4, headX: 0 };
       case 'timido':
@@ -512,10 +540,10 @@ export function AvatarSvg({
     }
   })();
 
-  // Master facial landmark coordinates (match avatarAccessories glasses & earrings!)
-  const eyeY = 180 + (c.eyeOffsetY ?? 0);
-  const eyeLx = 170 - (c.eyeSpacing ?? 0) * 0.6;
-  const eyeRx = 230 + (c.eyeSpacing ?? 0) * 0.6;
+  // Rigid anatomical facial landmarks derived from AVATAR_ANCHORS
+  const eyeY = AVATAR_ANCHORS.eyeY + (c.eyeOffsetY ?? 0);
+  const eyeLx = AVATAR_ANCHORS.cx - AVATAR_ANCHORS.eyeHalfSpan - (c.eyeSpacing ?? 0) * 0.6;
+  const eyeRx = AVATAR_ANCHORS.cx + AVATAR_ANCHORS.eyeHalfSpan + (c.eyeSpacing ?? 0) * 0.6;
   const eyeScale = clamp(c.eyeScale ?? 1, 0.72, 1.32);
   const eyeTilt = clamp(c.eyeTilt ?? 0, -14, 14);
 
@@ -535,11 +563,11 @@ export function AvatarSvg({
     }
   })();
 
-  const browY = 162 + (c.eyebrowOffsetY ?? 0);
+  const browY = AVATAR_ANCHORS.browY + (c.eyebrowOffsetY ?? 0);
   const browTilt = clamp(c.eyebrowTilt ?? 0, -12, 12);
-  const noseY = 211 + (c.noseOffsetY ?? 0);
+  const noseY = AVATAR_ANCHORS.noseY + (c.noseOffsetY ?? 0);
   const noseScale = clamp(c.noseScale ?? 1, 0.72, 1.32);
-  const mouthY = 232 + (c.mouthOffsetY ?? 0) + faceL * 0.25;
+  const mouthY = AVATAR_ANCHORS.mouthY + (c.mouthOffsetY ?? 0) + faceL * 0.25;
   const mouthScale = clamp(c.mouthScale ?? 1, 0.72, 1.35);
 
   const lipIntensity = clamp(c.lipIntensity ?? 0.5, 0, 1);
@@ -796,10 +824,11 @@ export function AvatarSvg({
     );
   };
 
-  // --- Clipped Semi-Realistic Face Volume Shading ---
+  // --- Clipped Stylized Cartoon Cel-Shading ---
   const renderFaceShading = () => {
-    const shOpacity = isHq ? 0.56 : isSuave ? 0.34 : 0.42;
-    const sssOpacity = isHq ? 0.16 : 0.24;
+    const shOpacity = isHq ? 0.52 : isSuave ? 0.3 : 0.36;
+    const sssOpacity = isHq ? 0.14 : 0.2;
+    const celFilter = isSuave ? `url(#softFace_${uid})` : undefined;
     const isLeftKey = light.x < 0;
     const isRightKey = light.x > 0;
     const isTopKey = c.lightDir === 'topo';
@@ -807,55 +836,55 @@ export function AvatarSvg({
 
     return (
       <g clipPath={`url(#faceClip_${uid})`} pointerEvents="none">
-        {/* Directional form shadow + warm subsurface scattering (SSS) band */}
+        {/* Crisp directional cel-shading shadow plane + warm terminator band */}
         {isLeftKey && (
           <>
             <path
-              d="M236,92 C250,136 252,188 238,228 C226,248 206,258 184,268 L280,268 L280,92 Z"
+              d="M238,92 C252,136 254,188 240,228 C228,248 208,258 186,268 L280,268 L280,92 Z"
               fill={skin.sss}
               opacity={sssOpacity}
-              filter={isHq ? undefined : `url(#softFace_${uid})`}
+              filter={celFilter}
             />
             <path
-              d="M244,92 C258,136 259,188 245,230 C235,250 218,260 198,270 L282,270 L282,92 Z"
+              d="M245,92 C258,136 260,188 246,230 C236,250 218,260 198,270 L282,270 L282,92 Z"
               fill={skin.midShade}
               opacity={shOpacity}
-              filter={isHq ? undefined : `url(#softFace_${uid})`}
+              filter={celFilter}
             />
-            {/* Key-side temple/cheekbone bounce highlight */}
+            {/* Clean cartoon cheekbone highlight pill */}
             <ellipse
-              cx="166"
+              cx="164"
               cy="198"
-              rx="22"
-              ry="13"
+              rx="17"
+              ry="9"
               fill={skin.highlight}
-              opacity={isHq ? 0.32 : 0.42}
-              filter={`url(#softFace_${uid})`}
+              opacity={isHq ? 0.34 : 0.44}
+              filter={celFilter}
             />
           </>
         )}
         {isRightKey && (
           <>
             <path
-              d="M164,92 C150,136 148,188 162,228 C174,248 194,258 216,268 L120,268 L120,92 Z"
+              d="M162,92 C148,136 146,188 160,228 C172,248 192,258 214,268 L120,268 L120,92 Z"
               fill={skin.sss}
               opacity={sssOpacity}
-              filter={isHq ? undefined : `url(#softFace_${uid})`}
+              filter={celFilter}
             />
             <path
-              d="M156,92 C142,136 141,188 155,230 C165,250 182,260 202,270 L118,270 L118,92 Z"
+              d="M155,92 C142,136 140,188 154,230 C164,250 182,260 202,270 L118,270 L118,92 Z"
               fill={skin.midShade}
               opacity={shOpacity}
-              filter={isHq ? undefined : `url(#softFace_${uid})`}
+              filter={celFilter}
             />
             <ellipse
-              cx="234"
+              cx="236"
               cy="198"
-              rx="22"
-              ry="13"
+              rx="17"
+              ry="9"
               fill={skin.highlight}
-              opacity={isHq ? 0.32 : 0.42}
-              filter={`url(#softFace_${uid})`}
+              opacity={isHq ? 0.34 : 0.44}
+              filter={celFilter}
             />
           </>
         )}
@@ -865,16 +894,16 @@ export function AvatarSvg({
               d="M120,218 Q200,240 280,218 L280,275 L120,275 Z"
               fill={skin.midShade}
               opacity={shOpacity * 0.72}
-              filter={`url(#softFace_${uid})`}
+              filter={celFilter}
             />
             <ellipse
               cx="200"
               cy="142"
-              rx="46"
-              ry="20"
+              rx="42"
+              ry="16"
               fill={skin.highlight}
               opacity="0.45"
-              filter={`url(#softFace_${uid})`}
+              filter={celFilter}
             />
           </>
         )}
@@ -884,51 +913,43 @@ export function AvatarSvg({
               d="M120,90 L280,90 L280,172 Q200,152 120,172 Z"
               fill={skin.deepAO}
               opacity={shOpacity * 0.75}
-              filter={`url(#softFace_${uid})`}
+              filter={celFilter}
             />
             <ellipse
               cx="200"
               cy="244"
-              rx="34"
-              ry="14"
+              rx="30"
+              ry="12"
               fill={skin.highlight}
               opacity="0.42"
-              filter={`url(#softFace_${uid})`}
+              filter={celFilter}
             />
           </>
         )}
 
-        {/* Forehead dome & brow-ridge soft light */}
+        {/* Forehead dome cel highlight */}
         {!isBottomKey && (
           <ellipse
             cx={isLeftKey ? 186 : isRightKey ? 214 : 200}
-            cy="146"
-            rx="34"
-            ry="14"
+            cy="144"
+            rx="28"
+            ry="10"
             fill={skin.highlight}
-            opacity={isHq ? 0.22 : 0.34}
-            filter={`url(#softFace_${uid})`}
+            opacity={isHq ? 0.24 : 0.34}
+            filter={celFilter}
           />
         )}
 
-        {/* Concave orbital eye-socket shading (major 3D semi-realistic upgrade!) */}
-        <ellipse
-          cx={eyeLx + 2}
-          cy={eyeY - 9}
-          rx="18"
-          ry="9"
+        {/* Subtle cel orbital shadow above upper eyelids */}
+        <path
+          d={`M${eyeLx - 16},${eyeY - 12} Q${eyeLx},${eyeY - 18} ${eyeLx + 15},${eyeY - 10} Q${eyeLx},${eyeY - 13} ${eyeLx - 16},${eyeY - 12} Z`}
           fill={skin.midShade}
-          opacity={isHq ? 0.42 : 0.28}
-          filter={`url(#softFace_${uid})`}
+          opacity={isHq ? 0.38 : 0.28}
         />
-        <ellipse
-          cx={eyeRx - 2}
-          cy={eyeY - 9}
-          rx="18"
-          ry="9"
+        <path
+          d={`M${eyeRx - 15},${eyeY - 10} Q${eyeRx},${eyeY - 18} ${eyeRx + 16},${eyeY - 12} Q${eyeRx},${eyeY - 13} ${eyeRx - 15},${eyeY - 10} Z`}
           fill={skin.midShade}
-          opacity={isHq ? 0.42 : 0.28}
-          filter={`url(#softFace_${uid})`}
+          opacity={isHq ? 0.38 : 0.28}
         />
         {/* Subtle glabella / bridge-root depth between eyebrows */}
         <path
@@ -1612,25 +1633,25 @@ export function AvatarSvg({
             />
             {/* Custom pupil */}
             {renderPupil()}
-            {/* Primary + secondary crisp specular catchlights */}
+            {/* Crisp cartoon double specular catchlights (primary oval + bright secondary dot) */}
             <ellipse
               cx={catchX}
               cy={catchY}
-              rx={c.pupil === 'brilho' ? 2.5 : 1.95}
-              ry={c.pupil === 'brilho' ? 2.1 : 1.6}
+              rx={c.pupil === 'brilho' ? 2.8 : 2.35}
+              ry={c.pupil === 'brilho' ? 2.35 : 1.9}
               transform={`rotate(-18 ${catchX} ${catchY})`}
               fill="#ffffff"
-              opacity={isPaleBlind ? 0.55 : 0.96}
+              opacity={isPaleBlind ? 0.6 : 0.98}
             />
             <circle
-              cx={-catchX * 0.72}
-              cy={Math.max(1.8, -catchY * 0.85)}
-              r={c.pupil === 'brilho' ? 1.15 : 0.82}
+              cx={-catchX * 0.68}
+              cy={Math.max(1.9, -catchY * 0.8)}
+              r={c.pupil === 'brilho' ? 1.45 : 1.15}
               fill="#ffffff"
-              opacity={isPaleBlind ? 0.4 : 0.82}
+              opacity={isPaleBlind ? 0.45 : 0.92}
             />
             {c.pupil === 'brilho' && (
-              <circle cx={catchX - 2.6} cy={catchY + 2.4} r="0.75" fill="#ffffff" opacity="0.78" />
+              <circle cx={catchX - 2.6} cy={catchY + 2.4} r="0.85" fill="#ffffff" opacity="0.82" />
             )}
           </g>
 
@@ -2639,7 +2660,7 @@ export function AvatarSvg({
   return (
     <svg
       ref={svgRef}
-      viewBox={isFullBody ? '0 0 400 700' : '0 0 400 400'}
+      viewBox={isFullBody ? AVATAR_ANCHORS.fullBodyViewBox : AVATAR_ANCHORS.bustViewBox}
       xmlns="http://www.w3.org/2000/svg"
       className={className}
       role="img"
@@ -2770,7 +2791,25 @@ export function AvatarSvg({
             )}
 
             {/* Neck, collarbone, torso, outfit, necklace & collar */}
-            <g transform={bodyScaleTransform}>{renderBodyAndOutfit(outfitCtx)}</g>
+            <g transform={bodyScaleTransform}>
+              {renderBodyAndOutfit(outfitCtx)}
+              {/* Crisp cel-shading cast shadow under chin + subtle cartoon outfit fold accents */}
+              <g pointerEvents="none">
+                <path
+                  d={`M176,${AVATAR_ANCHORS.neckTopY + 4} Q200,${chinBottomY + 18} 224,${AVATAR_ANCHORS.neckTopY + 4} C222,${AVATAR_ANCHORS.neckTopY + 20} 212,${AVATAR_ANCHORS.neckTopY + 26} 200,${AVATAR_ANCHORS.neckTopY + 27} C188,${AVATAR_ANCHORS.neckTopY + 26} 178,${AVATAR_ANCHORS.neckTopY + 20} 176,${AVATAR_ANCHORS.neckTopY + 4} Z`}
+                  fill={skin.deepAO}
+                  opacity={isHq ? 0.42 : 0.32}
+                />
+                <path
+                  d="M148,342 Q162,354 156,374 M252,342 Q238,354 244,374"
+                  fill="none"
+                  stroke={outfit.deep}
+                  strokeWidth={Math.max(1.4, sw * 0.72)}
+                  strokeLinecap="round"
+                  opacity="0.34"
+                />
+              </g>
+            </g>
 
             {/* Head & face assembly */}
             <g transform={headTransform}>
@@ -2778,12 +2817,13 @@ export function AvatarSvg({
               {renderSideEars()}
               <g transform={xfAccessories}>{renderEarrings(accCtx)}</g>
 
-              {/* Sculpted head base */}
+              {/* Sculpted head base with uniform cartoon line-art */}
               <path
                 d={facePath}
                 fill={`url(#skinGrad_${uid})`}
                 stroke={skin.ink}
                 strokeWidth={sw}
+                strokeLinecap="round"
                 strokeLinejoin="round"
               />
 

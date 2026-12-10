@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import {
   AlignCenter,
   AlignLeft,
@@ -17,6 +17,7 @@ import {
   Heading3,
   Image as ImageIcon,
   Italic,
+  LayoutTemplate,
   Lightbulb,
   Link2,
   List,
@@ -31,6 +32,7 @@ import {
   Search,
   Sparkles,
   Table2,
+  Target,
   Trash2,
   Underline,
   Upload,
@@ -50,6 +52,7 @@ import {
 import { triggerBlobDownload } from '../../store/blobDb';
 import { triggerFileDownload } from '../../store/vaultDb';
 import { generateId } from '../../utils/vaultLogic';
+import { useContextMenu, type ContextMenuEntry } from '../ContextMenu';
 
 interface WordCraftEditorProps {
   title: string;
@@ -169,6 +172,115 @@ function normalizeSearchStr(text: string): string {
     .replace(/[\u0300-\u036f]/g, '');
 }
 
+interface EditorialTemplate {
+  id: string;
+  label: string;
+  description: string;
+  defaultTitle: string;
+  buildBlocks: () => NoteBlock[];
+}
+
+const EDITORIAL_TEMPLATES: EditorialTemplate[] = [
+  {
+    id: 'book-chapter',
+    label: 'Capítulo de Livro',
+    description: 'Estrutura narrativa com abertura, conflito e gancho',
+    defaultTitle: 'Capítulo 1 — Título provisório',
+    buildBlocks: () => [
+      { id: generateId('blk'), type: 'callout', content: 'Objetivo do capítulo: apresentar o conflito central e mover o arco emocional.' },
+      { id: generateId('blk'), type: 'h2', content: 'Cena de Abertura' },
+      { id: generateId('blk'), type: 'paragraph', content: 'Estabeleça atmosfera, ponto de vista e o detalhe sensorial que ancora o leitor.' },
+      { id: generateId('blk'), type: 'h2', content: 'Desenvolvimento e Tensão' },
+      { id: generateId('blk'), type: 'paragraph', content: 'Confronto de interesses, diálogo com subtexto ou descoberta que altera os planos.' },
+      { id: generateId('blk'), type: 'h2', content: 'Gancho Final' },
+      { id: generateId('blk'), type: 'quote', content: 'Uma imagem ou decisão final que puxe o leitor para o próximo capítulo.' },
+      { id: generateId('blk'), type: 'task', checked: false, content: 'Revisar ritmo e consistência com [[Personagens]]' },
+    ],
+  },
+  {
+    id: 'character-sheet',
+    label: 'Ficha de Personagem',
+    description: 'Perfil completo com atributos, arco e vínculos',
+    defaultTitle: 'Ficha — Nome do Personagem',
+    buildBlocks: () => [
+      { id: generateId('blk'), type: 'callout', content: 'Papel na história: Protagonista / Antagonista / Aliado · Arquétipo central.' },
+      {
+        id: generateId('blk'),
+        type: 'table',
+        content: '',
+        tableData: [
+          ['Aspecto', 'Detalhes'],
+          ['Idade / Aparência', 'Traços marcantes e linguagem corporal'],
+          ['Desejo consciente', 'O que busca alcançar na superfície'],
+          ['Necessidade oculta', 'A verdade emocional que precisa aprender'],
+          ['Falha trágica / Medo', 'Obstáculo interno recorrente'],
+        ],
+      },
+      { id: generateId('blk'), type: 'h2', content: 'Arco Narrativo' },
+      { id: generateId('blk'), type: 'bullet', content: 'Estado inicial e crença limitante' },
+      { id: generateId('blk'), type: 'bullet', content: 'Ponto de virada decisivo' },
+      { id: generateId('blk'), type: 'h2', content: 'Vínculos e Lugares' },
+      { id: generateId('blk'), type: 'paragraph', content: 'Relações principais com [[Aliado]] e origens em [[Local]].' },
+    ],
+  },
+  {
+    id: 'scene-script',
+    label: 'Cena / Roteiro',
+    description: 'Cabeçalho de cena, ação, diálogo e direção',
+    defaultTitle: 'Cena 01 — INT. ESTÚDIO — NOITE',
+    buildBlocks: () => [
+      { id: generateId('blk'), type: 'callout', content: 'Beats da cena: entrada tardia, virada de poder, saída antecipada.' },
+      { id: generateId('blk'), type: 'h2', content: 'INT. LOCAL DA CENA — NOITE' },
+      { id: generateId('blk'), type: 'paragraph', content: 'Descrição objetiva da luz, som ambiente e movimentação inicial em tela.' },
+      { id: generateId('blk'), type: 'quote', content: 'PERSONAGEM A: (em voz baixa) "Você sabia o tempo todo que a porta não estava trancada."' },
+      { id: generateId('blk'), type: 'paragraph', content: 'Silêncio tenso. A câmera acompanha o olhar de PERSONAGEM B até a mesa.' },
+      { id: generateId('blk'), type: 'h3', content: 'Notas de Direção & Som' },
+      { id: generateId('blk'), type: 'task', checked: false, content: 'Definir paleta de luz e plano-detalhe de encerramento' },
+    ],
+  },
+  {
+    id: 'research-note',
+    label: 'Nota de Pesquisa',
+    description: 'Tese, fontes, citações-chave e síntese',
+    defaultTitle: 'Pesquisa — Tema Central',
+    buildBlocks: () => [
+      { id: generateId('blk'), type: 'callout', content: 'Pergunta de pesquisa: qual hipótese ou problema esta nota busca responder?' },
+      { id: generateId('blk'), type: 'h2', content: 'Achados Principais' },
+      { id: generateId('blk'), type: 'bullet', content: 'Evidência 1 — contexto histórico ou técnico' },
+      { id: generateId('blk'), type: 'bullet', content: 'Evidência 2 — contraponto ou nuance relevante' },
+      { id: generateId('blk'), type: 'quote', content: '"Citação direta de referência com página e autor."' },
+      { id: generateId('blk'), type: 'h2', content: 'Síntese e Próximos Passos' },
+      { id: generateId('blk'), type: 'task', checked: false, content: 'Cruzar fontes com [[Biblioteca]]' },
+    ],
+  },
+];
+
+function extractWikiLinks(text: string): string[] {
+  const matches: string[] = [];
+  const regex = /\[\[([^[\]]+)\]\]/g;
+  let m: RegExpExecArray | null = regex.exec(text);
+  while (m) {
+    const label = m[1].trim();
+    if (label && !matches.includes(label)) {
+      matches.push(label);
+    }
+    m = regex.exec(text);
+  }
+  return matches;
+}
+
+const WORD_GOAL_STORAGE_KEY = 'odira_wordcraft_daily_goal';
+
+function readSavedWordGoal(): number {
+  try {
+    const raw = window.localStorage.getItem(WORD_GOAL_STORAGE_KEY);
+    const parsed = raw ? Number.parseInt(raw, 10) : 500;
+    return Number.isFinite(parsed) && parsed >= 50 ? parsed : 500;
+  } catch {
+    return 500;
+  }
+}
+
 function AssetKindIcon({ kind }: { kind: CrossModuleAssetRef['kind'] }) {
   switch (kind) {
     case 'character':
@@ -195,6 +307,7 @@ export function WordCraftEditor({
   wikiAssets = [],
   onFocusModeChange,
 }: WordCraftEditorProps) {
+  const { openMenu } = useContextMenu();
   const [focusedId, setFocusedId] = useState<string>(blocks[0]?.id || '');
   const [align, setAlign] = useState<TextAlign>('left');
   const [pageWidth, setPageWidth] = useState<PageWidth>('a4');
@@ -207,6 +320,14 @@ export function WordCraftEditor({
   const [comments, setComments] = useState<DocComment[]>([]);
   const [commentDraft, setCommentDraft] = useState('');
   const [focusMode, setFocusMode] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [dailyWordGoal, setDailyWordGoal] = useState<number>(readSavedWordGoal);
+  const [editingGoal, setEditingGoal] = useState(false);
+  const [goalDraft, setGoalDraft] = useState(String(dailyWordGoal));
+  const [hoveredWiki, setHoveredWiki] = useState<{
+    blockId: string;
+    label: string;
+  } | null>(null);
 
   // Slash command menu state
   const [slashMenu, setSlashMenu] = useState<{ blockId: string; query: string } | null>(null);
@@ -238,6 +359,10 @@ export function WordCraftEditor({
   const estimatedReadingMinutes = useMemo(
     () => (stats.words === 0 ? 0 : Math.max(1, Math.ceil(stats.words / 200))),
     [stats.words]
+  );
+  const wordGoalPct = useMemo(
+    () => Math.min(100, Math.round((stats.words / Math.max(1, dailyWordGoal)) * 100)),
+    [dailyWordGoal, stats.words]
   );
 
   const filteredSlashCommands = useMemo(() => {
@@ -542,6 +667,160 @@ export function WordCraftEditor({
     onNotify?.('Exportado em .html');
   };
 
+  const handleExportMarkdown = () => {
+    if (onExportMd) {
+      onExportMd();
+      return;
+    }
+    const lines: string[] = [`# ${title || 'Documento'}`, ''];
+    for (const b of blocks) {
+      if (b.type === 'h1') lines.push(`# ${b.content}`);
+      else if (b.type === 'h2') lines.push(`## ${b.content}`);
+      else if (b.type === 'h3') lines.push(`### ${b.content}`);
+      else if (b.type === 'bullet') lines.push(`- ${b.content}`);
+      else if (b.type === 'numbered') lines.push(`1. ${b.content}`);
+      else if (b.type === 'task') lines.push(`- [${b.checked ? 'x' : ' '}] ${b.content}`);
+      else if (b.type === 'quote') lines.push(`> ${b.content}`);
+      else if (b.type === 'callout') lines.push(`> **Nota:** ${b.content}`);
+      else if (b.type === 'code') lines.push('```', b.content, '```');
+      else if (b.type === 'divider') lines.push('---');
+      else if (b.type === 'table' && b.tableData && b.tableData.length > 0) {
+        const [head, ...rest] = b.tableData;
+        lines.push(`| ${head.join(' | ')} |`);
+        lines.push(`| ${head.map(() => '---').join(' | ')} |`);
+        for (const row of rest) lines.push(`| ${row.join(' | ')} |`);
+      } else {
+        lines.push(b.content);
+      }
+      lines.push('');
+    }
+    const slug = (title || 'documento').replace(/[\\/:*?"<>|]/g, '-').slice(0, 60);
+    triggerFileDownload(`${slug}.md`, lines.join('\n'), 'text/markdown;charset=utf-8');
+    onNotify?.('Exportado em .md');
+  };
+
+  const applyEditorialTemplate = (tpl: EditorialTemplate) => {
+    const newBlocks = tpl.buildBlocks();
+    const isEffectivelyEmpty =
+      blocks.length === 0 || (blocks.length === 1 && !blocks[0].content.trim());
+    if (isEffectivelyEmpty) {
+      onChangeBlocks(newBlocks);
+      if (!title.trim() || title.trim().toLowerCase() === 'sem título') {
+        onChangeTitle(tpl.defaultTitle);
+      }
+    } else {
+      onChangeBlocks([
+        ...blocks,
+        { id: generateId('blk'), type: 'divider', content: '' },
+        ...newBlocks,
+      ]);
+    }
+    setFocusedId(newBlocks[0]?.id || '');
+    setTemplatesOpen(false);
+    onNotify?.(`Template "${tpl.label}" aplicado.`);
+  };
+
+  const saveDailyWordGoal = (rawVal: string) => {
+    const parsed = Number.parseInt(rawVal, 10);
+    const next = Number.isFinite(parsed) ? Math.max(50, Math.min(50000, parsed)) : 500;
+    setDailyWordGoal(next);
+    setGoalDraft(String(next));
+    setEditingGoal(false);
+    try {
+      window.localStorage.setItem(WORD_GOAL_STORAGE_KEY, String(next));
+    } catch {
+      // Ignore storage quota errors
+    }
+    onNotify?.(`Meta diária definida para ${next} palavras.`);
+  };
+
+  const insertWikiLinkAtFocus = () => {
+    const target = activeBlock;
+    if (!target || target.type === 'divider' || target.type === 'table') {
+      const created: NoteBlock = { id: generateId('blk'), type: 'paragraph', content: '[[Novo Link]]' };
+      onChangeBlocks([...blocks, created]);
+      setFocusedId(created.id);
+      return;
+    }
+    const el = inputRefs.current[target.id];
+    const start = el?.selectionStart ?? target.content.length;
+    const end = el?.selectionEnd ?? target.content.length;
+    const selectedText = target.content.slice(start, end).trim();
+    const insertion = selectedText ? `[[${selectedText}]]` : '[[';
+    const nextVal = target.content.slice(0, start) + insertion + target.content.slice(end);
+    updateBlock(target.id, { content: nextVal });
+    const nextCursor = start + insertion.length;
+    if (!selectedText) {
+      setWikiMenu({
+        blockId: target.id,
+        startOffset: start,
+        cursorOffset: nextCursor,
+        query: '',
+      });
+      setWikiIndex(0);
+    }
+    requestAnimationFrame(() => {
+      const input = inputRefs.current[target.id];
+      if (input) {
+        input.focus();
+        input.setSelectionRange(nextCursor, nextCursor);
+      }
+    });
+  };
+
+  const handleEditorContextMenu = (e: ReactMouseEvent<HTMLDivElement>) => {
+    const afterId = activeBlock?.id || blocks[blocks.length - 1]?.id || null;
+    const entries: ContextMenuEntry[] = [
+      { type: 'label', id: 'lbl_blk', text: 'Inserir Bloco Rápido' },
+      {
+        id: 'ins_h2',
+        label: 'Título de Seção (H2)',
+        icon: <Heading2 className="w-3.5 h-3.5" />,
+        onSelect: () => insertBlockAfter(afterId, 'h2'),
+      },
+      {
+        id: 'ins_callout',
+        label: 'Bloco de Destaque (Callout)',
+        icon: <Lightbulb className="w-3.5 h-3.5" />,
+        onSelect: () => insertBlockAfter(afterId, 'callout'),
+      },
+      {
+        id: 'ins_quote',
+        label: 'Citação',
+        icon: <Quote className="w-3.5 h-3.5" />,
+        onSelect: () => insertBlockAfter(afterId, 'quote'),
+      },
+      {
+        id: 'ins_task',
+        label: 'Checklist / Tarefa',
+        icon: <CheckSquare className="w-3.5 h-3.5" />,
+        onSelect: () => insertBlockAfter(afterId, 'task'),
+      },
+      {
+        id: 'ins_table',
+        label: 'Tabela',
+        icon: <Table2 className="w-3.5 h-3.5" />,
+        onSelect: () => insertBlockAfter(afterId, 'table'),
+      },
+      { type: 'divider', id: 'div_wiki' },
+      {
+        id: 'ins_wiki',
+        label: 'Criar Link [[...]]',
+        icon: <Link2 className="w-3.5 h-3.5" />,
+        shortcut: '[[',
+        onSelect: insertWikiLinkAtFocus,
+      },
+      { type: 'divider', id: 'div_exp' },
+      {
+        id: 'exp_md_ctx',
+        label: 'Exportar Markdown (.md)',
+        icon: <FileDown className="w-3.5 h-3.5" />,
+        onSelect: handleExportMarkdown,
+      },
+    ];
+    openMenu(e, entries, 'WordCraft');
+  };
+
   const handleImportTextFile = async (file: File) => {
     const raw = await file.text();
     const lines = raw.replace(/\r\n/g, '\n').split('\n');
@@ -801,6 +1080,21 @@ export function WordCraftEditor({
 
           <button
             type="button"
+            onClick={() => setTemplatesOpen((v) => !v)}
+            title="Templates prontos de 1 clique"
+            aria-label="Templates prontos"
+            className={`inline-flex items-center gap-1 px-1.5 py-1 rounded text-[11px] ${
+              templatesOpen
+                ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+            }`}
+          >
+            <LayoutTemplate className="w-3.5 h-3.5" />
+            <span className="hidden lg:inline">Templates</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setFindOpen((v) => !v)}
             title="Localizar e substituir"
             aria-label="Localizar e substituir"
@@ -862,17 +1156,15 @@ export function WordCraftEditor({
           >
             <FileCode2 className="w-3.5 h-3.5" />
           </button>
-          {onExportMd && (
-            <button
-              type="button"
-              onClick={onExportMd}
-              title="Exportar Markdown (.md)"
-              aria-label="Exportar .md"
-              className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-            >
-              <FileDown className="w-3.5 h-3.5" />
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={handleExportMarkdown}
+            title="Exportar Markdown (.md)"
+            aria-label="Exportar .md"
+            className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+          >
+            <FileDown className="w-3.5 h-3.5" />
+          </button>
           <button
             type="button"
             onClick={() => window.print()}
@@ -884,6 +1176,34 @@ export function WordCraftEditor({
           </button>
         </div>
       </div>
+
+      {/* 1-Click Editorial Templates Bar */}
+      {templatesOpen && (
+        <div className="px-4 py-2 border-b border-[var(--cg-border)] bg-[#141820] flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)] mr-1">
+            Templates (1 clique):
+          </span>
+          {EDITORIAL_TEMPLATES.map((tpl) => (
+            <button
+              key={tpl.id}
+              type="button"
+              onClick={() => applyEditorialTemplate(tpl)}
+              title={tpl.description}
+              className="px-2.5 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] hover:text-[var(--cg-accent-text)] transition-colors"
+            >
+              {tpl.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => setTemplatesOpen(false)}
+            aria-label="Fechar templates"
+            className="ml-auto p-1 text-[var(--cg-ink-muted)] hover:text-white"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Find & Replace bar */}
       {findOpen && (
@@ -931,6 +1251,7 @@ export function WordCraftEditor({
       {/* A4 Dark Sheet + optional comments */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
         <div
+          onContextMenu={handleEditorContextMenu}
           className={`flex-1 overflow-y-auto px-4 sm:px-8 transition-all duration-200 ${
             focusMode ? 'py-[30vh] bg-[#080A0E]' : 'py-6 sm:py-10'
           }`}
@@ -1315,6 +1636,88 @@ export function WordCraftEditor({
                         })}
                       </div>
                     )}
+
+                    {/* Detected [[wiki-links]] with hover preview popover */}
+                    {(() => {
+                      const detectedLinks = extractWikiLinks(block.content || '');
+                      if (detectedLinks.length === 0) return null;
+                      return (
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 font-sans">
+                          {detectedLinks.map((linkLabel) => {
+                            const norm = normalizeSearchStr(linkLabel);
+                            const matchedAsset = wikiAssets.find(
+                              (a) => normalizeSearchStr(a.label) === norm
+                            );
+                            const mentionCount = blocks.reduce(
+                              (acc, b) =>
+                                acc +
+                                (extractWikiLinks(b.content || '').some(
+                                  (lbl) => normalizeSearchStr(lbl) === norm
+                                )
+                                  ? 1
+                                  : 0),
+                              0
+                            );
+                            const isHovered =
+                              hoveredWiki?.blockId === block.id && hoveredWiki.label === linkLabel;
+                            return (
+                              <span
+                                key={linkLabel}
+                                onMouseEnter={() =>
+                                  setHoveredWiki({ blockId: block.id, label: linkLabel })
+                                }
+                                onMouseLeave={() =>
+                                  setHoveredWiki((prev) =>
+                                    prev && prev.blockId === block.id && prev.label === linkLabel
+                                      ? null
+                                      : prev
+                                  )
+                                }
+                                className="relative inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] bg-[var(--cg-accent-soft)]/70 border border-[var(--cg-accent)]/30 text-[var(--cg-accent-text)] cursor-help"
+                              >
+                                {matchedAsset ? (
+                                  <AssetKindIcon kind={matchedAsset.kind} />
+                                ) : (
+                                  <Link2 className="w-3 h-3 shrink-0 opacity-75" />
+                                )}
+                                <span>[[{linkLabel}]]</span>
+
+                                {isHovered && (
+                                  <div className="absolute left-0 bottom-full mb-1.5 z-50 w-64 rounded-xl border border-[#2C3546] bg-[#141923] shadow-2xl p-2.5 text-left pointer-events-none">
+                                    <div className="flex items-center gap-2">
+                                      {matchedAsset ? (
+                                        <AssetKindIcon kind={matchedAsset.kind} />
+                                      ) : (
+                                        <Link2 className="w-3.5 h-3.5 text-[var(--cg-accent-text)] shrink-0" />
+                                      )}
+                                      <span className="text-xs font-semibold text-[#F8FAFC] truncate">
+                                        {matchedAsset ? matchedAsset.label : linkLabel}
+                                      </span>
+                                      <span className="ml-auto text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-white/[0.06] text-[#94A3B8]">
+                                        {matchedAsset ? matchedAsset.kind : 'novo'}
+                                      </span>
+                                    </div>
+                                    <div className="mt-1.5 text-[11px] text-[#94A3B8] leading-snug">
+                                      {matchedAsset?.subtitle
+                                        ? matchedAsset.subtitle
+                                        : matchedAsset
+                                        ? 'Referência vinculada neste projeto.'
+                                        : 'Vínculo editorial detectado (sem registro correspondente ainda).'}
+                                    </div>
+                                    <div className="mt-1.5 pt-1.5 border-t border-white/[0.06] text-[10px] font-mono text-[#64748B]">
+                                      {mentionCount}{' '}
+                                      {mentionCount === 1
+                                        ? 'menção neste texto'
+                                        : 'menções neste texto'}
+                                    </div>
+                                  </div>
+                                )}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
                   </div>
                 );
               })}
@@ -1435,6 +1838,63 @@ export function WordCraftEditor({
           </span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          {/* Configurable Daily Word Goal + Progress Bar */}
+          <div className="flex items-center gap-1.5" title="Meta diária de palavras (clique para editar)">
+            <Target className="w-3 h-3 text-[var(--cg-accent-text)] shrink-0" />
+            {editingGoal ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  saveDailyWordGoal(goalDraft);
+                }}
+                className="inline-flex items-center gap-1"
+              >
+                <input
+                  autoFocus
+                  type="number"
+                  min={50}
+                  max={50000}
+                  step={50}
+                  value={goalDraft}
+                  onChange={(e) => setGoalDraft(e.target.value)}
+                  onBlur={() => saveDailyWordGoal(goalDraft)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setGoalDraft(String(dailyWordGoal));
+                      setEditingGoal(false);
+                    }
+                  }}
+                  aria-label="Meta diária de palavras"
+                  className="w-16 px-1 py-0.2 rounded bg-[var(--cg-surface-soft)] border border-[var(--cg-accent)] text-[var(--cg-ink)] text-[10px] outline-none"
+                />
+              </form>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setGoalDraft(String(dailyWordGoal));
+                  setEditingGoal(true);
+                }}
+                className="inline-flex items-center gap-1.5 hover:text-[var(--cg-ink)] transition-colors"
+              >
+                <span>
+                  {stats.words}/{dailyWordGoal}
+                </span>
+                <span className="w-16 h-1.5 rounded-full bg-white/10 overflow-hidden inline-block">
+                  <span
+                    className={`block h-full rounded-full transition-all duration-300 ${
+                      wordGoalPct >= 100 ? 'bg-emerald-400' : 'bg-[var(--cg-accent)]'
+                    }`}
+                    style={{ width: `${wordGoalPct}%` }}
+                  />
+                </span>
+                <span className={wordGoalPct >= 100 ? 'text-emerald-400 font-semibold' : ''}>
+                  {wordGoalPct}%
+                </span>
+              </button>
+            )}
+          </div>
+          <span className="opacity-40">·</span>
           <span>{stats.words} palavras</span>
           <span className="opacity-40">·</span>
           <span>{stats.chars} car.</span>

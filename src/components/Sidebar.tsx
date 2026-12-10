@@ -13,6 +13,7 @@ import {
   Clapperboard,
   Cloud,
   Compass,
+  Copy,
   Crown,
   Disc3,
   Download,
@@ -33,6 +34,7 @@ import {
   Network,
   Palette,
   PenTool,
+  Pencil,
   Pin,
   Plus,
   ScanEye,
@@ -41,6 +43,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Swords,
+  Trash2,
   Users,
   Wand2,
   X,
@@ -84,6 +87,9 @@ interface SidebarProps {
   onCloseMobile: () => void;
   onSwitchUniverse: (id: string) => void;
   onOpenNewUniverse: () => void;
+  onRenameUniverse?: (id: string, name: string) => void;
+  onDuplicateUniverse?: (id: string) => void;
+  onDeleteUniverse?: (id: string) => void;
   onSelectArtModule: (modId: ArtModuleId) => void;
   onToggleSpaceModule: (modId: ArtModuleId) => void;
   onNavigate: (section: ActiveSection) => void;
@@ -187,6 +193,9 @@ export function Sidebar({
   onCloseMobile,
   onSwitchUniverse,
   onOpenNewUniverse,
+  onRenameUniverse,
+  onDuplicateUniverse,
+  onDeleteUniverse,
   onSelectArtModule,
   onToggleSpaceModule,
   onNavigate,
@@ -253,7 +262,170 @@ export function Sidebar({
     e.dataTransfer.effectAllowed = 'move';
   };
 
+  const triggerElementInspector = (
+    e: React.MouseEvent,
+    id: string,
+    defaultLabel: string,
+    defaultIcon: string
+  ) => {
+    customization?.openElementEditor({
+      id,
+      defaultLabel,
+      defaultIcon,
+      x: e.clientX,
+      y: e.clientY,
+    });
+  };
+
+  const openUniverseContextMenu = (e: React.MouseEvent, u: Universe, iconName: string) => {
+    if (e.shiftKey) return;
+    const customId = `sb_univ:${u.id}`;
+    const entries: ContextMenuEntry[] = [
+      {
+        id: `ctx_univ_rename_${u.id}`,
+        label: 'Renomear',
+        icon: <Pencil className="w-3.5 h-3.5" />,
+        onSelect: () => {
+          if (onRenameUniverse) {
+            const next = window.prompt('Novo nome do espaço:', u.name);
+            if (next && next.trim()) {
+              onRenameUniverse(u.id, next.trim());
+            }
+          } else {
+            triggerElementInspector(e, customId, u.name, iconName);
+          }
+        },
+      },
+      {
+        id: `ctx_univ_dup_${u.id}`,
+        label: 'Duplicar',
+        icon: <Copy className="w-3.5 h-3.5" />,
+        onSelect: () => {
+          if (onDuplicateUniverse) {
+            onDuplicateUniverse(u.id);
+          } else {
+            onOpenNewUniverse();
+          }
+        },
+      },
+      {
+        id: `ctx_univ_custom_${u.id}`,
+        label: 'Personalizar Visual',
+        icon: <Sparkles className="w-3.5 h-3.5" />,
+        shortcut: 'Alt+Clique',
+        onSelect: () => triggerElementInspector(e, customId, u.name, iconName),
+      },
+    ];
+
+    if (onDeleteUniverse && universes.length > 1) {
+      entries.push(
+        { type: 'divider', id: `ctx_univ_div_${u.id}` },
+        {
+          id: `ctx_univ_del_${u.id}`,
+          label: 'Excluir espaço',
+          icon: <Trash2 className="w-3.5 h-3.5" />,
+          danger: true,
+          onSelect: () => onDeleteUniverse(u.id),
+        }
+      );
+    }
+
+    openMenu(e, entries, u.name);
+  };
+
+  const openModuleContextMenu = (e: React.MouseEvent, modId: ArtModuleId, defaultLabel: string) => {
+    if (e.shiftKey) return;
+    const customId = `sb_mod:${modId}`;
+    const entries: ContextMenuEntry[] = [
+      {
+        id: `ctx_mod_rename_${modId}`,
+        label: 'Renomear',
+        icon: <Pencil className="w-3.5 h-3.5" />,
+        onSelect: () => triggerElementInspector(e, customId, defaultLabel, 'sparkles'),
+      },
+      {
+        id: `ctx_mod_custom_${modId}`,
+        label: 'Personalizar Visual',
+        icon: <Sparkles className="w-3.5 h-3.5" />,
+        shortcut: 'Alt+Clique',
+        onSelect: () => triggerElementInspector(e, customId, defaultLabel, 'sparkles'),
+      },
+    ];
+
+    if (enabledModules.length > 1) {
+      entries.push(
+        { type: 'divider', id: `ctx_mod_div_${modId}` },
+        {
+          id: `ctx_mod_del_${modId}`,
+          label: 'Remover módulo do espaço',
+          icon: <Trash2 className="w-3.5 h-3.5" />,
+          danger: true,
+          onSelect: () => onToggleSpaceModule(modId),
+        }
+      );
+    }
+
+    openMenu(e, entries, defaultLabel);
+  };
+
+  const openShortcutContextMenu = (
+    e: React.MouseEvent,
+    opts: {
+      customId: string;
+      defaultLabel: string;
+      defaultIcon: string;
+      onDuplicate?: () => void;
+      duplicateLabel?: string;
+      onDelete?: () => void;
+      deleteLabel?: string;
+    }
+  ) => {
+    if (e.shiftKey) return;
+    const entries: ContextMenuEntry[] = [
+      {
+        id: `ctx_sc_rename_${opts.customId}`,
+        label: 'Renomear',
+        icon: <Pencil className="w-3.5 h-3.5" />,
+        onSelect: () =>
+          triggerElementInspector(e, opts.customId, opts.defaultLabel, opts.defaultIcon),
+      },
+      ...(opts.onDuplicate
+        ? [
+            {
+              id: `ctx_sc_dup_${opts.customId}`,
+              label: opts.duplicateLabel || 'Duplicar',
+              icon: <Copy className="w-3.5 h-3.5" />,
+              onSelect: opts.onDuplicate,
+            } as ContextMenuEntry,
+          ]
+        : []),
+      {
+        id: `ctx_sc_custom_${opts.customId}`,
+        label: 'Personalizar Visual',
+        icon: <Sparkles className="w-3.5 h-3.5" />,
+        shortcut: 'Alt+Clique',
+        onSelect: () =>
+          triggerElementInspector(e, opts.customId, opts.defaultLabel, opts.defaultIcon),
+      },
+      ...(opts.onDelete
+        ? [
+            { type: 'divider', id: `ctx_sc_div_${opts.customId}` } as ContextMenuEntry,
+            {
+              id: `ctx_sc_del_${opts.customId}`,
+              label: opts.deleteLabel || 'Excluir',
+              icon: <Trash2 className="w-3.5 h-3.5" />,
+              danger: true,
+              onSelect: opts.onDelete,
+            } as ContextMenuEntry,
+          ]
+        : []),
+    ];
+
+    openMenu(e, entries, opts.defaultLabel);
+  };
+
   const openSidebarBgMenu = (e: React.MouseEvent) => {
+    if (e.shiftKey) return;
     const entries: ContextMenuEntry[] = [
       {
         id: 'sb_new_univ',
@@ -296,11 +468,24 @@ export function Sidebar({
               if (activeArtModule === 'visual') onSelectVisualTool('inicio');
               onCloseMobile();
             }}
+            onContextMenu={(e) =>
+              openShortcutContextMenu(e, {
+                customId: 'sb:brand',
+                defaultLabel: settings.identity.brandName || 'O-Dirã',
+                defaultIcon: settings.identity.brandIcon || 'compass',
+              })
+            }
             aria-label={settings.identity.brandName || 'O-Dirã'}
             title={settings.identity.brandName || 'O-Dirã'}
             data-custom-id="sb:brand"
             data-custom-label={settings.identity.brandName || 'O-Dirã'}
             data-custom-icon={settings.identity.brandIcon || 'compass'}
+            style={
+              customization?.getElementMeta('sb:brand', {
+                label: settings.identity.brandName || 'O-Dirã',
+                icon: settings.identity.brandIcon || 'compass',
+              }).style
+            }
             className="flex items-center gap-2 min-w-0 text-left"
           >
             <DynamicIcon
@@ -309,7 +494,11 @@ export function Sidebar({
             />
             <div className="min-w-0 cg-legend">
               <div className="font-editorial text-base font-semibold tracking-tight text-[#F1F5F9] truncate leading-tight">
-                {settings.identity.brandName || 'O-Dirã'}
+                {customization?.getElementMeta('sb:brand', {
+                  label: settings.identity.brandName || 'O-Dirã',
+                }).label ||
+                  settings.identity.brandName ||
+                  'O-Dirã'}
               </div>
             </div>
           </button>
@@ -327,30 +516,54 @@ export function Sidebar({
         <div className="relative">
           {activeUniverse ? (
             <>
-              <button
-                type="button"
-                onClick={() => {
-                  setUniverseMenuOpen((v) => !v);
-                  setModulePickerOpen(false);
-                }}
-                aria-expanded={universeMenuOpen}
-                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-[#1B202A] border border-[#2B3240] text-[#F1F5F9] hover:border-[#3D4759] transition-colors"
-              >
-                <span className="flex items-center gap-1.5 min-w-0">
-                  <DynamicIcon
-                    name={activeSpaceIcon}
-                    className="w-3.5 h-3.5 text-[var(--cg-accent-text)] shrink-0"
-                  />
-                  <span className="truncate">{activeUniverse.name}</span>
-                </span>
-                <ChevronDown className="w-3.5 h-3.5 text-[#94A3B8] shrink-0" />
-              </button>
+              {(() => {
+                const activeUnivMeta = customization?.getElementMeta(
+                  `sb_univ:${activeUniverse.id}`,
+                  {
+                    label: activeUniverse.name,
+                    icon: activeSpaceIcon,
+                  }
+                );
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUniverseMenuOpen((v) => !v);
+                      setModulePickerOpen(false);
+                    }}
+                    onContextMenu={(e) =>
+                      openUniverseContextMenu(e, activeUniverse, activeSpaceIcon)
+                    }
+                    data-custom-id={`sb_univ:${activeUniverse.id}`}
+                    data-custom-label={activeUniverse.name}
+                    data-custom-icon={activeSpaceIcon}
+                    style={activeUnivMeta?.style}
+                    aria-expanded={universeMenuOpen}
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-[#1B202A] border border-[#2B3240] text-[#F1F5F9] hover:border-[#3D4759] transition-colors"
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <DynamicIcon
+                        name={activeUnivMeta?.override?.icon || activeSpaceIcon}
+                        className="w-3.5 h-3.5 text-[var(--cg-accent-text)] shrink-0"
+                      />
+                      <span className="truncate">
+                        {activeUnivMeta?.label || activeUniverse.name}
+                      </span>
+                    </span>
+                    <ChevronDown className="w-3.5 h-3.5 text-[#94A3B8] shrink-0" />
+                  </button>
+                );
+              })()}
 
               {universeMenuOpen && (
                 <div className="absolute left-0 right-0 mt-1 z-30 bg-[#1B202A] border border-[#2B3240] rounded-lg shadow-xl py-1">
                   {universes.map((u) => {
                     const mods = getUniverseModules(u);
                     const uIcon = u.autoIcon || resolveAutoSpaceIcon(mods);
+                    const uMeta = customization?.getElementMeta(`sb_univ:${u.id}`, {
+                      label: u.name,
+                      icon: uIcon,
+                    });
                     return (
                       <button
                         key={u.id}
@@ -380,6 +593,11 @@ export function Sidebar({
                           setUniverseMenuOpen(false);
                           onCloseMobile();
                         }}
+                        onContextMenu={(e) => openUniverseContextMenu(e, u, uIcon)}
+                        data-custom-id={`sb_univ:${u.id}`}
+                        data-custom-label={u.name}
+                        data-custom-icon={uIcon}
+                        style={uMeta?.style}
                         className={`w-full flex items-center gap-2 text-left px-3 py-1.5 text-xs transition-colors border-t-2 ${
                           dropUnivId === u.id && dragUnivId !== u.id
                             ? 'border-[var(--cg-accent)]'
@@ -390,8 +608,11 @@ export function Sidebar({
                             : 'text-[#CBD5E1] hover:bg-[#242B37]'
                         }`}
                       >
-                        <DynamicIcon name={uIcon} className="w-3.5 h-3.5 opacity-80 shrink-0" />
-                        <span className="truncate flex-1">{u.name}</span>
+                        <DynamicIcon
+                          name={uMeta?.override?.icon || uIcon}
+                          className="w-3.5 h-3.5 opacity-80 shrink-0"
+                        />
+                        <span className="truncate flex-1">{uMeta?.label || u.name}</span>
                         {onReorderUniverses && universes.length > 1 && (
                           <GripVertical className="w-3 h-3 opacity-35 shrink-0" />
                         )}
@@ -430,26 +651,44 @@ export function Sidebar({
       </div>
 
       {/* Busca rápida quando houver espaço */}
-      {activeUniverse && settings.chrome.showSearchButton && (
-        <div className="px-3 pt-2.5 pb-1">
-          <button
-            type="button"
-            onClick={() => {
-              onOpenSearch();
-              onCloseMobile();
-            }}
-            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs text-[#94A3B8] bg-[#1B202A] border border-[#2B3240] rounded-lg hover:text-white transition-colors"
-          >
-            <span className="flex items-center gap-1.5">
-              <Search className="w-3.5 h-3.5" />
-              <span>Buscar</span>
-            </span>
-            {settings.interaction.enableKeyboardShortcuts && (
-              <span className="font-mono text-[10px] opacity-65">Ctrl K</span>
-            )}
-          </button>
-        </div>
-      )}
+      {activeUniverse && settings.chrome.showSearchButton && (() => {
+        const searchMeta = customization?.getElementMeta('sb:search', {
+          label: 'Buscar',
+          icon: 'search',
+        });
+        if (searchMeta?.hidden) return null;
+        return (
+          <div className="px-3 pt-2.5 pb-1">
+            <button
+              type="button"
+              onClick={() => {
+                onOpenSearch();
+                onCloseMobile();
+              }}
+              onContextMenu={(e) =>
+                openShortcutContextMenu(e, {
+                  customId: 'sb:search',
+                  defaultLabel: 'Buscar',
+                  defaultIcon: 'search',
+                })
+              }
+              data-custom-id="sb:search"
+              data-custom-label="Buscar"
+              data-custom-icon="search"
+              style={searchMeta?.style}
+              className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs text-[#94A3B8] bg-[#1B202A] border border-[#2B3240] rounded-lg hover:text-white transition-colors"
+            >
+              <span className="flex items-center gap-1.5">
+                <Search className="w-3.5 h-3.5" />
+                <span>{searchMeta?.label || 'Buscar'}</span>
+              </span>
+              {settings.interaction.enableKeyboardShortcuts && (
+                <span className="font-mono text-[10px] opacity-65">Ctrl K</span>
+              )}
+            </button>
+          </div>
+        );
+      })()}
 
       {/* Conteúdo rolável: Módulos do Espaço + Ferramentas + Chat Global */}
       <div className="flex-1 overflow-y-auto px-2.5 py-2 space-y-4">
@@ -537,6 +776,9 @@ export function Sidebar({
                         onNavigate('inicio');
                         onCloseMobile();
                       }}
+                      onContextMenu={(e) =>
+                        openModuleContextMenu(e, modId, customMeta?.label || meta.label)
+                      }
                       aria-label={customMeta?.ariaTitle || meta.label}
                       title={customMeta?.ariaTitle || meta.label}
                       data-custom-id={`sb_mod:${modId}`}
@@ -593,6 +835,13 @@ export function Sidebar({
                           onSelectVisualTool(id);
                           onCloseMobile();
                         }}
+                        onContextMenu={(e) =>
+                          openShortcutContextMenu(e, {
+                            customId: `sb_vis:${id}`,
+                            defaultLabel: label,
+                            defaultIcon: 'palette',
+                          })
+                        }
                         aria-label={cMeta?.ariaTitle || label}
                         title={cMeta?.ariaTitle || label}
                         data-custom-id={`sb_vis:${id}`}
@@ -640,6 +889,13 @@ export function Sidebar({
                             if (id === 'biblioteca') onSelectBook?.(null);
                             onCloseMobile();
                           }}
+                          onContextMenu={(e) =>
+                            openShortcutContextMenu(e, {
+                              customId: `sb_lit:${id}`,
+                              defaultLabel: label,
+                              defaultIcon: 'book-open',
+                            })
+                          }
                           aria-label={cMeta?.ariaTitle || label}
                           title={cMeta?.ariaTitle || label}
                           data-custom-id={`sb_lit:${id}`}
@@ -719,6 +975,13 @@ export function Sidebar({
                           onSelectMusicTool(id);
                           onCloseMobile();
                         }}
+                        onContextMenu={(e) =>
+                          openShortcutContextMenu(e, {
+                            customId: `sb_mus:${id}`,
+                            defaultLabel: label,
+                            defaultIcon: 'music',
+                          })
+                        }
                         aria-label={cMeta?.ariaTitle || label}
                         title={cMeta?.ariaTitle || label}
                         data-custom-id={`sb_mus:${id}`}
@@ -783,6 +1046,13 @@ export function Sidebar({
                           onSelectCasualGame(id);
                           onCloseMobile();
                         }}
+                        onContextMenu={(e) =>
+                          openShortcutContextMenu(e, {
+                            customId: `sb_cas:${id}`,
+                            defaultLabel: label,
+                            defaultIcon: 'gamepad-2',
+                          })
+                        }
                         aria-label={cMeta?.ariaTitle || label}
                         title={cMeta?.ariaTitle || label}
                         data-custom-id={`sb_cas:${id}`}
@@ -832,6 +1102,13 @@ export function Sidebar({
                             onNavigateCalendar?.(id);
                             onCloseMobile();
                           }}
+                          onContextMenu={(e) =>
+                            openShortcutContextMenu(e, {
+                              customId: `sb_cal:${id}`,
+                              defaultLabel: label,
+                              defaultIcon: 'calendar',
+                            })
+                          }
                           aria-label={cMeta?.ariaTitle || label}
                           title={cMeta?.ariaTitle || label}
                           data-custom-id={`sb_cal:${id}`}
@@ -919,35 +1196,59 @@ export function Sidebar({
         )}
 
         {/* Chat Global fixo */}
-        {settings.modules.chat !== false && (
-          <div className="pt-2 border-t border-[#242A35]">
-            <button
-              type="button"
-              onClick={() => {
-                onNavigate('chat');
-                onCloseMobile();
-              }}
-              aria-current={isChatOpen ? 'page' : undefined}
-              aria-label="Chat Global"
-              title="Chat Global — conversar, compartilhar arquivos e convidar para jogos"
-              data-custom-id="sb:chat"
-              data-custom-label="Chat Global"
-              data-custom-icon="message-circle"
-              className={`w-full flex items-center gap-2.5 px-2.5 py-2 text-[13px] rounded-lg transition-colors whitespace-nowrap ${
-                isChatOpen
-                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-ink)] font-semibold border border-[var(--cg-accent)]/40'
-                  : 'text-[#CBD5E1] hover:text-white hover:bg-white/[0.04] border border-transparent'
-              }`}
-            >
-              <MessageCircle
-                className={`w-4 h-4 shrink-0 ${
-                  isChatOpen ? 'text-[var(--cg-accent-text)]' : 'opacity-80'
+        {settings.modules.chat !== false && (() => {
+          const chatMeta = customization?.getElementMeta('sb:chat', {
+            label: 'Chat Global',
+            icon: 'message-circle',
+          });
+          if (chatMeta?.hidden) return null;
+          return (
+            <div className="pt-2 border-t border-[#242A35]">
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigate('chat');
+                  onCloseMobile();
+                }}
+                onContextMenu={(e) =>
+                  openShortcutContextMenu(e, {
+                    customId: 'sb:chat',
+                    defaultLabel: 'Chat Global',
+                    defaultIcon: 'message-circle',
+                  })
+                }
+                aria-current={isChatOpen ? 'page' : undefined}
+                aria-label={chatMeta?.label || 'Chat Global'}
+                title="Chat Global — conversar, compartilhar arquivos e convidar para jogos"
+                data-custom-id="sb:chat"
+                data-custom-label="Chat Global"
+                data-custom-icon="message-circle"
+                style={chatMeta?.style}
+                className={`w-full flex items-center gap-2.5 px-2.5 py-2 text-[13px] rounded-lg transition-colors whitespace-nowrap ${
+                  isChatOpen
+                    ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-ink)] font-semibold border border-[var(--cg-accent)]/40'
+                    : 'text-[#CBD5E1] hover:text-white hover:bg-white/[0.04] border border-transparent'
                 }`}
-              />
-              <span className="cg-legend truncate">Chat Global</span>
-            </button>
-          </div>
-        )}
+              >
+                {chatMeta?.override?.icon ? (
+                  <DynamicIcon
+                    name={chatMeta.override.icon}
+                    className={`w-4 h-4 shrink-0 ${
+                      isChatOpen ? 'text-[var(--cg-accent-text)]' : 'opacity-80'
+                    }`}
+                  />
+                ) : (
+                  <MessageCircle
+                    className={`w-4 h-4 shrink-0 ${
+                      isChatOpen ? 'text-[var(--cg-accent-text)]' : 'opacity-80'
+                    }`}
+                  />
+                )}
+                <span className="cg-legend truncate">{chatMeta?.label || 'Chat Global'}</span>
+              </button>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Rodapé compacto: Configurações, Drive, Pasta Local, Backup JSON */}
@@ -959,6 +1260,21 @@ export function Sidebar({
               onOpenSettings();
               onCloseMobile();
             }}
+            onContextMenu={(e) =>
+              openShortcutContextMenu(e, {
+                customId: 'sb:settings',
+                defaultLabel: getSectionLabel(settings, 'configuracoes'),
+                defaultIcon: settings.icons.sections.configuracoes || 'sliders',
+              })
+            }
+            data-custom-id="sb:settings"
+            data-custom-label={getSectionLabel(settings, 'configuracoes')}
+            data-custom-icon={settings.icons.sections.configuracoes || 'sliders'}
+            style={
+              customization?.getElementMeta('sb:settings', {
+                label: getSectionLabel(settings, 'configuracoes'),
+              }).style
+            }
             title={getSectionLabel(settings, 'configuracoes')}
             aria-label={getSectionLabel(settings, 'configuracoes')}
             className={`p-2 rounded-md transition-colors ${
@@ -982,6 +1298,17 @@ export function Sidebar({
                 onOpenDrive();
                 onCloseMobile();
               }}
+              onContextMenu={(e) =>
+                openShortcutContextMenu(e, {
+                  customId: 'sb:drive',
+                  defaultLabel: 'Firebase',
+                  defaultIcon: 'cloud',
+                })
+              }
+              data-custom-id="sb:drive"
+              data-custom-label="Firebase"
+              data-custom-icon="cloud"
+              style={customization?.getElementMeta('sb:drive', { label: 'Firebase' }).style}
               title={
                 driveStatus?.connected
                   ? 'Firebase — conectado'
@@ -1002,6 +1329,20 @@ export function Sidebar({
             <button
               type="button"
               onClick={() => onPickLocalFolder(!localFolderStatus.hasHandle)}
+              onContextMenu={(e) =>
+                openShortcutContextMenu(e, {
+                  customId: 'sb:local_folder',
+                  defaultLabel: 'Pasta Local no PC',
+                  defaultIcon: 'hard-drive',
+                })
+              }
+              data-custom-id="sb:local_folder"
+              data-custom-label="Pasta Local no PC"
+              data-custom-icon="hard-drive"
+              style={
+                customization?.getElementMeta('sb:local_folder', { label: 'Pasta Local no PC' })
+                  .style
+              }
               title={
                 localFolderStatus.hasHandle
                   ? `Pasta Local: ${localFolderStatus.folderName || 'conectada'}`
@@ -1023,6 +1364,20 @@ export function Sidebar({
           <button
             type="button"
             onClick={onExportJson}
+            onContextMenu={(e) =>
+              openShortcutContextMenu(e, {
+                customId: 'sb:backup',
+                defaultLabel: 'Exportar backup (.json)',
+                defaultIcon: 'download',
+              })
+            }
+            data-custom-id="sb:backup"
+            data-custom-label="Exportar backup (.json)"
+            data-custom-icon="download"
+            style={
+              customization?.getElementMeta('sb:backup', { label: 'Exportar backup (.json)' })
+                .style
+            }
             title="Exportar backup (.json)"
             aria-label="Exportar backup local em JSON"
             className="p-2 text-[#9CA3AF] hover:text-white rounded-md hover:bg-white/[0.04] transition-colors"
