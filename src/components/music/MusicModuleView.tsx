@@ -73,8 +73,10 @@ import {
   getStoredSpotifyClientId,
   getStoredSpotifyTokens,
   handleSpotifyCallbackIfPresent,
+  importSpotifyPlaylistByUrlOrId,
   saveSpotifyClientId,
   spotifyAlbumToVinyl,
+  SpotifyApiError,
   SpotifyTurntableController,
   startSpotifyPkceLogin,
   type SpotifyPlaybackSnapshot,
@@ -245,6 +247,15 @@ export function MusicModuleView({
   const [savedAlbums, setSavedAlbums] = useState<SpotifySavedAlbumItem[]>([]);
   const [userPlaylists, setUserPlaylists] = useState<SpotifyPlaylistSummary[]>([]);
   const [loadingSpotifyLib, setLoadingSpotifyLib] = useState(false);
+  const [spotifyPlaylistUrl, setSpotifyPlaylistUrl] = useState('');
+  const [importingPlaylistUrl, setImportingPlaylistUrl] = useState(false);
+  const [spotifyImportError, setSpotifyImportError] = useState<{
+    message: string;
+    status?: number;
+    suggestedTitle: string;
+    suggestedArtist: string;
+    coverUrl?: string;
+  } | null>(null);
 
   // SFX Online & Folders
   const [sfxCategory, setSfxCategory] = useState<'Todos' | OnlineSfxCategory>('Todos');
@@ -655,20 +666,89 @@ export function MusicModuleView({
     onNotify(`Disco "${title}" adicionado à estante!`);
   };
 
-  const handleLoadSpotifyLibrary = async () => {
-    setLoadingSpotifyLib(true);
-    try {
-      const [albs, pls] = await Promise.all([
-        fetchSavedAlbums(spotifyQuery),
-        fetchUserPlaylists(spotifyQuery),
-      ]);
-      setSavedAlbums(albs);
-      setUserPlaylists(pls);
-    } catch (err: unknown) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao buscar biblioteca do Spotify.');
-    } finally {
-      setLoadingSpotifyLib(false);
+  const handleLoadSpotifyLibrary = useCallback(
+    async (queryOverride?: string) => {
+      setLoadingSpotifyLib(true);
+      try {
+        const q = queryOverride ?? spotifyQuery;
+        const [albs, pls] = await Promise.all([
+          fetchSavedAlbums(q),
+          fetchUserPlaylists(q),
+        ]);
+        setSavedAlbums(albs);
+        setUserPlaylists(pls);
+      } catch (err: unknown) {
+        onNotify(err instanceof Error ? err.message : 'Erro ao buscar biblioteca do Spotify.');
+      } finally {
+        setLoadingSpotifyLib(false);
+      }
+    },
+    [spotifyQuery, onNotify]
+  );
+
+  // Auto-load user playlists (/me/playlists?limit=50) & saved albums (/me/albums?limit=50) upon connecting
+  useEffect(() => {
+    if (!spotifyConnected) {
+      setSavedAlbums([]);
+      setUserPlaylists([]);
+      return;
     }
+    void handleLoadSpotifyLibrary('');
+  }, [spotifyConnected]);
+
+  const handleImportPlaylistByLink = async () => {
+    const raw = spotifyPlaylistUrl.trim();
+    if (!raw) return;
+    setImportingPlaylistUrl(true);
+    setSpotifyImportError(null);
+    try {
+      const { album, tracks } = await importSpotifyPlaylistByUrlOrId(raw);
+      onUpdateData((prev) => ({
+        ...prev,
+        albums: [album, ...prev.albums],
+        tracks: [...prev.tracks, ...tracks],
+      }));
+      setActiveVinylId(album.id);
+      setSpotifyPlaylistUrl('');
+      onChangeTool('albuns');
+      onMajorChange?.();
+      onNotify(`Playlist "${album.title}" importada (${tracks.length} faixas)!`);
+    } catch (err: unknown) {
+      const status = err instanceof SpotifyApiError ? err.status : undefined;
+      const exactMsg = err instanceof Error ? err.message : 'Erro ao importar playlist do Spotify.';
+      setSpotifyImportError({
+        message: exactMsg,
+        status,
+        suggestedTitle: 'Playlist Spotify (Offline)',
+        suggestedArtist: 'Spotify',
+      });
+      onNotify(exactMsg);
+    } finally {
+      setImportingPlaylistUrl(false);
+    }
+  };
+
+  const handleCreateFallbackVinyl = () => {
+    if (!spotifyImportError) return;
+    const id = generateId('alb');
+    const album: MusicAlbum = {
+      id,
+      title: spotifyImportError.suggestedTitle,
+      artist: spotifyImportError.suggestedArtist,
+      vinylColor: '#111827',
+      labelColor: '#10B981',
+      coverUrl: spotifyImportError.coverUrl,
+      year: String(new Date().getFullYear()),
+      genre: 'Vinil Offline',
+      trackIds: [],
+      createdAt: new Date().toISOString(),
+    };
+    onUpdateData((prev) => ({ ...prev, albums: [album, ...prev.albums] }));
+    setActiveVinylId(id);
+    setSpotifyImportError(null);
+    onChangeTool('albuns');
+    onMajorChange?.();
+    onNotify(`Disco "${album.title}" criado! Vincule faixas manualmente ou arquivos .mp3/.wav offline.`);
   };
 
   const handleConnectSpotify = async () => {
@@ -1271,13 +1351,13 @@ export function MusicModuleView({
 
           {spotifyConnected && (
             <>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="text"
                   value={spotifyQuery}
                   onChange={(e) => setSpotifyQuery(e.target.value)}
                   placeholder="Filtrar seus Álbuns Salvos e Playlists..."
-                  className="flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs"
+                  className="min-w-[200px] flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs"
                 />
                 <button
                   type="button"
@@ -1286,9 +1366,63 @@ export function MusicModuleView({
                   className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
                 >
                   <Search className="h-3.5 w-3.5" />
-                  {loadingSpotifyLib ? 'Carregando...' : 'Carregar Biblioteca'}
+                  {loadingSpotifyLib ? 'Carregando...' : 'Atualizar Biblioteca'}
                 </button>
               </div>
+
+              {/* Manual Spotify Playlist Link/ID Importer */}
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-900/50 p-2">
+                <input
+                  type="text"
+                  value={spotifyPlaylistUrl}
+                  onChange={(e) => setSpotifyPlaylistUrl(e.target.value)}
+                  placeholder="Colar link ou ID de playlist do Spotify (ex.: https://open.spotify.com/playlist/...)"
+                  className="min-w-[220px] flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs"
+                />
+                <button
+                  type="button"
+                  disabled={importingPlaylistUrl || !spotifyPlaylistUrl.trim()}
+                  onClick={() => void handleImportPlaylistByLink()}
+                  className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                >
+                  {importingPlaylistUrl ? 'Importando...' : 'Importar Link como Vinil'}
+                </button>
+              </div>
+
+              {/* Exact Spotify API 403/404 Error Banner + Fallback Vinyl Creation */}
+              {spotifyImportError && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-950/40 p-3 text-xs text-amber-100">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="font-semibold text-amber-300">
+                      Erro da API do Spotify{spotifyImportError.status ? ` (HTTP ${spotifyImportError.status})` : ''}
+                    </div>
+                    <div className="break-words text-[11px] text-amber-100/90">
+                      {spotifyImportError.message}
+                    </div>
+                    {(spotifyImportError.status === 403 || spotifyImportError.status === 404) && (
+                      <div className="text-[11px] text-amber-200/75">
+                        Playlists algorítmicas (Daily Mix / Blend) ou de terceiros podem ser bloqueadas pelo Spotify em Development Mode.
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleCreateFallbackVinyl}
+                      className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400"
+                    >
+                      Criar Vinil mesmo assim (MP3/Manual)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSpotifyImportError(null)}
+                      className="rounded-lg border border-amber-500/30 px-2 py-1.5 text-[11px] text-amber-200 hover:bg-amber-500/15"
+                    >
+                      Fechar
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 {/* Saved Albums */}
@@ -1345,6 +1479,7 @@ export function MusicModuleView({
                       <button
                         type="button"
                         onClick={async () => {
+                          setSpotifyImportError(null);
                           try {
                             const { album, tracks } = await fetchPlaylistAsVinyl(pl);
                             onUpdateData((prev) => ({
@@ -1356,7 +1491,17 @@ export function MusicModuleView({
                             onChangeTool('albuns');
                             onNotify(`Playlist "${album.title}" importada como Vinil!`);
                           } catch (err: unknown) {
-                            onNotify(err instanceof Error ? err.message : 'Erro ao importar playlist.');
+                            const status = err instanceof SpotifyApiError ? err.status : undefined;
+                            const exactMsg =
+                              err instanceof Error ? err.message : 'Erro ao importar playlist.';
+                            setSpotifyImportError({
+                              message: exactMsg,
+                              status,
+                              suggestedTitle: pl.name,
+                              suggestedArtist: pl.owner,
+                              coverUrl: pl.coverUrl,
+                            });
+                            onNotify(exactMsg);
                           }
                         }}
                         className="shrink-0 rounded bg-indigo-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-indigo-500"

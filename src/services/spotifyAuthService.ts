@@ -14,6 +14,7 @@ export const SPOTIFY_PKCE_SCOPES = [
   'user-read-private',
   'user-library-read',
   'playlist-read-private',
+  'playlist-read-collaborative',
   'user-modify-playback-state',
 ].join(' ');
 
@@ -292,6 +293,18 @@ export async function getValidSpotifyAccessToken(): Promise<string | null> {
   return refreshed.accessToken;
 }
 
+export class SpotifyApiError extends Error {
+  status: number;
+  apiMessage: string;
+
+  constructor(status: number, apiMessage: string) {
+    super(`Spotify API (${status}): ${apiMessage}`);
+    this.name = 'SpotifyApiError';
+    this.status = status;
+    this.apiMessage = apiMessage;
+  }
+}
+
 async function spotifyApiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const token = await getValidSpotifyAccessToken();
   if (!token) throw new Error('Spotify não conectado.');
@@ -305,7 +318,18 @@ async function spotifyApiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   });
   if (res.status === 204) return undefined as T;
   if (!res.ok) {
-    throw new Error(`Spotify API erro ${res.status}`);
+    let apiMessage = res.statusText || 'Erro desconhecido';
+    try {
+      const errJson = (await res.json()) as { error?: { message?: string } | string };
+      if (typeof errJson.error === 'string') {
+        apiMessage = errJson.error;
+      } else if (errJson.error?.message) {
+        apiMessage = errJson.error.message;
+      }
+    } catch {
+      // keep statusText fallback
+    }
+    throw new SpotifyApiError(res.status, apiMessage);
   }
   return (await res.json()) as T;
 }
@@ -333,7 +357,7 @@ export async function fetchSavedAlbums(query = ''): Promise<SpotifySavedAlbumIte
     }>;
   }
 
-  const data = await spotifyApiFetch<RawAlbumResp>('/me/albums?limit=30');
+  const data = await spotifyApiFetch<RawAlbumResp>('/me/albums?limit=50');
   const q = query.trim().toLowerCase();
   const mapped: SpotifySavedAlbumItem[] = (data.items || []).map(({ album }) => ({
     id: album.id,
@@ -369,7 +393,7 @@ export async function fetchUserPlaylists(query = ''): Promise<SpotifyPlaylistSum
     }>;
   }
 
-  const data = await spotifyApiFetch<RawPlaylistsResp>('/me/playlists?limit=30');
+  const data = await spotifyApiFetch<RawPlaylistsResp>('/me/playlists?limit=50');
   const q = query.trim().toLowerCase();
   const mapped: SpotifyPlaylistSummary[] = (data.items || []).map((p) => ({
     id: p.id,
@@ -386,50 +410,131 @@ export async function fetchUserPlaylists(query = ''): Promise<SpotifyPlaylistSum
   );
 }
 
-export async function fetchPlaylistAsVinyl(
-  playlist: SpotifyPlaylistSummary
-): Promise<{ album: MusicAlbum; tracks: MusicTrack[] }> {
-  interface RawPlaylistTracks {
-    items: Array<{
-      track: {
-        id: string;
-        uri: string;
-        name: string;
-        duration_ms: number;
-        artists: Array<{ name: string }>;
-      } | null;
-    }>;
-  }
+export function extractSpotifyPlaylistId(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  const uriMatch = trimmed.match(/spotify:playlist:([a-zA-Z0-9]+)/i);
+  if (uriMatch) return uriMatch[1];
+  const urlMatch = trimmed.match(/open\.spotify\.com\/(?:intl-[a-z-]+\/)?playlist\/([a-zA-Z0-9]+)/i);
+  if (urlMatch) return urlMatch[1];
+  if (/^[a-zA-Z0-9]{15,32}$/.test(trimmed)) return trimmed;
+  return null;
+}
 
-  const data = await spotifyApiFetch<RawPlaylistTracks>(
-    `/playlists/${encodeURIComponent(playlist.id)}/tracks?limit=50`
-  );
-  const albumId = generateId('alb');
-  const now = new Date().toISOString();
+interface RawTrackObject {
+  id?: string;
+  uri?: string;
+  name?: string;
+  duration_ms?: number;
+  artists?: Array<{ name?: string }>;
+}
+
+interface RawPlaylistItemEntry {
+  track?: RawTrackObject | null;
+  item?: RawTrackObject | null;
+  uri?: string;
+  name?: string;
+  duration_ms?: number;
+  artists?: Array<{ name?: string }>;
+}
+
+interface RawPlaylistFallbackPayload {
+  name?: string;
+  owner?: { display_name?: string };
+  images?: Array<{ url?: string }>;
+  items?: RawPlaylistItemEntry[];
+  tracks?: { items?: RawPlaylistItemEntry[] };
+}
+
+function normalizePlaylistTrackEntries(
+  entries: RawPlaylistItemEntry[],
+  albumId: string,
+  fallbackArtist: string,
+  now: string
+): MusicTrack[] {
   const tracks: MusicTrack[] = [];
-
-  for (const item of data.items || []) {
-    const t = item.track;
-    if (!t || !t.uri) continue;
+  for (const entry of entries) {
+    const t: RawTrackObject | null = entry.track ?? entry.item ?? (entry.uri ? entry : null);
+    if (!t || !t.uri || !t.name) continue;
     tracks.push({
       id: generateId('trk'),
       albumId,
       title: t.name,
-      artist: t.artists.map((a) => a.name).join(', ') || playlist.owner,
+      artist:
+        (t.artists || [])
+          .map((a) => a.name || '')
+          .filter(Boolean)
+          .join(', ') || fallbackArtist,
       duration: Math.round((t.duration_ms || 0) / 1000),
       source: 'spotify',
       externalUrl: t.uri,
       addedAt: now,
     });
   }
+  return tracks;
+}
+
+export async function fetchPlaylistTracksWithFallback(
+  playlistId: string
+): Promise<{
+  entries: RawPlaylistItemEntry[];
+  name?: string;
+  owner?: string;
+  coverUrl?: string;
+}> {
+  const encodedId = encodeURIComponent(playlistId);
+  const endpoints = [
+    `/playlists/${encodedId}/items?limit=50`,
+    `/playlists/${encodedId}`,
+    `/playlists/${encodedId}/tracks?limit=50`,
+  ];
+
+  let lastError: unknown = null;
+
+  for (const endpoint of endpoints) {
+    try {
+      const payload = await spotifyApiFetch<RawPlaylistFallbackPayload>(endpoint);
+      const entries = Array.isArray(payload.items)
+        ? payload.items
+        : Array.isArray(payload.tracks?.items)
+          ? payload.tracks.items
+          : [];
+      return {
+        entries,
+        name: payload.name,
+        owner: payload.owner?.display_name,
+        coverUrl: payload.images?.[0]?.url,
+      };
+    } catch (err: unknown) {
+      lastError = err;
+    }
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('Não foi possível carregar as faixas da playlist do Spotify.');
+}
+
+export async function fetchPlaylistAsVinyl(
+  playlist: SpotifyPlaylistSummary
+): Promise<{ album: MusicAlbum; tracks: MusicTrack[] }> {
+  const fetched = await fetchPlaylistTracksWithFallback(playlist.id);
+  const albumId = generateId('alb');
+  const now = new Date().toISOString();
+  const tracks = normalizePlaylistTrackEntries(
+    fetched.entries,
+    albumId,
+    fetched.owner || playlist.owner,
+    now
+  );
 
   const album: MusicAlbum = {
     id: albumId,
-    title: playlist.name,
-    artist: playlist.owner,
+    title: fetched.name || playlist.name,
+    artist: fetched.owner || playlist.owner,
     vinylColor: '#111827',
     labelColor: '#10B981',
-    coverUrl: playlist.coverUrl,
+    coverUrl: fetched.coverUrl || playlist.coverUrl,
     year: String(new Date().getFullYear()),
     genre: 'Spotify Playlist',
     trackIds: tracks.map((t) => t.id),
@@ -437,6 +542,22 @@ export async function fetchPlaylistAsVinyl(
   };
 
   return { album, tracks };
+}
+
+export async function importSpotifyPlaylistByUrlOrId(
+  urlOrId: string
+): Promise<{ album: MusicAlbum; tracks: MusicTrack[] }> {
+  const playlistId = extractSpotifyPlaylistId(urlOrId);
+  if (!playlistId) {
+    throw new Error('Link ou ID de playlist do Spotify inválido.');
+  }
+  return fetchPlaylistAsVinyl({
+    id: playlistId,
+    uri: `spotify:playlist:${playlistId}`,
+    name: `Playlist ${playlistId.slice(0, 8)}`,
+    owner: 'Spotify',
+    trackCount: 0,
+  });
 }
 
 export function spotifyAlbumToVinyl(
