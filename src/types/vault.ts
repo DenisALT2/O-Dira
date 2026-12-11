@@ -30,6 +30,8 @@ export interface NoteBlock {
   id: string;
   type: BlockType;
   content: string;
+  html?: string;
+  align?: 'left' | 'center' | 'right';
   indent: number;
   checked?: boolean;
   collapsed?: boolean;
@@ -103,6 +105,83 @@ export interface WorldLocation {
   updatedAt: string;
 }
 
+export interface CharacterAbilityItem {
+  id: string;
+  name: string;
+  category: string;
+  level: string;
+  cost?: string;
+  description: string;
+}
+
+export interface CharacterRelationItem {
+  id: string;
+  targetNoteId: string;
+  targetName: string;
+  kind: string;
+  affinity: number; // -100..100
+  notes: string;
+}
+
+export interface CharacterVisualLink {
+  id: string;
+  source: 'avatar' | '3d' | 'galeria' | 'moodboard';
+  sourceId: string;
+  label: string;
+  imageUrl: string;
+  isPrimary?: boolean;
+}
+
+export type CharacterChatModelId = 'gemma-3-27b-it' | 'gemini-2.5-flash';
+
+export interface CharacterChatMessage {
+  id: string;
+  role: 'user' | 'model';
+  swipes: string[];
+  activeSwipeIndex: number;
+  modelUsed?: CharacterChatModelId;
+  createdAt: string;
+}
+
+export interface CharacterChatSession {
+  id: string;
+  characterNoteId: string;
+  scenario: string;
+  model: CharacterChatModelId;
+  messages: CharacterChatMessage[];
+  updatedAt: string;
+}
+
+export interface CharacterProfileData {
+  fullName?: string;
+  aliases?: string;
+  age?: string;
+  species?: string;
+  origin?: string;
+  occupation?: string;
+  status?: string;
+  appearance?: string;
+  archetype?: string;
+  personality?: string;
+  desire?: string;
+  fear?: string;
+  flaw?: string;
+  internalArc?: string;
+  externalArc?: string;
+  voiceTone?: string;
+  powerSource?: string;
+  combatStyle?: string;
+  weaknesses?: string;
+  equipment?: string;
+  abilities?: CharacterAbilityItem[];
+  relations?: CharacterRelationItem[];
+  visualLinks?: CharacterVisualLink[];
+  roleplayGreeting?: string;
+  roleplayTone?: string;
+  roleplayExamples?: string;
+  roleplayGuidelines?: string;
+}
+
 export interface VaultNote {
   id: string;
   universeId: string;
@@ -114,6 +193,7 @@ export interface VaultNote {
   coverImage?: string;
   editorMode: EditorMode;
   blocks: NoteBlock[];
+  docComments?: DocComment[];
   properties: NoteProperties;
   pinned?: boolean;
   folderId?: string;
@@ -124,6 +204,8 @@ export interface VaultNote {
   freeformFont?: 'sans' | 'serif' | 'display' | 'mono';
   freeformCards?: FreeformCard[];
   characterTopics?: CharacterTopic[];
+  characterProfile?: CharacterProfileData;
+  characterChats?: CharacterChatSession[];
   avatarId?: string;
   customAvatarUrl?: string;
   snapshots: NoteSnapshot[];
@@ -177,9 +259,12 @@ export interface TimelineEvent {
 export type MapPinCategory =
   | 'capital'
   | 'cidade'
+  | 'vila'
+  | 'templo'
   | 'porto'
   | 'ruina'
   | 'fortaleza'
+  | 'portal'
   | 'santuario'
   | 'natureza'
   | 'batalha';
@@ -190,16 +275,32 @@ export interface MapPin {
   x: number;
   y: number;
   category: MapPinCategory;
+  color?: string;
+  layerId?: string;
   region: string;
   description: string;
   linkedNoteId?: string;
+  linkedLocationId?: string;
+  linkedBibleEntryId?: string;
+  childMapId?: string;
+  linkedImageUrl?: string;
+  linkedGalleryItemId?: string;
 }
 
 export interface MapRoute {
   id: string;
   name: string;
   kind: 'maritima' | 'terrestre' | 'fronteira';
+  layerId?: string;
   points: Array<{ x: number; y: number }>;
+}
+
+export interface MapCustomLayer {
+  id: string;
+  name: string;
+  kind: 'borders' | 'routes' | 'biomes' | 'hidden' | 'custom';
+  visible: boolean;
+  color: string;
 }
 
 export type MapPreset = 'blank' | 'archipelago' | 'citadel' | 'continent' | 'custom';
@@ -263,6 +364,7 @@ export interface MapDrawing {
 export interface WorldMap {
   id: string;
   universeId: string;
+  parentMapId?: string | null;
   name: string;
   subtitle: string;
   preset: MapPreset;
@@ -270,6 +372,7 @@ export interface WorldMap {
   drawing?: MapDrawing;
   scaleUnit: string;
   scaleFactor: number;
+  customLayers?: MapCustomLayer[];
   pins: MapPin[];
   routes: MapRoute[];
   createdAt: string;
@@ -385,7 +488,7 @@ export type LegacyWorkspaceKind =
   | 'arkanyamon';
 
 export type ArchiveSection = 'arq_inicio' | 'arq_biblioteca' | 'arq_museu';
-export type WorldBuildingSubTab = 'cronologia' | 'mapas' | 'locais';
+export type WorldBuildingSubTab = 'biblia' | 'dicionario' | 'mapas' | 'locais' | 'cronologia';
 export type StudySubTab = 'horarios' | 'professores' | 'materiais' | 'lousa';
 
 export type VisualSubTool = 'inicio' | 'galeria' | 'moodboard' | 'novo' | 'edicao' | '3d';
@@ -1030,6 +1133,7 @@ export interface MusicTrack {
   artist: string;
   duration: number;
   blobId?: string;
+  driveFileId?: string;
   bpm?: number;
   source: 'estudio' | 'upload' | 'synth' | 'spotify' | 'youtube_music';
   externalUrl?: string;
@@ -1064,6 +1168,7 @@ export interface SfxAudioItem {
   iconId: SfxIconId;
   color: string;
   blobId?: string;
+  driveFileId?: string;
   duration: number;
   source: 'estudio' | 'banco_online' | 'upload' | 'synth';
   category: string;
@@ -1116,12 +1221,92 @@ export interface CasualWorkspaceData {
 
 // --- WordCraft document comments ---
 
+export interface DocCommentReply {
+  id: string;
+  author: string;
+  text: string;
+  createdAt: string;
+}
+
 export interface DocComment {
   id: string;
   blockId?: string;
+  quote?: string;
+  author?: string;
   text: string;
   resolved?: boolean;
+  replies?: DocCommentReply[];
   createdAt: string;
+}
+
+// --- Worldbuilding Bible & Tabular Conlang Dictionary ---
+
+export type WorldBibleCategory =
+  | 'cosmologia'
+  | 'magia'
+  | 'faccoes'
+  | 'bestiario'
+  | 'idiomas'
+  | 'religioes';
+
+export interface WorldBibleField {
+  id: string;
+  label: string;
+  value: string;
+}
+
+export interface WorldBibleEntry {
+  id: string;
+  universeId: string;
+  category: WorldBibleCategory;
+  title: string;
+  subtitle?: string;
+  summary: string;
+  lore: string;
+  tags: string[];
+  fields: WorldBibleField[];
+  coverImage?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ConlangCustomColumn {
+  id: string;
+  label: string;
+}
+
+export interface ConlangAffix {
+  id: string;
+  kind: 'prefix' | 'root' | 'suffix';
+  form: string;
+  ipa?: string;
+  meaning: string;
+}
+
+export interface ConlangEntry {
+  id: string;
+  word: string;
+  ipa: string;
+  pos: string;
+  root: string;
+  translation: string;
+  example: string;
+  notes: string;
+  customValues: Record<string, string>;
+  createdAt: string;
+}
+
+export interface ConlangDictionary {
+  id: string;
+  universeId: string;
+  name: string;
+  family?: string;
+  description?: string;
+  customColumns: ConlangCustomColumn[];
+  affixes: ConlangAffix[];
+  entries: ConlangEntry[];
+  createdAt: string;
+  updatedAt: string;
 }
 
 // --- Character Avatar Studio (Picrew + Gacha Life 2 — 666+ opções) ---
@@ -1545,6 +1730,7 @@ export interface AppSettings {
     compactSidebar?: boolean;
     reducedTransparency?: boolean;
     showElementLegends?: boolean;
+    showCardDescriptions?: boolean;
     defaultWorkspaceKind?: WorkspaceKind;
     showArchiveTree: boolean;
     showEntityCounts: boolean;
@@ -1722,6 +1908,8 @@ export interface VaultDatabase {
   notes: VaultNote[];
   folders?: VaultFolder[];
   locations?: WorldLocation[];
+  worldBibleEntries?: WorldBibleEntry[];
+  conlangDictionaries?: ConlangDictionary[];
   characterAvatars?: CharacterAvatar[];
   timelineEvents: TimelineEvent[];
   maps: WorldMap[];
@@ -1807,9 +1995,12 @@ export const TIMELINE_CATEGORY_LABELS: Record<TimelineCategory, string> = {
 export const PIN_CATEGORY_LABELS: Record<MapPinCategory, string> = {
   capital: 'Capital',
   cidade: 'Cidade',
+  vila: 'Vila',
+  templo: 'Templo',
   porto: 'Porto',
   ruina: 'Ruína',
   fortaleza: 'Fortaleza',
+  portal: 'Portal',
   santuario: 'Santuário',
   natureza: 'Natureza',
   batalha: 'Batalha',

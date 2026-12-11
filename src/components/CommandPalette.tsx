@@ -202,7 +202,7 @@ export function CommandPalette({
         id: `note_${hit.note.id}`,
         group: 'Documentos & Fichas',
         label: hit.note.title,
-        meta: `${settings ? getEntitySingular(settings, hit.note.type) : ENTITY_TYPE_LABELS[hit.note.type]}${hit.note.aliases.length ? ` · ${hit.note.aliases[0]}` : ''}`,
+        meta: `${settings ? getEntitySingular(settings, hit.note.type) : ENTITY_TYPE_LABELS[hit.note.type]}${hit.note.aliases?.length ? ` · ${hit.note.aliases[0]}` : ''}`,
         icon: 'note',
         onRun: () => {
           onSelectNote(hit.note.id);
@@ -295,7 +295,7 @@ export function CommandPalette({
         }
       }
       for (const m of maps) {
-        for (const pin of m.pins) {
+        for (const pin of m.pins || []) {
           if (normalizeText(`${pin.label} ${pin.region}`).includes(q)) {
             list.push({
               id: `pin_${pin.id}`,

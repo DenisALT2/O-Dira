@@ -186,18 +186,18 @@ export function CalendarHomeView({
 
   return (
     <div className="h-full overflow-y-auto bg-transparent">
-      <div className="max-w-5xl mx-auto px-6 py-8 space-y-8">
+      <div className="max-w-5xl mx-auto px-4 sm:px-5 py-5 space-y-5">
         {/* Header: Today's date */}
-        <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--cg-border)] pb-5">
+        <header className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--cg-border)] pb-3.5">
           <div>
             <p className="text-[11px] uppercase tracking-[0.14em] text-[var(--cg-text-muted)]">
               {workspaceName} · Hoje
             </p>
-            <h1 className="font-editorial text-3xl sm:text-4xl font-semibold text-[var(--cg-text)] mt-1 tracking-tight">
+            <h1 className="font-editorial text-2xl sm:text-3xl font-semibold text-[var(--cg-text)] mt-0.5 tracking-tight">
               {weekdayLabel}, {now.getDate()} de {monthLabel}
             </h1>
           </div>
-          <div className="flex items-center gap-5 text-xs text-[var(--cg-text-muted)] font-mono tabular-nums">
+          <div className="flex items-center gap-4 text-xs text-[var(--cg-text-muted)] font-mono tabular-nums">
             <span>{todayEvents.length} hoje</span>
             <span>{pendingTodos.length} pendentes</span>
             <span>{completedTodayCount} concluídas</span>
@@ -206,7 +206,7 @@ export function CalendarHomeView({
 
         {/* Contador Regressivo — Provas & Entregas */}
         {upcomingCountdowns.length > 0 && (
-          <section className="space-y-2.5">
+          <section className="space-y-2">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--cg-text-muted)]">
                 <Hourglass className="w-3.5 h-3.5 text-[var(--cg-accent-text)]" />
@@ -220,7 +220,7 @@ export function CalendarHomeView({
                 Ver no calendário
               </button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               {upcomingCountdowns.map(({ ev, daysLeft }) => {
                 const badge = getCountdownMeta(daysLeft);
                 return (
@@ -228,7 +228,7 @@ export function CalendarHomeView({
                     key={ev.id}
                     type="button"
                     onClick={() => onNavigate('cal_agenda')}
-                    className="group rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[var(--cg-accent)]/50 px-3.5 py-3 text-left transition-all flex flex-col justify-between gap-2"
+                    className="group rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[var(--cg-accent)]/50 px-3 py-2.5 text-left transition-all flex flex-col justify-between gap-1.5"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-[var(--cg-text-muted)]">
@@ -261,9 +261,9 @@ export function CalendarHomeView({
         )}
 
         {/* Main 2-column layout: Compromissos & Tarefas */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           {/* Left: Compromissos de hoje + Próximos */}
-          <section className="lg:col-span-7 space-y-6">
+          <section className="lg:col-span-7 space-y-4">
             <div className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-hidden">
               <div className="px-4 py-3 border-b border-[var(--cg-border)] flex items-center justify-between">
                 <div className="flex items-center gap-2 text-sm font-medium text-[var(--cg-text)]">

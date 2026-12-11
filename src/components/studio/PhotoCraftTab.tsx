@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent, type WheelEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from 'react';
 import {
   AlignCenter,
   Brush,
@@ -13,6 +13,7 @@ import {
   History,
   ImagePlus,
   Layers,
+  Maximize2,
   PaintBucket,
   Pencil,
   Pipette,
@@ -26,6 +27,8 @@ import {
   Type,
   Undo2,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import type {
   StudioPhotoAdjustments,
@@ -34,6 +37,7 @@ import type {
   StudioProject,
 } from '../../types/vault';
 import { DEFAULT_PHOTO_ADJUST } from '../../utils/craftLogic';
+import { computeArtboardFit, computePointerZoomPan } from '../../utils/visualLogic';
 import { getBlob, saveBlob, triggerBlobDownload } from '../../store/blobDb';
 import { generateId } from '../../utils/vaultLogic';
 import { useContextMenu } from '../ContextMenu';
@@ -252,20 +256,58 @@ export function PhotoCraftTab({
   const [future, setFuture] = useState<PhotoSnapshot[]>([]);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stageHostRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [hostSize, setHostSize] = useState<{ w: number; h: number }>({ w: 800, h: 600 });
+  const [viewZoom, setViewZoom] = useState(1);
+  const [viewPan, setViewPan] = useState({ x: 0, y: 0 });
+  const [spaceDown, setSpaceDown] = useState(false);
+
   const dragRef = useRef<
     | { kind: 'overlay'; id: string; startX: number; startY: number; origX: number; origY: number }
     | { kind: 'pan'; startX: number; startY: number; origPanX: number; origPanY: number }
+    | { kind: 'viewpan'; startX: number; startY: number; origPan: { x: number; y: number } }
     | null
   >(null);
 
-  // Reset local paint layers cleanly if switching to a different project ID
+  useEffect(() => {
+    const el = stageHostRef.current;
+    if (!el) return;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) setHostSize({ w: r.width, h: r.height });
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const artFit = useMemo(
+    () =>
+      computeArtboardFit({
+        viewportWidth: hostSize.w,
+        viewportHeight: hostSize.h,
+        artboardWidth: project.width,
+        artboardHeight: project.height,
+        fillRatio: 0.8,
+      }),
+    [hostSize.w, hostSize.h, project.width, project.height]
+  );
+
+  // Reset local paint layers and viewport cleanly if switching to a different project ID
   useEffect(() => {
     setPaintLayers(createInitialPaintLayers());
     setActiveLayerId('paint_1');
     setHistory([]);
     setFuture([]);
-  }, [project.id]);
+    setViewZoom(1);
+    setViewPan({ x: 0, y: 0 });
+  }, [project.id, project.width, project.height]);
 
   const adj = project.photoAdjust;
   const zoomPct = adj.zoom ?? 100;
@@ -426,8 +468,13 @@ export function PhotoCraftTab({
       if (!ctx) return;
       target.width = w;
       target.height = h;
-      ctx.fillStyle = project.bgColor || '#121720';
-      ctx.fillRect(0, 0, w, h);
+      const isTransparentBg = !project.bgColor || project.bgColor === 'transparent' || project.bgColor === 'none';
+      if (isTransparentBg) {
+        ctx.clearRect(0, 0, w, h);
+      } else {
+        ctx.fillStyle = project.bgColor;
+        ctx.fillRect(0, 0, w, h);
+      }
 
       const raw = Boolean(opts?.raw);
       const isExport = Boolean(opts?.isExport);
@@ -824,6 +871,17 @@ export function PhotoCraftTab({
       }
       const mod = e.metaKey || e.ctrlKey;
       const lower = e.key.toLowerCase();
+      if (e.code === 'Space' && !e.repeat) {
+        e.preventDefault();
+        setSpaceDown(true);
+        return;
+      }
+      if (mod && lower === '0') {
+        e.preventDefault();
+        setViewZoom(1);
+        setViewPan({ x: 0, y: 0 });
+        return;
+      }
       if (mod && lower === 'z') {
         e.preventDefault();
         if (e.shiftKey) redo();
@@ -898,8 +956,15 @@ export function PhotoCraftTab({
         });
       }
     };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') setSpaceDown(false);
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp);
+    };
   }, [
     adj.flipH,
     adj.flipV,
@@ -1615,7 +1680,7 @@ export function PhotoCraftTab({
           <span>Cor de fundo</span>
           <input
             type="color"
-            value={project.bgColor}
+            value={/^#[0-9a-f]{6}$/i.test(project.bgColor) ? project.bgColor : '#FFFFFF'}
             onChange={(e) => onUpdate({ bgColor: e.target.value })}
             className="w-7 h-5 bg-transparent border-0 cursor-pointer"
           />
@@ -1657,7 +1722,30 @@ export function PhotoCraftTab({
       />
 
       {/* Center Canvas Stage */}
-      <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-6 overflow-auto bg-[#090C10] relative">
+      <div
+        ref={stageHostRef}
+        onWheel={(e) => {
+          if (e.ctrlKey || e.metaKey || !imageEl) {
+            e.preventDefault();
+            const host = stageHostRef.current;
+            if (!host) return;
+            const rect = host.getBoundingClientRect();
+            const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+            const nextZoom = Math.max(0.25, Math.min(5, Number((viewZoom * factor).toFixed(3))));
+            if (nextZoom === viewZoom) return;
+            const nextPan = computePointerZoomPan({
+              offsetFromCenterX: e.clientX - (rect.left + rect.width / 2),
+              offsetFromCenterY: e.clientY - (rect.top + rect.height / 2),
+              currentZoom: viewZoom,
+              nextZoom,
+              currentPan: viewPan,
+            });
+            setViewZoom(nextZoom);
+            setViewPan({ x: Math.round(nextPan.x), y: Math.round(nextPan.y) });
+          }
+        }}
+        className="flex-1 flex flex-col items-center justify-center overflow-hidden bg-[#090C10] relative select-none"
+      >
         {/* Floating Left Paint Quick-Tool Dock */}
         <div className="absolute top-3 left-3 z-10 flex items-center gap-1 p-1 rounded-xl bg-[#161B22]/92 border border-[var(--cg-border)] shadow-lg">
           {(
@@ -1691,11 +1779,41 @@ export function PhotoCraftTab({
           })}
         </div>
 
-        <div className="relative max-w-full max-h-full flex items-center justify-center">
+        <div
+          style={{
+            width: `${artFit.width}px`,
+            height: `${artFit.height}px`,
+            transform: `translate(${viewPan.x}px, ${viewPan.y}px) scale(${viewZoom})`,
+            transformOrigin: 'center center',
+            border: '1.5px solid rgba(255, 255, 255, 0.34)',
+            boxShadow: '0 22px 60px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(15, 23, 42, 0.9)',
+            ...(!project.bgColor || project.bgColor === 'transparent' || project.bgColor === 'none'
+              ? {
+                  backgroundColor: '#E2E8F0',
+                  backgroundImage:
+                    'linear-gradient(45deg, #CBD5E1 25%, transparent 25%), linear-gradient(-45deg, #CBD5E1 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #CBD5E1 75%), linear-gradient(-45deg, transparent 75%, #CBD5E1 75%)',
+                  backgroundSize: '20px 20px',
+                  backgroundPosition: '0 0, 0 10px, 10px -10px, -10px 0px',
+                }
+              : { backgroundColor: project.bgColor }),
+          }}
+          className="relative shrink-0 rounded-md overflow-hidden flex items-center justify-center"
+        >
           <canvas
             ref={canvasRef}
             onPointerDown={(e) => {
               if (e.button === 2) return;
+              if (spaceDown || e.button === 1) {
+                e.preventDefault();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                dragRef.current = {
+                  kind: 'viewpan',
+                  startX: e.clientX,
+                  startY: e.clientY,
+                  origPan: { ...viewPan },
+                };
+                return;
+              }
               const norm = getNormPoint(e.clientX, e.clientY, e.currentTarget);
 
               if (mode === 'brush') {
@@ -1786,7 +1904,12 @@ export function PhotoCraftTab({
               const drag = dragRef.current;
               if (!drag) return;
               const rect = e.currentTarget.getBoundingClientRect();
-              if (drag.kind === 'overlay') {
+              if (drag.kind === 'viewpan') {
+                setViewPan({
+                  x: drag.origPan.x + (e.clientX - drag.startX),
+                  y: drag.origPan.y + (e.clientY - drag.startY),
+                });
+              } else if (drag.kind === 'overlay') {
                 const dxPct = ((e.clientX - drag.startX) / rect.width) * 100;
                 const dyPct = ((e.clientY - drag.startY) / rect.height) * 100;
                 onUpdate({
@@ -1990,9 +2113,16 @@ export function PhotoCraftTab({
                 'PhotoCraft'
               );
             }}
-            onWheel={handleCanvasWheel}
-            className={`max-w-full max-h-[calc(100vh-200px)] w-auto h-auto rounded-xl border border-white/10 shadow-2xl touch-none ${
-              mode === 'brush'
+            onWheel={(e) => {
+              if (!e.ctrlKey && !e.metaKey && imageEl) {
+                handleCanvasWheel(e);
+              }
+            }}
+            style={{ width: '100%', height: '100%' }}
+            className={`block touch-none ${
+              spaceDown
+                ? 'cursor-grab active:cursor-grabbing'
+                : mode === 'brush'
                 ? 'cursor-crosshair'
                 : zoomPct > 100
                 ? 'cursor-grab active:cursor-grabbing'
@@ -2041,12 +2171,53 @@ export function PhotoCraftTab({
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
-              className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-[#CBD5E1] hover:text-white bg-black/15 rounded-xl transition-colors"
+              className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-[#CBD5E1] hover:text-white bg-black/15 rounded-md transition-colors"
             >
               <ImagePlus className="w-7 h-7 text-[var(--cg-accent-text)]" />
               <span className="text-xs font-medium">Enviar foto</span>
             </button>
           )}
+        </div>
+
+        {/* Bottom Artboard Viewport Zoom & Fit Bar */}
+        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 px-2 py-1 rounded-xl bg-[var(--cg-surface)]/95 border border-[var(--cg-border)] shadow-xl text-[11px] font-mono text-[var(--cg-ink-muted)]">
+          <button
+            type="button"
+            onClick={() => setViewZoom((z) => Math.max(0.25, +(z / 1.15).toFixed(2)))}
+            title="Diminuir zoom"
+            aria-label="Diminuir zoom"
+            className="p-1 rounded hover:text-white hover:bg-white/[0.06]"
+          >
+            <ZoomOut className="w-3.5 h-3.5" />
+          </button>
+          <span className="px-1.5 tabular-nums text-[var(--cg-ink)]">
+            {Math.round(artFit.scale * viewZoom * 100)}%
+          </span>
+          <button
+            type="button"
+            onClick={() => setViewZoom((z) => Math.min(5, +(z * 1.15).toFixed(2)))}
+            title="Aumentar zoom"
+            aria-label="Aumentar zoom"
+            className="p-1 rounded hover:text-white hover:bg-white/[0.06]"
+          >
+            <ZoomIn className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setViewZoom(1);
+              setViewPan({ x: 0, y: 0 });
+            }}
+            title="Ajustar à tela (Ctrl+0)"
+            aria-label="Ajustar à tela"
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[10px] font-sans text-[var(--cg-ink)]"
+          >
+            <Maximize2 className="w-3 h-3" />
+            <span>Ajustar</span>
+          </button>
+          <span className="hidden sm:inline text-[10px] opacity-65 px-1">
+            {project.width}×{project.height}
+          </span>
         </div>
 
         {/* Floating quick actions */}

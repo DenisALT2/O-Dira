@@ -1,14 +1,19 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   Camera,
   CheckCircle2,
   Clock,
   Layers,
+  Lightbulb,
+  Loader2,
   RotateCcw,
   RotateCw,
   Shuffle,
+  Sparkles,
+  Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import type {
   CalendarWorkspaceData,
@@ -20,6 +25,9 @@ import { TimetableView } from './TimetableView';
 import { ProfessorsView } from './ProfessorsView';
 import { StudyGalleryView } from './StudyGalleryView';
 import { BlackboardGalleryView } from './BlackboardGalleryView';
+import { AccessibleTooltip } from '../ui';
+import { generateAiJson, generateAiText, useAiAvailability } from '../../services/aiService';
+import { parseAiFlashcardsJson } from '../../utils/aiJsonLogic';
 
 interface StudiesHubViewProps {
   data: CalendarWorkspaceData;
@@ -44,9 +52,35 @@ interface GeneratedFlashcard {
   sourceTitle: string;
   front: string;
   back: string;
+  hint?: string;
+  isAi?: boolean;
 }
 
 type FlashcardMark = 'remembered' | 'review';
+type AiDeckSourceMode = 'assunto' | 'texto' | 'material';
+
+const AI_FLASHCARDS_STORAGE_KEY = 'odira_ai_flashcards_v1';
+
+function loadSavedAiFlashcards(): GeneratedFlashcard[] {
+  try {
+    const raw = localStorage.getItem(AI_FLASHCARDS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (c): c is GeneratedFlashcard =>
+          Boolean(c) &&
+          typeof c === 'object' &&
+          typeof (c as GeneratedFlashcard).id === 'string' &&
+          typeof (c as GeneratedFlashcard).front === 'string' &&
+          typeof (c as GeneratedFlashcard).back === 'string'
+      )
+      .map((c) => ({ ...c, isAi: true }));
+  } catch {
+    return [];
+  }
+}
 
 const SUBTABS: Array<{ id: StudySubTab; label: string; icon: typeof Clock }> = [
   { id: 'horarios', label: 'Horários', icon: Clock },
@@ -144,18 +178,69 @@ export function StudiesHubView({
   onExportBlackboardToGallery,
   onNotify,
 }: StudiesHubViewProps) {
+  const { available: aiAvailable } = useAiAvailability();
   const [flashcardsMode, setFlashcardsMode] = useState(false);
   const [subjectFilter, setSubjectFilter] = useState<string>('all');
   const [onlyReviewMode, setOnlyReviewMode] = useState(false);
   const [shuffleSeed, setShuffleSeed] = useState(0);
   const [cardIndex, setCardIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
+  const [showHint, setShowHint] = useState(false);
   const [marks, setMarks] = useState<Record<string, FlashcardMark>>({});
 
-  const allFlashcards = useMemo(
-    () => generateFlashcardsFromDocs(data.studyDocs),
-    [data.studyDocs]
-  );
+  // AI-generated local flashcards (never persisted to Firestore)
+  const [aiCards, setAiCards] = useState<GeneratedFlashcard[]>(() => loadSavedAiFlashcards());
+  const [aiModalOpen, setAiModalOpen] = useState(false);
+  const [aiSourceMode, setAiSourceMode] = useState<AiDeckSourceMode>('assunto');
+  const [aiSubject, setAiSubject] = useState('');
+  const [aiInputText, setAiInputText] = useState('');
+  const [aiSelectedSourceId, setAiSelectedSourceId] = useState('');
+  const [aiCardCount, setAiCardCount] = useState(8);
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  // Quick AI Tutor for missed flashcard
+  const [missedCard, setMissedCard] = useState<GeneratedFlashcard | null>(null);
+  const [tutorText, setTutorText] = useState<string | null>(null);
+  const [tutorLoading, setTutorLoading] = useState(false);
+  const [tutorError, setTutorError] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(AI_FLASHCARDS_STORAGE_KEY, JSON.stringify(aiCards));
+    } catch {
+      // ignore quota
+    }
+  }, [aiCards]);
+
+  const materialOptions = useMemo(() => {
+    const docs = data.studyDocs.map((d) => ({
+      id: `doc:${d.id}`,
+      label: `Material · ${d.title} (${d.subject || 'Geral'})`,
+      subject: d.subject || 'Estudos',
+      title: d.title,
+      content: [
+        d.summary,
+        ...(d.blocks || []).map((b) => b.content || ''),
+      ]
+        .filter(Boolean)
+        .join('\n')
+        .trim(),
+    }));
+    const boards = (data.blackboardPhotos || []).map((b) => ({
+      id: `board:${b.id}`,
+      label: `Lousa · ${b.title || b.caption || b.subject || 'Foto'}`,
+      subject: b.subject || 'Lousa',
+      title: b.title || b.caption || 'Lousa',
+      content: [b.title, b.caption, b.notes].filter(Boolean).join('\n').trim(),
+    }));
+    return [...docs, ...boards];
+  }, [data.blackboardPhotos, data.studyDocs]);
+
+  const allFlashcards = useMemo(() => {
+    const docCards = generateFlashcardsFromDocs(data.studyDocs);
+    return [...aiCards, ...docCards];
+  }, [aiCards, data.studyDocs]);
 
   const flashcardSubjects = useMemo(() => {
     const set = new Set<string>();
@@ -196,7 +281,17 @@ export function StudiesHubView({
   const markCard = (status: FlashcardMark) => {
     if (!activeCard) return;
     setMarks((prev) => ({ ...prev, [activeCard.id]: status }));
+    if (status === 'review') {
+      setMissedCard(activeCard);
+      setTutorText(null);
+      setTutorError(null);
+    } else {
+      setMissedCard(null);
+      setTutorText(null);
+      setTutorError(null);
+    }
     setFlipped(false);
+    setShowHint(false);
     setCardIndex((prev) => prev + 1);
   };
 
@@ -204,8 +299,109 @@ export function StudiesHubView({
     setOnlyReviewMode(reviewOnly);
     setCardIndex(0);
     setFlipped(false);
+    setShowHint(false);
+    setMissedCard(null);
+    setTutorText(null);
+    setTutorError(null);
     if (!reviewOnly) {
       setMarks({});
+    }
+  };
+
+  const handleExplainMissed = async () => {
+    if (!missedCard || !aiAvailable || tutorLoading) return;
+    setTutorLoading(true);
+    setTutorError(null);
+    try {
+      const res = await generateAiText({
+        systemPrompt:
+          'Você é um tutor didático conciso em português. Responda em no máximo 3 linhas curtas e diretas, sem markdown pesado.',
+        prompt: `Matéria: ${missedCard.subject}\nPergunta do flashcard: ${missedCard.front}\nResposta correta: ${missedCard.back}\nExplique de forma clara e direta (máximo 3 linhas) por que essa resposta está correta e como memorizar.`,
+        temperature: 0.4,
+        maxOutputTokens: 220,
+      });
+      setTutorText(res.text);
+    } catch (err) {
+      setTutorError(err instanceof Error ? err.message : 'Não foi possível gerar a explicação.');
+    } finally {
+      setTutorLoading(false);
+    }
+  };
+
+  const handleGenerateAiDeck = async () => {
+    if (!aiAvailable || aiGenerating) return;
+    setAiError(null);
+
+    const count = Math.max(5, Math.min(20, Math.round(aiCardCount)));
+    let subject = aiSubject.trim() || 'Estudos';
+    let sourceTitle = 'IA · Assunto';
+    let referenceBody = aiInputText.trim();
+
+    if (aiSourceMode === 'material') {
+      const picked = materialOptions.find((m) => m.id === aiSelectedSourceId) || materialOptions[0];
+      if (!picked || !picked.content) {
+        setAiError('Selecione um material ou anote conteúdo na Lousa/Estudos antes de gerar.');
+        return;
+      }
+      subject = aiSubject.trim() || picked.subject;
+      sourceTitle = `IA · ${picked.title}`;
+      referenceBody = picked.content.slice(0, 7000);
+    } else if (aiSourceMode === 'texto') {
+      if (referenceBody.length < 12) {
+        setAiError('Cole um texto ou resumo com pelo menos 12 caracteres.');
+        return;
+      }
+      sourceTitle = 'IA · Texto colado';
+    } else {
+      if (referenceBody.length < 3) {
+        setAiError('Informe o assunto para gerar o baralho.');
+        return;
+      }
+      sourceTitle = `IA · ${referenceBody.slice(0, 32)}`;
+    }
+
+    setAiGenerating(true);
+    try {
+      const prompt =
+        aiSourceMode === 'assunto'
+          ? `Crie exatamente ${count} flashcards de estudo em português sobre o assunto: "${referenceBody}" (Matéria: ${subject}).`
+          : `Com base no conteúdo abaixo (Matéria: ${subject}), crie exatamente ${count} flashcards de estudo em português cobrindo os conceitos principais:\n\n${referenceBody}`;
+
+      const { data: parsedCards } = await generateAiJson(
+        {
+          systemPrompt:
+            'Responda APENAS com JSON válido no formato {"cards":[{"front":"pergunta objetiva","back":"resposta clara","hint":"dica curta sem entregar a resposta"}]}. Sem texto extra fora do JSON.',
+          prompt,
+          temperature: 0.45,
+          maxOutputTokens: 2400,
+        },
+        (raw) => parseAiFlashcardsJson(raw, subject, sourceTitle, count)
+      );
+
+      if (parsedCards.length === 0) {
+        setAiError('A IA não retornou cartas válidas. Tente detalhar um pouco mais o tema.');
+        return;
+      }
+
+      const stamped: GeneratedFlashcard[] = parsedCards.map((c, idx) => ({
+        ...c,
+        id: `ai_${Date.now()}_${idx}`,
+        isAi: true,
+      }));
+
+      setAiCards((prev) => [...stamped, ...prev]);
+      setSubjectFilter(subject);
+      setOnlyReviewMode(false);
+      setCardIndex(0);
+      setFlipped(false);
+      setShowHint(false);
+      setAiModalOpen(false);
+      setAiInputText('');
+      onNotify?.(`${stamped.length} flashcards gerados em "${subject}"!`);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Erro ao gerar baralho com IA.');
+    } finally {
+      setAiGenerating(false);
     }
   };
 
@@ -253,6 +449,7 @@ export function StudiesHubView({
             setFlashcardsMode(true);
             setCardIndex(0);
             setFlipped(false);
+            setShowHint(false);
           }}
           className={`inline-flex items-center gap-2 px-3.5 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${
             flashcardsMode
@@ -273,25 +470,50 @@ export function StudiesHubView({
       {/* Subtab Content */}
       <div className="flex-1 min-h-0 overflow-hidden">
         {flashcardsMode ? (
-          <div className="h-full overflow-y-auto p-5 sm:p-8 flex flex-col items-center">
-            <div className="w-full max-w-2xl space-y-5">
+          <div className="h-full overflow-y-auto p-4 sm:p-5 flex flex-col items-center">
+            <div className="w-full max-w-2xl space-y-4">
               {/* Header & Filters */}
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-semibold text-[var(--cg-ink)]">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <AccessibleTooltip
+                  content="Gerados automaticamente dos seus materiais ou em 1 clique com IA."
+                  side="right"
+                >
+                  <h2 tabIndex={0} className="text-base font-semibold text-[var(--cg-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cg-accent)] rounded">
                     Revisão Rápida · Flashcards
                   </h2>
-                  <p className="text-xs text-[var(--cg-ink-muted)]">
-                    Gerados automaticamente dos seus materiais e anotações de estudo.
-                  </p>
-                </div>
+                </AccessibleTooltip>
                 <div className="flex flex-wrap items-center gap-2">
+                  <AccessibleTooltip
+                    content={
+                      aiAvailable
+                        ? 'Gerar baralho (5 a 20 cartas) em 1 clique com IA'
+                        : 'Configure GEMINI_API_KEY no servidor para gerar baralhos com IA'
+                    }
+                    side="top"
+                  >
+                    <button
+                      type="button"
+                      disabled={!aiAvailable}
+                      onClick={() => {
+                        setAiError(null);
+                        if (!aiSelectedSourceId && materialOptions[0]) {
+                          setAiSelectedSourceId(materialOptions[0].id);
+                        }
+                        setAiModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Gerar com IA</span>
+                    </button>
+                  </AccessibleTooltip>
                   <select
                     value={subjectFilter}
                     onChange={(e) => {
                       setSubjectFilter(e.target.value);
                       setCardIndex(0);
                       setFlipped(false);
+                      setShowHint(false);
                     }}
                     aria-label="Filtrar matéria dos flashcards"
                     className="px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
@@ -303,28 +525,49 @@ export function StudiesHubView({
                       </option>
                     ))}
                   </select>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShuffleSeed((s) => s + 1);
-                      setCardIndex(0);
-                      setFlipped(false);
-                    }}
-                    title="Embaralhar cartas"
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-                  >
-                    <Shuffle className="w-3.5 h-3.5" />
-                    <span>Embaralhar</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => resetSession(false)}
-                    title="Reiniciar sessão"
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Reiniciar</span>
-                  </button>
+                  <AccessibleTooltip content="Embaralhar cartas" side="top">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShuffleSeed((s) => s + 1);
+                        setCardIndex(0);
+                        setFlipped(false);
+                        setShowHint(false);
+                      }}
+                      aria-label="Embaralhar cartas"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] whitespace-nowrap shrink-0"
+                    >
+                      <Shuffle className="w-3.5 h-3.5" />
+                      <span>Embaralhar</span>
+                    </button>
+                  </AccessibleTooltip>
+                  <AccessibleTooltip content="Reiniciar sessão" side="top">
+                    <button
+                      type="button"
+                      onClick={() => resetSession(false)}
+                      aria-label="Reiniciar sessão"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] whitespace-nowrap shrink-0"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Reiniciar</span>
+                    </button>
+                  </AccessibleTooltip>
+                  {aiCards.length > 0 && (
+                    <AccessibleTooltip content="Limpar baralhos gerados localmente por IA" side="top">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAiCards([]);
+                          setSubjectFilter('all');
+                          setCardIndex(0);
+                        }}
+                        aria-label="Limpar baralhos IA"
+                        className="inline-flex items-center gap-1 px-2 py-1.5 text-xs rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-rose-300/80 hover:text-rose-200 whitespace-nowrap shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </AccessibleTooltip>
+                  )}
                 </div>
               </div>
 
@@ -357,25 +600,33 @@ export function StudiesHubView({
 
               {/* Deck Body */}
               {allFlashcards.length === 0 ? (
-                <div className="p-10 rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] text-center space-y-3">
+                <div className="p-8 rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] text-center space-y-3">
                   <Layers className="w-8 h-8 mx-auto text-[var(--cg-ink-muted)] opacity-60" />
                   <div className="text-sm font-medium text-[var(--cg-ink)]">
                     Nenhum flashcard disponível ainda
                   </div>
-                  <p className="text-xs text-[var(--cg-ink-muted)] max-w-md mx-auto">
-                    Crie anotações em Materiais com títulos, resumos ou tópicos no formato
-                    &ldquo;Conceito: explicação&rdquo; para gerar flashcards automaticamente.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFlashcardsMode(false);
-                      onSelectSubTab('materiais');
-                    }}
-                    className="px-3.5 py-2 rounded-xl bg-[var(--cg-accent)] text-white text-xs font-medium"
-                  >
-                    Ir para Materiais
-                  </button>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    {aiAvailable && (
+                      <button
+                        type="button"
+                        onClick={() => setAiModalOpen(true)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--cg-accent)] text-white text-xs font-semibold cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>Gerar com IA</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFlashcardsMode(false);
+                        onSelectSubTab('materiais');
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] text-xs font-medium cursor-pointer"
+                    >
+                      Ir para Materiais
+                    </button>
+                  </div>
                 </div>
               ) : !activeCard ? (
                 <div className="p-8 rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] text-center space-y-4">
@@ -410,31 +661,68 @@ export function StudiesHubView({
                   </div>
                 </div>
               ) : (
-                <div className="space-y-4">
+                <div className="space-y-3">
                   {/* Flip Card */}
-                  <button
-                    type="button"
+                  <div
+                    role="button"
+                    tabIndex={0}
                     onClick={() => setFlipped((v) => !v)}
-                    className={`w-full min-h-[260px] p-6 sm:p-8 rounded-2xl border text-left transition-all duration-200 flex flex-col justify-between shadow-xl ${
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setFlipped((v) => !v);
+                      }
+                    }}
+                    className={`w-full min-h-[250px] p-6 sm:p-8 rounded-2xl border text-left transition-all duration-200 flex flex-col justify-between shadow-xl cursor-pointer ${
                       flipped
                         ? 'bg-[#111927] border-[var(--cg-accent)]/60'
                         : 'bg-[var(--cg-surface)] border-[var(--cg-border)] hover:border-[var(--cg-accent)]/50'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="px-2 py-0.5 rounded-full bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium">
-                        {activeCard.subject}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded-full bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium">
+                          {activeCard.subject}
+                        </span>
+                        {activeCard.isAi && (
+                          <span className="px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-400/30 text-violet-300 text-[10px] font-semibold">
+                            IA
+                          </span>
+                        )}
+                      </div>
                       <span className="font-mono uppercase tracking-wider text-[10px] text-[var(--cg-ink-muted)]">
                         {flipped ? 'Verso · Resposta' : 'Frente · Pergunta'}
                       </span>
                     </div>
 
-                    <div className="my-6 text-center px-2">
+                    <div className="my-5 text-center px-2 space-y-3">
                       {!flipped ? (
-                        <div className="text-lg sm:text-xl font-semibold text-[var(--cg-ink)] leading-snug">
-                          {activeCard.front}
-                        </div>
+                        <>
+                          <div className="text-lg sm:text-xl font-semibold text-[var(--cg-ink)] leading-snug">
+                            {activeCard.front}
+                          </div>
+                          {activeCard.hint && (
+                            <div className="pt-1">
+                              {showHint ? (
+                                <p className="inline-block px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200">
+                                  Dica: {activeCard.hint}
+                                </p>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setShowHint(true);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-[11px] text-amber-300 transition-colors cursor-pointer"
+                                >
+                                  <Lightbulb className="w-3 h-3" />
+                                  <span>Ver dica</span>
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </>
                       ) : (
                         <div className="text-sm sm:text-base text-[var(--cg-ink)] whitespace-pre-line leading-relaxed">
                           {activeCard.back}
@@ -449,28 +737,223 @@ export function StudiesHubView({
                         <span>{flipped ? 'Ver frente' : 'Virar carta'}</span>
                       </span>
                     </div>
-                  </button>
+                  </div>
 
                   {/* Action Controls */}
                   <div className="grid grid-cols-2 gap-3">
                     <button
                       type="button"
                       onClick={() => markCard('review')}
-                      className="py-2.5 px-4 rounded-xl border border-amber-400/35 bg-amber-500/12 text-amber-300 hover:bg-amber-500/20 text-xs font-semibold transition-colors"
+                      className="py-2.5 px-4 rounded-xl border border-amber-400/35 bg-amber-500/12 text-amber-300 hover:bg-amber-500/20 text-xs font-semibold transition-colors cursor-pointer"
                     >
                       Revisar
                     </button>
                     <button
                       type="button"
                       onClick={() => markCard('remembered')}
-                      className="py-2.5 px-4 rounded-xl border border-emerald-400/35 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 text-xs font-semibold transition-colors"
+                      className="py-2.5 px-4 rounded-xl border border-emerald-400/35 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 text-xs font-semibold transition-colors cursor-pointer"
                     >
                       Lembrei
                     </button>
                   </div>
                 </div>
               )}
+
+              {/* Quick Tutor Strip on Review Miss */}
+              {missedCard && aiAvailable && (
+                <div className="p-3 rounded-xl bg-[var(--cg-surface)] border border-amber-400/35 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs text-amber-200 truncate">
+                      Errou: <strong className="text-[var(--cg-ink)]">{missedCard.front}</strong>
+                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <AccessibleTooltip
+                        content="Abrir explicação rápida (máx. 3 linhas) do porquê da resposta correta"
+                        side="top"
+                      >
+                        <button
+                          type="button"
+                          disabled={tutorLoading}
+                          onClick={handleExplainMissed}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-xs font-semibold text-amber-200 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                        >
+                          {tutorLoading ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <Sparkles className="w-3 h-3" />
+                          )}
+                          <span>Explicar</span>
+                        </button>
+                      </AccessibleTooltip>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMissedCard(null);
+                          setTutorText(null);
+                          setTutorError(null);
+                        }}
+                        aria-label="Fechar tutor"
+                        className="p-1 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  {tutorText && (
+                    <p className="text-xs text-[var(--cg-ink)] leading-relaxed border-t border-[var(--cg-border)] pt-2 whitespace-pre-line">
+                      {tutorText}
+                    </p>
+                  )}
+                  {tutorError && (
+                    <p className="text-xs text-rose-300 border-t border-[var(--cg-border)] pt-2">
+                      {tutorError}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
+
+            {/* 1-Click AI Deck Generator Modal */}
+            {aiModalOpen && (
+              <div
+                onClick={() => !aiGenerating && setAiModalOpen(false)}
+                className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+              >
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-lg rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] p-5 space-y-3.5 shadow-2xl"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-[var(--cg-ink)]">
+                      <Sparkles className="w-4 h-4 text-[var(--cg-accent-text)]" />
+                      <span>Gerar Flashcards com IA</span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={aiGenerating}
+                      onClick={() => setAiModalOpen(false)}
+                      aria-label="Fechar"
+                      className="p-1 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        ['assunto', 'Assunto'],
+                        ['texto', 'Colar Texto'],
+                        ['material', 'Material / Lousa'],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setAiSourceMode(id)}
+                        className={`py-1.5 px-2 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                          aiSourceMode === id
+                            ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)] text-[var(--cg-accent-text)]'
+                            : 'bg-[var(--cg-bg)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <label className="sm:col-span-2 space-y-1 text-xs">
+                      <span className="text-[var(--cg-ink-muted)] block">Matéria</span>
+                      <input
+                        type="text"
+                        value={aiSubject}
+                        onChange={(e) => setAiSubject(e.target.value)}
+                        placeholder="Ex: Biologia, História..."
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] text-xs"
+                      />
+                    </label>
+                    <label className="space-y-1 text-xs">
+                      <span className="text-[var(--cg-ink-muted)] block">
+                        Cartas ({aiCardCount})
+                      </span>
+                      <input
+                        type="range"
+                        min={5}
+                        max={20}
+                        value={aiCardCount}
+                        onChange={(e) => setAiCardCount(Number(e.target.value))}
+                        className="w-full accent-[var(--cg-accent)] mt-1.5"
+                      />
+                    </label>
+                  </div>
+
+                  {aiSourceMode === 'material' ? (
+                    <label className="block space-y-1 text-xs">
+                      <span className="text-[var(--cg-ink-muted)] block">Material ou Lousa</span>
+                      <select
+                        value={aiSelectedSourceId}
+                        onChange={(e) => setAiSelectedSourceId(e.target.value)}
+                        className="w-full px-2.5 py-2 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] text-xs"
+                      >
+                        {materialOptions.length === 0 ? (
+                          <option value="">Nenhum material ou lousa salvo</option>
+                        ) : (
+                          materialOptions.map((opt) => (
+                            <option key={opt.id} value={opt.id}>
+                              {opt.label}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    </label>
+                  ) : (
+                    <label className="block space-y-1 text-xs">
+                      <span className="text-[var(--cg-ink-muted)] block">
+                        {aiSourceMode === 'assunto' ? 'Assunto / Tópico' : 'Conteúdo para transformar'}
+                      </span>
+                      <textarea
+                        rows={aiSourceMode === 'texto' ? 5 : 2}
+                        value={aiInputText}
+                        onChange={(e) => setAiInputText(e.target.value)}
+                        placeholder={
+                          aiSourceMode === 'assunto'
+                            ? 'Ex: Fotossíntese e ciclo de Calvin'
+                            : 'Cole aqui seus apontamentos ou resumo...'
+                        }
+                        className="w-full px-2.5 py-2 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] text-xs resize-none"
+                      />
+                    </label>
+                  )}
+
+                  {aiError && <p className="text-xs text-rose-300">{aiError}</p>}
+
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={aiGenerating}
+                      onClick={() => setAiModalOpen(false)}
+                      className="px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={aiGenerating || !aiAvailable}
+                      onClick={handleGenerateAiDeck}
+                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      {aiGenerating ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" />
+                      )}
+                      <span>{aiGenerating ? 'Gerando...' : `Gerar ${aiCardCount} cartas`}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <>

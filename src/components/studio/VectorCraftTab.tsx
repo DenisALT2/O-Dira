@@ -35,6 +35,7 @@ import {
   Layers,
   Lock,
   Magnet,
+  Maximize2,
   Minus,
   MousePointer2,
   PenLine,
@@ -78,6 +79,7 @@ import {
   type ResizeHandle,
   type SnapGuide,
 } from '../../utils/studioLogic';
+import { computeArtboardFit, computePointerZoomPan } from '../../utils/visualLogic';
 import { triggerFileDownload } from '../../store/vaultDb';
 import { triggerBlobDownload } from '../../store/blobDb';
 import { generateId } from '../../utils/vaultLogic';
@@ -355,17 +357,24 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
   }, []);
 
   const fitSize = useMemo(() => {
-    const pad = hostSize.w < 460 ? 14 : 28;
-    const availW = Math.max(120, hostSize.w - pad * 2);
-    const availH = Math.max(120, hostSize.h - pad * 2);
-    const pw = Math.max(1, project.width);
-    const ph = Math.max(1, project.height);
-    const scale = Math.min(availW / pw, availH / ph);
+    const fit = computeArtboardFit({
+      viewportWidth: hostSize.w,
+      viewportHeight: hostSize.h,
+      artboardWidth: project.width,
+      artboardHeight: project.height,
+      fillRatio: 0.8,
+    });
     return {
-      w: Math.max(100, Math.floor(pw * scale)),
-      h: Math.max(100, Math.floor(ph * scale)),
+      w: fit.width,
+      h: fit.height,
+      scale: fit.scale,
     };
   }, [hostSize.w, hostSize.h, project.width, project.height]);
+
+  useEffect(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  }, [project.id, project.width, project.height]);
 
   const dragRef = useRef<
     | {
@@ -733,6 +742,12 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
         e.preventDefault();
         if (e.shiftKey) redo();
         else undo();
+        return;
+      }
+      if (mod && key === '0') {
+        e.preventDefault();
+        setZoom(1);
+        setPan({ x: 0, y: 0 });
         return;
       }
       if (mod && key === 'y') {
@@ -1558,15 +1573,35 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-[11px] text-[var(--cg-ink-muted)]">
               <span>Paleta</span>
-              <label className="flex items-center gap-1 cursor-pointer" title="Cor de fundo">
-                <span className="text-[10px]">Fundo</span>
-                <input
-                  type="color"
-                  value={project.bgColor || '#121720'}
-                  onChange={(e) => onUpdate({ bgColor: e.target.value })}
-                  className="w-5 h-4 bg-transparent border-0 cursor-pointer"
-                />
-              </label>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdate({
+                      bgColor: project.bgColor === 'transparent' ? '#FFFFFF' : 'transparent',
+                    })
+                  }
+                  className={`px-1.5 py-0.5 rounded border text-[10px] ${
+                    project.bgColor === 'transparent'
+                      ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                      : 'border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-white'
+                  }`}
+                >
+                  {project.bgColor === 'transparent' ? 'Transp.' : 'Fundo'}
+                </button>
+                <label className="flex items-center gap-1 cursor-pointer" title="Cor de fundo">
+                  <input
+                    type="color"
+                    value={
+                      project.bgColor && project.bgColor !== 'transparent' && project.bgColor !== 'none'
+                        ? project.bgColor
+                        : '#FFFFFF'
+                    }
+                    onChange={(e) => onUpdate({ bgColor: e.target.value })}
+                    className="w-5 h-4 bg-transparent border-0 cursor-pointer"
+                  />
+                </label>
+              </div>
             </div>
             <div className="grid grid-cols-5 gap-2 w-fit">
               {project.vectorSwatches.map((hex) => (
@@ -2174,20 +2209,18 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
           const host = artboardHostRef.current ?? stageRef.current;
           if (!host) return;
           const rect = host.getBoundingClientRect();
-          const cx = rect.left + rect.width / 2;
-          const cy = rect.top + rect.height / 2;
-          const mx = e.clientX - cx;
-          const my = e.clientY - cy;
-          const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
-          const nextZoom = Math.max(0.25, Math.min(4, Number((zoom * factor).toFixed(3))));
+          const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+          const nextZoom = Math.max(0.25, Math.min(5, Number((zoom * factor).toFixed(3))));
           if (nextZoom === zoom) return;
-          const wx = (mx - pan.x) / zoom;
-          const wy = (my - pan.y) / zoom;
-          setZoom(nextZoom);
-          setPan({
-            x: Math.round(mx - wx * nextZoom),
-            y: Math.round(my - wy * nextZoom),
+          const nextPan = computePointerZoomPan({
+            offsetFromCenterX: e.clientX - (rect.left + rect.width / 2),
+            offsetFromCenterY: e.clientY - (rect.top + rect.height / 2),
+            currentZoom: zoom,
+            nextZoom,
+            currentPan: pan,
           });
+          setZoom(nextZoom);
+          setPan({ x: Math.round(nextPan.x), y: Math.round(nextPan.y) });
         }}
         className="flex-1 flex flex-col items-center justify-between p-3 sm:p-4 bg-[#090C10] relative overflow-hidden"
       >
@@ -2395,8 +2428,19 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
               height: `${fitSize.h}px`,
               transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
               transformOrigin: 'center center',
+              border: '1.5px solid rgba(255, 255, 255, 0.34)',
+              boxShadow: '0 22px 60px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(15, 23, 42, 0.9)',
+              ...(!project.bgColor || project.bgColor === 'transparent' || project.bgColor === 'none'
+                ? {
+                    backgroundColor: '#E2E8F0',
+                    backgroundImage:
+                      'linear-gradient(45deg, #CBD5E1 25%, transparent 25%), linear-gradient(-45deg, #CBD5E1 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #CBD5E1 75%), linear-gradient(-45deg, transparent 75%, #CBD5E1 75%)',
+                    backgroundSize: '20px 20px',
+                    backgroundPosition: '0 0, 0 10px, 10px -10px, -10px 0px',
+                  }
+                : { backgroundColor: project.bgColor }),
             }}
-            className="relative shrink-0"
+            className="relative shrink-0 rounded-md overflow-visible"
           >
             <svg
               ref={svgRef}
@@ -2409,10 +2453,7 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
               onDoubleClick={() => {
                 if (tool === 'pen' && penPoints.length >= 2) finishPenPath(false);
               }}
-              className={`block w-full h-full rounded-xl border border-white/15 shadow-2xl touch-none overflow-visible ${cursorClass}`}
-              style={{
-                backgroundColor: project.bgColor,
-              }}
+              className={`block w-full h-full touch-none overflow-visible ${cursorClass}`}
             >
               {/* Background grid pattern */}
               <defs>
@@ -2440,7 +2481,7 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
                 y={0}
                 width={project.width}
                 height={project.height}
-                fill={project.bgColor}
+                fill={!project.bgColor || project.bgColor === 'transparent' || project.bgColor === 'none' ? 'transparent' : project.bgColor}
               />
               {showGrid && (
                 <rect
@@ -3071,15 +3112,27 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
 
         {/* Bottom compact zoom & selection bar */}
         <div className="z-10 flex items-center gap-2 text-[11px] font-mono text-[var(--cg-ink-muted)]">
-          <div className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)]">
+          <div className="flex items-center gap-1 px-2 py-1 rounded-xl bg-[var(--cg-surface)]/95 border border-[var(--cg-border)] shadow-lg">
             <button
               type="button"
-              onClick={() => setZoom((z) => Math.max(0.25, +(z - 0.15).toFixed(2)))}
+              onClick={() => setZoom((z) => Math.max(0.25, +(z / 1.15).toFixed(2)))}
               title="Diminuir zoom"
               aria-label="Diminuir zoom"
-              className="p-1 hover:text-white"
+              className="p-1 rounded hover:text-white hover:bg-white/[0.06]"
             >
-              <ZoomOut className="w-3 h-3" />
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <span className="px-1.5 tabular-nums text-[var(--cg-ink)]">
+              {Math.round(fitSize.scale * zoom * 100)}%
+            </span>
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.min(5, +(z * 1.15).toFixed(2)))}
+              title="Aumentar zoom"
+              aria-label="Aumentar zoom"
+              className="p-1 rounded hover:text-white hover:bg-white/[0.06]"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
@@ -3087,20 +3140,16 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
                 setZoom(1);
                 setPan({ x: 0, y: 0 });
               }}
-              title="Ajustar (0)"
-              className="px-1.5 tabular-nums hover:text-white"
+              title="Ajustar à tela (Ctrl+0)"
+              aria-label="Ajustar à tela"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[10px] font-sans text-[var(--cg-ink)]"
             >
-              {Math.round(zoom * 100)}%
+              <Maximize2 className="w-3 h-3" />
+              <span>Ajustar</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.min(3, +(z + 0.15).toFixed(2)))}
-              title="Aumentar zoom"
-              aria-label="Aumentar zoom"
-              className="p-1 hover:text-white"
-            >
-              <ZoomIn className="w-3 h-3" />
-            </button>
+            <span className="hidden sm:inline text-[10px] opacity-65 px-1">
+              {project.width}×{project.height}
+            </span>
           </div>
           {selectedIds.length > 0 && (
             <span className="hidden sm:inline tabular-nums">

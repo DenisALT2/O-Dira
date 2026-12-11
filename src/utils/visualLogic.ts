@@ -39,18 +39,18 @@ export const MANNEQUIN_JOINT_META: Record<
 > = {
   neck: { label: 'Pescoço & Cabeça', min: [-0.7, -1.2, -0.5], max: [0.8, 1.2, 0.5], dragAxisOrder: ['y', 'x'] },
   spine: { label: 'Tronco / Coluna', min: [-0.65, -1.1, -0.55], max: [0.95, 1.1, 0.55], dragAxisOrder: ['y', 'x'] },
-  leftShoulder: { label: 'Ombro Esquerdo', min: [-2.7, -1.6, -0.5], max: [2.4, 1.6, 2.8], dragAxisOrder: ['y', 'x'] },
-  leftElbow: { label: 'Cotovelo Esquerdo', min: [-2.55, -0.4, -0.4], max: [0.2, 0.4, 0.6], dragAxisOrder: ['y', 'x'] },
+  leftShoulder: { label: 'Ombro Esquerdo', min: [-2.8, -1.6, -0.45], max: [1.8, 1.6, 2.85], dragAxisOrder: ['y', 'x'] },
+  leftElbow: { label: 'Cotovelo Esquerdo', min: [-2.55, -0.35, -0.25], max: [0, 0.35, 0.25], dragAxisOrder: ['y', 'x'] },
   leftWrist: { label: 'Punho Esquerdo', min: [-1.2, -1.1, -1.1], max: [1.2, 1.1, 1.1], dragAxisOrder: ['y', 'x'] },
-  rightShoulder: { label: 'Ombro Direito', min: [-2.7, -1.6, -2.8], max: [2.4, 1.6, 0.5], dragAxisOrder: ['y', 'x'] },
-  rightElbow: { label: 'Cotovelo Direito', min: [-2.55, -0.4, -0.6], max: [0.2, 0.4, 0.4], dragAxisOrder: ['y', 'x'] },
+  rightShoulder: { label: 'Ombro Direito', min: [-2.8, -1.6, -2.85], max: [1.8, 1.6, 0.45], dragAxisOrder: ['y', 'x'] },
+  rightElbow: { label: 'Cotovelo Direito', min: [-2.55, -0.35, -0.25], max: [0, 0.35, 0.25], dragAxisOrder: ['y', 'x'] },
   rightWrist: { label: 'Punho Direito', min: [-1.2, -1.1, -1.1], max: [1.2, 1.1, 1.1], dragAxisOrder: ['y', 'x'] },
-  leftHip: { label: 'Quadril / Coxa Esq.', min: [-1.8, -0.9, -0.4], max: [2.1, 0.9, 1.3], dragAxisOrder: ['y', 'x'] },
-  leftKnee: { label: 'Joelho Esquerdo', min: [-2.45, -0.25, -0.25], max: [0.3, 0.25, 0.25], dragAxisOrder: ['y', 'x'] },
-  leftAnkle: { label: 'Tornozelo Esquerdo', min: [-0.95, -0.5, -0.5], max: [0.95, 0.5, 0.5], dragAxisOrder: ['y', 'x'] },
-  rightHip: { label: 'Quadril / Coxa Dir.', min: [-1.8, -0.9, -1.3], max: [2.1, 0.9, 0.4], dragAxisOrder: ['y', 'x'] },
-  rightKnee: { label: 'Joelho Direito', min: [-2.45, -0.25, -0.25], max: [0.3, 0.25, 0.25], dragAxisOrder: ['y', 'x'] },
-  rightAnkle: { label: 'Tornozelo Direito', min: [-0.95, -0.5, -0.5], max: [0.95, 0.5, 0.5], dragAxisOrder: ['y', 'x'] },
+  leftHip: { label: 'Quadril / Coxa Esq.', min: [-2.05, -0.9, -0.35], max: [1.65, 0.9, 1.45], dragAxisOrder: ['y', 'x'] },
+  leftKnee: { label: 'Joelho Esquerdo', min: [0, -0.2, -0.2], max: [2.45, 0.2, 0.2], dragAxisOrder: ['y', 'x'] },
+  leftAnkle: { label: 'Tornozelo Esquerdo', min: [-0.95, -0.45, -0.45], max: [0.95, 0.45, 0.45], dragAxisOrder: ['y', 'x'] },
+  rightHip: { label: 'Quadril / Coxa Dir.', min: [-2.05, -0.9, -1.45], max: [1.65, 0.9, 0.35], dragAxisOrder: ['y', 'x'] },
+  rightKnee: { label: 'Joelho Direito', min: [0, -0.2, -0.2], max: [2.45, 0.2, 0.2], dragAxisOrder: ['y', 'x'] },
+  rightAnkle: { label: 'Tornozelo Direito', min: [-0.95, -0.45, -0.45], max: [0.95, 0.45, 0.45], dragAxisOrder: ['y', 'x'] },
 };
 
 export function clampMannequinJoint(
@@ -70,6 +70,86 @@ export function clampMannequinJoint(
     Math.max(limits.min[1], Math.min(limits.max[1], euler[1])),
     Math.max(limits.min[2], Math.min(limits.max[2], euler[2])),
   ];
+}
+
+export function mirrorPoseJoints(
+  joints: Record<string, [number, number, number]>
+): Record<string, [number, number, number]> {
+  const next: Record<string, [number, number, number]> = {};
+  const pairs: Array<[string, string]> = [
+    ['leftShoulder', 'rightShoulder'],
+    ['leftElbow', 'rightElbow'],
+    ['leftWrist', 'rightWrist'],
+    ['leftHip', 'rightHip'],
+    ['leftKnee', 'rightKnee'],
+    ['leftAnkle', 'rightAnkle'],
+  ];
+  if (joints.neck) {
+    next.neck = clampMannequinJoint('neck', [joints.neck[0], -joints.neck[1], -joints.neck[2]]);
+  }
+  if (joints.spine) {
+    next.spine = clampMannequinJoint('spine', [joints.spine[0], -joints.spine[1], -joints.spine[2]]);
+  }
+  for (const [lKey, rKey] of pairs) {
+    const l = joints[lKey] || [0, 0, 0];
+    const r = joints[rKey] || [0, 0, 0];
+    next[lKey] = clampMannequinJoint(lKey, [r[0], -r[1], -r[2]]);
+    next[rKey] = clampMannequinJoint(rKey, [l[0], -l[1], -l[2]]);
+  }
+  return next;
+}
+
+export interface ArtboardFitResult {
+  scale: number;
+  width: number;
+  height: number;
+  percent: number;
+}
+
+/**
+ * Calculates proportional display size and CSS scale factor so an artboard
+ * occupies ~75%-85% (default 80%) of the usable central editor viewport.
+ */
+export function computeArtboardFit(params: {
+  viewportWidth: number;
+  viewportHeight: number;
+  artboardWidth: number;
+  artboardHeight: number;
+  fillRatio?: number;
+  minSize?: number;
+}): ArtboardFitResult {
+  const fill = Math.max(0.4, Math.min(0.95, params.fillRatio ?? 0.8));
+  const minSize = params.minSize ?? 120;
+  const vw = Math.max(minSize, params.viewportWidth);
+  const vh = Math.max(minSize, params.viewportHeight);
+  const aw = Math.max(1, params.artboardWidth);
+  const ah = Math.max(1, params.artboardHeight);
+  const availW = vw * fill;
+  const availH = vh * fill;
+  const scale = Math.min(availW / aw, availH / ah);
+  return {
+    scale,
+    width: Math.max(minSize, Math.round(aw * scale)),
+    height: Math.max(minSize, Math.round(ah * scale)),
+    percent: Math.max(1, Math.round(scale * 100)),
+  };
+}
+
+/**
+ * Computes new pan offset when zooming around a cursor point relative to viewport center.
+ */
+export function computePointerZoomPan(params: {
+  offsetFromCenterX: number;
+  offsetFromCenterY: number;
+  currentZoom: number;
+  nextZoom: number;
+  currentPan: { x: number; y: number };
+}): { x: number; y: number } {
+  const ratio = params.nextZoom / Math.max(0.01, params.currentZoom);
+  return {
+    x: params.offsetFromCenterX - (params.offsetFromCenterX - params.currentPan.x) * ratio,
+    y: params.offsetFromCenterY - (params.offsetFromCenterY - params.currentPan.y) * ratio,
+  };
 }
 
 /**
@@ -241,27 +321,27 @@ export const MANNEQUIN_BODY_PRESETS: Record<
   neutro: {
     neck: [0, 0, 0],
     spine: [0, 0, 0],
-    leftShoulder: [0, 0, 0.14],
-    leftElbow: [0, 0, 0.12],
+    leftShoulder: [-0.05, 0, 0.14],
+    leftElbow: [-0.14, 0, 0],
     leftWrist: [0, 0, 0],
-    rightShoulder: [0, 0, -0.14],
-    rightElbow: [0, 0, -0.12],
+    rightShoulder: [-0.05, 0, -0.14],
+    rightElbow: [-0.14, 0, 0],
     rightWrist: [0, 0, 0],
-    leftHip: [0, 0, 0.04],
-    leftKnee: [0, 0, 0],
-    leftAnkle: [0, 0, 0],
-    rightHip: [0, 0, -0.04],
-    rightKnee: [0, 0, 0],
-    rightAnkle: [0, 0, 0],
+    leftHip: [-0.03, 0, 0.04],
+    leftKnee: [0.04, 0, 0],
+    leftAnkle: [-0.01, 0, 0],
+    rightHip: [-0.03, 0, -0.04],
+    rightKnee: [0.04, 0, 0],
+    rightAnkle: [-0.01, 0, 0],
   },
   heroico: {
     neck: [0.05, -0.22, 0],
     spine: [-0.08, 0.14, 0],
     leftShoulder: [0.18, 0, 0.35],
-    leftElbow: [-0.65, 0, 0.2],
+    leftElbow: [-0.65, 0, 0.06],
     leftWrist: [0, 0, 0.1],
     rightShoulder: [-0.28, 0.1, -0.45],
-    rightElbow: [-0.85, 0, -0.18],
+    rightElbow: [-0.85, 0, -0.06],
     rightWrist: [0, 0, -0.12],
     leftHip: [-0.24, 0.08, 0.14],
     leftKnee: [0.32, 0, 0],
@@ -273,17 +353,17 @@ export const MANNEQUIN_BODY_PRESETS: Record<
   corrida: {
     neck: [0.12, 0, 0],
     spine: [0.22, 0.16, 0],
-    leftShoulder: [-0.75, 0, 0.14],
+    leftShoulder: [0.62, 0, 0.14],
     leftElbow: [-1.15, 0, 0],
     leftWrist: [0, 0, 0],
-    rightShoulder: [0.68, 0, -0.14],
+    rightShoulder: [-0.75, 0, -0.14],
     rightElbow: [-1.1, 0, 0],
     rightWrist: [0, 0, 0],
-    leftHip: [0.78, 0, 0.04],
-    leftKnee: [-0.92, 0, 0],
+    leftHip: [-0.78, 0, 0.04],
+    leftKnee: [0.92, 0, 0],
     leftAnkle: [0.2, 0, 0],
-    rightHip: [-0.68, 0, -0.04],
-    rightKnee: [-0.45, 0, 0],
+    rightHip: [0.68, 0, -0.04],
+    rightKnee: [0.55, 0, 0],
     rightAnkle: [-0.2, 0, 0],
   },
   guarda: {
@@ -295,30 +375,116 @@ export const MANNEQUIN_BODY_PRESETS: Record<
     rightShoulder: [-0.78, -0.35, -0.18],
     rightElbow: [-1.45, 0, 0],
     rightWrist: [-0.15, 0, 0],
-    leftHip: [0.42, 0.15, 0.16],
-    leftKnee: [-0.52, 0, 0],
+    leftHip: [-0.42, 0.15, 0.16],
+    leftKnee: [0.52, 0, 0],
     leftAnkle: [0.12, 0, 0],
-    rightHip: [-0.32, -0.15, -0.16],
-    rightKnee: [-0.38, 0, 0],
+    rightHip: [0.32, -0.15, -0.16],
+    rightKnee: [0.38, 0, 0],
     rightAnkle: [0.1, 0, 0],
   },
   sentado: {
     neck: [0.06, 0, 0],
     spine: [-0.06, 0, 0],
-    leftShoulder: [0.2, 0, 0.2],
-    leftElbow: [-0.7, 0, 0.12],
+    leftShoulder: [-0.25, 0, 0.18],
+    leftElbow: [-0.72, 0, 0],
     leftWrist: [0, 0, 0],
-    rightShoulder: [0.2, 0, -0.2],
-    rightElbow: [-0.7, 0, -0.12],
+    rightShoulder: [-0.25, 0, -0.18],
+    rightElbow: [-0.72, 0, 0],
     rightWrist: [0, 0, 0],
-    leftHip: [1.45, 0, 0.12],
-    leftKnee: [-1.42, 0, 0],
+    leftHip: [-1.48, 0, 0.12],
+    leftKnee: [1.45, 0, 0],
     leftAnkle: [0.05, 0, 0],
-    rightHip: [1.45, 0, -0.12],
-    rightKnee: [-1.42, 0, 0],
+    rightHip: [-1.48, 0, -0.12],
+    rightKnee: [1.45, 0, 0],
     rightAnkle: [0.05, 0, 0],
   },
 };
+
+export type MocapPreset = 'none' | 'idle' | 'walk' | 'run' | 'jump' | 'combat' | '67';
+
+export function computeMocapJoints(
+  preset: MocapPreset,
+  phasePct: number
+): Record<string, [number, number, number]> {
+  const safePhase = Number.isFinite(phasePct) ? phasePct : 0;
+  const t = (safePhase / 100) * Math.PI * 2;
+  const s = Math.sin(t);
+  const c = Math.cos(t);
+  const base = structuredClone(MANNEQUIN_BODY_PRESETS.neutro);
+
+  if (preset === 'idle') {
+    base.spine = [0.05 * s, 0.08 * c, 0];
+    base.neck = [-0.04 * s, 0.1 * s, 0];
+    base.leftShoulder = [-0.06 + 0.06 * s, 0, 0.16 + 0.04 * c];
+    base.rightShoulder = [-0.06 - 0.06 * s, 0, -0.16 - 0.04 * c];
+  } else if (preset === 'walk') {
+    base.spine = [0.08, 0.12 * s, 0];
+    base.leftHip = [-0.55 * s, 0, 0.03];
+    base.rightHip = [0.55 * s, 0, -0.03];
+    base.leftKnee = [Math.max(0.05, 0.75 * c), 0, 0];
+    base.rightKnee = [Math.max(0.05, -0.75 * c), 0, 0];
+    base.leftShoulder = [0.45 * s, 0, 0.12];
+    base.rightShoulder = [-0.45 * s, 0, -0.12];
+    base.leftElbow = [-0.45 - Math.max(0, 0.35 * s), 0, 0];
+    base.rightElbow = [-0.45 - Math.max(0, -0.35 * s), 0, 0];
+  } else if (preset === 'run') {
+    base.spine = [0.28, 0.2 * s, 0];
+    base.leftHip = [-0.95 * s, 0, 0.04];
+    base.rightHip = [0.95 * s, 0, -0.04];
+    base.leftKnee = [Math.max(0.15, 1.25 * c), 0, 0];
+    base.rightKnee = [Math.max(0.15, -1.25 * c), 0, 0];
+    base.leftShoulder = [0.85 * s, 0, 0.15];
+    base.rightShoulder = [-0.85 * s, 0, -0.15];
+    base.leftElbow = [-1.25, 0, 0];
+    base.rightElbow = [-1.25, 0, 0];
+  } else if (preset === 'jump') {
+    const air = Math.max(0, Math.sin((safePhase / 100) * Math.PI));
+    base.spine = [0.18 * (1 - air) - 0.1 * air, 0, 0];
+    base.leftHip = [-0.65 * air - 0.35 * (1 - air), 0, 0.12];
+    base.rightHip = [-0.55 * air - 0.35 * (1 - air), 0, -0.12];
+    base.leftKnee = [1.1 * air + 0.65 * (1 - air), 0, 0];
+    base.rightKnee = [0.95 * air + 0.65 * (1 - air), 0, 0];
+    base.leftShoulder = [-1.6 * air + 0.3 * (1 - air), 0, 0.35];
+    base.rightShoulder = [-1.6 * air + 0.3 * (1 - air), 0, -0.35];
+  } else if (preset === 'combat') {
+    base.spine = [0.18, -0.45 + 0.35 * s, 0];
+    base.neck = [0, 0.35 - 0.2 * s, 0];
+    base.leftShoulder = [-0.95 - 0.5 * Math.max(0, s), 0.2, 0.3];
+    base.leftElbow = [-1.2 + 0.7 * Math.max(0, s), 0, 0];
+    base.rightShoulder = [-0.75, -0.25, -0.35];
+    base.rightElbow = [-1.35, 0, 0];
+    base.leftHip = [-0.35, 0, 0.18];
+    base.rightHip = [0.35, 0, -0.18];
+    base.leftKnee = [0.45, 0, 0];
+    base.rightKnee = [0.35, 0, 0];
+  } else if (preset === '67') {
+    const groove = Math.cos(2 * t);
+    base.spine = clampMannequinJoint('spine', [0.06 + 0.05 * groove, 0.14 * s, -0.06 * s]);
+    base.neck = clampMannequinJoint('neck', [0.08 + 0.06 * groove, -0.1 * s, 0.05 * s]);
+    base.leftShoulder = clampMannequinJoint('leftShoulder', [
+      -0.42 - 0.34 * s,
+      0.12,
+      0.28 + 0.08 * s,
+    ]);
+    base.rightShoulder = clampMannequinJoint('rightShoulder', [
+      -0.42 + 0.34 * s,
+      -0.12,
+      -0.28 + 0.08 * s,
+    ]);
+    base.leftElbow = clampMannequinJoint('leftElbow', [-1.38 - 0.34 * s, 0, 0.08]);
+    base.rightElbow = clampMannequinJoint('rightElbow', [-1.38 + 0.34 * s, 0, -0.08]);
+    base.leftWrist = clampMannequinJoint('leftWrist', [-0.2 - 0.18 * c, 1.05, 0.18]);
+    base.rightWrist = clampMannequinJoint('rightWrist', [-0.2 + 0.18 * c, -1.05, -0.18]);
+    base.leftHip = clampMannequinJoint('leftHip', [-0.08 - 0.04 * groove, 0, 0.07]);
+    base.rightHip = clampMannequinJoint('rightHip', [-0.08 - 0.04 * groove, 0, -0.07]);
+    base.leftKnee = clampMannequinJoint('leftKnee', [0.16 + 0.06 * groove, 0, 0]);
+    base.rightKnee = clampMannequinJoint('rightKnee', [0.16 + 0.06 * groove, 0, 0]);
+    base.leftAnkle = clampMannequinJoint('leftAnkle', [-0.08 - 0.02 * groove, 0, 0]);
+    base.rightAnkle = clampMannequinJoint('rightAnkle', [-0.08 - 0.02 * groove, 0, 0]);
+  }
+
+  return base;
+}
 
 export function pushVisualRecentFile(
   list: VisualRecentFile[],

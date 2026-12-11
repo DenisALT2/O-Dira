@@ -10,14 +10,23 @@ import {
   Compass,
   HardDrive,
   Heart,
+  Loader2,
   RotateCcw,
   Search,
   ShoppingBag,
   Sparkles,
   Star,
   Swords,
+  X,
 } from 'lucide-react';
 import { casualSfx } from '../../utils/casualAudio';
+import { generateAiJson, useAiAvailability } from '../../services/aiService';
+import {
+  parsePocketEncounterJson,
+  type ParsedPocketChoice,
+  type ParsedPocketEncounter,
+} from '../../utils/aiJsonLogic';
+import { AccessibleTooltip } from '../ui';
 import {
   KANTO_151,
   ROUTE_MAPS,
@@ -418,17 +427,32 @@ export function PocketRoutesGame({
   const gameRef = useRef(game);
   gameRef.current = game;
   const visualPosRef = useRef({ x: game.playerX, y: game.playerY, stepPhase: 0 });
+  const { available: aiAvailable } = useAiAvailability();
+  const [aiGemmaEnabled, setAiGemmaEnabled] = useState(false);
+  const [aiEncounter, setAiEncounter] = useState<ParsedPocketEncounter | null>(null);
+  const [aiEncounterLoading, setAiEncounterLoading] = useState(false);
+  const aiStepsRef = useRef(0);
+  const aiAbortRef = useRef<AbortController | null>(null);
 
   const onRecordRef = useRef(onRecordDexCaught);
   onRecordRef.current = onRecordDexCaught;
 
   useEffect(() => {
     return () => {
+      aiAbortRef.current?.abort();
       if (vfxTimerRef.current !== null) window.clearTimeout(vfxTimerRef.current);
       for (const id of ballThrowTimersRef.current) window.clearTimeout(id);
       ballThrowTimersRef.current = [];
     };
   }, []);
+
+  useEffect(() => {
+    if (game.battle) {
+      aiAbortRef.current?.abort();
+      setAiEncounter(null);
+      setAiEncounterLoading(false);
+    }
+  }, [game.battle]);
 
   useEffect(() => {
     try {
@@ -478,47 +502,123 @@ export function PocketRoutesGame({
     visualPosRef.current.y = game.playerY;
   }, [game.mapId]);
 
-  const handleStep = useCallback((dx: number, dy: number) => {
-    setGame((prev) => {
-      if (!prev.starterChosen || prev.battle) return prev;
-      const next = movePlayerOnRoute(prev, dx, dy);
-      if (next.battle && !prev.battle) {
-        if (next.battle.kind === 'wild') {
-          const foe = next.battle.enemyParty[0];
-          if (foe && Math.random() < SHINY_CHANCE) {
-            setWildShinyUid(foe.uid);
-            casualSfx.victory();
-            return {
-              ...next,
-              battle: {
-                ...next.battle,
-                log: `✨ Brilho raro! Um ${foe.nickname} SHINY ★ (Nv.${foe.level}) selvagem apareceu!`,
-              },
-            };
-          }
-          setWildShinyUid(null);
-        } else {
-          setWildShinyUid(null);
+  const triggerAiRouteEncounter = useCallback(
+    async (mapId: RouteMapId) => {
+      if (!aiGemmaEnabled || !aiAvailable || aiEncounterLoading) return;
+      aiAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      aiAbortRef.current = ctrl;
+      setAiEncounterLoading(true);
+      try {
+        const routeDef = ROUTE_MAPS[mapId];
+        const prompt = [
+          `Gere 1 evento narrativo rápido de exploração em ${routeDef.name} (bioma ${routeDef.biome}).`,
+          `Ofereça de 2 a 3 escolhas curtas com pequenas recompensas ou custos em moedas (-15 a +35) e cura opcional (0 a 30%).`,
+          `Responda APENAS JSON válido: {"title":"...","description":"máx 2 frases","choices":[{"label":"...","outcomeText":"...","coinsDelta":10,"healPct":0}]}`,
+        ].join('\n');
+
+        const res = await generateAiJson(
+          {
+            prompt,
+            systemPrompt: 'Você narra encontros curtos de aventura em rotas de RPG clássico.',
+            temperature: 0.75,
+            maxOutputTokens: 280,
+            signal: ctrl.signal,
+          },
+          parsePocketEncounterJson
+        );
+
+        if (!ctrl.signal.aborted && res.data && !gameRef.current.battle) {
+          setAiEncounter(res.data);
+          casualSfx.gem();
         }
-        casualSfx.check();
-      } else if (next.mapId !== prev.mapId) {
-        casualSfx.switch();
-      } else if (next.collectedPickups.length > prev.collectedPickups.length) {
-        casualSfx.gem();
-      } else if (next.toast !== prev.toast && next.toast.includes('Centro Pokémon')) {
-        casualSfx.match();
-      } else if (next.playerX !== prev.playerX || next.playerY !== prev.playerY) {
-        visualPosRef.current.stepPhase += 1;
-        casualSfx.move();
+      } catch {
+        // silent offline fallback
+      } finally {
+        if (!ctrl.signal.aborted) setAiEncounterLoading(false);
       }
-      return next;
-    });
+    },
+    [aiGemmaEnabled, aiAvailable, aiEncounterLoading]
+  );
+
+  const handleResolveAiChoice = useCallback((choice: ParsedPocketChoice) => {
+    setGame((prev) => ({
+      ...prev,
+      inventory: {
+        ...prev.inventory,
+        coins: Math.max(0, prev.inventory.coins + choice.coinsDelta),
+      },
+      party:
+        choice.healPct > 0
+          ? prev.party.map((mon) => ({
+              ...mon,
+              hp: Math.min(mon.maxHp, mon.hp + Math.ceil((mon.maxHp * choice.healPct) / 100)),
+            }))
+          : prev.party,
+      toast: choice.outcomeText,
+    }));
+    setAiEncounter(null);
+    casualSfx.match();
   }, []);
+
+  const handleStep = useCallback(
+    (dx: number, dy: number) => {
+      if (aiEncounter) return;
+      let triggeredPeacefulStep = false;
+      let currentMapAfterStep: RouteMapId = gameRef.current.mapId;
+
+      setGame((prev) => {
+        if (!prev.starterChosen || prev.battle) return prev;
+        const next = movePlayerOnRoute(prev, dx, dy);
+        currentMapAfterStep = next.mapId;
+        if (next.battle && !prev.battle) {
+          if (next.battle.kind === 'wild') {
+            const foe = next.battle.enemyParty[0];
+            if (foe && Math.random() < SHINY_CHANCE) {
+              setWildShinyUid(foe.uid);
+              casualSfx.victory();
+              return {
+                ...next,
+                battle: {
+                  ...next.battle,
+                  log: `✨ Brilho raro! Um ${foe.nickname} SHINY ★ (Nv.${foe.level}) selvagem apareceu!`,
+                },
+              };
+            }
+            setWildShinyUid(null);
+          } else {
+            setWildShinyUid(null);
+          }
+          casualSfx.check();
+        } else if (next.mapId !== prev.mapId) {
+          casualSfx.switch();
+        } else if (next.collectedPickups.length > prev.collectedPickups.length) {
+          casualSfx.gem();
+        } else if (next.toast !== prev.toast && next.toast.includes('Centro Pokémon')) {
+          casualSfx.match();
+        } else if (next.playerX !== prev.playerX || next.playerY !== prev.playerY) {
+          visualPosRef.current.stepPhase += 1;
+          triggeredPeacefulStep = true;
+          casualSfx.move();
+        }
+        return next;
+      });
+
+      if (triggeredPeacefulStep && aiGemmaEnabled && aiAvailable && !aiEncounterLoading) {
+        aiStepsRef.current += 1;
+        if (aiStepsRef.current >= 14) {
+          aiStepsRef.current = 0;
+          void triggerAiRouteEncounter(currentMapAfterStep);
+        }
+      }
+    },
+    [aiEncounter, aiGemmaEnabled, aiAvailable, aiEncounterLoading, triggerAiRouteEncounter]
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (gameRef.current.battle || !gameRef.current.starterChosen) return;
+      if (gameRef.current.battle || !gameRef.current.starterChosen || aiEncounter) return;
       const key = e.key.toLowerCase();
       if (key === 'arrowup' || key === 'w') {
         e.preventDefault();
@@ -536,7 +636,7 @@ export function PocketRoutesGame({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleStep]);
+  }, [handleStep, aiEncounter]);
 
   // Rich GBA-inspired animated 2D Overworld Tilemap Renderer
   useEffect(() => {
@@ -1414,6 +1514,39 @@ export function PocketRoutesGame({
         </div>
 
         <div className="flex items-center gap-2">
+          <AccessibleTooltip
+            title="Eventos Dinâmicos (Gemma)"
+            content={
+              aiAvailable
+                ? 'Ativa encontros narrativos ocasionais com escolhas ao caminhar pelas rotas.'
+                : 'Requer GEMINI_API_KEY configurada nos Segredos do servidor.'
+            }
+            side="bottom"
+          >
+            <button
+              type="button"
+              disabled={!aiAvailable}
+              onClick={() => {
+                aiStepsRef.current = 0;
+                setAiGemmaEnabled((v) => !v);
+              }}
+              aria-pressed={aiGemmaEnabled && aiAvailable}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                !aiAvailable
+                  ? 'border-slate-800 bg-slate-900/60 text-slate-500 opacity-55 cursor-not-allowed'
+                  : aiGemmaEnabled
+                    ? 'border-amber-400/70 bg-amber-500/20 text-amber-200 cursor-pointer'
+                    : 'border-slate-700 bg-slate-800 text-slate-300 hover:text-slate-100 cursor-pointer'
+              }`}
+            >
+              {aiEncounterLoading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" />
+              )}
+              <span>IA (Gemma): {aiGemmaEnabled && aiAvailable ? 'On' : 'Off'}</span>
+            </button>
+          </AccessibleTooltip>
           <button
             type="button"
             onClick={() => {
@@ -1421,7 +1554,7 @@ export function PocketRoutesGame({
               setGame((prev) => healParty(prev));
             }}
             disabled={Boolean(battle)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-700/85 hover:bg-emerald-600 disabled:opacity-40 text-white font-medium transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-700/85 hover:bg-emerald-600 disabled:opacity-40 text-white font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer"
           >
             <Heart className="w-3.5 h-3.5" />
             <span>Centro Pokémon</span>
@@ -1429,6 +1562,8 @@ export function PocketRoutesGame({
           <button
             type="button"
             onClick={() => {
+              aiAbortRef.current?.abort();
+              setAiEncounter(null);
               localStorage.removeItem(STORAGE_KEY);
               localStorage.removeItem(SHINY_STORAGE_KEY);
               setShinyReg({ uids: [], speciesIds: [] });
@@ -2040,6 +2175,40 @@ export function PocketRoutesGame({
                   </button>
                 </div>
               </div>
+
+              {aiEncounter && (
+                <div className="rounded-xl border border-amber-400/50 bg-[#131F19] p-3.5 space-y-2.5 shadow-xl shrink-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
+                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                      <span>{aiEncounter.title}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAiEncounter(null)}
+                      aria-label="Fechar encontro"
+                      className="p-1 rounded text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <p className="text-xs text-slate-200 leading-relaxed">
+                    {aiEncounter.description}
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {aiEncounter.choices.map((ch, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => handleResolveAiChoice(ch)}
+                        className="text-left px-2.5 py-2 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-700/60 text-xs text-emerald-100 font-medium transition-colors cursor-pointer"
+                      >
+                        {ch.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </>
           )}
         </div>

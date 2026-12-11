@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  containsBlockedLocalPathString,
+  deepSanitizeVault,
   isBlockedLocalFileUrl,
   LOCAL_FILE_URL_WARNING,
   sanitizeAssetUrl,
@@ -54,3 +56,70 @@ test('allows safe https, http, blob, data, and Vite/public relative URLs', () =>
     assert.equal(warned, false);
   }
 });
+
+test('deepSanitizeVault recursively strips file://, Windows C:\\/D:\\, and POSIX /Users//home/ strings while keeping safe values', () => {
+  const dirtyVault = {
+    version: 2,
+    universes: [
+      {
+        id: 'u1',
+        name: 'Mundo Seguro',
+        coverImage: 'file:///C:/Users/Denis/capa.png',
+        notes: [
+          {
+            title: 'Capítulo 1',
+            imageUrl: 'C:\\Users\\Denis\\Pictures\\mapa.jpg',
+            backupPath: 'D:\\Backups\\vault.json',
+            posixMac: '/Users/alice/Documents/livro.pdf',
+            posixLinux: '/home/bob/audio/trilha.mp3',
+            embedded: 'Veja file:///home/user/foto.png aqui',
+            safeHttps: 'https://cdn.example.com/art.webp',
+            safeData: 'data:image/png;base64,AAAA',
+            safeRelative: '/arkanyamon/img/Costas.png',
+            safeText: 'Texto normal sem caminhos locais.',
+          },
+        ],
+      },
+    ],
+    nestedArrays: [['/Users/test/a.png', 'https://ok.test/b.png'], ['file:///tmp/x']],
+    counts: { total: 42, active: true, empty: null },
+  };
+
+  assert.equal(containsBlockedLocalPathString('C:\\Windows\\System32'), true);
+  assert.equal(containsBlockedLocalPathString('D:\\Projetos\\odira'), true);
+  assert.equal(containsBlockedLocalPathString('/Users/denis/file.png'), true);
+  assert.equal(containsBlockedLocalPathString('/home/dev/file.png'), true);
+  assert.equal(containsBlockedLocalPathString('https://example.com/file.png'), false);
+
+  const clean = deepSanitizeVault(dirtyVault);
+
+  assert.equal(clean.version, 2);
+  assert.equal(clean.universes[0].name, 'Mundo Seguro');
+  assert.equal(clean.universes[0].coverImage, '');
+  const note = clean.universes[0].notes[0];
+  assert.equal(note.imageUrl, '');
+  assert.equal(note.backupPath, '');
+  assert.equal(note.posixMac, '');
+  assert.equal(note.posixLinux, '');
+  assert.equal(note.embedded, '');
+  assert.equal(note.safeHttps, 'https://cdn.example.com/art.webp');
+  assert.equal(note.safeData, 'data:image/png;base64,AAAA');
+  assert.equal(note.safeRelative, '/arkanyamon/img/Costas.png');
+  assert.equal(note.safeText, 'Texto normal sem caminhos locais.');
+  assert.deepEqual(clean.nestedArrays, [['', 'https://ok.test/b.png'], ['']]);
+  assert.deepEqual(clean.counts, { total: 42, active: true, empty: null });
+});
+
+test('deepSanitizeVault handles circular references safely without stack overflow', () => {
+  const circular: Record<string, unknown> = {
+    bad: 'file:///C:/secret.txt',
+    good: 'ok',
+  };
+  circular.self = circular;
+
+  const cleaned = deepSanitizeVault(circular);
+  assert.equal(cleaned.bad, '');
+  assert.equal(cleaned.good, 'ok');
+  assert.equal(cleaned.self, cleaned);
+});
+

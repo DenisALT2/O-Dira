@@ -9,6 +9,7 @@ import type {
   CasualGameId,
   CasualWorkspaceData,
   CharacterAvatar,
+  ConlangDictionary,
   CrossModuleLink,
   GalleryWorkspaceData,
   LibraryWorkspaceData,
@@ -25,6 +26,7 @@ import type {
   VaultNote,
   VisualSubTool,
   VisualWorkspaceData,
+  WorldBibleEntry,
   WorldBuildingSubTab,
   WorldLocation,
   WorldMap,
@@ -70,15 +72,28 @@ import {
   type LocalFolderStatus,
 } from '../services/storageService';
 import {
-  deleteSpaceFromFirestore,
   firebaseGoogleSignIn,
   firebaseLogout,
+  FIRESTORE_QUOTA_WARNING,
+  getFirestoreCircuitState,
   initFirebaseAuth,
-  loadVaultFromFirestore,
-  saveVaultToFirestore,
+  subscribeFirestoreCircuit,
   toUserProfile,
   type AuthUserProfile,
 } from '../services/firebaseService';
+import {
+  clearCachedDriveFolders,
+  createDebouncedVaultSaver,
+  DRIVE_DEBOUNCE_MS,
+  DRIVE_ROOT_FOLDER_NAME,
+  DriveAuthExpiredError,
+  ensureDriveVaultFolders,
+  hasDriveConnection,
+  loadVaultFromDrive,
+  readCachedDriveFolders,
+  saveVaultToDrive,
+  type DebouncedVaultSaver,
+} from '../services/driveService';
 import { resolveBackgroundStyles, resolveWorkspaceBackground } from '../utils/customizationLogic';
 import { generateId, serializeNoteToMarkdown, todayIsoDate } from '../utils/vaultLogic';
 import {
@@ -135,7 +150,7 @@ export function useVaultApp() {
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
   const [pendingDocFolderId, setPendingDocFolderId] = useState<string | null>(null);
-  const [worldSubTab, setWorldSubTab] = useState<WorldBuildingSubTab>('cronologia');
+  const [worldSubTab, setWorldSubTab] = useState<WorldBuildingSubTab>('biblia');
   const [musicTool, setMusicTool] = useState<MusicSubTool>('estudio');
   const [activeCasualGame, setActiveCasualGame] = useState<CasualGameId>('arkanyamon');
   const [calendarSection, setCalendarSection] = useState<CalendarSection>('cal_inicio');
@@ -151,14 +166,22 @@ export function useVaultApp() {
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
 
-  // Firebase state (persistent auth via browserLocalPersistence)
+  // Google Auth + Google Drive Vault sync state + Firestore circuit breaker
   const [firebaseUser, setFirebaseUser] = useState<AuthUserProfile | null>(null);
   const [firebaseLoggingIn, setFirebaseLoggingIn] = useState(false);
+  const [driveConnected, setDriveConnected] = useState<boolean>(() => hasDriveConnection());
+  const [driveFolderId, setDriveFolderId] = useState<string | null>(null);
   const [firebaseSyncing, setFirebaseSyncing] = useState(false);
   const [firebasePending, setFirebasePending] = useState(false);
   const [firebaseLastSyncedAt, setFirebaseLastSyncedAt] = useState<string | null>(null);
   const [firebaseError, setFirebaseError] = useState<string | null>(null);
+  const [firestoreCircuitOpen, setFirestoreCircuitOpen] = useState<boolean>(
+    () => getFirestoreCircuitState().open
+  );
   const autoCloudCheckedUidRef = useRef<string | null>(null);
+  const driveSaverRef = useRef<DebouncedVaultSaver<VaultDatabase> | null>(null);
+  const activeUidRef = useRef<string | null>(null);
+  activeUidRef.current = firebaseUser?.uid ?? null;
 
   // Local PC folder sync state
   const localDirHandleRef = useRef<FileSystemDirectoryHandle | null>(null);
@@ -289,72 +312,145 @@ export function useVaultApp() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Firebase persistent session observer
+  // Subscribe to Firestore quota circuit breaker
+  useEffect(() => {
+    const unsubscribe = subscribeFirestoreCircuit((state) => {
+      setFirestoreCircuitOpen(state.open);
+      if (state.open) {
+        showNotice(FIRESTORE_QUOTA_WARNING);
+      }
+    });
+    return unsubscribe;
+  }, [showNotice]);
+
+  // Configure 8-second debounced Google Drive vault saver with hash/diff check
+  const driveAutoDelayMs = Math.max(
+    1000,
+    (appSettings.cloud?.autoSyncDelaySec ?? DRIVE_DEBOUNCE_MS / 1000) * 1000
+  );
+
+  useEffect(() => {
+    const prevHash = driveSaverRef.current?.getLastHash() ?? null;
+    driveSaverRef.current?.cancel();
+
+    const saver = createDebouncedVaultSaver<VaultDatabase>(
+      async (data, _hash, force) => {
+        const uid = activeUidRef.current;
+        if (!uid || !hasDriveConnection()) return;
+        setFirebaseSyncing(true);
+        try {
+          const result = await saveVaultToDrive(data, {
+            force,
+            userKey: uid,
+          });
+          setFirebasePending(false);
+          setFirebaseError(null);
+          if (!result.skipped) {
+            setFirebaseLastSyncedAt(result.syncedAt);
+          }
+          const cached = readCachedDriveFolders(uid);
+          if (cached?.rootFolderId) {
+            setDriveFolderId(cached.rootFolderId);
+          }
+        } catch (err) {
+          if (err instanceof DriveAuthExpiredError) {
+            setDriveConnected(false);
+          }
+          setFirebaseError(
+            err instanceof Error ? err.message : 'Erro ao sincronizar no Google Drive.'
+          );
+          throw err;
+        } finally {
+          setFirebaseSyncing(false);
+        }
+      },
+      driveAutoDelayMs,
+      {
+        onSkipped: () => {
+          setFirebasePending(false);
+        },
+      }
+    );
+
+    if (prevHash) {
+      saver.setLastHash(prevHash);
+    }
+    driveSaverRef.current = saver;
+
+    return () => {
+      saver.cancel();
+    };
+  }, [driveAutoDelayMs]);
+
+  // Firebase Auth persistent session observer (Firestore kept lightweight; Vault uses Google Drive)
   useEffect(() => {
     const unsubscribe = initFirebaseAuth(
       (user) => {
         const profile = toUserProfile(user);
         setFirebaseUser(profile);
         setFirebaseError(null);
+        const tokenReady = hasDriveConnection();
+        setDriveConnected(tokenReady);
 
-        if (autoCloudCheckedUidRef.current !== user.uid) {
+        const cachedFolders = readCachedDriveFolders(user.uid);
+        setDriveFolderId(cachedFolders?.rootFolderId || null);
+
+        if (tokenReady && autoCloudCheckedUidRef.current !== user.uid) {
           autoCloudCheckedUidRef.current = user.uid;
-          void loadVaultFromFirestore(user.uid)
-            .then((cloudVault) => {
-              if (!cloudVault || cloudVault.universes.length === 0) return;
+          void ensureDriveVaultFolders(user.uid)
+            .then((folders) => {
+              setDriveFolderId(folders.rootFolderId);
+              return loadVaultFromDrive(user.uid);
+            })
+            .then((loaded) => {
+              if (!loaded || loaded.vault.universes.length === 0) return;
+              driveSaverRef.current?.setLastHash(loaded.hash);
               if (vaultRef.current.universes.length === 0) {
-                const normalized = normalizeLoadedVault(cloudVault);
+                const normalized = normalizeLoadedVault(loaded.vault);
                 setVault(normalized);
                 const u =
                   normalized.universes.find((x) => x.id === normalized.activeUniverseId) ||
                   normalized.universes[0];
                 if (u) setActiveArtModule(getUniverseModules(u)[0]);
                 setFirebaseLastSyncedAt(new Date().toISOString());
-                showNotice('Dados restaurados automaticamente do Firebase.');
+                showNotice(`Cofre restaurado automaticamente de "${DRIVE_ROOT_FOLDER_NAME}".`);
               }
             })
-            .catch(() => undefined);
+            .catch((err) => {
+              if (err instanceof DriveAuthExpiredError) {
+                setDriveConnected(false);
+              }
+            });
         }
       },
       () => {
         setFirebaseUser(null);
+        setDriveConnected(false);
+        setDriveFolderId(null);
+        setFirebasePending(false);
+        driveSaverRef.current?.cancel();
         autoCloudCheckedUidRef.current = null;
       }
     );
     return unsubscribe;
   }, [showNotice]);
 
-  // Debounced auto-save to Firebase Firestore when connected
+  // Schedule 8s debounced Google Drive auto-save when connected and changes are pending
   useEffect(() => {
-    if (!hydrated || !firebaseUser || !firebasePending) return;
+    if (!hydrated || !firebaseUser || !driveConnected || !firebasePending) return;
     const autoEnabled =
       appSettings.cloud?.autoSyncContinuous || appSettings.cloud?.autoSyncMajorChanges;
     if (!autoEnabled) return;
-    const delayMs = Math.max(1000, (appSettings.cloud?.autoSyncDelaySec ?? 3) * 1000);
-    const t = setTimeout(() => {
-      setFirebaseSyncing(true);
-      void saveVaultToFirestore(firebaseUser.uid, vaultRef.current)
-        .then(() => {
-          setFirebasePending(false);
-          setFirebaseLastSyncedAt(new Date().toISOString());
-          setFirebaseError(null);
-        })
-        .catch((err) => {
-          setFirebaseError(err instanceof Error ? err.message : 'Erro ao sincronizar no Firebase.');
-        })
-        .finally(() => {
-          setFirebaseSyncing(false);
-        });
-    }, delayMs);
-    return () => clearTimeout(t);
+    driveSaverRef.current?.schedule(vault);
   }, [
     hydrated,
     firebaseUser,
+    driveConnected,
     firebasePending,
     vault,
     appSettings.cloud?.autoSyncContinuous,
     appSettings.cloud?.autoSyncMajorChanges,
-    appSettings.cloud?.autoSyncDelaySec,
+    driveAutoDelayMs,
   ]);
 
   const markMajorChange = useCallback(() => {
@@ -375,102 +471,198 @@ export function useVaultApp() {
     [firebaseUser]
   );
 
-  // Firebase handlers
-  const handleFirebaseSignIn = useCallback(async () => {
+  // Google Auth + Drive handlers
+  const handleFirebaseSignIn = useCallback(async (): Promise<{
+    uid: string;
+    hasDriveToken: boolean;
+  } | null> => {
     setFirebaseLoggingIn(true);
     setFirebaseError(null);
     try {
-      const { user } = await firebaseGoogleSignIn();
-      setFirebaseUser(toUserProfile(user));
-      showNotice('Conectado ao Firebase. Sua sessão ficará salva até você sair.');
+      const { user, accessToken } = await firebaseGoogleSignIn();
+      const profile = toUserProfile(user);
+      setFirebaseUser(profile);
+      const tokenAvailable = Boolean(accessToken || hasDriveConnection());
+      setDriveConnected(tokenAvailable);
+
+      if (tokenAvailable) {
+        try {
+          const folders = await ensureDriveVaultFolders(user.uid, accessToken);
+          setDriveFolderId(folders.rootFolderId);
+          autoCloudCheckedUidRef.current = user.uid;
+
+          const existing = await loadVaultFromDrive(user.uid, accessToken);
+          if (existing && existing.vault.universes.length > 0) {
+            driveSaverRef.current?.setLastHash(existing.hash);
+            if (vaultRef.current.universes.length === 0) {
+              const normalized = normalizeLoadedVault(existing.vault);
+              setVault(normalized);
+              const u =
+                normalized.universes.find((x) => x.id === normalized.activeUniverseId) ||
+                normalized.universes[0];
+              if (u) setActiveArtModule(getUniverseModules(u)[0]);
+              setFirebaseLastSyncedAt(new Date().toISOString());
+              showNotice(
+                `Conectado! Cofre restaurado da pasta "${DRIVE_ROOT_FOLDER_NAME}" no Google Drive.`
+              );
+              return { uid: user.uid, hasDriveToken: true };
+            }
+          }
+          showNotice(`Conectado! Pasta "${DRIVE_ROOT_FOLDER_NAME}" pronta no Google Drive.`);
+        } catch (driveErr) {
+          const msg =
+            driveErr instanceof Error
+              ? driveErr.message
+              : 'Conectado ao Google, mas não foi possível acessar o Google Drive.';
+          setFirebaseError(msg);
+          showNotice(msg);
+        }
+      } else {
+        showNotice('Conectado ao Google. Autorize o acesso ao Drive para sincronizar o cofre.');
+      }
+      return { uid: user.uid, hasDriveToken: tokenAvailable };
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Não foi possível entrar com o Google.';
       setFirebaseError(msg);
       showNotice(msg);
+      return null;
     } finally {
       setFirebaseLoggingIn(false);
     }
   }, [showNotice]);
 
   const handleFirebaseSignOut = useCallback(async () => {
+    const uid = activeUidRef.current;
     try {
+      driveSaverRef.current?.cancel();
+      if (uid) clearCachedDriveFolders(uid);
       await firebaseLogout();
       setFirebaseUser(null);
+      setDriveConnected(false);
+      setDriveFolderId(null);
       setFirebasePending(false);
-      showNotice('Sessão do Firebase encerrada.');
+      setFirebaseError(null);
+      showNotice('Sessão Google e Google Drive encerrada.');
     } catch {
-      showNotice('Erro ao sair do Firebase.');
+      showNotice('Erro ao encerrar sessão.');
     }
   }, [showNotice]);
 
+  const executeForceDriveSync = useCallback(
+    async (uid: string) => {
+      setFirebaseSyncing(true);
+      setFirebaseError(null);
+      try {
+        const result = await saveVaultToDrive(vaultRef.current, {
+          force: true,
+          userKey: uid,
+        });
+        driveSaverRef.current?.setLastHash(result.hash);
+        const cached = readCachedDriveFolders(uid);
+        if (cached?.rootFolderId) {
+          setDriveFolderId(cached.rootFolderId);
+        }
+        setDriveConnected(true);
+        setFirebasePending(false);
+        setFirebaseLastSyncedAt(result.syncedAt);
+        showNotice(`Cofre sincronizado na pasta "${DRIVE_ROOT_FOLDER_NAME}" no Google Drive.`);
+      } catch (err) {
+        if (err instanceof DriveAuthExpiredError) {
+          setDriveConnected(false);
+        }
+        const msg = err instanceof Error ? err.message : 'Erro ao sincronizar no Google Drive.';
+        setFirebaseError(msg);
+        showNotice(msg);
+      } finally {
+        setFirebaseSyncing(false);
+      }
+    },
+    [showNotice]
+  );
+
   const handleSaveToFirebase = useCallback(async () => {
-    if (!firebaseUser) {
-      await handleFirebaseSignIn();
+    let targetUid = activeUidRef.current;
+    if (!targetUid || !hasDriveConnection()) {
+      const auth = await handleFirebaseSignIn();
+      if (!auth || !auth.hasDriveToken) return;
+      targetUid = auth.uid;
+    }
+
+    if (vaultRef.current.settings?.cloud?.confirmBeforeSync) {
+      const uidForConfirm = targetUid;
+      setConfirmDialog({
+        title: `Sincronizar com "${DRIVE_ROOT_FOLDER_NAME}"?`,
+        message: 'Isso enviará o estado atual do seu cofre (odira-vault.json) para o Google Drive.',
+        confirmLabel: 'Sincronizar agora',
+        onConfirm: () => {
+          setConfirmDialog(null);
+          void executeForceDriveSync(uidForConfirm);
+        },
+      });
       return;
     }
-    setFirebaseSyncing(true);
-    setFirebaseError(null);
-    try {
-      await saveVaultToFirestore(firebaseUser.uid, vaultRef.current);
-      setFirebasePending(false);
-      setFirebaseLastSyncedAt(new Date().toISOString());
-      showNotice('Todos os espaços e configurações foram salvos no Firebase.');
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Erro ao salvar no Firebase.';
-      setFirebaseError(msg);
-      showNotice(msg);
-    } finally {
-      setFirebaseSyncing(false);
-    }
-  }, [firebaseUser, handleFirebaseSignIn, showNotice]);
+
+    await executeForceDriveSync(targetUid);
+  }, [executeForceDriveSync, handleFirebaseSignIn]);
 
   const applyCloudRestore = useCallback(
-    (cloudVault: VaultDatabase) => {
+    (cloudVault: VaultDatabase, hash?: string) => {
       const normalized = normalizeLoadedVault(cloudVault);
       setVault(normalized);
       const u =
         normalized.universes.find((x) => x.id === normalized.activeUniverseId) ||
         normalized.universes[0];
       if (u) setActiveArtModule(getUniverseModules(u)[0]);
+      if (hash) {
+        driveSaverRef.current?.setLastHash(hash);
+      }
       setFirebasePending(false);
       setFirebaseLastSyncedAt(new Date().toISOString());
-      showNotice('Cofre restaurado do Firebase.');
+      showNotice(`Cofre restaurado da pasta "${DRIVE_ROOT_FOLDER_NAME}".`);
     },
     [showNotice]
   );
 
   const handleLoadFromFirebase = useCallback(async () => {
-    if (!firebaseUser) return;
+    let targetUid = activeUidRef.current;
+    if (!targetUid || !hasDriveConnection()) {
+      const auth = await handleFirebaseSignIn();
+      if (!auth || !auth.hasDriveToken) return;
+      targetUid = auth.uid;
+    }
+
     setFirebaseSyncing(true);
     setFirebaseError(null);
     try {
-      const cloudVault = await loadVaultFromFirestore(firebaseUser.uid);
-      if (!cloudVault || cloudVault.universes.length === 0) {
-        showNotice('Nenhum espaço salvo encontrado nesta conta Firebase.');
+      const loaded = await loadVaultFromDrive(targetUid);
+      if (!loaded || loaded.vault.universes.length === 0) {
+        showNotice(`Nenhum cofre salvo encontrado em "${DRIVE_ROOT_FOLDER_NAME}".`);
         return;
       }
       if (vaultRef.current.universes.length > 0) {
         setConfirmDialog({
-          title: 'Restaurar dados do Firebase?',
-          message:
-            'Você já possui espaços neste dispositivo. Deseja substituir pelos espaços salvos no Firebase?',
-          confirmLabel: 'Sim, restaurar da nuvem',
+          title: 'Restaurar cofre do Google Drive?',
+          message: `Você já possui espaços neste dispositivo. Deseja substituir pelo odira-vault.json salvo em "${DRIVE_ROOT_FOLDER_NAME}"?`,
+          confirmLabel: 'Sim, restaurar do Drive',
           onConfirm: () => {
-            applyCloudRestore(cloudVault);
+            applyCloudRestore(loaded.vault, loaded.hash);
             setConfirmDialog(null);
           },
         });
       } else {
-        applyCloudRestore(cloudVault);
+        applyCloudRestore(loaded.vault, loaded.hash);
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Falha ao carregar dados do Firebase.';
+      if (err instanceof DriveAuthExpiredError) {
+        setDriveConnected(false);
+      }
+      const msg = err instanceof Error ? err.message : 'Falha ao carregar cofre do Google Drive.';
       setFirebaseError(msg);
       showNotice(msg);
     } finally {
       setFirebaseSyncing(false);
     }
-  }, [firebaseUser, applyCloudRestore, showNotice]);
+  }, [applyCloudRestore, handleFirebaseSignIn, showNotice]);
 
   // Local PC folder handlers
   const handlePickLocalFolder = useCallback(
@@ -727,6 +919,14 @@ export function useVaultApp() {
   const spaceLocations = useMemo(
     () => (vault.locations || []).filter((l) => l.universeId === activeSpaceId),
     [vault.locations, activeSpaceId]
+  );
+  const spaceBibleEntries = useMemo(
+    () => (vault.worldBibleEntries || []).filter((e) => e.universeId === activeSpaceId),
+    [vault.worldBibleEntries, activeSpaceId]
+  );
+  const spaceConlangDictionaries = useMemo(
+    () => (vault.conlangDictionaries || []).filter((d) => d.universeId === activeSpaceId),
+    [vault.conlangDictionaries, activeSpaceId]
   );
   const spaceTrees = useMemo(
     () => vault.genealogyTrees.filter((t) => t.universeId === activeSpaceId),
@@ -1144,6 +1344,131 @@ export function useVaultApp() {
     [updateVault]
   );
 
+  const handleSaveBibleEntry = useCallback(
+    (entry: WorldBibleEntry) => {
+      updateVault((prev) => {
+        const list = prev.worldBibleEntries || [];
+        const exists = list.some((e) => e.id === entry.id);
+        return {
+          ...prev,
+          worldBibleEntries: exists
+            ? list.map((e) => (e.id === entry.id ? entry : e))
+            : [entry, ...list],
+        };
+      }, true);
+    },
+    [updateVault]
+  );
+
+  const handleDeleteBibleEntry = useCallback(
+    (id: string) => {
+      updateVault(
+        (prev) => ({
+          ...prev,
+          worldBibleEntries: (prev.worldBibleEntries || []).filter((e) => e.id !== id),
+        }),
+        true
+      );
+    },
+    [updateVault]
+  );
+
+  const handleSaveConlangDict = useCallback(
+    (dict: ConlangDictionary) => {
+      updateVault((prev) => {
+        const list = prev.conlangDictionaries || [];
+        const exists = list.some((d) => d.id === dict.id);
+        return {
+          ...prev,
+          conlangDictionaries: exists
+            ? list.map((d) => (d.id === dict.id ? dict : d))
+            : [...list, dict],
+        };
+      }, true);
+    },
+    [updateVault]
+  );
+
+  const handleDeleteConlangDict = useCallback(
+    (id: string) => {
+      updateVault(
+        (prev) => ({
+          ...prev,
+          conlangDictionaries: (prev.conlangDictionaries || []).filter((d) => d.id !== id),
+        }),
+        true
+      );
+    },
+    [updateVault]
+  );
+
+  const handleSaveWordToDictionary = useCallback(
+    (payload: {
+      word: string;
+      pos: string;
+      translation: string;
+      notes: string;
+      root?: string;
+      example?: string;
+    }) => {
+      if (!activeUniverse) return;
+      const now = new Date().toISOString();
+      updateVault((prev) => {
+        const allDicts = prev.conlangDictionaries || [];
+        const existingSpaceDict = allDicts.find((d) => d.universeId === activeUniverse.id);
+        const newEntry = {
+          id: generateId('word'),
+          word: payload.word.trim(),
+          ipa: '',
+          pos: payload.pos || 'Substantivo',
+          root: payload.root || '',
+          translation: payload.translation || '',
+          example: payload.example || '',
+          notes: payload.notes || '',
+          customValues: {},
+          createdAt: now,
+        };
+        if (existingSpaceDict) {
+          return {
+            ...prev,
+            conlangDictionaries: allDicts.map((d) =>
+              d.id === existingSpaceDict.id
+                ? {
+                    ...d,
+                    entries: [
+                      newEntry,
+                      ...d.entries.filter(
+                        (e) => e.word.toLowerCase() !== newEntry.word.toLowerCase()
+                      ),
+                    ],
+                    updatedAt: now,
+                  }
+                : d
+            ),
+          };
+        }
+        const createdDict: ConlangDictionary = {
+          id: generateId('dict'),
+          universeId: activeUniverse.id,
+          name: 'Léxico do Universo',
+          family: 'Geral',
+          description: 'Vocabulário canônico e termos capturados na Biblioteca.',
+          customColumns: [],
+          affixes: [],
+          entries: [newEntry],
+          createdAt: now,
+          updatedAt: now,
+        };
+        return {
+          ...prev,
+          conlangDictionaries: [...allDicts, createdDict],
+        };
+      }, true);
+      showNotice(`"${payload.word}" salvo no Dicionário do Universo.`);
+    },
+    [activeUniverse, updateVault, showNotice]
+  );
+
   const handleAddCrossLink = useCallback(
     (link: CrossModuleLink) => {
       updateVault((prev) => ({ ...prev, crossLinks: [...(prev.crossLinks || []), link] }), true);
@@ -1294,6 +1619,8 @@ export function useVaultApp() {
           notes: prev.notes.filter((n) => n.universeId !== id),
           folders: (prev.folders || []).filter((f) => f.universeId !== id),
           locations: (prev.locations || []).filter((l) => l.universeId !== id),
+          worldBibleEntries: (prev.worldBibleEntries || []).filter((e) => e.universeId !== id),
+          conlangDictionaries: (prev.conlangDictionaries || []).filter((d) => d.universeId !== id),
           characterAvatars: (prev.characterAvatars || []).filter((a) => a.universeId !== id),
           timelineEvents: prev.timelineEvents.filter((e) => e.universeId !== id),
           maps: prev.maps.filter((m) => m.universeId !== id),
@@ -1311,12 +1638,9 @@ export function useVaultApp() {
           arkanyamonData: removeKey(prev.arkanyamonData),
         };
       }, true);
-      if (firebaseUser) {
-        void deleteSpaceFromFirestore(firebaseUser.uid, id).catch(() => undefined);
-      }
       showNotice('Espaço removido.');
     },
-    [updateVault, firebaseUser, showNotice]
+    [updateVault, showNotice]
   );
 
   const handleClearEntireVault = useCallback(async () => {
@@ -1527,9 +1851,14 @@ export function useVaultApp() {
     showNotice,
     confirmDialog,
     setConfirmDialog,
-    // Cloud & local folder
+    // Cloud, Google Drive & local folder
     firebaseUser,
     firebaseLoggingIn,
+    driveConnected,
+    driveNeedsReauth: Boolean(firebaseUser && !driveConnected),
+    driveFolderId,
+    driveFolderName: DRIVE_ROOT_FOLDER_NAME,
+    firestoreCircuitOpen,
     firebaseSyncing,
     firebasePending,
     firebaseLastSyncedAt,
@@ -1537,7 +1866,9 @@ export function useVaultApp() {
     handleFirebaseSignIn,
     handleFirebaseSignOut,
     handleSaveToFirebase,
+    handleForceSyncDrive: handleSaveToFirebase,
     handleLoadFromFirebase,
+    handleLoadFromDrive: handleLoadFromFirebase,
     markMajorChange,
     localFolderStatus,
     handlePickLocalFolder,
@@ -1551,6 +1882,8 @@ export function useVaultApp() {
     spaceEvents,
     spaceMaps,
     spaceLocations,
+    spaceBibleEntries,
+    spaceConlangDictionaries,
     spaceTrees,
     activeVisualData,
     activeGalleryData,
@@ -1592,6 +1925,11 @@ export function useVaultApp() {
     handleCreateLocation,
     handleUpdateLocation,
     handleDeleteLocation,
+    handleSaveBibleEntry,
+    handleDeleteBibleEntry,
+    handleSaveConlangDict,
+    handleDeleteConlangDict,
+    handleSaveWordToDictionary,
     handleAddCrossLink,
     handleRemoveCrossLink,
     handleExportVaultJson,

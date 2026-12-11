@@ -1,4 +1,5 @@
 import type { VaultDatabase } from '../types/vault';
+import { deepSanitizeVault } from '../utils/assetUrlSanitizer';
 
 const HANDLE_IDB_NAME = 'odira_local_folder_db';
 const HANDLE_STORE = 'handles';
@@ -124,7 +125,7 @@ export async function readVaultFromLocalFolder(
     const fileHandle = await handle.getFileHandle(VAULT_FILE_NAME, { create: false });
     const file = await fileHandle.getFile();
     const text = await file.text();
-    const parsed = JSON.parse(text) as VaultDatabase;
+    const parsed = deepSanitizeVault(JSON.parse(text) as VaultDatabase);
     if (parsed && Array.isArray(parsed.universes)) {
       return parsed;
     }

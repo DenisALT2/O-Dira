@@ -75,8 +75,15 @@ import {
   type SequencerRhythmPreset,
 } from '../../utils/musicLogic';
 import { deleteBlob, getBlob, saveBlob, triggerBlobDownload } from '../../store/blobDb';
+import {
+  downloadMusicAudioFromDrive,
+  hasDriveConnection,
+  uploadMusicAudioToDrive,
+} from '../../services/driveService';
 import { generateId } from '../../utils/vaultLogic';
 import { useContextMenu, type ContextMenuEntry } from '../ContextMenu';
+import { AccessibleTooltip } from '../ui';
+import { useCustomization } from '../CustomizationProvider';
 import { renderStudioTrackToWav, SoundCraftTab } from '../studio/SoundCraftTab';
 import { DawConsolePanel, type DawTrackImportPayload } from './DawConsolePanel';
 
@@ -90,12 +97,12 @@ interface MusicModuleViewProps {
   onMajorChange?: () => void;
 }
 
-const MUSIC_TABS: Array<{ id: MusicSubTool; label: string; icon: typeof AudioLines }> = [
-  { id: 'estudio', label: 'Estúdio', icon: AudioLines },
-  { id: 'banco_sfx', label: 'Banco de SFX Online', icon: Wand2 },
-  { id: 'streaming', label: 'Spotify & YT Music', icon: Music2 },
-  { id: 'albuns', label: 'Álbuns (Vinil)', icon: Disc3 },
-  { id: 'sfx_pasta', label: 'Pastas de SFX', icon: Folder },
+const MUSIC_TABS: Array<{ id: MusicSubTool; label: string; desc: string; icon: typeof AudioLines }> = [
+  { id: 'estudio', label: 'Estúdio', desc: 'Sequenciador, SoundCraft e DAW multipista.', icon: AudioLines },
+  { id: 'banco_sfx', label: 'Banco de SFX Online', desc: 'Efeitos sintetizados prontos e portais CC0.', icon: Wand2 },
+  { id: 'streaming', label: 'Spotify & YT Music', desc: 'Pesquise e incorpore faixas externas.', icon: Music2 },
+  { id: 'albuns', label: 'Álbuns (Vinil)', desc: 'Discos de vinil, faixas locais e playlists.', icon: Disc3 },
+  { id: 'sfx_pasta', label: 'Pastas de SFX', desc: 'Biblioteca de efeitos sonoros organizados por pasta.', icon: Folder },
 ];
 
 const SFX_CATEGORIES: Array<'Todos' | OnlineSfxCategory> = [
@@ -578,8 +585,15 @@ export function MusicModuleView({
       setPlayingTrackId(track.id);
       onUpdateData((prev) => ({ ...prev, activePlayerTrackId: track.id }));
 
-      if (track.blobId) {
-        const blob = await getBlob(track.blobId);
+      if (track.blobId || track.driveFileId) {
+        let blob = track.blobId ? await getBlob(track.blobId) : null;
+        if (!blob && track.driveFileId && hasDriveConnection()) {
+          blob = await downloadMusicAudioFromDrive({
+            driveFileId: track.driveFileId,
+            blobId: track.blobId || `trk_${track.id}`,
+            fileName: `${track.title}.mp3`,
+          });
+        }
         if (!blob) {
           onNotify('Áudio local da faixa não encontrado neste navegador.');
           setIsPlaying(false);
@@ -1422,11 +1436,13 @@ export function MusicModuleView({
     const albumId = selectedAlbumId || data.albums[0]?.id;
     if (!albumId) return;
     const added: MusicTrack[] = [];
+    const uploadQueue: Array<{ trackId: string; blobId: string; file: File }> = [];
     for (const file of Array.from(files)) {
+      const trackId = generateId('trk');
       const blobId = generateId('trk');
       await saveBlob(blobId, file, { name: file.name, type: file.type || 'audio/mpeg' });
       added.push({
-        id: generateId('trk'),
+        id: trackId,
         albumId,
         title: file.name.replace(/\.[^.]+$/, ''),
         artist: selectedAlbum?.artist || 'Importado',
@@ -1435,6 +1451,7 @@ export function MusicModuleView({
         source: 'upload',
         addedAt: new Date().toISOString(),
       });
+      uploadQueue.push({ trackId, blobId, file });
     }
     onUpdateData((prev) => ({
       ...prev,
@@ -1447,6 +1464,29 @@ export function MusicModuleView({
     }));
     onMajorChange?.();
     onNotify(`${added.length} faixa(s) adicionada(s) ao álbum.`);
+    if (hasDriveConnection() && uploadQueue.length > 0) {
+      void (async () => {
+        for (const item of uploadQueue) {
+          try {
+            const uploaded = await uploadMusicAudioToDrive({
+              fileName: item.file.name,
+              blob: item.file,
+              blobId: item.blobId,
+            });
+            if (uploaded?.driveFileId) {
+              onUpdateData((prev) => ({
+                ...prev,
+                tracks: prev.tracks.map((t) =>
+                  t.id === item.trackId ? { ...t, driveFileId: uploaded.driveFileId } : t
+                ),
+              }));
+            }
+          } catch {
+            // Keep local IndexedDB copy safely
+          }
+        }
+      })();
+    }
   };
 
   const handleUploadSfxFiles = async (files: FileList | null) => {
@@ -1454,11 +1494,13 @@ export function MusicModuleView({
     const folderId = activeSfxFolderId === 'todas' ? null : activeSfxFolderId;
     const iconMeta = SFX_ICON_OPTIONS.find((o) => o.id === sfxSaveIcon) || SFX_ICON_OPTIONS[0];
     const items: SfxAudioItem[] = [];
+    const uploadQueue: Array<{ sfxId: string; blobId: string; file: File }> = [];
     for (const f of Array.from(files)) {
+      const sfxId = generateId('sfx');
       const blobId = generateId('sfx');
       await saveBlob(blobId, f, { name: f.name, type: f.type || 'audio/wav' });
       items.push({
-        id: generateId('sfx'),
+        id: sfxId,
         name: f.name.replace(/\.[^.]+$/, ''),
         folderId,
         iconId: iconMeta.id,
@@ -1469,10 +1511,34 @@ export function MusicModuleView({
         category: 'Importado',
         createdAt: new Date().toISOString(),
       });
+      uploadQueue.push({ sfxId, blobId, file: f });
     }
     onUpdateData((prev) => ({ ...prev, sfxItems: [...items, ...prev.sfxItems] }));
     onMajorChange?.();
     onNotify(`${items.length} efeito(s) sonoro(s) adicionado(s).`);
+    if (hasDriveConnection() && uploadQueue.length > 0) {
+      void (async () => {
+        for (const item of uploadQueue) {
+          try {
+            const uploaded = await uploadMusicAudioToDrive({
+              fileName: item.file.name,
+              blob: item.file,
+              blobId: item.blobId,
+            });
+            if (uploaded?.driveFileId) {
+              onUpdateData((prev) => ({
+                ...prev,
+                sfxItems: prev.sfxItems.map((s) =>
+                  s.id === item.sfxId ? { ...s, driveFileId: uploaded.driveFileId } : s
+                ),
+              }));
+            }
+          } catch {
+            // Keep local IndexedDB copy safely
+          }
+        }
+      })();
+    }
   };
 
   const selectedAlbum = useMemo(
@@ -1511,32 +1577,35 @@ export function MusicModuleView({
     Boolean(connectedEmail && data.streamingEmail) &&
     connectedEmail?.trim().toLowerCase() === data.streamingEmail?.trim().toLowerCase();
 
+  const customization = useCustomization();
+  const showDesc = Boolean(customization?.settings.chrome.showCardDescriptions);
+
   return (
     <div className="h-full flex flex-col overflow-hidden bg-transparent">
       {/* Mobile-only navigation bar (desktop uses Sidebar) */}
-      <div className="lg:hidden px-3 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-sidebar)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+      <div className="lg:hidden px-3 py-1.5 border-b border-[var(--cg-border)] bg-[var(--cg-sidebar)] flex flex-wrap items-center justify-between gap-2 shrink-0">
         <nav
           aria-label="Sub-ferramentas do módulo Músico"
           className="flex flex-wrap items-center gap-1"
         >
-          {MUSIC_TABS.map(({ id, label, icon: Icon }) => {
+          {MUSIC_TABS.map(({ id, label, desc, icon: Icon }) => {
             const active = activeTool === id;
             return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => onChangeTool(id)}
-                aria-label={label}
-                title={label}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg whitespace-nowrap transition-colors ${
-                  active
-                    ? 'bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] border border-[var(--cg-border)]'
-                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-transparent'
-                }`}
-              >
-                <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#EC4899]' : ''}`} />
-                <span className="cg-legend">{label}</span>
-              </button>
+              <AccessibleTooltip key={id} title={label} content={desc} side="bottom">
+                <button
+                  type="button"
+                  onClick={() => onChangeTool(id)}
+                  aria-label={label}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg whitespace-nowrap transition-colors ${
+                    active
+                      ? 'bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] border border-[var(--cg-border)]'
+                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-transparent'
+                  }`}
+                >
+                  <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#EC4899]' : ''}`} />
+                  <span className="cg-legend">{label}</span>
+                </button>
+              </AccessibleTooltip>
             );
           })}
         </nav>
@@ -1547,7 +1616,7 @@ export function MusicModuleView({
         {activeTool === 'estudio' && (
           <div className={studioSubMode === 'daw' || studioSubMode === 'soundcraft' ? 'h-full flex flex-col' : 'min-h-full flex flex-col'}>
             {/* 3 Dedicated Studio Sub-Tabs Bar */}
-            <div className="px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div className="px-3.5 py-1.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0">
               <div
                 role="tablist"
                 aria-label="Sub-módulos do Estúdio Musical"
@@ -1555,38 +1624,47 @@ export function MusicModuleView({
               >
                 {(
                   [
-                    { id: 'sequenciador', label: 'Sequenciador', icon: AudioLines },
-                    { id: 'soundcraft', label: 'SoundCraft (Estúdio de Áudio)', icon: Waves },
-                    { id: 'daw', label: 'DAW Multipista & Piano-Roll', icon: Layers },
+                    {
+                      id: 'sequenciador',
+                      label: 'Sequenciador',
+                      desc: 'Matriz rítmica e melódica de 16 passos com presets, swing e escalas.',
+                      icon: AudioLines,
+                    },
+                    {
+                      id: 'soundcraft',
+                      label: 'SoundCraft',
+                      desc: 'Importe MP3/WAV/OGG, grave microfone, corte, fade e EQ de 3 bandas.',
+                      icon: Waves,
+                    },
+                    {
+                      id: 'daw',
+                      label: 'DAW Multipista',
+                      desc: 'Console multipista com régua de compassos, Solo/Mute, automação e Piano-Roll.',
+                      icon: Layers,
+                    },
                   ] as const
-                ).map(({ id, label, icon: Icon }) => {
+                ).map(({ id, label, desc, icon: Icon }) => {
                   const active = studioSubMode === id;
                   return (
-                    <button
-                      key={id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => setStudioSubMode(id)}
-                      className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-md font-medium cursor-pointer transition-colors ${
-                        active
-                          ? 'bg-[var(--cg-accent)] text-white shadow-sm'
-                          : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                      }`}
-                    >
-                      <Icon className="w-3.5 h-3.5 shrink-0" />
-                      <span>{label}</span>
-                    </button>
+                    <AccessibleTooltip key={id} title={label} content={desc} side="bottom">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setStudioSubMode(id)}
+                        className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md font-medium cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-[var(--cg-accent)] text-white shadow-sm'
+                            : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5 shrink-0" />
+                        <span>{label}</span>
+                      </button>
+                    </AccessibleTooltip>
                   );
                 })}
               </div>
-              <span className="text-[11px] text-[var(--cg-ink-muted)] hidden xl:inline">
-                {studioSubMode === 'sequenciador'
-                  ? 'Matriz rítmica e melódica de 16 passos · presets, swing e escalas'
-                  : studioSubMode === 'soundcraft'
-                  ? 'Importe MP3/WAV/OGG, grave microfone, corte, fade e EQ de 3 bandas'
-                  : 'Console multipista com régua de compassos, Solo/Mute, automação e Piano-Roll'}
-              </span>
             </div>
 
             {/* Aba 3 — DAW Multipista & Piano-Roll (kept mounted so user's MIDI tracks are never wiped) */}
@@ -1631,18 +1709,19 @@ export function MusicModuleView({
 
             {/* Aba 1 — Sequenciador (Dedicated 16-Step Matrix, Presets, Swing, Scale, Volume/Pan, WAV & Direct Send) */}
             {studioSubMode === 'sequenciador' && (
-              <div className="flex-1 p-5 max-w-6xl w-full mx-auto space-y-5">
+              <div className="flex-1 p-4 max-w-6xl w-full mx-auto space-y-4">
                 {/* Header & Transport Controls */}
-                <div className="rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-4 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h2 className="text-base font-semibold text-[var(--cg-ink)]">
-                        Sequenciador Rítmico &amp; Melódico (16 Passos)
+                <div className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <AccessibleTooltip
+                      title="Sequenciador (16 Passos)"
+                      content="Programe batidas e linhas melódicas com swing, escala musical, volume/pan por canal e presets prontos. Clique direito no canal para opções rápidas."
+                      side="bottom"
+                    >
+                      <h2 className="text-sm font-semibold text-[var(--cg-ink)] cursor-default">
+                        Sequenciador Rítmico &amp; Melódico
                       </h2>
-                      <p className="text-xs text-[var(--cg-ink-muted)]">
-                        Programe batidas e linhas melódicas com swing, escala musical, volume/pan por canal e presets prontos. Clique direito em um canal para opções rápidas.
-                      </p>
-                    </div>
+                    </AccessibleTooltip>
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
@@ -2052,16 +2131,17 @@ export function MusicModuleView({
         )}
 
         {activeTool === 'banco_sfx' && (
-          <div className="max-w-6xl mx-auto p-6 space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-semibold text-[var(--cg-ink)]">
-                  Banco de Efeitos Sonoros & Databases Online
+          <div className="max-w-6xl mx-auto p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <AccessibleTooltip
+                title="Banco de SFX Online"
+                content="Ouça efeitos prontos, edite no Estúdio, baixe em WAV ou salve com ícone nas pastas do Espaço."
+                side="bottom"
+              >
+                <h2 className="text-base font-semibold text-[var(--cg-ink)] cursor-default">
+                  Banco de Efeitos Sonoros
                 </h2>
-                <p className="text-xs text-[var(--cg-ink-muted)]">
-                  Ouça efeitos prontos, edite no Estúdio, baixe em WAV para o PC ou salve com ícone nas pastas do Espaço.
-                </p>
-              </div>
+              </AccessibleTooltip>
               <div className="flex items-center gap-2">
                 <select
                   value={sfxFolderTarget || ''}
@@ -2083,7 +2163,7 @@ export function MusicModuleView({
                     value={sfxQuery}
                     onChange={(e) => setSfxQuery(e.target.value)}
                     placeholder="Buscar SFX..."
-                    className="pl-8 pr-3 py-1.5 text-xs rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)] w-52"
+                    className="pl-8 pr-3 py-1.5 text-xs rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)] w-48"
                   />
                 </div>
               </div>
@@ -2096,7 +2176,7 @@ export function MusicModuleView({
                   key={c}
                   type="button"
                   onClick={() => setSfxCat(c)}
-                  className={`px-3 py-1 text-xs rounded-lg border transition-colors ${
+                  className={`px-2.5 py-1 text-xs rounded-lg border transition-colors ${
                     sfxCat === c
                       ? 'bg-[#EC4899]/15 border-[#EC4899] text-[#F472B6] font-medium'
                       : 'bg-[var(--cg-surface)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
@@ -2108,102 +2188,107 @@ export function MusicModuleView({
             </div>
 
             {/* Synthesized Ready-to-Use & Editable SFX Grid */}
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {filteredCatalog.map((item) => (
-                <div
-                  key={item.id}
-                  className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-4 space-y-3"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div
-                        className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
-                        style={{ backgroundColor: `${item.color}22`, color: item.color }}
-                      >
-                        {renderSfxGlyph(item.iconId, 'w-4 h-4')}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold text-[var(--cg-ink)] truncate">
-                          {item.name}
+                <AccessibleTooltip key={item.id} title={item.name} content={item.description} side="top">
+                  <div className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-3.5 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                          style={{ backgroundColor: `${item.color}22`, color: item.color }}
+                        >
+                          {renderSfxGlyph(item.iconId, 'w-4 h-4')}
                         </div>
-                        <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
-                          {item.category} · {item.durationSec.toFixed(1)}s · {item.sourceLabel}
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-[var(--cg-ink)] truncate">
+                            {item.name}
+                          </div>
+                          <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
+                            {item.category} · {item.durationSec.toFixed(1)}s · {item.sourceLabel}
+                          </div>
                         </div>
                       </div>
                     </div>
-                  </div>
 
-                  <p className="text-xs text-[var(--cg-ink-muted)] leading-relaxed">
-                    {item.description}
-                  </p>
+                    {showDesc && (
+                      <p className="text-xs text-[var(--cg-ink-muted)] leading-relaxed">
+                        {item.description}
+                      </p>
+                    )}
 
-                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--cg-border)]">
-                    <button
-                      type="button"
-                      onClick={() => handlePreviewCatalogSfx(item)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)]"
-                    >
-                      <Play className="w-3 h-3" />
-                      Ouvir
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleSaveCatalogSfxToFolder(item)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
-                    >
-                      <Plus className="w-3 h-3" />
-                      Salvar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleEditCatalogSfxInStudio(item)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-                    >
-                      <AudioLines className="w-3 h-3" />
-                      Editar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDownloadCatalogSfx(item)}
-                      title="Baixar WAV para o PC"
-                      className="p-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                    </button>
-                    <a
-                      href={item.externalSearchUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      title="Explorar variações online"
-                      className="p-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] ml-auto"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
+                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--cg-border)]">
+                      <button
+                        type="button"
+                        onClick={() => handlePreviewCatalogSfx(item)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)]"
+                      >
+                        <Play className="w-3 h-3" />
+                        Ouvir
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleSaveCatalogSfxToFolder(item)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                      >
+                        <Plus className="w-3 h-3" />
+                        Salvar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleEditCatalogSfxInStudio(item)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                      >
+                        <AudioLines className="w-3 h-3" />
+                        Editar
+                      </button>
+                      <AccessibleTooltip content="Baixar WAV para o PC" side="top">
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadCatalogSfx(item)}
+                          aria-label={`Baixar ${item.name} em WAV`}
+                          className="p-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                        </button>
+                      </AccessibleTooltip>
+                      <AccessibleTooltip content="Explorar variações online" side="top">
+                        <a
+                          href={item.externalSearchUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          aria-label={`Explorar ${item.name} online`}
+                          className="p-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] ml-auto"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      </AccessibleTooltip>
+                    </div>
                   </div>
-                </div>
+                </AccessibleTooltip>
               ))}
             </div>
 
             {/* External Sound Databases */}
-            <section className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-5 space-y-3">
-              <h3 className="text-sm font-semibold text-[var(--cg-ink)]">
-                Portais externos com milhares de áudios gratuitos (CC0)
+            <section className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-4 space-y-2.5">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                Portais externos CC0
               </h3>
-              <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                 {SFX_DATABASE_PORTALS.map((portal) => (
-                  <a
-                    key={portal.name}
-                    href={portal.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] p-3.5 hover:border-[#EC4899] transition-colors block space-y-1"
-                  >
-                    <div className="flex items-center justify-between text-xs font-semibold text-[var(--cg-ink)]">
-                      <span>{portal.name}</span>
-                      <ExternalLink className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
-                    </div>
-                    <p className="text-[11px] text-[var(--cg-ink-muted)]">{portal.desc}</p>
-                  </a>
+                  <AccessibleTooltip key={portal.name} title={portal.name} content={portal.desc} side="top">
+                    <a
+                      href={portal.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] px-3 py-2.5 hover:border-[#EC4899] transition-colors flex items-center justify-between gap-2"
+                    >
+                      <span className="text-xs font-semibold text-[var(--cg-ink)] truncate">
+                        {portal.name}
+                      </span>
+                      <ExternalLink className="w-3.5 h-3.5 text-[var(--cg-ink-muted)] shrink-0" />
+                    </a>
+                  </AccessibleTooltip>
                 ))}
               </div>
             </section>
@@ -2211,17 +2296,18 @@ export function MusicModuleView({
         )}
 
         {activeTool === 'streaming' && (
-          <div className="max-w-5xl mx-auto p-6 space-y-6">
-            <section className="rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-5 space-y-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h2 className="text-lg font-semibold text-[var(--cg-ink)]">
-                    Conexão Spotify & YouTube Music
+          <div className="max-w-5xl mx-auto p-4 space-y-4">
+            <section className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <AccessibleTooltip
+                  title="Spotify & YouTube Music"
+                  content="Conecte o e-mail da sua conta para pesquisar faixas e importar referências musicais diretamente para os discos de vinil."
+                  side="bottom"
+                >
+                  <h2 className="text-base font-semibold text-[var(--cg-ink)] cursor-default">
+                    Conexão Spotify &amp; YouTube Music
                   </h2>
-                  <p className="text-xs text-[var(--cg-ink-muted)]">
-                    Conecte o e-mail da sua conta para pesquisar faixas e importar referências musicais diretamente para os discos de vinil do Espaço.
-                  </p>
-                </div>
+                </AccessibleTooltip>
                 {sameEmailAsAccount && (
                   <span className="inline-flex items-center gap-1.5 text-xs text-[#4ADE80]">
                     <Cloud className="w-3.5 h-3.5" />
@@ -2389,16 +2475,17 @@ export function MusicModuleView({
         )}
 
         {activeTool === 'albuns' && (
-          <div className="max-w-6xl mx-auto p-6 space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-semibold text-[var(--cg-ink)]">
-                  Discos de Vinil & Playlists
+          <div className="max-w-6xl mx-auto p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <AccessibleTooltip
+                title="Discos de Vinil & Playlists"
+                content="Organize suas músicas em álbuns com toca-discos giratório e playlists."
+                side="bottom"
+              >
+                <h2 className="text-base font-semibold text-[var(--cg-ink)] cursor-default">
+                  Discos de Vinil &amp; Playlists
                 </h2>
-                <p className="text-xs text-[var(--cg-ink-muted)]">
-                  Organize suas músicas em álbuns com estética de vinil giratório e playlists estilo Spotify.
-                </p>
-              </div>
+              </AccessibleTooltip>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -2847,16 +2934,17 @@ export function MusicModuleView({
         )}
 
         {activeTool === 'sfx_pasta' && (
-          <div className="max-w-6xl mx-auto p-6 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-semibold text-[var(--cg-ink)]">
-                  Pastas & Efeitos Sonoros (com Ícone Escolhível)
+          <div className="max-w-6xl mx-auto p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <AccessibleTooltip
+                title="Pastas & Efeitos Sonoros"
+                content="Organize efeitos sonoros em pastas ou soltos e escolha um ícone para cada áudio."
+                side="bottom"
+              >
+                <h2 className="text-base font-semibold text-[var(--cg-ink)] cursor-default">
+                  Pastas &amp; Efeitos Sonoros
                 </h2>
-                <p className="text-xs text-[var(--cg-ink-muted)]">
-                  Organize efeitos que não são música em pastas ou soltos, escolhendo um ícone representativo para cada áudio (explosão, espada, vento, etc.).
-                </p>
-              </div>
+              </AccessibleTooltip>
               <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="text"
@@ -2997,10 +3085,15 @@ export function MusicModuleView({
                       <button
                         type="button"
                         onClick={async () => {
-                          if (sfx.blobId) {
-                            const blob = await getBlob(sfx.blobId);
-                            if (blob) playBlobOnce(blob);
+                          let blob = sfx.blobId ? await getBlob(sfx.blobId) : null;
+                          if (!blob && sfx.driveFileId && hasDriveConnection()) {
+                            blob = await downloadMusicAudioFromDrive({
+                              driveFileId: sfx.driveFileId,
+                              blobId: sfx.blobId || `sfx_${sfx.id}`,
+                              fileName: `${sfx.name}.wav`,
+                            });
                           }
+                          if (blob) playBlobOnce(blob);
                         }}
                         className="p-2 rounded-lg bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)]"
                         aria-label={`Ouvir ${sfx.name}`}
@@ -3066,8 +3159,14 @@ export function MusicModuleView({
                           type="button"
                           title="Baixar áudio"
                           onClick={async () => {
-                            if (!sfx.blobId) return;
-                            const blob = await getBlob(sfx.blobId);
+                            let blob = sfx.blobId ? await getBlob(sfx.blobId) : null;
+                            if (!blob && sfx.driveFileId && hasDriveConnection()) {
+                              blob = await downloadMusicAudioFromDrive({
+                                driveFileId: sfx.driveFileId,
+                                blobId: sfx.blobId || `sfx_${sfx.id}`,
+                                fileName: `${sfx.name}.wav`,
+                              });
+                            }
                             if (blob) triggerBlobDownload(`${sfx.name}.wav`, blob);
                           }}
                           className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"

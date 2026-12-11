@@ -487,7 +487,7 @@ export function VisualEditView({
 
       {/* Format-Adaptive Editor Body */}
       <div
-        className="flex-1 min-h-0"
+        className="flex-1 min-h-0 flex flex-col"
         style={{
           filter: nonDestructiveFilterCss,
           outline: layerStroke > 0 ? `${layerStroke}px solid rgba(255,255,255,0.65)` : undefined,

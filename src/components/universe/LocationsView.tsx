@@ -12,11 +12,14 @@ import {
 } from 'lucide-react';
 import type { WorldLocation, WorldMap } from '../../types/vault';
 import { generateId } from '../../utils/vaultLogic';
+import { AccessibleTooltip } from '../ui';
 
 interface LocationsViewProps {
   universeId: string;
   locations: WorldLocation[];
   maps: WorldMap[];
+  selectedLocationId?: string | null;
+  onSelectLocationId?: (id: string) => void;
   onCreateLocation: (loc: WorldLocation) => void;
   onUpdateLocation: (id: string, patch: Partial<WorldLocation>) => void;
   onDeleteLocation: (id: string) => void;
@@ -39,11 +42,18 @@ export function LocationsView({
   universeId,
   locations,
   maps,
+  selectedLocationId,
+  onSelectLocationId,
   onCreateLocation,
   onUpdateLocation,
   onDeleteLocation,
 }: LocationsViewProps) {
-  const [selectedId, setSelectedId] = useState<string>(locations[0]?.id || '');
+  const [internalSelectedId, setInternalSelectedId] = useState<string>(locations[0]?.id || '');
+  const selectedId = selectedLocationId || internalSelectedId;
+  const setSelectedId = (id: string) => {
+    setInternalSelectedId(id);
+    onSelectLocationId?.(id);
+  };
   const [query, setQuery] = useState('');
   const [kindFilter, setKindFilter] = useState('all');
   const fileRef = useRef<HTMLInputElement>(null);
@@ -187,22 +197,26 @@ export function LocationsView({
             );
           })}
           {locations.length === 0 && (
-            <div className="px-3 py-8 text-center text-xs text-[var(--cg-ink-muted)] space-y-2">
-              <p>Cadastre reinos, cidades, biomas e pontos de interesse do universo.</p>
-              <button
-                type="button"
-                onClick={handleCreate}
-                className="px-3 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white text-xs font-medium"
+            <div className="px-3 py-6 text-center text-xs text-[var(--cg-ink-muted)]">
+              <AccessibleTooltip
+                content="Cadastre reinos, cidades, biomas e pontos de interesse do universo."
+                side="right"
               >
-                Criar primeiro local
-              </button>
+                <button
+                  type="button"
+                  onClick={handleCreate}
+                  className="px-3 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white text-xs font-medium"
+                >
+                  + Criar local
+                </button>
+              </AccessibleTooltip>
             </div>
           )}
         </div>
       </aside>
 
       {/* Main location editor */}
-      <div className="flex-1 min-w-0 overflow-y-auto p-6 sm:p-8">
+      <div className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-5">
         {active ? (
           <div className="max-w-3xl mx-auto space-y-6">
             {/* Cover banner */}

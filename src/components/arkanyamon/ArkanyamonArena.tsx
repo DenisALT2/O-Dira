@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Layers,
+  Loader2,
   RotateCcw,
   ScrollText,
   Settings,
@@ -65,6 +66,9 @@ import {
   type BattleState,
 } from '../../utils/arkanyamonEngine';
 import { CardBackSlot, EssenceGlyphOrb, SpecialistCard } from './SpecialistCard';
+import { generateAiJson, useAiAvailability } from '../../services/aiService';
+import { parseArkBotDecisionJson } from '../../utils/aiJsonLogic';
+import { AccessibleTooltip } from '../ui';
 
 interface ElementalBurst {
   id: number;
@@ -129,6 +133,10 @@ export function ArkanyamonArena({
 
   const [battle, setBattle] = useState<BattleState | null>(null);
   const [vsBot, setVsBot] = useState(false);
+  const { available: aiAvailable } = useAiAvailability();
+  const [aiGemmaEnabled, setAiGemmaEnabled] = useState(false);
+  const [aiBotThinking, setAiBotThinking] = useState(false);
+  const [botSpeech, setBotSpeech] = useState<string | null>(null);
   const [turnLogOpen, setTurnLogOpen] = useState(true);
   const [turnLog, setTurnLog] = useState<
     Array<{
@@ -817,7 +825,10 @@ export function ArkanyamonArena({
       botTurnStepRef.current = { rodada: battle.rodada, steps: 0, drewItems: false };
     }
 
-    const timerId = window.setTimeout(() => {
+    let cancelled = false;
+    const ctrl = new AbortController();
+
+    const timerId = window.setTimeout(async () => {
       const tracker = botTurnStepRef.current;
       if (tracker.steps >= 14) {
         handlePassTurn();
@@ -851,131 +862,244 @@ export function ArkanyamonArena({
 
       const activeStats = resolveCardBattleStats(bot.ativa.carta);
 
-      // 4. Use charged active ability when ready
-      if (activeStats.habTipo !== 'passiva' && isAbilityReady(bot.ativa)) {
-        const needHeal =
-          activeStats.habEfeito === 'cura' && bot.ativa.hp >= bot.ativa.maxHp * 0.85;
-        if (!needHeal) {
-          handleUseAbility(2);
+      const runDeterministicDecision = () => {
+        if (!bot.ativa) {
+          handlePassTurn();
           return;
         }
-      }
-
-      // 5. Play a beneficial support card from hand (prioritize lethal/buff/shield/heal smartly)
-      const supportCandidates = bot.itens.filter((it) => {
-        if (it.categoria !== 'suporte') return false;
-        const sid = it.tipo as ArkSupportId;
-        if (sid === 'cura' && bot.ativa && bot.ativa.hp >= bot.ativa.maxHp * 0.8) return false;
-        return true;
-      });
-      if (supportCandidates.length > 0 && p1.ativa) {
-        const lowHp = bot.ativa.hp <= bot.ativa.maxHp * 0.5;
-        const preferred =
-          (lowHp
-            ? supportCandidates.find((it) => it.tipo === 'cura' || it.tipo === 'escudo')
-            : supportCandidates.find((it) => it.tipo !== 'cura')) || supportCandidates[0];
-        handleUseSupport(2, preferred.idItem);
-        return;
-      }
-
-      // 6. Strategic attack & essence activation (prioritize lethal KO, then highest effective damage)
-      if (p1.ativa) {
-        const oppEffectiveHp = p1.ativa.hp + p1.ativa.escudo;
-        const hasAtk2 = bot.ativa.atk2 > 0 && activeStats.custo2.length > 0;
-        const canAtk1Now = canPayCost(bot.itens, activeStats.custo1);
-        const canAtk2Now = hasAtk2 && canPayCost(bot.itens, activeStats.custo2);
-
-        const combinedCounts: Partial<Record<ArkEssenceId, number>> = {};
-        const activeCounts: Partial<Record<ArkEssenceId, number>> = {};
-        for (const it of bot.itens) {
-          if (it.categoria !== 'essencia') continue;
-          const k = migrateLegacyEssenceId(it.tipo);
-          combinedCounts[k] = (combinedCounts[k] || 0) + 1;
-          if (it.zona === 'ativa') activeCounts[k] = (activeCounts[k] || 0) + 1;
+        // 4. Use charged active ability when ready
+        if (activeStats.habTipo !== 'passiva' && isAbilityReady(bot.ativa)) {
+          const needHeal =
+            activeStats.habEfeito === 'cura' && bot.ativa.hp >= bot.ativa.maxHp * 0.85;
+          if (!needHeal) {
+            handleUseAbility(2);
+            return;
+          }
         }
 
-        const isAffordableFromHand = (cost: typeof activeStats.custo1) =>
-          cost.every((c) => (combinedCounts[migrateLegacyEssenceId(c.tipo)] || 0) >= c.qtd);
-
-        const atk1Lethal = bot.ativa.atk1 >= oppEffectiveHp;
-        const atk2Lethal = hasAtk2 && bot.ativa.atk2 >= oppEffectiveHp;
-        const atk2AffordableThisTurn = hasAtk2 && isAffordableFromHand(activeStats.custo2);
-
-        // Immediate lethal check: never waste extra essences if Attack 1 already KOs
-        if (canAtk1Now && atk1Lethal) {
-          handleAttack(2, 1);
-          return;
-        }
-        if (canAtk2Now && (atk2Lethal || bot.ativa.atk2 >= bot.ativa.atk1)) {
-          handleAttack(2, 2);
-          return;
-        }
-        // If Attack 2 is strictly stronger and we can charge it THIS turn, activate its essences before firing Attack 1
-        const shouldChargeAtk2First =
-          !canAtk2Now && atk2AffordableThisTurn && bot.ativa.atk2 > bot.ativa.atk1;
-
-        if (canAtk1Now && !shouldChargeAtk2First) {
-          handleAttack(2, 1);
+        // 5. Play a beneficial support card from hand
+        const supportCandidates = bot.itens.filter((it) => {
+          if (it.categoria !== 'suporte') return false;
+          const sid = it.tipo as ArkSupportId;
+          if (sid === 'cura' && bot.ativa && bot.ativa.hp >= bot.ativa.maxHp * 0.8) return false;
+          return true;
+        });
+        if (supportCandidates.length > 0 && p1.ativa) {
+          const lowHp = bot.ativa.hp <= bot.ativa.maxHp * 0.5;
+          const preferred =
+            (lowHp
+              ? supportCandidates.find((it) => it.tipo === 'cura' || it.tipo === 'escudo')
+              : supportCandidates.find((it) => it.tipo !== 'cura')) || supportCandidates[0];
+          handleUseSupport(2, preferred.idItem);
           return;
         }
 
-        // 7. Activate needed essences from hand toward the highest-value achievable attack
-        const rankedCosts = hasAtk2
-          ? bot.ativa.atk2 >= bot.ativa.atk1
-            ? [activeStats.custo2, activeStats.custo1]
-            : [activeStats.custo1, activeStats.custo2]
-          : [activeStats.custo1];
+        // 6. Strategic attack & essence activation
+        if (p1.ativa) {
+          const oppEffectiveHp = p1.ativa.hp + p1.ativa.escudo;
+          const hasAtk2 = bot.ativa.atk2 > 0 && activeStats.custo2.length > 0;
+          const canAtk1Now = canPayCost(bot.itens, activeStats.custo1);
+          const canAtk2Now = hasAtk2 && canPayCost(bot.itens, activeStats.custo2);
 
-        for (const cost of rankedCosts) {
-          if (isAffordableFromHand(cost)) {
-            for (const c of cost) {
-              const k = migrateLegacyEssenceId(c.tipo);
-              if ((activeCounts[k] || 0) < c.qtd) {
-                const handEss = bot.itens.find(
-                  (it) =>
-                    it.categoria === 'essencia' &&
-                    it.zona === 'mao' &&
-                    migrateLegacyEssenceId(it.tipo) === k
-                );
-                if (handEss) {
-                  handleToggleEssenceZone(2, handEss.idItem);
-                  return;
+          const combinedCounts: Partial<Record<ArkEssenceId, number>> = {};
+          const activeCounts: Partial<Record<ArkEssenceId, number>> = {};
+          for (const it of bot.itens) {
+            if (it.categoria !== 'essencia') continue;
+            const k = migrateLegacyEssenceId(it.tipo);
+            combinedCounts[k] = (combinedCounts[k] || 0) + 1;
+            if (it.zona === 'ativa') activeCounts[k] = (activeCounts[k] || 0) + 1;
+          }
+
+          const isAffordableFromHand = (cost: typeof activeStats.custo1) =>
+            cost.every((c) => (combinedCounts[migrateLegacyEssenceId(c.tipo)] || 0) >= c.qtd);
+
+          const atk1Lethal = bot.ativa.atk1 >= oppEffectiveHp;
+          const atk2Lethal = hasAtk2 && bot.ativa.atk2 >= oppEffectiveHp;
+          const atk2AffordableThisTurn = hasAtk2 && isAffordableFromHand(activeStats.custo2);
+
+          if (canAtk1Now && atk1Lethal) {
+            handleAttack(2, 1);
+            return;
+          }
+          if (canAtk2Now && (atk2Lethal || bot.ativa.atk2 >= bot.ativa.atk1)) {
+            handleAttack(2, 2);
+            return;
+          }
+          const shouldChargeAtk2First =
+            !canAtk2Now && atk2AffordableThisTurn && bot.ativa.atk2 > bot.ativa.atk1;
+
+          if (canAtk1Now && !shouldChargeAtk2First) {
+            handleAttack(2, 1);
+            return;
+          }
+
+          // 7. Activate needed essences from hand
+          const rankedCosts = hasAtk2
+            ? bot.ativa.atk2 >= bot.ativa.atk1
+              ? [activeStats.custo2, activeStats.custo1]
+              : [activeStats.custo1, activeStats.custo2]
+            : [activeStats.custo1];
+
+          for (const cost of rankedCosts) {
+            if (isAffordableFromHand(cost)) {
+              for (const c of cost) {
+                const k = migrateLegacyEssenceId(c.tipo);
+                if ((activeCounts[k] || 0) < c.qtd) {
+                  const handEss = bot.itens.find(
+                    (it) =>
+                      it.categoria === 'essencia' &&
+                      it.zona === 'mao' &&
+                      migrateLegacyEssenceId(it.tipo) === k
+                  );
+                  if (handEss) {
+                    handleToggleEssenceZone(2, handEss.idItem);
+                    return;
+                  }
                 }
               }
             }
           }
+
+          const neededSet = new Set(
+            [...activeStats.custo1, ...activeStats.custo2].map((c) =>
+              migrateLegacyEssenceId(c.tipo)
+            )
+          );
+          const activeTotal = bot.itens.filter(
+            (i) => i.categoria === 'essencia' && i.zona === 'ativa'
+          ).length;
+          if (activeTotal < 5) {
+            const usefulHand = bot.itens.find(
+              (i) =>
+                i.categoria === 'essencia' &&
+                i.zona === 'mao' &&
+                neededSet.has(migrateLegacyEssenceId(i.tipo))
+            );
+            if (usefulHand) {
+              handleToggleEssenceZone(2, usefulHand.idItem);
+              return;
+            }
+          }
         }
 
-        // Even if not fully affordable yet, charge one useful essence for next turn
-        const neededSet = new Set(
-          [...activeStats.custo1, ...activeStats.custo2].map((c) =>
-            migrateLegacyEssenceId(c.tipo)
-          )
-        );
-        const activeTotal = bot.itens.filter(
+        // 8. Pass turn cleanly
+        handlePassTurn();
+      };
+
+      if (aiGemmaEnabled && aiAvailable && bot.ativa && p1.ativa) {
+        const validIds: string[] = [];
+        const descLines: string[] = [];
+
+        if (activeStats.habTipo !== 'passiva' && isAbilityReady(bot.ativa)) {
+          validIds.push('ability');
+          descLines.push(`ability: usar habilidade ativa (${activeStats.habEfeito})`);
+        }
+        for (const sup of bot.itens.filter((i) => i.categoria === 'suporte').slice(0, 3)) {
+          const aid = `sup:${sup.idItem}`;
+          validIds.push(aid);
+          descLines.push(`${aid}: suporte ${sup.tipo}`);
+        }
+        if (canPayCost(bot.itens, activeStats.custo1)) {
+          validIds.push('atk1');
+          descLines.push(`atk1: ataque 1 (${bot.ativa.atk1} de dano)`);
+        }
+        if (
+          bot.ativa.atk2 > 0 &&
+          activeStats.custo2.length > 0 &&
+          canPayCost(bot.itens, activeStats.custo2)
+        ) {
+          validIds.push('atk2');
+          descLines.push(`atk2: ataque 2 (${bot.ativa.atk2} de dano)`);
+        }
+        const activeEssCount = bot.itens.filter(
           (i) => i.categoria === 'essencia' && i.zona === 'ativa'
         ).length;
-        if (activeTotal < 5) {
-          const usefulHand = bot.itens.find(
-            (i) =>
-              i.categoria === 'essencia' &&
-              i.zona === 'mao' &&
-              neededSet.has(migrateLegacyEssenceId(i.tipo))
-          );
-          if (usefulHand) {
-            handleToggleEssenceZone(2, usefulHand.idItem);
-            return;
+        if (activeEssCount < 5) {
+          for (const ess of bot.itens
+            .filter((i) => i.categoria === 'essencia' && i.zona === 'mao')
+            .slice(0, 3)) {
+            const aid = `ess:${ess.idItem}`;
+            validIds.push(aid);
+            descLines.push(`${aid}: ativar essência ${migrateLegacyEssenceId(ess.tipo)}`);
+          }
+        }
+        validIds.push('pass');
+        descLines.push(`pass: encerrar turno`);
+
+        if (validIds.length > 1) {
+          setAiBotThinking(true);
+          try {
+            const prompt = [
+              `Você controla o Bot (${bot.perfil.nome}) no jogo de cartas Arkanyamon.`,
+              `Sua carta ativa: ${bot.ativa.carta.name} (${bot.ativa.hp}/${bot.ativa.maxHp} HP, escudo ${bot.ativa.escudo}).`,
+              `Carta ativa do oponente: ${p1.ativa.carta.name} (${p1.ativa.hp}/${p1.ativa.maxHp} HP, escudo ${p1.ativa.escudo}).`,
+              `Ações legais agora:\n${descLines.join('\n')}`,
+              `Escolha a melhor ação tática e responda APENAS JSON válido: {"actionId":"...","reaction":"fala curta de duelo (máx 8 palavras)"}`,
+            ].join('\n');
+
+            const res = await generateAiJson(
+              {
+                prompt,
+                systemPrompt: 'Você é um duelista tático de TCG respondendo apenas JSON válido.',
+                temperature: 0.35,
+                maxOutputTokens: 130,
+                signal: ctrl.signal,
+              },
+              (raw) => parseArkBotDecisionJson(raw, validIds)
+            );
+
+            if (cancelled) return;
+            const chosen = res.data.actionId;
+            if (chosen) {
+              if (res.data.reaction) setBotSpeech(res.data.reaction);
+              if (chosen === 'ability') {
+                handleUseAbility(2);
+                return;
+              }
+              if (chosen === 'atk1') {
+                handleAttack(2, 1);
+                return;
+              }
+              if (chosen === 'atk2') {
+                handleAttack(2, 2);
+                return;
+              }
+              if (chosen === 'pass') {
+                handlePassTurn();
+                return;
+              }
+              if (chosen.startsWith('sup:')) {
+                handleUseSupport(2, Number(chosen.slice(4)));
+                return;
+              }
+              if (chosen.startsWith('ess:')) {
+                handleToggleEssenceZone(2, Number(chosen.slice(4)));
+                return;
+              }
+            }
+          } catch {
+            // silent deterministic fallback
+          } finally {
+            if (!cancelled) setAiBotThinking(false);
           }
         }
       }
 
-      // 8. Pass turn cleanly
-      handlePassTurn();
+      if (!cancelled) {
+        runDeterministicDecision();
+      }
     }, 560);
 
-    return () => window.clearTimeout(timerId);
+    return () => {
+      cancelled = true;
+      ctrl.abort();
+      setAiBotThinking(false);
+      window.clearTimeout(timerId);
+    };
   }, [
     vsBot,
+    aiGemmaEnabled,
+    aiAvailable,
     battle,
     configOpen,
     handleAttack,
@@ -1025,7 +1149,7 @@ export function ArkanyamonArena({
           </div>
 
           {/* Mode Toggle: 2P Local vs Modo Treino vs Bot */}
-          <div className="flex items-center justify-center gap-2">
+          <div className="flex flex-wrap items-center justify-center gap-2">
             <button
               type="button"
               onClick={() => setVsBot(false)}
@@ -1050,6 +1174,34 @@ export function ArkanyamonArena({
               <Bot className="w-3.5 h-3.5" />
               Modo Treino vs Bot
             </button>
+            {vsBot && (
+              <AccessibleTooltip
+                title="Bot Tático com Gemma (IA)"
+                content={
+                  aiAvailable
+                    ? 'Alterna entre bot local determinístico e decisões táticas por Gemma 3.'
+                    : 'Requer GEMINI_API_KEY configurada nos Segredos do servidor.'
+                }
+                side="top"
+              >
+                <button
+                  type="button"
+                  disabled={!aiAvailable}
+                  onClick={() => setAiGemmaEnabled((v) => !v)}
+                  aria-pressed={aiGemmaEnabled && aiAvailable}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border whitespace-nowrap shrink-0 transition-all ${
+                    !aiAvailable
+                      ? 'bg-black/30 border-white/10 text-purple-200/45 opacity-55 cursor-not-allowed'
+                      : aiGemmaEnabled
+                        ? 'bg-violet-500/25 border-violet-300/75 text-violet-100 cursor-pointer'
+                        : 'bg-black/35 border-white/15 text-purple-200/80 hover:text-white cursor-pointer'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>IA (Gemma): {aiGemmaEnabled && aiAvailable ? 'On' : 'Off'}</span>
+                </button>
+              </AccessibleTooltip>
+            )}
           </div>
 
           {data.cards.length === 0 ? (
@@ -1362,6 +1514,22 @@ export function ArkanyamonArena({
             {side.deckSorteado ? `Restam ${remaining}` : `${side.perfil.cartasDeck.length} no deck`}
           </span>
         </div>
+
+        {isBotSide && aiGemmaEnabled && (aiBotThinking || botSpeech) && (
+          <div className="px-2.5 py-1 rounded-lg bg-violet-500/15 border border-violet-400/35 text-[11px] text-violet-100 flex items-center justify-end gap-1.5">
+            {aiBotThinking ? (
+              <>
+                <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                <span>Gemma calculando jogada...</span>
+              </>
+            ) : (
+              <>
+                <Sparkles className="w-3 h-3 text-violet-300 shrink-0" />
+                <span className="truncate">&ldquo;{botSpeech}&rdquo;</span>
+              </>
+            )}
+          </div>
+        )}
 
         {/* Combat row: lateral bench (3 mini slots + +DECK) + active specialist card + ability charge bar */}
         <div className={`flex items-center justify-center gap-3 sm:gap-4 py-0.5 ${mirror ? 'flex-row-reverse' : ''}`}>
@@ -1677,6 +1845,34 @@ export function ArkanyamonArena({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {vsBot && (
+            <AccessibleTooltip
+              title="Bot Tático com Gemma (IA)"
+              content={
+                aiAvailable
+                  ? 'Alterna entre bot local e decisões táticas com Gemma 3.'
+                  : 'Requer GEMINI_API_KEY configurada nos Segredos do servidor.'
+              }
+              side="bottom"
+            >
+              <button
+                type="button"
+                disabled={!aiAvailable}
+                onClick={() => setAiGemmaEnabled((v) => !v)}
+                aria-pressed={aiGemmaEnabled && aiAvailable}
+                className={`h-7 px-2.5 rounded-md text-[11px] font-semibold border inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+                  !aiAvailable
+                    ? 'bg-white/5 border-white/10 text-purple-200/40 opacity-55 cursor-not-allowed'
+                    : aiGemmaEnabled
+                      ? 'bg-violet-600/40 border-violet-300/75 text-violet-100 cursor-pointer'
+                      : 'bg-white/5 border-white/15 text-purple-100/80 hover:text-white hover:bg-white/10 cursor-pointer'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">IA (Gemma): {aiGemmaEnabled && aiAvailable ? 'On' : 'Off'}</span>
+              </button>
+            </AccessibleTooltip>
+          )}
           <button
             type="button"
             onClick={() => setVsBot((v) => !v)}

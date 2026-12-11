@@ -14,11 +14,13 @@ import {
 } from 'lucide-react';
 import type {
   CrossModuleLink,
+  DocComment,
   GalleryMediaItem,
   LibraryBook,
   NoteBlock,
   VaultFolder,
   VaultNote,
+  WorldBibleEntry,
   WorldLocation,
 } from '../../types/vault';
 import {
@@ -28,6 +30,8 @@ import {
 } from '../../services/crossModuleService';
 import { getFolderChildren } from '../../utils/folderLogic';
 import { WordCraftEditor } from '../wordcraft/WordCraftEditor';
+import { DocumentsCompilerModal } from '../wordcraft/DocumentsCompilerModal';
+import { AccessibleTooltip } from '../ui';
 
 interface DocumentsViewProps {
   notes: VaultNote[];
@@ -42,6 +46,7 @@ interface DocumentsViewProps {
   onExportNoteMd: (id: string) => void;
   onNotify: (msg: string) => void;
   locations?: WorldLocation[];
+  bibleEntries?: WorldBibleEntry[];
   galleryItems?: GalleryMediaItem[];
   books?: LibraryBook[];
   crossLinks?: CrossModuleLink[];
@@ -60,6 +65,7 @@ export function DocumentsView({
   onExportNoteMd,
   onNotify,
   locations = [],
+  bibleEntries = [],
   galleryItems = [],
   books = [],
   crossLinks = [],
@@ -73,6 +79,7 @@ export function DocumentsView({
   const [folderDraft, setFolderDraft] = useState('');
   const [backlinksOpen, setBacklinksOpen] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
+  const [compilerOpen, setCompilerOpen] = useState(false);
 
   const docs = useMemo(
     () =>
@@ -103,10 +110,11 @@ export function DocumentsView({
       buildCrossModuleAssetList({
         notes,
         locations,
+        bibleEntries,
         galleryItems,
         books,
       }),
-    [notes, locations, galleryItems, books]
+    [notes, locations, bibleEntries, galleryItems, books]
   );
 
   const backlinks = useMemo<BacklinkMatch[]>(() => {
@@ -194,33 +202,39 @@ export function DocumentsView({
               <span className="truncate font-medium">{folder.name}</span>
               <span className="ml-auto font-mono text-[10px] opacity-60">{folderDocs.length}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setCreatingFolderParent(folder.id);
-                setExpanded((p) => ({ ...p, [folder.id]: true }));
-              }}
-              title="Nova subpasta"
-              className="opacity-0 group-hover:opacity-100 p-0.5 hover:text-[var(--cg-accent-text)]"
-            >
-              <FolderPlus className="w-3 h-3" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onCreateDocument(folder.id)}
-              title="Novo documento nesta pasta"
-              className="opacity-0 group-hover:opacity-100 p-0.5 hover:text-[var(--cg-accent-text)]"
-            >
-              <FilePlus2 className="w-3 h-3" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onDeleteFolder(folder.id)}
-              title="Excluir pasta"
-              className="opacity-0 group-hover:opacity-100 p-0.5 hover:text-rose-400"
-            >
-              <Trash2 className="w-3 h-3" />
-            </button>
+            <AccessibleTooltip content="Nova subpasta" side="top">
+              <button
+                type="button"
+                onClick={() => {
+                  setCreatingFolderParent(folder.id);
+                  setExpanded((p) => ({ ...p, [folder.id]: true }));
+                }}
+                aria-label="Nova subpasta"
+                className="opacity-0 group-hover:opacity-100 p-0.5 hover:text-[var(--cg-accent-text)]"
+              >
+                <FolderPlus className="w-3 h-3" />
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Novo documento nesta pasta" side="top">
+              <button
+                type="button"
+                onClick={() => onCreateDocument(folder.id)}
+                aria-label="Novo documento nesta pasta"
+                className="opacity-0 group-hover:opacity-100 p-0.5 hover:text-[var(--cg-accent-text)]"
+              >
+                <FilePlus2 className="w-3 h-3" />
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Excluir pasta" side="top">
+              <button
+                type="button"
+                onClick={() => onDeleteFolder(folder.id)}
+                aria-label="Excluir pasta"
+                className="opacity-0 group-hover:opacity-100 p-0.5 hover:text-rose-400"
+              >
+                <Trash2 className="w-3 h-3" />
+              </button>
+            </AccessibleTooltip>
           </div>
 
           {creatingFolderParent === folder.id && (
@@ -436,6 +450,7 @@ export function DocumentsView({
             )}
             <div className="flex-1 min-h-0 flex flex-col">
               <WordCraftEditor
+                noteId={activeDoc.id}
                 title={activeDoc.title}
                 subtitle={activeDoc.summary}
                 blocks={
@@ -443,11 +458,16 @@ export function DocumentsView({
                     ? activeDoc.blocks
                     : [{ id: `blk_${activeDoc.id}`, type: 'paragraph', content: '', indent: 0 }]
                 }
+                comments={activeDoc.docComments || []}
                 onChangeTitle={(nextTitle) => onUpdateNote(activeDoc.id, { title: nextTitle })}
                 onChangeBlocks={(nextBlocks: NoteBlock[]) =>
                   onUpdateNote(activeDoc.id, { blocks: nextBlocks })
                 }
+                onChangeComments={(nextComments: DocComment[]) =>
+                  onUpdateNote(activeDoc.id, { docComments: nextComments })
+                }
                 onExportMd={() => onExportNoteMd(activeDoc.id)}
+                onOpenCompiler={() => setCompilerOpen(true)}
                 onNotify={onNotify}
                 wikiAssets={wikiAssets}
                 onFocusModeChange={setFocusMode}
@@ -533,24 +553,33 @@ export function DocumentsView({
             </div>
           </>
         ) : (
-          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3">
-            <FileText className="w-10 h-10 text-[var(--cg-ink-muted)] opacity-40" />
+          <div className="flex-1 flex flex-col items-center justify-center p-5 text-center space-y-2.5">
+            <FileText className="w-8 h-8 text-[var(--cg-ink-muted)] opacity-40" />
             <div className="text-sm font-medium text-[var(--cg-ink)]">
-              Crie ou selecione um documento
+              Documentos
             </div>
-            <p className="text-xs text-[var(--cg-ink-muted)] max-w-sm">
-              Escreva capítulos, contos e registros em prosa organizados em pastas e subpastas.
-            </p>
-            <button
-              type="button"
-              onClick={() => onCreateDocument(null)}
-              className="px-4 py-2 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium"
+            <AccessibleTooltip
+              content="Escreva capítulos, contos e registros em prosa organizados em pastas e subpastas."
+              side="bottom"
             >
-              Novo documento
-            </button>
+              <button
+                type="button"
+                onClick={() => onCreateDocument(null)}
+                className="px-3.5 py-1.5 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium"
+              >
+                + Novo documento
+              </button>
+            </AccessibleTooltip>
           </div>
         )}
       </div>
+      <DocumentsCompilerModal
+        open={compilerOpen}
+        docs={docs}
+        defaultTitle={activeDoc?.title || 'Obra Compilada'}
+        onClose={() => setCompilerOpen(false)}
+        onNotify={onNotify}
+      />
     </div>
   );
 }

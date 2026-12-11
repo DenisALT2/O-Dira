@@ -306,11 +306,12 @@ const HARMONIC_PALETTES: HarmonicPalette[] = [
 
 async function rasterizeSvgToPngDataUrl(svgEl: SVGSVGElement, size = 1024): Promise<string> {
   const clone = svgEl.cloneNode(true) as SVGSVGElement;
-  const vb = (svgEl.getAttribute('viewBox') || '0 0 400 400').split(/\s+/).map(Number);
-  const vbW = vb[2] || 400;
-  const vbH = vb[3] || 400;
-  const outW = size;
-  const outH = Math.round((size * vbH) / vbW);
+  const vb = (svgEl.getAttribute('viewBox') || '32 16 256 256').split(/\s+/).map(Number);
+  const vbW = vb[2] || 256;
+  const vbH = vb[3] || 256;
+  const scale = size / Math.max(vbW, vbH);
+  const outW = Math.round(vbW * scale);
+  const outH = Math.round(vbH * scale);
   clone.setAttribute('width', String(outW));
   clone.setAttribute('height', String(outH));
   const xml = new XMLSerializer().serializeToString(clone);
@@ -789,7 +790,7 @@ export function CharacterStudioView({
           </div>
           <div
             className={`w-full ${
-              config.fullBody ? 'max-w-[260px] aspect-[4/7]' : 'max-w-[380px] aspect-square'
+              config.fullBody ? 'max-w-[230px] aspect-[1/2]' : 'max-w-[380px] aspect-square'
             } rounded-2xl overflow-hidden border border-[var(--cg-border)] shadow-2xl relative ${
               isTransparent
                 ? 'bg-[repeating-conic-gradient(#1f2430_0%_25%,#141821_0%_50%)] bg-[length:16px_16px]'

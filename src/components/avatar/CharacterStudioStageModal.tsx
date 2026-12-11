@@ -211,8 +211,8 @@ export function CharacterStudioStageModal({
       await new Promise<void>((resolve) => {
         const img = new Image();
         img.onload = () => {
-          const w = 260 * actor.scale;
-          const h = 440 * actor.scale;
+          const w = (actor.config.fullBody ? 185 : 260) * actor.scale;
+          const h = (actor.config.fullBody ? 370 : 260) * actor.scale;
           const cx = (actor.x / 100) * canvas.width;
           const cy = (actor.y / 100) * canvas.height;
           ctx.save();
@@ -389,7 +389,7 @@ export function CharacterStudioStageModal({
                       zIndex: actor.zIndex,
                       transform: `translate(-50%, -50%) scale(${actor.scale}) rotate(${actor.rotation}deg) scaleX(${actor.flipX ? -1 : 1})`,
                     }}
-                    className={`absolute w-40 aspect-[4/7] cursor-grab active:cursor-grabbing ${
+                    className={`absolute w-36 ${actor.config.fullBody ? 'aspect-[1/2]' : 'aspect-square'} cursor-grab active:cursor-grabbing ${
                       selectedActorId === actor.id ? 'ring-2 ring-[var(--cg-accent)] rounded-xl' : ''
                     }`}
                   >

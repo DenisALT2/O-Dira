@@ -3,6 +3,7 @@ import type {
   AppSettings,
   ArtModuleId,
   CharacterAvatar,
+  ConlangDictionary,
   CrossModuleLink,
   GalleryMediaItem,
   LibraryBook,
@@ -10,7 +11,8 @@ import type {
   LiterarySubTool,
   MoodBoard,
   MusicAlbum,
-  MusicSfxItem,
+  Scene3DData,
+  SfxAudioItem,
   StudioProject,
   TimelineEra,
   TimelineEvent,
@@ -18,6 +20,7 @@ import type {
   VaultDatabase,
   VaultFolder,
   VaultNote,
+  WorldBibleEntry,
   WorldBuildingSubTab,
   WorldLocation,
   WorldMap,
@@ -55,13 +58,16 @@ export interface LiteraryModuleViewProps {
   events: TimelineEvent[];
   maps: WorldMap[];
   locations: WorldLocation[];
+  bibleEntries: WorldBibleEntry[];
+  conlangDictionaries: ConlangDictionary[];
   libraryData: LibraryWorkspaceData;
   activeBookId: string | null;
   activeNoteId: string | null;
   galleryItems: GalleryMediaItem[];
   moodboards: MoodBoard[];
+  scenes3d: Scene3DData[];
   albums: MusicAlbum[];
-  sfxItems: MusicSfxItem[];
+  sfxItems: SfxAudioItem[];
   studioProjects: StudioProject[];
   crossLinks: CrossModuleLink[];
   firebaseUid?: string | null;
@@ -87,6 +93,18 @@ export interface LiteraryModuleViewProps {
   onCreateLocation: (loc: WorldLocation) => void;
   onUpdateLocation: (id: string, patch: Partial<WorldLocation>) => void;
   onDeleteLocation: (id: string) => void;
+  onSaveBibleEntry: (entry: WorldBibleEntry) => void;
+  onDeleteBibleEntry: (id: string) => void;
+  onSaveConlangDict: (dict: ConlangDictionary) => void;
+  onDeleteConlangDict: (id: string) => void;
+  onSaveWordToDictionary: (payload: {
+    word: string;
+    pos: string;
+    translation: string;
+    notes: string;
+    root?: string;
+    example?: string;
+  }) => void;
   onSaveAvatar: (avatar: CharacterAvatar, isNew: boolean) => void;
   onDeleteAvatar: (id: string) => void;
   onApplyAvatarToNote: (noteId: string, previewDataUrl: string, avatarId?: string) => void;
@@ -115,11 +133,14 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
     events,
     maps,
     locations,
+    bibleEntries,
+    conlangDictionaries,
     libraryData,
     activeBookId,
     activeNoteId,
     galleryItems,
     moodboards,
+    scenes3d,
     albums,
     sfxItems,
     studioProjects,
@@ -147,6 +168,11 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
     onCreateLocation,
     onUpdateLocation,
     onDeleteLocation,
+    onSaveBibleEntry,
+    onDeleteBibleEntry,
+    onSaveConlangDict,
+    onDeleteConlangDict,
+    onSaveWordToDictionary,
     onSaveAvatar,
     onDeleteAvatar,
     onApplyAvatarToNote,
@@ -178,6 +204,7 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
           onNotify={onNotify}
           onMajorChange={onMajorChange}
           firebaseUid={firebaseUid}
+          onSaveWordToDictionary={onSaveWordToDictionary}
           onExtractExcerptToNote={(bookTitle: string, excerpt: string) => {
             const noteId = onCreateLinkedNote(
               `Trechos — ${bookTitle}`,
@@ -206,6 +233,7 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
           onExportNoteMd={onExportNoteMd}
           onNotify={onNotify}
           locations={locations}
+          bibleEntries={bibleEntries}
           galleryItems={galleryItems}
           books={libraryData.books}
           crossLinks={crossLinks}
@@ -221,6 +249,9 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
           events={events}
           maps={maps}
           locations={locations}
+          bibleEntries={bibleEntries}
+          conlangDictionaries={conlangDictionaries}
+          galleryItems={galleryItems}
           darkMode={darkMode}
           settings={settings}
           onSaveEvent={onSaveEvent}
@@ -237,6 +268,11 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
           onCreateLocation={onCreateLocation}
           onUpdateLocation={onUpdateLocation}
           onDeleteLocation={onDeleteLocation}
+          onSaveBibleEntry={onSaveBibleEntry}
+          onDeleteBibleEntry={onDeleteBibleEntry}
+          onSaveConlangDict={onSaveConlangDict}
+          onDeleteConlangDict={onDeleteConlangDict}
+          onNotify={onNotify}
         />
       )}
 
@@ -245,6 +281,11 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
           universeId={universe.id}
           notes={notes}
           avatars={avatars}
+          locations={locations}
+          bibleEntries={bibleEntries}
+          galleryItems={galleryItems}
+          moodboards={moodboards}
+          scenes3d={scenes3d}
           crossLinks={crossLinks}
           onSelectNote={(nid) => {
             onSelectNote(nid);
@@ -266,6 +307,14 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
           onSaveAvatar={onSaveAvatar}
           onDeleteAvatar={onDeleteAvatar}
           onApplyAvatarToNote={onApplyAvatarToNote}
+          onExportChatToWordCraft={(docTitle, proseBody) => {
+            const noteId = onCreateLinkedNote(docTitle, proseBody);
+            if (noteId) {
+              onSelectNote(noteId);
+              onChangeLiteraryTool('documentos');
+              onNotify('Conversa exportada para documento no WordCraft!');
+            }
+          }}
           onNotify={onNotify}
         />
       )}

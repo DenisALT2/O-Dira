@@ -8,19 +8,27 @@ export interface AccRenderCtx {
   name?: string;
 }
 
-/** Backdrops (20 rich atmospheric backgrounds) */
+/** Backdrops (20 rich atmospheric backgrounds fitting both 320×640 full-body and 256×256 bust frames) */
 export function renderBackdrop(ctx: AccRenderCtx, transparent: boolean) {
   const { c, uid } = ctx;
   if (transparent || c.backdrop === 'transparente') return null;
-  const H = c.fullBody ? 680 : 400;
+
+  const bx = c.fullBody ? 0 : 32;
+  const by = c.fullBody ? 0 : 16;
+  const bw = c.fullBody ? 320 : 256;
+  const bh = c.fullBody ? 640 : 256;
+  const cx = bx + bw / 2; // 160
+  const cy = by + bh / 2;
+  const sx = bw / 400;
+  const sy = bh / 400;
 
   return (
     <g>
       <rect
-        x="0"
-        y="0"
-        width="400"
-        height={H}
+        x={bx}
+        y={by}
+        width={bw}
+        height={bh}
         fill={c.backdrop === 'solido' ? c.backdropColorA : `url(#bgGrad_${uid})`}
       />
       {c.backdrop === 'estudio' && (
@@ -30,11 +38,11 @@ export function renderBackdrop(ctx: AccRenderCtx, transparent: boolean) {
             <stop offset="55%" stopColor={c.backdropColorA} stopOpacity="0.65" />
             <stop offset="100%" stopColor="#05070c" stopOpacity="0.95" />
           </radialGradient>
-          <rect x="0" y="0" width="400" height={H} fill={`url(#studioSpot_${uid})`} />
+          <rect x={bx} y={by} width={bw} height={bh} fill={`url(#studioSpot_${uid})`} />
         </g>
       )}
       {c.backdrop === 'estrelas' && (
-        <g>
+        <g transform={`translate(${bx},${by}) scale(${sx},${sy})`}>
           <ellipse cx="200" cy="140" rx="180" ry="70" transform="rotate(-18 200 140)" fill={c.backdropColorB} opacity="0.28" filter={`url(#softBlur_${uid})`} />
           {[
             [42, 48, 2], [96, 32, 1.3], [156, 62, 1.6], [268, 42, 2.2], [338, 66, 1.5],
@@ -47,22 +55,22 @@ export function renderBackdrop(ctx: AccRenderCtx, transparent: boolean) {
         </g>
       )}
       {c.backdrop === 'aurora' && (
-        <g filter={`url(#softBlur_${uid})`} opacity="0.45">
+        <g transform={`translate(${bx},${by}) scale(${sx},${sy})`} filter={`url(#softBlur_${uid})`} opacity="0.45">
           <path d="M-20,160 C80,60 180,220 280,90 C340,20 390,80 420,110 L420,180 C340,140 280,240 160,170 C80,120 20,210 -20,190 Z" fill="#5eead4" />
           <path d="M-20,120 C90,190 210,40 320,130 C370,170 400,140 420,120 L420,60 C310,120 200,-10 80,110 Z" fill="#a78bfa" opacity="0.65" />
         </g>
       )}
       {c.backdrop === 'lua_cheia' && (
-        <g>
-          <circle cx="200" cy="172" r="144" fill="#fef3c7" opacity="0.12" filter={`url(#softBlur_${uid})`} />
-          <circle cx="200" cy="172" r="102" fill="#f7eed2" opacity="0.9" />
-          <circle cx="166" cy="144" r="22" fill="#d9cca8" opacity="0.38" />
-          <circle cx="236" cy="196" r="26" fill="#d9cca8" opacity="0.3" />
-          <circle cx="212" cy="126" r="12" fill="#d9cca8" opacity="0.28" />
+        <g transform={`translate(${cx},${by + bh * (c.fullBody ? 0.28 : 0.44)}) scale(${sx})`}>
+          <circle cx="0" cy="0" r="144" fill="#fef3c7" opacity="0.12" filter={`url(#softBlur_${uid})`} />
+          <circle cx="0" cy="0" r="102" fill="#f7eed2" opacity="0.9" />
+          <circle cx="-34" cy="-28" r="22" fill="#d9cca8" opacity="0.38" />
+          <circle cx="36" cy="24" r="26" fill="#d9cca8" opacity="0.3" />
+          <circle cx="12" cy="-46" r="12" fill="#d9cca8" opacity="0.28" />
         </g>
       )}
       {c.backdrop === 'sol_poente' && (
-        <g>
+        <g transform={`translate(${bx},${by}) scale(${sx},${sy})`}>
           <circle cx="200" cy="236" r="120" fill="#fb923c" opacity="0.32" filter={`url(#softBlur_${uid})`} />
           <circle cx="200" cy="236" r="88" fill="#fdba74" opacity="0.52" />
           <rect x="0" y="282" width="400" height="118" fill="#09070d" opacity="0.45" />
@@ -70,20 +78,20 @@ export function renderBackdrop(ctx: AccRenderCtx, transparent: boolean) {
         </g>
       )}
       {c.backdrop === 'nevoa' && (
-        <g filter={`url(#softBlur_${uid})`}>
+        <g transform={`translate(${bx},${by}) scale(${sx},${sy})`} filter={`url(#softBlur_${uid})`}>
           <ellipse cx="120" cy="310" rx="180" ry="70" fill="#e2e8f0" opacity="0.16" />
           <ellipse cx="300" cy="260" rx="160" ry="64" fill="#cbd5e1" opacity="0.12" />
           <ellipse cx="200" cy="120" rx="140" ry="50" fill={c.backdropColorB} opacity="0.3" />
         </g>
       )}
       {c.backdrop === 'montanhas' && (
-        <g>
+        <g transform={`translate(${bx},${by}) scale(${sx},${sy})`}>
           <polygon points="-10,400 72,216 154,312 248,184 342,294 410,224 410,400" fill="#000" opacity="0.26" />
           <polygon points="-10,400 42,268 128,348 214,252 318,344 410,278 410,400" fill="#000" opacity="0.42" />
         </g>
       )}
       {c.backdrop === 'floresta' && (
-        <g fill="#000" opacity="0.35">
+        <g transform={`translate(${bx},${by}) scale(${sx},${sy})`} fill="#000" opacity="0.35">
           {[18, 56, 98, 294, 336, 378].map((x, i) => (
             <g key={x}>
               <polygon points={`${x - 36},400 ${x},${165 + (i % 3) * 32} ${x + 36},400`} />
@@ -93,7 +101,7 @@ export function renderBackdrop(ctx: AccRenderCtx, transparent: boolean) {
         </g>
       )}
       {c.backdrop === 'catedral' && (
-        <g>
+        <g transform={`translate(${bx},${by}) scale(${sx},${sy})`}>
           <path d="M74,400 L74,174 C74,90 132,38 200,24 C268,38 326,90 326,174 L326,400 Z" fill="#ffffff" opacity="0.045" />
           <g stroke="#ffffff" strokeOpacity="0.14" strokeWidth="1.6" fill="none">
             <path d="M74,400 L74,174 C74,90 132,38 200,24 C268,38 326,90 326,174 L326,400" />
@@ -107,7 +115,7 @@ export function renderBackdrop(ctx: AccRenderCtx, transparent: boolean) {
         </g>
       )}
       {c.backdrop === 'vitral' && (
-        <g stroke="#ffffff" strokeOpacity="0.18" strokeWidth="2" fill="none">
+        <g transform={`translate(${bx},${by}) scale(${sx},${sy})`} stroke="#ffffff" strokeOpacity="0.18" strokeWidth="2" fill="none">
           <path d="M80,400 L80,170 Q80,40 200,22 Q320,40 320,170 L320,400" />
           <circle cx="200" cy="130" r="68" fill={c.backdropColorB} fillOpacity="0.22" />
           <circle cx="200" cy="130" r="38" />
@@ -117,13 +125,13 @@ export function renderBackdrop(ctx: AccRenderCtx, transparent: boolean) {
       )}
       {c.backdrop === 'pergaminho' && (
         <g>
-          <rect x="0" y="0" width="400" height="400" fill="#d4c3a3" opacity="0.22" />
-          <rect x="18" y="18" width="364" height="364" fill="none" stroke="#8c7250" strokeWidth="1.5" opacity="0.45" />
-          <circle cx="200" cy="200" r="158" fill="none" stroke="#8c7250" strokeWidth="0.9" strokeDasharray="3 5" opacity="0.4" />
+          <rect x={bx} y={by} width={bw} height={bh} fill="#d4c3a3" opacity="0.22" />
+          <rect x={bx + 12} y={by + 12} width={bw - 24} height={bh - 24} fill="none" stroke="#8c7250" strokeWidth="1.4" opacity="0.45" />
+          <circle cx={cx} cy={cy} r={Math.min(bw, bh) * 0.4} fill="none" stroke="#8c7250" strokeWidth="0.9" strokeDasharray="3 5" opacity="0.4" />
         </g>
       )}
       {c.backdrop === 'neon_cidade' && (
-        <g>
+        <g transform={`translate(${bx},${by}) scale(${sx},${sy})`}>
           <g fill="#070a12" opacity="0.72">
             <rect x="10" y="190" width="52" height="210" />
             <rect x="68" y="140" width="46" height="260" />
@@ -143,15 +151,15 @@ export function renderBackdrop(ctx: AccRenderCtx, transparent: boolean) {
       {c.backdrop === 'grade_cyber' && (
         <g stroke="#22d3ee" strokeOpacity="0.16" strokeWidth="1">
           {Array.from({ length: 11 }, (_, i) => (
-            <g key={i}>
-              <line x1={i * 40} y1="0" x2={i * 40} y2="400" />
-              <line x1="0" y1={i * 40} x2="400" y2={i * 40} />
-            </g>
+            <line key={`vx${i}`} x1={bx + i * (bw / 10)} y1={by} x2={bx + i * (bw / 10)} y2={by + bh} />
+          ))}
+          {Array.from({ length: c.fullBody ? 21 : 11 }, (_, i) => (
+            <line key={`hz${i}`} x1={bx} y1={by + i * (bw / 10)} x2={bx + bw} y2={by + i * (bw / 10)} />
           ))}
         </g>
       )}
       {c.backdrop === 'circulos' && (
-        <g fill="#ffffff" filter={`url(#softBlur_${uid})`}>
+        <g transform={`translate(${bx},${by}) scale(${sx},${sy})`} fill="#ffffff" filter={`url(#softBlur_${uid})`}>
           <circle cx="70" cy="80" r="56" opacity="0.1" />
           <circle cx="336" cy="94" r="42" opacity="0.12" />
           <circle cx="316" cy="312" r="74" opacity="0.08" />
@@ -160,23 +168,31 @@ export function renderBackdrop(ctx: AccRenderCtx, transparent: boolean) {
         </g>
       )}
       {c.backdrop === 'raios' && (
-        <g fill="#ffffff" opacity="0.06" transform="translate(200,192)">
+        <g fill="#ffffff" opacity="0.06" transform={`translate(${cx},${by + bh * 0.42})`}>
           {Array.from({ length: 14 }, (_, i) => (
-            <polygon key={i} points="0,0 -18,-300 18,-300" transform={`rotate(${i * (360 / 14)})`} />
+            <polygon key={i} points="0,0 -14,-420 14,-420" transform={`rotate(${i * (360 / 14)})`} />
           ))}
         </g>
       )}
       {c.backdrop === 'xadrez' && (
         <g fill="#ffffff" opacity="0.05">
-          {Array.from({ length: 8 }, (_, r) =>
+          {Array.from({ length: c.fullBody ? 20 : 8 }, (_, r) =>
             Array.from({ length: 8 }, (_, col) =>
-              (r + col) % 2 === 0 ? <rect key={`${r}_${col}`} x={col * 50} y={r * 50} width="50" height="50" /> : null
+              (r + col) % 2 === 0 ? (
+                <rect
+                  key={`${r}_${col}`}
+                  x={bx + col * (bw / 8)}
+                  y={by + r * (bw / 8)}
+                  width={bw / 8}
+                  height={bw / 8}
+                />
+              ) : null
             )
           )}
         </g>
       )}
       {c.backdrop === 'nuvens' && (
-        <g fill="#ffffff" opacity="0.14" filter={`url(#softBlur_${uid})`}>
+        <g transform={`translate(${bx},${by}) scale(${sx},${sy})`} fill="#ffffff" opacity="0.14" filter={`url(#softBlur_${uid})`}>
           <ellipse cx="75" cy="95" rx="64" ry="24" />
           <ellipse cx="108" cy="84" rx="38" ry="20" />
           <ellipse cx="325" cy="128" rx="68" ry="26" />
@@ -186,15 +202,15 @@ export function renderBackdrop(ctx: AccRenderCtx, transparent: boolean) {
         </g>
       )}
       {c.backdrop === 'listras' && (
-        <g stroke="#ffffff" strokeOpacity="0.055" strokeWidth="18">
+        <g transform={`translate(${bx},${by}) scale(${sx},${sy})`} stroke="#ffffff" strokeOpacity="0.055" strokeWidth="18">
           {Array.from({ length: 14 }, (_, i) => (
             <line key={i} x1={i * 52 - 160} y1="0" x2={i * 52 + 180} y2="400" />
           ))}
         </g>
       )}
-      {/* Subtle studio depth vignette on all non-solid backgrounds */}
+      {/* Subtle studio depth vignette covering full frame */}
       {c.backdrop !== 'solido' && (
-        <rect x="0" y="0" width="400" height="400" fill={`url(#vig_${uid})`} opacity="0.42" />
+        <rect x={bx} y={by} width={bw} height={bh} fill={`url(#vig_${uid})`} opacity="0.42" />
       )}
     </g>
   );
@@ -598,13 +614,25 @@ export function renderHeadgear(ctx: AccRenderCtx) {
   );
 }
 
-/** Atmospheric foreground effects (dust motes, light shafts, petals, rain, embers, etc.) */
+/** Atmospheric foreground effects fitting both 320×640 full-body and 256×256 bust frames */
 export function renderEffect(ctx: AccRenderCtx) {
   const { c, uid } = ctx;
+  const bx = c.fullBody ? 0 : 32;
+  const by = c.fullBody ? 0 : 16;
+  const bw = c.fullBody ? 320 : 256;
+  const bh = c.fullBody ? 640 : 256;
+  const sx = bw / 400;
+  const sy = bh / 400;
+
+  if (c.effect === 'vinheta') {
+    return <rect x={bx} y={by} width={bw} height={bh} fill={`url(#vig_${uid})`} opacity="0.88" pointerEvents="none" />;
+  }
+
+  let inner: React.ReactNode = null;
   switch (c.effect) {
     case 'poeira_luz':
-      return (
-        <g fill="#fef3c7" pointerEvents="none">
+      inner = (
+        <g fill="#fef3c7">
           {[
             [52, 92, 2.2], [92, 168, 1.4], [64, 272, 2.8], [326, 84, 2.5],
             [348, 198, 1.6], [308, 286, 2.1], [132, 48, 1.8], [268, 62, 1.4],
@@ -614,15 +642,17 @@ export function renderEffect(ctx: AccRenderCtx) {
           ))}
         </g>
       );
+      break;
     case 'luz_lateral':
-      return (
-        <g pointerEvents="none" opacity="0.22">
+      inner = (
+        <g opacity="0.22">
           <polygon points="0,0 160,0 320,400 100,400" fill={c.rimLightColor || '#fde68a'} filter={`url(#softBlur_${uid})`} />
         </g>
       );
+      break;
     case 'brilhos':
-      return (
-        <g fill="#fef3c7" pointerEvents="none">
+      inner = (
+        <g fill="#fef3c7">
           {[[62, 74, 9], [336, 86, 10], [72, 282, 7], [344, 256, 8], [130, 52, 5], [278, 46, 6]].map(([x, y, s], i) => (
             <path
               key={i}
@@ -632,171 +662,199 @@ export function renderEffect(ctx: AccRenderCtx) {
           ))}
         </g>
       );
+      break;
     case 'brasas':
-      return (
-        <g pointerEvents="none">
+      inner = (
+        <g>
           {[[52, 340, 2.8], [86, 260, 2.1], [322, 354, 3.1], [352, 240, 2.3], [70, 148, 1.8], [334, 128, 2], [114, 372, 2.4], [286, 294, 1.8]].map(([x, y, r], i) => (
             <circle key={i} cx={x} cy={y} r={r} fill={i % 2 === 0 ? '#fb923c' : '#fde047'} opacity={0.78} />
           ))}
         </g>
       );
+      break;
     case 'petalas':
-      return (
-        <g fill="#fda4af" opacity="0.72" pointerEvents="none">
+      inner = (
+        <g fill="#fda4af" opacity="0.72">
           {[[56, 84, -28], [334, 96, 36], [84, 212, 24], [322, 232, -32], [58, 326, 42], [352, 336, -18], [156, 48, 14]].map(([x, y, rot], i) => (
             <ellipse key={i} cx={x} cy={y} rx="7" ry="3.5" transform={`rotate(${rot} ${x} ${y})`} />
           ))}
         </g>
       );
+      break;
     case 'folhas':
-      return (
-        <g fill="#4ade80" opacity="0.65" pointerEvents="none">
+      inner = (
+        <g fill="#4ade80" opacity="0.65">
           {[[58, 92, -32], [338, 108, 28], [76, 248, 44], [326, 272, -38], [122, 56, 16]].map(([x, y, rot], i) => (
             <path key={i} d="M-8,0 Q0,-6 8,0 Q0,6 -8,0 Z" transform={`translate(${x},${y}) rotate(${rot})`} />
           ))}
         </g>
       );
+      break;
     case 'neve':
-      return (
-        <g fill="#ffffff" opacity="0.7" pointerEvents="none">
+      inner = (
+        <g fill="#ffffff" opacity="0.7">
           {[[44, 62, 2.6], [116, 44, 1.8], [288, 52, 2.4], [346, 112, 2.8], [62, 188, 2.1], [356, 224, 1.9], [88, 308, 2.7], [312, 332, 2.3], [42, 344, 1.6]].map(([x, y, r], i) => (
             <circle key={i} cx={x} cy={y} r={r} />
           ))}
         </g>
       );
+      break;
     case 'chuva':
-      return (
-        <g stroke="#bae6fd" strokeOpacity="0.32" strokeWidth="1.2" strokeLinecap="round" pointerEvents="none">
+      inner = (
+        <g stroke="#bae6fd" strokeOpacity="0.32" strokeWidth="1.2" strokeLinecap="round">
           {[[44, 20], [92, 60], [150, 12], [248, 28], [316, 16], [362, 74], [38, 180], [84, 240], [332, 194], [372, 278], [58, 312], [298, 316]].map(([x, y], i) => (
             <line key={i} x1={x} y1={y} x2={x - 10} y2={y + 38} />
           ))}
         </g>
       );
+      break;
     case 'raios_energia':
-      return (
-        <g stroke={c.rimLightColor || '#7dd3fc'} fill="none" strokeWidth="1.8" opacity="0.72" strokeLinecap="round" pointerEvents="none">
+      inner = (
+        <g stroke={c.rimLightColor || '#7dd3fc'} fill="none" strokeWidth="1.8" opacity="0.72" strokeLinecap="round">
           <path d="M54,116 L72,148 L58,158 L82,202" />
           <path d="M348,136 L328,166 L342,178 L318,224" />
         </g>
       );
+      break;
     case 'bolhas':
-      return (
-        <g fill="#ffffff" fillOpacity="0.1" stroke="#ffffff" strokeOpacity="0.45" strokeWidth="1.2" pointerEvents="none">
+      inner = (
+        <g fill="#ffffff" fillOpacity="0.1" stroke="#ffffff" strokeOpacity="0.45" strokeWidth="1.2">
           <circle cx="66" cy="114" r="14" />
           <circle cx="336" cy="148" r="18" />
           <circle cx="82" cy="276" r="10" />
           <circle cx="318" cy="288" r="12" />
         </g>
       );
+      break;
     case 'coracoes':
-      return (
-        <g fill="#fb7185" opacity="0.7" pointerEvents="none">
+      inner = (
+        <g fill="#fb7185" opacity="0.7">
           {[[64, 98, 0.85], [334, 114, 0.9], [74, 268, 0.7], [326, 260, 0.75]].map(([x, y, sc], i) => (
             <path key={i} d="M0,7 C-10,0 -8,-10 0,-3 C8,-10 10,0 0,7 Z" transform={`translate(${x},${y}) scale(${sc})`} />
           ))}
         </g>
       );
-    case 'vinheta':
-      return <rect x="0" y="0" width="400" height={c.fullBody ? 680 : 400} fill={`url(#vig_${uid})`} opacity="0.88" pointerEvents="none" />;
+      break;
     default:
       return null;
   }
+
+  return (
+    <g transform={`translate(${bx},${by}) scale(${sx},${sy})`} pointerEvents="none">
+      {inner}
+    </g>
+  );
 }
 
-/** Portrait frames, speech bubbles, and nameplates */
+/** Portrait frames, speech bubbles, and nameplates aligned to unified viewBox bounds */
 export function renderFrameAndText(ctx: AccRenderCtx) {
   const { c, name } = ctx;
-  const H = c.fullBody ? 680 : 400;
+  const bx = c.fullBody ? 0 : 32;
+  const by = c.fullBody ? 0 : 16;
+  const bw = c.fullBody ? 320 : 256;
+  const bh = c.fullBody ? 640 : 256;
+  const cx = bx + bw / 2; // 160
+  const cy = by + bh / 2; // 320 fullBody, 144 bust
+
   return (
     <g pointerEvents="none">
       {c.speechBubble && c.speechBubble.trim() && (
-        <g transform="translate(274,48)">
-          <rect x="-56" y="-22" width="128" height="34" rx="14" fill="#f8fafc" stroke="#1e293b" strokeWidth="1.6" />
-          <polygon points="-24,12 -34,24 -10,12" fill="#f8fafc" stroke="#1e293b" strokeWidth="1.4" />
-          <text x="8" y="-1" textAnchor="middle" fill="#0f172a" fontSize="11" fontWeight="600" fontFamily="sans-serif">
+        <g transform={`translate(${bx + bw * 0.7},${by + 32})`}>
+          <rect x="-48" y="-16" width="96" height="24" rx="10" fill="#f8fafc" stroke="#1e293b" strokeWidth="1.3" />
+          <polygon points="-16,8 -24,18 -6,8" fill="#f8fafc" stroke="#1e293b" strokeWidth="1.1" />
+          <text x="0" y="-1" textAnchor="middle" fill="#0f172a" fontSize="8.5" fontWeight="600" fontFamily="sans-serif">
             {c.speechBubble.slice(0, 22)}
           </text>
         </g>
       )}
 
       {c.nameplate && name && name.trim() && (
-        <g transform={`translate(200,${H - 32})`}>
-          <rect x="-108" y="-16" width="216" height="30" rx="6" fill="#0b0f17" fillOpacity="0.82" stroke="#d4ad55" strokeWidth="1.2" />
-          <text x="0" y="3" textAnchor="middle" fill="#f8fafc" fontSize="13" fontWeight="600" letterSpacing="0.8" fontFamily="Georgia, serif">
+        <g transform={`translate(${cx},${by + bh - 22})`}>
+          <rect x="-78" y="-12" width="156" height="22" rx="5" fill="#0b0f17" fillOpacity="0.82" stroke="#d4ad55" strokeWidth="1" />
+          <text x="0" y="2.5" textAnchor="middle" fill="#f8fafc" fontSize="9.5" fontWeight="600" letterSpacing="0.6" fontFamily="Georgia, serif">
             {name.slice(0, 24)}
           </text>
         </g>
       )}
 
       {c.frame === 'fina' && (
-        <rect x="10" y="10" width="380" height={H - 20} rx="10" fill="none" stroke="#ffffff" strokeOpacity="0.28" strokeWidth="1.5" />
+        <rect x={bx + 7} y={by + 7} width={bw - 14} height={bh - 14} rx="8" fill="none" stroke="#ffffff" strokeOpacity="0.28" strokeWidth="1.2" />
       )}
       {c.frame === 'retrato_ouro' && (
         <g fill="none">
-          <rect x="10" y="10" width="380" height={H - 20} rx="6" stroke="#d4ad55" strokeWidth="2.2" opacity="0.78" />
-          <rect x="16" y="16" width="368" height={H - 32} rx="3" stroke="#d4ad55" strokeWidth="0.8" opacity="0.45" />
-          {[[16, 16], [384, 16], [16, H - 16], [384, H - 16]].map(([x, y], i) => (
-            <circle key={i} cx={x} cy={y} r="3.5" fill="#d4ad55" opacity="0.85" />
+          <rect x={bx + 7} y={by + 7} width={bw - 14} height={bh - 14} rx="5" stroke="#d4ad55" strokeWidth="1.8" opacity="0.78" />
+          <rect x={bx + 11} y={by + 11} width={bw - 22} height={bh - 22} rx="2.5" stroke="#d4ad55" strokeWidth="0.7" opacity="0.45" />
+          {[
+            [bx + 11, by + 11],
+            [bx + bw - 11, by + 11],
+            [bx + 11, by + bh - 11],
+            [bx + bw - 11, by + bh - 11],
+          ].map(([x, y], i) => (
+            <circle key={i} cx={x} cy={y} r="2.6" fill="#d4ad55" opacity="0.85" />
           ))}
         </g>
       )}
       {c.frame === 'carta' && (
         <g fill="none" stroke="#d4ad55">
-          <rect x="12" y="12" width="376" height={H - 24} rx="16" strokeWidth="2.4" opacity="0.8" />
-          <rect x="20" y="20" width="360" height={H - 40} rx="11" strokeWidth="1" strokeDasharray="5 4" opacity="0.55" />
-          <polygon points="200,6 208,14 200,22 192,14" fill="#d4ad55" stroke="none" />
+          <rect x={bx + 8} y={by + 8} width={bw - 16} height={bh - 16} rx="12" strokeWidth="1.9" opacity="0.8" />
+          <rect x={bx + 14} y={by + 14} width={bw - 28} height={bh - 28} rx="8" strokeWidth="0.8" strokeDasharray="4 3" opacity="0.55" />
+          <polygon points={`${cx},${by + 4} ${cx + 6},${by + 10} ${cx},${by + 16} ${cx - 6},${by + 10}`} fill="#d4ad55" stroke="none" />
         </g>
       )}
       {c.frame === 'cantos' && (
-        <g stroke="#d4ad55" strokeWidth="2.6" fill="none" strokeLinecap="round" opacity="0.85">
-          <path d="M16,52 L16,16 L52,16" />
-          <path d="M348,16 L384,16 L384,52" />
-          <path d={`M16,${H - 52} L16,${H - 16} L52,${H - 16}`} />
-          <path d={`M348,${H - 16} L384,${H - 16} L384,${H - 52}`} />
+        <g stroke="#d4ad55" strokeWidth="2" fill="none" strokeLinecap="round" opacity="0.85">
+          <path d={`M${bx + 11},${by + 36} L${bx + 11},${by + 11} L${bx + 36},${by + 11}`} />
+          <path d={`M${bx + bw - 36},${by + 11} L${bx + bw - 11},${by + 11} L${bx + bw - 11},${by + 36}`} />
+          <path d={`M${bx + 11},${by + bh - 36} L${bx + 11},${by + bh - 11} L${bx + 36},${by + bh - 11}`} />
+          <path d={`M${bx + bw - 36},${by + bh - 11} L${bx + bw - 11},${by + bh - 11} L${bx + bw - 11},${by + bh - 36}`} />
         </g>
       )}
       {c.frame === 'moldura_rpg' && !c.fullBody && (
         <g fill="none">
-          <circle cx="200" cy="200" r="186" stroke="#1e2432" strokeWidth="18" />
-          <circle cx="200" cy="200" r="188" stroke="#d4ad55" strokeWidth="3" />
-          <circle cx="200" cy="200" r="176" stroke="#d4ad55" strokeWidth="1.6" opacity="0.8" />
+          <circle cx={cx} cy={cy} r="120" stroke="#1e2432" strokeWidth="12" />
+          <circle cx={cx} cy={cy} r="122" stroke="#d4ad55" strokeWidth="2.2" />
+          <circle cx={cx} cy={cy} r="113" stroke="#d4ad55" strokeWidth="1.2" opacity="0.8" />
         </g>
       )}
       {c.frame === 'moldura_rpg' && c.fullBody && (
         <g fill="none">
-          <rect x="10" y="10" width="380" height={H - 20} rx="18" stroke="#1e2432" strokeWidth="14" />
-          <rect x="10" y="10" width="380" height={H - 20} rx="18" stroke="#d4ad55" strokeWidth="2.6" />
-          <rect x="18" y="18" width="364" height={H - 36} rx="12" stroke="#d4ad55" strokeWidth="1.2" opacity="0.75" />
+          <rect x={bx + 8} y={by + 8} width={bw - 16} height={bh - 16} rx="14" stroke="#1e2432" strokeWidth="10" />
+          <rect x={bx + 8} y={by + 8} width={bw - 16} height={bh - 16} rx="14" stroke="#d4ad55" strokeWidth="2.2" />
+          <rect x={bx + 14} y={by + 14} width={bw - 28} height={bh - 28} rx="9" stroke="#d4ad55" strokeWidth="1" opacity="0.75" />
         </g>
       )}
       {c.frame === 'circular' && !c.fullBody && (
         <g fill="none">
-          <circle cx="200" cy="200" r="184" stroke="#d4ad55" strokeWidth="3.2" opacity="0.85" />
-          <circle cx="200" cy="200" r="177" stroke="#ffffff" strokeOpacity="0.3" strokeWidth="1" />
+          <circle cx={cx} cy={cy} r="118" stroke="#d4ad55" strokeWidth="2.4" opacity="0.85" />
+          <circle cx={cx} cy={cy} r="113" stroke="#ffffff" strokeOpacity="0.3" strokeWidth="0.9" />
         </g>
       )}
       {c.frame === 'circular' && c.fullBody && (
         <g fill="none">
-          <rect x="14" y="14" width="372" height={H - 28} rx="186" stroke="#d4ad55" strokeWidth="3" opacity="0.85" />
+          <rect x={bx + 10} y={by + 10} width={bw - 20} height={bh - 20} rx="150" stroke="#d4ad55" strokeWidth="2.4" opacity="0.85" />
         </g>
       )}
       {c.frame === 'cinema' && (
         <g fill="#050608">
-          <rect x="0" y="0" width="400" height="34" />
-          <rect x="0" y={H - 34} width="400" height="34" />
+          <rect x={bx} y={by} width={bw} height={c.fullBody ? 28 : 22} />
+          <rect x={bx} y={by + bh - (c.fullBody ? 28 : 22)} width={bw} height={c.fullBody ? 28 : 22} />
         </g>
       )}
       {c.frame === 'hq' && (
         <g fill="none">
-          <rect x="8" y="8" width="384" height={H - 16} stroke="#09090b" strokeWidth="8" />
-          <rect x="14" y="14" width="372" height={H - 28} stroke="#f8fafc" strokeWidth="1.5" opacity="0.7" />
+          <rect x={bx + 6} y={by + 6} width={bw - 12} height={bh - 12} stroke="#09090b" strokeWidth="6" />
+          <rect x={bx + 10} y={by + 10} width={bw - 20} height={bh - 20} stroke="#f8fafc" strokeWidth="1.2" opacity="0.7" />
         </g>
       )}
       {c.frame === 'polaroid' && (
         <g>
-          <path d={`M0,0 H400 V${H} H0 Z M18,18 V${H - 62} H382 V18 Z`} fill="#f2efe9" fillRule="evenodd" />
+          <path
+            d={`M${bx},${by} H${bx + bw} V${by + bh} H${bx} Z M${bx + 12},${by + 12} V${by + bh - 42} H${bx + bw - 12} V${by + 12} Z`}
+            fill="#f2efe9"
+            fillRule="evenodd"
+          />
           {name && (
-            <text x="200" y={H - 24} textAnchor="middle" fill="#1e293b" fontSize="15" fontWeight="600" fontFamily="Georgia, serif">
+            <text x={cx} y={by + bh - 16} textAnchor="middle" fill="#1e293b" fontSize="11" fontWeight="600" fontFamily="Georgia, serif">
               {name.slice(0, 26)}
             </text>
           )}

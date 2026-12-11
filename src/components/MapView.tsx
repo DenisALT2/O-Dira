@@ -1,4 +1,5 @@
 import {
+  useMemo,
   useRef,
   useState,
   type ChangeEvent,
@@ -7,14 +8,20 @@ import {
 } from 'react';
 import {
   Anchor,
+  Aperture,
   ArrowUpRight,
+  BookOpen,
   Castle,
+  ChevronRight,
   Compass,
   Copy,
   Crown,
   Download,
   Eraser,
+  Flame,
   Grid,
+  Home,
+  Image as ImageIcon,
   Landmark,
   Layers,
   MapPin as MapPinIcon,
@@ -35,6 +42,8 @@ import {
 } from 'lucide-react';
 import type {
   AppSettings,
+  GalleryMediaItem,
+  MapCustomLayer,
   MapDrawing,
   MapPalette,
   MapPin,
@@ -47,18 +56,29 @@ import type {
   MapTerrainKind,
   MapTextLabel,
   VaultNote,
+  WorldBibleEntry,
+  WorldLocation,
   WorldMap,
 } from '../types/vault';
 import { PIN_CATEGORY_LABELS } from '../types/vault';
 import { computeRouteDistance, generateId } from '../utils/vaultLogic';
+import {
+  buildMapBreadcrumbs,
+  computeTravelTimes,
+  DEFAULT_MAP_LAYERS,
+} from '../utils/literaryLogic';
 import { triggerFileDownload } from '../store/vaultDb';
 import { MapArtworkSvg } from './MapArtworkSvg';
 import { useContextMenu } from './ContextMenu';
+import { AccessibleTooltip } from './ui';
 
 interface MapViewProps {
   universeId: string;
   maps: WorldMap[];
   notes: VaultNote[];
+  locations?: WorldLocation[];
+  bibleEntries?: WorldBibleEntry[];
+  galleryItems?: GalleryMediaItem[];
   darkMode: boolean;
   settings: AppSettings;
   onUpdateMap: (mapId: string, updater: (map: WorldMap) => WorldMap) => void;
@@ -66,6 +86,7 @@ interface MapViewProps {
   onDeleteMap: (mapId: string) => void;
   onSelectNote: (noteId: string) => void;
   onCreateLinkedNote: (title: string, initialContent?: string) => string;
+  onOpenLocationOrBible?: (kind: 'location' | 'bible', id: string) => void;
 }
 
 type MapTool = 'explore' | 'add_pin' | 'measure' | 'draw';
@@ -74,9 +95,12 @@ type DrawSubTool = 'terrain' | 'stamp' | 'label' | 'erase';
 const PIN_COLORS: Record<MapPinCategory, string> = {
   capital: '#1D4ED8',
   cidade: '#0F766E',
+  vila: '#059669',
+  templo: '#D97706',
   porto: '#0369A1',
   ruina: '#6D28D9',
   fortaleza: '#334155',
+  portal: '#9333EA',
   santuario: '#B45309',
   natureza: '#15803D',
   batalha: '#B91C1C',
@@ -127,10 +151,16 @@ function PinGlyph({ category }: { category: MapPinCategory }) {
   switch (category) {
     case 'capital':
       return <Crown className={cls} />;
+    case 'vila':
+      return <Home className={cls} />;
+    case 'templo':
+      return <Flame className={cls} />;
     case 'porto':
       return <Anchor className={cls} />;
     case 'fortaleza':
       return <Castle className={cls} />;
+    case 'portal':
+      return <Aperture className={cls} />;
     case 'ruina':
       return <Landmark className={cls} />;
     case 'natureza':
@@ -148,6 +178,9 @@ export function MapView({
   universeId,
   maps,
   notes,
+  locations = [],
+  bibleEntries = [],
+  galleryItems = [],
   darkMode,
   settings,
   onUpdateMap,
@@ -155,9 +188,13 @@ export function MapView({
   onDeleteMap,
   onSelectNote,
   onCreateLinkedNote,
+  onOpenLocationOrBible,
 }: MapViewProps) {
   const { openMenu } = useContextMenu();
   const [activeMapId, setActiveMapId] = useState<string>(maps[0]?.id || '');
+  const [newLayerName, setNewLayerName] = useState('');
+  const [newMapParentPinId, setNewMapParentPinId] = useState<string | null>(null);
+  const [newMapParentMapId, setNewMapParentMapId] = useState<string | null>(null);
   const [tool, setTool] = useState<MapTool>('explore');
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -210,44 +247,75 @@ export function MapView({
   const selectedPin = activeMap?.pins.find((p) => p.id === selectedPinId) || null;
   const activeTerrainMeta = TERRAIN_TOOLS.find((t) => t.kind === terrainKind) || TERRAIN_TOOLS[0];
 
+  const breadcrumbs = useMemo(
+    () => (activeMap ? buildMapBreadcrumbs(maps, activeMap.id) : []),
+    [maps, activeMap]
+  );
+
+  const mapLayers: MapCustomLayer[] = useMemo(() => {
+    if (activeMap?.customLayers && activeMap.customLayers.length > 0) {
+      return activeMap.customLayers;
+    }
+    return DEFAULT_MAP_LAYERS;
+  }, [activeMap?.customLayers]);
+
+  const hiddenLayerIds = useMemo(
+    () => new Set(mapLayers.filter((l) => !l.visible).map((l) => l.id)),
+    [mapLayers]
+  );
+
+  const customLayerVisible = (layerId?: string): boolean => {
+    if (!layerId) return true;
+    return !hiddenLayerIds.has(layerId);
+  };
+
+  const bordersLayerVisible =
+    !hiddenLayerIds.has('layer_borders') && layerPolitical;
+  const routesLayerVisible =
+    !hiddenLayerIds.has('layer_routes') && layerTradeRoutes;
+  const biomesLayerVisible =
+    !hiddenLayerIds.has('layer_biomes') && layerRelief;
+
   const isShapeVisibleByLayer = (kind: MapTerrainKind): boolean => {
-    if (kind === 'fronteira') return layerPolitical;
-    if (kind === 'estrada') return layerTradeRoutes;
-    return layerRelief;
+    if (kind === 'fronteira') return bordersLayerVisible;
+    if (kind === 'estrada') return routesLayerVisible;
+    return biomesLayerVisible;
   };
 
   const isStampVisibleByLayer = (kind: MapStampKind): boolean => {
-    if (kind === 'porto' || kind === 'navio') return layerTradeRoutes;
+    if (kind === 'porto' || kind === 'navio') return routesLayerVisible;
     if (kind === 'montanha' || kind === 'pico' || kind === 'floresta' || kind === 'vulcao') {
-      return layerRelief;
+      return biomesLayerVisible;
     }
-    return layerPolitical;
+    return bordersLayerVisible;
   };
 
-  const isRouteVisibleByLayer = (kind: MapRoute['kind']): boolean => {
-    if (kind === 'fronteira') return layerPolitical;
-    return layerTradeRoutes;
+  const isRouteVisibleByLayer = (rt: MapRoute): boolean => {
+    if (rt.layerId && !customLayerVisible(rt.layerId)) return false;
+    if (rt.kind === 'fronteira') return bordersLayerVisible;
+    return routesLayerVisible;
   };
 
-  const isPinVisibleByLayer = (cat: MapPinCategory): boolean => {
-    if (cat === 'natureza') return layerRelief;
-    if (cat === 'porto') return layerTradeRoutes;
-    return layerPolitical;
+  const isPinVisibleByLayer = (pin: MapPin): boolean => {
+    if (pin.layerId && !customLayerVisible(pin.layerId)) return false;
+    if (pin.category === 'natureza') return biomesLayerVisible;
+    if (pin.category === 'porto') return routesLayerVisible;
+    return bordersLayerVisible;
   };
 
   const filteredDrawing: MapDrawing = {
     palette: activeDrawing.palette,
     shapes: activeDrawing.shapes.filter((s) => isShapeVisibleByLayer(s.kind)),
     stamps: activeDrawing.stamps.filter((st) => isStampVisibleByLayer(st.kind)),
-    labels: layerPolitical ? activeDrawing.labels : [],
+    labels: bordersLayerVisible ? activeDrawing.labels : [],
   };
 
   const visibleRoutes = (activeMap?.routes || []).filter(
-    (rt) => showRoutes && isRouteVisibleByLayer(rt.kind)
+    (rt) => showRoutes && isRouteVisibleByLayer(rt)
   );
 
   const visiblePins = (activeMap?.pins || []).filter(
-    (p) => !hiddenCats.has(p.category) && isPinVisibleByLayer(p.category)
+    (p) => !hiddenCats.has(p.category) && isPinVisibleByLayer(p)
   );
 
   const clientToMapPercent = (clientX: number, clientY: number) => {
@@ -488,6 +556,21 @@ export function MapView({
     openMenu(
       e,
       [
+        ...(pin.childMapId
+          ? [
+              {
+                id: 'open-submap',
+                label: 'Abrir submapa vinculado',
+                icon: <ArrowUpRight className="w-3.5 h-3.5" />,
+                onSelect: () => {
+                  setActiveMapId(pin.childMapId!);
+                  setSelectedPinId(null);
+                  setZoom(1);
+                  setPan({ x: 0, y: 0 });
+                },
+              },
+            ]
+          : []),
         pin.linkedNoteId
           ? {
               id: 'open-note',
@@ -624,19 +707,31 @@ export function MapView({
     const created: WorldMap = {
       id: generateId('map'),
       universeId,
+      parentMapId: newMapParentMapId,
       name: newMapName.trim(),
       subtitle: newMapSub.trim() || 'Carta personalizada do universo',
       preset: newMapImage ? 'custom' : newMapPreset,
       imageUrl: newMapImage,
       drawing: { palette: newMapPalette, shapes: [], stamps: [], labels: [] },
-      scaleUnit: newMapUnit.trim() || settings.maps.defaultScaleUnit || 'léguas',
+      scaleUnit: newMapUnit.trim() || settings.maps.defaultScaleUnit || 'km',
       scaleFactor: Math.max(1, Number(newMapScale) || 20),
+      customLayers: DEFAULT_MAP_LAYERS.map((l) => ({ ...l })),
       pins: [],
       routes: [],
       createdAt: new Date().toISOString(),
     };
     onCreateMap(created);
+    if (newMapParentMapId && newMapParentPinId) {
+      onUpdateMap(newMapParentMapId, (parent) => ({
+        ...parent,
+        pins: parent.pins.map((p) =>
+          p.id === newMapParentPinId ? { ...p, childMapId: created.id } : p
+        ),
+      }));
+    }
     setActiveMapId(created.id);
+    setNewMapParentMapId(null);
+    setNewMapParentPinId(null);
     setSelectedPinId(null);
     setDrawUndo([]);
     setZoom(1);
@@ -651,6 +746,45 @@ export function MapView({
     setNewMapOpen(false);
   };
 
+  const toggleCustomLayer = (layerId: string) => {
+    if (!activeMap) return;
+    const base =
+      activeMap.customLayers && activeMap.customLayers.length > 0
+        ? activeMap.customLayers
+        : DEFAULT_MAP_LAYERS;
+    const next = base.map((l) => (l.id === layerId ? { ...l, visible: !l.visible } : l));
+    onUpdateMap(activeMap.id, (m) => ({ ...m, customLayers: next }));
+  };
+
+  const addCustomLayer = () => {
+    if (!activeMap || !newLayerName.trim()) return;
+    const base =
+      activeMap.customLayers && activeMap.customLayers.length > 0
+        ? activeMap.customLayers
+        : DEFAULT_MAP_LAYERS;
+    const layer: MapCustomLayer = {
+      id: generateId('lyr'),
+      name: newLayerName.trim(),
+      kind: 'custom',
+      visible: true,
+      color: '#38BDF8',
+    };
+    onUpdateMap(activeMap.id, (m) => ({ ...m, customLayers: [...base, layer] }));
+    setNewLayerName('');
+  };
+
+  const removeCustomLayer = (layerId: string) => {
+    if (!activeMap) return;
+    const base =
+      activeMap.customLayers && activeMap.customLayers.length > 0
+        ? activeMap.customLayers
+        : DEFAULT_MAP_LAYERS;
+    onUpdateMap(activeMap.id, (m) => ({
+      ...m,
+      customLayers: base.filter((l) => l.id !== layerId),
+    }));
+  };
+
   const toggleCat = (c: MapPinCategory) => {
     setHiddenCats((prev) => {
       const next = new Set(prev);
@@ -663,13 +797,45 @@ export function MapView({
   const measuredDistance = activeMap
     ? computeRouteDistance(measurePoints, activeMap.scaleFactor)
     : 0;
+  const activeRulerDistance =
+    measurePoints.length >= 2
+      ? measuredDistance
+      : measurePoints.length === 1 && measureHoverPos && activeMap
+      ? computeRouteDistance([measurePoints[0], measureHoverPos], activeMap.scaleFactor)
+      : 0;
+  const travelEstimates = activeMap
+    ? computeTravelTimes(activeRulerDistance, activeMap.scaleUnit)
+    : null;
 
   return (
     <div className="h-full flex flex-col overflow-hidden">
       {/* Top Toolbar */}
-      <div className="px-5 py-3 border-b border-[#E2E5EA] dark:border-[#242A35] bg-white dark:bg-[#141820] flex flex-wrap items-center justify-between gap-3">
+      <div className="px-4 py-2.5 border-b border-[#E2E5EA] dark:border-[#242A35] bg-white dark:bg-[#141820] flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3 min-w-0">
-          <div>
+          <div className="min-w-0">
+            {breadcrumbs.length > 1 && (
+              <nav aria-label="Hierarquia de mapas" className="flex items-center gap-1 text-[11px] text-[var(--cg-ink-muted)] mb-0.5 flex-wrap">
+                {breadcrumbs.map((bm, idx) => (
+                  <span key={bm.id} className="inline-flex items-center gap-1">
+                    {idx > 0 && <ChevronRight className="w-3 h-3 opacity-60" />}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveMapId(bm.id);
+                        setSelectedPinId(null);
+                        setZoom(1);
+                        setPan({ x: 0, y: 0 });
+                      }}
+                      className={`hover:text-[var(--cg-ink)] ${
+                        bm.id === activeMap?.id ? 'font-semibold text-[var(--cg-accent-text)]' : ''
+                      }`}
+                    >
+                      {bm.name}
+                    </button>
+                  </span>
+                ))}
+              </nav>
+            )}
             {maps.length > 0 ? (
               <select
                 value={activeMap?.id || ''}
@@ -682,7 +848,7 @@ export function MapView({
                   setZoom(1);
                   setPan({ x: 0, y: 0 });
                 }}
-                className="font-editorial text-xl font-semibold bg-transparent text-[#111827] dark:text-[#F8FAFC] focus:outline-none cursor-pointer"
+                className="font-editorial text-lg font-semibold bg-transparent text-[#111827] dark:text-[#F8FAFC] focus:outline-none cursor-pointer"
               >
                 {maps.map((m) => (
                   <option key={m.id} value={m.id} className="bg-white dark:bg-[#161B22] text-sm font-sans">
@@ -691,12 +857,12 @@ export function MapView({
                 ))}
               </select>
             ) : (
-              <h1 className="font-editorial text-xl font-semibold text-[#111827] dark:text-[#F8FAFC]">
+              <h1 className="font-editorial text-lg font-semibold text-[#111827] dark:text-[#F8FAFC]">
                 Mapas
               </h1>
             )}
             {activeMap && (
-              <p className="text-xs text-[var(--cg-ink-muted)] tabular-nums">
+              <p className="text-[11px] text-[var(--cg-ink-muted)] tabular-nums">
                 {activeMap.pins.length} {activeMap.pins.length === 1 ? 'local' : 'locais'} ·{' '}
                 {activeMap.routes.length} {activeMap.routes.length === 1 ? 'rota' : 'rotas'} ·{' '}
                 {activeMap.scaleFactor} {activeMap.scaleUnit}
@@ -795,47 +961,59 @@ export function MapView({
                 <span className="hidden md:inline">Camadas</span>
               </button>
               {showLayers && (
-                <div className="absolute right-0 mt-1.5 z-30 w-60 p-3 bg-white dark:bg-[#161B22] border border-[#DDE1E7] dark:border-[#2A313D] rounded-xl shadow-xl space-y-2.5 text-xs">
+                <div className="absolute right-0 mt-1.5 z-30 w-68 p-3 bg-white dark:bg-[#161B22] border border-[#DDE1E7] dark:border-[#2A313D] rounded-xl shadow-xl space-y-2.5 text-xs">
                   <div className="space-y-1.5">
                     <div className="text-[10px] font-semibold uppercase tracking-wider text-[#6B7280] dark:text-[#94A3B8]">
-                      Camadas Temáticas
+                      Camadas Personalizadas
                     </div>
-                    <label className="flex items-center justify-between gap-2 cursor-pointer py-0.5">
-                      <span className="inline-flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={layerPolitical}
-                          onChange={(e) => setLayerPolitical(e.target.checked)}
-                          className="accent-[#1D4ED8]"
-                        />
-                        <span>Político</span>
-                      </span>
-                      <span className="w-2 h-2 rounded-full bg-rose-500" />
-                    </label>
-                    <label className="flex items-center justify-between gap-2 cursor-pointer py-0.5">
-                      <span className="inline-flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={layerRelief}
-                          onChange={(e) => setLayerRelief(e.target.checked)}
-                          className="accent-[#1D4ED8]"
-                        />
-                        <span>Relevo</span>
-                      </span>
-                      <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                    </label>
-                    <label className="flex items-center justify-between gap-2 cursor-pointer py-0.5">
-                      <span className="inline-flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={layerTradeRoutes}
-                          onChange={(e) => setLayerTradeRoutes(e.target.checked)}
-                          className="accent-[#1D4ED8]"
-                        />
-                        <span>Rotas Comerciais</span>
-                      </span>
-                      <span className="w-2 h-2 rounded-full bg-amber-500" />
-                    </label>
+                    {mapLayers.map((lyr) => (
+                      <div key={lyr.id} className="flex items-center justify-between gap-2 py-0.5">
+                        <label className="flex items-center gap-2 cursor-pointer flex-1 min-w-0">
+                          <input
+                            type="checkbox"
+                            checked={lyr.visible}
+                            onChange={() => toggleCustomLayer(lyr.id)}
+                            className="accent-[#1D4ED8]"
+                          />
+                          <span className="truncate">{lyr.name}</span>
+                        </label>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span
+                            className="w-2 h-2 rounded-full"
+                            style={{ backgroundColor: lyr.color }}
+                          />
+                          {lyr.kind === 'custom' && (
+                            <button
+                              type="button"
+                              onClick={() => removeCustomLayer(lyr.id)}
+                              aria-label={`Excluir camada ${lyr.name}`}
+                              className="p-0.5 text-rose-400 hover:text-rose-300"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                    <div className="flex gap-1 pt-1">
+                      <input
+                        type="text"
+                        value={newLayerName}
+                        onChange={(e) => setNewLayerName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') addCustomLayer();
+                        }}
+                        placeholder="+ Nova camada..."
+                        className="flex-1 min-w-0 px-2 py-1 text-[11px] rounded border border-[#DDE1E7] dark:border-[#2A313D] bg-[#F8F9FA] dark:bg-[#0E1116]"
+                      />
+                      <button
+                        type="button"
+                        onClick={addCustomLayer}
+                        className="px-2 py-1 rounded bg-[#1D4ED8] text-white text-[11px]"
+                      >
+                        +
+                      </button>
+                    </div>
                   </div>
 
                   <div className="pt-2 border-t border-[#E9ECEF] dark:border-[#242A35] space-y-1.5">
@@ -862,7 +1040,7 @@ export function MapView({
                           onChange={() => toggleCat(c)}
                           className="accent-[#1D4ED8]"
                         />
-                        <span>{PIN_CATEGORY_LABELS[c]}</span>
+                        <span className="truncate">{PIN_CATEGORY_LABELS[c]}</span>
                       </label>
                     ))}
                   </div>
@@ -1097,84 +1275,90 @@ export function MapView({
           >
 
             {tool === 'measure' && (
-              <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center gap-2 px-3.5 py-2 text-xs bg-white dark:bg-[#161B22] border border-[#DDE1E7] dark:border-[#2A313D] rounded-xl shadow-xl">
-                <Ruler className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" />
-                <span className="font-mono tabular-nums font-semibold text-[#1D4ED8] dark:text-[#60A5FA]">
-                  {measurePoints.length >= 2
-                    ? measuredDistance
-                    : measurePoints.length === 1 && measureHoverPos
-                    ? computeRouteDistance([measurePoints[0], measureHoverPos], activeMap.scaleFactor)
-                    : 0}{' '}
-                  {activeMap.scaleUnit}
-                </span>
-                <span className="text-[#6B7280]">
-                  ({measurePoints.length === 0 ? 'clique 2 pontos' : `${measurePoints.length} pts`})
-                </span>
-                <div className="flex items-center gap-1 pl-2 border-l border-[#E2E5EA] dark:border-[#2A313D]">
-                  <span className="text-[10px] text-[#6B7280] dark:text-[#94A3B8]">Escala/100px:</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={10000}
-                    value={activeMap.scaleFactor}
-                    aria-label="Escala por 100 pixels"
-                    onChange={(e) => {
-                      const nextScale = Math.max(1, Number(e.target.value) || 1);
-                      onUpdateMap(activeMap.id, (m) => ({ ...m, scaleFactor: nextScale }));
-                    }}
-                    className="w-14 px-1.5 py-0.5 text-[11px] font-mono rounded border border-[#D1D5DB] dark:border-[#2F3746] bg-[#F8F9FA] dark:bg-[#0E1116]"
-                  />
-                  <input
-                    type="text"
-                    value={activeMap.scaleUnit}
-                    aria-label="Unidade de escala"
-                    onChange={(e) =>
-                      onUpdateMap(activeMap.id, (m) => ({
-                        ...m,
-                        scaleUnit: e.target.value || 'km',
-                      }))
-                    }
-                    className="w-14 px-1.5 py-0.5 text-[11px] rounded border border-[#D1D5DB] dark:border-[#2F3746] bg-[#F8F9FA] dark:bg-[#0E1116]"
-                  />
-                </div>
-                {measurePoints.length >= 2 && (
-                  <>
+              <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5 max-w-[95%]">
+                <div className="flex flex-wrap items-center gap-2 px-3.5 py-2 text-xs bg-white dark:bg-[#161B22] border border-[#DDE1E7] dark:border-[#2A313D] rounded-xl shadow-xl">
+                  <Ruler className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" />
+                  <span className="font-mono tabular-nums font-semibold text-[#1D4ED8] dark:text-[#60A5FA]">
+                    {activeRulerDistance} {activeMap.scaleUnit}
+                  </span>
+                  <span className="text-[#6B7280]">
+                    ({measurePoints.length === 0 ? 'clique 2 pontos' : `${measurePoints.length} pts`})
+                  </span>
+                  <div className="flex items-center gap-1 pl-2 border-l border-[#E2E5EA] dark:border-[#2A313D]">
+                    <span className="text-[10px] text-[#6B7280] dark:text-[#94A3B8]">Escala/10%:</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={10000}
+                      value={activeMap.scaleFactor}
+                      aria-label="Escala por 10% do mapa"
+                      onChange={(e) => {
+                        const nextScale = Math.max(1, Number(e.target.value) || 1);
+                        onUpdateMap(activeMap.id, (m) => ({ ...m, scaleFactor: nextScale }));
+                      }}
+                      className="w-14 px-1.5 py-0.5 text-[11px] font-mono rounded border border-[#D1D5DB] dark:border-[#2F3746] bg-[#F8F9FA] dark:bg-[#0E1116]"
+                    />
                     <input
                       type="text"
-                      value={routeName}
-                      onChange={(e) => setRouteName(e.target.value)}
-                      placeholder="Nome da rota..."
-                      className="px-2 py-1 text-xs rounded border border-[#D1D5DB] dark:border-[#2F3746] bg-[#F8F9FA] dark:bg-[#0E1116] w-32"
+                      value={activeMap.scaleUnit}
+                      aria-label="Unidade de escala"
+                      onChange={(e) =>
+                        onUpdateMap(activeMap.id, (m) => ({
+                          ...m,
+                          scaleUnit: e.target.value || 'km',
+                        }))
+                      }
+                      className="w-14 px-1.5 py-0.5 text-[11px] rounded border border-[#D1D5DB] dark:border-[#2F3746] bg-[#F8F9FA] dark:bg-[#0E1116]"
                     />
-                    <select
-                      value={routeKind}
-                      onChange={(e) => setRouteKind(e.target.value as MapRoute['kind'])}
-                      className="px-2 py-1 text-xs rounded border border-[#D1D5DB] dark:border-[#2F3746] bg-[#F8F9FA] dark:bg-[#0E1116]"
-                    >
-                      <option value="maritima">Marítima</option>
-                      <option value="terrestre">Terrestre</option>
-                      <option value="fronteira">Fronteira</option>
-                    </select>
-                    <button
-                      type="button"
-                      onClick={saveMeasuredRoute}
-                      className="px-2.5 py-1 text-xs font-medium text-white bg-[#1D4ED8] rounded"
-                    >
-                      Salvar rota
-                    </button>
-                  </>
+                  </div>
+                  {measurePoints.length >= 2 && (
+                    <>
+                      <input
+                        type="text"
+                        value={routeName}
+                        onChange={(e) => setRouteName(e.target.value)}
+                        placeholder="Nome da rota..."
+                        className="px-2 py-1 text-xs rounded border border-[#D1D5DB] dark:border-[#2F3746] bg-[#F8F9FA] dark:bg-[#0E1116] w-32"
+                      />
+                      <select
+                        value={routeKind}
+                        onChange={(e) => setRouteKind(e.target.value as MapRoute['kind'])}
+                        className="px-2 py-1 text-xs rounded border border-[#D1D5DB] dark:border-[#2F3746] bg-[#F8F9FA] dark:bg-[#0E1116]"
+                      >
+                        <option value="maritima">Marítima</option>
+                        <option value="terrestre">Terrestre</option>
+                        <option value="fronteira">Fronteira</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={saveMeasuredRoute}
+                        className="px-2.5 py-1 text-xs font-medium text-white bg-[#1D4ED8] rounded whitespace-nowrap shrink-0"
+                      >
+                        Salvar rota
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMeasurePoints([]);
+                      setMeasureHoverPos(null);
+                      setTool('explore');
+                    }}
+                    className="text-[#6B7280] hover:text-[#111827] dark:hover:text-white"
+                  >
+                    Limpar
+                  </button>
+                </div>
+
+                {travelEstimates && activeRulerDistance > 0 && (
+                  <div className="flex flex-wrap items-center gap-3 px-3 py-1 rounded-lg bg-[#0E131D]/95 border border-[#2A3345] text-[11px] text-[#CBD5E1] shadow-lg font-mono tabular-nums">
+                    <span>A pé: <strong className="text-white">{travelEstimates.aPe}</strong></span>
+                    <span>A cavalo: <strong className="text-white">{travelEstimates.aCavalo}</strong></span>
+                    <span>Carruagem: <strong className="text-white">{travelEstimates.carruagem}</strong></span>
+                    <span>Barco/Navio: <strong className="text-white">{travelEstimates.barco}</strong></span>
+                  </div>
                 )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMeasurePoints([]);
-                    setMeasureHoverPos(null);
-                    setTool('explore');
-                  }}
-                  className="text-[#6B7280] hover:text-[#111827] dark:hover:text-white"
-                >
-                  Limpar
-                </button>
               </div>
             )}
 
@@ -1378,11 +1562,27 @@ export function MapView({
               {visiblePins.map((pin) => {
                 const isSelected = pin.id === selectedPinId;
                 const isHovered = pin.id === hoveredPinId && !draggingPinId && tool !== 'draw';
-                const bg = PIN_COLORS[pin.category];
+                const bg = pin.color || PIN_COLORS[pin.category] || '#1D4ED8';
                 const linkedNote = pin.linkedNoteId
                   ? notes.find((n) => n.id === pin.linkedNoteId) || null
                   : null;
+                const linkedLocation = pin.linkedLocationId
+                  ? locations.find((l) => l.id === pin.linkedLocationId) || null
+                  : null;
+                const linkedBible = pin.linkedBibleEntryId
+                  ? bibleEntries.find((b) => b.id === pin.linkedBibleEntryId) || null
+                  : null;
+                const childMap = pin.childMapId
+                  ? maps.find((m) => m.id === pin.childMapId) || null
+                  : null;
+                const galleryThumb =
+                  pin.linkedImageUrl ||
+                  (pin.linkedGalleryItemId
+                    ? galleryItems.find((g) => g.id === pin.linkedGalleryItemId)?.thumbDataUrl
+                    : undefined);
                 const excerpt =
+                  linkedLocation?.summary?.trim() ||
+                  linkedBible?.summary?.trim() ||
                   linkedNote?.summary?.trim() ||
                   linkedNote?.blocks.find((blk) => blk.content.trim())?.content.trim() ||
                   pin.description.trim() ||
@@ -1411,9 +1611,16 @@ export function MapView({
                     {isHovered && (
                       <div
                         role="tooltip"
-                        className="absolute bottom-full mb-2.5 w-60 rounded-xl border border-[#2A3345] bg-[#121722]/98 shadow-2xl p-3 text-left space-y-1.5 backdrop-blur-sm"
+                        className="absolute bottom-full mb-2.5 w-64 rounded-xl border border-[#2A3345] bg-[#121722]/98 shadow-2xl p-3 text-left space-y-1.5 backdrop-blur-sm"
                         onMouseDown={(e) => e.stopPropagation()}
                       >
+                        {galleryThumb && (
+                          <img
+                            src={galleryThumb}
+                            alt={pin.label}
+                            className="w-full h-24 object-cover rounded-lg border border-white/10 mb-1"
+                          />
+                        )}
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="text-xs font-semibold text-[#F8FAFC] truncate">
@@ -1444,6 +1651,38 @@ export function MapView({
                             ))}
                           </div>
                         )}
+                        {childMap && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setActiveMapId(childMap.id);
+                              setSelectedPinId(null);
+                              setZoom(1);
+                              setPan({ x: 0, y: 0 });
+                            }}
+                            className="w-full mt-1 pt-1.5 border-t border-white/10 inline-flex items-center justify-between text-[11px] font-medium text-emerald-400 hover:text-emerald-300"
+                          >
+                            <span>Abrir submapa: {childMap.name}</span>
+                            <ArrowUpRight className="w-3 h-3 shrink-0" />
+                          </button>
+                        )}
+                        {(linkedLocation || linkedBible) && onOpenLocationOrBible && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (linkedLocation) onOpenLocationOrBible('location', linkedLocation.id);
+                              else if (linkedBible) onOpenLocationOrBible('bible', linkedBible.id);
+                            }}
+                            className="w-full pt-1 border-t border-white/10 inline-flex items-center justify-between text-[11px] font-medium text-amber-300 hover:text-amber-200"
+                          >
+                            <span>
+                              Abrir {linkedLocation ? `Local: ${linkedLocation.name}` : `Bíblia: ${linkedBible?.title}`}
+                            </span>
+                            <BookOpen className="w-3 h-3 shrink-0" />
+                          </button>
+                        )}
                         {linkedNote && (
                           <button
                             type="button"
@@ -1451,7 +1690,7 @@ export function MapView({
                               e.stopPropagation();
                               onSelectNote(linkedNote.id);
                             }}
-                            className="w-full mt-1 pt-1.5 border-t border-white/10 inline-flex items-center justify-between text-[11px] font-medium text-[#60A5FA] hover:text-[#93C5FD]"
+                            className="w-full pt-1 border-t border-white/10 inline-flex items-center justify-between text-[11px] font-medium text-[#60A5FA] hover:text-[#93C5FD]"
                           >
                             <span>Abrir nota: {linkedNote.title}</span>
                             <ArrowUpRight className="w-3 h-3 shrink-0" />
@@ -1479,7 +1718,16 @@ export function MapView({
                       onDoubleClick={(e) => {
                         if (tool === 'draw') return;
                         e.stopPropagation();
-                        if (pin.linkedNoteId) onSelectNote(pin.linkedNoteId);
+                        if (pin.childMapId) {
+                          setActiveMapId(pin.childMapId);
+                          setSelectedPinId(null);
+                          setZoom(1);
+                          setPan({ x: 0, y: 0 });
+                        } else if (pin.linkedLocationId && onOpenLocationOrBible) {
+                          onOpenLocationOrBible('location', pin.linkedLocationId);
+                        } else if (pin.linkedNoteId) {
+                          onSelectNote(pin.linkedNoteId);
+                        }
                       }}
                       className="flex flex-col items-center focus:outline-none"
                     >
@@ -1487,7 +1735,7 @@ export function MapView({
                         style={{ backgroundColor: bg }}
                         className={`w-7 h-7 rounded-full flex items-center justify-center border-2 border-white dark:border-[#0E1116] shadow-md transition-transform ${
                           isSelected ? 'scale-125 ring-2 ring-[#1D4ED8]' : 'group-hover:scale-110'
-                        }`}
+                        } ${pin.childMapId ? 'ring-2 ring-emerald-400/70' : ''}`}
                       >
                         <PinGlyph category={pin.category} />
                       </span>
@@ -1671,8 +1919,209 @@ export function MapView({
 
                   <div>
                     <label htmlFor="pin-note" className="block text-[11px] text-[#6B7280] mb-1">
-                      Nota vinculada no cofre
+                      Cor, Camada & Vínculos
                     </label>
+                    <div className="flex items-center gap-2 mb-2">
+                      <input
+                        type="color"
+                        aria-label="Cor personalizada do pino"
+                        value={selectedPin.color || PIN_COLORS[selectedPin.category]}
+                        onChange={(e) =>
+                          onUpdateMap(activeMap.id, (m) => ({
+                            ...m,
+                            pins: m.pins.map((p) =>
+                              p.id === selectedPin.id ? { ...p, color: e.target.value } : p
+                            ),
+                          }))
+                        }
+                        className="w-7 h-7 rounded cursor-pointer border border-[#DDE1E7] dark:border-[#2A313D] bg-transparent p-0"
+                      />
+                      <select
+                        aria-label="Camada do pino"
+                        value={selectedPin.layerId || ''}
+                        onChange={(e) =>
+                          onUpdateMap(activeMap.id, (m) => ({
+                            ...m,
+                            pins: m.pins.map((p) =>
+                              p.id === selectedPin.id
+                                ? { ...p, layerId: e.target.value || undefined }
+                                : p
+                            ),
+                          }))
+                        }
+                        className="flex-1 px-2 py-1 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
+                      >
+                        <option value="">Camada automática</option>
+                        {mapLayers.map((l) => (
+                          <option key={l.id} value={l.id}>
+                            {l.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <select
+                      aria-label="Submapa (drill-down)"
+                      value={selectedPin.childMapId || ''}
+                      onChange={(e) =>
+                        onUpdateMap(activeMap.id, (m) => ({
+                          ...m,
+                          pins: m.pins.map((p) =>
+                            p.id === selectedPin.id
+                              ? { ...p, childMapId: e.target.value || undefined }
+                              : p
+                          ),
+                        }))
+                      }
+                      className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D] mb-1.5"
+                    >
+                      <option value="">Sem submapa</option>
+                      {maps
+                        .filter((m) => m.id !== activeMap.id)
+                        .map((m) => (
+                          <option key={m.id} value={m.id}>
+                            Submapa: {m.name}
+                          </option>
+                        ))}
+                    </select>
+
+                    {selectedPin.childMapId ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveMapId(selectedPin.childMapId!);
+                          setSelectedPinId(null);
+                          setZoom(1);
+                          setPan({ x: 0, y: 0 });
+                        }}
+                        className="w-full mb-2 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg"
+                      >
+                        <span>Entrar no submapa</span>
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </button>
+                    ) : (
+                      <AccessibleTooltip content="Cria um submapa vinculado para detalhar este ponto" side="top">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNewMapParentMapId(activeMap.id);
+                            setNewMapParentPinId(selectedPin.id);
+                            setNewMapName(selectedPin.label);
+                            setNewMapOpen(true);
+                          }}
+                          className="w-full mb-2 inline-flex items-center justify-center gap-1 px-2.5 py-1 text-[11px] font-medium text-emerald-400 border border-emerald-500/35 rounded-lg hover:bg-emerald-500/10"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>Criar submapa aqui</span>
+                        </button>
+                      </AccessibleTooltip>
+                    )}
+
+                    {locations.length > 0 && (
+                      <select
+                        aria-label="Local da Bíblia vinculado"
+                        value={selectedPin.linkedLocationId || ''}
+                        onChange={(e) =>
+                          onUpdateMap(activeMap.id, (m) => ({
+                            ...m,
+                            pins: m.pins.map((p) =>
+                              p.id === selectedPin.id
+                                ? { ...p, linkedLocationId: e.target.value || undefined }
+                                : p
+                            ),
+                          }))
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D] mb-1.5"
+                      >
+                        <option value="">Sem Local vinculado</option>
+                        {locations.map((l) => (
+                          <option key={l.id} value={l.id}>
+                            Local: {l.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    {bibleEntries.length > 0 && (
+                      <select
+                        aria-label="Verbete da Bíblia vinculado"
+                        value={selectedPin.linkedBibleEntryId || ''}
+                        onChange={(e) =>
+                          onUpdateMap(activeMap.id, (m) => ({
+                            ...m,
+                            pins: m.pins.map((p) =>
+                              p.id === selectedPin.id
+                                ? { ...p, linkedBibleEntryId: e.target.value || undefined }
+                                : p
+                            ),
+                          }))
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D] mb-1.5"
+                      >
+                        <option value="">Sem verbete da Bíblia</option>
+                        {bibleEntries.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            Bíblia: {b.title}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    {(selectedPin.linkedLocationId || selectedPin.linkedBibleEntryId) &&
+                      onOpenLocationOrBible && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (selectedPin.linkedLocationId) {
+                              onOpenLocationOrBible('location', selectedPin.linkedLocationId);
+                            } else if (selectedPin.linkedBibleEntryId) {
+                              onOpenLocationOrBible('bible', selectedPin.linkedBibleEntryId);
+                            }
+                          }}
+                          className="w-full mb-2 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-amber-300 border border-amber-500/35 rounded-lg hover:bg-amber-500/10"
+                        >
+                          <BookOpen className="w-3.5 h-3.5" />
+                          <span>Abrir Local / Bíblia</span>
+                        </button>
+                      )}
+
+                    {galleryItems.filter((g) => g.kind === 'image').length > 0 && (
+                      <div className="mb-2">
+                        <div className="text-[10px] text-[#6B7280] mb-1 flex items-center gap-1">
+                          <ImageIcon className="w-3 h-3" /> Imagem da Galeria
+                        </div>
+                        <select
+                          aria-label="Imagem da galeria para o pino"
+                          value={selectedPin.linkedGalleryItemId || ''}
+                          onChange={(e) => {
+                            const gItem = galleryItems.find((g) => g.id === e.target.value);
+                            onUpdateMap(activeMap.id, (m) => ({
+                              ...m,
+                              pins: m.pins.map((p) =>
+                                p.id === selectedPin.id
+                                  ? {
+                                      ...p,
+                                      linkedGalleryItemId: gItem?.id || undefined,
+                                      linkedImageUrl: gItem?.thumbDataUrl || undefined,
+                                    }
+                                  : p
+                              ),
+                            }));
+                          }}
+                          className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
+                        >
+                          <option value="">Sem imagem vinculada</option>
+                          {galleryItems
+                            .filter((g) => g.kind === 'image')
+                            .map((g) => (
+                              <option key={g.id} value={g.id}>
+                                {g.name}
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+                    )}
+
                     <select
                       id="pin-note"
                       value={selectedPin.linkedNoteId || ''}
@@ -1691,7 +2140,7 @@ export function MapView({
                       <option value="">Sem nota vinculada</option>
                       {notes.map((n) => (
                         <option key={n.id} value={n.id}>
-                          {n.title}
+                          Nota: {n.title}
                         </option>
                       ))}
                     </select>

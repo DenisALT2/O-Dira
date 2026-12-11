@@ -2,6 +2,7 @@ import type { AppSettings, Universe, VaultDatabase } from '../types/vault';
 import { createEmptyVault, mergeSettings } from '../data/settingsDefaults';
 import { getUniverseModules, resolveAutoSpaceIcon } from '../data/workspaceFormats';
 import { normalizeWorkspaceKind } from '../utils/calendarLogic';
+import { deepSanitizeVault } from '../utils/assetUrlSanitizer';
 
 const DB_NAME = 'cosmografo_local_vault';
 const DB_VERSION = 1;
@@ -19,7 +20,7 @@ export function getRawStoredSettings(): Partial<AppSettings> | null {
   try {
     const raw = localStorage.getItem(SETTINGS_LS_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw);
+      const parsed = deepSanitizeVault(JSON.parse(raw));
       if (parsed && typeof parsed === 'object') {
         return parsed as Partial<AppSettings>;
       }
@@ -291,7 +292,8 @@ export async function loadVaultFromStorage(): Promise<VaultDatabase> {
       req.onerror = () => reject(req.error);
     });
     if (record && Array.isArray(record.universes)) {
-      const { vault, changed } = migrateVaultIfNeeded(record);
+      const sanitizedRecord = deepSanitizeVault(record);
+      const { vault, changed } = migrateVaultIfNeeded(sanitizedRecord);
       // Only prefer localStorage settings if they were explicitly written
       vault.settings = rawStoredSettings
         ? mergeSettings({ ...vault.settings, ...rawStoredSettings })
@@ -309,7 +311,7 @@ export async function loadVaultFromStorage(): Promise<VaultDatabase> {
   try {
     const raw = localStorage.getItem(LS_FALLBACK_KEY) || localStorage.getItem(LEGACY_LS_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as VaultDatabase;
+      const parsed = deepSanitizeVault(JSON.parse(raw) as VaultDatabase);
       if (parsed && Array.isArray(parsed.universes)) {
         const { vault, changed } = migrateVaultIfNeeded(parsed);
         vault.settings = rawStoredSettings

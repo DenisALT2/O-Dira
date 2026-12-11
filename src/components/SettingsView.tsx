@@ -62,6 +62,7 @@ import {
   parseImportedThemePayload,
   type BackgroundConfig,
 } from '../utils/customizationLogic';
+import { AccessibleTooltip } from './ui';
 
 export type SettingsTab =
   | 'aparencia'
@@ -79,6 +80,7 @@ interface SettingsViewProps {
   activeUniverseId: string;
   initialTab?: SettingsTab;
   drivePanel?: ReactNode;
+  driveStatusCard?: ReactNode;
   onUpdateSettings: (updater: (prev: AppSettings) => AppSettings) => void;
   onResetSettings: () => void;
   onOpenNewUniverse: () => void;
@@ -133,12 +135,9 @@ function SweetToggle({
   onChange: (next: boolean) => void;
   disabled?: boolean;
 }) {
-  return (
-    <div
-      title={hint}
-      className="flex items-center justify-between gap-4 py-2.5 border-b border-[#E2E5EA]/70 dark:border-[#242A35] last:border-b-0"
-    >
-      <div className="min-w-0 text-sm font-medium text-[#111827] dark:text-[#F1F5F9] truncate">
+  const row = (
+    <div className="flex items-center justify-between gap-4 py-2 border-b border-[#E2E5EA]/70 dark:border-[#242A35] last:border-b-0">
+      <div className="min-w-0 text-xs sm:text-sm font-medium text-[#111827] dark:text-[#F1F5F9] truncate">
         {label}
       </div>
       <button
@@ -146,7 +145,6 @@ function SweetToggle({
         role="switch"
         aria-checked={checked}
         aria-label={label}
-        title={hint || label}
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-[var(--cg-accent)] focus:ring-offset-1 disabled:opacity-40 ${
@@ -161,6 +159,14 @@ function SweetToggle({
       </button>
     </div>
   );
+
+  return hint ? (
+    <AccessibleTooltip content={hint} side="top">
+      {row}
+    </AccessibleTooltip>
+  ) : (
+    row
+  );
 }
 
 function SectionCard({
@@ -173,13 +179,21 @@ function SectionCard({
   children: React.ReactNode;
 }) {
   return (
-    <section className="p-5 bg-white dark:bg-[#161B22] border border-[#E2E5EA] dark:border-[#242A35] rounded-2xl space-y-3.5">
-      <h3
-        title={subtitle}
-        className="font-editorial text-base font-semibold text-[#111827] dark:text-[#F8FAFC]"
-      >
-        {title}
-      </h3>
+    <section className="p-4 bg-white dark:bg-[#161B22] border border-[#E2E5EA] dark:border-[#242A35] rounded-2xl space-y-2.5">
+      {subtitle ? (
+        <AccessibleTooltip content={subtitle} side="right">
+          <h3
+            tabIndex={0}
+            className="font-editorial text-sm sm:text-base font-semibold text-[#111827] dark:text-[#F8FAFC] inline-block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cg-accent)] rounded"
+          >
+            {title}
+          </h3>
+        </AccessibleTooltip>
+      ) : (
+        <h3 className="font-editorial text-sm sm:text-base font-semibold text-[#111827] dark:text-[#F8FAFC]">
+          {title}
+        </h3>
+      )}
       <div>{children}</div>
     </section>
   );
@@ -191,6 +205,7 @@ export function SettingsView({
   activeUniverseId,
   initialTab,
   drivePanel,
+  driveStatusCard,
   onUpdateSettings,
   onResetSettings,
   onOpenNewUniverse,
@@ -319,8 +334,8 @@ export function SettingsView({
     { id: 'editor', label: 'Escrita & Editor', desc: 'Modo, links e inspetor', icon: BookOpen },
     { id: 'estudios', label: 'Estúdios & Canvas', desc: 'Mapas, quadro e atalhos', icon: Sliders },
     { id: 'modelos', label: 'Modelos & Rótulos', desc: 'Fichas e nomes próprios', icon: Heart },
-    { id: 'drive', label: 'Firebase & Nuvem', desc: 'Conta, nuvem e sincronização', icon: Cloud },
-    { id: 'cofre', label: 'Universos & Backup', desc: 'Gerenciar tudo com calma', icon: Database },
+    { id: 'drive', label: 'Nuvem & Drive', desc: 'Google Drive (O-DIRÃ Vault) e conta', icon: Cloud },
+    { id: 'cofre', label: 'Cofre & Backup', desc: 'Universos, Drive e cópias locais', icon: Database },
   ];
 
   const handleExportPrefs = () => {
@@ -542,9 +557,9 @@ export function SettingsView({
     },
     {
       key: 'cloud_major',
-      label: 'Salvar mudanças grandes automaticamente no Firebase',
-      group: 'Firebase & Nuvem',
-      hint: 'Envia o cofre automaticamente ao criar ou excluir espaços, notas, livros, fotos e cartas.',
+      label: 'Salvar mudanças automaticamente no Google Drive',
+      group: 'Nuvem & Drive',
+      hint: 'Envia odira-vault.json automaticamente para a pasta O-DIRÃ Vault após 8s sem alterações.',
       checked: settings.cloud?.autoSyncMajorChanges !== false,
       toggle: (v) =>
         onUpdateSettings((p) => ({
@@ -552,7 +567,7 @@ export function SettingsView({
           cloud: {
             autoSyncMajorChanges: v,
             autoSyncContinuous: p.cloud?.autoSyncContinuous ?? false,
-            autoSyncDelaySec: p.cloud?.autoSyncDelaySec ?? 3,
+            autoSyncDelaySec: p.cloud?.autoSyncDelaySec ?? 8,
             syncBinaryAssets: p.cloud?.syncBinaryAssets ?? true,
             confirmBeforeSync: p.cloud?.confirmBeforeSync ?? false,
           },
@@ -560,8 +575,8 @@ export function SettingsView({
     },
     {
       key: 'cloud_confirm',
-      label: 'Pedir confirmação antes de sincronizar com o Firebase',
-      group: 'Firebase & Nuvem',
+      label: 'Pedir confirmação antes de sincronizar com o Drive',
+      group: 'Nuvem & Drive',
       hint: 'Ações destrutivas (excluir/restaurar) sempre pedem confirmação.',
       checked: Boolean(settings.cloud?.confirmBeforeSync),
       toggle: (v) =>
@@ -570,7 +585,7 @@ export function SettingsView({
           cloud: {
             autoSyncMajorChanges: p.cloud?.autoSyncMajorChanges ?? true,
             autoSyncContinuous: p.cloud?.autoSyncContinuous ?? false,
-            autoSyncDelaySec: p.cloud?.autoSyncDelaySec ?? 3,
+            autoSyncDelaySec: p.cloud?.autoSyncDelaySec ?? 8,
             syncBinaryAssets: p.cloud?.syncBinaryAssets ?? true,
             confirmBeforeSync: v,
           },
@@ -621,9 +636,9 @@ export function SettingsView({
 
   return (
     <div className="h-full overflow-y-auto bg-transparent">
-      <div className="max-w-5xl mx-auto px-5 sm:px-8 py-8 space-y-6">
-        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E2E5EA] dark:border-[#242A35]">
-          <h1 className="font-editorial text-2xl font-semibold text-[#111827] dark:text-[#F8FAFC] tracking-tight">
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-5 space-y-4">
+        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-[#E2E5EA] dark:border-[#242A35]">
+          <h1 className="font-editorial text-xl font-semibold text-[#111827] dark:text-[#F8FAFC] tracking-tight">
             Configurações
           </h1>
 
@@ -663,7 +678,7 @@ export function SettingsView({
         )}
 
         {/* Two-Column Friendly Layout */}
-        <div className="grid lg:grid-cols-[230px_1fr] gap-6 items-start">
+        <div className="grid lg:grid-cols-[216px_1fr] gap-4 items-start">
           {/* Sub-navigation */}
           <nav
             aria-label="Categorias de configurações"
@@ -673,30 +688,30 @@ export function SettingsView({
               const Icon = item.icon;
               const active = tab === item.id;
               return (
-                <button
-                  key={item.id}
-                  type="button"
-                  title={item.desc}
-                  onClick={() => setTab(item.id)}
-                  className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors shrink-0 lg:w-full border ${
-                    active
-                      ? 'bg-white dark:bg-[#161B22] border-[#E2E5EA] dark:border-[#2A313D] text-[#111827] dark:text-[#F8FAFC] shadow-xs'
-                      : 'border-transparent text-[#525B6B] dark:text-[#94A3B8] hover:bg-black/[0.035] dark:hover:bg-white/[0.04]'
-                  }`}
-                >
-                  <Icon
-                    className={`w-4 h-4 shrink-0 ${
-                      active ? 'text-[var(--cg-accent-text)]' : 'opacity-70'
+                <AccessibleTooltip key={item.id} content={item.desc} side="right">
+                  <button
+                    type="button"
+                    onClick={() => setTab(item.id)}
+                    className={`flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-left transition-colors shrink-0 lg:w-full border ${
+                      active
+                        ? 'bg-white dark:bg-[#161B22] border-[#E2E5EA] dark:border-[#2A313D] text-[#111827] dark:text-[#F8FAFC] shadow-xs'
+                        : 'border-transparent text-[#525B6B] dark:text-[#94A3B8] hover:bg-black/[0.035] dark:hover:bg-white/[0.04]'
                     }`}
-                  />
-                  <span className="text-xs font-medium whitespace-nowrap truncate">{item.label}</span>
-                </button>
+                  >
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        active ? 'text-[var(--cg-accent-text)]' : 'opacity-70'
+                      }`}
+                    />
+                    <span className="text-xs font-medium whitespace-nowrap truncate">{item.label}</span>
+                  </button>
+                </AccessibleTooltip>
               );
             })}
           </nav>
 
           {/* Active Category Panel */}
-          <div className="space-y-5 min-w-0">
+          <div className="space-y-4 min-w-0">
             {tab === 'aparencia' && (
               <>
                 <SectionCard
@@ -711,101 +726,108 @@ export function SettingsView({
                           (curated.themePatch.accentColor || '').toLowerCase() &&
                         (settings.background?.mode || 'preset') === curated.background.mode;
                       return (
-                        <button
+                        <AccessibleTooltip
                           key={curated.id}
-                          type="button"
-                          onClick={() => {
-                            onUpdateSettings((prev) => applyCuratedTheme(prev, curated.id));
-                            onNotify(`Tema "${curated.name}" aplicado!`);
-                          }}
-                          className={`group text-left p-2.5 rounded-xl border transition-all flex flex-col gap-2 ${
-                            isMatch
-                              ? 'border-[var(--cg-accent)] ring-1 ring-[var(--cg-accent)] bg-[var(--cg-accent-soft)]/35'
-                              : 'border-[#E2E5EA] dark:border-[#242A35] hover:border-[var(--cg-accent)]/70'
-                          }`}
+                          title={`${curated.name} (${curated.badge})`}
+                          content={curated.description}
+                          side="top"
                         >
-                          <div
-                            style={{
-                              background: curated.preview.gradient || curated.preview.bg,
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onUpdateSettings((prev) => applyCuratedTheme(prev, curated.id));
+                              onNotify(`Tema "${curated.name}" aplicado!`);
                             }}
-                            className="w-full h-12 rounded-lg border border-white/10 overflow-hidden flex shadow-xs"
+                            className={`group text-left p-2 rounded-xl border transition-all flex flex-col gap-1.5 ${
+                              isMatch
+                                ? 'border-[var(--cg-accent)] ring-1 ring-[var(--cg-accent)] bg-[var(--cg-accent-soft)]/35'
+                                : 'border-[#E2E5EA] dark:border-[#242A35] hover:border-[var(--cg-accent)]/70'
+                            }`}
                           >
                             <div
-                              style={{ backgroundColor: curated.preview.sidebar }}
-                              className="w-6 h-full border-r border-white/10 p-1 flex flex-col gap-1"
+                              style={{
+                                background: curated.preview.gradient || curated.preview.bg,
+                              }}
+                              className="w-full h-10 rounded-lg border border-white/10 overflow-hidden flex shadow-xs"
                             >
-                              <span
-                                style={{ backgroundColor: curated.preview.accent }}
-                                className="w-3 h-1 rounded-full block"
-                              />
-                              <span
-                                style={{ backgroundColor: curated.preview.ink, opacity: 0.35 }}
-                                className="w-2.5 h-1 rounded-full block"
-                              />
-                            </div>
-                            <div className="flex-1 p-1.5 flex items-end justify-between gap-1">
                               <div
-                                style={{ backgroundColor: curated.preview.surface }}
-                                className="h-4 w-10 rounded-sm border border-white/10"
-                              />
-                              <div className="flex items-center gap-1">
-                                {curated.preview.accentSecondary && (
-                                  <span
-                                    style={{ backgroundColor: curated.preview.accentSecondary }}
-                                    className="w-2.5 h-2.5 rounded-full block"
-                                  />
-                                )}
+                                style={{ backgroundColor: curated.preview.sidebar }}
+                                className="w-5 h-full border-r border-white/10 p-1 flex flex-col gap-1"
+                              >
                                 <span
                                   style={{ backgroundColor: curated.preview.accent }}
-                                  className="w-2.5 h-2.5 rounded-full block"
+                                  className="w-2.5 h-1 rounded-full block"
+                                />
+                                <span
+                                  style={{ backgroundColor: curated.preview.ink, opacity: 0.35 }}
+                                  className="w-2 h-1 rounded-full block"
                                 />
                               </div>
+                              <div className="flex-1 p-1.5 flex items-end justify-between gap-1">
+                                <div
+                                  style={{ backgroundColor: curated.preview.surface }}
+                                  className="h-3.5 w-9 rounded-sm border border-white/10"
+                                />
+                                <div className="flex items-center gap-1">
+                                  {curated.preview.accentSecondary && (
+                                    <span
+                                      style={{ backgroundColor: curated.preview.accentSecondary }}
+                                      className="w-2 h-2 rounded-full block"
+                                    />
+                                  )}
+                                  <span
+                                    style={{ backgroundColor: curated.preview.accent }}
+                                    className="w-2 h-2 rounded-full block"
+                                  />
+                                </div>
+                              </div>
                             </div>
-                          </div>
 
-                          <div className="min-w-0 space-y-0.5">
-                            <div className="flex items-center justify-between gap-1.5">
-                              <span className="text-xs font-semibold text-[#111827] dark:text-[#F8FAFC] truncate">
-                                {curated.name}
-                              </span>
-                              <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-black/5 dark:bg-white/10 text-[var(--cg-ink-muted)] shrink-0">
-                                {curated.badge}
-                              </span>
+                            <div className="min-w-0">
+                              <div className="flex items-center justify-between gap-1.5">
+                                <span className="text-xs font-semibold text-[#111827] dark:text-[#F8FAFC] truncate">
+                                  {curated.name}
+                                </span>
+                                <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-black/5 dark:bg-white/10 text-[var(--cg-ink-muted)] shrink-0">
+                                  {curated.badge}
+                                </span>
+                              </div>
+                              {settings.chrome.showCardDescriptions && (
+                                <p className="text-[11px] text-[var(--cg-ink-muted)] line-clamp-2 leading-snug mt-0.5">
+                                  {curated.description}
+                                </p>
+                              )}
                             </div>
-                            <p className="text-[11px] text-[var(--cg-ink-muted)] line-clamp-2 leading-snug">
-                              {curated.description}
-                            </p>
-                          </div>
-                        </button>
+                          </button>
+                        </AccessibleTooltip>
                       );
                     })}
                   </div>
                 </SectionCard>
 
                 <SectionCard title="Temas">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {THEME_PRESETS.map((preset) => {
                       const active = settings.theme.preset === preset.id;
                       return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          title={preset.mood}
-                          onClick={() =>
-                            onUpdateSettings((prev) => ({
-                              ...prev,
-                              theme: {
-                                ...prev.theme,
-                                preset: preset.id,
-                                useCustomAccent: false,
-                                accentColor: preset.accent,
-                              },
-                            }))
-                          }
-                          className={`group text-left p-2.5 rounded-xl border transition-all flex items-center gap-3 ${
-                            active
-                              ? 'border-[var(--cg-accent)] ring-1 ring-[var(--cg-accent)] bg-[var(--cg-accent-soft)]/35'
-                              : 'border-[#E2E5EA] dark:border-[#242A35] hover:border-[#94A3B8] dark:hover:border-[#475569]'
+                        <AccessibleTooltip key={preset.id} content={preset.mood} side="top">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateSettings((prev) => ({
+                                ...prev,
+                                theme: {
+                                  ...prev.theme,
+                                  preset: preset.id,
+                                  useCustomAccent: false,
+                                  accentColor: preset.accent,
+                                },
+                              }))
+                            }
+                            className={`group text-left p-2 rounded-xl border transition-all flex items-center gap-2.5 ${
+                              active
+                                ? 'border-[var(--cg-accent)] ring-1 ring-[var(--cg-accent)] bg-[var(--cg-accent-soft)]/35'
+                                : 'border-[#E2E5EA] dark:border-[#242A35] hover:border-[#94A3B8] dark:hover:border-[#475569]'
                           }`}
                         >
                           <div
@@ -838,6 +860,7 @@ export function SettingsView({
                             )}
                           </div>
                         </button>
+                        </AccessibleTooltip>
                       );
                     })}
                   </div>
@@ -1836,6 +1859,17 @@ export function SettingsView({
                     }
                   />
                   <SweetToggle
+                    label="Exibir descrições detalhadas nos cartões"
+                    hint="Força a exibição inline de subtítulos e descrições que por padrão aparecem apenas ao passar o mouse."
+                    checked={Boolean(settings.chrome.showCardDescriptions)}
+                    onChange={(v) =>
+                      onUpdateSettings((p) => ({
+                        ...p,
+                        chrome: { ...p.chrome, showCardDescriptions: v },
+                      }))
+                    }
+                  />
+                  <SweetToggle
                     label="Reduzir transparências e desfoque"
                     hint="Usa fundos totalmente sólidos em painéis e janelas."
                     checked={Boolean(settings.chrome.reducedTransparency)}
@@ -2681,6 +2715,15 @@ export function SettingsView({
 
             {tab === 'cofre' && (
               <>
+                {driveStatusCard && (
+                  <SectionCard
+                    title="Nuvem (Google Drive)"
+                    subtitle="Status da pasta O-DIRÃ Vault e envio manual do cofre."
+                  >
+                    {driveStatusCard}
+                  </SectionCard>
+                )}
+
                 <SectionCard
                   title="Seus universos"
                   subtitle="Crie quantos universos quiser, renomeie, duplique ou remova com segurança."
@@ -2998,12 +3041,12 @@ export function SettingsView({
               <div className="space-y-5">
                 {drivePanel}
                 <SectionCard
-                  title="Preferências de sincronização Firebase"
-                  subtitle="Controle salvamento automático na nuvem."
+                  title="Preferências de sincronização (Google Drive)"
+                  subtitle="Envio automático de odira-vault.json com verificação de alterações (hash/diff)."
                 >
                   <SweetToggle
-                    label="Salvar mudanças grandes automaticamente no Firebase"
-                    hint="Sincroniza ao criar/excluir espaços, notas, pastas, livros, mídia, avatares e álbuns."
+                    label="Salvar mudanças grandes automaticamente no Drive"
+                    hint="Sincroniza ao criar/excluir espaços, notas, livros, mídias e álbuns."
                     checked={settings.cloud?.autoSyncMajorChanges !== false}
                     onChange={(v) =>
                       onUpdateSettings((p) => ({
@@ -3011,7 +3054,7 @@ export function SettingsView({
                         cloud: {
                           autoSyncMajorChanges: v,
                           autoSyncContinuous: p.cloud?.autoSyncContinuous ?? false,
-                          autoSyncDelaySec: p.cloud?.autoSyncDelaySec ?? 3,
+                          autoSyncDelaySec: p.cloud?.autoSyncDelaySec ?? 8,
                           syncBinaryAssets: p.cloud?.syncBinaryAssets ?? true,
                           confirmBeforeSync: p.cloud?.confirmBeforeSync ?? false,
                         },
@@ -3019,8 +3062,8 @@ export function SettingsView({
                     }
                   />
                   <SweetToggle
-                    label="Sincronização contínua ativa ao conectar"
-                    hint="Envia automaticamente para o Firebase poucos segundos após qualquer edição."
+                    label="Sincronização contínua após edições"
+                    hint="Envia automaticamente para o Google Drive quando houver mudança real."
                     checked={Boolean(settings.cloud?.autoSyncContinuous)}
                     onChange={(v) =>
                       onUpdateSettings((p) => ({
@@ -3028,7 +3071,7 @@ export function SettingsView({
                         cloud: {
                           autoSyncMajorChanges: p.cloud?.autoSyncMajorChanges ?? true,
                           autoSyncContinuous: v,
-                          autoSyncDelaySec: p.cloud?.autoSyncDelaySec ?? 3,
+                          autoSyncDelaySec: p.cloud?.autoSyncDelaySec ?? 8,
                           syncBinaryAssets: p.cloud?.syncBinaryAssets ?? true,
                           confirmBeforeSync: p.cloud?.confirmBeforeSync ?? false,
                         },
@@ -3036,25 +3079,8 @@ export function SettingsView({
                     }
                   />
                   <SweetToggle
-                    label="Sincronizar arquivos binários na pasta local"
-                    hint="Mantém cópias de livros, fotos, áudios e vídeos na pasta escolhida no PC e no navegador."
-                    checked={settings.cloud?.syncBinaryAssets !== false}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        cloud: {
-                          autoSyncMajorChanges: p.cloud?.autoSyncMajorChanges ?? true,
-                          autoSyncContinuous: p.cloud?.autoSyncContinuous ?? false,
-                          autoSyncDelaySec: p.cloud?.autoSyncDelaySec ?? 3,
-                          syncBinaryAssets: v,
-                          confirmBeforeSync: p.cloud?.confirmBeforeSync ?? false,
-                        },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Pedir confirmação antes de sincronizar"
-                    hint="Quando desligado, o botão de nuvem salva imediatamente. Exclusões e restaurações continuam pedindo confirmação."
+                    label="Pedir confirmação antes da sincronização manual"
+                    hint="Exclusões e restaurações continuam pedindo confirmação."
                     checked={Boolean(settings.cloud?.confirmBeforeSync)}
                     onChange={(v) =>
                       onUpdateSettings((p) => ({
@@ -3062,7 +3088,7 @@ export function SettingsView({
                         cloud: {
                           autoSyncMajorChanges: p.cloud?.autoSyncMajorChanges ?? true,
                           autoSyncContinuous: p.cloud?.autoSyncContinuous ?? false,
-                          autoSyncDelaySec: p.cloud?.autoSyncDelaySec ?? 3,
+                          autoSyncDelaySec: p.cloud?.autoSyncDelaySec ?? 8,
                           syncBinaryAssets: p.cloud?.syncBinaryAssets ?? true,
                           confirmBeforeSync: v,
                         },
@@ -3071,18 +3097,18 @@ export function SettingsView({
                   />
                   <div className="pt-3">
                     <label htmlFor="cloud-delay" className="flex items-center justify-between text-xs font-medium mb-1">
-                      <span>Intervalo do envio automático</span>
+                      <span>Debounce do envio automático</span>
                       <span className="font-mono tabular-nums opacity-75">
-                        {settings.cloud?.autoSyncDelaySec ?? 3}s
+                        {settings.cloud?.autoSyncDelaySec ?? 8}s
                       </span>
                     </label>
                     <input
                       id="cloud-delay"
                       type="range"
-                      min={1}
-                      max={15}
+                      min={3}
+                      max={20}
                       step={1}
-                      value={settings.cloud?.autoSyncDelaySec ?? 3}
+                      value={settings.cloud?.autoSyncDelaySec ?? 8}
                       onChange={(e) =>
                         onUpdateSettings((p) => ({
                           ...p,

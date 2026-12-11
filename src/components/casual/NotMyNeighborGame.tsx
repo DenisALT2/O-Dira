@@ -1,14 +1,17 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
   ClipboardList,
   FolderOpen,
+  Loader2,
   MessageSquare,
   PhoneCall,
   Play,
   RotateCcw,
+  Send,
   ShieldAlert,
+  Sparkles,
 } from 'lucide-react';
 import { casualSfx } from '../../utils/casualAudio';
 import {
@@ -19,7 +22,11 @@ import {
   evaluateVisitorDecision,
   type NeighborShiftState,
   type ResidentAppearance,
+  type ShiftVisitor,
 } from '../../utils/neighborLogic';
+import { generateAiJson, generateAiText, useAiAvailability } from '../../services/aiService';
+import { parseNeighborProfileJson } from '../../utils/aiJsonLogic';
+import { AccessibleTooltip } from '../ui';
 
 interface NotMyNeighborGameProps {
   shiftsCleared: number;
@@ -299,6 +306,19 @@ export function NotMyNeighborGame({
   const [stampState, setStampState] = useState<{ kind: 'APROVADO' | 'NEGADO'; seq: number } | null>(null);
   const [comparedResidentId, setComparedResidentId] = useState<string | null>(null);
   const [inspectLens, setInspectLens] = useState(false);
+  const { available: aiAvailable } = useAiAvailability();
+  const [aiGemmaEnabled, setAiGemmaEnabled] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [customQuestion, setCustomQuestion] = useState('');
+  const [customQuestionsLeft, setCustomQuestionsLeft] = useState(2);
+  const [qaLog, setQaLog] = useState<Array<{ q: string; a: string }>>([]);
+  const aiAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      aiAbortRef.current?.abort();
+    };
+  }, []);
 
   const visitor = shift.visitors[shift.currentIndex];
   const floorResidents = useMemo(
@@ -347,15 +367,96 @@ export function NotMyNeighborGame({
     };
   }, [visitor, comparedResident]);
 
+  const requestVisitorAiGreeting = async (targetVisitor: ShiftVisitor | undefined) => {
+    aiAbortRef.current?.abort();
+    if (!targetVisitor || !aiGemmaEnabled || !aiAvailable) return;
+    const ctrl = new AbortController();
+    aiAbortRef.current = ctrl;
+    setAiLoading(true);
+    try {
+      const resident = BUILDING_RESIDENTS.find((r) => r.id === targetVisitor.residentId);
+      const prompt = [
+        `Gere uma saudação e álibi curtos (em português, estilo 1955) de um visitante na portaria.`,
+        `Nome no documento: ${targetVisitor.document.shownName}. Apartamento: ${targetVisitor.document.shownApartment}.`,
+        `Motivo informado: ${targetVisitor.document.entryPassReason}. Profissão real do morador: ${resident?.occupation ?? 'Desconhecida'}.`,
+        targetVisitor.isDoppelganger
+          ? `Segredo: é um doppelgänger tentando se passar pelo morador (anomalias: ${targetVisitor.anomalies.join(', ') || 'sutil'}). Seja sutilmente estranho sem confessar.`
+          : `É o morador verdadeiro voltando para casa.`,
+        `Responda APENAS JSON válido: {"greeting":"...","alibi":"..."}`,
+      ].join('\n');
+      const res = await generateAiJson(
+        {
+          prompt,
+          systemPrompt: 'Você interpreta personagens de mistério em 1955 em um prédio vigiado pelo D.D.D.',
+          temperature: 0.7,
+          maxOutputTokens: 200,
+          signal: ctrl.signal,
+        },
+        parseNeighborProfileJson
+      );
+      if (!ctrl.signal.aborted && res.data) {
+        setDialogText(`${res.data.greeting} ${res.data.alibi !== res.data.greeting ? res.data.alibi : ''}`.trim());
+      }
+    } catch {
+      // fallback to deterministic greeting silently
+    } finally {
+      if (!ctrl.signal.aborted) setAiLoading(false);
+    }
+  };
+
+  const handleCustomInterrogation = async () => {
+    const trimmed = customQuestion.trim();
+    if (!trimmed || !visitor || shift.status !== 'inspecting' || !aiGemmaEnabled || !aiAvailable) return;
+    if (customQuestionsLeft <= 0 || aiLoading) return;
+    aiAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    aiAbortRef.current = ctrl;
+    setAiLoading(true);
+    try {
+      const resident = BUILDING_RESIDENTS.find((r) => r.id === visitor.residentId);
+      const prompt = [
+        `Você está na portaria de um prédio em 1955 respondendo ao porteiro em até 2 frases curtas (português).`,
+        `Identidade apresentada: ${visitor.document.shownName}, Apto ${visitor.document.shownApartment}. Motivo: ${visitor.document.entryPassReason}.`,
+        `Profissão do morador oficial: ${resident?.occupation ?? 'Desconhecida'}.`,
+        visitor.isDoppelganger
+          ? `Você é um impostor/doppelgänger (falhas: ${visitor.anomalies.join(', ')}). Nunca confesse diretamente, mas dê uma resposta levemente nervosa, vaga ou contraditória.`
+          : `Você é o morador real. Responda com naturalidade e coerência.`,
+        `Pergunta do porteiro: "${trimmed}"`,
+      ].join('\n');
+      const res = await generateAiText({
+        prompt,
+        temperature: 0.7,
+        maxOutputTokens: 150,
+        signal: ctrl.signal,
+      });
+      if (!ctrl.signal.aborted) {
+        setQaLog((prev) => [...prev, { q: trimmed, a: res.text.slice(0, 260) }]);
+        setCustomQuestion('');
+        setCustomQuestionsLeft((n) => Math.max(0, n - 1));
+        casualSfx.click();
+      }
+    } catch {
+      // keep question if failed
+    } finally {
+      if (!ctrl.signal.aborted) setAiLoading(false);
+    }
+  };
+
   const startNewShift = (shiftNumber: number) => {
+    aiAbortRef.current?.abort();
     const fresh = createShift(shiftNumber);
     setShift({ ...fresh, status: 'inspecting' });
     setPhoneLog(null);
     setChecks({ rosto: false, id: false, selo: false, lista: false });
     setStampState(null);
     setComparedResidentId(null);
+    setQaLog([]);
+    setCustomQuestion('');
+    setCustomQuestionsLeft(2);
+    setAiLoading(false);
     setDialogText(fresh.visitors[0]?.greeting || null);
     casualSfx.switch();
+    void requestVisitorAiGreeting(fresh.visitors[0]);
   };
 
   const handleCallApartment = () => {
@@ -392,18 +493,25 @@ export function NotMyNeighborGame({
   };
 
   const handleNextVisitor = () => {
+    aiAbortRef.current?.abort();
     const next = advanceToNextVisitor(shift);
     setShift(next);
     setPhoneLog(null);
     setStampState(null);
     setComparedResidentId(null);
+    setQaLog([]);
+    setCustomQuestion('');
+    setCustomQuestionsLeft(2);
+    setAiLoading(false);
     setChecks({ rosto: false, id: false, selo: false, lista: false });
     if (next.status === 'shift_complete') {
       casualSfx.victory();
       onShiftCleared(next.shiftNumber);
     } else {
-      setDialogText(next.visitors[next.currentIndex]?.greeting || null);
+      const nextVisitor = next.visitors[next.currentIndex];
+      setDialogText(nextVisitor?.greeting || null);
       casualSfx.switch();
+      void requestVisitorAiGreeting(nextVisitor);
     }
   };
 
@@ -456,14 +564,42 @@ export function NotMyNeighborGame({
             <span className="text-rose-400">Erros: {shift.wronglyDeniedCount}</span>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => startNewShift(shift.shiftNumber)}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-200 transition-colors cursor-pointer"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          <span>Reiniciar</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <AccessibleTooltip
+            title="Diálogos com IA (Gemma)"
+            content={
+              aiAvailable
+                ? 'Ativa saudações inéditas e até 2 perguntas livres por visitante.'
+                : 'Requer GEMINI_API_KEY configurada nos Segredos do servidor.'
+            }
+            side="bottom"
+          >
+            <button
+              type="button"
+              disabled={!aiAvailable}
+              onClick={() => setAiGemmaEnabled((v) => !v)}
+              aria-pressed={aiGemmaEnabled && aiAvailable}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                !aiAvailable
+                  ? 'border-stone-800 bg-stone-900/60 text-stone-500 opacity-55 cursor-not-allowed'
+                  : aiGemmaEnabled
+                    ? 'border-amber-400/70 bg-amber-500/20 text-amber-200 cursor-pointer'
+                    : 'border-stone-700 bg-stone-800 text-stone-300 hover:text-stone-100 cursor-pointer'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>IA (Gemma): {aiGemmaEnabled && aiAvailable ? 'On' : 'Off'}</span>
+            </button>
+          </AccessibleTooltip>
+          <button
+            type="button"
+            onClick={() => startNewShift(shift.shiftNumber)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-200 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Reiniciar</span>
+          </button>
+        </div>
       </div>
 
       {/* Main Split: Left Inspection Booth Window + Right Reference Dossier */}
@@ -770,8 +906,23 @@ export function NotMyNeighborGame({
                       <p className="text-stone-200 leading-relaxed">
                         <span className="font-semibold text-amber-300">Visitante: </span>
                         {dialogText}
+                        {aiLoading && (
+                          <Loader2 className="inline-block w-3 h-3 ml-1.5 animate-spin text-amber-400" />
+                        )}
                       </p>
                     )}
+                    {qaLog.map((entry, idx) => (
+                      <div key={idx} className="border-t border-stone-800/80 pt-1.5 space-y-0.5">
+                        <p className="text-stone-400">
+                          <span className="font-semibold text-stone-300">Você: </span>
+                          {entry.q}
+                        </p>
+                        <p className="text-stone-200">
+                          <span className="font-semibold text-amber-300">Visitante: </span>
+                          {entry.a}
+                        </p>
+                      </div>
+                    ))}
                     {phoneLog && (
                       <p className="text-sky-300 border-t border-stone-700/70 pt-2 leading-relaxed">
                         <span className="font-semibold">Interfone: </span>
@@ -782,6 +933,38 @@ export function NotMyNeighborGame({
                       <p className="text-amber-200 border-t border-stone-700/70 pt-2 font-medium">
                         {shift.lastFeedback}
                       </p>
+                    )}
+
+                    {aiGemmaEnabled && aiAvailable && shift.status === 'inspecting' && (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void handleCustomInterrogation();
+                        }}
+                        className="flex items-center gap-1.5 pt-2 border-t border-stone-800/80"
+                      >
+                        <input
+                          type="text"
+                          value={customQuestion}
+                          onChange={(e) => setCustomQuestion(e.target.value)}
+                          disabled={customQuestionsLeft <= 0 || aiLoading}
+                          maxLength={140}
+                          placeholder={
+                            customQuestionsLeft > 0
+                              ? `Pergunta livre ao visitante (${customQuestionsLeft} restantes)...`
+                              : 'Limite de perguntas atingido'
+                          }
+                          className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[#121611] border border-stone-700 text-xs text-stone-100 placeholder:text-stone-500 focus:outline-none focus:border-amber-400 disabled:opacity-50"
+                        />
+                        <button
+                          type="submit"
+                          disabled={customQuestionsLeft <= 0 || aiLoading || !customQuestion.trim()}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-stone-950 font-semibold text-xs whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          {aiLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                          <span>Perguntar</span>
+                        </button>
+                      </form>
                     )}
                   </div>
                 </div>

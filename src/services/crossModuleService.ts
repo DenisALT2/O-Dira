@@ -7,11 +7,12 @@ import type {
   GalleryMediaItem,
   LibraryBook,
   MusicAlbum,
-  MusicSfxItem,
+  SfxAudioItem,
   MusicTrack,
   StudioProject,
   VaultDatabase,
   VaultNote,
+  WorldBibleEntry,
   WorldLocation,
 } from '../types/vault';
 import { generateId } from '../utils/vaultLogic';
@@ -20,7 +21,7 @@ export interface CrossModuleAssetRef {
   id: string;
   label: string;
   module: ArtModuleId;
-  kind: 'note' | 'character' | 'location' | 'gallery' | 'book' | 'music' | 'sfx' | 'film';
+  kind: 'note' | 'character' | 'location' | 'bible' | 'gallery' | 'book' | 'music' | 'sfx' | 'film';
   subtitle?: string;
 }
 
@@ -35,11 +36,12 @@ export interface BacklinkMatch {
 export function buildCrossModuleAssetList(params: {
   notes: VaultNote[];
   locations?: WorldLocation[];
+  bibleEntries?: WorldBibleEntry[];
   galleryItems?: GalleryMediaItem[];
   books?: LibraryBook[];
   tracks?: MusicTrack[];
   albums?: MusicAlbum[];
-  sfxItems?: MusicSfxItem[];
+  sfxItems?: SfxAudioItem[];
   studioProjects?: StudioProject[];
 }): CrossModuleAssetRef[] {
   const list: CrossModuleAssetRef[] = [];
@@ -60,7 +62,17 @@ export function buildCrossModuleAssetList(params: {
       label: loc.name,
       module: 'literario',
       kind: 'location',
-      subtitle: `Local · ${loc.category}`,
+      subtitle: `Local · ${loc.kind || loc.region || 'Região'}`,
+    });
+  }
+
+  for (const bible of params.bibleEntries || []) {
+    list.push({
+      id: bible.id,
+      label: bible.title,
+      module: 'literario',
+      kind: 'bible',
+      subtitle: `Bíblia · ${bible.category}`,
     });
   }
 
@@ -70,7 +82,7 @@ export function buildCrossModuleAssetList(params: {
       label: item.name,
       module: 'visual',
       kind: 'gallery',
-      subtitle: `Galeria · ${item.category}`,
+      subtitle: `Galeria · ${item.categories?.[0] || item.kind}`,
     });
   }
 
@@ -191,10 +203,10 @@ export function findBacklinksForTarget(
   if (targetId) {
     for (const link of crossLinks) {
       const linkedId =
-        link.targetId === targetId
-          ? link.sourceId
-          : link.sourceId === targetId
-          ? link.targetId
+        link.toId === targetId
+          ? link.fromId
+          : link.fromId === targetId
+          ? link.toId
           : null;
       if (!linkedId || seenNoteIds.has(linkedId)) continue;
       const note = notes.find((n) => n.id === linkedId);
@@ -221,12 +233,12 @@ export function createCrossLinkRecord(
 ): CrossModuleLink {
   return {
     id: generateId('xlink'),
-    sourceModule: source.module,
-    sourceId: source.id,
-    sourceLabel: source.label,
-    targetModule: target.module,
-    targetId: target.id,
-    targetLabel: target.label,
+    fromModule: source.module,
+    fromId: source.id,
+    fromLabel: source.label,
+    toModule: target.module,
+    toId: target.id,
+    toLabel: target.label,
     relation,
     createdAt: new Date().toISOString(),
   };
@@ -245,7 +257,8 @@ export function appendGalleryItemToVault(
       [spaceId]: {
         folders: current?.folders || [],
         items: [item, ...(current?.items || [])],
-        activeFolderId: current?.activeFolderId ?? null,
+        people: current?.people || [],
+        relations: current?.relations || [],
       },
     },
   };

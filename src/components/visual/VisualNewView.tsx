@@ -15,6 +15,7 @@ import {
   Grid,
   Layers,
   Lock,
+  Maximize2,
   Minus,
   PaintBucket,
   Pause,
@@ -32,6 +33,8 @@ import {
   Upload,
   Wand2,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import type {
   CharacterAvatar,
@@ -46,6 +49,8 @@ import { createStudioProject, serializeVectorShapesToSvg } from '../../utils/cra
 import { generateId } from '../../utils/vaultLogic';
 import { triggerBlobDownload } from '../../store/blobDb';
 import {
+  computeArtboardFit,
+  computePointerZoomPan,
   KRITA_BRUSH_PRESETS,
   smoothStrokePoints,
   stabilizePoint,
@@ -94,11 +99,20 @@ const KRITA_PALETTE = [
 ];
 
 const CANVAS_PRESETS = [
+  { label: 'Paisagem (1200×900)', w: 1200, h: 900 },
   { label: 'Quadrado (1080×1080)', w: 1080, h: 1080 },
-  { label: 'Paisagem (1280×720)', w: 1280, h: 720 },
+  { label: 'Widescreen (1280×720)', w: 1280, h: 720 },
   { label: 'Retrato (800×1120)', w: 800, h: 1120 },
   { label: 'Compacto (640×480)', w: 640, h: 480 },
 ];
+
+const CHECKERBOARD_STYLE = {
+  backgroundColor: '#E2E8F0',
+  backgroundImage:
+    'linear-gradient(45deg, #CBD5E1 25%, transparent 25%), linear-gradient(-45deg, #CBD5E1 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #CBD5E1 75%), linear-gradient(-45deg, transparent 75%, #CBD5E1 75%)',
+  backgroundSize: '20px 20px',
+  backgroundPosition: '0 0, 0 10px, 10px -10px, -10px 0px',
+};
 
 export function VisualNewView({
   universeId,
@@ -163,8 +177,84 @@ export function VisualNewView({
   const [presetIdx, setPresetIdx] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const pixelStageRef = useRef<HTMLDivElement>(null);
   const brushImportRef = useRef<HTMLInputElement>(null);
   const totalAvatarOpts = useMemo(() => countTotalAvatarOptions(), []);
+
+  const [pixelHostSize, setPixelHostSize] = useState<{ w: number; h: number }>({ w: 820, h: 620 });
+  const [pixelZoom, setPixelZoom] = useState(1);
+  const [pixelPan, setPixelPan] = useState({ x: 0, y: 0 });
+  const [spaceDown, setSpaceDown] = useState(false);
+  const pixelPanDragRef = useRef<{
+    clientX: number;
+    clientY: number;
+    origPan: { x: number; y: number };
+  } | null>(null);
+
+  useEffect(() => {
+    if (mode !== 'pixel') return;
+    const el = pixelStageRef.current;
+    if (!el) return;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        setPixelHostSize({ w: r.width, h: r.height });
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [mode]);
+
+  const pixelFit = useMemo(
+    () =>
+      computeArtboardFit({
+        viewportWidth: pixelHostSize.w,
+        viewportHeight: pixelHostSize.h,
+        artboardWidth: activeProj?.width ?? 1200,
+        artboardHeight: activeProj?.height ?? 900,
+        fillRatio: 0.8,
+      }),
+    [pixelHostSize.w, pixelHostSize.h, activeProj?.width, activeProj?.height]
+  );
+
+  const resetPixelViewport = useCallback(() => {
+    setPixelZoom(1);
+    setPixelPan({ x: 0, y: 0 });
+  }, []);
+
+  useEffect(() => {
+    resetPixelViewport();
+  }, [activeProj?.id, activeProj?.width, activeProj?.height, resetPixelViewport]);
+
+  useEffect(() => {
+    if (mode !== 'pixel') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.code === 'Space' && !e.repeat) {
+        e.preventDefault();
+        setSpaceDown(true);
+      } else if ((e.ctrlKey || e.metaKey) && e.key === '0') {
+        e.preventDefault();
+        resetPixelViewport();
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') setSpaceDown(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [mode, resetPixelViewport]);
 
   const selectColorWithHistory = useCallback((hex: string) => {
     setColor(hex);
@@ -533,8 +623,13 @@ export function VisualNewView({
       canvas.width = activeProj.width;
       canvas.height = activeProj.height;
 
-      ctx.fillStyle = activeProj.bgColor || '#FFFFFF';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const isTransparentBg = !activeProj.bgColor || activeProj.bgColor === 'transparent' || activeProj.bgColor === 'none';
+      if (isTransparentBg) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      } else {
+        ctx.fillStyle = activeProj.bgColor;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
 
       // Onion Skin (Prev frame red, Next frame cyan)
       if (!skipGuides && timelineOpen && onionSkin && !animPlaying && animFrames.length > 1) {
@@ -702,6 +797,16 @@ export function VisualNewView({
 
   const handleCanvasPointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
     if (!activeProj) return;
+    if (spaceDown || e.button === 1) {
+      e.preventDefault();
+      pixelPanDragRef.current = {
+        clientX: e.clientX,
+        clientY: e.clientY,
+        origPan: { ...pixelPan },
+      };
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
     const curLayer = activeProj.layers.find((l) => l.id === activeLayerId);
     if (curLayer?.locked) {
       onNotify('Esta camada está bloqueada. Desbloqueie-a para pintar.');
@@ -787,6 +892,13 @@ export function VisualNewView({
   };
 
   const handleCanvasPointerMove = (e: PointerEvent<HTMLCanvasElement>) => {
+    if (pixelPanDragRef.current) {
+      setPixelPan({
+        x: pixelPanDragRef.current.origPan.x + (e.clientX - pixelPanDragRef.current.clientX),
+        y: pixelPanDragRef.current.origPan.y + (e.clientY - pixelPanDragRef.current.clientY),
+      });
+      return;
+    }
     if (!livePoints || livePoints.length === 0) return;
     const rawPt = toCanvasPt(e);
     const lastPt = livePoints[livePoints.length - 1];
@@ -798,6 +910,10 @@ export function VisualNewView({
   };
 
   const handleCanvasPointerUp = () => {
+    if (pixelPanDragRef.current) {
+      pixelPanDragRef.current = null;
+      return;
+    }
     if (!activeProj || !livePoints || livePoints.length === 0) {
       setLivePoints(null);
       return;
@@ -1177,26 +1293,144 @@ export function VisualNewView({
 
           {/* Canvas Center + Optional 2D Animation Timeline */}
           <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden bg-[#0A0E14] relative">
-            <div className="flex-1 flex items-center justify-center p-6 overflow-auto relative">
-              <canvas
-                ref={canvasRef}
-                onPointerDown={handleCanvasPointerDown}
-                onPointerMove={handleCanvasPointerMove}
-                onPointerUp={handleCanvasPointerUp}
-                onContextMenu={(e) => {
+            <div
+              ref={pixelStageRef}
+              onWheel={(e) => {
+                e.preventDefault();
+                const stage = pixelStageRef.current;
+                if (!stage) return;
+                const rect = stage.getBoundingClientRect();
+                const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+                const nextZoom = Math.max(0.2, Math.min(6, Number((pixelZoom * factor).toFixed(3))));
+                if (nextZoom === pixelZoom) return;
+                const nextPan = computePointerZoomPan({
+                  offsetFromCenterX: e.clientX - (rect.left + rect.width / 2),
+                  offsetFromCenterY: e.clientY - (rect.top + rect.height / 2),
+                  currentZoom: pixelZoom,
+                  nextZoom,
+                  currentPan: pixelPan,
+                });
+                setPixelZoom(nextZoom);
+                setPixelPan({ x: Math.round(nextPan.x), y: Math.round(nextPan.y) });
+              }}
+              onPointerDown={(e) => {
+                if ((spaceDown || e.button === 1) && e.target === e.currentTarget) {
                   e.preventDefault();
-                  const rect = e.currentTarget.parentElement?.getBoundingClientRect();
-                  const rx = rect ? e.clientX - rect.left : e.clientX;
-                  const ry = rect ? e.clientY - rect.top : e.clientY;
-                  setPopupPalette({ x: Math.max(16, rx), y: Math.max(16, ry) });
-                }}
+                  pixelPanDragRef.current = {
+                    clientX: e.clientX,
+                    clientY: e.clientY,
+                    origPan: { ...pixelPan },
+                  };
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                }
+              }}
+              onPointerMove={(e) => {
+                if (pixelPanDragRef.current && e.target === e.currentTarget) {
+                  setPixelPan({
+                    x: pixelPanDragRef.current.origPan.x + (e.clientX - pixelPanDragRef.current.clientX),
+                    y: pixelPanDragRef.current.origPan.y + (e.clientY - pixelPanDragRef.current.clientY),
+                  });
+                }
+              }}
+              onPointerUp={() => {
+                pixelPanDragRef.current = null;
+              }}
+              className={`flex-1 flex items-center justify-center overflow-hidden relative select-none ${
+                spaceDown ? 'cursor-grab active:cursor-grabbing' : ''
+              }`}
+            >
+              <div
                 style={{
-                  maxWidth: '100%',
-                  maxHeight: '100%',
-                  aspectRatio: `${activeProj.width} / ${activeProj.height}`,
+                  width: `${pixelFit.width}px`,
+                  height: `${pixelFit.height}px`,
+                  transform: `translate(${pixelPan.x}px, ${pixelPan.y}px) scale(${pixelZoom})`,
+                  transformOrigin: 'center center',
+                  border: '1.5px solid rgba(255, 255, 255, 0.34)',
+                  boxShadow: '0 22px 60px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(15, 23, 42, 0.9)',
+                  ...(!activeProj.bgColor || activeProj.bgColor === 'transparent' || activeProj.bgColor === 'none'
+                    ? CHECKERBOARD_STYLE
+                    : { backgroundColor: activeProj.bgColor }),
                 }}
-                className="rounded-lg shadow-2xl border border-white/10 cursor-crosshair touch-none"
-              />
+                className="relative shrink-0 rounded-md overflow-hidden"
+              >
+                <canvas
+                  ref={canvasRef}
+                  onPointerDown={handleCanvasPointerDown}
+                  onPointerMove={handleCanvasPointerMove}
+                  onPointerUp={handleCanvasPointerUp}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    const rect = pixelStageRef.current?.getBoundingClientRect();
+                    const rx = rect ? e.clientX - rect.left : e.clientX;
+                    const ry = rect ? e.clientY - rect.top : e.clientY;
+                    setPopupPalette({ x: Math.max(16, rx), y: Math.max(16, ry) });
+                  }}
+                  style={{ width: '100%', height: '100%' }}
+                  className={`block touch-none ${
+                    spaceDown ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
+                  }`}
+                />
+              </div>
+
+              {/* Compact Bottom-Center Artboard Zoom, Fit & Canvas Background Bar */}
+              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2 py-1 rounded-xl bg-[var(--cg-surface)]/95 border border-[var(--cg-border)] shadow-xl text-[11px] font-mono text-[var(--cg-ink-muted)] backdrop-blur-sm">
+                <button
+                  type="button"
+                  onClick={() => setPixelZoom((z) => Math.max(0.2, +(z / 1.15).toFixed(2)))}
+                  title="Diminuir zoom"
+                  aria-label="Diminuir zoom"
+                  className="p-1 rounded hover:text-white hover:bg-white/[0.06]"
+                >
+                  <ZoomOut className="w-3.5 h-3.5" />
+                </button>
+                <span className="px-1 tabular-nums text-[var(--cg-ink)]">
+                  {Math.round(pixelFit.scale * pixelZoom * 100)}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPixelZoom((z) => Math.min(6, +(z * 1.15).toFixed(2)))}
+                  title="Aumentar zoom"
+                  aria-label="Aumentar zoom"
+                  className="p-1 rounded hover:text-white hover:bg-white/[0.06]"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={resetPixelViewport}
+                  title="Ajustar à tela (Ctrl+0)"
+                  aria-label="Ajustar à tela"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[10px] font-sans text-[var(--cg-ink)]"
+                >
+                  <Maximize2 className="w-3 h-3" />
+                  <span>Ajustar</span>
+                </button>
+                <span className="hidden sm:inline text-[10px] opacity-65 px-1">
+                  {activeProj.width}×{activeProj.height}
+                </span>
+                <div className="w-px h-3.5 bg-[var(--cg-border)]" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextBg =
+                      !activeProj.bgColor || activeProj.bgColor === 'transparent'
+                        ? '#FFFFFF'
+                        : activeProj.bgColor.toUpperCase() === '#FFFFFF'
+                          ? '#18202C'
+                          : 'transparent';
+                    onUpdatePaintProject(activeProj.id, (p) => ({ ...p, bgColor: nextBg }));
+                  }}
+                  title="Alternar fundo da prancheta (Branco / Escuro / Transparente)"
+                  aria-label="Alternar fundo da prancheta"
+                  className="px-1.5 py-0.5 rounded-md border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[10px] font-sans text-[var(--cg-ink)]"
+                >
+                  {!activeProj.bgColor || activeProj.bgColor === 'transparent'
+                    ? 'Transp.'
+                    : activeProj.bgColor.toUpperCase() === '#FFFFFF'
+                      ? 'Claro'
+                      : 'Escuro'}
+                </button>
+              </div>
 
               {/* Floating Right-Click Pop-up Palette (Krita style) */}
               {popupPalette && (
@@ -1569,7 +1803,7 @@ export function VisualNewView({
                 <span>Fundo da tela</span>
                 <input
                   type="color"
-                  value={activeProj.bgColor}
+                  value={/^#[0-9a-f]{6}$/i.test(activeProj.bgColor) ? activeProj.bgColor : '#FFFFFF'}
                   onChange={(e) =>
                     onUpdatePaintProject(activeProj.id, (p) => ({ ...p, bgColor: e.target.value }))
                   }
@@ -1807,7 +2041,7 @@ export function VisualNewView({
       )}
 
       {mode === 'vector' && vectorProjectAdapter && activeProj && (
-        <div className="flex-1 min-h-0">
+        <div className="flex-1 min-h-0 flex flex-col">
           <VectorCraftTab
             project={vectorProjectAdapter}
             onUpdate={(patch) => {
@@ -1824,7 +2058,7 @@ export function VisualNewView({
       )}
 
       {mode === 'personagem' && (
-        <div className="flex-1 min-h-0">
+        <div className="flex-1 min-h-0 flex flex-col">
           <CharacterStudioView
             universeId={universeId}
             avatars={avatars}

@@ -4,7 +4,7 @@ import { CustomizationProvider } from './components/CustomizationProvider';
 import { ContextMenuProvider } from './components/ContextMenu';
 import { Sidebar } from './components/Sidebar';
 import { EmptyUniverseView } from './components/EmptyUniverseView';
-import { FirebaseCloudPanel } from './components/FirebaseCloudPanel';
+import { DriveVaultStatusCard, FirebaseCloudPanel } from './components/FirebaseCloudPanel';
 import { CommandPalette } from './components/CommandPalette';
 import { NewNoteModal, NewUniverseModal, QuickCaptureModal } from './components/QuickModals';
 import { WorkspaceErrorBoundary } from './components/WorkspaceErrorBoundary';
@@ -149,9 +149,9 @@ function ODirãShell() {
               }, true);
             }}
             driveStatus={{
-              connected: Boolean(app.firebaseUser),
+              connected: app.driveConnected,
               hasPending: app.firebasePending,
-              needsReauth: false,
+              needsReauth: app.driveNeedsReauth,
               syncing: app.firebaseSyncing,
             }}
             onOpenDrive={() => {
@@ -286,6 +286,11 @@ function ODirãShell() {
                       drivePanel={
                         <FirebaseCloudPanel
                           connected={Boolean(app.firebaseUser)}
+                          driveConnected={app.driveConnected}
+                          driveNeedsReauth={app.driveNeedsReauth}
+                          driveFolderId={app.driveFolderId}
+                          driveFolderName={app.driveFolderName}
+                          firestoreCircuitOpen={app.firestoreCircuitOpen}
                           userProfile={app.firebaseUser}
                           loggingIn={app.firebaseLoggingIn}
                           syncing={app.firebaseSyncing}
@@ -294,8 +299,20 @@ function ODirãShell() {
                           errorMsg={app.firebaseError}
                           onSignIn={app.handleFirebaseSignIn}
                           onSignOut={app.handleFirebaseSignOut}
-                          onSaveNow={app.handleSaveToFirebase}
-                          onLoadFromCloud={app.handleLoadFromFirebase}
+                          onSaveNow={app.handleForceSyncDrive}
+                          onLoadFromCloud={app.handleLoadFromDrive}
+                        />
+                      }
+                      driveStatusCard={
+                        <DriveVaultStatusCard
+                          driveConnected={app.driveConnected}
+                          driveNeedsReauth={app.driveNeedsReauth}
+                          driveFolderName={app.driveFolderName}
+                          firestoreCircuitOpen={app.firestoreCircuitOpen}
+                          syncing={app.firebaseSyncing}
+                          hasPending={app.firebasePending}
+                          lastSyncedAt={app.firebaseLastSyncedAt}
+                          onForceSync={app.handleForceSyncDrive}
                         />
                       }
                       onUpdateSettings={app.handleUpdateSettings}
@@ -367,11 +384,14 @@ function ODirãShell() {
                           events={app.spaceEvents}
                           maps={app.spaceMaps}
                           locations={app.spaceLocations}
+                          bibleEntries={app.spaceBibleEntries}
+                          conlangDictionaries={app.spaceConlangDictionaries}
                           libraryData={app.activeLibraryData}
                           activeBookId={app.activeBookId}
                           activeNoteId={app.activeNoteId}
                           galleryItems={app.activeGalleryData.items}
                           moodboards={app.activeVisualData.moodboards}
+                          scenes3d={app.activeVisualData.scenes3d}
                           albums={app.activeMusicData.albums}
                           sfxItems={app.activeMusicData.sfxItems}
                           studioProjects={app.activeStudioData.projects}
@@ -404,6 +424,11 @@ function ODirãShell() {
                           onCreateLocation={app.handleCreateLocation}
                           onUpdateLocation={app.handleUpdateLocation}
                           onDeleteLocation={app.handleDeleteLocation}
+                          onSaveBibleEntry={app.handleSaveBibleEntry}
+                          onDeleteBibleEntry={app.handleDeleteBibleEntry}
+                          onSaveConlangDict={app.handleSaveConlangDict}
+                          onDeleteConlangDict={app.handleDeleteConlangDict}
+                          onSaveWordToDictionary={app.handleSaveWordToDictionary}
                           onSaveAvatar={app.handleSaveAvatar}
                           onDeleteAvatar={app.handleDeleteAvatar}
                           onApplyAvatarToNote={app.handleApplyAvatarToNote}

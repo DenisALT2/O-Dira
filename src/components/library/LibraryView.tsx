@@ -1,7 +1,8 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
+  BookA,
   BookCopy,
   Bookmark,
   BookOpen,
@@ -16,6 +17,7 @@ import {
   FileDown,
   FilePenLine,
   ImagePlus,
+  Languages,
   LayoutGrid,
   List,
   Loader2,
@@ -29,6 +31,7 @@ import {
   RotateCw,
   ScrollText,
   Search,
+  Sparkles,
   Star,
   Trash2,
   Type,
@@ -37,7 +40,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { Util, type PDFDocumentProxy } from 'pdfjs-dist';
 import {
   LIBRARY_STATUS_LABELS,
   type LibraryAnnotation,
@@ -52,10 +55,11 @@ import {
 import { deleteBlob, getBlob, saveBlob, triggerBlobDownload } from '../../store/blobDb';
 import { triggerFileDownload } from '../../store/vaultDb';
 import {
-  deleteBookChunksFromFirestore,
-  downloadBookChunksFromFirestore,
-  uploadBookChunksToFirestore,
-} from '../../services/firebaseService';
+  deleteAssetFromDrive,
+  downloadLibraryBookFromDrive,
+  hasDriveConnection,
+  uploadLibraryBookToDrive,
+} from '../../services/driveService';
 import {
   compressImageBlobToCover,
   extractPdfMetaAndCover,
@@ -71,10 +75,16 @@ import {
   LIBRARY_COVER_PALETTE,
   serializeBookNotesToMarkdown,
 } from '../../utils/craftLogic';
+import {
+  fetchOnlineDictionaryEntry,
+  lookupDictionaryEntry,
+  type QuickDictionaryResult,
+} from '../../utils/literaryLogic';
 import { formatBytesPt } from '../../utils/formatters';
 import { generateId } from '../../utils/vaultLogic';
 import { useContextMenu } from '../ContextMenu';
 import { MediaImportModal } from '../MediaImportModal';
+import { AccessibleTooltip } from '../ui';
 const PdfEditorOverlay = lazy(() =>
   import('./PdfEditorOverlay').then((m) => ({ default: m.PdfEditorOverlay }))
 );
@@ -89,6 +99,14 @@ interface LibraryViewProps {
   onMajorChange?: () => void;
   firebaseUid?: string | null;
   onExtractExcerptToNote?: (bookTitle: string, excerpt: string) => void;
+  onSaveWordToDictionary?: (payload: {
+    word: string;
+    pos: string;
+    translation: string;
+    notes: string;
+    root?: string;
+    example?: string;
+  }) => void;
 }
 
 const ANNOTATION_COLORS = ['#60A5FA', '#F59E0B', '#34D399', '#F472B6', '#A78BFA'];
@@ -119,6 +137,7 @@ export function LibraryView({
   onMajorChange,
   firebaseUid = null,
   onExtractExcerptToNote,
+  onSaveWordToDictionary,
 }: LibraryViewProps) {
   const { openMenu } = useContextMenu();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -222,8 +241,8 @@ export function LibraryView({
 
   const syncBookToCloud = useCallback(
     async (book: LibraryBook, explicitBlob?: Blob, silent = false) => {
-      if (!firebaseUid) {
-        if (!silent) onNotify('Faça login com o Google para sincronizar livros na nuvem.');
+      if (!firebaseUid || !hasDriveConnection()) {
+        if (!silent) onNotify('Conecte o Google Drive (O-DIRÃ Vault) para sincronizar livros.');
         return;
       }
       let blob: Blob | null = explicitBlob ?? null;
@@ -234,30 +253,36 @@ export function LibraryView({
         blob = new Blob([book.inlineText], { type: 'text/plain;charset=utf-8' });
       }
       if (!blob) {
-        if (!silent) onNotify('Arquivo local indisponível para envio à nuvem.');
+        if (!silent) onNotify('Arquivo local indisponível para envio ao Google Drive.');
         return;
       }
 
       setSyncProgress((prev) => ({ ...prev, [book.id]: { done: 0, total: 1 } }));
       try {
-        const res = await uploadBookChunksToFirestore(firebaseUid, book.id, blob, (done, total) => {
-          setSyncProgress((prev) => ({ ...prev, [book.id]: { done, total } }));
+        const res = await uploadLibraryBookToDrive({
+          bookId: book.id,
+          fileName: book.fileName || `${book.title}.${book.format}`,
+          blob,
+          blobId: book.blobId,
+          existingDriveFileId: book.driveFileId,
+          userKey: firebaseUid,
         });
         if (res) {
+          setSyncProgress((prev) => ({ ...prev, [book.id]: { done: 1, total: 1 } }));
           updateBook(book.id, (b) => ({
             ...b,
-            cloudChunkCount: res.totalChunks,
+            driveFileId: res.driveFileId,
             cloudSyncedAt: res.syncedAt,
           }));
           onMajorChange?.();
           if (!silent) {
-            onNotify(`"${book.title}" sincronizado na nuvem (${res.totalChunks} blocos).`);
+            onNotify(`"${book.title}" salvo no Google Drive (O-DIRÃ Vault/books).`);
           }
         } else if (!silent) {
-          onNotify('Verifique sua conta autenticada para sincronizar na nuvem.');
+          onNotify('Conecte sua conta Google com acesso ao Drive para enviar livros.');
         }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Falha ao enviar livro para a nuvem.';
+        const msg = err instanceof Error ? err.message : 'Falha ao enviar livro para o Google Drive.';
         if (!silent) onNotify(msg);
       } finally {
         setSyncProgress((prev) => {
@@ -390,8 +415,8 @@ export function LibraryView({
                 : `${created.length} livros adicionados.`
           );
 
-          // Automatically upload imported book chunks to Firestore when signed in
-          if (firebaseUid && toUpload.length > 0) {
+          // Automatically upload full imported book files to Google Drive (O-DIRÃ Vault/books/) when connected
+          if (firebaseUid && hasDriveConnection() && toUpload.length > 0) {
             void (async () => {
               for (const item of toUpload) {
                 await syncBookToCloud(item.book, item.blob, true);
@@ -422,8 +447,8 @@ export function LibraryView({
   const handleDeleteBook = useCallback(
     async (book: LibraryBook) => {
       if (book.blobId) await deleteBlob(book.blobId);
-      if (firebaseUid && book.cloudChunkCount) {
-        void deleteBookChunksFromFirestore(firebaseUid, book.id).catch(() => undefined);
+      if (book.driveFileId && hasDriveConnection()) {
+        void deleteAssetFromDrive(book.driveFileId).catch(() => undefined);
       }
       if (activeBookId === book.id) onSelectBook(null);
       onUpdateData((prev) => ({
@@ -432,7 +457,7 @@ export function LibraryView({
       }));
       onNotify(`"${book.title}" removido.`);
     },
-    [activeBookId, firebaseUid, onNotify, onSelectBook, onUpdateData]
+    [activeBookId, onNotify, onSelectBook, onUpdateData]
   );
 
   const handleDownloadBook = useCallback(
@@ -444,16 +469,17 @@ export function LibraryView({
           return;
         }
       }
-      if (firebaseUid && book.cloudChunkCount) {
-        onNotify('Baixando livro da nuvem...');
+      if (book.driveFileId && hasDriveConnection()) {
+        onNotify('Baixando livro do Google Drive...');
         try {
-          const remoteBlob = await downloadBookChunksFromFirestore(firebaseUid, book.id);
+          const targetBlobId = book.blobId || `lib_${book.id}`;
+          const remoteBlob = await downloadLibraryBookFromDrive({
+            driveFileId: book.driveFileId,
+            blobId: targetBlobId,
+            fileName: book.fileName || `${book.title}.${book.format}`,
+            mimeType: book.format === 'pdf' ? 'application/pdf' : 'application/epub+zip',
+          });
           if (remoteBlob) {
-            const targetBlobId = book.blobId || `lib_${book.id}`;
-            await saveBlob(targetBlobId, remoteBlob, {
-              name: book.fileName || `${book.title}.${book.format}`,
-              type: remoteBlob.type,
-            });
             triggerBlobDownload(book.fileName || `${book.title}.${book.format}`, remoteBlob);
             return;
           }
@@ -471,7 +497,7 @@ export function LibraryView({
       }
       onNotify('Arquivo binário não encontrado neste dispositivo.');
     },
-    [firebaseUid, onNotify]
+    [onNotify]
   );
 
   const handleExportBookNotes = useCallback((book: LibraryBook) => {
@@ -496,6 +522,7 @@ export function LibraryView({
         syncState={activeSync}
         onSyncToCloud={() => void syncBookToCloud(activeBook)}
         onExtractExcerptToNote={onExtractExcerptToNote}
+        onSaveWordToDictionary={onSaveWordToDictionary}
         readerTheme={data.readerTheme}
         readerFontSize={data.readerFontSize}
         readerFontFamily={data.readerFontFamily || 'serif'}
@@ -674,42 +701,53 @@ export function LibraryView({
           <span className="hidden sm:inline text-[11px] font-mono tabular-nums text-[var(--cg-ink-muted)] mr-1">
             {filteredBooks.length}
           </span>
-          <button
-            type="button"
-            onClick={() => setOnlyFavorites((v) => !v)}
-            title="Favoritos"
-            aria-label="Filtrar favoritos"
-            aria-pressed={onlyFavorites}
-            className={`p-1.5 rounded-lg border transition-colors ${
-              onlyFavorites
-                ? 'border-[var(--cg-accent)] text-[#FBBF24] bg-[var(--cg-accent-soft)]'
-                : 'border-transparent text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04]'
-            }`}
-          >
-            <Star className="w-4 h-4" fill={onlyFavorites ? 'currentColor' : 'none'} />
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              setViewMode((v) => (v === 'shelf' ? 'grid' : v === 'grid' ? 'list' : 'shelf'))
+          <AccessibleTooltip content="Filtrar favoritos" side="bottom">
+            <button
+              type="button"
+              onClick={() => setOnlyFavorites((v) => !v)}
+              aria-label="Filtrar favoritos"
+              aria-pressed={onlyFavorites}
+              className={`p-1.5 rounded-lg border transition-colors ${
+                onlyFavorites
+                  ? 'border-[var(--cg-accent)] text-[#FBBF24] bg-[var(--cg-accent-soft)]'
+                  : 'border-transparent text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04]'
+              }`}
+            >
+              <Star className="w-4 h-4" fill={onlyFavorites ? 'currentColor' : 'none'} />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip
+            content={
+              viewMode === 'shelf' ? 'Alternar para Grade' : viewMode === 'grid' ? 'Alternar para Lista' : 'Alternar para Estante'
             }
-            title={viewMode === 'shelf' ? 'Grade' : viewMode === 'grid' ? 'Lista' : 'Estante'}
-            aria-label="Alternar visualização"
-            className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04]"
+            side="bottom"
           >
-            {viewMode === 'list' ? <LayoutGrid className="w-4 h-4" /> : <List className="w-4 h-4" />}
-          </button>
-          <button
-            type="button"
-            disabled={importing}
-            onClick={() => fileInputRef.current?.click()}
-            title="Upload de livro (PDF, EPUB ou outros formatos convertidos automaticamente)"
-            aria-label="Adicionar livro"
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium transition-colors disabled:opacity-50"
+            <button
+              type="button"
+              onClick={() =>
+                setViewMode((v) => (v === 'shelf' ? 'grid' : v === 'grid' ? 'list' : 'shelf'))
+              }
+              aria-label="Alternar visualização"
+              className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04]"
+            >
+              {viewMode === 'list' ? <LayoutGrid className="w-4 h-4" /> : <List className="w-4 h-4" />}
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip
+            content="Enviar livro (PDF, EPUB ou outros convertidos automaticamente)"
+            side="bottom"
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Livro</span>
-          </button>
+            <button
+              type="button"
+              disabled={importing}
+              onClick={() => fileInputRef.current?.click()}
+              aria-label="Adicionar livro"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium transition-colors disabled:opacity-50"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Livro</span>
+            </button>
+          </AccessibleTooltip>
         </div>
       </div>
 
@@ -783,26 +821,27 @@ export function LibraryView({
       </div>
 
       {/* Main Shelf */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5">
+      <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4">
         {data.books.length === 0 ? (
-          <div className="h-full min-h-[320px] flex items-center justify-center">
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              title="Importar livros — formatos incompatíveis são convertidos para PDF ou EPUB"
-              aria-label="Importar arquivos para a biblioteca"
-              className="group flex flex-col items-center justify-center gap-3 w-full max-w-sm py-12 px-6 rounded-2xl border border-dashed border-[var(--cg-border)] hover:border-[var(--cg-accent)] bg-[var(--cg-surface)]/60 transition-colors"
+          <div className="h-full min-h-[260px] flex items-center justify-center">
+            <AccessibleTooltip
+              content={`PDF, EPUB ou formatos compatíveis (convertidos para ${convertTarget.toUpperCase()})`}
+              side="bottom"
             >
-              <div className="w-11 h-11 rounded-xl bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] flex items-center justify-center">
-                <Upload className="w-5 h-5" />
-              </div>
-              <span className="text-sm font-medium text-[var(--cg-ink)]">
-                {importing ? 'Convertendo e importando...' : 'Adicionar livros à estante'}
-              </span>
-              <span className="text-[11px] font-mono text-[var(--cg-ink-muted)]">
-                PDF · EPUB · (outros convertidos para {convertTarget.toUpperCase()})
-              </span>
-            </button>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                aria-label="Importar arquivos para a biblioteca"
+                className="group flex flex-col items-center justify-center gap-2.5 w-full max-w-xs py-8 px-5 rounded-2xl border border-dashed border-[var(--cg-border)] hover:border-[var(--cg-accent)] bg-[var(--cg-surface)]/60 transition-colors"
+              >
+                <div className="w-10 h-10 rounded-xl bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] flex items-center justify-center">
+                  <Upload className="w-5 h-5" />
+                </div>
+                <span className="text-sm font-medium text-[var(--cg-ink)]">
+                  {importing ? 'Convertendo e importando...' : '+ Adicionar livros'}
+                </span>
+              </button>
+            </AccessibleTooltip>
           </div>
         ) : filteredBooks.length === 0 ? (
           <div className="py-20 text-center text-xs text-[var(--cg-ink-muted)]">
@@ -822,7 +861,7 @@ export function LibraryView({
                           ? 0
                           : computeBookProgress(book);
                       const syncing = syncProgress[book.id];
-                      const isSynced = Boolean(book.cloudChunkCount);
+                      const isSynced = Boolean(book.driveFileId);
                       return (
                         <div key={book.id} className="group flex flex-col relative">
                           <button
@@ -867,18 +906,13 @@ export function LibraryView({
                                 <div
                                   title={
                                     syncing
-                                      ? `Sincronizando ${syncing.done}/${syncing.total}...`
-                                      : `Sincronizado na nuvem (${book.cloudChunkCount} blocos)`
+                                      ? 'Enviando para o Google Drive...'
+                                      : 'Salvo no Google Drive (O-DIRÃ Vault/books)'
                                   }
                                   className="absolute top-1.5 left-2.5 z-10 px-1.5 py-0.5 rounded bg-black/70 text-[9px] font-mono text-emerald-300 inline-flex items-center gap-1"
                                 >
                                   {syncing ? (
-                                    <>
-                                      <Loader2 className="w-2.5 h-2.5 animate-spin text-sky-300" />
-                                      <span>
-                                        {syncing.done}/{syncing.total}
-                                      </span>
-                                    </>
+                                    <Loader2 className="w-2.5 h-2.5 animate-spin text-sky-300" />
                                   ) : (
                                     <CloudCheck className="w-3 h-3 text-emerald-400" />
                                   )}
@@ -923,7 +957,7 @@ export function LibraryView({
                         <div className="text-[10px] text-[var(--cg-ink-muted)] truncate">
                           {book.format.toUpperCase()}
                           {book.convertedFrom ? ` · de ${book.convertedFrom}` : ''}
-                          {book.cloudChunkCount ? ' · Nuvem' : ''}
+                          {book.driveFileId ? ' · Drive' : ''}
                         </div>
                       </div>
                     ))}
@@ -940,7 +974,7 @@ export function LibraryView({
                   ? 0
                   : computeBookProgress(book);
               const syncing = syncProgress[book.id];
-              const isSynced = Boolean(book.cloudChunkCount);
+              const isSynced = Boolean(book.driveFileId);
               return (
                 <div
                   key={book.id}
@@ -1074,18 +1108,13 @@ export function LibraryView({
                       <div
                         title={
                           syncing
-                            ? `Sincronizando ${syncing.done}/${syncing.total}...`
-                            : `Sincronizado na nuvem (${book.cloudChunkCount} blocos)`
+                            ? 'Enviando para o Google Drive...'
+                            : 'Salvo no Google Drive (O-DIRÃ Vault/books)'
                         }
                         className="absolute top-2 left-2 z-10 px-1.5 py-0.5 rounded-md bg-[#0E1116]/80 border border-white/15 text-[10px] font-mono text-emerald-300 inline-flex items-center gap-1"
                       >
                         {syncing ? (
-                          <>
-                            <Loader2 className="w-3 h-3 animate-spin text-sky-300" />
-                            <span>
-                              {syncing.done}/{syncing.total}
-                            </span>
-                          </>
+                          <Loader2 className="w-3 h-3 animate-spin text-sky-300" />
                         ) : (
                           <CloudCheck className="w-3 h-3 text-emerald-400" />
                         )}
@@ -1169,7 +1198,7 @@ export function LibraryView({
                   ? 0
                   : computeBookProgress(book);
               const syncing = syncProgress[book.id];
-              const isSynced = Boolean(book.cloudChunkCount);
+              const isSynced = Boolean(book.driveFileId);
               return (
                 <div
                   key={book.id}
@@ -1195,11 +1224,11 @@ export function LibraryView({
                       </span>
                       {isSynced && (
                         <span
-                          title={`Sincronizado na nuvem (${book.cloudChunkCount} blocos)`}
+                          title="Salvo no Google Drive (O-DIRÃ Vault/books)"
                           className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 text-[10px] font-mono shrink-0"
                         >
                           <CloudCheck className="w-3 h-3" />
-                          <span>Nuvem</span>
+                          <span>Drive</span>
                         </span>
                       )}
                     </div>
@@ -1549,6 +1578,10 @@ function PdfCanvasPage({
   const ref = useRef<HTMLCanvasElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const [inView, setInView] = useState(true);
+  const [textSpans, setTextSpans] = useState<
+    Array<{ id: string; text: string; left: number; top: number; fontSize: number; scaleX: number }>
+  >([]);
+  const [cssSize, setCssSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
 
   useEffect(() => {
     const el = hostRef.current;
@@ -1579,16 +1612,48 @@ function PdfCanvasPage({
       if (!active) return;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       const viewport = page.getViewport({ scale: zoom * dpr, rotation });
+      const cssViewport = page.getViewport({ scale: zoom, rotation });
+      const cssW = Math.round(viewport.width / dpr);
+      const cssH = Math.round(viewport.height / dpr);
+      setCssSize({ w: cssW, h: cssH });
       canvas.width = Math.max(1, Math.round(viewport.width));
       canvas.height = Math.max(1, Math.round(viewport.height));
-      canvas.style.width = `${Math.round(viewport.width / dpr)}px`;
-      canvas.style.height = `${Math.round(viewport.height / dpr)}px`;
+      canvas.style.width = `${cssW}px`;
+      canvas.style.height = `${cssH}px`;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       renderTask = page.render({ canvasContext: ctx, viewport, canvas });
       await renderTask.promise;
+
+      // Build selectable transparent text layer aligned over canvas
+      const textContent = await page.getTextContent();
+      if (!active) return;
+      const spans: Array<{
+        id: string;
+        text: string;
+        left: number;
+        top: number;
+        fontSize: number;
+        scaleX: number;
+      }> = [];
+      textContent.items.forEach((item, idx) => {
+        if (!('str' in item) || !item.str || !item.str.trim()) return;
+        const tx = Util.transform(cssViewport.transform, item.transform);
+        const fontHeight = Math.max(8, Math.hypot(tx[2], tx[3]) || Math.abs(tx[0]) || 12);
+        const targetWidth = (item.width || 0) * zoom;
+        const approxRatio = targetWidth > 0 ? Math.max(0.5, Math.min(1.8, targetWidth / Math.max(4, item.str.length * fontHeight * 0.52))) : 1;
+        spans.push({
+          id: `${pageNumber}_${idx}`,
+          text: item.str,
+          left: tx[4],
+          top: tx[5] - fontHeight * 0.85,
+          fontSize: fontHeight,
+          scaleX: approxRatio,
+        });
+      });
+      setTextSpans(spans);
     })().catch(() => undefined);
     return () => {
       active = false;
@@ -1600,9 +1665,37 @@ function PdfCanvasPage({
     <div
       ref={hostRef}
       data-pdf-page={pageNumber}
-      className="shadow-2xl rounded-lg overflow-hidden border border-white/10 bg-[#151922] min-h-[260px]"
+      style={cssSize.w ? { width: cssSize.w, height: cssSize.h } : undefined}
+      className="relative shadow-2xl rounded-lg overflow-hidden border border-white/10 bg-[#151922] min-h-[260px]"
     >
       <canvas ref={ref} className={`block transition-all ${filterClass}`} />
+      {textSpans.length > 0 && (
+        <div
+          aria-label={`Texto selecionável da página ${pageNumber}`}
+          className="absolute inset-0 select-text overflow-hidden"
+        >
+          {textSpans.map((sp) => (
+            <span
+              key={sp.id}
+              style={{
+                position: 'absolute',
+                left: `${sp.left}px`,
+                top: `${sp.top}px`,
+                fontSize: `${sp.fontSize}px`,
+                lineHeight: 1,
+                transform: `scaleX(${sp.scaleX.toFixed(2)})`,
+                transformOrigin: '0 0',
+                color: 'transparent',
+                whiteSpace: 'pre',
+                cursor: 'text',
+              }}
+              className="selection:bg-sky-400/35"
+            >
+              {sp.text}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -1615,6 +1708,7 @@ function BookReaderView({
   syncState,
   onSyncToCloud,
   onExtractExcerptToNote,
+  onSaveWordToDictionary,
   readerTheme,
   readerFontSize,
   readerFontFamily,
@@ -1639,6 +1733,14 @@ function BookReaderView({
   syncState?: { done: number; total: number } | null;
   onSyncToCloud?: () => void;
   onExtractExcerptToNote?: (bookTitle: string, excerpt: string) => void;
+  onSaveWordToDictionary?: (payload: {
+    word: string;
+    pos: string;
+    translation: string;
+    notes: string;
+    root?: string;
+    example?: string;
+  }) => void;
   readerTheme: LibraryReaderTheme;
   readerFontSize: number;
   readerFontFamily: 'serif' | 'sans' | 'mono';
@@ -1681,7 +1783,36 @@ function BookReaderView({
   const [noteColor, setNoteColor] = useState(ANNOTATION_COLORS[0]);
   const [bookmarkMenuOpen, setBookmarkMenuOpen] = useState(false);
   const [selectedExcerpt, setSelectedExcerpt] = useState('');
+  const [dictResult, setDictResult] = useState<QuickDictionaryResult | null>(null);
+  const [dictPos, setDictPos] = useState<{ top: number; left: number } | null>(null);
+  const [dictLoadingOnline, setDictLoadingOnline] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
+
+  const handleReaderSelection = useCallback(() => {
+    const sel = window.getSelection();
+    const text = sel?.toString().trim() || '';
+    if (!text || text.length < 2) {
+      return;
+    }
+    const wordCount = text.split(/\s+/).length;
+    if (text.length <= 56 && wordCount <= 4) {
+      const lookup = lookupDictionaryEntry(text);
+      setDictResult(lookup);
+      if (sel && sel.rangeCount > 0) {
+        const r = sel.getRangeAt(0).getBoundingClientRect();
+        setDictPos({
+          top: Math.max(56, Math.min(window.innerHeight - 250, r.bottom + 8)),
+          left: Math.max(16, Math.min(window.innerWidth - 340, r.left)),
+        });
+      }
+    } else {
+      setDictResult(null);
+      setDictPos(null);
+    }
+    if (text.length >= 4) {
+      setSelectedExcerpt(text.slice(0, 600));
+    }
+  }, []);
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const reattachRef = useRef<HTMLInputElement>(null);
@@ -1699,22 +1830,21 @@ function BookReaderView({
       const local = await getBlob(book.blobId);
       if (local) return local;
     }
-    if (firebaseUid && book.cloudChunkCount) {
+    if (book.driveFileId && hasDriveConnection()) {
       setDownloadingFromCloud(true);
       try {
-        const remoteBlob = await downloadBookChunksFromFirestore(firebaseUid, book.id);
+        const targetBlobId = book.blobId || `lib_${book.id}`;
+        const remoteBlob = await downloadLibraryBookFromDrive({
+          driveFileId: book.driveFileId,
+          blobId: targetBlobId,
+          fileName: book.fileName || `${book.title}.${book.format}`,
+          mimeType: book.format === 'pdf' ? 'application/pdf' : 'application/epub+zip',
+        });
         if (remoteBlob) {
-          const targetBlobId = book.blobId || `lib_${book.id}`;
-          await saveBlob(targetBlobId, remoteBlob, {
-            name: book.fileName || `${book.title}.${book.format}`,
-            type:
-              remoteBlob.type ||
-              (book.format === 'pdf' ? 'application/pdf' : 'application/epub+zip'),
-          });
           if (!book.blobId) {
             onUpdateBook((b) => ({ ...b, blobId: targetBlobId }));
           }
-          onNotify(`"${book.title}" restaurado da nuvem.`);
+          onNotify(`"${book.title}" restaurado do Google Drive.`);
           return remoteBlob;
         }
       } catch {
@@ -1724,7 +1854,7 @@ function BookReaderView({
       }
     }
     return null;
-  }, [book.blobId, book.cloudChunkCount, book.fileName, book.format, book.id, book.title, firebaseUid, onNotify, onUpdateBook]);
+  }, [book.blobId, book.driveFileId, book.fileName, book.format, book.id, book.title, onNotify, onUpdateBook]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2621,11 +2751,114 @@ function BookReaderView({
         {/* Center Viewport */}
         <div
           ref={viewportRef}
+          onMouseUp={handleReaderSelection}
           className="flex-1 overflow-auto flex justify-center p-4 sm:p-8 relative"
         >
+          {/* Floating Dictionary & Quick Translator Popover */}
+          {dictResult && (
+            <div
+              role="dialog"
+              aria-label="Dicionário e Tradutor Rápido"
+              style={
+                dictPos
+                  ? { position: 'fixed', top: dictPos.top, left: dictPos.left, zIndex: 50 }
+                  : { position: 'fixed', bottom: 64, right: 24, zIndex: 50 }
+              }
+              className="w-80 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] shadow-2xl p-3 space-y-2 text-xs"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <BookA className="w-3.5 h-3.5 text-[var(--cg-accent-text)] shrink-0" />
+                    <span className="font-semibold text-[var(--cg-ink)] truncate">
+                      {dictResult.word}
+                    </span>
+                  </div>
+                  <div className="text-[10px] font-mono text-[var(--cg-accent-text)]">
+                    {dictResult.pos}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDictResult(null);
+                    setDictPos(null);
+                  }}
+                  aria-label="Fechar dicionário"
+                  className="p-0.5 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <p className="text-[11px] text-[var(--cg-ink)] leading-relaxed">
+                {dictResult.definition}
+              </p>
+
+              {dictResult.synonyms.length > 0 && (
+                <div className="text-[11px] text-[var(--cg-ink-muted)]">
+                  <span className="font-medium text-[var(--cg-ink)]">Sinônimos: </span>
+                  {dictResult.synonyms.join(', ')}
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)]">
+                <span className="inline-flex items-center gap-1 text-[10px] font-mono text-[var(--cg-ink-muted)]">
+                  <Languages className="w-3 h-3 text-[var(--cg-accent-text)]" />
+                  <span>{dictResult.translationDirection}</span>
+                </span>
+                <span className="text-[11px] font-medium text-[var(--cg-ink)] truncate">
+                  {dictResult.translation}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-1.5 pt-0.5">
+                <AccessibleTooltip content="Consultar definição e tradução online (Wiktionary/MyMemory)" side="top">
+                  <button
+                    type="button"
+                    disabled={dictLoadingOnline}
+                    onClick={async () => {
+                      setDictLoadingOnline(true);
+                      try {
+                        const online = await fetchOnlineDictionaryEntry(dictResult.word);
+                        setDictResult(online);
+                      } finally {
+                        setDictLoadingOnline(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[11px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] whitespace-nowrap shrink-0"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    <span>{dictLoadingOnline ? 'Buscando...' : 'Online'}</span>
+                  </button>
+                </AccessibleTooltip>
+
+                {onSaveWordToDictionary && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSaveWordToDictionary({
+                        word: dictResult.word,
+                        pos: dictResult.pos,
+                        translation: dictResult.translation,
+                        notes: dictResult.definition,
+                        example: `Extraído de ${book.title}`,
+                      });
+                      setDictResult(null);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-[11px] font-medium whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Salvar no Dicionário</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Floating selection action pill for text readers */}
           {selectedExcerpt && (
-            <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#161C27] border border-[var(--cg-accent)]/50 shadow-2xl text-xs">
+            <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#161C27] border border-[var(--cg-accent)]/50 shadow-2xl text-xs">
               <span className="max-w-[180px] truncate italic text-[var(--cg-ink-muted)]">
                 “{selectedExcerpt}”
               </span>
@@ -2636,9 +2869,9 @@ function BookReaderView({
                     onExtractExcerptToNote(book.title, selectedExcerpt);
                     setSelectedExcerpt('');
                   }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--cg-accent)] text-white font-medium hover:bg-[var(--cg-accent-hover)]"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--cg-accent)] text-white font-medium hover:bg-[var(--cg-accent-hover)] whitespace-nowrap shrink-0"
                 >
-                  <span>Extrair trecho para nota</span>
+                  <span>Extrair trecho</span>
                   <ArrowUpRight className="w-3 h-3" />
                 </button>
               )}
@@ -2649,7 +2882,7 @@ function BookReaderView({
                   setRightOpen(true);
                   setSelectedExcerpt('');
                 }}
-                className="px-2 py-1 rounded-full bg-white/[0.06] text-[var(--cg-ink)] hover:bg-white/[0.12]"
+                className="px-2 py-1 rounded-md bg-white/[0.06] text-[var(--cg-ink)] hover:bg-white/[0.12] whitespace-nowrap shrink-0"
               >
                 Citar
               </button>

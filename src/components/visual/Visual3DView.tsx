@@ -2,27 +2,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
   Activity,
   Bookmark,
-  Box,
   Camera,
   Crosshair,
   Download,
   FlipHorizontal2,
-  Hand,
   Image as ImageIcon,
   Move,
   Pause,
   Play,
-  Plus,
   RotateCcw,
   Save,
   Sun,
   Trash2,
-  Upload,
   User,
 } from 'lucide-react';
 import type {
@@ -33,13 +27,16 @@ import type {
 import {
   clampMannequinJoint,
   cloneScene3D,
+  computeMocapJoints,
   createMannequinInstance,
   HAND_FINGER_PRESETS,
   MANNEQUIN_BODY_PRESETS,
   MANNEQUIN_JOINT_META,
+  mirrorPoseJoints,
+  type MocapPreset,
 } from '../../utils/visualLogic';
-import { getBlob, saveBlob } from '../../store/blobDb';
 import { generateId } from '../../utils/vaultLogic';
+import { AccessibleTooltip } from '../ui';
 
 interface Visual3DViewProps {
   sceneData: Scene3DData;
@@ -55,9 +52,8 @@ interface Visual3DViewProps {
   onNotify: (msg: string) => void;
 }
 
-type InspectorTab = 'pose' | 'maos' | 'massa' | 'objetos' | 'luz';
+type InspectorTab = 'pose' | 'massa' | 'luz';
 type MannequinStyle = 'realista' | 'anime' | 'animal' | 'geometrico';
-type MocapPreset = 'none' | 'idle' | 'walk' | 'run' | 'jump' | 'combat';
 type TechnicalExportKind = 'png' | 'openpose' | 'depth' | 'normal' | 'canny';
 
 interface SavedCameraSlot {
@@ -183,71 +179,6 @@ function disposeThreeObject(root: THREE.Object3D, protectedTextures?: Set<THREE.
     }
   });
 }
-
-function computeMocapJoints(
-  preset: MocapPreset,
-  phasePct: number
-): Record<string, [number, number, number]> {
-  const t = (phasePct / 100) * Math.PI * 2;
-  const s = Math.sin(t);
-  const c = Math.cos(t);
-  const base = structuredClone(MANNEQUIN_BODY_PRESETS.neutro);
-  if (preset === 'idle') {
-    base.spine = [0.05 * s, 0.08 * c, 0];
-    base.neck = [-0.04 * s, 0.1 * s, 0];
-    base.leftShoulder = [0.1 * s, 0, 0.18 + 0.04 * c];
-    base.rightShoulder = [-0.1 * s, 0, -0.18 - 0.04 * c];
-  } else if (preset === 'walk') {
-    base.spine = [0.08, 0.12 * s, 0];
-    base.leftHip = [0.55 * s, 0, 0];
-    base.rightHip = [-0.55 * s, 0, 0];
-    base.leftKnee = [Math.max(0, -0.75 * c), 0, 0];
-    base.rightKnee = [Math.max(0, 0.75 * c), 0, 0];
-    base.leftShoulder = [-0.45 * s, 0, 0.12];
-    base.rightShoulder = [0.45 * s, 0, -0.12];
-    base.leftElbow = [-0.45 - Math.max(0, -0.35 * s), 0, 0];
-    base.rightElbow = [-0.45 - Math.max(0, 0.35 * s), 0, 0];
-  } else if (preset === 'run') {
-    base.spine = [0.28, 0.2 * s, 0];
-    base.leftHip = [0.95 * s, 0, 0];
-    base.rightHip = [-0.95 * s, 0, 0];
-    base.leftKnee = [Math.max(0.15, -1.25 * c), 0, 0];
-    base.rightKnee = [Math.max(0.15, 1.25 * c), 0, 0];
-    base.leftShoulder = [-0.85 * s, 0, 0.15];
-    base.rightShoulder = [0.85 * s, 0, -0.15];
-    base.leftElbow = [-1.25, 0, 0];
-    base.rightElbow = [-1.25, 0, 0];
-  } else if (preset === 'jump') {
-    const air = Math.max(0, Math.sin((phasePct / 100) * Math.PI));
-    base.spine = [0.18 * (1 - air) - 0.1 * air, 0, 0];
-    base.leftHip = [-0.65 * air - 0.35 * (1 - air), 0, 0.12];
-    base.rightHip = [-0.55 * air - 0.35 * (1 - air), 0, -0.12];
-    base.leftKnee = [1.1 * air + 0.65 * (1 - air), 0, 0];
-    base.rightKnee = [0.95 * air + 0.65 * (1 - air), 0, 0];
-    base.leftShoulder = [-1.6 * air + 0.3 * (1 - air), 0, 0.35];
-    base.rightShoulder = [-1.6 * air + 0.3 * (1 - air), 0, -0.35];
-  } else if (preset === 'combat') {
-    base.spine = [0.18, -0.45 + 0.35 * s, 0];
-    base.neck = [0, 0.35 - 0.2 * s, 0];
-    base.leftShoulder = [-0.95 - 0.5 * Math.max(0, s), 0.2, 0.3];
-    base.leftElbow = [-1.2 + 0.7 * Math.max(0, s), 0, 0];
-    base.rightShoulder = [-0.75, -0.25, -0.35];
-    base.rightElbow = [-1.35, 0, 0];
-    base.leftHip = [-0.35, 0, 0.18];
-    base.rightHip = [0.35, 0, -0.18];
-    base.leftKnee = [0.45, 0, 0];
-    base.rightKnee = [0.35, 0, 0];
-  }
-  return base;
-}
-
-const FINGER_NAMES: Array<{ key: keyof MannequinFingerCurl; label: string }> = [
-  { key: 'polegar', label: 'Polegar' },
-  { key: 'indicador', label: 'Indicador' },
-  { key: 'medio', label: 'Médio' },
-  { key: 'anelar', label: 'Anelar' },
-  { key: 'minimo', label: 'Mínimo' },
-];
 
 const JOINT_GROUPS: Array<{ key: string; label: string }> = [
   { key: 'neck', label: 'Pescoço' },
@@ -380,49 +311,45 @@ function buildMannequinObject(
   const segs = style === 'geometrico' ? 8 : 14;
   const clayBump = getClayBumpTexture();
 
-  // Studio sculptor clay / satin ceramic physical material
-  const mat = new THREE.MeshPhysicalMaterial({
+  // Body-kun / Clip Studio Paint matte-satin sculptor clay material (MeshStandardMaterial, roughness ~0.62)
+  const mat = new THREE.MeshStandardMaterial({
     color: inst.color || '#DFCFC0',
-    roughness: style === 'geometrico' ? 0.28 : 0.5,
-    metalness: style === 'geometrico' ? 0.3 : 0.04,
-    sheen: style === 'geometrico' ? 0.0 : 0.35,
-    sheenRoughness: 0.65,
-    sheenColor: new THREE.Color('#FFF5EB'),
-    clearcoat: style === 'geometrico' ? 0.35 : 0.1,
-    clearcoatRoughness: 0.42,
+    roughness: style === 'geometrico' ? 0.34 : 0.62,
+    metalness: style === 'geometrico' ? 0.24 : 0.04,
     bumpMap: style === 'geometrico' ? null : clayBump,
-    bumpScale: 0.0022,
+    bumpScale: 0.0018,
     flatShading: style === 'geometrico',
   });
 
-  // Machined anodized cobalt-titanium ball joints
-  const jointMat = new THREE.MeshPhysicalMaterial({
-    color: '#3B82F6',
-    roughness: 0.22,
-    metalness: 0.82,
-    clearcoat: 0.55,
-    clearcoatRoughness: 0.2,
-    emissive: '#1D4ED8',
-    emissiveIntensity: 0.1,
+  // Subtle satin warm-stone ball joints (cohesive anatomical figure instead of bright toy hardware)
+  const jointMat = new THREE.MeshStandardMaterial({
+    color: '#8C847C',
+    roughness: 0.5,
+    metalness: 0.1,
   });
 
-  // Satin graphite anatomical planes (clavicles, sternum, facial guide, joint collars)
-  const accentMat = new THREE.MeshPhysicalMaterial({
-    color: '#334155',
-    roughness: 0.34,
-    metalness: 0.52,
-    clearcoat: 0.22,
+  // Soft anatomical reference seam/plane material (harmonizes cleanly with clay)
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: '#736C65',
+    roughness: 0.56,
+    metalness: 0.08,
+  });
+
+  const faceSeamMat = new THREE.MeshStandardMaterial({
+    color: '#9F968E',
+    roughness: 0.6,
+    metalness: 0.04,
   });
 
   const applyJoint = (obj: THREE.Object3D, key: string) => {
-    const rot = joints[key] || [0, 0, 0];
+    const rot = clampMannequinJoint(key, joints[key] || [0, 0, 0]);
     obj.rotation.set(rot[0], rot[1], rot[2]);
     obj.userData = { isJointPivot: true, modelId: inst.id, jointKey: key };
   };
 
-  // Pelvis anchor at hip height (0.95m)
+  // Pelvis anchor at hip height so soles rest flush on y = 0.00m
   const pelvisPivot = new THREE.Group();
-  pelvisPivot.position.set(0, 0.95, 0);
+  pelvisPivot.position.set(0, 0.943, 0);
   root.add(pelvisPivot);
 
   // Sculpted iliac pelvis bowl
@@ -543,61 +470,80 @@ function buildMannequinObject(
   tagMesh(neckCollar, inst.id, 'neck', 'Base do Pescoço');
   neckGroup.add(neckCollar);
 
-  // Sculpted Loomis Cranium + Jawline
+  // Sculpted Loomis Cranium + Smooth Tapered Jawline & Rounded Chin
   const headGeo = makeSculptedLathe(
     [
-      [0.005, -0.118 * mass.head],
-      [0.044 * mass.head, -0.105 * mass.head],
-      [0.072 * mass.head, -0.062 * mass.head],
-      [0.094 * mass.head, -0.01 * mass.head],
-      [0.104 * mass.head, 0.045 * mass.head],
-      [0.095 * mass.head, 0.095 * mass.head],
-      [0.062 * mass.head, 0.128 * mass.head],
-      [0.005, 0.14 * mass.head],
+      [0.004, -0.114 * mass.head],
+      [0.032 * mass.head, -0.106 * mass.head],
+      [0.064 * mass.head, -0.064 * mass.head],
+      [0.09 * mass.head, -0.01 * mass.head],
+      [0.102 * mass.head, 0.046 * mass.head],
+      [0.095 * mass.head, 0.096 * mass.head],
+      [0.066 * mass.head, 0.128 * mass.head],
+      [0.004, 0.138 * mass.head],
     ],
     segs
   );
   const headMesh = new THREE.Mesh(headGeo, mat);
-  headMesh.scale.set(0.92, 1.0, 1.06);
-  headMesh.position.set(0, 0.215, 0.008);
+  headMesh.scale.set(0.86, 1.0, 1.06);
+  headMesh.position.set(0, 0.214, 0.008);
   tagMesh(headMesh, inst.id, 'neck', 'Cabeça');
   neckGroup.add(headMesh);
 
-  // Loomis brow line + vertical centerline + subtle nose wedge + ear discs
-  const browBar = new THREE.Mesh(
-    new THREE.TorusGeometry(0.095 * mass.head, 0.0045 * mass.head, 8, 20, Math.PI * 0.72),
-    jointMat
+  // Smooth sculpted lower-face jaw & chin taper (no flat cylinder step)
+  const jawGeo = makeSculptedLathe(
+    [
+      [0.004, -0.048 * mass.head],
+      [0.028 * mass.head, -0.042 * mass.head],
+      [0.052 * mass.head, -0.012 * mass.head],
+      [0.066 * mass.head, 0.022 * mass.head],
+      [0.058 * mass.head, 0.046 * mass.head],
+      [0.004, 0.05 * mass.head],
+    ],
+    segs
   );
-  browBar.position.set(0, 0.23, 0.015);
-  browBar.rotation.set(Math.PI / 2, 0, Math.PI * 0.14);
+  const jawWedge = new THREE.Mesh(jawGeo, mat);
+  jawWedge.scale.set(0.9, 1.04, 0.92);
+  jawWedge.position.set(0, 0.148, 0.028 * mass.head);
+  jawWedge.rotation.x = 0.08;
+  tagMesh(jawWedge, inst.id, 'neck', 'Maxilar / Queixo');
+  neckGroup.add(jawWedge);
+
+  // Subtle Loomis brow arc + centerline + sculpted nose bridge + ear contours
+  const browBar = new THREE.Mesh(
+    withComputedNormals(new THREE.TorusGeometry(0.089 * mass.head, 0.0022 * mass.head, 8, 18, Math.PI * 0.66)),
+    faceSeamMat
+  );
+  browBar.position.set(0, 0.226, 0.014);
+  browBar.rotation.set(Math.PI / 2, 0, Math.PI * 0.17);
   tagMesh(browBar, inst.id, 'neck', 'Linha dos Olhos / Face');
   neckGroup.add(browBar);
 
   const faceAxis = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.0036 * mass.head, 0.145 * mass.head, 4, 8),
-    jointMat
+    withComputedNormals(new THREE.CapsuleGeometry(0.002 * mass.head, 0.14 * mass.head, 4, 8)),
+    faceSeamMat
   );
-  faceAxis.position.set(0, 0.215, 0.104 * mass.head);
+  faceAxis.position.set(0, 0.205, 0.098 * mass.head);
   tagMesh(faceAxis, inst.id, 'neck', 'Eixo Facial Central');
   neckGroup.add(faceAxis);
 
   const noseRidge = new THREE.Mesh(
-    new THREE.ConeGeometry(0.016 * mass.head, 0.052 * mass.head, 4),
-    accentMat
+    withComputedNormals(new THREE.ConeGeometry(0.012 * mass.head, 0.042 * mass.head, 6)),
+    mat
   );
-  noseRidge.position.set(0, 0.205, 0.112 * mass.head);
+  noseRidge.position.set(0, 0.198, 0.102 * mass.head);
   noseRidge.rotation.set(0.28, Math.PI / 4, 0);
   tagMesh(noseRidge, inst.id, 'neck', 'Nariz / Direção Facial');
   neckGroup.add(noseRidge);
 
   [-1, 1].forEach((side) => {
     const ear = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.022 * mass.head, 0.018 * mass.head, 0.012 * mass.head, 12),
-      accentMat
+      withComputedNormals(new THREE.SphereGeometry(0.022 * mass.head, 12, 10)),
+      mat
     );
-    ear.rotation.z = Math.PI / 2;
-    ear.position.set(side * 0.092 * mass.head, 0.215, -0.004);
-    tagMesh(ear, inst.id, 'neck', 'Orelha / Plano Lateral');
+    ear.scale.set(0.42, 1.18, 0.72);
+    ear.position.set(side * 0.084 * mass.head, 0.208, -0.004);
+    tagMesh(ear, inst.id, 'neck', 'Plano Temporal / Orelha');
     neckGroup.add(ear);
   });
 
@@ -722,29 +668,33 @@ function buildMannequinObject(
     ];
 
     fingerSpecs.forEach((f) => {
-      const curlDeg = fingers?.[f.key] ?? 15;
+      // Strictly clamp curl angle [0..105] so fingers curl exclusively inward into the palm
+      const rawCurl = fingers?.[f.key] ?? 15;
+      const curlDeg = Math.max(0, Math.min(f.isThumb ? 95 : 105, rawCurl));
       const curlRad = (curlDeg * Math.PI) / 180;
 
       const basePivot = new THREE.Group();
       basePivot.position.set(f.offset[0], f.offset[1], f.offset[2]);
       if (f.isThumb) {
-        basePivot.rotation.set(0.35, 0, -sign * (0.3 + curlRad * 0.65));
+        // Thumb opposes inward across the palm (-Z) and flexes toward palm center (-sign * Z)
+        basePivot.rotation.set(0.24 + curlRad * 0.42, 0, -sign * (0.28 + curlRad * 0.58));
       } else {
-        basePivot.rotation.set(0, 0, -sign * curlRad * 0.9);
+        // Four fingers flex exclusively inward toward the inner palm
+        basePivot.rotation.set(0, 0, -sign * curlRad * 0.88);
       }
       wristPivot.add(basePivot);
 
-      const seg1 = new THREE.Mesh(new THREE.CapsuleGeometry(0.0065, f.len * 0.42, 4, 8), mat);
+      const seg1 = new THREE.Mesh(withComputedNormals(new THREE.CapsuleGeometry(0.0064, f.len * 0.42, 4, 8)), mat);
       seg1.position.set(0, -f.len * 0.28, 0);
       tagMesh(seg1, inst.id, wristKey, `Dedo ${f.key} (${sideLabel})`);
       basePivot.add(seg1);
 
       const midPivot = new THREE.Group();
       midPivot.position.set(0, -f.len * 0.56, 0);
-      midPivot.rotation.set(0, 0, -sign * curlRad * 0.95);
+      midPivot.rotation.set(0, 0, -sign * curlRad * 0.92);
       basePivot.add(midPivot);
 
-      const seg2 = new THREE.Mesh(new THREE.CapsuleGeometry(0.0052, f.len * 0.34, 4, 8), mat);
+      const seg2 = new THREE.Mesh(withComputedNormals(new THREE.CapsuleGeometry(0.0052, f.len * 0.34, 4, 8)), mat);
       seg2.position.set(0, -f.len * 0.22, 0);
       tagMesh(seg2, inst.id, wristKey, `Dedo ${f.key} (${sideLabel})`);
       midPivot.add(seg2);
@@ -869,85 +819,23 @@ function buildMannequinObject(
   return root;
 }
 
-function buildPrimitiveObject(inst: Scene3DModelInstance): THREE.Object3D {
-  const mat = new THREE.MeshPhysicalMaterial({
-    color: inst.color || '#94A3B8',
-    roughness: 0.34,
-    metalness: 0.18,
-    clearcoat: 0.25,
-    clearcoatRoughness: 0.35,
-  });
-  let obj: THREE.Object3D;
-  switch (inst.kind) {
-    case 'sphere':
-      obj = new THREE.Mesh(withComputedNormals(new THREE.SphereGeometry(0.45, 16, 12)), mat);
-      break;
-    case 'cylinder':
-      obj = new THREE.Mesh(withComputedNormals(new THREE.CylinderGeometry(0.35, 0.35, 0.9, 16)), mat);
-      break;
-    case 'cone':
-      obj = new THREE.Mesh(withComputedNormals(new THREE.ConeGeometry(0.42, 0.9, 16)), mat);
-      break;
-    case 'torus':
-      obj = new THREE.Mesh(withComputedNormals(new THREE.TorusGeometry(0.38, 0.12, 12, 16)), mat);
-      break;
-    case 'sword': {
-      const grp = new THREE.Group();
-      const steelMat = new THREE.MeshPhysicalMaterial({
-        color: '#E2E8F0',
-        roughness: 0.16,
-        metalness: 0.92,
-        clearcoat: 0.4,
-      });
-      const brassMat = new THREE.MeshPhysicalMaterial({
-        color: '#D4AF37',
-        roughness: 0.24,
-        metalness: 0.88,
-      });
-      const gripMat = new THREE.MeshPhysicalMaterial({
-        color: '#3B2820',
-        roughness: 0.78,
-        metalness: 0.05,
-      });
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.84, 0.016), steelMat);
-      blade.position.y = 0.54;
-      const tip = new THREE.Mesh(withComputedNormals(new THREE.ConeGeometry(0.036, 0.12, 4)), steelMat);
-      tip.position.y = 1.02;
-      tip.rotation.y = Math.PI / 4;
-      const guard = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.034, 0.044), brassMat);
-      guard.position.y = 0.12;
-      const hilt = new THREE.Mesh(
-        withComputedNormals(new THREE.CylinderGeometry(0.022, 0.02, 0.2, 12)),
-        gripMat
-      );
-      const pommel = new THREE.Mesh(
-        withComputedNormals(new THREE.SphereGeometry(0.032, 12, 10)),
-        brassMat
-      );
-      pommel.position.y = -0.11;
-      grp.add(blade, tip, guard, hilt, pommel);
-      obj = grp;
-      break;
-    }
-    case 'box':
-    default:
-      obj = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.75, 0.75), mat);
-      break;
-  }
-  return obj;
-}
-
 export function Visual3DView({
   sceneData,
   onUpdateScene,
   onSaveToGallery,
   onNotify,
 }: Visual3DViewProps) {
+  const mannequinModels = useMemo(
+    () =>
+      sceneData.models.filter(
+        (m) => m.kind === 'mannequin' && (m.usdzPreset as string | undefined) !== 'puppet_hand'
+      ),
+    [sceneData.models]
+  );
   const [selectedModelId, setSelectedModelId] = useState<string>(
-    sceneData.models[0]?.id || ''
+    mannequinModels[0]?.id || ''
   );
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('pose');
-  const [handSide, setHandSide] = useState<'left' | 'right'>('right');
   const [webglError, setWebglError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [directPoseActive, setDirectPoseActive] = useState(true);
@@ -982,7 +870,6 @@ export function Visual3DView({
   } | null>(null);
 
   const mountRef = useRef<HTMLDivElement>(null);
-  const externalFileRef = useRef<HTMLInputElement>(null);
   const refPlaneFileRef = useRef<HTMLInputElement>(null);
 
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -997,7 +884,6 @@ export function Visual3DView({
   const rimLightRef = useRef<THREE.DirectionalLight | null>(null);
   const renderRequestedRef = useRef(false);
   const rafIdRef = useRef<number | null>(null);
-  const externalCacheRef = useRef<Map<string, THREE.Object3D>>(new Map());
   const modelEntriesRef = useRef<Map<string, { obj: THREE.Object3D; sig: string }>>(new Map());
   const jointPivotMapRef = useRef<Map<string, THREE.Object3D>>(new Map());
   const basePixelRatioRef = useRef<number>(1);
@@ -1006,15 +892,31 @@ export function Visual3DView({
   const raycasterRef = useRef<THREE.Raycaster>(new THREE.Raycaster());
   const pointerNdcRef = useRef<THREE.Vector2>(new THREE.Vector2());
   const tmpVecA = useRef<THREE.Vector3>(new THREE.Vector3());
-  const tmpVecB = useRef<THREE.Vector3>(new THREE.Vector3());
   const tmpQuat = useRef<THREE.Quaternion>(new THREE.Quaternion());
   const prevCamPosRef = useRef<THREE.Vector3>(new THREE.Vector3());
   const prevCamTargetRef = useRef<THREE.Vector3>(new THREE.Vector3());
 
   const selectedModel = useMemo(
-    () => sceneData.models.find((m) => m.id === selectedModelId) || sceneData.models[0] || null,
-    [sceneData.models, selectedModelId]
+    () => mannequinModels.find((m) => m.id === selectedModelId) || mannequinModels[0] || null,
+    [mannequinModels, selectedModelId]
   );
+
+  useEffect(() => {
+    const hasNonMannequin = sceneData.models.some(
+      (m) => m.kind !== 'mannequin' || (m.usdzPreset as string | undefined) === 'puppet_hand'
+    );
+    if (mannequinModels.length === 0 || hasNonMannequin) {
+      const nextModels =
+        mannequinModels.length > 0
+          ? mannequinModels
+          : [createMannequinInstance('Manequim', 'procedural')];
+      onUpdateSceneRef.current({
+        ...sceneData,
+        models: nextModels,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+  }, [sceneData, mannequinModels]);
 
   // Keep local FOV state synced if sceneData.cameraFov updates externally
   useEffect(() => {
@@ -1082,26 +984,9 @@ export function Visual3DView({
     });
   }, []);
 
-  /** Temporarily lower pixelRatio during rapid camera/bone motion and restore after 180ms */
   const triggerInteractivePixelRatio = useCallback(() => {
-    const renderer = rendererRef.current;
-    if (!renderer) return;
-    const interactiveRatio = Math.min(basePixelRatioRef.current, 0.85);
-    if (renderer.getPixelRatio() !== interactiveRatio) {
-      renderer.setPixelRatio(interactiveRatio);
-    }
-    if (pixelRatioRestoreTimerRef.current !== null) {
-      window.clearTimeout(pixelRatioRestoreTimerRef.current);
-    }
-    pixelRatioRestoreTimerRef.current = window.setTimeout(() => {
-      pixelRatioRestoreTimerRef.current = null;
-      const r = rendererRef.current;
-      if (r && r.getPixelRatio() !== basePixelRatioRef.current) {
-        r.setPixelRatio(basePixelRatioRef.current);
-        requestRender();
-      }
-    }, 180);
-  }, [requestRender]);
+    // Keep pixelRatio fixed at hardware-capped basePixelRatio (1 on software WebGL, <=1.5 on GPU) to avoid framebuffer resize stutter
+  }, []);
 
   const syncGizmoToActiveJoint = useCallback(() => {
     const gizmo = gizmoGroupRef.current;
@@ -1316,10 +1201,6 @@ export function Visual3DView({
 
       // Complete GPU disposal of geometries, materials, textures, caches, and renderer
       disposeThreeObject(scene);
-      externalCacheRef.current.forEach((cachedObj) => {
-        disposeThreeObject(cachedObj);
-      });
-      externalCacheRef.current.clear();
       modelEntriesRef.current.clear();
       jointPivotMapRef.current.clear();
       disposeSharedTextures();
@@ -1389,8 +1270,8 @@ export function Visual3DView({
     if (cachedClayBumpTexture) protectedTex.add(cachedClayBumpTexture);
     if (cachedContactShadowTexture) protectedTex.add(cachedContactShadowTexture);
 
-    const activeIds = new Set(sceneData.models.map((m) => m.id));
-    // Remove deleted models cleanly
+    const activeIds = new Set(mannequinModels.map((m) => m.id));
+    // Remove deleted or non-mannequin models cleanly
     modelEntriesRef.current.forEach((entry, id) => {
       if (!activeIds.has(id)) {
         grp.remove(entry.obj);
@@ -1405,12 +1286,11 @@ export function Visual3DView({
     const getStructuralSig = (inst: Scene3DModelInstance): string =>
       JSON.stringify({
         kind: inst.kind,
-        style: inst.kind === 'mannequin' ? mannequinStyle : '',
+        style: mannequinStyle,
         color: inst.color,
         mass: inst.mass,
         leftFingers: inst.leftFingers,
         rightFingers: inst.rightFingers,
-        externalBlobId: inst.externalBlobId,
       });
 
     const indexJointPivots = (modelId: string, rootObj: THREE.Object3D) => {
@@ -1425,7 +1305,6 @@ export function Visual3DView({
     };
 
     const applyJointsInPlace = (inst: Scene3DModelInstance) => {
-      if (inst.kind !== 'mannequin') return;
       const joints = inst.joints || MANNEQUIN_BODY_PRESETS.neutro;
       for (const [jKey, rot] of Object.entries(joints)) {
         const pivot = jointPivotMapRef.current.get(`${inst.id}:${jKey}`);
@@ -1435,97 +1314,37 @@ export function Visual3DView({
       }
     };
 
-    let cancelled = false;
-    (async () => {
-      for (const inst of sceneData.models) {
-        const sig = getStructuralSig(inst);
-        const existing = modelEntriesRef.current.get(inst.id);
+    for (const inst of mannequinModels) {
+      const sig = getStructuralSig(inst);
+      const existing = modelEntriesRef.current.get(inst.id);
 
-        if (existing && existing.sig === sig) {
-          // Fast O(1) in-place update without destroying GPU geometries
-          existing.obj.position.set(...inst.position);
-          existing.obj.rotation.set(...inst.rotation);
-          existing.obj.scale.set(...inst.scale);
-          applyJointsInPlace(inst);
-          continue;
-        }
-
-        if (existing) {
-          grp.remove(existing.obj);
-          disposeThreeObject(existing.obj, protectedTex);
-          modelEntriesRef.current.delete(inst.id);
-        }
-
-        let obj: THREE.Object3D | null = null;
-        if (inst.kind === 'mannequin') {
-          obj = buildMannequinObject(inst, mannequinStyle);
-        } else if (inst.kind === 'external' && inst.externalBlobId) {
-          const cached = externalCacheRef.current.get(inst.externalBlobId);
-          if (cached) {
-            obj = cached.clone();
-          } else {
-            const blob = await getBlob(inst.externalBlobId);
-            if (blob && !cancelled) {
-              try {
-                if (inst.externalFormat === 'obj') {
-                  const text = await blob.text();
-                  obj = new OBJLoader().parse(text);
-                } else {
-                  const buf = await blob.arrayBuffer();
-                  const gltf = await new GLTFLoader().parseAsync(buf, '');
-                  obj = gltf.scene;
-                }
-                if (obj) {
-                  // Auto-normalize scale to ~1.6m height at origin
-                  obj.updateMatrixWorld(true);
-                  const box = new THREE.Box3().setFromObject(obj);
-                  const size = new THREE.Vector3();
-                  const center = new THREE.Vector3();
-                  box.getSize(size);
-                  box.getCenter(center);
-                  const maxDim = Math.max(size.x, size.y, size.z, 0.001);
-                  const normScale = 1.6 / maxDim;
-                  const wrap = new THREE.Group();
-                  obj.scale.setScalar(normScale);
-                  obj.position.set(
-                    -center.x * normScale,
-                    -box.min.y * normScale,
-                    -center.z * normScale
-                  );
-                  wrap.add(obj);
-                  externalCacheRef.current.set(inst.externalBlobId, wrap);
-                  obj = wrap.clone();
-                }
-              } catch {
-                obj = buildPrimitiveObject({ ...inst, kind: 'box' });
-              }
-            }
-          }
-        } else {
-          obj = buildPrimitiveObject(inst);
-        }
-
-        if (obj && !cancelled) {
-          obj.position.set(...inst.position);
-          obj.rotation.set(...inst.rotation);
-          obj.scale.set(...inst.scale);
-          grp.add(obj);
-          modelEntriesRef.current.set(inst.id, { obj, sig });
-          if (inst.kind === 'mannequin') {
-            indexJointPivots(inst.id, obj);
-          }
-        }
+      if (existing && existing.sig === sig) {
+        // Fast O(1) in-place update without destroying GPU geometries
+        existing.obj.position.set(...inst.position);
+        existing.obj.rotation.set(...inst.rotation);
+        existing.obj.scale.set(...inst.scale);
+        applyJointsInPlace(inst);
+        continue;
       }
-      if (!cancelled) {
-        syncGizmoToActiveJoint();
-        requestRender();
-      }
-    })();
 
-    return () => {
-      cancelled = true;
-    };
-  }, [sceneData, mannequinStyle, requestRender, syncGizmoToActiveJoint]);
+      if (existing) {
+        grp.remove(existing.obj);
+        disposeThreeObject(existing.obj, protectedTex);
+        modelEntriesRef.current.delete(inst.id);
+      }
+
+      const obj = buildMannequinObject(inst, mannequinStyle);
+      obj.position.set(...inst.position);
+      obj.rotation.set(...inst.rotation);
+      obj.scale.set(...inst.scale);
+      grp.add(obj);
+      modelEntriesRef.current.set(inst.id, { obj, sig });
+      indexJointPivots(inst.id, obj);
+    }
+
+    syncGizmoToActiveJoint();
+    requestRender();
+  }, [sceneData, mannequinModels, mannequinStyle, requestRender, syncGizmoToActiveJoint]);
 
   // Reposition 3D gizmo rings immediately whenever the active joint, selected model, or visibility changes
   useEffect(() => {
@@ -1672,35 +1491,27 @@ export function Visual3DView({
       setMocapPlaying(false);
       setMocapPreset('none');
       const src = curModel.joints || MANNEQUIN_BODY_PRESETS.neutro;
-      const mirrored: Record<string, [number, number, number]> = { ...src };
-
-      const flipYZ = (r?: [number, number, number]): [number, number, number] => {
-        const [rx, ry, rz] = r || [0, 0, 0];
-        return [rx, -ry, -rz];
-      };
-
-      const pairs: Array<[string, string]> = [
-        ['leftShoulder', 'rightShoulder'],
-        ['leftElbow', 'rightElbow'],
-        ['leftWrist', 'rightWrist'],
-        ['leftHip', 'rightHip'],
-        ['leftKnee', 'rightKnee'],
-        ['leftAnkle', 'rightAnkle'],
-      ];
-
-      for (const [lKey, rKey] of pairs) {
-        if (mode === 'swap') {
-          mirrored[lKey] = clampMannequinJoint(lKey, flipYZ(src[rKey]));
-          mirrored[rKey] = clampMannequinJoint(rKey, flipYZ(src[lKey]));
-        } else {
-          mirrored[rKey] = clampMannequinJoint(rKey, flipYZ(src[lKey]));
-        }
-      }
-
-      if (mode === 'swap') {
-        mirrored.neck = clampMannequinJoint('neck', flipYZ(src.neck));
-        mirrored.spine = clampMannequinJoint('spine', flipYZ(src.spine));
-      }
+      const mirrored =
+        mode === 'swap'
+          ? mirrorPoseJoints(src)
+          : (() => {
+              const out: Record<string, [number, number, number]> = { ...src };
+              const flipYZ = (r?: [number, number, number]): [number, number, number] => {
+                const [rx, ry, rz] = r || [0, 0, 0];
+                return [rx, -ry, -rz];
+              };
+              for (const [lKey, rKey] of [
+                ['leftShoulder', 'rightShoulder'],
+                ['leftElbow', 'rightElbow'],
+                ['leftWrist', 'rightWrist'],
+                ['leftHip', 'rightHip'],
+                ['leftKnee', 'rightKnee'],
+                ['leftAnkle', 'rightAnkle'],
+              ] as const) {
+                out[rKey] = clampMannequinJoint(rKey, flipYZ(src[lKey]));
+              }
+              return out;
+            })();
 
       const nextLeftFingers =
         mode === 'swap'
@@ -1976,67 +1787,17 @@ export function Visual3DView({
     }
   };
 
-  const addPrimitive = (
-    kind: Scene3DModelInstance['kind'],
-    label: string,
-    _preset?: string
-  ) => {
-    const inst: Scene3DModelInstance =
-      kind === 'mannequin'
-        ? {
-            ...createMannequinInstance(label, 'procedural'),
-            position: [sceneData.models.length * 0.75, 0, 0],
-          }
-        : {
-            id: generateId('m3d'),
-            name: label,
-            kind,
-            position: [0.9, 0.45, 0],
-            rotation: [0, 0, 0],
-            scale: [1, 1, 1],
-            color: '#94A3B8',
-          };
-    onUpdateScene({
-      ...sceneData,
-      models: [...sceneData.models, inst],
-      updatedAt: new Date().toISOString(),
-    });
-    setSelectedModelId(inst.id);
-  };
-
-  const handleUploadExternalModel = async (file: File) => {
-    const lower = file.name.toLowerCase();
-    const fmt = lower.endsWith('.obj')
-      ? 'obj'
-      : lower.endsWith('.glb')
-      ? 'glb'
-      : lower.endsWith('.gltf')
-      ? 'gltf'
-      : null;
-    if (!fmt) {
-      onNotify('Formato 3D suportado: .obj, .gltf ou .glb.');
-      return;
-    }
-    const blobId = `m3d_ext_${generateId('ext')}`;
-    await saveBlob(blobId, file, { name: file.name, type: file.type || 'model/gltf-binary' });
+  const addMannequin = () => {
     const inst: Scene3DModelInstance = {
-      id: generateId('m3d'),
-      name: file.name.replace(/\.[^.]+$/, ''),
-      kind: 'external',
-      position: [0, 0, 0],
-      rotation: [0, 0, 0],
-      scale: [1, 1, 1],
-      color: '#CBD5E1',
-      externalFormat: fmt,
-      externalBlobId: blobId,
+      ...createMannequinInstance(`Manequim ${mannequinModels.length + 1}`, 'procedural'),
+      position: [mannequinModels.length * 0.75, 0, 0],
     };
     onUpdateScene({
       ...sceneData,
-      models: [...sceneData.models, inst],
+      models: [...mannequinModels, inst],
       updatedAt: new Date().toISOString(),
     });
     setSelectedModelId(inst.id);
-    onNotify(`Modelo 3D "${file.name}" carregado na cena.`);
   };
 
   const captureSnapshotScene = (): Scene3DData => {
@@ -2220,140 +1981,97 @@ export function Visual3DView({
     }
   };
 
-  const activeFingers: MannequinFingerCurl | undefined =
-    selectedModel?.kind === 'mannequin'
-      ? handSide === 'left'
-        ? selectedModel.leftFingers
-        : selectedModel.rightFingers
-      : undefined;
-
   return (
     <div className="h-full flex flex-col overflow-hidden bg-transparent">
       {/* Single Unified Top Action Bar */}
-      <div className="px-3.5 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+      <div className="px-3 py-1.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex flex-wrap items-center gap-1.5">
           <input
             type="text"
             value={sceneData.name}
             onChange={(e) => onUpdateScene({ ...sceneData, name: e.target.value })}
             aria-label="Nome da cena 3D"
-            className="w-40 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+            className="w-36 px-2.5 py-1 text-xs font-semibold rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
           />
-          <button
-            type="button"
-            onClick={() =>
-              addPrimitive('mannequin', `Manequim ${sceneData.models.length + 1}`, 'mannequin_female')
-            }
-            title="Adicionar manequim 3D articulado"
-            aria-label="Adicionar manequim 3D articulado"
-            className="inline-flex items-center gap-1 px-2 py-1.5 text-xs rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
-          >
-            <User className="w-3.5 h-3.5" />
-            <span className="cg-legend">+ Manequim</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => addPrimitive('mannequin', 'Mão de Madeira 3D', 'puppet_hand')}
-            title="Adicionar mão articulada de madeira 3D"
-            aria-label="Adicionar mão articulada de madeira 3D"
-            className="inline-flex items-center gap-1 px-2 py-1.5 text-xs rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
-          >
-            <Hand className="w-3.5 h-3.5" />
-            <span className="cg-legend">+ Mão 3D</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => addPrimitive('box', 'Bloco')}
-            title="Adicionar objeto 3D"
-            aria-label="Adicionar objeto 3D"
-            className="inline-flex items-center gap-1 px-2 py-1.5 text-xs rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
-          >
-            <Box className="w-3.5 h-3.5" />
-            <span className="cg-legend">+ Objeto</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => externalFileRef.current?.click()}
-            title="Importar modelo 3D (.OBJ / .GLB / .GLTF)"
-            aria-label="Importar modelo 3D (.OBJ / .GLB)"
-            className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
-          >
-            <Upload className="w-3.5 h-3.5" />
-          </button>
-          <input
-            ref={externalFileRef}
-            type="file"
-            accept=".obj,.gltf,.glb"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) void handleUploadExternalModel(f);
-              e.target.value = '';
-            }}
-          />
-          <button
-            type="button"
-            onClick={() => {
-              resetCamera();
-              onNotify('Câmera centralizada (R).');
-            }}
-            title="Centralizar câmera (R)"
-            aria-label="Centralizar câmera (R)"
-            className="p-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setGizmoVisible((v) => !v)}
-            title="Alternar Gizmo 3D (G)"
-            aria-label="Alternar Gizmo 3D (G)"
-            className={`px-2 py-1.5 text-xs rounded-lg border font-medium transition-colors ${
-              gizmoVisible
-                ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-            }`}
-          >
-            Gizmo
-          </button>
-          <button
-            type="button"
-            onClick={() => mirrorSelectedPose('swap')}
-            disabled={selectedModel?.kind !== 'mannequin'}
-            title="Espelhar pose Esq ↔ Dir (M)"
-            aria-label="Espelhar pose (M)"
-            className="inline-flex items-center gap-1 px-2 py-1.5 text-xs rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] disabled:opacity-40"
-          >
-            <FlipHorizontal2 className="w-3.5 h-3.5" />
-            <span className="cg-legend">Espelhar</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setDirectPoseActive((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg border font-medium transition-colors ${
-              directPoseActive
-                ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-            }`}
-            title="Clique diretamente nos membros e articulações para posar"
-            aria-label="Pose Direta"
-          >
-            <Crosshair className="w-3.5 h-3.5" />
-            <span className="cg-legend">Pose Direta</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setKinematicsMode((m) => (m === 'fk' ? 'ik' : 'fk'))}
-            className={`px-2 py-1.5 text-xs rounded-lg border font-mono font-semibold ${
-              kinematicsMode === 'ik'
-                ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)]'
-            }`}
-            title="Alternar Cinemática Direta (FK) e Inversa (IK — arrasta braço/perna inteiros)"
-            aria-label={`Modo cinemática ${kinematicsMode.toUpperCase()}`}
-          >
-            {kinematicsMode.toUpperCase()}
-          </button>
+          <AccessibleTooltip content="Adicionar manequim articulado à cena">
+            <button
+              type="button"
+              onClick={addMannequin}
+              aria-label="Adicionar manequim articulado"
+              className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+            >
+              <User className="w-3.5 h-3.5" />
+              <span className="cg-legend">+ Manequim</span>
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Centralizar câmera (R)">
+            <button
+              type="button"
+              onClick={() => {
+                resetCamera();
+                onNotify('Câmera centralizada (R).');
+              }}
+              aria-label="Centralizar câmera (R)"
+              className="p-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Alternar Gizmo 3D (G)">
+            <button
+              type="button"
+              onClick={() => setGizmoVisible((v) => !v)}
+              aria-label="Alternar Gizmo 3D (G)"
+              className={`px-2 py-1 text-xs rounded-lg border font-medium transition-colors ${
+                gizmoVisible
+                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                  : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+              }`}
+            >
+              Gizmo
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Espelhar pose Esq ↔ Dir (M)">
+            <button
+              type="button"
+              onClick={() => mirrorSelectedPose('swap')}
+              disabled={!selectedModel}
+              aria-label="Espelhar pose (M)"
+              className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] disabled:opacity-40"
+            >
+              <FlipHorizontal2 className="w-3.5 h-3.5" />
+              <span className="cg-legend">Espelhar</span>
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Clique e arraste diretamente nas juntas do manequim">
+            <button
+              type="button"
+              onClick={() => setDirectPoseActive((v) => !v)}
+              aria-label="Pose Direta"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border font-medium transition-colors ${
+                directPoseActive
+                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                  : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+              }`}
+            >
+              <Crosshair className="w-3.5 h-3.5" />
+              <span className="cg-legend">Pose Direta</span>
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Alternar Cinemática Direta (FK) e Inversa (IK)">
+            <button
+              type="button"
+              onClick={() => setKinematicsMode((m) => (m === 'fk' ? 'ik' : 'fk'))}
+              aria-label={`Modo cinemática ${kinematicsMode.toUpperCase()}`}
+              className={`px-2 py-1 text-xs rounded-lg border font-mono font-semibold ${
+                kinematicsMode === 'ik'
+                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                  : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)]'
+              }`}
+            >
+              {kinematicsMode.toUpperCase()}
+            </button>
+          </AccessibleTooltip>
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -2361,7 +2079,7 @@ export function Visual3DView({
             value={exportKind}
             onChange={(e) => setExportKind(e.target.value as TechnicalExportKind)}
             aria-label="Formato técnico de exportação"
-            className="px-2 py-1.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+            className="px-2 py-1 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
           >
             <option value="png">Render PNG</option>
             <option value="openpose">OpenPose (ControlNet)</option>
@@ -2369,33 +2087,38 @@ export function Visual3DView({
             <option value="normal">Normal Map</option>
             <option value="canny">Canny Edges</option>
           </select>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => void handleSaveToGallery(true)}
-            title="Exportar imagem/mapa"
-            aria-label="Exportar imagem/mapa"
-            className="p-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
-          >
-            <Download className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => void handleSaveToGallery(false)}
-            title="Salvar cena 3D na Galeria"
-            aria-label="Salvar cena 3D na Galeria"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white"
-          >
-            <Save className="w-3.5 h-3.5" />
-            <span className="cg-legend">{saving ? 'Salvando...' : 'Salvar'}</span>
-          </button>
+          <AccessibleTooltip content="Exportar imagem ou mapa técnico">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void handleSaveToGallery(true)}
+              aria-label="Exportar imagem ou mapa"
+              className="p-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+            >
+              <Download className="w-3.5 h-3.5" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Salvar cena 3D na Galeria">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void handleSaveToGallery(false)}
+              aria-label="Salvar cena 3D na Galeria"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span className="cg-legend">{saving ? 'Salvando...' : 'Salvar'}</span>
+            </button>
+          </AccessibleTooltip>
         </div>
       </div>
 
       {/* Main 3D Viewport + Rigging & Mass Inspector */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
         <div
+          data-testid="visual-3d-canvas"
+          data-mocap-preset={mocapPreset}
+          data-mocap-playing={mocapPlaying ? 'true' : 'false'}
           className="flex-1 relative min-w-0 bg-[#10141C] select-none touch-none"
           onPointerDown={handleViewportPointerDown}
           onPointerMove={handleViewportPointerMove}
@@ -2410,79 +2133,71 @@ export function Visual3DView({
             <div ref={mountRef} className="w-full h-full" />
           )}
 
-          {/* Active Drag or Hover Feedback (solid alpha surfaces, zero backdrop-blur over WebGL) */}
+          {/* Active Drag or Hover Feedback */}
           {isDraggingJoint && dragJointRef.current && (
-            <div className="absolute top-3 left-3 px-3 py-1.5 rounded-lg bg-[#1D4ED8]/95 text-white font-medium text-xs flex items-center gap-2 shadow-xl border border-blue-400/40">
-              <Move className="w-4 h-4" />
+            <div className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-[#1D4ED8]/95 text-white font-medium text-xs flex items-center gap-2 shadow-xl border border-blue-400/40">
+              <Move className="w-3.5 h-3.5" />
               <span>
-                Articulando:{' '}
                 <strong>
                   {MANNEQUIN_JOINT_META[dragJointRef.current.jointKey]?.label || dragJointRef.current.jointKey}
                 </strong>{' '}
-                · Arraste para girar (Shift = inclinar)
+                · Shift: inclinar
               </span>
             </div>
           )}
 
           {!isDraggingJoint && hoveredJoint && (
-            <div className="absolute top-3 left-3 px-3 py-1.5 rounded-lg bg-[#0B0F17]/92 border border-blue-500/45 text-blue-200 font-medium text-xs flex items-center gap-2 shadow-lg">
+            <div className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-[#0B0F17]/92 border border-blue-500/45 text-blue-200 font-medium text-xs flex items-center gap-1.5 shadow-lg">
               <Crosshair className="w-3.5 h-3.5 text-blue-400" />
-              <span>
-                Clique e arraste:{' '}
-                <strong className="text-white">{hoveredJoint.label}</strong>
-              </span>
+              <strong className="text-white">{hoveredJoint.label}</strong>
             </div>
           )}
 
-          <div className="absolute bottom-3 left-3 px-3 py-1.5 rounded-lg bg-[#0B0F17]/88 border border-white/10 text-[11px] text-white/90 pointer-events-none flex items-center gap-2 shadow-md">
+          <div className="absolute bottom-3 left-3 px-2.5 py-1 rounded-lg bg-[#0B0F17]/88 border border-white/10 text-[11px] text-white/90 pointer-events-none flex items-center gap-1.5 shadow-md">
             <Camera className="w-3.5 h-3.5 text-[#60A5FA]" />
-            <span>
-              {directPoseActive
-                ? 'Arraste juntas para posar · Fundo para orbitar · R: Câmera · G: Gizmo · M: Espelhar'
-                : 'Arraste para orbitar · R: Câmera · G: Gizmo · M: Espelhar'}
-            </span>
+            <span>R: Câmera · G: Gizmo · M: Espelhar</span>
           </div>
         </div>
 
-        {/* Right Articulation / Mass / Fingers / Objects / Lighting Panel */}
-        <aside className="w-80 shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-col overflow-hidden text-xs">
-          {/* Model Selector */}
-          <div className="p-3 border-b border-[var(--cg-border)] flex items-center gap-1.5">
+        {/* Right Mannequin Pose / Mass / Lighting Panel */}
+        <aside className="w-76 shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-col overflow-hidden text-xs">
+          {/* Mannequin Selector */}
+          <div className="p-2.5 border-b border-[var(--cg-border)] flex items-center gap-1.5">
             <select
               value={selectedModel?.id || ''}
               onChange={(e) => setSelectedModelId(e.target.value)}
-              aria-label="Selecionar modelo 3D"
-              className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+              aria-label="Selecionar manequim"
+              className="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
             >
-              {sceneData.models.map((m) => (
+              {mannequinModels.map((m) => (
                 <option key={m.id} value={m.id}>
-                  {m.name} ({m.kind})
+                  {m.name}
                 </option>
               ))}
             </select>
-            {selectedModel && sceneData.models.length > 1 && (
-              <button
-                type="button"
-                onClick={() => {
-                  const nextModels = sceneData.models.filter((m) => m.id !== selectedModel.id);
-                  onUpdateScene({ ...sceneData, models: nextModels });
-                  setSelectedModelId(nextModels[0]?.id || '');
-                }}
-                className="p-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
-                title="Remover modelo selecionado"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+            {selectedModel && mannequinModels.length > 1 && (
+              <AccessibleTooltip content="Remover manequim selecionado">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextModels = mannequinModels.filter((m) => m.id !== selectedModel.id);
+                    onUpdateScene({ ...sceneData, models: nextModels });
+                    setSelectedModelId(nextModels[0]?.id || '');
+                  }}
+                  aria-label="Remover manequim selecionado"
+                  className="p-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
             )}
           </div>
 
           {/* Sub-tabs */}
-          <div className="grid grid-cols-5 border-b border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[11px]">
+          <div className="grid grid-cols-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[11px]">
             {[
               { id: 'pose' as const, label: 'Pose' },
-              { id: 'maos' as const, label: 'Dedos' },
               { id: 'massa' as const, label: 'Massa' },
-              { id: 'objetos' as const, label: 'Posição' },
               { id: 'luz' as const, label: 'Luz' },
             ].map((t) => (
               <button
@@ -2525,6 +2240,9 @@ export function Visual3DView({
                     </div>
                     {(['X (Flexão)', 'Y (Giro)', 'Z (Inclinação)'] as const).map((axisLabel, ai) => {
                       const rot = selectedModel.joints?.[activeJointKey] || [0, 0, 0];
+                      const limits = MANNEQUIN_JOINT_META[activeJointKey];
+                      const minVal = limits ? limits.min[ai] : -2.4;
+                      const maxVal = limits ? limits.max[ai] : 2.4;
                       return (
                         <label key={axisLabel} className="flex items-center gap-2 text-[11px] text-[var(--cg-ink)]">
                           <span className="w-20 truncate font-mono text-[10px] text-[var(--cg-ink-muted)]">
@@ -2532,8 +2250,8 @@ export function Visual3DView({
                           </span>
                           <input
                             type="range"
-                            min={-2.4}
-                            max={2.4}
+                            min={minVal}
+                            max={maxVal}
                             step={0.05}
                             value={rot[ai]}
                             onChange={(e) => {
@@ -2553,12 +2271,66 @@ export function Visual3DView({
                         </label>
                       );
                     })}
+                    {(activeJointKey === 'leftWrist' || activeJointKey === 'rightWrist') && (() => {
+                      const fSideKey = activeJointKey === 'leftWrist' ? 'leftFingers' : 'rightFingers';
+                      const curFingers = selectedModel[fSideKey] || HAND_FINGER_PRESETS.relaxada;
+                      return (
+                        <div className="pt-2 mt-1 border-t border-[var(--cg-border)] space-y-1.5">
+                          <div className="flex flex-wrap gap-1">
+                            {(Object.keys(HAND_FINGER_PRESETS) as Array<keyof typeof HAND_FINGER_PRESETS>).map((hp) => (
+                              <button
+                                key={hp}
+                                type="button"
+                                onClick={() =>
+                                  updateModel(selectedModel.id, (m) => ({
+                                    ...m,
+                                    [fSideKey]: { ...HAND_FINGER_PRESETS[hp] },
+                                  }))
+                                }
+                                className="px-1.5 py-0.5 rounded border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[10px] capitalize hover:border-[var(--cg-accent)]"
+                              >
+                                {hp}
+                              </button>
+                            ))}
+                          </div>
+                          {(
+                            [
+                              ['polegar', 'Polegar'],
+                              ['indicador', 'Indicador'],
+                              ['medio', 'Médio'],
+                              ['anelar', 'Anelar'],
+                              ['minimo', 'Mínimo'],
+                            ] as const
+                          ).map(([fk, fl]) => (
+                            <label key={fk} className="flex items-center gap-2 text-[10px] text-[var(--cg-ink-muted)]">
+                              <span className="w-16 truncate">{fl}</span>
+                              <input
+                                type="range"
+                                min={0}
+                                max={fk === 'polegar' ? 95 : 105}
+                                step={1}
+                                value={curFingers[fk] ?? 15}
+                                onChange={(e) => {
+                                  const val = Math.max(0, Math.min(fk === 'polegar' ? 95 : 105, Number(e.target.value)));
+                                  updateModel(selectedModel.id, (m) => ({
+                                    ...m,
+                                    [fSideKey]: { ...curFingers, [fk]: val },
+                                  }));
+                                }}
+                                className="flex-1 accent-[var(--cg-accent)]"
+                              />
+                              <span className="w-7 font-mono text-right">{curFingers[fk] ?? 15}°</span>
+                            </label>
+                          ))}
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
 
                 <div className="space-y-1.5">
                   <div className="text-[11px] font-semibold text-[var(--cg-ink)]">
-                    Estilo do Manequim Escultórico
+                    Estilo do Manequim
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
                     {(
@@ -2569,19 +2341,19 @@ export function Visual3DView({
                         { id: 'geometrico', label: 'Geométrico', desc: 'Blocos de referência' },
                       ] as const
                     ).map((style) => (
-                      <button
-                        key={style.id}
-                        type="button"
-                        onClick={() => setMannequinStyle(style.id)}
-                        title={style.desc}
-                        className={`px-2 py-1.5 rounded-md border text-[11px] text-left transition-colors ${
-                          mannequinStyle === style.id
-                            ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-semibold'
-                            : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                        }`}
-                      >
-                        {style.label}
-                      </button>
+                      <AccessibleTooltip key={style.id} content={style.desc}>
+                        <button
+                          type="button"
+                          onClick={() => setMannequinStyle(style.id)}
+                          className={`px-2 py-1.5 rounded-md border text-[11px] text-left transition-colors ${
+                            mannequinStyle === style.id
+                              ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-semibold'
+                              : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                          }`}
+                        >
+                          {style.label}
+                        </button>
+                      </AccessibleTooltip>
                     ))}
                   </div>
                 </div>
@@ -2606,36 +2378,39 @@ export function Visual3DView({
                   <div className="flex flex-wrap gap-1">
                     {(
                       [
-                        ['none', 'Livre'],
-                        ['idle', 'Idle'],
-                        ['walk', 'Caminhada'],
-                        ['run', 'Corrida'],
-                        ['jump', 'Salto'],
-                        ['combat', 'Combate'],
+                        ['none', 'Livre', 'Pose estática manual'],
+                        ['idle', 'Idle', 'Respiração e balanço leve'],
+                        ['walk', 'Caminhada', 'Ciclo de marcha'],
+                        ['run', 'Corrida', 'Ciclo de corrida'],
+                        ['jump', 'Salto', 'Impulso e aterrissagem'],
+                        ['combat', 'Combate', 'Guarda e golpe alternado'],
+                        ['67', '67', 'Gesto rítmico alternado com as duas mãos'],
                       ] as const
-                    ).map(([id, label]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => {
-                          setMocapPreset(id);
-                          if (id === 'none') {
-                            setMocapPlaying(false);
-                          } else {
-                            updateModel(selectedModel.id, (m) => ({
-                              ...m,
-                              joints: computeMocapJoints(id, mocapPhase),
-                            }));
-                          }
-                        }}
-                        className={`px-2 py-1 rounded-md border text-[10px] ${
-                          mocapPreset === id
-                            ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-semibold'
-                            : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)]'
-                        }`}
-                      >
-                        {label}
-                      </button>
+                    ).map(([id, label, tip]) => (
+                      <AccessibleTooltip key={id} content={tip}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMocapPreset(id);
+                            if (id === 'none') {
+                              setMocapPlaying(false);
+                            } else {
+                              setMocapPlaying(true);
+                              updateModel(selectedModel.id, (m) => ({
+                                ...m,
+                                joints: computeMocapJoints(id, mocapPhase),
+                              }));
+                            }
+                          }}
+                          className={`px-2 py-1 rounded-md border text-[10px] ${
+                            mocapPreset === id
+                              ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-semibold'
+                              : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)]'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      </AccessibleTooltip>
                     ))}
                   </div>
                   {mocapPreset !== 'none' && (
@@ -2693,6 +2468,7 @@ export function Visual3DView({
                   {JOINT_GROUPS.map((j) => {
                     const rot = selectedModel.joints?.[j.key] || [0, 0, 0];
                     const isActive = j.key === activeJointKey;
+                    const limits = MANNEQUIN_JOINT_META[j.key];
                     return (
                       <div
                         key={j.key}
@@ -2703,25 +2479,33 @@ export function Visual3DView({
                             : 'bg-[var(--cg-surface-soft)] border border-transparent hover:border-[var(--cg-border)]'
                         }`}
                       >
-                        <div className="font-medium text-[var(--cg-ink)] flex items-center justify-between">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setActiveJointKey(j.key);
+                          }}
+                          className="w-full font-medium text-left text-[var(--cg-ink)] flex items-center justify-between"
+                        >
                           <span>{j.label}</span>
                           {isActive && <span className="text-[10px] text-[var(--cg-accent-text)] font-semibold">Ativo</span>}
-                        </div>
+                        </button>
                         {(['X', 'Y', 'Z'] as const).map((axis, ai) => (
                           <label key={axis} className="flex items-center gap-2 text-[11px] text-[var(--cg-ink-muted)]">
                             <span className="w-3 font-mono">{axis}</span>
                             <input
                               type="range"
-                              min={-2.4}
-                              max={2.4}
+                              min={limits ? limits.min[ai] : -2.4}
+                              max={limits ? limits.max[ai] : 2.4}
                               step={0.05}
                               value={rot[ai]}
                               onChange={(e) => {
                                 const nextRot: [number, number, number] = [...rot];
                                 nextRot[ai] = Number(e.target.value);
+                                const clamped = clampMannequinJoint(j.key, nextRot);
                                 updateModel(selectedModel.id, (m) => ({
                                   ...m,
-                                  joints: { ...(m.joints || {}), [j.key]: nextRot },
+                                  joints: { ...(m.joints || {}), [j.key]: clamped },
                                 }));
                               }}
                               className="flex-1 accent-[var(--cg-accent)]"
@@ -2733,97 +2517,6 @@ export function Visual3DView({
                   })}
                 </div>
               </>
-            )}
-
-            {inspectorTab === 'maos' && selectedModel?.kind === 'mannequin' && activeFingers && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setHandSide('left')}
-                    className={`py-1.5 rounded-lg border font-medium flex items-center justify-center gap-1.5 ${
-                      handSide === 'left'
-                        ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                        : 'border-[var(--cg-border)] text-[var(--cg-ink-muted)]'
-                    }`}
-                  >
-                    <Hand className="w-3.5 h-3.5" /> Mão Esquerda
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setHandSide('right')}
-                    className={`py-1.5 rounded-lg border font-medium flex items-center justify-center gap-1.5 ${
-                      handSide === 'right'
-                        ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                        : 'border-[var(--cg-border)] text-[var(--cg-ink-muted)]'
-                    }`}
-                  >
-                    <Hand className="w-3.5 h-3.5" /> Mão Direita
-                  </button>
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold text-[var(--cg-ink)]">Gestos prontos</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(Object.keys(HAND_FINGER_PRESETS) as Array<keyof typeof HAND_FINGER_PRESETS>).map(
-                      (preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() =>
-                            updateModel(selectedModel.id, (m) => ({
-                              ...m,
-                              ...(handSide === 'left'
-                                ? { leftFingers: { ...HAND_FINGER_PRESETS[preset] } }
-                                : { rightFingers: { ...HAND_FINGER_PRESETS[preset] } }),
-                            }))
-                          }
-                          className="px-2.5 py-1 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)] capitalize"
-                        >
-                          {preset}
-                        </button>
-                      )
-                    )}
-                  </div>
-                </div>
-
-                <div className="space-y-2.5 pt-2 border-t border-[var(--cg-border)]">
-                  {FINGER_NAMES.map((f) => (
-                    <div key={f.key} className="space-y-1">
-                      <label className="flex justify-between text-[var(--cg-ink-muted)]">
-                        <span>{f.label}</span>
-                        <span className="font-mono">{activeFingers[f.key]}°</span>
-                      </label>
-                      <input
-                        type="range"
-                        min={0}
-                        max={90}
-                        value={activeFingers[f.key]}
-                        onChange={(e) => {
-                          const val = Number(e.target.value);
-                          updateModel(selectedModel.id, (m) => ({
-                            ...m,
-                            ...(handSide === 'left'
-                              ? {
-                                  leftFingers: {
-                                    ...(m.leftFingers || HAND_FINGER_PRESETS.relaxada),
-                                    [f.key]: val,
-                                  },
-                                }
-                              : {
-                                  rightFingers: {
-                                    ...(m.rightFingers || HAND_FINGER_PRESETS.relaxada),
-                                    [f.key]: val,
-                                  },
-                                }),
-                          }));
-                        }}
-                        className="w-full accent-[var(--cg-accent)]"
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
             )}
 
             {inspectorTab === 'massa' && selectedModel?.kind === 'mannequin' && (
@@ -2875,102 +2568,6 @@ export function Visual3DView({
                 })}
               </div>
             )}
-
-            {(inspectorTab === 'objetos' ||
-              (selectedModel?.kind !== 'mannequin' && (inspectorTab === 'pose' || inspectorTab === 'maos' || inspectorTab === 'massa'))) &&
-              selectedModel && (
-                <div className="space-y-3">
-                  <div className="font-semibold text-[var(--cg-ink)]">
-                    Transformação ({selectedModel.name})
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(
-                      [
-                        ['sphere', 'Esfera'],
-                        ['cylinder', 'Cilindro'],
-                        ['cone', 'Cone'],
-                        ['torus', 'Toro'],
-                        ['sword', 'Espada'],
-                      ] as const
-                    ).map(([kind, label]) => (
-                      <button
-                        key={kind}
-                        type="button"
-                        onClick={() => addPrimitive(kind, label)}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)] text-[11px]"
-                      >
-                        <Plus className="w-3 h-3" /> {label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {(['X', 'Y', 'Z'] as const).map((axis, ai) => (
-                    <label key={`pos-${axis}`} className="flex items-center gap-2 text-[var(--cg-ink-muted)]">
-                      <span className="w-12">Pos {axis}</span>
-                      <input
-                        type="range"
-                        min={-3}
-                        max={3}
-                        step={0.05}
-                        value={selectedModel.position[ai]}
-                        onChange={(e) => {
-                          const p: [number, number, number] = [...selectedModel.position];
-                          p[ai] = Number(e.target.value);
-                          updateModel(selectedModel.id, (m) => ({ ...m, position: p }));
-                        }}
-                        className="flex-1 accent-[var(--cg-accent)]"
-                      />
-                    </label>
-                  ))}
-
-                  {(['X', 'Y', 'Z'] as const).map((axis, ai) => (
-                    <label key={`rot-${axis}`} className="flex items-center gap-2 text-[var(--cg-ink-muted)]">
-                      <span className="w-12">Rot {axis}</span>
-                      <input
-                        type="range"
-                        min={-3.14}
-                        max={3.14}
-                        step={0.05}
-                        value={selectedModel.rotation[ai]}
-                        onChange={(e) => {
-                          const r: [number, number, number] = [...selectedModel.rotation];
-                          r[ai] = Number(e.target.value);
-                          updateModel(selectedModel.id, (m) => ({ ...m, rotation: r }));
-                        }}
-                        className="flex-1 accent-[var(--cg-accent)]"
-                      />
-                    </label>
-                  ))}
-
-                  <label className="flex items-center justify-between text-[var(--cg-ink-muted)]">
-                    <span>Escala global</span>
-                    <input
-                      type="range"
-                      min={0.3}
-                      max={2.5}
-                      step={0.05}
-                      value={selectedModel.scale[0]}
-                      onChange={(e) => {
-                        const s = Number(e.target.value);
-                        updateModel(selectedModel.id, (m) => ({ ...m, scale: [s, s, s] }));
-                      }}
-                      className="w-40 accent-[var(--cg-accent)]"
-                    />
-                  </label>
-
-                  <label className="flex items-center justify-between text-[var(--cg-ink-muted)]">
-                    <span>Cor do material</span>
-                    <input
-                      type="color"
-                      value={selectedModel.color}
-                      onChange={(e) =>
-                        updateModel(selectedModel.id, (m) => ({ ...m, color: e.target.value }))
-                      }
-                      className="w-8 h-7 rounded cursor-pointer"
-                    />
-                  </label>
-                </div>
-              )}
 
             {inspectorTab === 'luz' && (
               <div className="space-y-3">

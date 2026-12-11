@@ -8,6 +8,7 @@ import {
 } from '../data/workspaceFormats';
 import type { ArtModuleId, CustomTemplate, EntityType, Universe } from '../types/vault';
 import { DynamicIcon } from './IconRegistry';
+import { AccessibleTooltip } from './ui';
 
 interface NewNoteModalProps {
   open: boolean;
@@ -70,21 +71,22 @@ export function NewNoteModal({
         role="dialog"
         aria-modal="true"
         aria-label="Criar nova nota"
-        className="w-full max-w-lg bg-white dark:bg-[#161B22] border border-[#E2E5EA] dark:border-[#2A313D] rounded-xl shadow-2xl p-6 space-y-5"
+        className="w-full max-w-lg bg-white dark:bg-[#161B22] border border-[#E2E5EA] dark:border-[#2A313D] rounded-xl shadow-2xl p-4 sm:p-5 space-y-4"
       >
         <div className="flex items-center justify-between">
-          <h2 className="text-xl font-semibold text-[#111827] dark:text-[#F1F5F9]">
+          <h2 className="text-lg font-semibold text-[#111827] dark:text-[#F1F5F9]">
             Nova nota
           </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            title="Fechar"
-            aria-label="Fechar janela"
-            className="p-1.5 text-[#525B6B] hover:text-[#111827] dark:text-[#94A3B8] dark:hover:text-white rounded"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <AccessibleTooltip content="Fechar" shortcut="Esc" side="left">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fechar janela"
+              className="p-1.5 text-[#525B6B] hover:text-[#111827] dark:text-[#94A3B8] dark:hover:text-white rounded"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
         </div>
 
         <div className="space-y-1.5">
@@ -117,21 +119,21 @@ export function NewNoteModal({
             {allTemplates.map((tpl) => {
               const active = tpl.id === selected.id;
               return (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  title={tpl.description}
-                  onClick={() => setSelectedId(tpl.id)}
-                  className={`px-3 py-2.5 text-left rounded-lg border transition-colors ${
-                    active
-                      ? 'border-[#1D4ED8] bg-[#EFF6FF] dark:border-[#60A5FA] dark:bg-[#1E293B]'
-                      : 'border-[#E2E5EA] dark:border-[#2A313D] hover:bg-[#F6F7F8] dark:hover:bg-[#1C222B]'
-                  }`}
-                >
-                  <div className="text-sm font-medium text-[#111827] dark:text-[#F1F5F9]">
-                    {tpl.label}
-                  </div>
-                </button>
+                <AccessibleTooltip key={tpl.id} content={tpl.description} side="top">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(tpl.id)}
+                    className={`px-3 py-2 text-left rounded-lg border transition-colors ${
+                      active
+                        ? 'border-[#1D4ED8] bg-[#EFF6FF] dark:border-[#60A5FA] dark:bg-[#1E293B]'
+                        : 'border-[#E2E5EA] dark:border-[#2A313D] hover:bg-[#F6F7F8] dark:hover:bg-[#1C222B]'
+                    }`}
+                  >
+                    <div className="text-sm font-medium text-[#111827] dark:text-[#F1F5F9]">
+                      {tpl.label}
+                    </div>
+                  </button>
+                </AccessibleTooltip>
               );
             })}
           </div>
@@ -364,52 +366,59 @@ export function NewUniverseModal({
         role="dialog"
         aria-modal="true"
         aria-label="Novo espaço"
-        className="w-full max-w-xl bg-[#161B22] border border-[#2A313D] rounded-2xl shadow-2xl p-6 space-y-4"
+        className="w-full max-w-xl bg-[#161B22] border border-[#2A313D] rounded-2xl shadow-2xl p-4 sm:p-5 space-y-3.5"
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] flex items-center justify-center">
               <DynamicIcon name={autoIcon} className="w-4 h-4" />
             </div>
-            <h2 className="text-lg font-semibold text-[#F1F5F9]">Novo espaço</h2>
+            <h2 className="text-base font-semibold text-[#F1F5F9]">Novo espaço</h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            title="Fechar"
-            aria-label="Fechar"
-            className="p-1 text-[#94A3B8] hover:text-white rounded"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <AccessibleTooltip content="Fechar" shortcut="Esc" side="left">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fechar"
+              className="p-1 text-[#94A3B8] hover:text-white rounded"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
         </div>
 
         <div className="space-y-1.5">
           <span className="block text-xs font-medium text-[#CBD5E1]">
-            Módulos das Artes habilitados
+            Módulos
           </span>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             {ART_MODULES.map((mod) => {
               const Icon = mod.icon;
               const active = selectedModules.includes(mod.id);
               return (
-                <button
+                <AccessibleTooltip
                   key={mod.id}
-                  type="button"
-                  onClick={() => toggleModule(mod.id)}
-                  className={`flex items-center gap-2 p-2.5 rounded-xl border text-left transition-colors ${
-                    active
-                      ? 'bg-[#1C222D] text-[#F1F5F9] border-[var(--cg-accent)]'
-                      : 'bg-[#0E1116] text-[#94A3B8] border-[#242A35] hover:text-white'
-                  }`}
+                  title={mod.label}
+                  content={`${mod.subtitle} — ${mod.description}`}
+                  side="top"
                 >
-                  <Icon
-                    className="w-4 h-4 shrink-0"
-                    style={active ? { color: mod.accentColor } : undefined}
-                  />
-                  <span className="text-xs font-medium truncate flex-1">{mod.label}</span>
-                  {active && <Check className="w-3.5 h-3.5 text-[var(--cg-accent-text)] shrink-0" />}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => toggleModule(mod.id)}
+                    className={`flex items-center gap-2 p-2.5 rounded-xl border text-left transition-colors ${
+                      active
+                        ? 'bg-[#1C222D] text-[#F1F5F9] border-[var(--cg-accent)]'
+                        : 'bg-[#0E1116] text-[#94A3B8] border-[#242A35] hover:text-white'
+                    }`}
+                  >
+                    <Icon
+                      className="w-4 h-4 shrink-0"
+                      style={active ? { color: mod.accentColor } : undefined}
+                    />
+                    <span className="text-xs font-medium truncate flex-1">{mod.label}</span>
+                    {active && <Check className="w-3.5 h-3.5 text-[var(--cg-accent-text)] shrink-0" />}
+                  </button>
+                </AccessibleTooltip>
               );
             })}
           </div>

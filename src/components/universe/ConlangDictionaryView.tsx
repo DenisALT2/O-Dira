@@ -1,0 +1,974 @@
+import { useMemo, useRef, useState } from 'react';
+import {
+  ArrowDownAZ,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpAZ,
+  Columns3,
+  Download,
+  FileSpreadsheet,
+  Languages,
+  Plus,
+  Search,
+  Sparkles,
+  Trash2,
+  Upload,
+  Wand2,
+  X,
+} from 'lucide-react';
+import type {
+  ConlangAffix,
+  ConlangCustomColumn,
+  ConlangDictionary,
+  ConlangEntry,
+} from '../../types/vault';
+import { generateId } from '../../utils/vaultLogic';
+import {
+  combineAffixesToWord,
+  exportConlangToCsv,
+  exportConlangToMarkdownTable,
+  parseCsvToConlangEntries,
+  parseMarkdownTableToConlangEntries,
+} from '../../utils/literaryLogic';
+import { triggerFileDownload } from '../../store/vaultDb';
+import { AccessibleTooltip } from '../ui';
+
+interface ConlangDictionaryViewProps {
+  universeId: string;
+  dictionaries: ConlangDictionary[];
+  onSaveDictionary: (dict: ConlangDictionary) => void;
+  onDeleteDictionary: (id: string) => void;
+  onNotify?: (msg: string) => void;
+}
+
+const POS_OPTIONS = [
+  'Substantivo',
+  'Verbo',
+  'Adjetivo',
+  'Advérbio',
+  'Pronome',
+  'Preposição',
+  'Conjunção',
+  'Expressão',
+  'Partícula',
+];
+
+type SortField = 'word' | 'pos' | 'translation';
+
+export function ConlangDictionaryView({
+  universeId,
+  dictionaries,
+  onSaveDictionary,
+  onDeleteDictionary,
+  onNotify,
+}: ConlangDictionaryViewProps) {
+  const [selectedDictId, setSelectedDictId] = useState<string>(dictionaries[0]?.id || '');
+  const [query, setQuery] = useState('');
+  const [posFilter, setPosFilter] = useState('all');
+  const [sortField, setSortField] = useState<SortField>('word');
+  const [sortAsc, setSortAsc] = useState(true);
+  const [affixDrawerOpen, setAffixDrawerOpen] = useState(false);
+  const [columnsDrawerOpen, setColumnsDrawerOpen] = useState(false);
+  const [newColLabel, setNewColLabel] = useState('');
+
+  // Quick combine generator state
+  const [genPrefixId, setGenPrefixId] = useState('');
+  const [genRootId, setGenRootId] = useState('');
+  const [genSuffixId, setGenSuffixId] = useState('');
+  const [genTranslation, setGenTranslation] = useState('');
+  const [genPos, setGenPos] = useState('Substantivo');
+
+  // New affix form
+  const [newAffixKind, setNewAffixKind] = useState<ConlangAffix['kind']>('root');
+  const [newAffixForm, setNewAffixForm] = useState('');
+  const [newAffixIpa, setNewAffixIpa] = useState('');
+  const [newAffixMeaning, setNewAffixMeaning] = useState('');
+
+  const importFileRef = useRef<HTMLInputElement>(null);
+  const [importMode, setImportMode] = useState<'csv' | 'md'>('csv');
+
+  const active = useMemo(
+    () => dictionaries.find((d) => d.id === selectedDictId) || dictionaries[0] || null,
+    [dictionaries, selectedDictId]
+  );
+
+  const updateActive = (updater: (cur: ConlangDictionary) => ConlangDictionary) => {
+    if (!active) return;
+    onSaveDictionary({
+      ...updater(active),
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const handleCreateDictionary = () => {
+    const now = new Date().toISOString();
+    const created: ConlangDictionary = {
+      id: generateId('conlang'),
+      universeId,
+      name: `Idioma ${dictionaries.length + 1}`,
+      family: 'Tronco Geral',
+      description: '',
+      customColumns: [],
+      affixes: [],
+      entries: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    onSaveDictionary(created);
+    setSelectedDictId(created.id);
+    onNotify?.('Novo dicionário criado.');
+  };
+
+  const handleAddEntry = (preset?: Partial<ConlangEntry>) => {
+    if (!active) return;
+    const entry: ConlangEntry = {
+      id: generateId('wrd'),
+      word: preset?.word ?? '',
+      ipa: preset?.ipa ?? '',
+      pos: preset?.pos ?? 'Substantivo',
+      root: preset?.root ?? '',
+      translation: preset?.translation ?? '',
+      example: preset?.example ?? '',
+      notes: preset?.notes ?? '',
+      customValues: preset?.customValues ?? {},
+      createdAt: new Date().toISOString(),
+    };
+    updateActive((cur) => ({ ...cur, entries: [entry, ...(cur.entries || [])] }));
+  };
+
+  const handleUpdateEntry = (entryId: string, patch: Partial<ConlangEntry>) => {
+    updateActive((cur) => ({
+      ...cur,
+      entries: (cur.entries || []).map((e) => (e.id === entryId ? { ...e, ...patch } : e)),
+    }));
+  };
+
+  const handleUpdateCustomCell = (entryId: string, colId: string, value: string) => {
+    updateActive((cur) => ({
+      ...cur,
+      entries: (cur.entries || []).map((e) =>
+        e.id === entryId
+          ? { ...e, customValues: { ...(e.customValues || {}), [colId]: value } }
+          : e
+      ),
+    }));
+  };
+
+  const handleDeleteEntry = (entryId: string) => {
+    updateActive((cur) => ({
+      ...cur,
+      entries: (cur.entries || []).filter((e) => e.id !== entryId),
+    }));
+  };
+
+  const handleAddColumn = () => {
+    const label = newColLabel.trim();
+    if (!label || !active) return;
+    const col: ConlangCustomColumn = { id: generateId('col'), label };
+    updateActive((cur) => ({
+      ...cur,
+      customColumns: [...(cur.customColumns || []), col],
+    }));
+    setNewColLabel('');
+  };
+
+  const handleMoveColumn = (index: number, delta: -1 | 1) => {
+    if (!active) return;
+    const cols = [...(active.customColumns || [])];
+    const target = index + delta;
+    if (target < 0 || target >= cols.length) return;
+    const [moved] = cols.splice(index, 1);
+    cols.splice(target, 0, moved);
+    updateActive((cur) => ({ ...cur, customColumns: cols }));
+  };
+
+  const handleAddAffix = () => {
+    const form = newAffixForm.trim();
+    if (!form || !active) return;
+    const af: ConlangAffix = {
+      id: generateId('afx'),
+      kind: newAffixKind,
+      form,
+      ipa: newAffixIpa.trim(),
+      meaning: newAffixMeaning.trim(),
+    };
+    updateActive((cur) => ({ ...cur, affixes: [...(cur.affixes || []), af] }));
+    setNewAffixForm('');
+    setNewAffixIpa('');
+    setNewAffixMeaning('');
+  };
+
+  const prefixes = useMemo(
+    () => (active?.affixes || []).filter((a) => a.kind === 'prefix'),
+    [active]
+  );
+  const roots = useMemo(
+    () => (active?.affixes || []).filter((a) => a.kind === 'root'),
+    [active]
+  );
+  const suffixes = useMemo(
+    () => (active?.affixes || []).filter((a) => a.kind === 'suffix'),
+    [active]
+  );
+
+  const previewCombined = useMemo(() => {
+    const pre = prefixes.find((p) => p.id === genPrefixId);
+    const rt = roots.find((r) => r.id === genRootId);
+    const suf = suffixes.find((s) => s.id === genSuffixId);
+    if (!rt) return null;
+    const combined = combineAffixesToWord({
+      prefix: pre?.form,
+      root: rt.form,
+      suffix: suf?.form,
+    });
+    const ipaParts = [pre?.ipa, rt.ipa, suf?.ipa].filter(Boolean).join('');
+    const autoMeaning = [pre?.meaning, rt.meaning, suf?.meaning].filter(Boolean).join(' + ');
+    return {
+      ...combined,
+      ipa: ipaParts ? `/${ipaParts.replace(/\//g, '')}/` : '',
+      autoMeaning,
+    };
+  }, [prefixes, roots, suffixes, genPrefixId, genRootId, genSuffixId]);
+
+  const filteredEntries = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = (active?.entries || []).filter((e) => {
+      if (posFilter !== 'all' && e.pos !== posFilter) return false;
+      if (q) {
+        const hay = `${e.word} ${e.ipa} ${e.root} ${e.translation} ${e.example} ${e.notes}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    return [...list].sort((a, b) => {
+      const av = (a[sortField] || '').toLowerCase();
+      const bv = (b[sortField] || '').toLowerCase();
+      const cmp = av.localeCompare(bv, 'pt-BR');
+      return sortAsc ? cmp : -cmp;
+    });
+  }, [active, query, posFilter, sortField, sortAsc]);
+
+  const handleExportCsv = () => {
+    if (!active) return;
+    const csv = exportConlangToCsv(active);
+    const slug = active.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'dicionario';
+    triggerFileDownload(`${slug}.csv`, csv, 'text/csv;charset=utf-8');
+    onNotify?.('Dicionário exportado em CSV.');
+  };
+
+  const handleExportMarkdown = () => {
+    if (!active) return;
+    const md = exportConlangToMarkdownTable(active);
+    const slug = active.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'dicionario';
+    triggerFileDownload(`${slug}.md`, md, 'text/markdown;charset=utf-8');
+    onNotify?.('Tabela Markdown exportada.');
+  };
+
+  const handleImportFile = async (file: File) => {
+    if (!active) return;
+    const text = await file.text();
+    const imported =
+      importMode === 'csv'
+        ? parseCsvToConlangEntries(text, active.customColumns || [], () => generateId('wrd'))
+        : parseMarkdownTableToConlangEntries(text, active.customColumns || [], () => generateId('wrd'));
+    if (imported.length === 0) {
+      onNotify?.('Nenhuma entrada válida encontrada no arquivo.');
+      return;
+    }
+    updateActive((cur) => ({
+      ...cur,
+      entries: [...imported, ...(cur.entries || [])],
+    }));
+    onNotify?.(`${imported.length} palavras importadas!`);
+  };
+
+  const toggleSort = (field: SortField) => {
+    if (sortField === field) {
+      setSortAsc((v) => !v);
+    } else {
+      setSortField(field);
+      setSortAsc(true);
+    }
+  };
+
+  return (
+    <div className="flex flex-col h-full min-h-0 bg-transparent relative">
+      <input
+        ref={importFileRef}
+        type="file"
+        accept={importMode === 'csv' ? '.csv,.txt' : '.md,.txt'}
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleImportFile(f);
+          e.target.value = '';
+        }}
+      />
+
+      {/* Top Bar */}
+      <div className="px-3 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <Languages className="w-4 h-4 text-[var(--cg-accent-text)] shrink-0" />
+          {dictionaries.length > 0 ? (
+            <select
+              aria-label="Selecionar idioma ou dialeto"
+              value={active?.id || ''}
+              onChange={(e) => setSelectedDictId(e.target.value)}
+              className="px-2 py-1 text-xs font-semibold rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+            >
+              {dictionaries.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name} ({d.entries.length})
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="text-xs font-semibold text-[var(--cg-ink)]">Dicionário Conlang</span>
+          )}
+
+          {active && (
+            <input
+              type="text"
+              value={active.name}
+              onChange={(e) => updateActive((cur) => ({ ...cur, name: e.target.value }))}
+              aria-label="Nome do idioma"
+              className="w-36 px-2 py-1 text-xs rounded-md bg-transparent border border-transparent hover:border-[var(--cg-border)] focus:border-[var(--cg-accent)] text-[var(--cg-ink)] focus:outline-none"
+            />
+          )}
+
+          <AccessibleTooltip content="Criar novo idioma ou dialeto" side="bottom">
+            <button
+              type="button"
+              onClick={handleCreateDictionary}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[var(--cg-border)] bg-[var(--cg-bg)] hover:border-[var(--cg-accent)] text-xs text-[var(--cg-ink)] whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Idioma</span>
+            </button>
+          </AccessibleTooltip>
+        </div>
+
+        {active && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-[var(--cg-ink-muted)]" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Buscar palavra..."
+                className="w-40 pl-7 pr-2 py-1 text-xs rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+              />
+            </div>
+
+            <select
+              aria-label="Filtrar por classe gramatical"
+              value={posFilter}
+              onChange={(e) => setPosFilter(e.target.value)}
+              className="px-2 py-1 text-xs rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+            >
+              <option value="all">Todas as classes</option>
+              {POS_OPTIONS.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+
+            <AccessibleTooltip content="Gerador de Raízes e Afixos" side="bottom">
+              <button
+                type="button"
+                onClick={() => {
+                  setAffixDrawerOpen((v) => !v);
+                  setColumnsDrawerOpen(false);
+                }}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs border whitespace-nowrap shrink-0 ${
+                  affixDrawerOpen
+                    ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)] text-[var(--cg-accent-text)]'
+                    : 'border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]'
+                }`}
+              >
+                <Wand2 className="w-3.5 h-3.5" />
+                <span>Raízes/Afixos</span>
+              </button>
+            </AccessibleTooltip>
+
+            <AccessibleTooltip content="Adicionar ou reordenar colunas personalizadas" side="bottom">
+              <button
+                type="button"
+                onClick={() => {
+                  setColumnsDrawerOpen((v) => !v);
+                  setAffixDrawerOpen(false);
+                }}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs border whitespace-nowrap shrink-0 ${
+                  columnsDrawerOpen
+                    ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)] text-[var(--cg-accent-text)]'
+                    : 'border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]'
+                }`}
+              >
+                <Columns3 className="w-3.5 h-3.5" />
+                <span>Colunas</span>
+              </button>
+            </AccessibleTooltip>
+
+            <AccessibleTooltip content="Importar .CSV" side="bottom">
+              <button
+                type="button"
+                onClick={() => {
+                  setImportMode('csv');
+                  importFileRef.current?.click();
+                }}
+                className="p-1.5 rounded-md border border-[var(--cg-border)] bg-[var(--cg-bg)] hover:border-[var(--cg-accent)] text-[var(--cg-ink)]"
+                aria-label="Importar CSV"
+              >
+                <Upload className="w-3.5 h-3.5" />
+              </button>
+            </AccessibleTooltip>
+
+            <AccessibleTooltip content="Exportar .CSV" side="bottom">
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="p-1.5 rounded-md border border-[var(--cg-border)] bg-[var(--cg-bg)] hover:border-[var(--cg-accent)] text-[var(--cg-ink)]"
+                aria-label="Exportar CSV"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+              </button>
+            </AccessibleTooltip>
+
+            <AccessibleTooltip content="Exportar Tabela Markdown" side="bottom">
+              <button
+                type="button"
+                onClick={handleExportMarkdown}
+                className="p-1.5 rounded-md border border-[var(--cg-border)] bg-[var(--cg-bg)] hover:border-[var(--cg-accent)] text-[var(--cg-ink)]"
+                aria-label="Exportar Markdown"
+              >
+                <Download className="w-3.5 h-3.5" />
+              </button>
+            </AccessibleTooltip>
+
+            <AccessibleTooltip content="Adicionar nova linha de palavra" side="bottom">
+              <button
+                type="button"
+                onClick={() => handleAddEntry()}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Palavra</span>
+              </button>
+            </AccessibleTooltip>
+
+            {dictionaries.length > 1 && (
+              <AccessibleTooltip content="Excluir idioma atual" side="bottom">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDeleteDictionary(active.id);
+                    setSelectedDictId('');
+                  }}
+                  aria-label="Excluir dicionário"
+                  className="p-1.5 rounded-md border border-[var(--cg-border)] text-rose-400 hover:bg-rose-500/10"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Main content */}
+      {!active ? (
+        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-3">
+          <Languages className="w-10 h-10 text-[var(--cg-ink-muted)] opacity-35" />
+          <div className="text-sm font-semibold text-[var(--cg-ink)]">Dicionário de Idiomas</div>
+          <button
+            type="button"
+            onClick={handleCreateDictionary}
+            className="px-4 py-2 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium"
+          >
+            + Criar primeiro idioma
+          </button>
+        </div>
+      ) : (
+        <div className="flex-1 min-h-0 flex overflow-hidden relative">
+          {/* Spreadsheet Table */}
+          <div className="flex-1 overflow-auto">
+            <table className="w-full border-collapse text-xs">
+              <thead className="sticky top-0 z-10 bg-[var(--cg-surface)] border-b border-[var(--cg-border)] text-[11px] text-[var(--cg-ink-muted)]">
+                <tr>
+                  <th className="text-left px-2.5 py-2 font-semibold min-w-[140px]">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort('word')}
+                      className="inline-flex items-center gap-1 hover:text-[var(--cg-ink)]"
+                    >
+                      <span>Palavra / Termo</span>
+                      {sortField === 'word' &&
+                        (sortAsc ? <ArrowDownAZ className="w-3 h-3" /> : <ArrowUpAZ className="w-3 h-3" />)}
+                    </button>
+                  </th>
+                  <th className="text-left px-2.5 py-2 font-semibold min-w-[110px]">IPA</th>
+                  <th className="text-left px-2.5 py-2 font-semibold min-w-[125px]">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort('pos')}
+                      className="inline-flex items-center gap-1 hover:text-[var(--cg-ink)]"
+                    >
+                      <span>Classe</span>
+                    </button>
+                  </th>
+                  <th className="text-left px-2.5 py-2 font-semibold min-w-[130px]">Raiz / Etimologia</th>
+                  <th className="text-left px-2.5 py-2 font-semibold min-w-[170px]">
+                    <button
+                      type="button"
+                      onClick={() => toggleSort('translation')}
+                      className="inline-flex items-center gap-1 hover:text-[var(--cg-ink)]"
+                    >
+                      <span>Tradução / Significado</span>
+                    </button>
+                  </th>
+                  <th className="text-left px-2.5 py-2 font-semibold min-w-[180px]">Exemplo de Uso</th>
+                  <th className="text-left px-2.5 py-2 font-semibold min-w-[150px]">Notas</th>
+                  {(active.customColumns || []).map((col) => (
+                    <th key={col.id} className="text-left px-2.5 py-2 font-semibold min-w-[130px]">
+                      {col.label}
+                    </th>
+                  ))}
+                  <th className="w-9 px-2 py-2" aria-label="Ações" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--cg-border)]/70">
+                {filteredEntries.map((entry) => (
+                  <tr key={entry.id} className="hover:bg-white/[0.02] group">
+                    <td className="p-1">
+                      <input
+                        type="text"
+                        value={entry.word}
+                        onChange={(e) => handleUpdateEntry(entry.id, { word: e.target.value })}
+                        placeholder="termo"
+                        className="w-full px-2 py-1 rounded bg-transparent focus:bg-[var(--cg-surface)] border border-transparent focus:border-[var(--cg-accent)] font-semibold text-[var(--cg-ink)] focus:outline-none"
+                      />
+                    </td>
+                    <td className="p-1">
+                      <input
+                        type="text"
+                        value={entry.ipa}
+                        onChange={(e) => handleUpdateEntry(entry.id, { ipa: e.target.value })}
+                        placeholder="/.../"
+                        className="w-full px-2 py-1 rounded bg-transparent focus:bg-[var(--cg-surface)] border border-transparent focus:border-[var(--cg-accent)] font-mono text-[11px] text-[var(--cg-ink-muted)] focus:text-[var(--cg-ink)] focus:outline-none"
+                      />
+                    </td>
+                    <td className="p-1">
+                      <select
+                        value={entry.pos}
+                        onChange={(e) => handleUpdateEntry(entry.id, { pos: e.target.value })}
+                        aria-label={`Classe gramatical de ${entry.word || 'palavra'}`}
+                        className="w-full px-1.5 py-1 rounded bg-transparent focus:bg-[var(--cg-surface)] border border-transparent focus:border-[var(--cg-accent)] text-[var(--cg-ink)] focus:outline-none"
+                      >
+                        {POS_OPTIONS.map((p) => (
+                          <option key={p} value={p} className="bg-[#161B22]">
+                            {p}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="p-1">
+                      <input
+                        type="text"
+                        value={entry.root}
+                        onChange={(e) => handleUpdateEntry(entry.id, { root: e.target.value })}
+                        placeholder="raiz..."
+                        className="w-full px-2 py-1 rounded bg-transparent focus:bg-[var(--cg-surface)] border border-transparent focus:border-[var(--cg-accent)] text-[var(--cg-ink)] focus:outline-none"
+                      />
+                    </td>
+                    <td className="p-1">
+                      <input
+                        type="text"
+                        value={entry.translation}
+                        onChange={(e) => handleUpdateEntry(entry.id, { translation: e.target.value })}
+                        placeholder="significado..."
+                        className="w-full px-2 py-1 rounded bg-transparent focus:bg-[var(--cg-surface)] border border-transparent focus:border-[var(--cg-accent)] text-[var(--cg-ink)] focus:outline-none"
+                      />
+                    </td>
+                    <td className="p-1">
+                      <input
+                        type="text"
+                        value={entry.example}
+                        onChange={(e) => handleUpdateEntry(entry.id, { example: e.target.value })}
+                        placeholder="frase exemplo..."
+                        className="w-full px-2 py-1 rounded bg-transparent focus:bg-[var(--cg-surface)] border border-transparent focus:border-[var(--cg-accent)] italic text-[var(--cg-ink)] focus:outline-none"
+                      />
+                    </td>
+                    <td className="p-1">
+                      <input
+                        type="text"
+                        value={entry.notes}
+                        onChange={(e) => handleUpdateEntry(entry.id, { notes: e.target.value })}
+                        placeholder="notas..."
+                        className="w-full px-2 py-1 rounded bg-transparent focus:bg-[var(--cg-surface)] border border-transparent focus:border-[var(--cg-accent)] text-[var(--cg-ink-muted)] focus:text-[var(--cg-ink)] focus:outline-none"
+                      />
+                    </td>
+                    {(active.customColumns || []).map((col) => (
+                      <td key={col.id} className="p-1">
+                        <input
+                          type="text"
+                          value={entry.customValues?.[col.id] || ''}
+                          onChange={(e) => handleUpdateCustomCell(entry.id, col.id, e.target.value)}
+                          placeholder="..."
+                          className="w-full px-2 py-1 rounded bg-transparent focus:bg-[var(--cg-surface)] border border-transparent focus:border-[var(--cg-accent)] text-[var(--cg-ink)] focus:outline-none"
+                        />
+                      </td>
+                    ))}
+                    <td className="p-1 text-center">
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteEntry(entry.id)}
+                        aria-label={`Remover ${entry.word || 'palavra'}`}
+                        className="opacity-40 group-hover:opacity-100 p-1 rounded text-[var(--cg-ink-muted)] hover:text-rose-400"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+
+                {filteredEntries.length === 0 && (
+                  <tr>
+                    <td
+                      colSpan={8 + (active.customColumns?.length || 0)}
+                      className="py-10 text-center text-xs text-[var(--cg-ink-muted)]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleAddEntry()}
+                        className="px-3 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white text-xs font-medium"
+                      >
+                        + Adicionar primeira palavra
+                      </button>
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Slide-over Columns Customizer Drawer */}
+          {columnsDrawerOpen && (
+            <aside className="w-72 shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] p-3 overflow-y-auto space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-[var(--cg-ink)]">Colunas Extras</span>
+                <button
+                  type="button"
+                  onClick={() => setColumnsDrawerOpen(false)}
+                  aria-label="Fechar painel de colunas"
+                  className="p-1 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={newColLabel}
+                  onChange={(e) => setNewColLabel(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleAddColumn();
+                  }}
+                  placeholder="Ex.: Gênero, Dialeto..."
+                  className="flex-1 min-w-0 px-2 py-1 text-xs rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddColumn}
+                  className="px-2.5 py-1 rounded-md bg-[var(--cg-accent)] text-white text-xs font-medium shrink-0"
+                >
+                  +
+                </button>
+              </div>
+              <div className="space-y-1.5">
+                {(active.customColumns || []).map((col, idx) => (
+                  <div
+                    key={col.id}
+                    className="flex items-center gap-1 px-2 py-1.5 rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)]"
+                  >
+                    <input
+                      type="text"
+                      value={col.label}
+                      onChange={(e) =>
+                        updateActive((cur) => ({
+                          ...cur,
+                          customColumns: (cur.customColumns || []).map((c) =>
+                            c.id === col.id ? { ...c, label: e.target.value } : c
+                          ),
+                        }))
+                      }
+                      className="flex-1 min-w-0 text-xs bg-transparent text-[var(--cg-ink)] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => handleMoveColumn(idx, -1)}
+                      aria-label="Mover coluna à esquerda"
+                      className="p-0.5 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-30"
+                    >
+                      <ArrowLeft className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === (active.customColumns?.length || 0) - 1}
+                      onClick={() => handleMoveColumn(idx, 1)}
+                      aria-label="Mover coluna à direita"
+                      className="p-0.5 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-30"
+                    >
+                      <ArrowRight className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateActive((cur) => ({
+                          ...cur,
+                          customColumns: (cur.customColumns || []).filter((c) => c.id !== col.id),
+                        }))
+                      }
+                      aria-label={`Remover coluna ${col.label}`}
+                      className="p-0.5 text-rose-400 hover:text-rose-300"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <div className="pt-2 border-t border-[var(--cg-border)]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImportMode('md');
+                    importFileRef.current?.click();
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-md border border-[var(--cg-border)] bg-[var(--cg-bg)] hover:border-[var(--cg-accent)] text-xs text-[var(--cg-ink)]"
+                >
+                  Importar Tabela Markdown (.md)
+                </button>
+              </div>
+            </aside>
+          )}
+
+          {/* Slide-over Roots & Affixes Generator Drawer */}
+          {affixDrawerOpen && (
+            <aside className="w-80 shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] p-3 overflow-y-auto space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-[var(--cg-ink)] inline-flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-[var(--cg-accent-text)]" />
+                  Raízes & Afixos
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAffixDrawerOpen(false)}
+                  aria-label="Fechar gerador de afixos"
+                  className="p-1 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* Combiner */}
+              <div className="p-2.5 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] space-y-2">
+                <div className="text-[11px] font-semibold text-[var(--cg-ink-muted)]">
+                  Combinador Morfológico
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <select
+                    aria-label="Prefixo"
+                    value={genPrefixId}
+                    onChange={(e) => setGenPrefixId(e.target.value)}
+                    className="px-1.5 py-1 text-[11px] rounded bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                  >
+                    <option value="">Prefixo</option>
+                    {prefixes.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.form}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Raiz"
+                    value={genRootId}
+                    onChange={(e) => setGenRootId(e.target.value)}
+                    className="px-1.5 py-1 text-[11px] rounded bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                  >
+                    <option value="">Raiz*</option>
+                    {roots.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.form}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Sufixo"
+                    value={genSuffixId}
+                    onChange={(e) => setGenSuffixId(e.target.value)}
+                    className="px-1.5 py-1 text-[11px] rounded bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                  >
+                    <option value="">Sufixo</option>
+                    {suffixes.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.form}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {previewCombined && (
+                  <div className="p-2 rounded bg-[var(--cg-surface)] border border-[var(--cg-accent)]/30 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-[var(--cg-ink)]">
+                        {previewCombined.word}
+                      </span>
+                      {previewCombined.ipa && (
+                        <span className="text-[11px] font-mono text-[var(--cg-ink-muted)]">
+                          {previewCombined.ipa}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10px] text-[var(--cg-ink-muted)]">
+                      {previewCombined.etymology}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      <select
+                        value={genPos}
+                        onChange={(e) => setGenPos(e.target.value)}
+                        className="px-1.5 py-1 text-[11px] rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                      >
+                        {POS_OPTIONS.map((p) => (
+                          <option key={p} value={p}>
+                            {p}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        value={genTranslation}
+                        onChange={(e) => setGenTranslation(e.target.value)}
+                        placeholder={previewCombined.autoMeaning || 'Tradução...'}
+                        className="px-1.5 py-1 text-[11px] rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleAddEntry({
+                          word: previewCombined.word,
+                          ipa: previewCombined.ipa,
+                          pos: genPos,
+                          root: previewCombined.etymology,
+                          translation: genTranslation.trim() || previewCombined.autoMeaning,
+                        });
+                        setGenTranslation('');
+                        onNotify?.(`"${previewCombined.word}" inserida na tabela.`);
+                      }}
+                      className="w-full py-1 rounded bg-[var(--cg-accent)] text-white text-[11px] font-medium"
+                    >
+                      Inserir na Tabela
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Add Morpheme */}
+              <div className="space-y-2">
+                <div className="text-[11px] font-semibold text-[var(--cg-ink-muted)]">
+                  Cadastrar Morfema
+                </div>
+                <div className="grid grid-cols-3 gap-1">
+                  {(['prefix', 'root', 'suffix'] as const).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setNewAffixKind(k)}
+                      className={`py-1 rounded text-[10px] font-medium border ${
+                        newAffixKind === k
+                          ? 'bg-[var(--cg-accent)] text-white border-[var(--cg-accent)]'
+                          : 'bg-[var(--cg-bg)] border-[var(--cg-border)] text-[var(--cg-ink-muted)]'
+                      }`}
+                    >
+                      {k === 'prefix' ? 'Prefixo' : k === 'root' ? 'Raiz' : 'Sufixo'}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="text"
+                    value={newAffixForm}
+                    onChange={(e) => setNewAffixForm(e.target.value)}
+                    placeholder="Forma (ex: vel-)"
+                    className="px-2 py-1 text-xs rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                  />
+                  <input
+                    type="text"
+                    value={newAffixIpa}
+                    onChange={(e) => setNewAffixIpa(e.target.value)}
+                    placeholder="IPA (ex: vel)"
+                    className="px-2 py-1 text-xs font-mono rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                  />
+                </div>
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={newAffixMeaning}
+                    onChange={(e) => setNewAffixMeaning(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleAddAffix();
+                    }}
+                    placeholder="Significado..."
+                    className="flex-1 min-w-0 px-2 py-1 text-xs rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddAffix}
+                    className="px-2.5 py-1 rounded bg-[var(--cg-accent)] text-white text-xs font-medium shrink-0"
+                  >
+                    Salvar
+                  </button>
+                </div>
+              </div>
+
+              {/* Saved Affixes List */}
+              <div className="space-y-1">
+                {(active.affixes || []).map((af) => (
+                  <div
+                    key={af.id}
+                    className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[11px]"
+                  >
+                    <div className="min-w-0 truncate">
+                      <span className="font-mono text-[9px] uppercase text-[var(--cg-accent-text)] mr-1.5">
+                        {af.kind === 'prefix' ? 'PRE' : af.kind === 'root' ? 'RAIZ' : 'SUF'}
+                      </span>
+                      <span className="font-semibold text-[var(--cg-ink)]">{af.form}</span>
+                      {af.meaning && (
+                        <span className="text-[var(--cg-ink-muted)] ml-1.5">— {af.meaning}</span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateActive((cur) => ({
+                          ...cur,
+                          affixes: (cur.affixes || []).filter((x) => x.id !== af.id),
+                        }))
+                      }
+                      aria-label={`Remover afixo ${af.form}`}
+                      className="text-[var(--cg-ink-muted)] hover:text-rose-400 shrink-0"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </aside>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

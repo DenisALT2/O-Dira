@@ -16,7 +16,17 @@ import {
   type Timestamp,
 } from 'firebase/firestore';
 import type { ArtModuleId, CasualGameId } from '../types/vault';
-import { db, handleFirestoreError, OperationType } from './firebaseClient';
+import { deepSanitizeVault } from '../utils/assetUrlSanitizer';
+import {
+  db,
+  FIRESTORE_QUOTA_WARNING,
+  guardFirestoreWrite,
+  handleFirestoreError,
+  isFirestoreCircuitOpen,
+  isFirestoreQuotaError,
+  OperationType,
+  tripFirestoreCircuit,
+} from './firebaseClient';
 
 export interface GlobalChatMessage {
   id: string;
@@ -49,6 +59,8 @@ export interface GlobalGameInvite {
   updatedAt?: Timestamp | null;
 }
 
+const syncedChatProfileUids = new Set<string>();
+
 function clampStr(value: string | undefined | null, maxLen: number): string {
   if (!value) return '';
   return value.trim().slice(0, maxLen);
@@ -65,7 +77,9 @@ function safePhotoUrl(user: User): string {
 }
 
 export async function syncChatUserProfile(user: User): Promise<void> {
-  if (!user?.uid) return;
+  if (!user?.uid || isFirestoreCircuitOpen()) return;
+  if (syncedChatProfileUids.has(user.uid)) return;
+
   const uid = user.uid;
   const userPath = `users/${uid}`;
   const privatePath = `users/${uid}/private/info`;
@@ -74,52 +88,64 @@ export async function syncChatUserProfile(user: User): Promise<void> {
   const photoURL = safePhotoUrl(user);
   const email = clampStr(user.email, 200);
 
-  try {
-    const publicRef = doc(db, 'users', uid);
-    const snap = await getDoc(publicRef);
-    if (snap.exists()) {
-      await updateDoc(publicRef, {
-        displayName,
-        photoURL,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await setDoc(publicRef, {
-        uid,
-        displayName,
-        photoURL,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, userPath);
-  }
+  const pubOk = await guardFirestoreWrite(
+    async () => {
+      const publicRef = doc(db, 'users', uid);
+      const snap = await getDoc(publicRef);
+      if (snap.exists()) {
+        await updateDoc(publicRef, {
+          displayName,
+          photoURL,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(publicRef, {
+          uid,
+          displayName,
+          photoURL,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      return true;
+    },
+    (error) => handleFirestoreError(error, OperationType.WRITE, userPath)
+  );
 
-  try {
-    const privRef = doc(db, 'users', uid, 'private', 'info');
-    const privSnap = await getDoc(privRef);
-    if (privSnap.exists()) {
-      await updateDoc(privRef, {
-        email,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await setDoc(privRef, {
-        uid,
-        email,
-        updatedAt: serverTimestamp(),
-      });
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, privatePath);
-  }
+  if (!pubOk || isFirestoreCircuitOpen()) return;
+
+  await guardFirestoreWrite(
+    async () => {
+      const privRef = doc(db, 'users', uid, 'private', 'info');
+      const privSnap = await getDoc(privRef);
+      if (privSnap.exists()) {
+        await updateDoc(privRef, {
+          email,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(privRef, {
+          uid,
+          email,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      return true;
+    },
+    (error) => handleFirestoreError(error, OperationType.WRITE, privatePath)
+  );
+
+  syncedChatProfileUids.add(uid);
 }
 
 export function subscribeGlobalMessages(
   onData: (messages: GlobalChatMessage[]) => void,
   onError?: (err: Error) => void
 ): () => void {
+  if (isFirestoreCircuitOpen()) {
+    onError?.(new Error(FIRESTORE_QUOTA_WARNING));
+    return () => undefined;
+  }
   const colPath = 'chat_messages';
   const q = query(
     collection(db, colPath),
@@ -130,13 +156,20 @@ export function subscribeGlobalMessages(
   return onSnapshot(
     q,
     (snapshot) => {
-      const list: GlobalChatMessage[] = snapshot.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<GlobalChatMessage, 'id'>),
-      }));
+      const list: GlobalChatMessage[] = snapshot.docs.map((d) =>
+        deepSanitizeVault({
+          id: d.id,
+          ...(d.data() as Omit<GlobalChatMessage, 'id'>),
+        })
+      );
       onData(list);
     },
     (error) => {
+      if (isFirestoreQuotaError(error)) {
+        tripFirestoreCircuit(error);
+        onError?.(new Error(FIRESTORE_QUOTA_WARNING));
+        return;
+      }
       try {
         handleFirestoreError(error, OperationType.LIST, colPath);
       } catch (wrapped) {
@@ -150,6 +183,10 @@ export function subscribeGameInvites(
   onData: (invites: GlobalGameInvite[]) => void,
   onError?: (err: Error) => void
 ): () => void {
+  if (isFirestoreCircuitOpen()) {
+    onError?.(new Error(FIRESTORE_QUOTA_WARNING));
+    return () => undefined;
+  }
   const colPath = 'game_invites';
   const q = query(
     collection(db, colPath),
@@ -160,13 +197,20 @@ export function subscribeGameInvites(
   return onSnapshot(
     q,
     (snapshot) => {
-      const list: GlobalGameInvite[] = snapshot.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<GlobalGameInvite, 'id'>),
-      }));
+      const list: GlobalGameInvite[] = snapshot.docs.map((d) =>
+        deepSanitizeVault({
+          id: d.id,
+          ...(d.data() as Omit<GlobalGameInvite, 'id'>),
+        })
+      );
       onData(list);
     },
     (error) => {
+      if (isFirestoreQuotaError(error)) {
+        tripFirestoreCircuit(error);
+        onError?.(new Error(FIRESTORE_QUOTA_WARNING));
+        return;
+      }
       try {
         handleFirestoreError(error, OperationType.LIST, colPath);
       } catch (wrapped) {
@@ -179,20 +223,24 @@ export function subscribeGameInvites(
 export async function sendChatText(user: User, text: string): Promise<void> {
   const cleanText = clampStr(text, 2000);
   if (!cleanText) return;
-  const colPath = 'chat_messages';
-  try {
-    await addDoc(collection(db, colPath), {
-      roomId: 'global',
-      senderId: user.uid,
-      senderName: safeDisplayName(user),
-      senderPhoto: safePhotoUrl(user),
-      kind: 'text',
-      text: cleanText,
-      createdAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, colPath);
+  if (isFirestoreCircuitOpen()) {
+    throw new Error(FIRESTORE_QUOTA_WARNING);
   }
+  const colPath = 'chat_messages';
+  await guardFirestoreWrite(
+    async () => {
+      await addDoc(collection(db, colPath), {
+        roomId: 'global',
+        senderId: user.uid,
+        senderName: safeDisplayName(user),
+        senderPhoto: safePhotoUrl(user),
+        kind: 'text',
+        text: cleanText,
+        createdAt: serverTimestamp(),
+      });
+    },
+    (error) => handleFirestoreError(error, OperationType.CREATE, colPath)
+  );
 }
 
 export async function sendChatAttachment(
@@ -205,6 +253,9 @@ export async function sendChatAttachment(
     attachmentDataUrl?: string;
   }
 ): Promise<void> {
+  if (isFirestoreCircuitOpen()) {
+    throw new Error(FIRESTORE_QUOTA_WARNING);
+  }
   const colPath = 'chat_messages';
   const safeName = clampStr(input.attachmentName, 140) || 'Arquivo compartilhado';
   const safeModule = clampStr(input.attachmentModule, 40) || 'visual';
@@ -227,11 +278,12 @@ export async function sendChatAttachment(
   if (safeSummary) payload.attachmentSummary = safeSummary;
   if (safeDataUrl) payload.attachmentDataUrl = safeDataUrl;
 
-  try {
-    await addDoc(collection(db, colPath), payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, colPath);
-  }
+  await guardFirestoreWrite(
+    async () => {
+      await addDoc(collection(db, colPath), payload);
+    },
+    (error) => handleFirestoreError(error, OperationType.CREATE, colPath)
+  );
 }
 
 export async function sendGameInvite(
@@ -240,80 +292,99 @@ export async function sendGameInvite(
   gameLabel: string,
   note?: string
 ): Promise<string> {
+  if (isFirestoreCircuitOpen()) {
+    throw new Error(FIRESTORE_QUOTA_WARNING);
+  }
   const invitesPath = 'game_invites';
   const messagesPath = 'chat_messages';
   const cleanLabel = clampStr(gameLabel, 60) || gameId;
   const hostName = safeDisplayName(user);
-  let inviteId = '';
 
-  try {
-    const inviteRef = await addDoc(collection(db, invitesPath), {
-      roomId: 'global',
-      gameId,
-      gameLabel: cleanLabel,
-      hostId: user.uid,
-      hostName,
-      guestId: '',
-      guestName: '',
-      status: 'open',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    inviteId = inviteRef.id;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, invitesPath);
-  }
+  const inviteId =
+    (await guardFirestoreWrite(
+      async () => {
+        const inviteRef = await addDoc(collection(db, invitesPath), {
+          roomId: 'global',
+          gameId,
+          gameLabel: cleanLabel,
+          hostId: user.uid,
+          hostName,
+          guestId: '',
+          guestName: '',
+          status: 'open',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return inviteRef.id;
+      },
+      (error) => handleFirestoreError(error, OperationType.CREATE, invitesPath)
+    )) || '';
 
-  try {
-    await addDoc(collection(db, messagesPath), {
-      roomId: 'global',
-      senderId: user.uid,
-      senderName: hostName,
-      senderPhoto: safePhotoUrl(user),
-      kind: 'game_invite',
-      text: clampStr(note || `Convidou para jogar ${cleanLabel}!`, 2000),
-      inviteId,
-      inviteGameId: gameId,
-      createdAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, messagesPath);
-  }
+  if (!inviteId || isFirestoreCircuitOpen()) return inviteId;
+
+  await guardFirestoreWrite(
+    async () => {
+      await addDoc(collection(db, messagesPath), {
+        roomId: 'global',
+        senderId: user.uid,
+        senderName: hostName,
+        senderPhoto: safePhotoUrl(user),
+        kind: 'game_invite',
+        text: clampStr(note || `Convidou para jogar ${cleanLabel}!`, 2000),
+        inviteId,
+        inviteGameId: gameId,
+        createdAt: serverTimestamp(),
+      });
+    },
+    (error) => handleFirestoreError(error, OperationType.CREATE, messagesPath)
+  );
 
   return inviteId;
 }
 
 export async function acceptGameInvite(inviteId: string, user: User): Promise<void> {
-  const path = `game_invites/${inviteId}`;
-  try {
-    await updateDoc(doc(db, 'game_invites', inviteId), {
-      guestId: user.uid,
-      guestName: safeDisplayName(user),
-      status: 'accepted',
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
+  if (isFirestoreCircuitOpen()) {
+    throw new Error(FIRESTORE_QUOTA_WARNING);
   }
+  const path = `game_invites/${inviteId}`;
+  await guardFirestoreWrite(
+    async () => {
+      await updateDoc(doc(db, 'game_invites', inviteId), {
+        guestId: user.uid,
+        guestName: safeDisplayName(user),
+        status: 'accepted',
+        updatedAt: serverTimestamp(),
+      });
+    },
+    (error) => handleFirestoreError(error, OperationType.UPDATE, path)
+  );
 }
 
 export async function cancelGameInvite(inviteId: string): Promise<void> {
-  const path = `game_invites/${inviteId}`;
-  try {
-    await updateDoc(doc(db, 'game_invites', inviteId), {
-      status: 'cancelled',
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
+  if (isFirestoreCircuitOpen()) {
+    throw new Error(FIRESTORE_QUOTA_WARNING);
   }
+  const path = `game_invites/${inviteId}`;
+  await guardFirestoreWrite(
+    async () => {
+      await updateDoc(doc(db, 'game_invites', inviteId), {
+        status: 'cancelled',
+        updatedAt: serverTimestamp(),
+      });
+    },
+    (error) => handleFirestoreError(error, OperationType.UPDATE, path)
+  );
 }
 
 export async function deleteChatMessage(messageId: string): Promise<void> {
-  const path = `chat_messages/${messageId}`;
-  try {
-    await deleteDoc(doc(db, 'chat_messages', messageId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
+  if (isFirestoreCircuitOpen()) {
+    throw new Error(FIRESTORE_QUOTA_WARNING);
   }
+  const path = `chat_messages/${messageId}`;
+  await guardFirestoreWrite(
+    async () => {
+      await deleteDoc(doc(db, 'chat_messages', messageId));
+    },
+    (error) => handleFirestoreError(error, OperationType.DELETE, path)
+  );
 }

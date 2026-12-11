@@ -54,6 +54,11 @@ import { ART_MODULES } from '../../data/workspaceFormats';
 import { canRestore3DFromGalleryItem } from '../../utils/visualLogic';
 import { deleteBlob, getBlob, saveBlob, triggerBlobDownload } from '../../store/blobDb';
 import {
+  downloadVisualMediaFromDrive,
+  hasDriveConnection,
+  uploadVisualMediaToDrive,
+} from '../../services/driveService';
+import {
   ensureGalleryFolderPath,
   isSupportedGalleryFile,
 } from '../../utils/workspaceExtrasLogic';
@@ -484,6 +489,30 @@ export function GalleryView({
               ? `"${createdItems[0].name}" adicionado à galeria.`
               : `${createdItems.length} arquivo(s) importado(s) preservando pastas.`
           );
+
+          if (hasDriveConnection() && toUpload.length > 0) {
+            void (async () => {
+              for (const entry of toUpload) {
+                try {
+                  const uploaded = await uploadVisualMediaToDrive({
+                    fileName: entry.name,
+                    blob: entry.file,
+                    blobId: entry.blobId,
+                  });
+                  if (uploaded?.driveFileId) {
+                    onUpdateData((prev) => ({
+                      ...prev,
+                      items: prev.items.map((it) =>
+                        it.id === entry.itemId ? { ...it, driveFileId: uploaded.driveFileId } : it
+                      ),
+                    }));
+                  }
+                } catch {
+                  // Keep local IndexedDB copy safely
+                }
+              }
+            })();
+          }
         }
       } finally {
         setUploading(null);
@@ -1595,7 +1624,15 @@ function GalleryLightbox({
     let url: string | null = null;
     setLoading(true);
     (async () => {
-      const blob = await getBlob(item.blobId);
+      let blob = await getBlob(item.blobId);
+      if (!blob && item.driveFileId && hasDriveConnection()) {
+        blob = await downloadVisualMediaFromDrive({
+          driveFileId: item.driveFileId,
+          blobId: item.blobId,
+          fileName: item.name,
+          mimeType: item.mimeType,
+        });
+      }
       if (active && blob) {
         url = URL.createObjectURL(blob);
         setObjectUrl(url);
@@ -1610,7 +1647,7 @@ function GalleryLightbox({
       active = false;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [item.blobId, item.thumbDataUrl]);
+  }, [item.blobId, item.driveFileId, item.mimeType, item.name, item.thumbDataUrl]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1625,7 +1662,15 @@ function GalleryLightbox({
   }, [hasNext, hasPrev, onClose, onNext, onPrev]);
 
   const handleDownload = async () => {
-    const blob = await getBlob(item.blobId);
+    let blob = await getBlob(item.blobId);
+    if (!blob && item.driveFileId && hasDriveConnection()) {
+      blob = await downloadVisualMediaFromDrive({
+        driveFileId: item.driveFileId,
+        blobId: item.blobId,
+        fileName: item.name,
+        mimeType: item.mimeType,
+      });
+    }
     if (blob) triggerBlobDownload(item.name, blob);
   };
 

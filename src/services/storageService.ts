@@ -30,7 +30,7 @@ import {
 import { pruneOrphanBlobs } from '../store/blobDb';
 import { triggerFileDownload } from '../store/vaultDb';
 import { todayIsoDate } from '../utils/vaultLogic';
-import { sanitizeAssetUrl } from '../utils/assetUrlSanitizer';
+import { deepSanitizeVault, sanitizeAssetUrl } from '../utils/assetUrlSanitizer';
 
 export {
   clearLocalVaultStorage,
@@ -75,6 +75,8 @@ export {
 
 export {
   BLOCKED_ASSET_URL_EVENT,
+  containsBlockedLocalPathString,
+  deepSanitizeVault,
   isBlockedLocalFileUrl,
   LOCAL_FILE_URL_WARNING,
   sanitizeAssetUrl,
@@ -92,7 +94,8 @@ export function createWorkspaceStudioData(
   };
 }
 
-export function normalizeLoadedVault(raw: VaultDatabase): VaultDatabase {
+export function normalizeLoadedVault(rawInput: VaultDatabase): VaultDatabase {
+  const raw = deepSanitizeVault(rawInput);
   const universes = Array.isArray(raw.universes) ? raw.universes : [];
   const nextVisual: Record<string, VisualWorkspaceData> = {};
   const nextMusic: Record<string, MusicWorkspaceData> = {};
@@ -146,6 +149,14 @@ export function normalizeLoadedVault(raw: VaultDatabase): VaultDatabase {
           loc.coverImage ? { ...loc, coverImage: sanitizeAssetUrl(loc.coverImage) || undefined } : loc
         )
       : [],
+    worldBibleEntries: Array.isArray(raw.worldBibleEntries)
+      ? raw.worldBibleEntries.map((entry) =>
+          entry.coverImage
+            ? { ...entry, coverImage: sanitizeAssetUrl(entry.coverImage) || undefined }
+            : entry
+        )
+      : [],
+    conlangDictionaries: Array.isArray(raw.conlangDictionaries) ? raw.conlangDictionaries : [],
     characterAvatars: Array.isArray(raw.characterAvatars) ? raw.characterAvatars : [],
     notes: Array.isArray(raw.notes)
       ? raw.notes.map((n) => ({

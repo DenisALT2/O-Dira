@@ -1,0 +1,1288 @@
+import JSZip from 'jszip';
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import type {
+  BlockType,
+  ConlangCustomColumn,
+  ConlangDictionary,
+  ConlangEntry,
+  MapCustomLayer,
+  NoteBlock,
+  VaultNote,
+  WorldMap,
+} from '../types/vault';
+import { escapeXml } from './craftLogic';
+
+// --- 1. Continuous Google Docs Editor HTML <-> NoteBlock[] ---
+
+export function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export function sanitizeInlineHtml(rawHtml: string): string {
+  if (!rawHtml) return '';
+  // Strip unsafe tags/attributes while preserving b/strong/i/em/u/s/mark/code/span/br
+  return rawHtml
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(['"])[\s\S]*?\1/gi, '')
+    .replace(/javascript:/gi, '')
+    .replace(/<(?!\/?(?:b|strong|i|em|u|s|strike|mark|code|br|span)\b)[^>]+>/gi, '');
+}
+
+export function inlineMarkdownToHtml(text: string): string {
+  let out = escapeHtmlAttr(text || '');
+  out = out.replace(/`([^`]+)`/g, '<code class="wc-inline-code">$1</code>');
+  out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+  out = out.replace(/==([^=]+)==/g, '<mark class="wc-highlight">$1</mark>');
+  out = out.replace(/\[\[([^\]]+)\]\]/g, '<span class="wc-wikilink">[[$1]]</span>');
+  return out;
+}
+
+export function htmlToPlainText(html: string): string {
+  return (html || '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'");
+}
+
+export function blocksToEditorHtml(blocks: NoteBlock[]): string {
+  if (!blocks || blocks.length === 0) {
+    return '<p data-block-type="paragraph"><br></p>';
+  }
+
+  const chunks: string[] = [];
+  let i = 0;
+
+  while (i < blocks.length) {
+    const b = blocks[i];
+    const alignAttr = b.align && b.align !== 'left' ? ` data-align="${b.align}" style="text-align:${b.align}"` : '';
+    const idAttr = ` data-block-id="${escapeHtmlAttr(b.id)}"`;
+    const innerHtml = b.html ? sanitizeInlineHtml(b.html) : inlineMarkdownToHtml(b.content);
+    const body = innerHtml.trim() ? innerHtml : '<br>';
+
+    if (b.type === 'bullet' || b.type === 'numbered') {
+      const listTag = b.type === 'numbered' ? 'ol' : 'ul';
+      const items: string[] = [];
+      while (i < blocks.length && blocks[i].type === b.type) {
+        const liBlock = blocks[i];
+        const liId = ` data-block-id="${escapeHtmlAttr(liBlock.id)}"`;
+        const liInner = liBlock.html
+          ? sanitizeInlineHtml(liBlock.html)
+          : inlineMarkdownToHtml(liBlock.content);
+        items.push(`<li${liId} data-block-type="${liBlock.type}">${liInner.trim() ? liInner : '<br>'}</li>`);
+        i += 1;
+      }
+      chunks.push(`<${listTag} class="wc-list-${b.type}">${items.join('')}</${listTag}>`);
+      continue;
+    }
+
+    if (b.type === 'h1' || b.type === 'h2' || b.type === 'h3') {
+      chunks.push(`<${b.type}${idAttr} data-block-type="${b.type}"${alignAttr}>${body}</${b.type}>`);
+    } else if (b.type === 'quote') {
+      chunks.push(`<blockquote${idAttr} data-block-type="quote"${alignAttr}>${body}</blockquote>`);
+    } else if (b.type === 'callout') {
+      chunks.push(`<div${idAttr} data-block-type="callout" class="wc-callout"${alignAttr}>${body}</div>`);
+    } else if (b.type === 'code') {
+      chunks.push(`<pre${idAttr} data-block-type="code" class="wc-code"><code>${escapeHtmlAttr(b.content || '') || '<br>'}</code></pre>`);
+    } else if (b.type === 'task') {
+      const checkedAttr = b.checked ? ' data-checked="true"' : ' data-checked="false"';
+      chunks.push(`<div${idAttr} data-block-type="task"${checkedAttr} class="wc-task-line"${alignAttr}>${body}</div>`);
+    } else if (b.type === 'divider') {
+      chunks.push(`<hr${idAttr} data-block-type="divider" class="wc-divider"/>`);
+    } else if (b.type === 'table' && b.tableData && b.tableData.length > 0) {
+      const rows = b.tableData
+        .map((row, rIdx) => {
+          const cells = row
+            .map((cell) => (rIdx === 0 ? `<th>${escapeHtmlAttr(cell)}</th>` : `<td>${escapeHtmlAttr(cell)}</td>`))
+            .join('');
+          return `<tr>${cells}</tr>`;
+        })
+        .join('');
+      chunks.push(`<table${idAttr} data-block-type="table" class="wc-table"><tbody>${rows}</tbody></table>`);
+    } else {
+      chunks.push(`<p${idAttr} data-block-type="paragraph"${alignAttr}>${body}</p>`);
+    }
+
+    i += 1;
+  }
+
+  return chunks.join('');
+}
+
+export function parseDomContainerToBlocks(
+  rootElement: HTMLElement,
+  generateBlockId: () => string,
+  previousBlocks: NoteBlock[] = []
+): NoteBlock[] {
+  const prevMap = new Map(previousBlocks.map((b) => [b.id, b]));
+  const result: NoteBlock[] = [];
+
+  const pushNodeBlock = (el: HTMLElement, forcedType?: BlockType) => {
+    const tag = el.tagName.toLowerCase();
+    const attrType = el.getAttribute('data-block-type') as BlockType | null;
+    const type: BlockType =
+      forcedType ||
+      attrType ||
+      (tag === 'h1'
+        ? 'h1'
+        : tag === 'h2'
+        ? 'h2'
+        : tag === 'h3'
+        ? 'h3'
+        : tag === 'blockquote'
+        ? 'quote'
+        : tag === 'pre'
+        ? 'code'
+        : tag === 'hr'
+        ? 'divider'
+        : tag === 'table'
+        ? 'table'
+        : 'paragraph');
+
+    const existingId = el.getAttribute('data-block-id') || '';
+    const id = existingId || generateBlockId();
+    const prev = prevMap.get(id);
+
+    const rawAlign = el.getAttribute('data-align') || el.style?.textAlign;
+    const align: 'left' | 'center' | 'right' | undefined =
+      rawAlign === 'center' || rawAlign === 'right' || rawAlign === 'left' ? rawAlign : prev?.align;
+
+    if (type === 'divider') {
+      result.push({
+        id,
+        type: 'divider',
+        content: '',
+        indent: 0,
+      });
+      return;
+    }
+
+    if (type === 'table') {
+      const tableData: string[][] = [];
+      const rows = el.querySelectorAll('tr');
+      rows.forEach((tr) => {
+        const rowCells: string[] = [];
+        tr.querySelectorAll('th, td').forEach((cell) => {
+          rowCells.push((cell.textContent || '').trim());
+        });
+        if (rowCells.length > 0) tableData.push(rowCells);
+      });
+      result.push({
+        id,
+        type: 'table',
+        content: '',
+        indent: 0,
+        tableData: tableData.length > 0 ? tableData : prev?.tableData || [['Coluna 1', 'Coluna 2'], ['', '']],
+      });
+      return;
+    }
+
+    const html = sanitizeInlineHtml(el.innerHTML);
+    const plain = htmlToPlainText(html).replace(/\u00a0/g, ' ');
+
+    result.push({
+      id,
+      type,
+      content: plain,
+      html,
+      align,
+      indent: prev?.indent ?? 0,
+      checked: type === 'task' ? el.getAttribute('data-checked') === 'true' : undefined,
+      language: prev?.language,
+    });
+  };
+
+  Array.from(rootElement.childNodes).forEach((child) => {
+    if (child.nodeType === 3) {
+      const txt = (child.textContent || '').trim();
+      if (txt) {
+        result.push({
+          id: generateBlockId(),
+          type: 'paragraph',
+          content: txt,
+          html: escapeHtmlAttr(txt),
+          indent: 0,
+        });
+      }
+      return;
+    }
+    if (child.nodeType !== 1) return;
+    const el = child as HTMLElement;
+    const tag = el.tagName.toLowerCase();
+    if (tag === 'ul' || tag === 'ol') {
+      const listType: BlockType = tag === 'ol' ? 'numbered' : 'bullet';
+      Array.from(el.children).forEach((li) => {
+        if (li.tagName.toLowerCase() === 'li') {
+          pushNodeBlock(li as HTMLElement, listType);
+        }
+      });
+      return;
+    }
+    pushNodeBlock(el);
+  });
+
+  if (result.length === 0) {
+    result.push({
+      id: previousBlocks[0]?.id || generateBlockId(),
+      type: 'paragraph',
+      content: '',
+      html: '',
+      indent: 0,
+    });
+  }
+
+  return result;
+}
+
+// --- 2. Editorial Compiler (Markdown, DOCX, PDF) ---
+
+export interface CompiledManuscriptOptions {
+  bookTitle: string;
+  author: string;
+  includeToc: boolean;
+  includeMetadataFrontmatter?: boolean;
+  chapters: VaultNote[];
+}
+
+export function compileChaptersToMarkdown(options: CompiledManuscriptOptions): string {
+  const { bookTitle, author, includeToc, includeMetadataFrontmatter = true, chapters } = options;
+  const lines: string[] = [];
+
+  if (includeMetadataFrontmatter) {
+    lines.push('---');
+    lines.push(`title: "${(bookTitle || 'Obra Compilada').replace(/"/g, '\\"')}"`);
+    if (author) lines.push(`author: "${author.replace(/"/g, '\\"')}"`);
+    lines.push(`chapters: ${chapters.length}`);
+    lines.push(`compiled_at: "${new Date().toISOString()}"`);
+    lines.push('---', '');
+  }
+
+  lines.push(`# ${bookTitle || 'Obra Compilada'}`);
+  if (author) lines.push(`*Por ${author}*`);
+  lines.push('');
+
+  if (includeToc && chapters.length > 1) {
+    lines.push('## Sumário');
+    chapters.forEach((ch, idx) => {
+      lines.push(`${idx + 1}. [[${ch.title || `Capítulo ${idx + 1}`}]]`);
+    });
+    lines.push('', '---', '');
+  }
+
+  chapters.forEach((ch, idx) => {
+    if (idx > 0) lines.push('', '---', '');
+    lines.push(`## ${ch.title || `Capítulo ${idx + 1}`}`, '');
+    if (ch.summary?.trim()) {
+      lines.push(`> ${ch.summary.trim()}`, '');
+    }
+    for (const b of ch.blocks || []) {
+      const content = (b.content || '').trimEnd();
+      if (b.type === 'h1') lines.push(`### ${content}`);
+      else if (b.type === 'h2') lines.push(`#### ${content}`);
+      else if (b.type === 'h3') lines.push(`##### ${content}`);
+      else if (b.type === 'quote' || b.type === 'callout') lines.push(`> ${content}`);
+      else if (b.type === 'bullet') lines.push(`${'  '.repeat(b.indent || 0)}- ${content}`);
+      else if (b.type === 'numbered') lines.push(`${'  '.repeat(b.indent || 0)}1. ${content}`);
+      else if (b.type === 'task') lines.push(`- [${b.checked ? 'x' : ' '}] ${content}`);
+      else if (b.type === 'code') lines.push('```', content, '```');
+      else if (b.type === 'divider') lines.push('---');
+      else if (b.type === 'table' && b.tableData && b.tableData.length > 0) {
+        const header = b.tableData[0] || [];
+        lines.push(`| ${header.join(' | ')} |`);
+        lines.push(`| ${header.map(() => '---').join(' | ')} |`);
+        b.tableData.slice(1).forEach((row) => lines.push(`| ${row.join(' | ')} |`));
+      } else if (content) {
+        lines.push(content);
+      }
+      lines.push('');
+    }
+  });
+
+  return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+}
+
+export async function compileChaptersToDocxBlob(options: CompiledManuscriptOptions): Promise<Blob> {
+  const { bookTitle, author, includeToc, chapters } = options;
+  const paras: string[] = [];
+
+  const makeRun = (
+    text: string,
+    opts?: { bold?: boolean; italic?: boolean; size?: number; color?: string }
+  ) => {
+    const rPr: string[] = [];
+    if (opts?.bold) rPr.push('<w:b/>');
+    if (opts?.italic) rPr.push('<w:i/>');
+    if (opts?.size) rPr.push(`<w:sz w:val="${opts.size * 2}"/><w:szCs w:val="${opts.size * 2}"/>`);
+    if (opts?.color) rPr.push(`<w:color w:val="${opts.color.replace('#', '')}"/>`);
+    return `<w:r>${rPr.length ? `<w:rPr>${rPr.join('')}</w:rPr>` : ''}<w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r>`;
+  };
+
+  // Title page
+  paras.push(
+    `<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="2400" w:after="240"/></w:pPr>${makeRun(
+      bookTitle || 'Obra Compilada',
+      { bold: true, size: 28 }
+    )}</w:p>`
+  );
+  if (author) {
+    paras.push(
+      `<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="600"/></w:pPr>${makeRun(author, {
+        italic: true,
+        size: 14,
+        color: '555555',
+      })}</w:p>`
+    );
+  }
+  paras.push(`<w:p><w:r><w:br w:type="page"/></w:r></w:p>`);
+
+  if (includeToc && chapters.length > 1) {
+    paras.push(
+      `<w:p><w:pPr><w:spacing w:after="200"/></w:pPr>${makeRun('Sumário', { bold: true, size: 18 })}</w:p>`
+    );
+    chapters.forEach((ch, idx) => {
+      paras.push(
+        `<w:p><w:pPr><w:spacing w:after="80"/></w:pPr>${makeRun(
+          `${idx + 1}. ${ch.title || `Capítulo ${idx + 1}`}`,
+          { size: 12 }
+        )}</w:p>`
+      );
+    });
+    paras.push(`<w:p><w:r><w:br w:type="page"/></w:r></w:p>`);
+  }
+
+  chapters.forEach((ch, idx) => {
+    if (idx > 0) {
+      paras.push(`<w:p><w:r><w:br w:type="page"/></w:r></w:p>`);
+    }
+    paras.push(
+      `<w:p><w:pPr><w:spacing w:before="120" w:after="240"/></w:pPr>${makeRun(
+        ch.title || `Capítulo ${idx + 1}`,
+        { bold: true, size: 18 }
+      )}</w:p>`
+    );
+    for (const b of ch.blocks || []) {
+      const clean = (b.content || '').replace(/\*\*(.*?)\*\*/g, '$1').replace(/\*(.*?)\*/g, '$1');
+      if (b.type === 'divider') {
+        paras.push(
+          `<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="CCCCCC"/></w:pBdr></w:pPr></w:p>`
+        );
+      } else if (b.type === 'h1' || b.type === 'h2' || b.type === 'h3') {
+        const size = b.type === 'h1' ? 15 : b.type === 'h2' ? 13 : 12;
+        paras.push(
+          `<w:p><w:pPr><w:spacing w:before="200" w:after="100"/></w:pPr>${makeRun(clean, {
+            bold: true,
+            size,
+          })}</w:p>`
+        );
+      } else if (b.type === 'quote' || b.type === 'callout') {
+        paras.push(
+          `<w:p><w:pPr><w:ind w:left="480"/><w:spacing w:after="120"/></w:pPr>${makeRun(clean, {
+            italic: true,
+            size: 11,
+            color: '444444',
+          })}</w:p>`
+        );
+      } else if (b.type === 'bullet' || b.type === 'numbered') {
+        const prefix = b.type === 'bullet' ? '• ' : '- ';
+        paras.push(
+          `<w:p><w:pPr><w:ind w:left="${360 + (b.indent || 0) * 240}"/><w:spacing w:after="80"/></w:pPr>${makeRun(
+            `${prefix}${clean}`,
+            { size: 11 }
+          )}</w:p>`
+        );
+      } else if (clean.trim()) {
+        paras.push(
+          `<w:p><w:pPr><w:spacing w:after="140" w:line="300" w:lineRule="auto"/></w:pPr>${makeRun(clean, {
+            size: 11,
+          })}</w:p>`
+        );
+      }
+    }
+  });
+
+  const docXml =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
+    `<w:body>${paras.join('')}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body>` +
+    `</w:document>`;
+
+  const zip = new JSZip();
+  zip.file(
+    '[Content_Types].xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+      `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
+      `<Default Extension="xml" ContentType="application/xml"/>` +
+      `<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>` +
+      `</Types>`
+  );
+  zip.file(
+    '_rels/.rels',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+      `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+      `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>` +
+      `</Relationships>`
+  );
+  zip.file('word/document.xml', docXml);
+  return zip.generateAsync({
+    type: 'blob',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  });
+}
+
+function sanitizePdfLatin(text: string): string {
+  return (text || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\t/g, '  ')
+    .replace(/—/g, '--')
+    .replace(/–/g, '-')
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .replace(/…/g, '...')
+    .replace(/[^\x09\x0A\x20-\x7E\xA0-\xFF]/g, ' ');
+}
+
+export async function compileChaptersToPdfBlob(
+  options: CompiledManuscriptOptions
+): Promise<{ blob: Blob; pageCount: number }> {
+  const { bookTitle, author, includeToc, chapters } = options;
+  const pdfDoc = await PDFDocument.create();
+  const serif = await pdfDoc.embedFont(StandardFonts.TimesRoman);
+  const serifBold = await pdfDoc.embedFont(StandardFonts.TimesRomanBold);
+  const serifItalic = await pdfDoc.embedFont(StandardFonts.TimesRomanItalic);
+  const sans = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+  const pageWidth = 595;
+  const pageHeight = 842;
+  const marginX = 64;
+  const maxLineWidth = pageWidth - marginX * 2;
+  const marginTop = 68;
+  const marginBottom = 64;
+
+  const wrapByWidth = (
+    text: string,
+    fontObj: typeof serif,
+    size: number,
+    widthLimit: number
+  ): string[] => {
+    const clean = sanitizePdfLatin(text);
+    const out: string[] = [];
+    for (const para of clean.split('\n')) {
+      const trimmed = para.trim();
+      if (!trimmed) {
+        out.push('');
+        continue;
+      }
+      const words = trimmed.split(/\s+/);
+      let line = '';
+      for (const word of words) {
+        const candidate = line ? `${line} ${word}` : word;
+        if (fontObj.widthOfTextAtSize(candidate, size) <= widthLimit) {
+          line = candidate;
+        } else {
+          if (line) out.push(line);
+          line = word;
+        }
+      }
+      if (line) out.push(line);
+    }
+    return out;
+  };
+
+  // Cover / Title Page
+  const coverPage = pdfDoc.addPage([pageWidth, pageHeight]);
+  const safeBookTitle = sanitizePdfLatin(bookTitle || 'Obra Compilada');
+  const titleLines = wrapByWidth(safeBookTitle, serifBold, 26, maxLineWidth);
+  let coverY = pageHeight * 0.62;
+  for (const tl of titleLines) {
+    const tw = serifBold.widthOfTextAtSize(tl, 26);
+    coverPage.drawText(tl, {
+      x: (pageWidth - tw) / 2,
+      y: coverY,
+      size: 26,
+      font: serifBold,
+      color: rgb(0.1, 0.12, 0.16),
+    });
+    coverY -= 34;
+  }
+  if (author) {
+    const safeAuthor = sanitizePdfLatin(author);
+    const aw = serifItalic.widthOfTextAtSize(safeAuthor, 14);
+    coverPage.drawText(safeAuthor, {
+      x: (pageWidth - aw) / 2,
+      y: coverY - 12,
+      size: 14,
+      font: serifItalic,
+      color: rgb(0.32, 0.35, 0.42),
+    });
+  }
+
+  // Reserve optional TOC page
+  const tocPage = includeToc && chapters.length > 1 ? pdfDoc.addPage([pageWidth, pageHeight]) : null;
+  const chapterStartPages: Array<{ title: string; pageNumber: number }> = [];
+
+  for (let cIdx = 0; cIdx < chapters.length; cIdx++) {
+    const ch = chapters[cIdx];
+    let page = pdfDoc.addPage([pageWidth, pageHeight]);
+    const chapterPageNum = pdfDoc.getPageCount();
+    chapterStartPages.push({
+      title: sanitizePdfLatin(ch.title || `Capítulo ${cIdx + 1}`),
+      pageNumber: chapterPageNum,
+    });
+
+    let y = pageHeight - marginTop;
+    const chTitleLines = wrapByWidth(ch.title || `Capítulo ${cIdx + 1}`, serifBold, 18, maxLineWidth);
+    for (const ctl of chTitleLines) {
+      page.drawText(ctl, {
+        x: marginX,
+        y,
+        size: 18,
+        font: serifBold,
+        color: rgb(0.08, 0.1, 0.14),
+      });
+      y -= 24;
+    }
+    y -= 10;
+
+    for (const b of ch.blocks || []) {
+      const text = (b.content || '').replace(/\*\*(.*?)\*\*/g, '$1').replace(/\*(.*?)\*/g, '$1');
+      if (b.type === 'divider') {
+        if (y < marginBottom + 20) {
+          page = pdfDoc.addPage([pageWidth, pageHeight]);
+          y = pageHeight - marginTop;
+        }
+        page.drawLine({
+          start: { x: marginX + 80, y },
+          end: { x: pageWidth - marginX - 80, y },
+          thickness: 0.75,
+          color: rgb(0.7, 0.72, 0.76),
+        });
+        y -= 18;
+        continue;
+      }
+
+      if (!text.trim()) {
+        y -= 8;
+        continue;
+      }
+
+      const isHeading = b.type === 'h1' || b.type === 'h2' || b.type === 'h3';
+      const isQuote = b.type === 'quote' || b.type === 'callout';
+      const fontSize = b.type === 'h1' ? 15 : b.type === 'h2' ? 13 : b.type === 'h3' ? 12 : 11.5;
+      const lineHeight = isHeading ? fontSize + 6 : 17;
+      const fontObj = isHeading ? serifBold : isQuote ? serifItalic : serif;
+      const xOffset = isQuote ? marginX + 20 : marginX;
+      const prefix = b.type === 'bullet' ? '• ' : b.type === 'numbered' ? '- ' : '';
+      const lines = wrapByWidth(`${prefix}${text}`, fontObj, fontSize, pageWidth - xOffset - marginX);
+
+      for (const l of lines) {
+        if (y < marginBottom) {
+          page = pdfDoc.addPage([pageWidth, pageHeight]);
+          y = pageHeight - marginTop;
+        }
+        if (l) {
+          page.drawText(l, {
+            x: xOffset,
+            y,
+            size: fontSize,
+            font: fontObj,
+            color: isQuote ? rgb(0.28, 0.31, 0.36) : rgb(0.12, 0.14, 0.18),
+          });
+        }
+        y -= lineHeight;
+      }
+      y -= isHeading ? 6 : 7;
+    }
+  }
+
+  // Fill TOC page if enabled
+  if (tocPage) {
+    let ty = pageHeight - marginTop;
+    tocPage.drawText('Sumário', {
+      x: marginX,
+      y: ty,
+      size: 18,
+      font: serifBold,
+      color: rgb(0.08, 0.1, 0.14),
+    });
+    ty -= 30;
+    for (let i = 0; i < chapterStartPages.length; i++) {
+      if (ty < marginBottom) break;
+      const item = chapterStartPages[i];
+      const label = `${i + 1}. ${item.title}`.slice(0, 62);
+      const pStr = String(item.pageNumber);
+      tocPage.drawText(label, { x: marginX, y: ty, size: 11.5, font: serif, color: rgb(0.15, 0.17, 0.22) });
+      const pw = sans.widthOfTextAtSize(pStr, 10.5);
+      tocPage.drawText(pStr, {
+        x: pageWidth - marginX - pw,
+        y: ty,
+        size: 10.5,
+        font: sans,
+        color: rgb(0.35, 0.38, 0.44),
+      });
+      ty -= 20;
+    }
+  }
+
+  // Page numbers on content pages (skip cover)
+  const allPages = pdfDoc.getPages();
+  allPages.forEach((pg, idx) => {
+    if (idx === 0) return;
+    const numStr = String(idx + 1);
+    const nw = sans.widthOfTextAtSize(numStr, 9);
+    pg.drawText(numStr, {
+      x: (pageWidth - nw) / 2,
+      y: 28,
+      size: 9,
+      font: sans,
+      color: rgb(0.45, 0.48, 0.54),
+    });
+  });
+
+  const bytes = await pdfDoc.save();
+  return {
+    blob: new Blob([bytes.buffer as ArrayBuffer], { type: 'application/pdf' }),
+    pageCount: pdfDoc.getPageCount(),
+  };
+}
+
+// --- 3. Library Quick Dictionary & Translator ---
+
+export interface QuickDictionaryResult {
+  word: string;
+  normalized: string;
+  pos: string;
+  definition: string;
+  synonyms: string[];
+  translation: string;
+  translationDirection: 'PT → EN' | 'EN → PT' | 'Lexicon';
+  source: 'local' | 'online';
+}
+
+interface LocalLexEntry {
+  pos: string;
+  def: string;
+  syn: string[];
+  en?: string;
+  pt?: string;
+}
+
+const LOCAL_LEXICON: Record<string, LocalLexEntry> = {
+  aurora: {
+    pos: 'substantivo feminino',
+    def: 'Claridade rosada ou dourada que precede o nascer do sol; início de uma nova era.',
+    syn: ['alvorada', 'amanhecer', 'crepúsculo matutino'],
+    en: 'dawn / daybreak',
+  },
+  efêmero: {
+    pos: 'adjetivo',
+    def: 'Aquilo que dura pouco tempo; passageiro, transitório.',
+    syn: ['fugaz', 'breve', 'transitório', 'momentâneo'],
+    en: 'ephemeral / fleeting',
+  },
+  crepúsculo: {
+    pos: 'substantivo masculino',
+    def: 'Luminosidade difusa observada logo após o pôr do sol ou antes do amanhecer.',
+    syn: ['ocaso', 'anoitecer', 'penumbra'],
+    en: 'twilight / dusk',
+  },
+  melancolia: {
+    pos: 'substantivo feminino',
+    def: 'Estado afetivo de tristeza serena, contemplativa e profunda.',
+    syn: ['nostalgia', 'spleen', 'tristeza', 'saudade'],
+    en: 'melancholy',
+  },
+  santuário: {
+    pos: 'substantivo masculino',
+    def: 'Lugar consagrado ou reservado à proteção, culto ou refúgio inviolável.',
+    syn: ['templo', 'refúgio', 'sacrário', 'asilo'],
+    en: 'sanctuary / shrine',
+  },
+  abismo: {
+    pos: 'substantivo masculino',
+    def: 'Precipício profundo e insondável; metáfora de ruína ou mistério extremo.',
+    syn: ['voragem', 'profundeza', 'despenhadeiro'],
+    en: 'abyss / chasm',
+  },
+  vértice: {
+    pos: 'substantivo masculino',
+    def: 'Ponto mais elevado ou ponto de encontro entre duas linhas ou forças.',
+    syn: ['ápice', 'cume', 'pináculo'],
+    en: 'vertex / apex',
+  },
+  memória: {
+    pos: 'substantivo feminino',
+    def: 'Faculdade de conservar e evocar experiências, lembranças ou registros passados.',
+    syn: ['lembrança', 'recordação', 'reminiscência'],
+    en: 'memory / recollection',
+  },
+  silêncio: {
+    pos: 'substantivo masculino',
+    def: 'Ausência completa de som, ruído ou manifestação verbal.',
+    syn: ['quietude', 'mudez', 'calma', 'sossego'],
+    en: 'silence / stillness',
+  },
+  sombra: {
+    pos: 'substantivo feminino',
+    def: 'Região escura projetada pela obstrução da luz; vestígio ou espectro.',
+    syn: ['penumbra', 'escuridão', 'vulto'],
+    en: 'shadow',
+  },
+  luz: {
+    pos: 'substantivo feminino',
+    def: 'Radiação visível que ilumina objetos; símbolo de clareza ou revelação.',
+    syn: ['claridade', 'brilho', 'luminosidade', 'fulgor'],
+    en: 'light',
+  },
+  tempo: {
+    pos: 'substantivo masculino',
+    def: 'Duração contínua dos acontecimentos; época ou estação.',
+    syn: ['época', 'período', 'era', 'duração'],
+    en: 'time',
+  },
+  guerra: {
+    pos: 'substantivo feminino',
+    def: 'Conflito armado prolongado entre nações, facções ou forças.',
+    syn: ['conflito', 'batalha', 'campanha', 'combate'],
+    en: 'war / warfare',
+  },
+  destino: {
+    pos: 'substantivo masculino',
+    def: 'Encadeamento inevitável de fatos atribuído à sorte ou à providência.',
+    syn: ['fado', 'sina', 'sorte', 'porvir'],
+    en: 'destiny / fate',
+  },
+  alma: {
+    pos: 'substantivo feminino',
+    def: 'Princípio vital ou espiritual atribuído a seres conscientes.',
+    syn: ['espírito', 'ânimo', 'psique', 'essência'],
+    en: 'soul / spirit',
+  },
+  mundo: {
+    pos: 'substantivo masculino',
+    def: 'Conjunto da realidade conhecida, planeta ou universo habitado.',
+    syn: ['universo', 'orbe', 'cosmo', 'terra'],
+    en: 'world',
+  },
+  cidade: {
+    pos: 'substantivo feminino',
+    def: 'Aglomeração urbana complexa com autonomia política ou econômica.',
+    syn: ['urbe', 'metrópole', 'pólis', 'cidadela'],
+    en: 'city',
+  },
+  caminho: {
+    pos: 'substantivo masculino',
+    def: 'Faixa de terra ou trajetória percorrida entre dois pontos; método.',
+    syn: ['trilha', 'senda', 'rota', 'percurso'],
+    en: 'path / road',
+  },
+  segredo: {
+    pos: 'substantivo masculino',
+    def: 'Informação oculta mantida fora do conhecimento público.',
+    syn: ['mistério', 'arcano', 'sigilo', 'enigma'],
+    en: 'secret',
+  },
+  poder: {
+    pos: 'substantivo / verbo',
+    def: 'Capacidade de agir, influenciar ou exercer domínio sobre algo ou alguém.',
+    syn: ['força', 'autoridade', 'potência', 'domínio'],
+    en: 'power / might',
+  },
+  coração: {
+    pos: 'substantivo masculino',
+    def: 'Órgão central da circulação; centro simbólico das emoções e coragem.',
+    syn: ['âmago', 'centro', 'peito', 'ânimo'],
+    en: 'heart',
+  },
+  noite: {
+    pos: 'substantivo feminino',
+    def: 'Intervalo entre o pôr e o nascer do sol marcado pela ausência de luz solar.',
+    syn: ['madrugada', 'escuridão', 'noturno'],
+    en: 'night',
+  },
+  mar: {
+    pos: 'substantivo masculino',
+    def: 'Grande extensão de água salgada que cobre parte da superfície terrestre.',
+    syn: ['oceano', 'pelago', 'águas'],
+    en: 'sea',
+  },
+  fogo: {
+    pos: 'substantivo masculino',
+    def: 'Combustão acompanhada de calor intenso e chama luminosa.',
+    syn: ['chama', 'labareda', 'brasa', 'incêndio'],
+    en: 'fire / flame',
+  },
+  shadow: {
+    pos: 'noun',
+    def: 'A dark area or shape produced by a body coming between rays of light and a surface.',
+    syn: ['shade', 'silhouette', 'gloom'],
+    pt: 'sombra',
+  },
+  dawn: {
+    pos: 'noun',
+    def: 'The first appearance of light in the sky before sunrise.',
+    syn: ['daybreak', 'sunrise', 'morning'],
+    pt: 'aurora / alvorada',
+  },
+  ephemeral: {
+    pos: 'adjective',
+    def: 'Lasting for a very short time.',
+    syn: ['transitory', 'fleeting', 'short-lived'],
+    pt: 'efêmero / passageiro',
+  },
+  sanctuary: {
+    pos: 'noun',
+    def: 'A place of refuge or safety; a sacred place.',
+    syn: ['refuge', 'haven', 'shrine'],
+    pt: 'santuário / refúgio',
+  },
+  memory: {
+    pos: 'noun',
+    def: 'The faculty by which the mind stores and remembers information.',
+    syn: ['recollection', 'remembrance', 'recall'],
+    pt: 'memória / lembrança',
+  },
+  silence: {
+    pos: 'noun',
+    def: 'Complete absence of sound.',
+    syn: ['stillness', 'quiet', 'hush'],
+    pt: 'silêncio',
+  },
+  destiny: {
+    pos: 'noun',
+    def: 'The events that will necessarily happen to a particular person or thing in the future.',
+    syn: ['fate', 'fortune', 'doom'],
+    pt: 'destino / fado',
+  },
+  world: {
+    pos: 'noun',
+    def: 'The earth, together with all of its countries and peoples; a realm.',
+    syn: ['earth', 'globe', 'realm'],
+    pt: 'mundo',
+  },
+  light: {
+    pos: 'noun / adjective',
+    def: 'The natural agent that stimulates sight and makes things visible.',
+    syn: ['illumination', 'radiance', 'glow'],
+    pt: 'luz',
+  },
+  night: {
+    pos: 'noun',
+    def: 'The period of ambient darkness between sunset and sunrise.',
+    syn: ['nighttime', 'darkness', 'evening'],
+    pt: 'noite',
+  },
+};
+
+export function normalizeLookupToken(raw: string): string {
+  return (raw || '')
+    .trim()
+    .replace(/^[.,;:!?()"'«»[\]{}—–-]+|[.,;:!?()"'«»[\]{}—–-]+$/g, '')
+    .toLowerCase();
+}
+
+export function lookupDictionaryEntry(rawSelection: string): QuickDictionaryResult {
+  const cleaned = (rawSelection || '').trim().slice(0, 80);
+  const normalized = normalizeLookupToken(cleaned);
+  const firstWord = normalized.split(/\s+/)[0] || normalized;
+  const hit = LOCAL_LEXICON[normalized] || LOCAL_LEXICON[firstWord];
+
+  if (hit) {
+    const isEnToPt = Boolean(hit.pt);
+    return {
+      word: cleaned || firstWord,
+      normalized,
+      pos: hit.pos,
+      definition: hit.def,
+      synonyms: hit.syn,
+      translation: isEnToPt ? hit.pt || '' : hit.en || '',
+      translationDirection: isEnToPt ? 'EN → PT' : 'PT → EN',
+      source: 'local',
+    };
+  }
+
+  // Heuristic morphological guess when offline term isn't in core lexicon
+  const likelyVerb = /(ar|er|ir|ando|endo|indo)$/.test(firstWord);
+  const likelyAdv = /mente$/.test(firstWord);
+  const likelyAdj = /(oso|osa|ável|ível|ico|ica|al)$/.test(firstWord);
+  const pos = likelyAdv
+    ? 'advérbio'
+    : likelyVerb
+    ? 'verbo'
+    : likelyAdj
+    ? 'adjetivo'
+    : cleaned.includes(' ')
+    ? 'expressão'
+    : 'substantivo / termo';
+
+  return {
+    word: cleaned || firstWord,
+    normalized,
+    pos,
+    definition: `Termo selecionado "${cleaned}". Consulte o modo online ou adicione ao Dicionário do Universo para definir seu significado canônico.`,
+    synonyms: [],
+    translation: cleaned,
+    translationDirection: 'Lexicon',
+    source: 'local',
+  };
+}
+
+export async function fetchOnlineDictionaryEntry(rawSelection: string): Promise<QuickDictionaryResult> {
+  const base = lookupDictionaryEntry(rawSelection);
+  const query = encodeURIComponent(base.normalized.split(/\s+/)[0] || base.normalized);
+  if (!query) return base;
+
+  let definition = base.definition;
+  let pos = base.pos;
+  let synonyms = [...base.synonyms];
+  let translation = base.translation;
+  let direction = base.translationDirection;
+
+  try {
+    const dictRes = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${query}`);
+    if (dictRes.ok) {
+      const data = (await dictRes.json()) as Array<{
+        meanings?: Array<{
+          partOfSpeech?: string;
+          definitions?: Array<{ definition?: string; synonyms?: string[] }>;
+          synonyms?: string[];
+        }>;
+      }>;
+      const firstMeaning = data?.[0]?.meanings?.[0];
+      if (firstMeaning?.definitions?.[0]?.definition) {
+        definition = firstMeaning.definitions[0].definition;
+        pos = firstMeaning.partOfSpeech || pos;
+        const collected = [
+          ...(firstMeaning.synonyms || []),
+          ...(firstMeaning.definitions[0].synonyms || []),
+        ].slice(0, 5);
+        if (collected.length > 0) synonyms = collected;
+      }
+    }
+  } catch {
+    // Offline or blocked; preserve base
+  }
+
+  try {
+    const isAsciiEn = /^[a-z\s-]+$/.test(base.normalized) && direction !== 'PT → EN';
+    const pair = isAsciiEn ? 'en|pt' : 'pt|en';
+    const trRes = await fetch(
+      `https://api.mymemory.translated.net/get?q=${encodeURIComponent(base.word)}&langpair=${pair}`
+    );
+    if (trRes.ok) {
+      const trData = (await trRes.json()) as {
+        responseData?: { translatedText?: string };
+      };
+      const translated = trData?.responseData?.translatedText?.trim();
+      if (translated && translated.toLowerCase() !== base.word.toLowerCase()) {
+        translation = translated;
+        direction = isAsciiEn ? 'EN → PT' : 'PT → EN';
+      }
+    }
+  } catch {
+    // Offline fallback
+  }
+
+  return {
+    ...base,
+    pos,
+    definition,
+    synonyms,
+    translation,
+    translationDirection: direction,
+    source: 'online',
+  };
+}
+
+// --- 4. Conlang Tabular Dictionary Helpers ---
+
+export function combineAffixesToWord(parts: {
+  prefix?: string;
+  root: string;
+  suffix?: string;
+}): { word: string; etymology: string } {
+  const pre = (parts.prefix || '').trim();
+  const root = (parts.root || '').trim();
+  const suf = (parts.suffix || '').trim();
+  const cleanPre = pre.replace(/-+$/, '');
+  const cleanSuf = suf.replace(/^-+/, '');
+  const word = `${cleanPre}${root}${cleanSuf}`;
+  const etyParts = [pre ? `${cleanPre}-` : '', root, suf ? `-${cleanSuf}` : ''].filter(Boolean);
+  return {
+    word,
+    etymology: etyParts.join(' + '),
+  };
+}
+
+function escapeCsvCell(value: string): string {
+  const str = String(value ?? '');
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function exportConlangToCsv(dict: ConlangDictionary): string {
+  const customCols = dict.customColumns || [];
+  const headers = [
+    'Palavra',
+    'Pronúncia (IPA)',
+    'Classe Gramatical',
+    'Raiz / Etimologia',
+    'Tradução / Significado',
+    'Exemplo de Uso',
+    'Notas',
+    ...customCols.map((c) => c.label),
+  ];
+  const rows = (dict.entries || []).map((e) => [
+    e.word,
+    e.ipa,
+    e.pos,
+    e.root,
+    e.translation,
+    e.example,
+    e.notes,
+    ...customCols.map((c) => e.customValues?.[c.id] || ''),
+  ]);
+  return [headers, ...rows].map((r) => r.map(escapeCsvCell).join(',')).join('\n');
+}
+
+function splitCsvRow(line: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inQuotes) {
+      if (ch === '"' && line[i + 1] === '"') {
+        cur += '"';
+        i += 1;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      out.push(cur);
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur);
+  return out;
+}
+
+export function parseCsvToConlangEntries(
+  csvText: string,
+  customColumns: ConlangCustomColumn[],
+  makeId: () => string
+): ConlangEntry[] {
+  const lines = (csvText || '')
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return [];
+
+  const firstCells = splitCsvRow(lines[0]).map((c) => c.trim().toLowerCase());
+  const hasHeader =
+    firstCells[0]?.includes('palavra') ||
+    firstCells[0]?.includes('word') ||
+    firstCells[0]?.includes('termo');
+  const dataLines = hasHeader ? lines.slice(1) : lines;
+  const now = new Date().toISOString();
+
+  return dataLines
+    .map((line) => {
+      const cells = splitCsvRow(line);
+      const word = (cells[0] || '').trim();
+      if (!word) return null;
+      const customValues: Record<string, string> = {};
+      customColumns.forEach((col, idx) => {
+        const val = (cells[7 + idx] || '').trim();
+        if (val) customValues[col.id] = val;
+      });
+      return {
+        id: makeId(),
+        word,
+        ipa: (cells[1] || '').trim(),
+        pos: (cells[2] || '').trim() || 'Substantivo',
+        root: (cells[3] || '').trim(),
+        translation: (cells[4] || '').trim(),
+        example: (cells[5] || '').trim(),
+        notes: (cells[6] || '').trim(),
+        customValues,
+        createdAt: now,
+      };
+    })
+    .filter((x): x is ConlangEntry => x !== null);
+}
+
+export function exportConlangToMarkdownTable(dict: ConlangDictionary): string {
+  const customCols = dict.customColumns || [];
+  const headers = [
+    'Palavra',
+    'IPA',
+    'Classe',
+    'Raiz',
+    'Tradução',
+    'Exemplo',
+    'Notas',
+    ...customCols.map((c) => c.label),
+  ];
+  const sanitizeMd = (v: string) => (v || '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
+  const sep = headers.map(() => '---');
+  const lines = [
+    `| ${headers.map(sanitizeMd).join(' | ')} |`,
+    `| ${sep.join(' | ')} |`,
+  ];
+  for (const e of dict.entries || []) {
+    const row = [
+      e.word,
+      e.ipa,
+      e.pos,
+      e.root,
+      e.translation,
+      e.example,
+      e.notes,
+      ...customCols.map((c) => e.customValues?.[c.id] || ''),
+    ];
+    lines.push(`| ${row.map(sanitizeMd).join(' | ')} |`);
+  }
+  return lines.join('\n');
+}
+
+export function parseMarkdownTableToConlangEntries(
+  mdText: string,
+  customColumns: ConlangCustomColumn[],
+  makeId: () => string
+): ConlangEntry[] {
+  const lines = (mdText || '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l.startsWith('|'));
+  if (lines.length === 0) return [];
+
+  const now = new Date().toISOString();
+  const entries: ConlangEntry[] = [];
+
+  lines.forEach((line, idx) => {
+    // Skip separator row | --- | --- |
+    if (/^\|\s*:?-{2,}/.test(line)) return;
+    const rawCells = line
+      .replace(/^\|/, '')
+      .replace(/\|$/, '')
+      .split('|')
+      .map((c) => c.replace(/\\\|/g, '|').trim());
+
+    if (idx === 0 && (rawCells[0]?.toLowerCase().includes('palavra') || rawCells[0]?.toLowerCase().includes('word'))) {
+      return;
+    }
+    const word = rawCells[0] || '';
+    if (!word) return;
+    const customValues: Record<string, string> = {};
+    customColumns.forEach((col, cIdx) => {
+      if (rawCells[7 + cIdx]) customValues[col.id] = rawCells[7 + cIdx];
+    });
+    entries.push({
+      id: makeId(),
+      word,
+      ipa: rawCells[1] || '',
+      pos: rawCells[2] || 'Substantivo',
+      root: rawCells[3] || '',
+      translation: rawCells[4] || '',
+      example: rawCells[5] || '',
+      notes: rawCells[6] || '',
+      customValues,
+      createdAt: now,
+    });
+  });
+
+  return entries;
+}
+
+// --- 5. Interactive Map Helpers (Travel Ruler & Submap Breadcrumbs) ---
+
+export const DEFAULT_MAP_LAYERS: MapCustomLayer[] = [
+  { id: 'layer_borders', name: 'Fronteiras Políticas', kind: 'borders', visible: true, color: '#60A5FA' },
+  { id: 'layer_routes', name: 'Rotas de Viagem', kind: 'routes', visible: true, color: '#F59E0B' },
+  { id: 'layer_biomes', name: 'Biomas & Relevo', kind: 'biomes', visible: true, color: '#34D399' },
+  { id: 'layer_hidden', name: 'Marcações Ocultas', kind: 'hidden', visible: false, color: '#C084FC' },
+];
+
+export interface TravelTimeEstimate {
+  distanceValue: number;
+  unit: string;
+  aPe: string;
+  aCavalo: string;
+  carruagem: string;
+  barco: string;
+}
+
+function formatTravelHours(hours: number): string {
+  if (!Number.isFinite(hours) || hours <= 0) return '0 min';
+  if (hours < 1) return `${Math.max(1, Math.round(hours * 60))} min`;
+  if (hours < 24) {
+    const h = Math.floor(hours);
+    const m = Math.round((hours - h) * 60);
+    return m > 0 ? `${h}h ${m}m` : `${h}h`;
+  }
+  const days = Math.floor(hours / 10); // ~10h travel day
+  const remH = Math.round(hours % 10);
+  if (days >= 1) {
+    return remH > 0 ? `${days}d ${remH}h` : `${days} dias`;
+  }
+  return `${Math.round(hours)}h`;
+}
+
+export function computeTravelTimes(distanceValue: number, unit = 'km'): TravelTimeEstimate {
+  const u = (unit || 'km').toLowerCase();
+  const distanceKm =
+    u === 'mi' || u === 'milhas'
+      ? distanceValue * 1.609
+      : u === 'm' || u === 'metros'
+      ? distanceValue / 1000
+      : distanceValue;
+
+  // Standard fantasy/historical travel speeds per hour:
+  // On foot: 4.5 km/h (~36-45 km/day)
+  // Horseback: 9 km/h (~70-90 km/day)
+  // Carriage: 6.5 km/h
+  // Ship/Boat: 14 km/h
+  return {
+    distanceValue,
+    unit,
+    aPe: formatTravelHours(distanceKm / 4.5),
+    aCavalo: formatTravelHours(distanceKm / 9),
+    carruagem: formatTravelHours(distanceKm / 6.5),
+    barco: formatTravelHours(distanceKm / 14),
+  };
+}
+
+export function buildMapBreadcrumbs(maps: WorldMap[], currentMapId: string): WorldMap[] {
+  const byId = new Map(maps.map((m) => [m.id, m]));
+  const chain: WorldMap[] = [];
+  const visited = new Set<string>();
+  let cursor = byId.get(currentMapId);
+
+  while (cursor && !visited.has(cursor.id)) {
+    chain.unshift(cursor);
+    visited.add(cursor.id);
+    cursor = cursor.parentMapId ? byId.get(cursor.parentMapId) : undefined;
+  }
+
+  return chain;
+}

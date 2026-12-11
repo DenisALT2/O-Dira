@@ -76,6 +76,7 @@ import type { LocalFolderStatus } from '../store/localFolderDb';
 import { DynamicIcon } from './IconRegistry';
 import { useContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { CustomizationModeToggle, useCustomization } from './CustomizationProvider';
+import { AccessibleTooltip } from './ui';
 
 interface SidebarProps {
   universes: Universe[];
@@ -461,47 +462,48 @@ export function Sidebar({
       {/* Topo: Marca + Seletor de Espaço */}
       <div className="px-3.5 pt-3.5 pb-2.5 border-b border-[#242A35] space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              onNavigate('inicio');
-              if (activeArtModule === 'visual') onSelectVisualTool('inicio');
-              onCloseMobile();
-            }}
-            onContextMenu={(e) =>
-              openShortcutContextMenu(e, {
-                customId: 'sb:brand',
-                defaultLabel: settings.identity.brandName || 'O-Dirã',
-                defaultIcon: settings.identity.brandIcon || 'compass',
-              })
-            }
-            aria-label={settings.identity.brandName || 'O-Dirã'}
-            title={settings.identity.brandName || 'O-Dirã'}
-            data-custom-id="sb:brand"
-            data-custom-label={settings.identity.brandName || 'O-Dirã'}
-            data-custom-icon={settings.identity.brandIcon || 'compass'}
-            style={
-              customization?.getElementMeta('sb:brand', {
-                label: settings.identity.brandName || 'O-Dirã',
-                icon: settings.identity.brandIcon || 'compass',
-              }).style
-            }
-            className="flex items-center gap-2 min-w-0 text-left"
-          >
-            <DynamicIcon
-              name={settings.identity.brandIcon || 'compass'}
-              className="w-4 h-4 text-[var(--cg-accent-text)] shrink-0"
-            />
-            <div className="min-w-0 cg-legend">
-              <div className="font-editorial text-base font-semibold tracking-tight text-[#F1F5F9] truncate leading-tight">
-                {customization?.getElementMeta('sb:brand', {
+          <AccessibleTooltip content="Ir para o início do espaço ativo" side="right">
+            <button
+              type="button"
+              onClick={() => {
+                onNavigate('inicio');
+                if (activeArtModule === 'visual') onSelectVisualTool('inicio');
+                onCloseMobile();
+              }}
+              onContextMenu={(e) =>
+                openShortcutContextMenu(e, {
+                  customId: 'sb:brand',
+                  defaultLabel: settings.identity.brandName || 'O-Dirã',
+                  defaultIcon: settings.identity.brandIcon || 'compass',
+                })
+              }
+              aria-label={settings.identity.brandName || 'O-Dirã'}
+              data-custom-id="sb:brand"
+              data-custom-label={settings.identity.brandName || 'O-Dirã'}
+              data-custom-icon={settings.identity.brandIcon || 'compass'}
+              style={
+                customization?.getElementMeta('sb:brand', {
                   label: settings.identity.brandName || 'O-Dirã',
-                }).label ||
-                  settings.identity.brandName ||
-                  'O-Dirã'}
+                  icon: settings.identity.brandIcon || 'compass',
+                }).style
+              }
+              className="flex items-center gap-2 min-w-0 text-left"
+            >
+              <DynamicIcon
+                name={settings.identity.brandIcon || 'compass'}
+                className="w-4 h-4 text-[var(--cg-accent-text)] shrink-0"
+              />
+              <div className="min-w-0 cg-legend">
+                <div className="font-editorial text-base font-semibold tracking-tight text-[#F1F5F9] truncate leading-tight">
+                  {customization?.getElementMeta('sb:brand', {
+                    label: settings.identity.brandName || 'O-Dirã',
+                  }).label ||
+                    settings.identity.brandName ||
+                    'O-Dirã'}
+                </div>
               </div>
-            </div>
-          </button>
+            </button>
+          </AccessibleTooltip>
           <button
             type="button"
             onClick={onCloseMobile}
@@ -659,33 +661,39 @@ export function Sidebar({
         if (searchMeta?.hidden) return null;
         return (
           <div className="px-3 pt-2.5 pb-1">
-            <button
-              type="button"
-              onClick={() => {
-                onOpenSearch();
-                onCloseMobile();
-              }}
-              onContextMenu={(e) =>
-                openShortcutContextMenu(e, {
-                  customId: 'sb:search',
-                  defaultLabel: 'Buscar',
-                  defaultIcon: 'search',
-                })
-              }
-              data-custom-id="sb:search"
-              data-custom-label="Buscar"
-              data-custom-icon="search"
-              style={searchMeta?.style}
-              className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs text-[#94A3B8] bg-[#1B202A] border border-[#2B3240] rounded-lg hover:text-white transition-colors"
+            <AccessibleTooltip
+              content="Abrir busca global de notas, arquivos e comandos"
+              shortcut={settings.interaction.enableKeyboardShortcuts ? 'Ctrl K' : undefined}
+              side="right"
             >
-              <span className="flex items-center gap-1.5">
-                <Search className="w-3.5 h-3.5" />
-                <span>{searchMeta?.label || 'Buscar'}</span>
-              </span>
-              {settings.interaction.enableKeyboardShortcuts && (
-                <span className="font-mono text-[10px] opacity-65">Ctrl K</span>
-              )}
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenSearch();
+                  onCloseMobile();
+                }}
+                onContextMenu={(e) =>
+                  openShortcutContextMenu(e, {
+                    customId: 'sb:search',
+                    defaultLabel: 'Buscar',
+                    defaultIcon: 'search',
+                  })
+                }
+                data-custom-id="sb:search"
+                data-custom-label="Buscar"
+                data-custom-icon="search"
+                style={searchMeta?.style}
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs text-[#94A3B8] bg-[#1B202A] border border-[#2B3240] rounded-lg hover:text-white transition-colors"
+              >
+                <span className="flex items-center gap-1.5">
+                  <Search className="w-3.5 h-3.5" />
+                  <span>{searchMeta?.label || 'Buscar'}</span>
+                </span>
+                {settings.interaction.enableKeyboardShortcuts && (
+                  <span className="font-mono text-[10px] opacity-65">Ctrl K</span>
+                )}
+              </button>
+            </AccessibleTooltip>
           </div>
         );
       })()}
@@ -742,57 +750,61 @@ export function Sidebar({
                   const Icon = meta.icon;
                   const active = !isChatOpen && !isSettingsOpen && activeArtModule === modId;
                   return (
-                    <button
+                    <AccessibleTooltip
                       key={modId}
-                      type="button"
-                      draggable
-                      onDragStart={(e) => {
-                        setDragModId(modId);
-                        e.dataTransfer.setData('text/plain', modId);
-                        e.dataTransfer.effectAllowed = 'move';
-                      }}
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        if (dropModId !== modId) setDropModId(modId);
-                      }}
-                      onDragLeave={() => {
-                        if (dropModId === modId) setDropModId(null);
-                      }}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        const src = (dragModId || e.dataTransfer.getData('text/plain')) as ArtModuleId;
-                        if (src && src !== modId) {
-                          customization?.reorderGroup('sidebar_modules', rawEnabledModules, src, modId);
-                        }
-                        setDragModId(null);
-                        setDropModId(null);
-                      }}
-                      onDragEnd={() => {
-                        setDragModId(null);
-                        setDropModId(null);
-                      }}
-                      onClick={() => {
-                        onSelectArtModule(modId);
-                        onNavigate('inicio');
-                        onCloseMobile();
-                      }}
-                      onContextMenu={(e) =>
-                        openModuleContextMenu(e, modId, customMeta?.label || meta.label)
-                      }
-                      aria-label={customMeta?.ariaTitle || meta.label}
-                      title={customMeta?.ariaTitle || meta.label}
-                      data-custom-id={`sb_mod:${modId}`}
-                      data-custom-label={meta.label}
-                      data-custom-icon="sparkles"
-                      style={customMeta?.style}
-                      className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] rounded-lg transition-colors whitespace-nowrap ${
-                        dropModId === modId && dragModId !== modId ? 'ring-1 ring-[var(--cg-accent)]' : ''
-                      } ${
-                        active
-                          ? 'bg-[#1E2430] text-[#F8FAFC] font-semibold border border-[#2D3545]'
-                          : 'text-[#9CA3AF] hover:text-white hover:bg-white/[0.04] border border-transparent'
-                      }`}
+                      title={customMeta?.label || meta.label}
+                      content={meta.description}
+                      side="right"
                     >
+                      <button
+                        type="button"
+                        draggable
+                        onDragStart={(e) => {
+                          setDragModId(modId);
+                          e.dataTransfer.setData('text/plain', modId);
+                          e.dataTransfer.effectAllowed = 'move';
+                        }}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          if (dropModId !== modId) setDropModId(modId);
+                        }}
+                        onDragLeave={() => {
+                          if (dropModId === modId) setDropModId(null);
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          const src = (dragModId || e.dataTransfer.getData('text/plain')) as ArtModuleId;
+                          if (src && src !== modId) {
+                            customization?.reorderGroup('sidebar_modules', rawEnabledModules, src, modId);
+                          }
+                          setDragModId(null);
+                          setDropModId(null);
+                        }}
+                        onDragEnd={() => {
+                          setDragModId(null);
+                          setDropModId(null);
+                        }}
+                        onClick={() => {
+                          onSelectArtModule(modId);
+                          onNavigate('inicio');
+                          onCloseMobile();
+                        }}
+                        onContextMenu={(e) =>
+                          openModuleContextMenu(e, modId, customMeta?.label || meta.label)
+                        }
+                        aria-label={customMeta?.label || meta.label}
+                        data-custom-id={`sb_mod:${modId}`}
+                        data-custom-label={meta.label}
+                        data-custom-icon="sparkles"
+                        style={customMeta?.style}
+                        className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] rounded-lg transition-colors whitespace-nowrap ${
+                          dropModId === modId && dragModId !== modId ? 'ring-1 ring-[var(--cg-accent)]' : ''
+                        } ${
+                          active
+                            ? 'bg-[#1E2430] text-[#F8FAFC] font-semibold border border-[#2D3545]'
+                            : 'text-[#9CA3AF] hover:text-white hover:bg-white/[0.04] border border-transparent'
+                        }`}
+                      >
                       {customMeta?.override?.icon ? (
                         <DynamicIcon
                           name={customMeta.override.icon}
@@ -807,6 +819,7 @@ export function Sidebar({
                       )}
                       <span className="cg-legend truncate">{customMeta?.label || meta.label}</span>
                     </button>
+                    </AccessibleTooltip>
                   );
                 })}
               </div>
@@ -1204,48 +1217,52 @@ export function Sidebar({
           if (chatMeta?.hidden) return null;
           return (
             <div className="pt-2 border-t border-[#242A35]">
-              <button
-                type="button"
-                onClick={() => {
-                  onNavigate('chat');
-                  onCloseMobile();
-                }}
-                onContextMenu={(e) =>
-                  openShortcutContextMenu(e, {
-                    customId: 'sb:chat',
-                    defaultLabel: 'Chat Global',
-                    defaultIcon: 'message-circle',
-                  })
-                }
-                aria-current={isChatOpen ? 'page' : undefined}
-                aria-label={chatMeta?.label || 'Chat Global'}
-                title="Chat Global — conversar, compartilhar arquivos e convidar para jogos"
-                data-custom-id="sb:chat"
-                data-custom-label="Chat Global"
-                data-custom-icon="message-circle"
-                style={chatMeta?.style}
-                className={`w-full flex items-center gap-2.5 px-2.5 py-2 text-[13px] rounded-lg transition-colors whitespace-nowrap ${
-                  isChatOpen
-                    ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-ink)] font-semibold border border-[var(--cg-accent)]/40'
-                    : 'text-[#CBD5E1] hover:text-white hover:bg-white/[0.04] border border-transparent'
-                }`}
+              <AccessibleTooltip
+                content="Conversar em tempo real, compartilhar obras e convidar para jogos"
+                side="right"
               >
-                {chatMeta?.override?.icon ? (
-                  <DynamicIcon
-                    name={chatMeta.override.icon}
-                    className={`w-4 h-4 shrink-0 ${
-                      isChatOpen ? 'text-[var(--cg-accent-text)]' : 'opacity-80'
-                    }`}
-                  />
-                ) : (
-                  <MessageCircle
-                    className={`w-4 h-4 shrink-0 ${
-                      isChatOpen ? 'text-[var(--cg-accent-text)]' : 'opacity-80'
-                    }`}
-                  />
-                )}
-                <span className="cg-legend truncate">{chatMeta?.label || 'Chat Global'}</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onNavigate('chat');
+                    onCloseMobile();
+                  }}
+                  onContextMenu={(e) =>
+                    openShortcutContextMenu(e, {
+                      customId: 'sb:chat',
+                      defaultLabel: 'Chat Global',
+                      defaultIcon: 'message-circle',
+                    })
+                  }
+                  aria-current={isChatOpen ? 'page' : undefined}
+                  aria-label={chatMeta?.label || 'Chat Global'}
+                  data-custom-id="sb:chat"
+                  data-custom-label="Chat Global"
+                  data-custom-icon="message-circle"
+                  style={chatMeta?.style}
+                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 text-[13px] rounded-lg transition-colors whitespace-nowrap ${
+                    isChatOpen
+                      ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-ink)] font-semibold border border-[var(--cg-accent)]/40'
+                      : 'text-[#CBD5E1] hover:text-white hover:bg-white/[0.04] border border-transparent'
+                  }`}
+                >
+                  {chatMeta?.override?.icon ? (
+                    <DynamicIcon
+                      name={chatMeta.override.icon}
+                      className={`w-4 h-4 shrink-0 ${
+                        isChatOpen ? 'text-[var(--cg-accent-text)]' : 'opacity-80'
+                      }`}
+                    />
+                  ) : (
+                    <MessageCircle
+                      className={`w-4 h-4 shrink-0 ${
+                        isChatOpen ? 'text-[var(--cg-accent-text)]' : 'opacity-80'
+                      }`}
+                    />
+                  )}
+                  <span className="cg-legend truncate">{chatMeta?.label || 'Chat Global'}</span>
+                </button>
+              </AccessibleTooltip>
             </div>
           );
         })()}
@@ -1254,136 +1271,152 @@ export function Sidebar({
       {/* Rodapé compacto: Configurações, Drive, Pasta Local, Backup JSON */}
       <div className="px-2.5 py-2 border-t border-[#242A35] flex items-center justify-between gap-1">
         <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => {
-              onOpenSettings();
-              onCloseMobile();
-            }}
-            onContextMenu={(e) =>
-              openShortcutContextMenu(e, {
-                customId: 'sb:settings',
-                defaultLabel: getSectionLabel(settings, 'configuracoes'),
-                defaultIcon: settings.icons.sections.configuracoes || 'sliders',
-              })
-            }
-            data-custom-id="sb:settings"
-            data-custom-label={getSectionLabel(settings, 'configuracoes')}
-            data-custom-icon={settings.icons.sections.configuracoes || 'sliders'}
-            style={
-              customization?.getElementMeta('sb:settings', {
-                label: getSectionLabel(settings, 'configuracoes'),
-              }).style
-            }
-            title={getSectionLabel(settings, 'configuracoes')}
-            aria-label={getSectionLabel(settings, 'configuracoes')}
-            className={`p-2 rounded-md transition-colors ${
-              isSettingsOpen
-                ? 'bg-[#1E2430] text-[var(--cg-accent-text)] border border-[#2D3545]'
-                : 'text-[#9CA3AF] hover:text-white hover:bg-white/[0.04] border border-transparent'
-            }`}
-          >
-            <DynamicIcon
-              name={settings.icons.sections.configuracoes || 'sliders'}
-              className="w-4 h-4"
-            />
-          </button>
-
-          <CustomizationModeToggle variant="sidebar" />
-
-          {onOpenDrive && (
+          <AccessibleTooltip content={getSectionLabel(settings, 'configuracoes')} side="top">
             <button
               type="button"
               onClick={() => {
-                onOpenDrive();
+                onOpenSettings();
                 onCloseMobile();
               }}
               onContextMenu={(e) =>
                 openShortcutContextMenu(e, {
-                  customId: 'sb:drive',
-                  defaultLabel: 'Firebase',
-                  defaultIcon: 'cloud',
+                  customId: 'sb:settings',
+                  defaultLabel: getSectionLabel(settings, 'configuracoes'),
+                  defaultIcon: settings.icons.sections.configuracoes || 'sliders',
                 })
               }
-              data-custom-id="sb:drive"
-              data-custom-label="Firebase"
-              data-custom-icon="cloud"
-              style={customization?.getElementMeta('sb:drive', { label: 'Firebase' }).style}
-              title={
-                driveStatus?.connected
-                  ? 'Firebase — conectado'
-                  : 'Conectar Firebase'
+              data-custom-id="sb:settings"
+              data-custom-label={getSectionLabel(settings, 'configuracoes')}
+              data-custom-icon={settings.icons.sections.configuracoes || 'sliders'}
+              style={
+                customization?.getElementMeta('sb:settings', {
+                  label: getSectionLabel(settings, 'configuracoes'),
+                }).style
               }
-              aria-label="Firebase"
-              className="p-2 rounded-md text-[#9CA3AF] hover:text-white hover:bg-white/[0.04] transition-colors"
+              aria-label={getSectionLabel(settings, 'configuracoes')}
+              className={`p-2 rounded-md transition-colors ${
+                isSettingsOpen
+                  ? 'bg-[#1E2430] text-[var(--cg-accent-text)] border border-[#2D3545]'
+                  : 'text-[#9CA3AF] hover:text-white hover:bg-white/[0.04] border border-transparent'
+              }`}
             >
-              <Cloud
-                className={`w-4 h-4 ${
-                  driveStatus?.connected ? 'text-[#4ADE80]' : ''
-                }`}
+              <DynamicIcon
+                name={settings.icons.sections.configuracoes || 'sliders'}
+                className="w-4 h-4"
               />
             </button>
+          </AccessibleTooltip>
+
+          <CustomizationModeToggle variant="sidebar" />
+
+          {onOpenDrive && (
+            <AccessibleTooltip
+              content={
+                driveStatus?.connected
+                  ? 'Google Drive (O-DIRÃ Vault) — conectado'
+                  : driveStatus?.needsReauth
+                    ? 'Google Drive — reconectar permissão'
+                    : 'Conectar Google Drive (O-DIRÃ Vault)'
+              }
+              side="top"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenDrive();
+                  onCloseMobile();
+                }}
+                onContextMenu={(e) =>
+                  openShortcutContextMenu(e, {
+                    customId: 'sb:drive',
+                    defaultLabel: 'Google Drive',
+                    defaultIcon: 'cloud',
+                  })
+                }
+                data-custom-id="sb:drive"
+                data-custom-label="Google Drive"
+                data-custom-icon="cloud"
+                style={customization?.getElementMeta('sb:drive', { label: 'Google Drive' }).style}
+                aria-label="Google Drive"
+                className="p-2 rounded-md text-[#9CA3AF] hover:text-white hover:bg-white/[0.04] transition-colors"
+              >
+                <Cloud
+                  className={`w-4 h-4 ${
+                    driveStatus?.connected
+                      ? 'text-[#4ADE80]'
+                      : driveStatus?.needsReauth
+                        ? 'text-amber-400'
+                        : ''
+                  }`}
+                />
+              </button>
+            </AccessibleTooltip>
           )}
 
           {localFolderStatus.supported && (
-            <button
-              type="button"
-              onClick={() => onPickLocalFolder(!localFolderStatus.hasHandle)}
-              onContextMenu={(e) =>
-                openShortcutContextMenu(e, {
-                  customId: 'sb:local_folder',
-                  defaultLabel: 'Pasta Local no PC',
-                  defaultIcon: 'hard-drive',
-                })
-              }
-              data-custom-id="sb:local_folder"
-              data-custom-label="Pasta Local no PC"
-              data-custom-icon="hard-drive"
-              style={
-                customization?.getElementMeta('sb:local_folder', { label: 'Pasta Local no PC' })
-                  .style
-              }
-              title={
+            <AccessibleTooltip
+              content={
                 localFolderStatus.hasHandle
                   ? `Pasta Local: ${localFolderStatus.folderName || 'conectada'}`
                   : 'Vincular Pasta Local no PC'
               }
-              aria-label="Pasta Local no PC"
-              className="p-2 rounded-md text-[#9CA3AF] hover:text-white hover:bg-white/[0.04] transition-colors"
+              side="top"
             >
-              {localFolderStatus.hasHandle && localFolderStatus.permission === 'granted' ? (
-                <FolderCheck className="w-4 h-4 text-[#34D399]" />
-              ) : (
-                <HardDrive className="w-4 h-4" />
-              )}
-            </button>
+              <button
+                type="button"
+                onClick={() => onPickLocalFolder(!localFolderStatus.hasHandle)}
+                onContextMenu={(e) =>
+                  openShortcutContextMenu(e, {
+                    customId: 'sb:local_folder',
+                    defaultLabel: 'Pasta Local no PC',
+                    defaultIcon: 'hard-drive',
+                  })
+                }
+                data-custom-id="sb:local_folder"
+                data-custom-label="Pasta Local no PC"
+                data-custom-icon="hard-drive"
+                style={
+                  customization?.getElementMeta('sb:local_folder', { label: 'Pasta Local no PC' })
+                    .style
+                }
+                aria-label="Pasta Local no PC"
+                className="p-2 rounded-md text-[#9CA3AF] hover:text-white hover:bg-white/[0.04] transition-colors"
+              >
+                {localFolderStatus.hasHandle && localFolderStatus.permission === 'granted' ? (
+                  <FolderCheck className="w-4 h-4 text-[#34D399]" />
+                ) : (
+                  <HardDrive className="w-4 h-4" />
+                )}
+              </button>
+            </AccessibleTooltip>
           )}
         </div>
 
         {settings.chrome.showBackupButton && (
-          <button
-            type="button"
-            onClick={onExportJson}
-            onContextMenu={(e) =>
-              openShortcutContextMenu(e, {
-                customId: 'sb:backup',
-                defaultLabel: 'Exportar backup (.json)',
-                defaultIcon: 'download',
-              })
-            }
-            data-custom-id="sb:backup"
-            data-custom-label="Exportar backup (.json)"
-            data-custom-icon="download"
-            style={
-              customization?.getElementMeta('sb:backup', { label: 'Exportar backup (.json)' })
-                .style
-            }
-            title="Exportar backup (.json)"
-            aria-label="Exportar backup local em JSON"
-            className="p-2 text-[#9CA3AF] hover:text-white rounded-md hover:bg-white/[0.04] transition-colors"
-          >
-            <Download className="w-4 h-4" />
-          </button>
+          <AccessibleTooltip content="Exportar backup completo (.json)" side="top">
+            <button
+              type="button"
+              onClick={onExportJson}
+              onContextMenu={(e) =>
+                openShortcutContextMenu(e, {
+                  customId: 'sb:backup',
+                  defaultLabel: 'Exportar backup (.json)',
+                  defaultIcon: 'download',
+                })
+              }
+              data-custom-id="sb:backup"
+              data-custom-label="Exportar backup (.json)"
+              data-custom-icon="download"
+              style={
+                customization?.getElementMeta('sb:backup', { label: 'Exportar backup (.json)' })
+                  .style
+              }
+              aria-label="Exportar backup local em JSON"
+              className="p-2 text-[#9CA3AF] hover:text-white rounded-md hover:bg-white/[0.04] transition-colors"
+            >
+              <Download className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
         )}
       </div>
     </aside>

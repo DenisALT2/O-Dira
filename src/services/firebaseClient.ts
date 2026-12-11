@@ -1,7 +1,41 @@
 import { getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import { getAuth, type Auth } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore, type Firestore } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+import {
+  FIRESTORE_QUOTA_TRIPPED_EVENT,
+  FIRESTORE_QUOTA_WARNING,
+  getFirestoreCircuitState,
+  guardFirestoreWrite,
+  isFirestoreCircuitOpen,
+  isFirestoreQuotaError,
+  subscribeFirestoreCircuit,
+  tripFirestoreCircuit,
+  type FirestoreCircuitState,
+} from './firestoreCircuitBreaker';
+
+export {
+  FIRESTORE_QUOTA_TRIPPED_EVENT,
+  FIRESTORE_QUOTA_WARNING,
+  getFirestoreCircuitState,
+  guardFirestoreWrite,
+  isFirestoreCircuitOpen,
+  isFirestoreQuotaError,
+  subscribeFirestoreCircuit,
+  tripFirestoreCircuit,
+  type FirestoreCircuitState,
+};
+
+const env =
+  (import.meta as unknown as { env?: Record<string, string | undefined> }).env || {};
+
+const firebaseConfig = {
+  apiKey: env.VITE_FIREBASE_API_KEY || 'AIzaSyA7I05Tl4yVXxNfZNy9RUDuhShP90O27Sk',
+  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || 'dira-792c7.firebaseapp.com',
+  projectId: env.VITE_FIREBASE_PROJECT_ID || 'dira-792c7',
+  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET || 'dira-792c7.firebasestorage.app',
+  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID || '204667638475',
+  appId: env.VITE_FIREBASE_APP_ID || '1:204667638475:web:745cc725cb1adb206e814e',
+};
 
 let appInstance: FirebaseApp;
 if (getApps().length > 0) {
@@ -10,8 +44,12 @@ if (getApps().length > 0) {
   appInstance = initializeApp(firebaseConfig);
 }
 
+const explicitDatabaseId = env.VITE_FIREBASE_DATABASE_ID?.trim();
+
 export const firebaseApp: FirebaseApp = appInstance;
-export const db: Firestore = getFirestore(appInstance, firebaseConfig.firestoreDatabaseId);
+export const db: Firestore = explicitDatabaseId
+  ? getFirestore(appInstance, explicitDatabaseId)
+  : getFirestore(appInstance);
 export const auth: Auth = getAuth(appInstance);
 
 export enum OperationType {
@@ -45,6 +83,9 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null
 ): never {
+  if (isFirestoreQuotaError(error)) {
+    tripFirestoreCircuit(error);
+  }
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
@@ -69,15 +110,19 @@ export function handleFirestoreError(
 let connectionTested = false;
 
 export async function testFirestoreConnection(): Promise<void> {
-  if (connectionTested) return;
+  if (connectionTested || isFirestoreCircuitOpen()) return;
   connectionTested = true;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
+    if (isFirestoreQuotaError(error)) {
+      tripFirestoreCircuit(error);
+      return;
+    }
     if (error instanceof Error && error.message.includes('the client is offline')) {
       console.warn('Cliente Firebase offline no momento; operando com armazenamento local.');
     }
   }
 }
 
-void testFirestoreConnection();
+// Connection checks run on demand only to avoid unnecessary Firestore quota reads on load.

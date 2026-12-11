@@ -37,6 +37,7 @@ import type {
   VaultNote,
 } from '../../types/vault';
 import { GoogleSignInButton } from '../GoogleSignInButton';
+import { AccessibleTooltip } from '../ui';
 
 const CASUAL_GAMES_FOR_CHAT: Array<{ id: CasualGameId; label: string; desc: string }> = [
   { id: 'arkanyamon', label: 'Arkanyamon', desc: 'Duelo de cartas e essências' },
@@ -279,24 +280,26 @@ export function GlobalChatView({
 
   if (!user) {
     return (
-      <div className="h-full flex items-center justify-center p-6 bg-transparent">
-        <div className="max-w-md w-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-6 text-center space-y-4">
-          <div className="w-11 h-11 rounded-xl bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] mx-auto flex items-center justify-center">
+      <div className="h-full flex items-center justify-center p-4 bg-transparent">
+        <div className="max-w-sm w-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-5 text-center space-y-3.5">
+          <div className="w-10 h-10 rounded-xl bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] mx-auto flex items-center justify-center">
             <Users className="w-5 h-5" />
           </div>
-          <div className="space-y-1.5">
-            <h2 className="font-editorial text-xl font-semibold text-[var(--cg-ink)]">
-              Chat Global do O-Dirã
-            </h2>
-            <p className="text-xs text-[var(--cg-ink-muted)] leading-relaxed">
-              Entre com sua conta Google para conversar em tempo real, compartilhar obras dos seus espaços e convidar amigos para os jogos casuais.
-            </p>
-          </div>
+          <h2 className="font-editorial text-lg font-semibold text-[var(--cg-ink)]">
+            Chat Global
+          </h2>
           <div className="flex justify-center">
-            <GoogleSignInButton
-              onClick={onRequestGoogleSignIn}
-              label="Entrar com Google para conversar"
-            />
+            <AccessibleTooltip
+              content="Entre com sua conta Google para conversar em tempo real, compartilhar obras e convidar amigos."
+              side="bottom"
+            >
+              <div>
+                <GoogleSignInButton
+                  onClick={onRequestGoogleSignIn}
+                  label="Entrar com Google"
+                />
+              </div>
+            </AccessibleTooltip>
           </div>
         </div>
       </div>
@@ -306,47 +309,49 @@ export function GlobalChatView({
   return (
     <div className="h-full flex flex-col bg-transparent overflow-hidden">
       {/* Barra superior do chat */}
-      <div className="shrink-0 px-5 py-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <div className="shrink-0 px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2 min-w-0">
           <Users className="w-4 h-4 text-[var(--cg-accent-text)] shrink-0" />
-          <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-[var(--cg-ink)] truncate">
-              Chat Global
-            </h2>
-            <p className="text-[11px] text-[var(--cg-ink-muted)] truncate">
-              Conectado como {user.displayName || user.email}
-            </p>
-          </div>
+          <h2 className="text-sm font-semibold text-[var(--cg-ink)] truncate">
+            Chat Global
+          </h2>
+          <span className="text-[11px] text-[var(--cg-ink-muted)] truncate hidden sm:inline">
+            · {user.displayName || user.email}
+          </span>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setShareOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors whitespace-nowrap"
-          >
-            <Paperclip className="w-3.5 h-3.5" />
-            <span>Compartilhar arquivo</span>
-          </button>
+          <AccessibleTooltip content="Compartilhar arquivo ou obra do seu espaço no chat" side="bottom">
+            <button
+              type="button"
+              onClick={() => setShareOpen(true)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors whitespace-nowrap"
+            >
+              <Paperclip className="w-3.5 h-3.5" />
+              <span>Compartilhar</span>
+            </button>
+          </AccessibleTooltip>
 
-          <button
-            type="button"
-            onClick={() => setInviteOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)] transition-colors whitespace-nowrap"
-          >
-            <Gamepad2 className="w-3.5 h-3.5" />
-            <span>Convidar para jogo</span>
-          </button>
+          <AccessibleTooltip content="Enviar convite para uma partida nos jogos casuais" side="bottom">
+            <button
+              type="button"
+              onClick={() => setInviteOpen(true)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)] transition-colors whitespace-nowrap"
+            >
+              <Gamepad2 className="w-3.5 h-3.5" />
+              <span>Convidar</span>
+            </button>
+          </AccessibleTooltip>
         </div>
       </div>
 
       {/* Convites abertos no topo */}
       {openInvites.length > 0 && (
-        <div className="shrink-0 px-5 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface-soft)] flex items-center gap-2.5 overflow-x-auto">
+        <div className="shrink-0 px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface-soft)] flex items-center gap-2 overflow-x-auto">
           {openInvites.map((inv) => (
             <div
               key={inv.id}
-              className="shrink-0 flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-border)] text-xs"
+              className="shrink-0 flex items-center gap-2 px-2.5 py-1 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-border)] text-xs"
             >
               <Swords className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
               <span className="font-medium text-[var(--cg-ink)] whitespace-nowrap">
@@ -360,14 +365,16 @@ export function GlobalChatView({
                 {inv.hostId === user.uid ? 'Abrir' : 'Jogar'}
               </button>
               {inv.hostId === user.uid && (
-                <button
-                  type="button"
-                  onClick={() => void handleCancelInvite(inv.id)}
-                  title="Cancelar convite"
-                  className="text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
+                <AccessibleTooltip content="Cancelar convite" side="bottom">
+                  <button
+                    type="button"
+                    aria-label="Cancelar convite"
+                    onClick={() => void handleCancelInvite(inv.id)}
+                    className="text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </AccessibleTooltip>
               )}
             </div>
           ))}

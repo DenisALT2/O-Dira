@@ -21,6 +21,7 @@ import {
 } from '../../utils/craftLogic';
 import { deleteBlobsByIds } from '../../store/blobDb';
 import { generateId } from '../../utils/vaultLogic';
+import { AccessibleTooltip } from '../ui';
 
 const PhotoCraftTab = lazy(() =>
   import('./PhotoCraftTab').then((m) => ({ default: m.PhotoCraftTab }))
@@ -146,34 +147,37 @@ export function StudioView({
               </option>
             ))}
           </select>
-          <button
-            type="button"
-            onClick={handleNewProject}
-            title="Novo projeto"
-            aria-label="Novo projeto"
-            className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-white"
-          >
-            <Plus className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={handleDuplicate}
-            title="Duplicar projeto"
-            aria-label="Duplicar projeto"
-            className="hidden sm:inline-flex p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-white"
-          >
-            <Copy className="w-3.5 h-3.5" />
-          </button>
-          {data.projects.length > 1 && (
+          <AccessibleTooltip content="Novo projeto" side="bottom">
             <button
               type="button"
-              onClick={() => void handleDelete()}
-              title="Excluir projeto"
-              aria-label="Excluir projeto"
-              className="hidden sm:inline-flex p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
+              onClick={handleNewProject}
+              aria-label="Novo projeto"
+              className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-white"
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              <Plus className="w-3.5 h-3.5" />
             </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Duplicar projeto" side="bottom">
+            <button
+              type="button"
+              onClick={handleDuplicate}
+              aria-label="Duplicar projeto"
+              className="hidden sm:inline-flex p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-white"
+            >
+              <Copy className="w-3.5 h-3.5" />
+            </button>
+          </AccessibleTooltip>
+          {data.projects.length > 1 && (
+            <AccessibleTooltip content="Excluir projeto" side="bottom">
+              <button
+                type="button"
+                onClick={() => void handleDelete()}
+                aria-label="Excluir projeto"
+                className="hidden sm:inline-flex p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </AccessibleTooltip>
           )}
         </div>
 
@@ -186,26 +190,26 @@ export function StudioView({
           {STUDIO_TABS.map(({ id, icon: Icon, title }) => {
             const active = activeProject.activeTab === id;
             return (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                title={title}
-                onClick={() => updateActive({ activeTab: id })}
-                className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                  active
-                    ? 'bg-[var(--cg-surface)] text-[var(--cg-ink)] border border-[var(--cg-border)]'
-                    : 'text-[var(--cg-ink-muted)] hover:text-white border border-transparent'
-                }`}
-              >
-                <Icon
-                  className={`w-3.5 h-3.5 ${
-                    active ? 'text-[var(--cg-accent-text)]' : 'opacity-70'
+              <AccessibleTooltip key={id} content={title} side="bottom">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => updateActive({ activeTab: id })}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-[var(--cg-surface)] text-[var(--cg-ink)] border border-[var(--cg-border)]'
+                      : 'text-[var(--cg-ink-muted)] hover:text-white border border-transparent'
                   }`}
-                />
-                <span>{STUDIO_TAB_LABELS[id]}</span>
-              </button>
+                >
+                  <Icon
+                    className={`w-3.5 h-3.5 ${
+                      active ? 'text-[var(--cg-accent-text)]' : 'opacity-70'
+                    }`}
+                  />
+                  <span>{STUDIO_TAB_LABELS[id]}</span>
+                </button>
+              </AccessibleTooltip>
             );
           })}
         </div>
@@ -213,23 +217,24 @@ export function StudioView({
         {/* Aspect ratio selector (relevant for photo, vector, film) */}
         <div className="flex items-center gap-1 shrink-0">
           {activeProject.activeTab !== 'sound' && (
-            <select
-              value={activeProject.aspect}
-              onChange={(e) => {
-                const aspect = e.target.value as StudioAspectPreset;
-                const dim = STUDIO_ASPECT_DIMENSIONS[aspect];
-                updateActive({ aspect, width: dim.width, height: dim.height });
-              }}
-              title="Proporção do canvas"
-              aria-label="Proporção"
-              className="px-2 py-1 text-[11px] font-mono rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-            >
-              {ASPECTS.map((a) => (
-                <option key={a} value={a}>
-                  {a}
-                </option>
-              ))}
-            </select>
+            <AccessibleTooltip content="Proporção do canvas" side="bottom">
+              <select
+                value={activeProject.aspect}
+                onChange={(e) => {
+                  const aspect = e.target.value as StudioAspectPreset;
+                  const dim = STUDIO_ASPECT_DIMENSIONS[aspect];
+                  updateActive({ aspect, width: dim.width, height: dim.height });
+                }}
+                aria-label="Proporção do canvas"
+                className="px-2 py-1 text-[11px] font-mono rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+              >
+                {ASPECTS.map((a) => (
+                  <option key={a} value={a}>
+                    {a}
+                  </option>
+                ))}
+              </select>
+            </AccessibleTooltip>
           )}
         </div>
       </div>

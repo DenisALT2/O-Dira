@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Clock,
   Crown,
+  Loader2,
   Palette,
   RotateCcw,
+  Sparkles,
   Swords,
   Undo2,
   Users,
@@ -30,6 +32,9 @@ import {
   type ChessPieceType,
 } from '../../../utils/casualGamesLogic';
 import { casualSfx, isCasualAudioMuted, setCasualAudioMuted } from '../../../utils/casualAudio';
+import { generateAiJson, useAiAvailability } from '../../../services/aiService';
+import { pairToChessCoord, parseChessBotMoveJson } from '../../../utils/aiJsonLogic';
+import { AccessibleTooltip } from '../../../components/ui';
 
 type ChessThemeId = 'madeira' | 'marmore' | 'neon';
 type ChessClockMode = 'livre' | 'blitz5' | 'rapido10';
@@ -263,6 +268,10 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
   const [pendingPromo, setPendingPromo] = useState<{ from: [number, number]; to: [number, number] } | null>(null);
   const [status, setStatus] = useState<ChessMatchStatus>('playing');
   const [muted, setMuted] = useState(isCasualAudioMuted());
+  const { available: aiAvailable } = useAiAvailability();
+  const [aiGemmaEnabled, setAiGemmaEnabled] = useState(false);
+  const [aiThinking, setAiThinking] = useState(false);
+  const [botReaction, setBotReaction] = useState<string | null>(null);
 
   const onWinRef = useRef(onWin);
   useEffect(() => {
@@ -405,16 +414,101 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
   // Bot turn
   useEffect(() => {
     if (!vsBot || turn !== 'b' || status !== 'playing' || pendingPromo) return;
-    const timer = window.setTimeout(() => {
-      const botMove = pickChessBotMove(board, 'b', difficulty, castling);
-      if (!botMove) {
+
+    if (!aiGemmaEnabled || !aiAvailable) {
+      const timer = window.setTimeout(() => {
+        const botMove = pickChessBotMove(board, 'b', difficulty, castling);
+        if (!botMove) {
+          checkEndgame(board, 'b', castling);
+          return;
+        }
+        commitMove(botMove, false);
+      }, 360);
+      return () => window.clearTimeout(timer);
+    }
+
+    let cancelled = false;
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(async () => {
+      const legalMoves = getAllLegalChessMoves(board, 'b', castling);
+      if (legalMoves.length === 0) {
         checkEndgame(board, 'b', castling);
         return;
       }
-      commitMove(botMove, false);
-    }, 360);
-    return () => window.clearTimeout(timer);
-  }, [vsBot, turn, status, pendingPromo, board, difficulty, castling, commitMove, checkEndgame]);
+
+      setAiThinking(true);
+      try {
+        const boardLines = board
+          .map((row, r) => {
+            const rank = 8 - r;
+            const cells = row
+              .map((cell) => (cell ? `${cell.color}${cell.type}` : '..'))
+              .join(' ');
+            return `${rank}: ${cells}`;
+          })
+          .join('\n');
+
+        const moveList = legalMoves
+          .slice(0, 48)
+          .map((m) => `${pairToChessCoord(m.from)}->${pairToChessCoord(m.to)}`)
+          .join(', ');
+
+        const prompt = [
+          `Você joga com as PRETAS (b) no Xadrez. Escolha um lance FORTE da lista de lances legais abaixo.`,
+          `Tabuleiro (w=Brancas, b=Pretas):\n${boardLines}`,
+          `Último lance: ${lastMove ? `${pairToChessCoord(lastMove.from)}->${pairToChessCoord(lastMove.to)}` : 'início'}`,
+          `Lances legais disponíveis: ${moveList}`,
+          `Responda APENAS JSON válido: {"from":"e7","to":"e5","reaction":"frase curta opcional (máx 8 palavras)"}`,
+        ].join('\n');
+
+        const res = await generateAiJson(
+          {
+            prompt,
+            systemPrompt: 'Você é um enxadrista tático respondendo apenas em JSON válido.',
+            temperature: 0.3,
+            maxOutputTokens: 140,
+            signal: ctrl.signal,
+          },
+          (raw) => parseChessBotMoveJson(raw, legalMoves)
+        );
+
+        if (cancelled) return;
+        if (res.data.move) {
+          setBotReaction(res.data.reaction || null);
+          commitMove(res.data.move, false);
+          return;
+        }
+      } catch {
+        // silent deterministic fallback
+      } finally {
+        if (!cancelled) setAiThinking(false);
+      }
+
+      if (!cancelled) {
+        const fallbackMove = pickChessBotMove(board, 'b', difficulty, castling);
+        if (fallbackMove) commitMove(fallbackMove, false);
+      }
+    }, 260);
+
+    return () => {
+      cancelled = true;
+      ctrl.abort();
+      window.clearTimeout(timer);
+    };
+  }, [
+    vsBot,
+    aiGemmaEnabled,
+    aiAvailable,
+    turn,
+    status,
+    pendingPromo,
+    board,
+    difficulty,
+    castling,
+    lastMove,
+    commitMove,
+    checkEndgame,
+  ]);
 
   const handleSquareClick = (r: number, c: number) => {
     if (status !== 'playing' || pendingPromo) return;
@@ -457,6 +551,8 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
     setSelected(null);
     setPendingPromo(null);
     setStatus('playing');
+    setAiThinking(false);
+    setBotReaction(null);
     casualSfx.click();
   };
 
@@ -476,6 +572,8 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
     setWhiteClock(targetSeconds);
     setBlackClock(targetSeconds);
     setStatus('playing');
+    setAiThinking(false);
+    setBotReaction(null);
     casualSfx.switch();
   };
 
@@ -764,6 +862,35 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
                   {d === 'facil' ? 'Fácil' : d === 'medio' ? 'Médio' : 'Mestre'}
                 </button>
               ))}
+
+            {vsBot && (
+              <AccessibleTooltip
+                title="Oponente Gemma (IA)"
+                content={
+                  aiAvailable
+                    ? 'Alterna entre bot local instantâneo e lances decididos por Gemma 3.'
+                    : 'Requer GEMINI_API_KEY configurada nos Segredos do servidor.'
+                }
+                side="top"
+              >
+                <button
+                  type="button"
+                  disabled={!aiAvailable}
+                  onClick={() => setAiGemmaEnabled((v) => !v)}
+                  aria-pressed={aiGemmaEnabled && aiAvailable}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+                    !aiAvailable
+                      ? 'bg-[var(--cg-bg)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] opacity-50 cursor-not-allowed'
+                      : aiGemmaEnabled
+                        ? 'bg-violet-500/20 border-violet-400 text-violet-200 cursor-pointer'
+                        : 'bg-[var(--cg-bg)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>IA (Gemma): {aiGemmaEnabled && aiAvailable ? 'On' : 'Off'}</span>
+                </button>
+              </AccessibleTooltip>
+            )}
           </div>
 
           {/* Status Banner */}
@@ -790,8 +917,24 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
                       ? 'Empate por Afogamento!'
                       : inCheckColor
                         ? `XEQUE no Rei das ${inCheckColor === 'w' ? 'Brancas' : 'Pretas'}!`
-                        : `Turno: ${turn === 'w' ? 'Brancas (Você)' : vsBot ? 'IA pensando...' : 'Pretas'}`}
+                        : `Turno: ${turn === 'w' ? 'Brancas (Você)' : vsBot ? (aiThinking ? 'Gemma pensando...' : 'IA pensando...') : 'Pretas'}`}
           </div>
+
+          {vsBot && aiGemmaEnabled && (aiThinking || botReaction) && (
+            <div className="rounded-xl px-3 py-2 text-[11px] bg-violet-500/10 border border-violet-400/30 text-violet-200 flex items-center gap-2">
+              {aiThinking ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  <span>Gemma analisando posição...</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-3.5 h-3.5 text-violet-300 shrink-0" />
+                  <span className="truncate">&ldquo;{botReaction}&rdquo;</span>
+                </>
+              )}
+            </div>
+          )}
 
           {/* Captured Material */}
           <div className="rounded-xl bg-[var(--cg-bg)] border border-[var(--cg-border)] p-2.5 text-xs space-y-1.5">

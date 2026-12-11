@@ -7,6 +7,13 @@ import {
   type SelectHTMLAttributes,
 } from 'react';
 import { X } from 'lucide-react';
+export {
+  AccessibleTooltip,
+  computeTooltipCoords,
+  mergeAriaDescribedBy,
+  type AccessibleTooltipProps,
+  type TooltipSide,
+} from './AccessibleTooltip';
 
 export type UiSize = 'xs' | 'sm' | 'md';
 export type UiButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'accent-soft';
