@@ -1,5 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { Bomb, Flag, HelpCircle, RotateCcw, ShieldCheck, Sliders, Trophy } from 'lucide-react';
+import {
+  Bomb,
+  Flag,
+  Heart,
+  HelpCircle,
+  Radar,
+  RotateCcw,
+  Shield,
+  ShieldCheck,
+  Skull,
+  Sliders,
+  Sparkles,
+  Swords,
+  Trophy,
+} from 'lucide-react';
 import {
   chordCell,
   clampCustomMinesweeperConfig,
@@ -10,6 +24,9 @@ import {
   type MinesweeperBoardState,
   type MinesweeperPresetId,
 } from '../../utils/minesweeperLogic';
+import { AccessibleTooltip } from '../ui';
+
+type DungeonItemType = 'radar' | 'potion' | 'shield';
 
 type DifficultyRecordKey = 'iniciante' | 'intermediario' | 'experiente';
 
@@ -76,6 +93,15 @@ export function MinesweeperGame({ records, onNewRecord }: MinesweeperGameProps) 
   const [justSetRecord, setJustSetRecord] = useState(false);
   const [chainDetonated, setChainDetonated] = useState<Set<string>>(() => new Set());
   const [boardShaking, setBoardShaking] = useState(false);
+
+  // Modo Dungeon Roguelike state
+  const [dungeonMode, setDungeonMode] = useState(false);
+  const [hearts, setHearts] = useState(3);
+  const [hasShield, setHasShield] = useState(false);
+  const [radarCharges, setRadarCharges] = useState(1);
+  const [radarActive, setRadarActive] = useState(false);
+  const [dungeonLog, setDungeonLog] = useState('Explore a masmorra! Monstros ocultos causam 1 coração de dano.');
+  const [discoveredItems, setDiscoveredItems] = useState<Record<string, DungeonItemType>>({});
 
   const [board, setBoard] = useState<MinesweeperBoardState>(() =>
     createEmptyMinesweeperBoard(9, 9, 10)
@@ -240,6 +266,12 @@ export function MinesweeperGame({ records, onNewRecord }: MinesweeperGameProps) 
       setJustSetRecord(false);
       setPreset(nextPreset);
       setElapsedSec(0);
+      setHearts(3);
+      setHasShield(false);
+      setRadarCharges(1);
+      setRadarActive(false);
+      setDiscoveredItems({});
+      setDungeonLog('Explore a masmorra! Monstros ocultos causam 1 coração de dano.');
       if (nextPreset === 'personalizado') {
         const cfg = clampCustomMinesweeperConfig(
           rows ?? customRows,
@@ -294,7 +326,56 @@ export function MinesweeperGame({ records, onNewRecord }: MinesweeperGameProps) 
     [effectiveRecords, elapsedSec, onNewRecord, playMineAudio, preset, triggerChainExplosion]
   );
 
+  const maybeGrantDungeonLoot = useCallback((r: number, c: number) => {
+    const key = `${r}-${c}`;
+    const roll = Math.random();
+    if (roll < 0.08) {
+      setRadarCharges((v) => v + 1);
+      setDiscoveredItems((prev) => ({ ...prev, [key]: 'radar' }));
+      setDungeonLog('📡 Você encontrou um Radar 3×3! Ative na barra para escanear.');
+    } else if (roll < 0.14) {
+      setHearts((h) => Math.min(3, h + 1));
+      setDiscoveredItems((prev) => ({ ...prev, [key]: 'potion' }));
+      setDungeonLog('🧪 Poção de Vida encontrada! +1 coração restaurado.');
+    } else if (roll < 0.2) {
+      setHasShield(true);
+      setDiscoveredItems((prev) => ({ ...prev, [key]: 'shield' }));
+      setDungeonLog('🛡️ Escudo Arcano encontrado! Absorve o próximo ataque de monstro.');
+    }
+  }, []);
+
   const handleCellClick = (r: number, c: number) => {
+    if (dungeonMode && radarActive && radarCharges > 0 && board.status === 'playing') {
+      setRadarActive(false);
+      setRadarCharges((v) => Math.max(0, v - 1));
+      setBoard((prev) => {
+        let cur = prev;
+        let sealed = 0;
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            const nr = r + dr;
+            const nc = c + dc;
+            if (nr < 0 || nr >= cur.rows || nc < 0 || nc >= cur.cols) continue;
+            const cell = cur.cells[nr][nc];
+            if (cell.revealed) continue;
+            if (cell.isMine) {
+              if (cell.mark !== 'flag') {
+                cur = cycleCellMark(cur, nr, nc);
+                sealed++;
+              }
+            } else {
+              cur = revealCell(cur, nr, nc);
+            }
+          }
+        }
+        playMineAudio('win');
+        setDungeonLog(`📡 Radar 3×3 concluído! ${sealed} monstro(s) selado(s) na área.`);
+        handleStatusTransition(prev.status, cur);
+        return cur;
+      });
+      return;
+    }
+
     if (flagMode) {
       setBoard((prev) => {
         playMineAudio('flag');
@@ -303,9 +384,38 @@ export function MinesweeperGame({ records, onNewRecord }: MinesweeperGameProps) 
       return;
     }
     setBoard((prev) => {
+      const target = prev.cells[r]?.[c];
+      if (
+        dungeonMode &&
+        prev.status === 'playing' &&
+        target &&
+        !target.revealed &&
+        target.mark !== 'flag' &&
+        target.isMine
+      ) {
+        if (hasShield) {
+          setHasShield(false);
+          playMineAudio('flag');
+          setDungeonLog('🛡️ Seu Escudo Arcano bloqueou o monstro e o selou!');
+          return cycleCellMark(prev, r, c);
+        }
+        if (hearts > 1) {
+          setHearts((h) => h - 1);
+          setBoardShaking(true);
+          window.setTimeout(() => setBoardShaking(false), 320);
+          playMineAudio('pop');
+          setDungeonLog(`👹 Monstro emboscou você! -1 coração (${hearts - 1} restante(s)). Monstro selado.`);
+          return cycleCellMark(prev, r, c);
+        }
+        setHearts(0);
+      }
+
       const next = revealCell(prev, r, c);
       if (next !== prev) {
-        if (next.status === 'playing') playMineAudio('open');
+        if (next.status === 'playing') {
+          playMineAudio('open');
+          if (dungeonMode) maybeGrantDungeonLoot(r, c);
+        }
         handleStatusTransition(prev.status, next);
       }
       return next;
@@ -390,6 +500,24 @@ export function MinesweeperGame({ records, onNewRecord }: MinesweeperGameProps) 
             <Sliders className="w-3.5 h-3.5" />
             <span>Personalizado</span>
           </button>
+
+          <AccessibleTooltip content="Modo Dungeon Roguelike: 3 corações, monstros, Selos Arcanos e itens ocultos (Radar 3×3, Poção, Escudo)">
+            <button
+              type="button"
+              onClick={() => {
+                setDungeonMode((v) => !v);
+                startPreset(preset);
+              }}
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors whitespace-nowrap cursor-pointer ${
+                dungeonMode
+                  ? 'border-purple-400 bg-purple-600 text-white shadow-sm'
+                  : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+              }`}
+            >
+              <Swords className="w-3.5 h-3.5" />
+              <span>Dungeon</span>
+            </button>
+          </AccessibleTooltip>
         </div>
 
         {/* Records strip */}
@@ -402,6 +530,43 @@ export function MinesweeperGame({ records, onNewRecord }: MinesweeperGameProps) 
           <span>Exp: {effectiveRecords.experiente ? `${effectiveRecords.experiente}s` : '—'}</span>
         </div>
       </div>
+
+      {/* Dungeon Roguelike Status Strip */}
+      {dungeonMode && (
+        <div className="w-full max-w-4xl flex flex-wrap items-center justify-between gap-2 px-4 py-2 rounded-xl bg-purple-950/40 border border-purple-500/35 text-xs">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center gap-1 font-bold text-rose-300">
+              {Array.from({ length: 3 }, (_, i) => (
+                <Heart
+                  key={i}
+                  className={`w-3.5 h-3.5 ${i < hearts ? 'fill-rose-500 text-rose-400' : 'text-zinc-600'}`}
+                />
+              ))}
+            </span>
+            {hasShield && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/40 text-sky-300 font-bold text-[11px]">
+                <Shield className="w-3 h-3" /> Escudo Ativo
+              </span>
+            )}
+            <AccessibleTooltip content="Ative e clique em qualquer célula para revelar seguros e selar monstros numa área 3×3">
+              <button
+                type="button"
+                disabled={radarCharges <= 0 || board.status !== 'playing'}
+                onClick={() => setRadarActive((v) => !v)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition cursor-pointer disabled:opacity-40 ${
+                  radarActive
+                    ? 'bg-cyan-400 text-zinc-950 border-cyan-200 animate-pulse'
+                    : 'bg-cyan-500/15 text-cyan-200 border-cyan-400/40 hover:bg-cyan-500/25'
+                }`}
+              >
+                <Radar className="w-3.5 h-3.5" />
+                Radar 3×3 ({radarCharges})
+              </button>
+            </AccessibleTooltip>
+          </div>
+          <span className="text-[11px] text-purple-200/90 font-medium">{dungeonLog}</span>
+        </div>
+      )}
 
       {/* Custom grid controls */}
       {preset === 'personalizado' && (
@@ -484,8 +649,8 @@ export function MinesweeperGame({ records, onNewRecord }: MinesweeperGameProps) 
               : 'border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
           }`}
         >
-          <Flag className="w-3.5 h-3.5" />
-          <span>Bandeira</span>
+          {dungeonMode ? <Sparkles className="w-3.5 h-3.5 text-purple-300" /> : <Flag className="w-3.5 h-3.5" />}
+          <span>{dungeonMode ? 'Selo Arcano' : 'Bandeira'}</span>
         </button>
 
         <div className="px-3 py-1 rounded-lg bg-[#090D14] border border-[#1E2736] font-mono tabular-nums text-base font-bold text-sky-400 shadow-inner">
@@ -571,45 +736,61 @@ export function MinesweeperGame({ records, onNewRecord }: MinesweeperGameProps) 
                 >
                   {cell.revealed ? (
                     cell.isMine ? (
-                      <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true">
-                        <circle
-                          cx="12"
-                          cy="12"
-                          r="6"
-                          fill="#0F172A"
-                          stroke={isChainBlasted ? '#FDE047' : '#F43F5E'}
-                          strokeWidth="1.5"
-                        />
-                        <path
-                          d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"
-                          stroke={isChainBlasted ? '#FDE047' : '#F43F5E'}
-                          strokeWidth="1.8"
-                          strokeLinecap="round"
-                        />
-                        <circle cx="10" cy="10" r="1.6" fill="#FFFFFF" opacity="0.9" />
-                      </svg>
+                      dungeonMode ? (
+                        <Skull className="w-4 h-4 text-rose-300 drop-shadow-[0_0_6px_rgba(244,63,94,0.85)]" />
+                      ) : (
+                        <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true">
+                          <circle
+                            cx="12"
+                            cy="12"
+                            r="6"
+                            fill="#0F172A"
+                            stroke={isChainBlasted ? '#FDE047' : '#F43F5E'}
+                            strokeWidth="1.5"
+                          />
+                          <path
+                            d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"
+                            stroke={isChainBlasted ? '#FDE047' : '#F43F5E'}
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                          />
+                          <circle cx="10" cy="10" r="1.6" fill="#FFFFFF" opacity="0.9" />
+                        </svg>
+                      )
                     ) : cell.adjacentMines > 0 ? (
                       <span
                         className={`${NUMBER_COLORS[cell.adjacentMines] || ''} drop-shadow-[0_1px_1px_rgba(0,0,0,0.65)]`}
                       >
                         {cell.adjacentMines}
                       </span>
+                    ) : dungeonMode && discoveredItems[key] ? (
+                      <span className="text-[11px]" aria-hidden="true">
+                        {discoveredItems[key] === 'radar'
+                          ? '📡'
+                          : discoveredItems[key] === 'potion'
+                            ? '🧪'
+                            : '🛡️'}
+                      </span>
                     ) : null
                   ) : cell.mark === 'flag' ? (
-                    <span
-                      className="inline-flex items-center justify-center"
-                      style={{
-                        animation:
-                          'mine-flag-plant 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards, mine-flag-wave 1.8s 260ms ease-in-out infinite',
-                        transformOrigin: '30% 85%',
-                      }}
-                    >
-                      <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M6 21V4" stroke="#E2E8F0" strokeWidth="2.2" strokeLinecap="round" />
-                        <path d="M7 4.5L19 9L7 13.5Z" fill="#F43F5E" stroke="#FB7185" strokeWidth="1" />
-                        <rect x="4" y="19.5" width="7" height="2" rx="1" fill="#94A3B8" />
-                      </svg>
-                    </span>
+                    dungeonMode ? (
+                      <Sparkles className="w-3.5 h-3.5 text-fuchsia-300 drop-shadow-[0_0_6px_rgba(217,70,239,0.85)]" />
+                    ) : (
+                      <span
+                        className="inline-flex items-center justify-center"
+                        style={{
+                          animation:
+                            'mine-flag-plant 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards, mine-flag-wave 1.8s 260ms ease-in-out infinite',
+                          transformOrigin: '30% 85%',
+                        }}
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M6 21V4" stroke="#E2E8F0" strokeWidth="2.2" strokeLinecap="round" />
+                          <path d="M7 4.5L19 9L7 13.5Z" fill="#F43F5E" stroke="#FB7185" strokeWidth="1" />
+                          <rect x="4" y="19.5" width="7" height="2" rx="1" fill="#94A3B8" />
+                        </svg>
+                      </span>
+                    )
                   ) : cell.mark === 'question' ? (
                     <HelpCircle className="w-3.5 h-3.5 text-amber-300" />
                   ) : null}

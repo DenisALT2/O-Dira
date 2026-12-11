@@ -29,12 +29,12 @@ const env =
   (import.meta as unknown as { env?: Record<string, string | undefined> }).env || {};
 
 const firebaseConfig = {
-  apiKey: env.VITE_FIREBASE_API_KEY || 'AIzaSyA7I05Tl4yVXxNfZNy9RUDuhShP90O27Sk',
-  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || 'dira-792c7.firebaseapp.com',
-  projectId: env.VITE_FIREBASE_PROJECT_ID || 'dira-792c7',
-  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET || 'dira-792c7.firebasestorage.app',
-  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID || '204667638475',
-  appId: env.VITE_FIREBASE_APP_ID || '1:204667638475:web:745cc725cb1adb206e814e',
+  apiKey: env.VITE_FIREBASE_API_KEY?.trim() || 'AIzaSyA7I05Tl4yVXxNfZNy9RUDuhShP90O27Sk',
+  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN?.trim() || 'dira-792c7.firebaseapp.com',
+  projectId: env.VITE_FIREBASE_PROJECT_ID?.trim() || 'dira-792c7',
+  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET?.trim() || 'dira-792c7.firebasestorage.app',
+  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID?.trim() || '204667638475',
+  appId: env.VITE_FIREBASE_APP_ID?.trim() || '1:204667638475:web:745cc725cb1adb206e814e',
 };
 
 let appInstance: FirebaseApp;

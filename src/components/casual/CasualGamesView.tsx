@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Bomb,
   Box,
+  Brush,
   Camera,
   Compass,
   Crown,
@@ -10,9 +11,11 @@ import {
   FlaskConical,
   Gamepad2,
   Grid3X3,
+  Heart,
   Home,
   Loader2,
   MessageCircle,
+  Music,
   ScanEye,
   Shield,
   Sparkles,
@@ -74,6 +77,26 @@ const DinoRunPanel = lazy(() =>
 const TowerDefensePanel = lazy(() =>
   import('../../modules/casual/games/TowerDefenseGame').then((m) => ({
     default: m.TowerDefensePanel,
+  }))
+);
+const FnfGamePanel = lazy(() =>
+  import('../../modules/casual/games/FnfGame').then((m) => ({
+    default: m.FnfGamePanel,
+  }))
+);
+const SoulBattleGamePanel = lazy(() =>
+  import('../../modules/casual/games/SoulBattleGame').then((m) => ({
+    default: m.SoulBattleGamePanel,
+  }))
+);
+const AlchemyGamePanel = lazy(() =>
+  import('../../modules/casual/games/AlchemyGame').then((m) => ({
+    default: m.AlchemyGamePanel,
+  }))
+);
+const GarticGamePanel = lazy(() =>
+  import('../../modules/casual/games/GarticGame').then((m) => ({
+    default: m.GarticGamePanel,
   }))
 );
 
@@ -237,6 +260,42 @@ const GAME_LIST: CasualGameMeta[] = [
         ? `Melhor: ${d.highScores.minesweeperIniciante}s`
         : 'Sem recorde',
   },
+  {
+    id: 'fnf',
+    label: "O-DIRÃ Funkin'",
+    tier: 'arcade',
+    desc: 'Ritmo 60 FPS com 4 pistas, notas hold/perigo, áudio próprio e Chart Editor.',
+    accent: '#EC4899',
+    icon: Music,
+    getRecordLabel: (d) => `Recorde: ${d.highScores.fnfBestScore || 0} pts`,
+  },
+  {
+    id: 'soul_battle',
+    label: 'Batalha de Alma',
+    tier: 'arcade',
+    desc: 'Turnos + bullet-hell estilo Undertale com Lutar, Agir (IA), Item e Poupar.',
+    accent: '#EF4444',
+    icon: Heart,
+    getRecordLabel: (d) => `${d.highScores.soulBattleWins || 0} vitórias`,
+  },
+  {
+    id: 'alchemy',
+    label: 'Caldeirão & Alquimia',
+    tier: 'arcade',
+    desc: 'Moa ervas no pilão, navegue no mapa alquímico 2D e destile poções.',
+    accent: '#10B981',
+    icon: FlaskConical,
+    getRecordLabel: (d) => `${d.highScores.alchemyPotionsBrewed || 0} poções`,
+  },
+  {
+    id: 'gartic',
+    label: 'Gartic · Desenho',
+    tier: 'arcade',
+    desc: 'Desenho rápido de 45s com palpite ao vivo da IA ou Modo Amigos.',
+    accent: '#38BDF8',
+    icon: Brush,
+    getRecordLabel: (d) => `${d.highScores.garticWins || 0} vitórias`,
+  },
 ];
 
 export function CasualGamesView({
@@ -323,7 +382,7 @@ export function CasualGamesView({
           ) : (
             <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--cg-ink)]">
               <Home className="w-3.5 h-3.5 text-[#F59E0B]" />
-              <span>Sala de Jogos (14)</span>
+              <span>Sala de Jogos (18)</span>
             </div>
           )}
 
@@ -516,7 +575,7 @@ export function CasualGamesView({
             <section className="space-y-2.5">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
                 <Gamepad2 className="w-3.5 h-3.5 text-[#38BDF8]" />
-                <span>Arcade, Estratégia &amp; Tabuleiro (5–14)</span>
+                <span>Arcade, Estratégia &amp; Tabuleiro (5–18)</span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
                 {arcadeGames.map((g) => {
@@ -818,6 +877,70 @@ export function CasualGamesView({
                   }));
                   onNotify(`Novo recorde no Campo Minado (${presetKey}): ${seconds}s!`);
                 }}
+              />
+            )}
+            {activeGame === 'fnf' && (
+              <FnfGamePanel
+                bestScore={data.highScores.fnfBestScore || 0}
+                onSaveBest={(s) =>
+                  onUpdateCasual((prev) => ({
+                    ...prev,
+                    highScores: {
+                      ...prev.highScores,
+                      fnfBestScore: Math.max(prev.highScores.fnfBestScore || 0, s),
+                    },
+                  }))
+                }
+                onNotify={onNotify}
+              />
+            )}
+            {activeGame === 'soul_battle' && (
+              <SoulBattleGamePanel
+                wins={data.highScores.soulBattleWins || 0}
+                onWin={() =>
+                  onUpdateCasual((prev) => ({
+                    ...prev,
+                    highScores: {
+                      ...prev.highScores,
+                      soulBattleWins: (prev.highScores.soulBattleWins || 0) + 1,
+                    },
+                  }))
+                }
+                onNotify={onNotify}
+              />
+            )}
+            {activeGame === 'alchemy' && (
+              <AlchemyGamePanel
+                potionsBrewed={data.highScores.alchemyPotionsBrewed || 0}
+                onBrewPotion={(_effect, total) =>
+                  onUpdateCasual((prev) => ({
+                    ...prev,
+                    highScores: {
+                      ...prev.highScores,
+                      alchemyPotionsBrewed: Math.max(
+                        prev.highScores.alchemyPotionsBrewed || 0,
+                        total
+                      ),
+                    },
+                  }))
+                }
+                onNotify={onNotify}
+              />
+            )}
+            {activeGame === 'gartic' && (
+              <GarticGamePanel
+                wins={data.highScores.garticWins || 0}
+                onWin={() =>
+                  onUpdateCasual((prev) => ({
+                    ...prev,
+                    highScores: {
+                      ...prev.highScores,
+                      garticWins: (prev.highScores.garticWins || 0) + 1,
+                    },
+                  }))
+                }
+                onInviteFriend={onInviteFriend ? () => onInviteFriend('gartic') : undefined}
+                onNotify={onNotify}
               />
             )}
               </Suspense>

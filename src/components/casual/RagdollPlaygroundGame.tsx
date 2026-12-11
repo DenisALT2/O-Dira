@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Anchor,
   Bomb,
@@ -16,9 +16,41 @@ import {
   Trash2,
   UserPlus,
   Wind,
+  Image as ImageIcon,
   Zap,
 } from 'lucide-react';
 import { casualSfx } from '../../utils/casualAudio';
+import { AccessibleTooltip } from '../ui';
+
+const SVG_AVATAR_PRESETS: Array<{ id: string; label: string; dataUri: string }> = [
+  {
+    id: 'robo',
+    label: 'Robô Cyber',
+    dataUri:
+      'data:image/svg+xml;utf8,' +
+      encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="#1e293b"/><rect x="14" y="18" width="36" height="28" rx="6" fill="#38bdf8"/><circle cx="24" cy="30" r="4" fill="#0f172a"/><circle cx="40" cy="30" r="4" fill="#0f172a"/><rect x="22" y="38" width="20" height="4" rx="2" fill="#0f172a"/></svg>'
+      ),
+  },
+  {
+    id: 'gato',
+    label: 'Gato Neon',
+    dataUri:
+      'data:image/svg+xml;utf8,' +
+      encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="#4c1d95"/><polygon points="12,26 18,8 28,20" fill="#f472b6"/><polygon points="52,26 46,8 36,20" fill="#f472b6"/><circle cx="32" cy="34" r="18" fill="#f472b6"/><circle cx="25" cy="31" r="3.5" fill="#0f172a"/><circle cx="39" cy="31" r="3.5" fill="#0f172a"/><polygon points="32,36 28,40 36,40" fill="#be185d"/></svg>'
+      ),
+  },
+  {
+    id: 'alien',
+    label: 'Alien Verde',
+    dataUri:
+      'data:image/svg+xml;utf8,' +
+      encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="#064e3b"/><ellipse cx="32" cy="34" rx="18" ry="20" fill="#4ade80"/><ellipse cx="24" cy="30" rx="5" ry="7" fill="#09090b"/><ellipse cx="40" cy="30" rx="5" ry="7" fill="#09090b"/><path d="M25 43 Q32 48 39 43" stroke="#09090b" stroke-width="2.5" fill="none"/></svg>'
+      ),
+  },
+];
 import {
   addRopeConnection,
   applyExplosion,
@@ -267,6 +299,25 @@ export function RagdollPlaygroundGame({
   bestInteractions,
   onRecordInteractions,
 }: RagdollPlaygroundGameProps) {
+  const customHeadImgRef = useRef<HTMLImageElement | null>(null);
+  const avatarFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [avatarModalOpen, setAvatarModalOpen] = useState(false);
+  const [customHeadLabel, setCustomHeadLabel] = useState<string | null>(null);
+
+  const applyHeadAvatar = useCallback((src: string | null, label: string | null) => {
+    if (!src) {
+      customHeadImgRef.current = null;
+      setCustomHeadLabel(null);
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      customHeadImgRef.current = img;
+      setCustomHeadLabel(label || 'Custom');
+      casualSfx.match();
+    };
+    img.src = src;
+  }, []);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const worldRef = useRef<PlaygroundWorld>(createPlaygroundWorld(960, 540));
   const toolRef = useRef<PlaygroundToolId>('grab');
@@ -719,6 +770,18 @@ export function RagdollPlaygroundGame({
             ctx.fill();
             ctx.stroke();
 
+            if (customHeadImgRef.current) {
+              ctx.save();
+              ctx.beginPath();
+              ctx.arc(0, 0, p.head.radius - 1, 0, Math.PI * 2);
+              ctx.clip();
+              const r = p.head.radius;
+              ctx.drawImage(customHeadImgRef.current, -r, -r, r * 2, r * 2);
+              ctx.restore();
+              ctx.restore();
+              continue;
+            }
+
             // Hair cap / headband accent
             ctx.fillStyle = '#1E293B';
             ctx.beginPath();
@@ -975,6 +1038,100 @@ export function RagdollPlaygroundGame({
               <span>+ {label}</span>
             </button>
           ))}
+          <AccessibleTooltip
+            title="Bonecos Customizados"
+            content="Importe uma imagem local ou escolha um Avatar SVG para aplicar diretamente na cabeça articulada do boneco."
+            side="bottom"
+          >
+            <button
+              type="button"
+              onClick={() => setAvatarModalOpen(true)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                customHeadLabel
+                  ? 'border-fuchsia-400/60 bg-fuchsia-500/20 text-fuchsia-200'
+                  : 'border-slate-700 bg-slate-800/90 hover:bg-slate-700 text-slate-100'
+              }`}
+            >
+              <ImageIcon className="w-3.5 h-3.5 text-fuchsia-400" />
+              <span>{customHeadLabel ? `Avatar: ${customHeadLabel}` : 'Importar Avatar/Imagem'}</span>
+            </button>
+          </AccessibleTooltip>
+          <input
+            ref={avatarFileInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              const reader = new FileReader();
+              reader.onload = () => {
+                if (typeof reader.result === 'string') {
+                  applyHeadAvatar(reader.result, file.name.slice(0, 14));
+                  setAvatarModalOpen(false);
+                }
+              };
+              reader.readAsDataURL(file);
+              e.target.value = '';
+            }}
+          />
+          {avatarModalOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+              <div className="w-full max-w-sm rounded-2xl border border-slate-700 bg-[#111722] p-4 shadow-2xl space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
+                    <ImageIcon className="w-4 h-4 text-fuchsia-400" />
+                    Importar Avatar / Imagem
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setAvatarModalOpen(false)}
+                    className="text-xs text-slate-400 hover:text-white px-2 py-1 rounded bg-slate-800"
+                  >
+                    Fechar
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => avatarFileInputRef.current?.click()}
+                  className="w-full py-2.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-bold text-xs cursor-pointer"
+                >
+                  Enviar Imagem do Dispositivo (PNG / JPG / SVG)
+                </button>
+                <div className="space-y-1.5">
+                  <div className="text-[11px] text-slate-400 font-semibold">Ou escolha um Avatar SVG:</div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {SVG_AVATAR_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          applyHeadAvatar(preset.dataUri, preset.label);
+                          setAvatarModalOpen(false);
+                        }}
+                        className="flex flex-col items-center gap-1.5 p-2 rounded-xl border border-slate-700 bg-slate-900/70 hover:border-fuchsia-400/60 cursor-pointer"
+                      >
+                        <img src={preset.dataUri} alt={preset.label} className="w-10 h-10 rounded-full" />
+                        <span className="text-[10px] text-slate-200">{preset.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {customHeadLabel && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      applyHeadAvatar(null, null);
+                      setAvatarModalOpen(false);
+                    }}
+                    className="w-full py-1.5 rounded-lg border border-slate-700 text-xs text-slate-300 hover:text-white"
+                  >
+                    Restaurar Cabeça Padrão
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5">

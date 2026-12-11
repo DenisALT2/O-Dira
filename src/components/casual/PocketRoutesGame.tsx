@@ -27,6 +27,7 @@ import {
   type ParsedPocketEncounter,
 } from '../../utils/aiJsonLogic';
 import { AccessibleTooltip } from '../ui';
+import { GameAiToggle } from './GameAiToggle';
 import {
   KANTO_151,
   ROUTE_MAPS,
@@ -37,6 +38,7 @@ import {
   calculateCatchChance,
   chooseStarter,
   createInitialPocketState,
+  createMonsterInstance,
   getEffectiveRouteGrid,
   getSpecies,
   getTypeMultiplier,
@@ -50,6 +52,109 @@ import {
   type RouteMapId,
 } from '../../utils/pocketRoutesLogic';
 import { KantoSpriteRenderer, PokeballIconSvg } from './KantoSpriteRenderer';
+
+interface KantoGymDef {
+  id: string;
+  city: string;
+  leader: string;
+  badgeName: string;
+  badgeColor: string;
+  preDialogue: string;
+  postDialogue: string;
+  rewardCoins: number;
+  team: Array<{ speciesId: string; level: number }>;
+}
+
+const KANTO_GYMS: KantoGymDef[] = [
+  {
+    id: 'gym_pewter',
+    city: 'Pewter City',
+    leader: 'Brock',
+    badgeName: 'Insígnia Rocha',
+    badgeColor: '#A8A29E',
+    preDialogue: 'Brock: "Minha defesa de pedra é impenetrável! Mostre a força do seu time!"',
+    postDialogue: 'Brock: "Impressionante! Você rachou minha defesa. Leve a Insígnia Rocha!"',
+    rewardCoins: 350,
+    team: [
+      { speciesId: 'geodude', level: 10 },
+      { speciesId: 'onix', level: 12 },
+    ],
+  },
+  {
+    id: 'gym_cerulean',
+    city: 'Cerulean City',
+    leader: 'Misty',
+    badgeName: 'Insígnia Cascata',
+    badgeColor: '#38BDF8',
+    preDialogue: 'Misty: "Meus Pokémon de Água vão lavar sua estratégia da arena!"',
+    postDialogue: 'Misty: "Você surfou nas minhas ondas com maestria! Aqui está a Insígnia Cascata!"',
+    rewardCoins: 450,
+    team: [
+      { speciesId: 'staryu', level: 16 },
+      { speciesId: 'starmie', level: 19 },
+    ],
+  },
+  {
+    id: 'gym_vermilion',
+    city: 'Vermilion City',
+    leader: 'Lt. Surge',
+    badgeName: 'Insígnia Trovão',
+    badgeColor: '#FACC15',
+    preDialogue: 'Lt. Surge: "Ei, recruta! Vamos ver se você aguenta a alta voltagem de Vermilion!"',
+    postDialogue: 'Lt. Surge: "Chocante! Você resistiu à tempestade. A Insígnia Trovão é sua!"',
+    rewardCoins: 550,
+    team: [
+      { speciesId: 'voltorb', level: 21 },
+      { speciesId: 'pikachu', level: 22 },
+      { speciesId: 'raichu', level: 25 },
+    ],
+  },
+  {
+    id: 'gym_celadon',
+    city: 'Celadon City',
+    leader: 'Erika',
+    badgeName: 'Insígnia Arco-Íris',
+    badgeColor: '#4ADE80',
+    preDialogue: 'Erika: "A natureza é bela, mas também implacável. Aceite meu desafio!"',
+    postDialogue: 'Erika: "Que batalha encantadora! Aceite com honra a Insígnia Arco-Íris."',
+    rewardCoins: 650,
+    team: [
+      { speciesId: 'victreebel', level: 28 },
+      { speciesId: 'tangela', level: 28 },
+      { speciesId: 'vileplume', level: 30 },
+    ],
+  },
+  {
+    id: 'gym_saffron',
+    city: 'Saffron City',
+    leader: 'Sabrina',
+    badgeName: 'Insígnia Pântano',
+    badgeColor: '#E879F9',
+    preDialogue: 'Sabrina: "Eu já previ sua chegada há três anos. Consegue mudar seu destino?"',
+    postDialogue: 'Sabrina: "Seu vínculo superou minhas previsões. Receba a Insígnia Pântano."',
+    rewardCoins: 800,
+    team: [
+      { speciesId: 'kadabra', level: 36 },
+      { speciesId: 'mrmime', level: 37 },
+      { speciesId: 'alakazam', level: 40 },
+    ],
+  },
+  {
+    id: 'gym_viridian',
+    city: 'Viridian City',
+    leader: 'Giovanni',
+    badgeName: 'Insígnia Terra',
+    badgeColor: '#F97316',
+    preDialogue: 'Giovanni: "Então chegou até mim. Testarei o poder absoluto da Terra contra você!"',
+    postDialogue: 'Giovanni: "Você provou ser digno da Liga Kanto. Tome a Insígnia Terra!"',
+    rewardCoins: 1000,
+    team: [
+      { speciesId: 'rhyhorn', level: 42 },
+      { speciesId: 'dugtrio', level: 43 },
+      { speciesId: 'nidoking', level: 46 },
+    ],
+  },
+];
 
 interface PocketRoutesGameProps {
   bestDexCaught: number;
@@ -426,11 +531,50 @@ export function PocketRoutesGame({
   const ballThrowTimersRef = useRef<number[]>([]);
   const gameRef = useRef(game);
   gameRef.current = game;
+  const shinyRegRef = useRef(shinyReg);
+  shinyRegRef.current = shinyReg;
   const visualPosRef = useRef({ x: game.playerX, y: game.playerY, stepPhase: 0 });
+  const followerPosRef = useRef({ x: Math.max(0, game.playerX - 1), y: game.playerY });
   const { available: aiAvailable } = useAiAvailability();
   const [aiGemmaEnabled, setAiGemmaEnabled] = useState(false);
   const [aiEncounter, setAiEncounter] = useState<ParsedPocketEncounter | null>(null);
   const [aiEncounterLoading, setAiEncounterLoading] = useState(false);
+  const [gymModalOpen, setGymModalOpen] = useState(false);
+  const [selectedGym, setSelectedGym] = useState<KantoGymDef | null>(null);
+
+  const startGymChallenge = useCallback((gym: KantoGymDef) => {
+    setGame((prev) => {
+      const firstAlive = prev.party.findIndex((m) => m.hp > 0);
+      if (firstAlive < 0) {
+        return { ...prev, toast: 'Cure seu time no Centro Pokémon antes de desafiar o Ginásio!' };
+      }
+      const enemyParty: MonsterInstance[] = gym.team.map((t) =>
+        createMonsterInstance(t.speciesId, t.level)
+      );
+      return {
+        ...prev,
+        battle: {
+          kind: 'trainer',
+          trainerId: gym.id,
+          trainerName: `Líder ${gym.leader} (${gym.city})`,
+          isBoss: true,
+          badgeName: gym.badgeName,
+          rewardCoins: gym.rewardCoins,
+          enemyParty,
+          enemyIndex: 0,
+          activePartyIndex: firstAlive,
+          phase: 'player_turn',
+          log: `${gym.preDialogue} ${gym.leader} enviou ${enemyParty[0].nickname}!`,
+          ballShakes: 0,
+          lastPlayerAnim: 0,
+          lastEnemyAnim: 0,
+        },
+      };
+    });
+    setSelectedGym(null);
+    setGymModalOpen(false);
+    casualSfx.click();
+  }, []);
   const aiStepsRef = useRef(0);
   const aiAbortRef = useRef<AbortController | null>(null);
 
@@ -934,6 +1078,82 @@ export function PocketRoutesGame({
             ctx.fillStyle = '#FFFFFF';
             ctx.fillRect(px - 4 + eyeShift, py - 6.2 + walkBob, 1, 1);
             ctx.fillRect(px + 2.2 + eyeShift, py - 6.2 + walkBob, 1, 1);
+          }
+
+          // Pokémon Seguidor (first living party Pokémon walking behind the trainer)
+          const followerMon = g.party.find((m) => m.hp > 0);
+          if (followerMon) {
+            const targetFx =
+              g.facing === 'left'
+                ? visualPosRef.current.x + 0.92
+                : g.facing === 'right'
+                  ? visualPosRef.current.x - 0.92
+                  : visualPosRef.current.x;
+            const targetFy =
+              g.facing === 'up'
+                ? visualPosRef.current.y + 0.92
+                : g.facing === 'down'
+                  ? visualPosRef.current.y - 0.92
+                  : visualPosRef.current.y;
+            followerPosRef.current.x += (targetFx - followerPosRef.current.x) * 0.14;
+            followerPosRef.current.y += (targetFy - followerPosRef.current.y) * 0.14;
+            const fx = followerPosRef.current.x * tile + tile / 2;
+            const fy = followerPosRef.current.y * tile + tile / 2;
+            const fSpecies = getSpecies(followerMon.speciesId);
+            const fShiny = shinyRegRef.current.uids.includes(followerMon.uid);
+            const fColor = fShiny ? '#FACC15' : (fSpecies ? TYPE_COLORS[fSpecies.type] : '#38BDF8');
+            const fBob = Math.sin(t * 9 + 1.2) * 2.2;
+
+            // Shadow
+            ctx.fillStyle = 'rgba(0,0,0,0.32)';
+            ctx.beginPath();
+            ctx.ellipse(fx, fy + 13, 9.5, 4, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Body
+            const fGrad = ctx.createRadialGradient(fx - 3, fy - 3 + fBob, 2, fx, fy + fBob, 11);
+            fGrad.addColorStop(0, '#FFFFFF');
+            fGrad.addColorStop(0.35, fColor);
+            fGrad.addColorStop(1, '#0F172A');
+            ctx.fillStyle = fGrad;
+            ctx.beginPath();
+            ctx.arc(fx, fy + 1 + fBob, 9.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = fShiny ? '#FEF08A' : 'rgba(15,23,42,0.7)';
+            ctx.lineWidth = fShiny ? 1.8 : 1.2;
+            ctx.stroke();
+
+            // Ears & eyes
+            ctx.fillStyle = fColor;
+            ctx.beginPath();
+            ctx.moveTo(fx - 7, fy - 5 + fBob);
+            ctx.lineTo(fx - 10, fy - 12 + fBob);
+            ctx.lineTo(fx - 2, fy - 8 + fBob);
+            ctx.closePath();
+            ctx.fill();
+            ctx.beginPath();
+            ctx.moveTo(fx + 7, fy - 5 + fBob);
+            ctx.lineTo(fx + 10, fy - 12 + fBob);
+            ctx.lineTo(fx + 2, fy - 8 + fBob);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.fillStyle = '#0F172A';
+            ctx.fillRect(fx - 4, fy - 1 + fBob, 2.2, 2.8);
+            ctx.fillRect(fx + 2, fy - 1 + fBob, 2.2, 2.8);
+
+            // Shiny animated sparkle aura
+            if (fShiny) {
+              ctx.fillStyle = '#FEF08A';
+              for (let s = 0; s < 4; s += 1) {
+                const ang = t * 3.2 + (s * Math.PI) / 2;
+                const sx = fx + Math.cos(ang) * 13;
+                const sy = fy + fBob + Math.sin(ang) * 11;
+                ctx.beginPath();
+                ctx.arc(sx, sy, 1.8 + Math.sin(t * 8 + s) * 0.6, 0, Math.PI * 2);
+                ctx.fill();
+              }
+            }
           }
 
           // Floating atmospheric biome particles
@@ -1515,6 +1735,128 @@ export function PocketRoutesGame({
 
         <div className="flex items-center gap-2">
           <AccessibleTooltip
+            title="Ginásios & Insígnias de Kanto"
+            content="Desafie Brock, Misty, Lt. Surge, Erika, Sabrina e Giovanni para conquistar todas as 6 Insígnias."
+            side="bottom"
+          >
+            <button
+              type="button"
+              onClick={() => setGymModalOpen(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-500/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Award className="w-3.5 h-3.5" />
+              Ginásios ({game.badgeNames.length}/6)
+            </button>
+          </AccessibleTooltip>
+          <GameAiToggle
+            enabled={aiGemmaEnabled}
+            onChange={(next) => {
+              aiStepsRef.current = 0;
+              setAiGemmaEnabled(next);
+            }}
+            compact
+          />
+          {gymModalOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+              <div className="w-full max-w-lg rounded-2xl border border-emerald-800/70 bg-[#0F1914] p-4 shadow-2xl space-y-3">
+                <div className="flex items-center justify-between border-b border-emerald-900/60 pb-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-amber-300 flex items-center gap-1.5">
+                      <Award className="w-4 h-4" />
+                      Ginásios de Kanto &amp; Perfil de Insígnias
+                    </h3>
+                    <p className="text-[11px] text-slate-400">
+                      Insígnias conquistadas: {game.badgeNames.length}/{KANTO_GYMS.length}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedGym(null);
+                      setGymModalOpen(false);
+                    }}
+                    className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {selectedGym ? (
+                  <div className="space-y-3 rounded-xl border border-amber-500/30 bg-black/35 p-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-bold text-white">
+                        Líder {selectedGym.leader} · {selectedGym.city}
+                      </span>
+                      <span
+                        className="px-2 py-0.5 rounded-full text-[10px] font-bold text-slate-950"
+                        style={{ backgroundColor: selectedGym.badgeColor }}
+                      >
+                        {selectedGym.badgeName}
+                      </span>
+                    </div>
+                    <p className="text-xs italic text-emerald-100 leading-relaxed">
+                      {game.badgeNames.includes(selectedGym.badgeName)
+                        ? selectedGym.postDialogue
+                        : selectedGym.preDialogue}
+                    </p>
+                    <div className="text-[11px] text-slate-300">
+                      Time: {selectedGym.team.map((t) => `${getSpecies(t.speciesId)?.name || t.speciesId} Nv.${t.level}`).join(' · ')}
+                    </div>
+                    <div className="flex items-center justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedGym(null)}
+                        className="px-3 py-1.5 rounded-lg border border-slate-700 text-xs text-slate-300 hover:text-white"
+                      >
+                        Voltar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => startGymChallenge(selectedGym)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-bold text-xs hover:bg-amber-400"
+                      >
+                        <Swords className="w-3.5 h-3.5" />
+                        Desafiar {selectedGym.leader}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[60vh] overflow-y-auto">
+                    {KANTO_GYMS.map((gym) => {
+                      const won = game.badgeNames.includes(gym.badgeName);
+                      return (
+                        <button
+                          key={gym.id}
+                          type="button"
+                          onClick={() => setSelectedGym(gym)}
+                          className={`text-left rounded-xl border p-2.5 transition-all ${
+                            won
+                              ? 'border-amber-400/50 bg-amber-500/10 hover:bg-amber-500/20'
+                              : 'border-emerald-900/70 bg-black/30 hover:border-emerald-500/60'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-xs text-white">{gym.leader}</span>
+                            <span
+                              className="px-1.5 py-0.5 rounded text-[10px] font-bold text-slate-950"
+                              style={{ backgroundColor: gym.badgeColor }}
+                            >
+                              {won ? `✓ ${gym.badgeName}` : gym.badgeName}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-400 mt-0.5">
+                            {gym.city} · {gym.team.length} Pokémon
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+          {false && (
+          <AccessibleTooltip
             title="Eventos Dinâmicos (Gemma)"
             content={
               aiAvailable
@@ -1547,6 +1889,7 @@ export function PocketRoutesGame({
               <span>IA (Gemma): {aiGemmaEnabled && aiAvailable ? 'On' : 'Off'}</span>
             </button>
           </AccessibleTooltip>
+          )}
           <button
             type="button"
             onClick={() => {

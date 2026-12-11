@@ -9,18 +9,22 @@ import {
   Flame,
   FolderOpen,
   Hammer,
+  Heart,
   Moon,
   Pause,
   Play,
   RefreshCw,
   Save,
+  Shield,
   Sun,
   Sunrise,
+  Sword,
   Trash2,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
+import { AccessibleTooltip } from '../ui';
 import {
   BLOCK_MAP,
   buildCulledVoxelMeshData,
@@ -438,6 +442,31 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
   const biomeRef = useRef<VoxelBiome>('planicie');
   const selectedSlotRef = useRef(0);
   const hotbarIdsRef = useRef<BlockId[]>(HOTBAR_BLOCKS.map((b) => b.id));
+  const [gameMode, setGameMode] = useState<'criativo' | 'sobrevivencia'>('criativo');
+  const gameModeRef = useRef<'criativo' | 'sobrevivencia'>('criativo');
+  const [hearts, setHearts] = useState(10);
+  const heartsRef = useRef(10);
+  const [swordEquipped, setSwordEquipped] = useState(false);
+  const swordEquippedRef = useRef(false);
+  const [dimension, setDimension] = useState<'overworld' | 'nether'>('overworld');
+  const dimensionRef = useRef<'overworld' | 'nether'>('overworld');
+  const hurtCooldownRef = useRef(0);
+
+  useEffect(() => {
+    gameModeRef.current = gameMode;
+    if (gameMode === 'criativo') {
+      setHearts(10);
+      heartsRef.current = 10;
+    }
+  }, [gameMode]);
+
+  useEffect(() => {
+    swordEquippedRef.current = swordEquipped;
+  }, [swordEquipped]);
+
+  useEffect(() => {
+    dimensionRef.current = dimension;
+  }, [dimension]);
   const inventoryOpenRef = useRef(false);
   const worldsModalOpenRef = useRef(false);
   const flyModeRef = useRef(false);
@@ -848,51 +877,80 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
       walking: boolean;
       speed: number;
       walkPhase: number;
+      hostile: boolean;
     }
     const mobGeos: THREE.BufferGeometry[] = [];
     const mobMats: THREE.Material[] = [];
     const mobs: VoxelMob[] = [];
 
-    const createMob = (kind: 'sheep' | 'pig', sx: number, sz: number): VoxelMob => {
+    const createMob = (
+      kind: 'sheep' | 'pig' | 'zombie' | 'creeper',
+      sx: number,
+      sz: number
+    ): VoxelMob => {
       const g = new THREE.Group();
+      const hostile = kind === 'zombie' || kind === 'creeper';
+      const bodyColor =
+        kind === 'sheep'
+          ? 0xf8fafc
+          : kind === 'pig'
+            ? 0xf9a8d4
+            : kind === 'zombie'
+              ? 0x0ea5e9
+              : 0x22c55e;
+      const headColor =
+        kind === 'sheep'
+          ? 0xe7d3bc
+          : kind === 'pig'
+            ? 0xf472b6
+            : kind === 'zombie'
+              ? 0x4d7c0f
+              : 0x16a34a;
       const bodyMat = new THREE.MeshStandardMaterial({
-        color: kind === 'sheep' ? 0xf8fafc : 0xf9a8d4,
+        color: bodyColor,
         roughness: 0.9,
       });
       const headMat = new THREE.MeshStandardMaterial({
-        color: kind === 'sheep' ? 0xe7d3bc : 0xf472b6,
+        color: headColor,
         roughness: 0.88,
       });
-      const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111827 });
+      const eyeMat = new THREE.MeshBasicMaterial({ color: hostile ? 0x09090b : 0x111827 });
       mobMats.push(bodyMat, headMat, eyeMat);
 
-      const bodyGeo = new THREE.BoxGeometry(0.66, 0.56, 0.95);
+      const bodyGeo = hostile
+        ? new THREE.BoxGeometry(0.54, 0.95, 0.42)
+        : new THREE.BoxGeometry(0.66, 0.56, 0.95);
       const headGeo = new THREE.BoxGeometry(0.42, 0.42, 0.42);
       const legGeo = new THREE.BoxGeometry(0.16, 0.36, 0.16);
       const eyeGeo = new THREE.BoxGeometry(0.06, 0.06, 0.04);
       mobGeos.push(bodyGeo, headGeo, legGeo, eyeGeo);
 
       const body = new THREE.Mesh(bodyGeo, bodyMat);
-      body.position.set(0, 0.62, 0);
+      body.position.set(0, hostile ? 0.82 : 0.62, 0);
       g.add(body);
 
       const head = new THREE.Mesh(headGeo, headMat);
-      head.position.set(0, 0.82, 0.56);
+      head.position.set(0, hostile ? 1.48 : 0.82, hostile ? 0.05 : 0.56);
       g.add(head);
 
       const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
-      leftEye.position.set(-0.11, 0.88, 0.77);
+      leftEye.position.set(-0.11, hostile ? 1.52 : 0.88, hostile ? 0.27 : 0.77);
       const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
-      rightEye.position.set(0.11, 0.88, 0.77);
+      rightEye.position.set(0.11, hostile ? 1.52 : 0.88, hostile ? 0.27 : 0.77);
       g.add(leftEye, rightEye);
 
       const legs: THREE.Mesh[] = [];
-      const legCoords: Array<[number, number]> = [
-        [-0.2, 0.32],
-        [0.2, 0.32],
-        [-0.2, -0.32],
-        [0.2, -0.32],
-      ];
+      const legCoords: Array<[number, number]> = hostile
+        ? [
+            [-0.14, 0],
+            [0.14, 0],
+          ]
+        : [
+            [-0.2, 0.32],
+            [0.2, 0.32],
+            [-0.2, -0.32],
+            [0.2, -0.32],
+          ];
       for (const [lx, lz] of legCoords) {
         const leg = new THREE.Mesh(legGeo, headMat);
         leg.position.set(lx, 0.2, lz);
@@ -909,8 +967,9 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
         yaw: Math.random() * Math.PI * 2,
         timer: 1.5 + Math.random() * 2.5,
         walking: true,
-        speed: kind === 'sheep' ? 0.95 : 1.15,
+        speed: kind === 'zombie' ? 1.65 : kind === 'creeper' ? 1.45 : kind === 'sheep' ? 0.95 : 1.15,
         walkPhase: Math.random() * 6,
+        hostile,
       };
     };
 
@@ -918,6 +977,10 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
     mobs.push(createMob('sheep', 8.5, 4.2));
     mobs.push(createMob('pig', -5.2, 6.8));
     mobs.push(createMob('pig', 2.4, -7.2));
+    mobs.push(createMob('zombie', -9.5, -6.5));
+    mobs.push(createMob('zombie', 9.2, -8.4));
+    mobs.push(createMob('creeper', -7.8, 9.4));
+    mobs.push(createMob('creeper', 10.4, 7.6));
 
     const findGroundTop = (wx: number, wz: number): number => {
       const ix = Math.floor(wx);
@@ -1403,8 +1466,54 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
         }
       }
 
-      // Update wandering voxel mobs (Sheep & Pigs)
+      // Infernal Nether sky & fog override when inside Portal do Submundo
+      if (dimensionRef.current === 'nether') {
+        scene.background = new THREE.Color(0x2d0707);
+        if (scene.fog instanceof THREE.FogExp2) {
+          scene.fog.color.setHex(0x450a0a);
+          scene.fog.density = 0.032;
+        }
+      }
+
+      hurtCooldownRef.current = Math.max(0, hurtCooldownRef.current - dt);
+      const isHostileActive =
+        gameModeRef.current === 'sobrevivencia' &&
+        (dayPhaseRef.current === 'noite' || dimensionRef.current === 'nether');
+
+      // Update wandering & hostile voxel mobs (Sheep, Pigs, Zombies, Creepers)
       for (const mob of mobs) {
+        if (mob.hostile) {
+          mob.group.visible = isHostileActive;
+          if (!isHostileActive) continue;
+          const dx = camera.position.x - mob.x;
+          const dz = camera.position.z - mob.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.4) {
+            mob.yaw = Math.atan2(dx, dz);
+            mob.walking = true;
+          }
+          if (dist < 1.35 && hurtCooldownRef.current <= 0) {
+            if (swordEquippedRef.current) {
+              // Sword knockback
+              mob.x -= Math.sin(mob.yaw) * 4.5;
+              mob.z -= Math.cos(mob.yaw) * 4.5;
+              hurtCooldownRef.current = 0.45;
+              casualSfx.click();
+              flashToast('Mob repelido com a Espada!');
+            } else {
+              hurtCooldownRef.current = 1.25;
+              const nextHp = Math.max(0, heartsRef.current - 1);
+              heartsRef.current = nextHp;
+              setHearts(nextHp);
+              casualSfx.defeat();
+              if (nextHp <= 0) {
+                heartsRef.current = 10;
+                setHearts(10);
+                flashToast('Você desmaiou! Corações restaurados no ponto inicial.');
+              }
+            }
+          }
+        }
         mob.timer -= dt;
         if (mob.timer <= 0) {
           mob.walking = Math.random() > 0.28;
@@ -1558,6 +1667,89 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
             <span className="ml-1 pl-2 border-l border-white/15 text-zinc-400">
               +{blocksPlaced} / -{blocksBroken}
             </span>
+            <AccessibleTooltip
+              title="Modo Criativo / Sobrevivência"
+              content="Em Sobrevivência, corações aparecem e Zumbis/Creepers perseguem você à noite ou no Submundo."
+              side="bottom"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  const next = gameMode === 'criativo' ? 'sobrevivencia' : 'criativo';
+                  setGameMode(next);
+                  flashToast(
+                    next === 'sobrevivencia'
+                      ? 'Modo Sobrevivência ativado! Equipe a Espada à noite.'
+                      : 'Modo Criativo ativado.'
+                  );
+                }}
+                className={`ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-sans font-bold cursor-pointer ${
+                  gameMode === 'sobrevivencia'
+                    ? 'border-rose-400/60 bg-rose-500/20 text-rose-200'
+                    : 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                }`}
+              >
+                <Shield className="w-3 h-3" />
+                {gameMode === 'sobrevivencia' ? 'Sobrevivência' : 'Criativo'}
+              </button>
+            </AccessibleTooltip>
+            {gameMode === 'sobrevivencia' && (
+              <>
+                <span className="inline-flex items-center gap-0.5 text-rose-400" aria-label={`${hearts} corações`}>
+                  {Array.from({ length: 5 }).map((_, i) => (
+                    <Heart
+                      key={i}
+                      className={`w-3 h-3 ${i < Math.ceil(hearts / 2) ? 'fill-rose-500 text-rose-400' : 'text-zinc-600'}`}
+                    />
+                  ))}
+                </span>
+                <AccessibleTooltip
+                  title="Espada de Diamante"
+                  content="Equipe para repelir Zumbis e Creepers automaticamente ao contato."
+                  side="bottom"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setSwordEquipped((v) => !v)}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-sans font-bold cursor-pointer ${
+                      swordEquipped
+                        ? 'border-cyan-400 bg-cyan-500/25 text-cyan-200'
+                        : 'border-white/15 bg-white/5 text-zinc-300'
+                    }`}
+                  >
+                    <Sword className="w-3 h-3" />
+                    Espada
+                  </button>
+                </AccessibleTooltip>
+              </>
+            )}
+            <AccessibleTooltip
+              title="Portal do Submundo (Obsidiana)"
+              content="Teleporta entre a Superfície e a Dimensão Infernal (céu rubro, névoa vulcânica e mobs hostis)."
+              side="bottom"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  const nextDim = dimension === 'overworld' ? 'nether' : 'overworld';
+                  setDimension(nextDim);
+                  casualSfx.switch();
+                  flashToast(
+                    nextDim === 'nether'
+                      ? 'Portal do Submundo ativado! Bem-vindo à Dimensão Infernal.'
+                      : 'Retornou à Superfície pelo Portal de Obsidiana.'
+                  );
+                }}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-sans font-bold cursor-pointer ${
+                  dimension === 'nether'
+                    ? 'border-orange-400 bg-red-600/35 text-orange-200'
+                    : 'border-purple-400/50 bg-purple-500/20 text-purple-200'
+                }`}
+              >
+                <Flame className="w-3 h-3" />
+                {dimension === 'nether' ? 'Voltar Superfície' : 'Ativar Portal'}
+              </button>
+            </AccessibleTooltip>
           </div>
 
           <div className="pointer-events-auto flex items-center gap-1.5 relative">

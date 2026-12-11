@@ -179,12 +179,12 @@ export function CommandPalette({
     // 2. Os 6 Módulos
     if (onSelectModule) {
       for (const mod of ART_MODULES) {
-        if (!q || normalizeText(`${mod.label} ${mod.tagline}`).includes(q)) {
+        if (!q || normalizeText(`${mod.label} ${mod.subtitle}`).includes(q)) {
           list.push({
             id: `mod_${mod.id}`,
             group: 'Módulos',
             label: `Módulo ${mod.label}`,
-            meta: mod.tagline,
+            meta: mod.subtitle,
             icon: 'module',
             onRun: () => {
               onSelectModule(mod.id);
@@ -233,12 +233,12 @@ export function CommandPalette({
     // 5. Galeria, Faixas Musicais e Jogos (quando pesquisando)
     if (q) {
       for (const item of galleryItems) {
-        if (normalizeText(`${item.name} ${item.category} ${(item.tags || []).join(' ')}`).includes(q)) {
+        if (normalizeText(`${item.name} ${item.kind} ${(item.tags || []).join(' ')}`).includes(q)) {
           list.push({
             id: `gal_${item.id}`,
             group: 'Galeria Visual',
             label: item.name,
-            meta: item.category,
+            meta: item.kind,
             icon: 'gallery',
             onRun: () => {
               onSelectModule?.('visual');

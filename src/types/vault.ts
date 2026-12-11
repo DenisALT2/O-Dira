@@ -508,7 +508,11 @@ export type CasualGameId =
   | 'memoria'
   | 'tower_defense'
   | 'fnaf1'
-  | 'campo_minado';
+  | 'campo_minado'
+  | 'fnf'
+  | 'soul_battle'
+  | 'alchemy'
+  | 'gartic';
 
 // --- Visual Module (Galeria, MoodBoard Milanote, Novo Px/Vetor/Personagem, Edição, 3D) ---
 
@@ -1214,6 +1218,10 @@ export interface CasualWorkspaceData {
     playgroundInteractions?: number;
     neighborShiftsCleared?: number;
     pocketDexCaught?: number;
+    fnfBestScore?: number;
+    soulBattleWins?: number;
+    alchemyPotionsBrewed?: number;
+    garticWins?: number;
   };
   unlockedDinoSkins: string[];
   selectedDinoSkin: string;

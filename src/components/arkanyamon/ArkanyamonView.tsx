@@ -72,6 +72,12 @@ import { generateId } from '../../utils/vaultLogic';
 import { MediaImportModal } from '../MediaImportModal';
 import { CardBackSlot, EssenceGlyphOrb, EssenceOrbsRow, SpecialistCard } from './SpecialistCard';
 import { ArkanyamonArena } from './ArkanyamonArena';
+import {
+  ARK_SYNTH_SFX_PRESETS,
+  isCustomArkSfx,
+  listSavedMusicoSfx,
+  playArkSynthSfx,
+} from './arkSfx';
 
 export type ArkTab = 'cartas' | 'baralhos' | 'mesa' | 'contas';
 
@@ -258,12 +264,18 @@ export function ArkanyamonView({
   }, []);
 
   const playPreviewAudio = (url?: string) => {
+    if (!url) return;
+    const vol = typeof data.audioVolume === 'number' ? data.audioVolume : 0.7;
+    if (isCustomArkSfx(url)) {
+      playArkSynthSfx(url, vol);
+      return;
+    }
     const safeUrl = sanitizeAssetUrl(url);
     if (!safeUrl) return;
     try {
       previewAudioRef.current?.pause();
       const audio = new Audio(safeUrl);
-      audio.volume = typeof data.audioVolume === 'number' ? data.audioVolume : 0.7;
+      audio.volume = vol;
       previewAudioRef.current = audio;
       void audio.play().catch(() => {
         // ignore autoplay restrictions
@@ -1936,6 +1948,53 @@ export function ArkanyamonView({
                       className="w-full h-9 px-2.5 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-xs disabled:opacity-40"
                     />
                   </label>
+                </div>
+
+                {/* Efeito Sonoro por Carta (Web Audio Synth / Musico) */}
+                <div className="rounded-xl bg-[var(--cg-bg)] border border-[var(--cg-border)] p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold flex items-center gap-1.5">
+                      <Volume2 className="w-3.5 h-3.5 text-fuchsia-400" />
+                      Efeito Sonoro do Ataque (SFX)
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!editingCard.soundUrl}
+                      onClick={() => playPreviewAudio(editingCard.soundUrl)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-fuchsia-500/20 text-fuchsia-200 border border-fuchsia-400/40 hover:bg-fuchsia-500/30 disabled:opacity-40"
+                    >
+                      <Volume2 className="w-3 h-3" />
+                      Testar SFX
+                    </button>
+                  </div>
+                  <select
+                    value={editingCard.soundUrl || ''}
+                    onChange={(e) =>
+                      setEditingCard({
+                        ...editingCard,
+                        soundUrl: e.target.value || undefined,
+                      })
+                    }
+                    className="w-full h-9 px-2.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-xs"
+                  >
+                    <option value="">Padrão da Arena</option>
+                    <optgroup label="Sintetizador Web Audio">
+                      {ARK_SYNTH_SFX_PRESETS.map((preset) => (
+                        <option key={preset.id} value={preset.id}>
+                          {preset.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                    {listSavedMusicoSfx().length > 0 && (
+                      <optgroup label="Salvos no Musico (odira_sfx_*)">
+                        {listSavedMusicoSfx().map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
                 </div>
 
                 {/* Essence cost selectors */}

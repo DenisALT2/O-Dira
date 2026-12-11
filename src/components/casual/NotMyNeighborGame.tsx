@@ -27,6 +27,7 @@ import {
 import { generateAiJson, generateAiText, useAiAvailability } from '../../services/aiService';
 import { parseNeighborProfileJson } from '../../utils/aiJsonLogic';
 import { AccessibleTooltip } from '../ui';
+import { GameAiToggle } from './GameAiToggle';
 
 interface NotMyNeighborGameProps {
   shiftsCleared: number;
@@ -308,6 +309,25 @@ export function NotMyNeighborGame({
   const [inspectLens, setInspectLens] = useState(false);
   const { available: aiAvailable } = useAiAvailability();
   const [aiGemmaEnabled, setAiGemmaEnabled] = useState(false);
+  const [nightmareMode, setNightmareMode] = useState(false);
+  const [escapedImpostorPending, setEscapedImpostorPending] = useState(false);
+  const [sabotageLights, setSabotageLights] = useState(false);
+  const [invasionCountdown, setInvasionCountdown] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (invasionCountdown === null) return;
+    if (invasionCountdown <= 0) {
+      setInvasionCountdown(null);
+      setSabotageLights(false);
+      casualSfx.jumpscare();
+      setShift((prev) => ({ ...prev, status: 'jumpscare' }));
+      return;
+    }
+    const id = window.setTimeout(() => {
+      setInvasionCountdown((prev) => (prev === null ? null : Math.max(0, Number((prev - 0.1).toFixed(1)))));
+    }, 100);
+    return () => window.clearTimeout(id);
+  }, [invasionCountdown]);
   const [aiLoading, setAiLoading] = useState(false);
   const [customQuestion, setCustomQuestion] = useState('');
   const [customQuestionsLeft, setCustomQuestionsLeft] = useState(2);
@@ -480,6 +500,12 @@ export function NotMyNeighborGame({
       seq: (prev?.seq ?? 0) + 1,
     }));
     const next = evaluateVisitorDecision(shift, decision);
+    if (nightmareMode && decision === 'allow' && visitor.isDoppelganger) {
+      setEscapedImpostorPending(true);
+      setShift({ ...next, status: 'resolved_ok' });
+      casualSfx.defeat();
+      return;
+    }
     setShift(next);
     if (next.status === 'jumpscare') {
       casualSfx.jumpscare();
@@ -504,6 +530,12 @@ export function NotMyNeighborGame({
     setCustomQuestionsLeft(2);
     setAiLoading(false);
     setChecks({ rosto: false, id: false, selo: false, lista: false });
+    if (escapedImpostorPending && next.status !== 'shift_complete') {
+      setEscapedImpostorPending(false);
+      setSabotageLights(true);
+      setInvasionCountdown(3.0);
+      casualSfx.defeat();
+    }
     if (next.status === 'shift_complete') {
       casualSfx.victory();
       onShiftCleared(next.shiftNumber);
@@ -566,6 +598,61 @@ export function NotMyNeighborGame({
         </div>
         <div className="flex items-center gap-2">
           <AccessibleTooltip
+            title="Modo Pesadelo / Invasão"
+            content="Se um impostor passar, ele retorna no próximo turno sabotando luzes/interfone com contagem de 3s para travar a blindagem!"
+            side="bottom"
+          >
+            <button
+              type="button"
+              onClick={() => setNightmareMode((v) => !v)}
+              aria-pressed={nightmareMode}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                nightmareMode
+                  ? 'border-rose-500/70 bg-rose-600/25 text-rose-200'
+                  : 'border-stone-700 bg-stone-800 text-stone-300 hover:text-stone-100'
+              }`}
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+              <span>Pesadelo: {nightmareMode ? 'On' : 'Off'}</span>
+            </button>
+          </AccessibleTooltip>
+          <GameAiToggle
+            enabled={aiGemmaEnabled}
+            onChange={setAiGemmaEnabled}
+            compact
+          />
+          {invasionCountdown !== null && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-red-950/85 p-4 animate-pulse">
+              <div className="w-full max-w-md rounded-2xl border-2 border-red-500 bg-[#1a0505] p-6 text-center shadow-2xl space-y-4">
+                <div className="text-xs font-mono tracking-widest text-red-400 uppercase">
+                  ALERTA D.D.D. · SABOTAGEM DE LUZES E INTERFONE
+                </div>
+                <h3 className="text-2xl font-black text-white">
+                  IMPOSTOR RETORNANDO!
+                </h3>
+                <div className="text-4xl font-mono font-black text-red-400 tabular-nums">
+                  {invasionCountdown.toFixed(1)}s
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInvasionCountdown(null);
+                    setSabotageLights(false);
+                    casualSfx.check();
+                    setDialogText('Blindagem travada a tempo! O impostor foi repelido pelo D.D.D.');
+                  }}
+                  className="w-full py-3.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-black text-sm tracking-wide shadow-lg cursor-pointer"
+                >
+                  TRAVAR BLINDAGEM (LOCKDOWN)
+                </button>
+              </div>
+            </div>
+          )}
+          {sabotageLights && invasionCountdown === null && (
+            <span className="text-[11px] font-mono text-rose-400">INTERFONE INSTÁVEL</span>
+          )}
+          {false && (
+          <AccessibleTooltip
             title="Diálogos com IA (Gemma)"
             content={
               aiAvailable
@@ -591,6 +678,7 @@ export function NotMyNeighborGame({
               <span>IA (Gemma): {aiGemmaEnabled && aiAvailable ? 'On' : 'Off'}</span>
             </button>
           </AccessibleTooltip>
+          )}
           <button
             type="button"
             onClick={() => startNewShift(shift.shiftNumber)}

@@ -1226,7 +1226,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
     const cycle: Array<{ label: string; patch: Partial<StudioFilmClip> }> = [
       {
         label: 'Cinema Teal & Orange',
-        patch: { filter: 'cinematic', vfxLut: 'teal-orange', vfxVignette: 28, contrast: 108 },
+        patch: { filter: 'cinematic', vfxLut: 'cinema', vfxVignette: 28, contrast: 108 },
       },
       {
         label: 'Noir Dramático',
@@ -1234,7 +1234,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
       },
       {
         label: 'Neon Glitch',
-        patch: { filter: 'neon', vfxLut: 'cyberpunk', vfxChroma: 5, vfxVignette: 20 },
+        patch: { filter: 'neon', vfxLut: 'cyber', vfxChroma: 5, vfxVignette: 20 },
       },
     ];
     const currentIdx = cycle.findIndex((p) => p.patch.filter === c.filter);

@@ -11,6 +11,7 @@ import {
   ScrollText,
   Settings,
   Shield,
+  Skull,
   Sparkles,
   Swords,
   UserPlus,
@@ -19,6 +20,8 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { isCustomArkSfx, playArkSynthSfx } from './arkSfx';
+import { GameAiToggle } from '../casual/GameAiToggle';
 import type {
   ArkAccount,
   ArkanyamonWorkspaceData,
@@ -126,13 +129,56 @@ export function ArkanyamonArena({
     [data.accounts, data.player2AccountId, p1Account?.id]
   );
 
+  const raidBossCard = useMemo<ArkCard>(
+    () => ({
+      id: '__raid_colosso__',
+      name: 'Colosso Abissal',
+      subtitle: 'Chefão Raid · 500 HP',
+      element: 'Vazio',
+      archetype: 'Chefão Colossal',
+      rarity: 'ENTIDADE',
+      tcgRarity: 'ENTIDADE',
+      colorPrimary: '#7c3aed',
+      colorSecondary: '#be123c',
+      corHp: '#a855f7',
+      borderStyle: 'sombrio',
+      foil: true,
+      hp: 500,
+      atk1: 45,
+      atk2: 75,
+      nomeAtk1: 'Onda de Choque AoE',
+      nomeAtk2: 'Colapso Elemental',
+      custo1: [{ tipo: 'fervor', qtd: 1 }],
+      custo2: [{ tipo: 'fervor', qtd: 2 }],
+      habNome: 'Égide Elemental',
+      habTipo: 'ativa',
+      habCargaMax: 2,
+      habEfeito: 'escudo',
+      habValor: 60,
+      habDesc: 'Gera escudo elemental e dispara dano AoE em fases críticas.',
+      soundUrl: 'sfx:explosao',
+      traits: [{ id: 't-raid', label: 'Raid', value: '3 Fases' }],
+      abilities: [],
+      tags: ['raid', 'boss'],
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }),
+    []
+  );
+
   const cardsById = useMemo(
-    () => new Map<string, ArkCard>(data.cards.map((c) => [c.id, c])),
-    [data.cards]
+    () =>
+      new Map<string, ArkCard>([
+        ...data.cards.map((c): [string, ArkCard] => [c.id, c]),
+        [raidBossCard.id, raidBossCard],
+      ]),
+    [data.cards, raidBossCard]
   );
 
   const [battle, setBattle] = useState<BattleState | null>(null);
   const [vsBot, setVsBot] = useState(false);
+  const [raidMode, setRaidMode] = useState(false);
+  const [raidPhase, setRaidPhase] = useState<1 | 2 | 3>(1);
   const { available: aiAvailable } = useAiAvailability();
   const [aiGemmaEnabled, setAiGemmaEnabled] = useState(false);
   const [aiBotThinking, setAiBotThinking] = useState(false);
@@ -246,8 +292,13 @@ export function ArkanyamonArena({
 
   const playSound = useCallback(
     (url?: string) => {
+      if (!audioEnabled || !url || audioVolume <= 0) return;
+      if (isCustomArkSfx(url)) {
+        playArkSynthSfx(url, audioVolume);
+        return;
+      }
       const safeUrl = sanitizeAssetUrl(url);
-      if (!audioEnabled || !safeUrl || audioVolume <= 0) return;
+      if (!safeUrl) return;
       try {
         let el = audioCacheRef.current.get(safeUrl);
         if (!el) {
@@ -373,12 +424,67 @@ export function ArkanyamonArena({
 
   const startBattle = useCallback(
     (acc1: ArkAccount, acc2: ArkAccount | null, botMode = vsBot) => {
+      const valid1 = (acc1.deckCardIds || []).filter((id) => cardsById.has(id));
+      if (raidMode) {
+        if (valid1.length === 0) {
+          onNotify('Monte ao menos 1 especialista no seu deck antes de desafiar o Chefão Raid.');
+          return;
+        }
+        const bossAccount: ArkAccount = {
+          id: '__raid_boss_acc__',
+          name: 'Colosso Abissal (Raid)',
+          handle: '@colosso',
+          avatarColor: '#7c3aed',
+          bannerColor: '#4c1d95',
+          trayColor: '#1e1b4b',
+          deckCardIds: [raidBossCard.id],
+          deckEssences: ['fervor', 'fervor', 'fervor', 'fervor'],
+          ownedCardIds: { [raidBossCard.id]: 1 },
+          createdAt: '2026-01-01T00:00:00.000Z',
+        };
+        const bossProfile = {
+          ...accountToBattleProfile(bossAccount),
+          nome: 'Colosso Abissal (Chefão)',
+          cartasDeck: [raidBossCard.id],
+        };
+        const next = createBattleState(
+          { ...accountToBattleProfile(acc1), cartasDeck: valid1 },
+          bossProfile
+        );
+        const bossStats = resolveCardBattleStats(raidBossCard);
+        next[2].ativa = {
+          carta: raidBossCard,
+          hp: 500,
+          maxHp: 500,
+          atk1: bossStats.atk1,
+          atk2: bossStats.atk2,
+          escudo: 120,
+          cargaHab: 0,
+        };
+        setRaidPhase(1);
+        botTurnStepRef.current = { rodada: 0, steps: 0, drewItems: false };
+        setBattle(next);
+        setTurnLog([
+          {
+            id: logSeqRef.current++,
+            rodada: 1,
+            player: 'RAID',
+            text: `Chefão Colosso Abissal (500 HP · 120 Escudo Elemental) surgiu contra ${acc1.name}!`,
+            kind: 'info',
+          },
+        ]);
+        setVictoryModalOpen(false);
+        setMobileSide(1);
+        playSound('sfx:trovao');
+        showBanner('MODO RAID: Colosso Abissal (500 HP) — Quebre o Escudo Elemental!');
+        return;
+      }
+
       const resolvedAcc2 = acc2 || (botMode ? buildBotAccount() : null);
       if (!resolvedAcc2) {
         onNotify('Selecione o segundo duelista ou ative o Modo Treino vs Bot.');
         return;
       }
-      const valid1 = (acc1.deckCardIds || []).filter((id) => cardsById.has(id));
       let valid2 = (resolvedAcc2.deckCardIds || []).filter((id) => cardsById.has(id));
       let effAcc2 = resolvedAcc2;
       if (valid2.length === 0 && botMode) {
@@ -389,7 +495,7 @@ export function ArkanyamonArena({
             deckCardIds: autoBot.deckCardIds,
             deckEssences: autoBot.deckEssences,
           };
-          valid2 = autoBot.deckCardIds;
+          valid2 = autoBot.deckCardIds || [];
         }
       }
       if (valid1.length === 0 || valid2.length === 0) {
@@ -572,8 +678,35 @@ export function ArkanyamonArena({
         showBanner(res.erro);
         return;
       }
+      // Raid Boss phase transitions & AoE shockwave
+      if (raidMode && next[2].ativa && num === 1) {
+        const bossHpRatio = next[2].ativa.hp / Math.max(1, next[2].ativa.maxHp);
+        const nextPhase: 1 | 2 | 3 = bossHpRatio <= 0.3 ? 3 : bossHpRatio <= 0.65 ? 2 : 1;
+        if (nextPhase > raidPhase) {
+          setRaidPhase(nextPhase);
+          next[2].ativa.escudo += nextPhase === 2 ? 80 : 100;
+          next[2].ativa.atk1 += 15;
+          next[2].ativa.atk2 += 20;
+          if (next[1].ativa) {
+            next[1].ativa.hp = Math.max(1, next[1].ativa.hp - 15);
+          }
+          playSound('sfx:explosao');
+          pushLog(
+            next.rodada,
+            'RAID',
+            `Fase ${nextPhase} ativada! Colosso Abissal regenerou Escudo Elemental e disparou Onda AoE (-15 HP).`,
+            'hab'
+          );
+          showBanner(`FASE ${nextPhase} DO CHEFÃO! Escudo Elemental renovado + Onda AoE!`);
+        }
+      }
+
       setBattle(next);
-      playSound(ARK_SOUNDS.dano);
+      if (attackerCard?.soundUrl && isCustomArkSfx(attackerCard.soundUrl)) {
+        playSound(attackerCard.soundUrl);
+      } else {
+        playSound(ARK_SOUNDS.dano);
+      }
       triggerAnim(num, num === 1 ? 'ark-anim-avanco-dir' : 'ark-anim-avanco-esq', 360);
       triggerAnim(res.numAlvo, 'ark-anim-dano', 400);
       triggerElementalBurst(
@@ -881,15 +1014,18 @@ export function ArkanyamonArena({
         const supportCandidates = bot.itens.filter((it) => {
           if (it.categoria !== 'suporte') return false;
           const sid = it.tipo as ArkSupportId;
-          if (sid === 'cura' && bot.ativa && bot.ativa.hp >= bot.ativa.maxHp * 0.8) return false;
+          if ((sid === 'MEDO' || sid === 'monah') && bot.ativa && bot.ativa.hp >= bot.ativa.maxHp * 0.8) {
+            return false;
+          }
           return true;
         });
         if (supportCandidates.length > 0 && p1.ativa) {
           const lowHp = bot.ativa.hp <= bot.ativa.maxHp * 0.5;
           const preferred =
             (lowHp
-              ? supportCandidates.find((it) => it.tipo === 'cura' || it.tipo === 'escudo')
-              : supportCandidates.find((it) => it.tipo !== 'cura')) || supportCandidates[0];
+              ? supportCandidates.find((it) => it.tipo === 'MEDO' || it.tipo === 'monah' || it.tipo === 'leo')
+              : supportCandidates.find((it) => it.tipo !== 'MEDO' && it.tipo !== 'monah')) ||
+            supportCandidates[0];
           handleUseSupport(2, preferred.idItem);
           return;
         }
@@ -1148,13 +1284,16 @@ export function ArkanyamonArena({
             </p>
           </div>
 
-          {/* Mode Toggle: 2P Local vs Modo Treino vs Bot */}
+          {/* Mode Toggle: 2P Local vs Modo Treino vs Bot vs Modo Raid / Chefão */}
           <div className="flex flex-wrap items-center justify-center gap-2">
             <button
               type="button"
-              onClick={() => setVsBot(false)}
+              onClick={() => {
+                setRaidMode(false);
+                setVsBot(false);
+              }}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
-                !vsBot
+                !vsBot && !raidMode
                   ? 'bg-gradient-to-r from-[#d8004c] to-[#8a0082] border-rose-400/70 text-white shadow-md'
                   : 'bg-black/35 border-white/15 text-purple-200/75 hover:text-white'
               }`}
@@ -1164,9 +1303,12 @@ export function ArkanyamonArena({
             </button>
             <button
               type="button"
-              onClick={() => setVsBot(true)}
+              onClick={() => {
+                setRaidMode(false);
+                setVsBot(true);
+              }}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
-                vsBot
+                vsBot && !raidMode
                   ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 border-fuchsia-400/70 text-white shadow-md'
                   : 'bg-black/35 border-white/15 text-purple-200/75 hover:text-white'
               }`}
@@ -1174,7 +1316,35 @@ export function ArkanyamonArena({
               <Bot className="w-3.5 h-3.5" />
               Modo Treino vs Bot
             </button>
+            <AccessibleTooltip
+              title="Modo Raid / Chefão"
+              content="Enfrente o Colosso Abissal (500 HP) com Escudo Elemental, ataques AoE e 3 fases usando seu deck."
+              side="top"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setRaidMode(true);
+                  setVsBot(true);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
+                  raidMode
+                    ? 'bg-gradient-to-r from-amber-600 to-rose-700 border-amber-400/70 text-white shadow-md'
+                    : 'bg-black/35 border-white/15 text-purple-200/75 hover:text-white'
+                }`}
+              >
+                <Skull className="w-3.5 h-3.5" />
+                Modo Raid / Chefão
+              </button>
+            </AccessibleTooltip>
             {vsBot && (
+              <GameAiToggle
+                enabled={aiGemmaEnabled}
+                onChange={setAiGemmaEnabled}
+                compact
+              />
+            )}
+            {false && vsBot && (
               <AccessibleTooltip
                 title="Bot Tático com Gemma (IA)"
                 content={

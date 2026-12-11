@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Clock,
   Crown,
+  EyeOff,
+  Flame,
   Loader2,
   Palette,
   RotateCcw,
@@ -35,6 +37,23 @@ import { casualSfx, isCasualAudioMuted, setCasualAudioMuted } from '../../../uti
 import { generateAiJson, useAiAvailability } from '../../../services/aiService';
 import { pairToChessCoord, parseChessBotMoveJson } from '../../../utils/aiJsonLogic';
 import { AccessibleTooltip } from '../../../components/ui';
+import { GameAiToggle } from '../../../components/casual/GameAiToggle';
+
+type ChaosCardId = 'teleport_pawn' | 'queen_shield' | 'freeze_piece' | 'swap_pos';
+
+interface ChaosCardDef {
+  id: ChaosCardId;
+  label: string;
+  desc: string;
+  emoji: string;
+}
+
+const CHAOS_CARDS: ChaosCardDef[] = [
+  { id: 'teleport_pawn', label: 'Teleporte de Peão', desc: 'Teleporta um peão seu para uma casa livre avançada.', emoji: '⚡' },
+  { id: 'queen_shield', label: 'Escudo na Rainha', desc: 'Protege sua Rainha contra captura no próximo turno.', emoji: '🛡️' },
+  { id: 'freeze_piece', label: 'Congelar Peça', desc: 'Congela uma peça inimiga (não-Rei) por 1 turno.', emoji: '❄️' },
+  { id: 'swap_pos', label: 'Troca de Posição', desc: 'Troca a posição de duas peças suas no tabuleiro.', emoji: '🔄' },
+];
 
 type ChessThemeId = 'madeira' | 'marmore' | 'neon';
 type ChessClockMode = 'livre' | 'blitz5' | 'rapido10';
@@ -273,6 +292,16 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
   const [aiThinking, setAiThinking] = useState(false);
   const [botReaction, setBotReaction] = useState<string | null>(null);
 
+  // Xadrez Caótico & Névoa de Guerra
+  const [chaosMode, setChaosMode] = useState(false);
+  const [fogOfWar, setFogOfWar] = useState(false);
+  const [whiteCards, setWhiteCards] = useState<ChaosCardId[]>([]);
+  const [blackCards, setBlackCards] = useState<ChaosCardId[]>([]);
+  const [queenShieldColor, setQueenShieldColor] = useState<ChessColor | null>(null);
+  const [frozenSq, setFrozenSq] = useState<[number, number] | null>(null);
+  const [chaosNotice, setChaosNotice] = useState<string | null>(null);
+  const [turnCount, setTurnCount] = useState(0);
+
   const onWinRef = useRef(onWin);
   useEffect(() => {
     onWinRef.current = onWin;
@@ -283,14 +312,121 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
 
   const legalMoves = useMemo(() => {
     if (!selected) return [];
-    return getLegalChessMovesForSquare(board, selected[0], selected[1], castling);
-  }, [board, selected, castling]);
+    if (frozenSq && frozenSq[0] === selected[0] && frozenSq[1] === selected[1]) return [];
+    const raw = getLegalChessMovesForSquare(board, selected[0], selected[1], castling);
+    if (!queenShieldColor) return raw;
+    return raw.filter(([tr, tc]) => {
+      const t = board[tr][tc];
+      return !(t && t.type === 'Q' && t.color === queenShieldColor);
+    });
+  }, [board, selected, castling, frozenSq, queenShieldColor]);
+
+  // Fog of War: visible squares for the human perspective (or active turn in 2P)
+  const fogViewer: ChessColor = vsBot ? 'w' : turn;
+  const visibleSquares = useMemo(() => {
+    if (!fogOfWar) return null;
+    const vis = new Set<string>();
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const p = board[r][c];
+        if (!p || p.color !== fogViewer) continue;
+        vis.add(`${r}-${c}`);
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            const nr = r + dr;
+            const nc = c + dc;
+            if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) vis.add(`${nr}-${nc}`);
+          }
+        }
+        const moves = getLegalChessMovesForSquare(board, r, c, castling);
+        for (const [mr, mc] of moves) vis.add(`${mr}-${mc}`);
+      }
+    }
+    return vis;
+  }, [board, castling, fogOfWar, fogViewer]);
 
   const materialDelta = useMemo(() => {
     const sum = (arr: ChessPieceType[]) =>
       arr.reduce((acc, p) => acc + Math.round(CHESS_PIECE_VALUES[p] / 100), 0);
     return sum(capturedByWhite) - sum(capturedByBlack);
   }, [capturedByWhite, capturedByBlack]);
+
+  const useChaosCard = (cardId: ChaosCardId, idx: number) => {
+    if (status !== 'playing' || (vsBot && turn === 'b')) return;
+    const nextBoard = board.map((row) => row.map((cell) => (cell ? { ...cell } : null)));
+    let applied = false;
+
+    if (cardId === 'teleport_pawn') {
+      const pawns: Array<[number, number]> = [];
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          if (nextBoard[r][c]?.color === turn && nextBoard[r][c]?.type === 'P') {
+            pawns.push([r, c]);
+          }
+        }
+      }
+      const dir = turn === 'w' ? -1 : 1;
+      for (const [pr, pc] of pawns) {
+        const tr = pr + dir * 2;
+        if (tr >= 1 && tr <= 6 && !nextBoard[tr][pc]) {
+          nextBoard[tr][pc] = nextBoard[pr][pc];
+          nextBoard[pr][pc] = null;
+          setBoard(nextBoard);
+          setChaosNotice('⚡ Teleporte de Peão ativado! Peão avançou 2 casas.');
+          applied = true;
+          break;
+        }
+      }
+      if (!applied) setChaosNotice('Nenhum peão com casa livre 2 passos à frente.');
+    } else if (cardId === 'queen_shield') {
+      setQueenShieldColor(turn);
+      setChaosNotice('🛡️ Escudo na Rainha ativado por 1 turno!');
+      applied = true;
+    } else if (cardId === 'freeze_piece') {
+      const opp: ChessColor = turn === 'w' ? 'b' : 'w';
+      const targets: Array<[number, number]> = [];
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = nextBoard[r][c];
+          if (p && p.color === opp && p.type !== 'K') targets.push([r, c]);
+        }
+      }
+      if (targets.length > 0) {
+        const pick = targets[Math.floor(Math.random() * targets.length)];
+        setFrozenSq(pick);
+        setChaosNotice(`❄️ Peça inimiga em ${pairToChessCoord(pick)} congelada por 1 turno!`);
+        applied = true;
+      }
+    } else if (cardId === 'swap_pos') {
+      const mine: Array<[number, number]> = [];
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = nextBoard[r][c];
+          if (p && p.color === turn && p.type !== 'K') mine.push([r, c]);
+        }
+      }
+      if (mine.length >= 2) {
+        const [a, b] = [mine[0], mine[mine.length - 1]];
+        const tmp = nextBoard[a[0]][a[1]];
+        nextBoard[a[0]][a[1]] = nextBoard[b[0]][b[1]];
+        nextBoard[b[0]][b[1]] = tmp;
+        setBoard(nextBoard);
+        setChaosNotice(
+          `🔄 Troca de Posição entre ${pairToChessCoord(a)} e ${pairToChessCoord(b)}!`
+        );
+        applied = true;
+      }
+    }
+
+    if (applied) {
+      casualSfx.match();
+      if (turn === 'w') {
+        setWhiteCards((prev) => prev.filter((_, i) => i !== idx));
+      } else {
+        setBlackCards((prev) => prev.filter((_, i) => i !== idx));
+      }
+    }
+  };
 
   const checkEndgame = useCallback(
     (nextBoard: ChessBoard, nextTurn: ChessColor, nextCastling: ChessCastlingRights) => {
@@ -365,6 +501,23 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
       setNotation((prev) => [...prev, note]);
       setSelected(null);
       setTurn(nextTurn);
+      if (frozenSq && board[frozenSq[0]][frozenSq[1]]?.color === turn) {
+        setFrozenSq(null);
+      }
+      if (queenShieldColor === nextTurn) {
+        setQueenShieldColor(null);
+      }
+      const nextCount = turnCount + 1;
+      setTurnCount(nextCount);
+      if (chaosMode && nextCount % 3 === 0) {
+        const drawn = CHAOS_CARDS[Math.floor(Math.random() * CHAOS_CARDS.length)].id;
+        if (nextTurn === 'w') {
+          setWhiteCards((prev) => (prev.length < 3 ? [...prev, drawn] : prev));
+        } else {
+          setBlackCards((prev) => (prev.length < 3 ? [...prev, drawn] : prev));
+        }
+        setChaosNotice(`🃏 Nova carta tática comprada!`);
+      }
       checkEndgame(nextBoard, nextTurn, nextCastling);
     },
     [
@@ -373,10 +526,14 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
       capturedByBlack,
       capturedByWhite,
       castling,
+      chaosMode,
       checkEndgame,
+      frozenSq,
       lastMove,
       notation,
+      queenShieldColor,
       turn,
+      turnCount,
       whiteClock,
     ]
   );
@@ -574,6 +731,12 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
     setStatus('playing');
     setAiThinking(false);
     setBotReaction(null);
+    setWhiteCards([]);
+    setBlackCards([]);
+    setQueenShieldColor(null);
+    setFrozenSq(null);
+    setChaosNotice(null);
+    setTurnCount(0);
     casualSfx.switch();
   };
 
@@ -646,11 +809,15 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
                   const isLast = isLastFrom || isLastTo;
                   const isCheckKing =
                     inCheckColor !== null && cell?.type === 'K' && cell.color === inCheckColor;
+                  const isFogged = visibleSquares !== null && !visibleSquares.has(`${r}-${c}`);
+                  const isFrozen = frozenSq !== null && frozenSq[0] === r && frozenSq[1] === c;
+                  const isShieldedQueen =
+                    queenShieldColor !== null && cell?.type === 'Q' && cell.color === queenShieldColor;
 
                   let bgClass = isLight ? theme.lightSquare : theme.darkSquare;
-                  if (isLast) bgClass = isLight ? theme.lastLight : theme.lastDark;
+                  if (isLast && !isFogged) bgClass = isLight ? theme.lastLight : theme.lastDark;
                   if (isSelected) bgClass = theme.selectedSquare;
-                  if (isCheckKing) bgClass = theme.checkSquare;
+                  if (isCheckKing && !isFogged) bgClass = theme.checkSquare;
 
                   return (
                     <button
@@ -658,14 +825,23 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
                       type="button"
                       onClick={() => handleSquareClick(r, c)}
                       style={
-                        isCheckKing
+                        isCheckKing && !isFogged
                           ? { animation: 'chess-check-pulse 1.15s ease-in-out infinite' }
                           : undefined
                       }
                       className={`relative flex items-center justify-center transition-colors duration-200 cursor-pointer ${bgClass}`}
                     >
+                      {isFogged && (
+                        <span className="pointer-events-none absolute inset-0 bg-zinc-950/88 z-20" />
+                      )}
+                      {isFrozen && !isFogged && (
+                        <span className="pointer-events-none absolute inset-0 bg-cyan-400/30 ring-2 ring-inset ring-cyan-300 z-10" />
+                      )}
+                      {isShieldedQueen && !isFogged && (
+                        <span className="pointer-events-none absolute inset-0 ring-2 ring-inset ring-amber-300 bg-amber-400/20 z-10" />
+                      )}
                       {/* Subtle Last Move Animated Highlight Ring */}
-                      {isLast && !isSelected && !isCheckKing && (
+                      {isLast && !isSelected && !isCheckKing && !isFogged && (
                         <span
                           key={`last-${moveAnimSeq}-${r}-${c}`}
                           className={`pointer-events-none absolute inset-0.5 rounded-sm ring-2 ring-inset ${theme.lastRing}`}
@@ -864,34 +1040,89 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
               ))}
 
             {vsBot && (
-              <AccessibleTooltip
-                title="Oponente Gemma (IA)"
-                content={
-                  aiAvailable
-                    ? 'Alterna entre bot local instantâneo e lances decididos por Gemma 3.'
-                    : 'Requer GEMINI_API_KEY configurada nos Segredos do servidor.'
-                }
-                side="top"
-              >
-                <button
-                  type="button"
-                  disabled={!aiAvailable}
-                  onClick={() => setAiGemmaEnabled((v) => !v)}
-                  aria-pressed={aiGemmaEnabled && aiAvailable}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
-                    !aiAvailable
-                      ? 'bg-[var(--cg-bg)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] opacity-50 cursor-not-allowed'
-                      : aiGemmaEnabled
-                        ? 'bg-violet-500/20 border-violet-400 text-violet-200 cursor-pointer'
-                        : 'bg-[var(--cg-bg)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer'
-                  }`}
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>IA (Gemma): {aiGemmaEnabled && aiAvailable ? 'On' : 'Off'}</span>
-                </button>
-              </AccessibleTooltip>
+              <GameAiToggle
+                enabled={aiGemmaEnabled}
+                onChange={setAiGemmaEnabled}
+                compact
+              />
             )}
+
+            <AccessibleTooltip content="Xadrez Caótico: compra 1 carta tática a cada 3 turnos (Teleporte, Escudo, Congelar, Troca)">
+              <button
+                type="button"
+                onClick={() => {
+                  setChaosMode((v) => !v);
+                  casualSfx.click();
+                }}
+                className={`px-2 py-1 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1 cursor-pointer ${
+                  chaosMode
+                    ? 'bg-orange-500 text-zinc-950 border-orange-300'
+                    : 'bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] border-[var(--cg-border)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                <Flame className="w-3.5 h-3.5" />
+                Caótico
+              </button>
+            </AccessibleTooltip>
+
+            <AccessibleTooltip content="Névoa de Guerra: escurece casas fora do alcance/visão das suas peças">
+              <button
+                type="button"
+                onClick={() => {
+                  setFogOfWar((v) => !v);
+                  casualSfx.click();
+                }}
+                className={`px-2 py-1 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1 cursor-pointer ${
+                  fogOfWar
+                    ? 'bg-indigo-500 text-white border-indigo-300'
+                    : 'bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] border-[var(--cg-border)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                <EyeOff className="w-3.5 h-3.5" />
+                Névoa
+              </button>
+            </AccessibleTooltip>
           </div>
+
+          {/* Chaos Mode Tactical Cards Hand */}
+          {chaosMode && (
+            <div className="rounded-xl bg-orange-950/25 border border-orange-500/30 p-2.5 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-bold text-orange-300 flex items-center gap-1">
+                  <Sparkles className="w-3 h-3" /> Cartas Táticas ({turn === 'w' ? 'Brancas' : 'Pretas'})
+                </span>
+                <span className="text-[10px] text-zinc-400">
+                  Próxima em {3 - (turnCount % 3)} turno(s)
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(turn === 'w' ? whiteCards : blackCards).length === 0 ? (
+                  <span className="text-[11px] text-zinc-400">
+                    Jogue 3 turnos para comprar sua primeira carta de poder.
+                  </span>
+                ) : (
+                  (turn === 'w' ? whiteCards : blackCards).map((cid, idx) => {
+                    const def = CHAOS_CARDS.find((c) => c.id === cid)!;
+                    return (
+                      <AccessibleTooltip key={`${cid}-${idx}`} content={def.desc}>
+                        <button
+                          type="button"
+                          onClick={() => useChaosCard(cid, idx)}
+                          className="px-2 py-1 rounded-lg bg-orange-500/20 hover:bg-orange-500/35 border border-orange-400/50 text-orange-100 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                        >
+                          <span>{def.emoji}</span>
+                          <span>{def.label}</span>
+                        </button>
+                      </AccessibleTooltip>
+                    );
+                  })
+                )}
+              </div>
+              {chaosNotice && (
+                <div className="text-[10px] text-amber-200/90 font-medium">{chaosNotice}</div>
+              )}
+            </div>
+          )}
 
           {/* Status Banner */}
           <div

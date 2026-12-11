@@ -1,10 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Building2,
   DoorOpen,
   Eraser,
+  Flame,
   Gamepad2,
   Gift,
+  ImagePlus,
   Lamp,
   Music2,
   PartyPopper,
@@ -16,6 +19,7 @@ import {
   Users,
   UtensilsCrossed,
   Wind,
+  Wrench,
 } from 'lucide-react';
 import {
   calculatePizzeriaStats,
@@ -28,6 +32,14 @@ import {
   type PizzeriaThemeId,
   type PizzeriaTileType,
 } from '../../utils/fnafLogic';
+import { AccessibleTooltip } from '../ui';
+
+interface PizzeriaChaosEvent {
+  kind: 'inspection' | 'malfunction';
+  title: string;
+  desc: string;
+  actionLabel: string;
+}
 
 interface FnafPizzeriaBuilderProps {
   config: CustomPizzeriaConfig;
@@ -137,7 +149,55 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
   const [selectedBrush, setSelectedBrush] = useState<PizzeriaTileType>('stage');
   const [selectedCellKey, setSelectedCellKey] = useState<string | null>(null);
   const [activeDecor, setActiveDecor] = useState<DecorItemId[]>(loadSavedDecor);
+  const [chaosMode, setChaosMode] = useState<boolean>(false);
+  const [chaosEvent, setChaosEvent] = useState<PizzeriaChaosEvent | null>(null);
+  const [chaosPenalty, setChaosPenalty] = useState<number>(0);
+  const [customPosterUrl, setCustomPosterUrl] = useState<string | null>(null);
+  const [customFaceUrl, setCustomFaceUrl] = useState<string | null>(null);
   const loungeCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    if (!chaosMode) {
+      setChaosEvent(null);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setChaosEvent((cur) => {
+        if (cur) return cur;
+        const isInspection = Math.random() < 0.5;
+        return isInspection
+          ? {
+              kind: 'inspection',
+              title: 'Inspeção Sanitária Surpresa!',
+              desc: 'O inspetor encontrou óleo de animatrônico na cozinha! Limpe agora para evitar multa.',
+              actionLabel: 'Limpar Cozinha',
+            }
+          : {
+              kind: 'malfunction',
+              title: 'Falha de Animatrônico no Palco!',
+              desc: 'Freddy começou a soltar faíscas no meio do show! Reinicie os servos imediatamente.',
+              actionLabel: 'Reiniciar Servos',
+            };
+      });
+    }, 9000);
+    return () => window.clearInterval(timer);
+  }, [chaosMode]);
+
+  const handleImageFile = (
+    e: React.ChangeEvent<HTMLInputElement>,
+    target: 'poster' | 'face'
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        if (target === 'poster') setCustomPosterUrl(reader.result);
+        else setCustomFaceUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   const baseStats = useMemo(() => calculatePizzeriaStats(config), [config]);
   const decorBonus = useMemo(() => {
@@ -156,10 +216,11 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
   const stats = useMemo(
     () => ({
       ...baseStats,
-      funRating: Math.min(100, baseStats.funRating + decorBonus.fun),
+      funRating: Math.max(0, Math.min(100, baseStats.funRating + decorBonus.fun - chaosPenalty)),
       atmosphereRating: Math.min(100, baseStats.atmosphereRating + decorBonus.atmo),
+      riskRating: Math.min(100, baseStats.riskRating + (chaosEvent ? 18 : 0)),
     }),
-    [baseStats, decorBonus]
+    [baseStats, chaosEvent, chaosPenalty, decorBonus]
   );
 
   const activeTheme = useMemo(
@@ -785,6 +846,91 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
           <p className="text-[11px] text-zinc-500 pt-1">
             Adicionar Palco, Fliperamas e decorações aumenta a diversão e concede até +10% de energia extra no turno.
           </p>
+        </div>
+
+        {/* Modo Caos na Pizzaria & Imagens Customizadas */}
+        <div className="rounded-2xl border border-zinc-800 bg-zinc-950/90 p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+              <Flame className="w-3.5 h-3.5 text-orange-400" />
+              Modo Caos &amp; Personalização
+            </span>
+            <AccessibleTooltip content="Ativa eventos aleatórios: Inspeção Sanitária e falhas de animatrônicos no palco">
+              <button
+                type="button"
+                onClick={() => {
+                  setChaosMode((v) => !v);
+                  setChaosPenalty(0);
+                }}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                  chaosMode
+                    ? 'bg-rose-500 text-white border-rose-300'
+                    : 'bg-zinc-900 text-zinc-400 border-zinc-700 hover:text-zinc-200'
+                }`}
+              >
+                Caos: {chaosMode ? 'ON' : 'OFF'}
+              </button>
+            </AccessibleTooltip>
+          </div>
+
+          {chaosEvent && (
+            <div className="rounded-xl bg-rose-500/15 border border-rose-500/50 p-2.5 space-y-2 animate-pulse">
+              <div className="flex items-center gap-1.5 text-xs font-black text-rose-300">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>{chaosEvent.title}</span>
+              </div>
+              <p className="text-[11px] text-zinc-300">{chaosEvent.desc}</p>
+              <button
+                type="button"
+                onClick={() => setChaosEvent(null)}
+                className="w-full py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Wrench className="w-3.5 h-3.5" />
+                {chaosEvent.actionLabel}
+              </button>
+            </div>
+          )}
+
+          {/* Custom Poster & Animatronic Face Image Uploaders */}
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <label className="flex flex-col items-center justify-center gap-1.5 p-2 rounded-xl border border-dashed border-zinc-700 bg-zinc-900/60 hover:border-amber-400/60 cursor-pointer text-center">
+              {customPosterUrl ? (
+                <img
+                  src={customPosterUrl}
+                  alt="Pôster customizado"
+                  className="w-full h-14 object-cover rounded-lg border border-amber-400/40"
+                />
+              ) : (
+                <ImagePlus className="w-4 h-4 text-amber-400" />
+              )}
+              <span className="text-[10px] font-semibold text-zinc-300">Pôster do Salão</span>
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => handleImageFile(e, 'poster')}
+              />
+            </label>
+
+            <label className="flex flex-col items-center justify-center gap-1.5 p-2 rounded-xl border border-dashed border-zinc-700 bg-zinc-900/60 hover:border-fuchsia-400/60 cursor-pointer text-center">
+              {customFaceUrl ? (
+                <img
+                  src={customFaceUrl}
+                  alt="Rosto de animatrônico"
+                  className="w-14 h-14 object-cover rounded-full border-2 border-fuchsia-400/60"
+                />
+              ) : (
+                <ImagePlus className="w-4 h-4 text-fuchsia-400" />
+              )}
+              <span className="text-[10px] font-semibold text-zinc-300">Rosto Animatrônico</span>
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => handleImageFile(e, 'face')}
+              />
+            </label>
+          </div>
         </div>
       </div>
     </div>

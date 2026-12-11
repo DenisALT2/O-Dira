@@ -1,35 +1,38 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+} from 'react';
 import {
   AudioLines,
   Bell,
   Bomb,
-  Cloud,
-  Dices,
   Disc3,
   Download,
-  Eraser,
   ExternalLink,
   Flame,
   Folder,
   FolderPlus,
   Footprints,
   Heart,
-  Layers,
   Link2,
-  ListMusic,
   Mic,
   MousePointerClick,
   Music2,
   Pause,
   Play,
   Plus,
+  Radio,
   Search,
   SkipBack,
   SkipForward,
   Skull,
   Sliders,
   Sparkles,
-  Square,
   Swords,
   Trash2,
   Upload,
@@ -46,46 +49,38 @@ import type {
   MusicWorkspaceData,
   SfxAudioItem,
   SfxIconId,
-  StudioProject,
 } from '../../types/vault';
-import { createStudioProject, encodePcmToWav } from '../../utils/craftLogic';
 import {
-  buildDawNotesFromSequencer,
-  buildStreamingSearchUrl,
-  clampBpm,
-  clampSwing,
-  cloneSequencerGrid,
-  extractSpotifyEmbedUrl,
-  extractYouTubeEmbedUrl,
-  generateRandomRowPattern,
-  getScaleNoteForStep,
-  getSwingStepDelayMs,
-  MUSICAL_SCALES,
-  normalizePcmChannels,
-  renderBeatPatternWav,
   renderProceduralSfxWav,
-  SEQUENCER_RHYTHM_PRESETS,
   SFX_DATABASE_PORTALS,
-  SFX_ICON_OPTIONS,
   SFX_ONLINE_CATALOG,
-  type MusicalScaleId,
-  type OnlineSfxCatalogItem,
   type OnlineSfxCategory,
-  type RhythmPresetId,
-  type SequencerRhythmPreset,
 } from '../../utils/musicLogic';
 import { deleteBlob, getBlob, saveBlob, triggerBlobDownload } from '../../store/blobDb';
-import {
-  downloadMusicAudioFromDrive,
-  hasDriveConnection,
-  uploadMusicAudioToDrive,
-} from '../../services/driveService';
 import { generateId } from '../../utils/vaultLogic';
-import { useContextMenu, type ContextMenuEntry } from '../ContextMenu';
 import { AccessibleTooltip } from '../ui';
-import { useCustomization } from '../CustomizationProvider';
-import { renderStudioTrackToWav, SoundCraftTab } from '../studio/SoundCraftTab';
-import { DawConsolePanel, type DawTrackImportPayload } from './DawConsolePanel';
+import { DawStudioView, type DawIncomingClip } from '../../modules/musico/DawStudioView';
+import { PianoRollEditor } from '../../modules/musico/PianoRollEditor';
+import { SequencerView } from '../../modules/musico/SequencerView';
+import { AudioEffectsRack } from '../../modules/musico/AudioEffectsRack';
+import { SoundCraftView } from '../../modules/musico/SoundCraftView';
+import {
+  disconnectSpotifySession,
+  extractSpotifyTrackUri,
+  fetchPlaylistAsVinyl,
+  fetchSavedAlbums,
+  fetchUserPlaylists,
+  getStoredSpotifyClientId,
+  getStoredSpotifyTokens,
+  handleSpotifyCallbackIfPresent,
+  saveSpotifyClientId,
+  spotifyAlbumToVinyl,
+  SpotifyTurntableController,
+  startSpotifyPkceLogin,
+  type SpotifyPlaybackSnapshot,
+  type SpotifyPlaylistSummary,
+  type SpotifySavedAlbumItem,
+} from '../../services/spotifyAuthService';
 
 interface MusicModuleViewProps {
   data: MusicWorkspaceData;
@@ -97,12 +92,14 @@ interface MusicModuleViewProps {
   onMajorChange?: () => void;
 }
 
+type StudioSubView = 'daw' | 'pianoroll' | 'sequencer' | 'effects' | 'soundcraft';
+
 const MUSIC_TABS: Array<{ id: MusicSubTool; label: string; desc: string; icon: typeof AudioLines }> = [
-  { id: 'estudio', label: 'Estúdio', desc: 'Sequenciador, SoundCraft e DAW multipista.', icon: AudioLines },
-  { id: 'banco_sfx', label: 'Banco de SFX Online', desc: 'Efeitos sintetizados prontos e portais CC0.', icon: Wand2 },
-  { id: 'streaming', label: 'Spotify & YT Music', desc: 'Pesquise e incorpore faixas externas.', icon: Music2 },
-  { id: 'albuns', label: 'Álbuns (Vinil)', desc: 'Discos de vinil, faixas locais e playlists.', icon: Disc3 },
-  { id: 'sfx_pasta', label: 'Pastas de SFX', desc: 'Biblioteca de efeitos sonoros organizados por pasta.', icon: Folder },
+  { id: 'estudio', label: 'Estúdio', desc: 'DAW, Piano-Roll, Sequenciador, Efeitos e SoundCraft.', icon: AudioLines },
+  { id: 'albuns', label: 'Vitrola & Vinis', desc: 'Vitrola interativa, discos de vinil e áudios offline.', icon: Disc3 },
+  { id: 'streaming', label: 'Spotify Premium', desc: 'Conexão PKCE oficial sem iframe.', icon: Music2 },
+  { id: 'banco_sfx', label: 'Banco SFX Online', desc: 'Efeitos procedurais e portais CC0.', icon: Wand2 },
+  { id: 'sfx_pasta', label: 'Pastas de SFX', desc: 'Sua biblioteca de efeitos sonoros.', icon: Folder },
 ];
 
 const SFX_CATEGORIES: Array<'Todos' | OnlineSfxCategory> = [
@@ -155,2773 +152,1067 @@ export function renderSfxGlyph(iconId: SfxIconId, className = 'w-4 h-4') {
   }
 }
 
-function VinylTonearmSvg({ playing, size = 'sm' }: { playing: boolean; size?: 'sm' | 'lg' }) {
-  const dims = size === 'lg' ? 'w-16 h-40' : 'w-11 h-28';
+function formatTime(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00';
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${s.toString().padStart(2, '0')}`;
+}
+
+function parseOfflineFilename(filename: string): { trackNumber: number | null; cleanTitle: string } {
+  const withoutExt = filename.replace(/\.[^.]+$/, '').trim();
+  const match = withoutExt.match(/^(\d{1,2})\s*[-._)]\s*(.+)$/);
+  if (match) {
+    return { trackNumber: Number(match[1]), cleanTitle: match[2].trim() };
+  }
+  return { trackNumber: null, cleanTitle: withoutExt };
+}
+
+function VinylTonearmSvg({ playing }: { playing: boolean }) {
   return (
     <svg
-      viewBox="0 0 60 156"
+      viewBox="0 0 64 164"
       aria-hidden="true"
-      className={`${dims} pointer-events-none select-none overflow-visible drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)]`}
+      className="pointer-events-none h-44 w-16 select-none overflow-visible drop-shadow-[0_6px_12px_rgba(0,0,0,0.75)]"
     >
-      {/* Gimbal mounting base (stationary) */}
-      <circle cx="34" cy="24" r="14" fill="#1E2430" stroke="#475569" strokeWidth="1.5" />
-      <circle cx="34" cy="24" r="9" fill="#0F141D" stroke="#64748B" strokeWidth="1.2" />
-
-      {/* Rotating tonearm assembly */}
+      <circle cx="36" cy="24" r="15" fill="#18181b" stroke="#52525b" strokeWidth="1.5" />
+      <circle cx="36" cy="24" r="9" fill="#09090b" stroke="#71717a" strokeWidth="1.2" />
       <g
         style={{
-          transformOrigin: '34px 24px',
-          transform: playing ? 'rotate(22deg)' : 'rotate(0deg)',
-          transition: 'transform 650ms cubic-bezier(0.22, 1, 0.36, 1)',
+          transformOrigin: '36px 24px',
+          transform: playing ? 'rotate(24deg)' : 'rotate(-4deg)',
+          transition: 'transform 620ms cubic-bezier(0.22, 1, 0.36, 1)',
         }}
       >
-        {/* Counterweight */}
-        <rect x="29" y="4" width="10" height="12" rx="2.5" fill="#94A3B8" stroke="#CBD5E1" strokeWidth="0.8" />
-        {/* Pivot cap */}
-        <circle cx="34" cy="24" r="5" fill="#CBD5E1" stroke="#334155" strokeWidth="1.2" />
-        {/* Metallic arm tube with gentle S-curve */}
+        <rect x="31" y="3" width="10" height="12" rx="2.5" fill="#a1a1aa" stroke="#e4e4e7" strokeWidth="0.8" />
+        <circle cx="36" cy="24" r="5" fill="#d4d4d8" stroke="#27272a" strokeWidth="1.2" />
         <path
-          d="M 34 24 L 34 94 Q 34 108 24 120"
+          d="M 36 24 L 36 98 Q 36 112 24 124"
           fill="none"
-          stroke="#E2E8F0"
-          strokeWidth="3.2"
+          stroke="#e4e4e7"
+          strokeWidth="3.4"
           strokeLinecap="round"
         />
-        <path
-          d="M 34 24 L 34 94 Q 34 108 24 120"
-          fill="none"
-          stroke="#94A3B8"
-          strokeWidth="1.1"
-          strokeLinecap="round"
-        />
-        {/* Headshell & cartridge */}
-        <g transform="translate(21, 122) rotate(24)">
-          <rect x="-5" y="-2" width="10" height="18" rx="2" fill="#18181B" stroke="#94A3B8" strokeWidth="1" />
-          <rect x="-2.5" y="14" width="5" height="5" rx="1" fill="#EC4899" />
-          {/* Stylus needle tip */}
-          <line x1="0" y1="19" x2="0" y2="23" stroke="#F8FAFC" strokeWidth="1.5" strokeLinecap="round" />
+        <g transform="translate(21, 126) rotate(24)">
+          <rect x="-5" y="-2" width="10" height="18" rx="2" fill="#18181b" stroke="#a1a1aa" strokeWidth="1" />
+          <rect x="-2.5" y="14" width="5" height="5" rx="1" fill="#f59e0b" />
+          <line x1="0" y1="19" x2="0" y2="23" stroke="#f8fafc" strokeWidth="1.5" strokeLinecap="round" />
         </g>
       </g>
     </svg>
   );
 }
 
-const SEQUENCER_ROW_META = [
-  { id: 'kick', label: 'Bumbo', melodic: false },
-  { id: 'snare', label: 'Caixa', melodic: false },
-  { id: 'hihat', label: 'Chimbal', melodic: false },
-  { id: 'melody1', label: 'Melodia', melodic: true },
-  { id: 'melody2', label: 'Harmonia', melodic: true },
-] as const;
-
 export function MusicModuleView({
   data,
   activeTool,
-  connectedEmail,
   onChangeTool,
   onUpdateData,
   onNotify,
   onMajorChange,
 }: MusicModuleViewProps) {
-  // Studio adapter project for SoundCraftTab
-  const { openMenu } = useContextMenu();
-  const [studioProj, setStudioProj] = useState<StudioProject>(() => {
-    const p = createStudioProject('music_studio_tmp', 'Estúdio Musical', '1:1');
-    return { ...p, activeTab: 'sound' };
-  });
-  const [studioSubMode, setStudioSubMode] = useState<'sequenciador' | 'soundcraft' | 'daw'>('sequenciador');
-  const [activePresetId, setActivePresetId] = useState<RhythmPresetId | null>(null);
-  const [pendingDawImport, setPendingDawImport] = useState<DawTrackImportPayload | null>(null);
-  const [bpm, setBpm] = useState(112);
-  const [bpmDraft, setBpmDraft] = useState('112');
-  const [beatSwing, setBeatSwing] = useState(18); // 0..65%
-  const [beatScale, setBeatScale] = useState<MusicalScaleId>('maior');
-  const [rowVolumes, setRowVolumes] = useState<number[]>([0.95, 0.85, 0.72, 0.8, 0.75]);
-  const [rowPans, setRowPans] = useState<number[]>([0, -0.05, 0.18, -0.22, 0.22]);
-  const [beatPreviewPlaying, setBeatPreviewPlaying] = useState(false);
-  const [beatPlayStep, setBeatPlayStep] = useState<number | null>(null);
-  const beatStepTimerRef = useRef<number | null>(null);
-  const seqCtxRef = useRef<AudioContext | null>(null);
-  const seqNoiseBufRef = useRef<AudioBuffer | null>(null);
-  const seqActiveSourcesRef = useRef<Set<AudioScheduledSourceNode>>(new Set());
-  const seqPlayingRef = useRef(false);
-  const [beatGrid, setBeatGrid] = useState<boolean[][]>(() => [
-    [true, false, false, false, true, false, false, false, true, false, false, false, true, false, false, false],
-    [false, false, false, false, true, false, false, false, false, false, false, false, true, false, false, false],
-    [true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false],
-    [true, false, false, true, false, false, true, false, false, false, true, false, false, true, false, false],
-    [false, false, false, false, false, false, false, false, true, false, false, false, false, false, true, false],
-  ]);
+  // Studio sub-views
+  const [studioView, setStudioView] = useState<StudioSubView>('daw');
+  const [incomingDawClip, setIncomingDawClip] = useState<DawIncomingClip | null>(null);
 
-  const beatGridRef = useRef(beatGrid);
-  beatGridRef.current = beatGrid;
-  const bpmRef = useRef(bpm);
-  bpmRef.current = bpm;
-  const beatSwingRef = useRef(beatSwing);
-  beatSwingRef.current = beatSwing;
-  const beatScaleRef = useRef(beatScale);
-  beatScaleRef.current = beatScale;
-  const rowVolumesRef = useRef(rowVolumes);
-  rowVolumesRef.current = rowVolumes;
-  const rowPansRef = useRef(rowPans);
-  rowPansRef.current = rowPans;
-
-  useEffect(() => {
-    setBpmDraft(String(bpm));
-  }, [bpm]);
-
-  // Save modals / targets
-  const [targetAlbumId, setTargetAlbumId] = useState<string>(data.albums[0]?.id || '');
-  const [saveTrackTitle, setSaveTrackTitle] = useState('Nova Composição');
-  const [saveTrackArtist, setSaveTrackArtist] = useState('Artista do Espaço');
-
-  // Banco SFX state
-  const [sfxQuery, setSfxQuery] = useState('');
-  const [sfxCat, setSfxCat] = useState<'Todos' | OnlineSfxCategory>('Todos');
-  const [sfxFolderTarget, setSfxFolderTarget] = useState<string | null>(data.sfxFolders[0]?.id || null);
-  const [sfxSaveIcon, setSfxSaveIcon] = useState<SfxIconId>('explosion');
-
-  // Streaming (Spotify & YouTube Music)
-  const [emailInput, setEmailInput] = useState(data.streamingEmail || connectedEmail || '');
-  const [streamSearch, setStreamSearch] = useState('');
-  const [streamProvider, setStreamProvider] = useState<'spotify' | 'youtube_music'>('spotify');
-  const [streamLinkUrl, setStreamLinkUrl] = useState('');
-  const [streamLinkTitle, setStreamLinkTitle] = useState('');
-  const [streamLinkArtist, setStreamLinkArtist] = useState('');
-  const [previewEmbedUrl, setPreviewEmbedUrl] = useState<string | null>(null);
-
-  // Albums & Vinyl state
-  const [selectedAlbumId, setSelectedAlbumId] = useState<string>(data.albums[0]?.id || '');
-  const [newAlbumOpen, setNewAlbumOpen] = useState(false);
+  // Unified Turntable Play/Pause State
+  const [activeVinylId, setActiveVinylId] = useState<string | null>(() => data.albums[0]?.id || null);
+  const [currentTrackIndex, setCurrentTrackIndex] = useState<number>(0);
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [rpm, setRpm] = useState<'33' | '45'>('33');
+  const [crackleEnabled, setCrackleEnabled] = useState<boolean>(false);
+  const [volume, setVolume] = useState<number>(0.8);
+  const [currentTimeSec, setCurrentTimeSec] = useState<number>(0);
+  const [durationSec, setDurationSec] = useState<number>(0);
   const [newAlbumTitle, setNewAlbumTitle] = useState('');
   const [newAlbumArtist, setNewAlbumArtist] = useState('');
-  const [newAlbumGenre, setNewAlbumGenre] = useState('Trilha Sonora');
-  const [newAlbumVinylColor, setNewAlbumVinylColor] = useState(VINYL_COLORS[0]);
-  const [newAlbumLabelColor, setNewAlbumLabelColor] = useState(LABEL_COLORS[0]);
-  const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
-  const [newPlaylistName, setNewPlaylistName] = useState('');
+  const [dragOverAlbumId, setDragOverAlbumId] = useState<string | null>(null);
 
-  // SFX folders & icon editor
-  const [activeSfxFolderId, setActiveSfxFolderId] = useState<string | null | 'todas'>('todas');
-  const [newSfxFolderName, setNewSfxFolderName] = useState('');
-  const [editingIconSfxId, setEditingIconSfxId] = useState<string | null>(null);
+  // Spotify PKCE & Web Playback SDK
+  const [spotifyClientId, setSpotifyClientId] = useState<string>(() => getStoredSpotifyClientId());
+  const [spotifyConnected, setSpotifyConnected] = useState<boolean>(() => Boolean(getStoredSpotifyTokens()));
+  const [spotifySnap, setSpotifySnap] = useState<SpotifyPlaybackSnapshot>({
+    deviceId: null,
+    ready: false,
+    isPlaying: false,
+    positionMs: 0,
+    durationMs: 0,
+    trackUri: null,
+    trackName: null,
+    artistName: null,
+  });
+  const [spotifyQuery, setSpotifyQuery] = useState('');
+  const [savedAlbums, setSavedAlbums] = useState<SpotifySavedAlbumItem[]>([]);
+  const [userPlaylists, setUserPlaylists] = useState<SpotifyPlaylistSummary[]>([]);
+  const [loadingSpotifyLib, setLoadingSpotifyLib] = useState(false);
 
-  // Global Audio Player state
-  const [playingTrackId, setPlayingTrackId] = useState<string | null>(data.activePlayerTrackId || null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [activeAudioUrl, setActiveAudioUrl] = useState<string | null>(null);
-  const [activeEmbedUrl, setActiveEmbedUrl] = useState<string | null>(null);
-  const [progressSec, setProgressSec] = useState(0);
-  const [durationSec, setDurationSec] = useState(0);
+  // SFX Online & Folders
+  const [sfxCategory, setSfxCategory] = useState<'Todos' | OnlineSfxCategory>('Todos');
+  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
+  const [newFolderName, setNewFolderName] = useState('');
 
   const audioElRef = useRef<HTMLAudioElement | null>(null);
-  const playTimeoutRef = useRef<number | null>(null);
-  const sfxPreviewAudioRef = useRef<HTMLAudioElement | null>(null);
-  const sfxPreviewUrlRef = useRef<string | null>(null);
-  const sfxUploadInputRef = useRef<HTMLInputElement | null>(null);
-  const trackUploadInputRef = useRef<HTMLInputElement | null>(null);
+  const activeObjectUrlRef = useRef<string | null>(null);
+  const spotifyCtrlRef = useRef<SpotifyTurntableController | null>(null);
+  const crackleCtxRef = useRef<AudioContext | null>(null);
+  const crackleGainRef = useRef<GainNode | null>(null);
 
-  useEffect(() => {
-    if (!targetAlbumId && data.albums[0]) setTargetAlbumId(data.albums[0].id);
-    if (!selectedAlbumId && data.albums[0]) setSelectedAlbumId(data.albums[0].id);
-  }, [data.albums, targetAlbumId, selectedAlbumId]);
+  const activeAlbum = useMemo(
+    () => data.albums.find((a) => a.id === activeVinylId) || data.albums[0] || null,
+    [data.albums, activeVinylId]
+  );
 
+  const activeAlbumTracks = useMemo(() => {
+    if (!activeAlbum) return [];
+    const byId = new Map(data.tracks.map((t) => [t.id, t]));
+    return activeAlbum.trackIds
+      .map((id) => byId.get(id))
+      .filter((t): t is MusicTrack => Boolean(t));
+  }, [activeAlbum, data.tracks]);
+
+  const currentTrack = activeAlbumTracks[currentTrackIndex] || activeAlbumTracks[0] || null;
+
+  // Handle Spotify OAuth PKCE callback on mount
   useEffect(() => {
+    void handleSpotifyCallbackIfPresent()
+      .then((bundle) => {
+        if (bundle) {
+          setSpotifyConnected(true);
+          onNotify('Spotify Premium conectado via PKCE!');
+        }
+      })
+      .catch((err: unknown) => {
+        onNotify(err instanceof Error ? err.message : 'Erro na conexão Spotify.');
+      });
+  }, [onNotify]);
+
+  // Connect Spotify Web Playback SDK when authenticated
+  useEffect(() => {
+    if (!spotifyConnected) {
+      spotifyCtrlRef.current?.disconnect();
+      spotifyCtrlRef.current = null;
+      return;
+    }
+    const ctrl = new SpotifyTurntableController();
+    spotifyCtrlRef.current = ctrl;
+    const unsub = ctrl.subscribe((snap) => {
+      setSpotifySnap(snap);
+      if (snap.durationMs > 0) {
+        setDurationSec(snap.durationMs / 1000);
+        setCurrentTimeSec(snap.positionMs / 1000);
+      }
+    });
+    void ctrl.connect();
     return () => {
-      if (activeAudioUrl) URL.revokeObjectURL(activeAudioUrl);
+      unsub();
+      ctrl.disconnect();
     };
-  }, [activeAudioUrl]);
+  }, [spotifyConnected]);
 
-  const stopSeqSources = useCallback(() => {
-    for (const src of seqActiveSourcesRef.current) {
+  // Vinyl Crackle Web Audio generator
+  useEffect(() => {
+    if (!crackleEnabled || !isPlaying) {
+      if (crackleCtxRef.current) {
+        void crackleCtxRef.current.close();
+        crackleCtxRef.current = null;
+        crackleGainRef.current = null;
+      }
+      return;
+    }
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const ctx = new AudioCtx();
+    const bufferSize = ctx.sampleRate * 2;
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const ch = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i += 1) {
+      const pop = Math.random() < 0.0012 ? (Math.random() * 2 - 1) * 0.45 : 0;
+      const hiss = (Math.random() * 2 - 1) * 0.015;
+      ch[i] = pop + hiss;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 1800;
+    const g = ctx.createGain();
+    g.gain.value = 0.28;
+    src.connect(hp);
+    hp.connect(g);
+    g.connect(ctx.destination);
+    src.start();
+    crackleCtxRef.current = ctx;
+    crackleGainRef.current = g;
+    return () => {
       try {
-        src.onended = null;
         src.stop();
-        src.disconnect();
       } catch {
-        // ignore already stopped
+        // ignore
       }
-    }
-    seqActiveSourcesRef.current.clear();
-  }, []);
-
-  const stopPreviewAudio = useCallback(() => {
-    seqPlayingRef.current = false;
-    if (beatStepTimerRef.current !== null) {
-      window.clearTimeout(beatStepTimerRef.current);
-      beatStepTimerRef.current = null;
-    }
-    stopSeqSources();
-    setBeatPreviewPlaying(false);
-    setBeatPlayStep(null);
-    if (sfxPreviewAudioRef.current) {
-      sfxPreviewAudioRef.current.onended = null;
-      sfxPreviewAudioRef.current.pause();
-      sfxPreviewAudioRef.current = null;
-    }
-    if (sfxPreviewUrlRef.current) {
-      URL.revokeObjectURL(sfxPreviewUrlRef.current);
-      sfxPreviewUrlRef.current = null;
-    }
-  }, [stopSeqSources]);
-
-  // Strict cleanup on unmount: stop all timers, Web Audio contexts, preview audio, and <audio> player
-  useEffect(() => {
-    return () => {
-      stopPreviewAudio();
-      if (playTimeoutRef.current !== null) {
-        window.clearTimeout(playTimeoutRef.current);
-        playTimeoutRef.current = null;
-      }
-      if (audioElRef.current) {
-        audioElRef.current.pause();
-        audioElRef.current.removeAttribute('src');
-        audioElRef.current.load();
-      }
-      if (seqCtxRef.current) {
-        void seqCtxRef.current.close().catch(() => {});
-        seqCtxRef.current = null;
-        seqNoiseBufRef.current = null;
-      }
+      void ctx.close();
     };
-  }, [stopPreviewAudio]);
+  }, [crackleEnabled, isPlaying]);
 
+  // Keep HTMLAudioElement volume & RPM playbackRate synced
   useEffect(() => {
-    if (activeTool !== 'estudio' || studioSubMode !== 'sequenciador') {
-      stopPreviewAudio();
-      if (seqCtxRef.current && seqCtxRef.current.state === 'running') {
-        void seqCtxRef.current.suspend().catch(() => {});
-      }
+    if (audioElRef.current) {
+      audioElRef.current.volume = volume;
+      audioElRef.current.playbackRate = rpm === '45' ? 1.35 : 1.0;
     }
-  }, [activeTool, studioSubMode, stopPreviewAudio]);
-
-  const ensureSeqCtx = useCallback(() => {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return null;
-    if (!seqCtxRef.current) {
-      seqCtxRef.current = new AudioCtx();
+    if (spotifyCtrlRef.current && spotifySnap.ready) {
+      void spotifyCtrlRef.current.setVolume(volume);
     }
-    if (seqCtxRef.current.state === 'suspended') {
-      void seqCtxRef.current.resume().catch(() => {});
+  }, [volume, rpm, spotifySnap.ready]);
+
+  const stopAllPlayback = useCallback(() => {
+    if (audioElRef.current) {
+      audioElRef.current.pause();
     }
-    if (!seqNoiseBufRef.current) {
-      const sr = seqCtxRef.current.sampleRate;
-      const len = Math.floor(sr * 0.25);
-      const buf = seqCtxRef.current.createBuffer(1, len, sr);
-      const ch = buf.getChannelData(0);
-      let seed = 424242;
-      for (let i = 0; i < len; i++) {
-        seed = (seed * 1664525 + 1013904223) >>> 0;
-        ch[i] = (seed / 0xffffffff) * 2 - 1;
-      }
-      seqNoiseBufRef.current = buf;
+    if (spotifyCtrlRef.current && spotifySnap.ready) {
+      void spotifyCtrlRef.current.pause();
     }
-    return seqCtxRef.current;
-  }, []);
-
-  const triggerSequencerStepWebAudio = useCallback(
-    (step: number) => {
-      const ctx = ensureSeqCtx();
-      if (!ctx) return;
-      const now = ctx.currentTime;
-      const grid = beatGridRef.current;
-      const vols = rowVolumesRef.current;
-      const pans = rowPansRef.current;
-      const scale = beatScaleRef.current;
-
-      const connectOutput = (node: AudioNode, rowIndex: number) => {
-        const panVal = Math.max(-1, Math.min(1, pans[rowIndex] ?? 0));
-        if (typeof ctx.createStereoPanner === 'function') {
-          const panner = ctx.createStereoPanner();
-          panner.pan.setValueAtTime(panVal, now);
-          node.connect(panner);
-          panner.connect(ctx.destination);
-          return panner;
-        }
-        node.connect(ctx.destination);
-        return null;
-      };
-
-      const trackSource = (src: AudioScheduledSourceNode, cleanupNodes: Array<AudioNode | null>) => {
-        seqActiveSourcesRef.current.add(src);
-        src.onended = () => {
-          seqActiveSourcesRef.current.delete(src);
-          for (const n of cleanupNodes) {
-            if (!n) continue;
-            try {
-              n.disconnect();
-            } catch {
-              // ignore
-            }
-          }
-        };
-      };
-
-      for (let r = 0; r < grid.length; r++) {
-        if (!grid[r]?.[step]) continue;
-        const vol = Math.max(0, Math.min(1.5, vols[r] ?? 1));
-        if (vol <= 0.001) continue;
-
-        if (r === 0) {
-          // Punchy 808-style kick
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(155, now);
-          osc.frequency.exponentialRampToValueAtTime(48, now + 0.14);
-          gain.gain.setValueAtTime(0.65 * vol, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
-          osc.connect(gain);
-          const pan = connectOutput(gain, r);
-          trackSource(osc, [osc, gain, pan]);
-          osc.start(now);
-          osc.stop(now + 0.25);
-        } else if (r === 1) {
-          // Snare: tonal body + filtered noise snap
-          const bodyOsc = ctx.createOscillator();
-          const bodyGain = ctx.createGain();
-          bodyOsc.type = 'triangle';
-          bodyOsc.frequency.setValueAtTime(185, now);
-          bodyGain.gain.setValueAtTime(0.28 * vol, now);
-          bodyGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-          bodyOsc.connect(bodyGain);
-          const panBody = connectOutput(bodyGain, r);
-          trackSource(bodyOsc, [bodyOsc, bodyGain, panBody]);
-          bodyOsc.start(now);
-          bodyOsc.stop(now + 0.15);
-
-          if (seqNoiseBufRef.current) {
-            const noise = ctx.createBufferSource();
-            noise.buffer = seqNoiseBufRef.current;
-            const hp = ctx.createBiquadFilter();
-            hp.type = 'highpass';
-            hp.frequency.setValueAtTime(1100, now);
-            const nGain = ctx.createGain();
-            nGain.gain.setValueAtTime(0.32 * vol, now);
-            nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-            noise.connect(hp).connect(nGain);
-            const panNoise = connectOutput(nGain, r);
-            trackSource(noise, [noise, hp, nGain, panNoise]);
-            noise.start(now);
-            noise.stop(now + 0.19);
-          }
-        } else if (r === 2) {
-          // Crisp high-passed hi-hat
-          if (seqNoiseBufRef.current) {
-            const noise = ctx.createBufferSource();
-            noise.buffer = seqNoiseBufRef.current;
-            const hp = ctx.createBiquadFilter();
-            hp.type = 'highpass';
-            hp.frequency.setValueAtTime(6400, now);
-            const nGain = ctx.createGain();
-            nGain.gain.setValueAtTime(0.28 * vol, now);
-            nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
-            noise.connect(hp).connect(nGain);
-            const panHat = connectOutput(nGain, r);
-            trackSource(noise, [noise, hp, nGain, panHat]);
-            noise.start(now);
-            noise.stop(now + 0.075);
-          }
-        } else {
-          // Melodic rows mapped strictly to selected Musical Scale
-          const { freq } = getScaleNoteForStep(scale, r === 3 ? 0 : 1, step);
-          const osc = ctx.createOscillator();
-          const filter = ctx.createBiquadFilter();
-          const gain = ctx.createGain();
-          osc.type = scale === 'lofi' ? 'triangle' : 'sine';
-          osc.frequency.setValueAtTime(freq, now);
-          filter.type = 'lowpass';
-          filter.frequency.setValueAtTime(scale === 'lofi' ? 1600 : 4200, now);
-          const dur = scale === 'lofi' ? 0.34 : 0.24;
-          gain.gain.setValueAtTime(0.001, now);
-          gain.gain.linearRampToValueAtTime(0.24 * vol, now + 0.012);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-          osc.connect(filter).connect(gain);
-          const panMel = connectOutput(gain, r);
-          trackSource(osc, [osc, filter, gain, panMel]);
-          osc.start(now);
-          osc.stop(now + dur + 0.02);
-        }
-      }
-    },
-    [ensureSeqCtx]
-  );
-
-  const playBlobOnce = useCallback(
-    (blob: Blob, onEnded?: () => void) => {
-      stopPreviewAudio();
-      const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
-      sfxPreviewAudioRef.current = audio;
-      sfxPreviewUrlRef.current = url;
-      const cleanup = () => {
-        if (sfxPreviewUrlRef.current === url) {
-          URL.revokeObjectURL(url);
-          sfxPreviewUrlRef.current = null;
-        }
-        if (sfxPreviewAudioRef.current === audio) {
-          sfxPreviewAudioRef.current = null;
-        }
-        onEnded?.();
-      };
-      audio.onended = cleanup;
-      void audio.play().catch(cleanup);
-    },
-    [stopPreviewAudio]
-  );
+    setIsPlaying(false);
+  }, [spotifySnap.ready]);
 
   const playTrack = useCallback(
-    async (track: MusicTrack) => {
-      if (playTimeoutRef.current !== null) {
-        window.clearTimeout(playTimeoutRef.current);
-        playTimeoutRef.current = null;
-      }
-      if (activeAudioUrl) {
-        URL.revokeObjectURL(activeAudioUrl);
-        setActiveAudioUrl(null);
-      }
-      setPlayingTrackId(track.id);
-      onUpdateData((prev) => ({ ...prev, activePlayerTrackId: track.id }));
-
-      if (track.blobId || track.driveFileId) {
-        let blob = track.blobId ? await getBlob(track.blobId) : null;
-        if (!blob && track.driveFileId && hasDriveConnection()) {
-          blob = await downloadMusicAudioFromDrive({
-            driveFileId: track.driveFileId,
-            blobId: track.blobId || `trk_${track.id}`,
-            fileName: `${track.title}.mp3`,
-          });
-        }
-        if (!blob) {
-          onNotify('Áudio local da faixa não encontrado neste navegador.');
-          setIsPlaying(false);
-          return;
-        }
-        const url = URL.createObjectURL(blob);
-        setActiveEmbedUrl(null);
-        setActiveAudioUrl(url);
-        setIsPlaying(true);
-        playTimeoutRef.current = window.setTimeout(() => {
-          playTimeoutRef.current = null;
-          void audioElRef.current?.play().catch(() => {});
-        }, 30);
+    async (albumId: string, trackIndex: number) => {
+      const album = data.albums.find((a) => a.id === albumId);
+      if (!album) return;
+      const byId = new Map(data.tracks.map((t) => [t.id, t]));
+      const tracks = album.trackIds.map((id) => byId.get(id)).filter((t): t is MusicTrack => Boolean(t));
+      const track = tracks[trackIndex];
+      if (!track) {
+        onNotify('Este disco ainda não tem faixas. Vincule áudios offline ou importe do Estúdio.');
         return;
       }
 
-      if (track.externalUrl) {
-        const embed =
-          extractSpotifyEmbedUrl(track.externalUrl) || extractYouTubeEmbedUrl(track.externalUrl);
-        if (embed) {
-          setActiveEmbedUrl(embed);
+      setActiveVinylId(albumId);
+      setCurrentTrackIndex(trackIndex);
+
+      // Prefer local offline blob if bound
+      if (track.blobId) {
+        if (spotifyCtrlRef.current && spotifySnap.ready) {
+          void spotifyCtrlRef.current.pause();
+        }
+        const blob = await getBlob(track.blobId);
+        if (!blob) {
+          onNotify('Áudio offline não encontrado no IndexedDB.');
+          setIsPlaying(false);
+          return;
+        }
+        if (activeObjectUrlRef.current) URL.revokeObjectURL(activeObjectUrlRef.current);
+        const url = URL.createObjectURL(blob);
+        activeObjectUrlRef.current = url;
+        if (audioElRef.current) {
+          audioElRef.current.src = url;
+          audioElRef.current.volume = volume;
+          audioElRef.current.playbackRate = rpm === '45' ? 1.35 : 1.0;
+          await audioElRef.current.play();
+          setIsPlaying(true);
+        }
+        return;
+      }
+
+      // Spotify track via Web Playback SDK (zero iframe)
+      const spotifyUri = extractSpotifyTrackUri(track.externalUrl);
+      if (track.source === 'spotify' && spotifyUri) {
+        if (audioElRef.current) audioElRef.current.pause();
+        if (!spotifyConnected || !spotifyCtrlRef.current || !spotifySnap.ready) {
+          onNotify('Conecte o Spotify Premium para tocar faixas do Spotify na vitrola.');
+          setIsPlaying(false);
+          return;
+        }
+        try {
+          await spotifyCtrlRef.current.playTrackUri(spotifyUri, 0);
+          setIsPlaying(true);
+        } catch (err: unknown) {
+          onNotify(err instanceof Error ? err.message : 'Erro ao tocar faixa no Spotify.');
+          setIsPlaying(false);
+        }
+        return;
+      }
+
+      onNotify('Vincule um arquivo de áudio offline nesta faixa para tocar na vitrola.');
+      setIsPlaying(false);
+    },
+    [data.albums, data.tracks, volume, rpm, spotifyConnected, spotifySnap.ready, onNotify]
+  );
+
+  // Unified Play/Pause toggle called by ALL "Tocar Vinil / Parar Vinil" buttons
+  const togglePlayPause = useCallback(
+    async (targetAlbumId?: string, targetTrackIdx?: number) => {
+      const albumId = targetAlbumId ?? activeAlbum?.id;
+      if (!albumId) {
+        onNotify('Crie ou importe um disco de vinil primeiro.');
+        return;
+      }
+      const trackIdx = targetTrackIdx ?? (albumId === activeVinylId ? currentTrackIndex : 0);
+      const isSameTarget = albumId === activeVinylId && trackIdx === currentTrackIndex;
+
+      if (isSameTarget && isPlaying) {
+        stopAllPlayback();
+        return;
+      }
+
+      if (isSameTarget && !isPlaying && currentTrack) {
+        if (currentTrack.blobId && audioElRef.current?.src) {
+          await audioElRef.current.play();
+          setIsPlaying(true);
+          return;
+        }
+        if (currentTrack.source === 'spotify' && spotifyCtrlRef.current && spotifySnap.ready && spotifySnap.trackUri) {
+          await spotifyCtrlRef.current.resume();
           setIsPlaying(true);
           return;
         }
       }
-      onNotify('Faixa sem arquivo de áudio vinculado.');
+
+      await playTrack(albumId, trackIdx);
     },
-    [activeAudioUrl, onNotify, onUpdateData]
+    [
+      activeAlbum,
+      activeVinylId,
+      currentTrackIndex,
+      isPlaying,
+      currentTrack,
+      spotifySnap.ready,
+      spotifySnap.trackUri,
+      stopAllPlayback,
+      playTrack,
+      onNotify,
+    ]
   );
 
-  const togglePlayPause = () => {
-    const el = audioElRef.current;
-    if (!el || !activeAudioUrl) {
-      if (data.tracks[0]) void playTrack(data.tracks[0]);
-      return;
-    }
-    if (el.paused) {
-      void el.play().catch(() => {});
-      setIsPlaying(true);
-    } else {
-      el.pause();
-      setIsPlaying(false);
+  const handleSeek = (nextSec: number) => {
+    setCurrentTimeSec(nextSec);
+    if (currentTrack?.blobId && audioElRef.current) {
+      audioElRef.current.currentTime = nextSec;
+    } else if (currentTrack?.source === 'spotify' && spotifyCtrlRef.current && spotifySnap.ready) {
+      void spotifyCtrlRef.current.seek(nextSec * 1000);
     }
   };
 
-  const stepQueue = (dir: 1 | -1) => {
-    if (data.tracks.length === 0) return;
-    const idx = data.tracks.findIndex((t) => t.id === playingTrackId);
-    const nextIdx = idx === -1 ? 0 : (idx + dir + data.tracks.length) % data.tracks.length;
-    void playTrack(data.tracks[nextIdx]);
-  };
+  // Offline Local Audio Binding (multi-file & drag-drop)
+  const bindOfflineFilesToAlbum = useCallback(
+    async (albumId: string, files: FileList | File[]) => {
+      const audioFiles = Array.from(files).filter((f) => /\.(mp3|wav|ogg|m4a|flac)$/i.test(f.name) || f.type.startsWith('audio/'));
+      if (audioFiles.length === 0) {
+        onNotify('Selecione arquivos .mp3, .wav ou .ogg.');
+        return;
+      }
+      const album = data.albums.find((a) => a.id === albumId);
+      if (!album) return;
 
-  // --- Estúdio & Sequenciador (Live Web Audio with Swing, Scale, Volume & Pan) ---
-  const handlePreviewBeat = () => {
-    if (beatPreviewPlaying) {
-      stopPreviewAudio();
-      return;
-    }
-    stopPreviewAudio();
-    seqPlayingRef.current = true;
-    setBeatPreviewPlaying(true);
+      const updatedTracks = [...data.tracks];
+      const newTrackIds = [...album.trackIds];
+      const albumTracks = album.trackIds
+        .map((id) => updatedTracks.find((t) => t.id === id))
+        .filter((t): t is MusicTrack => Boolean(t));
 
-    const scheduleStep = (step: number) => {
-      if (!seqPlayingRef.current) return;
-      setBeatPlayStep(step);
-      triggerSequencerStepWebAudio(step);
-      const delayMs = getSwingStepDelayMs(step, bpmRef.current, beatSwingRef.current);
-      beatStepTimerRef.current = window.setTimeout(() => {
-        scheduleStep((step + 1) % 16);
-      }, delayMs);
-    };
+      for (const file of audioFiles) {
+        const blobId = generateId('trk_blob');
+        await saveBlob(blobId, file, { name: file.name, type: file.type || 'audio/mpeg' });
+        const { trackNumber, cleanTitle } = parseOfflineFilename(file.name);
 
-    scheduleStep(0);
-  };
-
-  const handleExportBeatWav = () => {
-    const safeBpm = clampBpm(bpm, 112);
-    const safeSwing = clampSwing(beatSwing);
-    const { blob } = renderBeatPatternWav(beatGrid, safeBpm, 22050, {
-      swing: safeSwing,
-      scale: beatScale,
-      trackVolumes: rowVolumes,
-      trackPans: rowPans,
-    });
-    triggerBlobDownload(`odira-sequenciador-${safeBpm}bpm-${beatScale}.wav`, blob);
-    onNotify(`Batida exportada em WAV (${safeBpm} BPM · Swing ${safeSwing}%).`);
-  };
-
-  const handleApplyRhythmPreset = (preset: SequencerRhythmPreset) => {
-    setBeatGrid(cloneSequencerGrid(preset.grid));
-    setBpm(preset.bpm);
-    setBeatSwing(preset.swing);
-    setBeatScale(preset.scale);
-    setRowVolumes([...preset.volumes]);
-    setRowPans([...preset.pans]);
-    setActivePresetId(preset.id);
-    onNotify(`Preset "${preset.label}" aplicado (${preset.bpm} BPM · Swing ${preset.swing}%).`);
-  };
-
-  const handleClearSequencerRow = (rowIndex: number) => {
-    setBeatGrid((prev) =>
-      prev.map((row, idx) => (idx === rowIndex ? row.map(() => false) : row))
-    );
-    setActivePresetId(null);
-    const label = SEQUENCER_ROW_META[rowIndex]?.label || `Canal ${rowIndex + 1}`;
-    onNotify(`Canal "${label}" limpo.`);
-  };
-
-  const handleRandomizeSequencerRow = (rowIndex: number) => {
-    setBeatGrid((prev) =>
-      prev.map((row, idx) => (idx === rowIndex ? generateRandomRowPattern(rowIndex, row.length) : row))
-    );
-    setActivePresetId(null);
-    const label = SEQUENCER_ROW_META[rowIndex]?.label || `Canal ${rowIndex + 1}`;
-    onNotify(`Ritmo aleatório gerado para "${label}".`);
-  };
-
-  const handleClearAllSequencer = () => {
-    setBeatGrid((prev) => prev.map((row) => row.map(() => false)));
-    setActivePresetId(null);
-    onNotify('Matriz do sequenciador limpa.');
-  };
-
-  const handleLoadBeatIntoStudio = async () => {
-    stopPreviewAudio();
-    const safeBpm = clampBpm(bpm, 112);
-    const safeSwing = clampSwing(beatSwing);
-    const { blob, duration } = renderBeatPatternWav(beatGrid, safeBpm, 22050, {
-      swing: safeSwing,
-      scale: beatScale,
-      trackVolumes: rowVolumes,
-      trackPans: rowPans,
-    });
-    const blobId = generateId('audb');
-    const trackName = `Batida ${safeBpm} BPM (${MUSICAL_SCALES.find((s) => s.id === beatScale)?.label || 'Maior'})`;
-    await saveBlob(blobId, blob, { name: 'beat_sintetizado.wav', type: 'audio/wav' });
-    setStudioProj((prev) => ({
-      ...prev,
-      audioTrack: {
-        id: generateId('aud'),
-        name: trackName,
-        blobId,
-        duration,
-        trimStart: 0,
-        trimEnd: duration,
-        gain: 1,
-        fadeIn: 0,
-        fadeOut: 0.05,
-        speed: 1,
-        eqLow: 0,
-        eqMid: 0,
-        eqHigh: 0,
-        loop: false,
-      },
-    }));
-    setSaveTrackTitle(trackName);
-    setStudioSubMode('soundcraft');
-    onNotify('Batida enviada para o editor de onda do SoundCraft.');
-  };
-
-  const handleSendBeatToDaw = () => {
-    stopPreviewAudio();
-    const safeBpm = clampBpm(bpm, 112);
-    const presetMeta = activePresetId
-      ? SEQUENCER_RHYTHM_PRESETS.find((p) => p.id === activePresetId)
-      : null;
-    const notes = buildDawNotesFromSequencer(beatGrid, beatScale);
-    const label = presetMeta
-      ? `Seq: ${presetMeta.label} (${safeBpm} BPM)`
-      : `Sequenciador ${safeBpm} BPM`;
-    setPendingDawImport({
-      id: generateId('dawimp'),
-      name: label,
-      kind: 'midi',
-      patch: beatScale === 'lofi' ? 'piano' : 'lead',
-      color: '#EC4899',
-      notes,
-      bpm: safeBpm,
-    });
-    setStudioSubMode('daw');
-    onNotify(`Padrão "${label}" enviado para a DAW Multipista (${notes.length} notas).`);
-  };
-
-  const handleSendSoundCraftToDaw = () => {
-    const track = studioProj.audioTrack;
-    if (!track?.blobId) {
-      onNotify('Importe, grave ou carregue um áudio no SoundCraft antes de enviar para a DAW.');
-      return;
-    }
-    const name = saveTrackTitle.trim() || track.name || 'Áudio SoundCraft';
-    setPendingDawImport({
-      id: generateId('dawimp'),
-      name: `SC: ${name}`,
-      kind: 'audio',
-      patch: 'pad',
-      color: '#06B6D4',
-      bpm: clampBpm(bpm, 112),
-    });
-    setStudioSubMode('daw');
-    onNotify(`"${name}" enviada para a DAW Multipista.`);
-  };
-
-  const normalizeAudioBlob = useCallback(
-    async (
-      blobId: string,
-      fileName: string
-    ): Promise<{ newBlobId: string; duration: number; gainApplied: number } | null> => {
-      const srcBlob = await getBlob(blobId);
-      if (!srcBlob) return null;
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return null;
-      const decodeCtx = new AudioCtx();
-      try {
-        const arr = await srcBlob.arrayBuffer();
-        const decoded = await decodeCtx.decodeAudioData(arr.slice(0));
-        const channels: Float32Array[] = [];
-        for (let c = 0; c < decoded.numberOfChannels; c++) {
-          channels.push(decoded.getChannelData(c));
+        let matched: MusicTrack | undefined;
+        if (trackNumber && trackNumber >= 1 && trackNumber <= albumTracks.length) {
+          matched = albumTracks[trackNumber - 1];
         }
-        const { channels: normChannels, gainApplied } = normalizePcmChannels(channels, 0.94);
-        const wavBuf = encodePcmToWav(normChannels, decoded.sampleRate);
-        const newBlob = new Blob([wavBuf], { type: 'audio/wav' });
-        const newBlobId = generateId('audn');
-        await saveBlob(newBlobId, newBlob, { name: `${fileName}.wav`, type: 'audio/wav' });
-        return {
-          newBlobId,
-          duration: Number(decoded.duration.toFixed(2)),
-          gainApplied,
-        };
-      } catch {
-        return null;
-      } finally {
-        void decodeCtx.close().catch(() => {});
+        if (!matched) {
+          const low = cleanTitle.toLowerCase();
+          matched = albumTracks.find((t) => t.title.toLowerCase().includes(low) || low.includes(t.title.toLowerCase()));
+        }
+
+        if (matched) {
+          const idx = updatedTracks.findIndex((t) => t.id === matched.id);
+          if (idx >= 0) {
+            updatedTracks[idx] = { ...updatedTracks[idx], blobId };
+          }
+        } else {
+          const created: MusicTrack = {
+            id: generateId('trk'),
+            albumId,
+            title: cleanTitle || file.name,
+            artist: album.artist || 'Artista Local',
+            duration: 0,
+            blobId,
+            source: 'upload',
+            addedAt: new Date().toISOString(),
+          };
+          updatedTracks.push(created);
+          newTrackIds.push(created.id);
+        }
       }
+
+      onUpdateData((prev) => ({
+        ...prev,
+        tracks: updatedTracks,
+        albums: prev.albums.map((a) => (a.id === albumId ? { ...a, trackIds: newTrackIds } : a)),
+      }));
+      onMajorChange?.();
+      onNotify(`${audioFiles.length} áudio(s) offline vinculados ao vinil "${album.title}"!`);
     },
-    []
+    [data.albums, data.tracks, onUpdateData, onMajorChange, onNotify]
   );
 
-  const handleNormalizeSoundCraftAudio = async () => {
-    const track = studioProj.audioTrack;
-    if (!track?.blobId) {
-      onNotify('Carregue ou grave um áudio no SoundCraft antes de normalizar.');
-      return;
-    }
-    const result = await normalizeAudioBlob(track.blobId, saveTrackTitle.trim() || track.name || 'normalizado');
-    if (!result) {
-      onNotify('Não foi possível normalizar este áudio.');
-      return;
-    }
-    setStudioProj((prev) =>
-      prev.audioTrack
-        ? {
-            ...prev,
-            audioTrack: {
-              ...prev.audioTrack,
-              blobId: result.newBlobId,
-              duration: result.duration,
-              trimStart: Math.min(prev.audioTrack.trimStart, Math.max(0, result.duration - 0.05)),
-              trimEnd: Math.min(prev.audioTrack.trimEnd || result.duration, result.duration),
-              gain: 1,
-            },
-          }
-        : prev
-    );
-    onNotify(`Áudio normalizado com sucesso (ganho ${result.gainApplied.toFixed(2)}x).`);
-  };
+  const handlePublishToVinyl = useCallback(
+    async (payload: { title: string; blob: Blob; duration: number; bpm: number }) => {
+      const blobId = generateId('daw_vinyl');
+      await saveBlob(blobId, payload.blob, { name: `${payload.title}.wav`, type: 'audio/wav' });
+      const targetAlbumId = activeAlbum?.id || generateId('alb');
+      const trackId = generateId('trk');
+      const now = new Date().toISOString();
 
-  const handleOpenTrackInSoundCraft = async (trk: MusicTrack) => {
-    if (!trk.blobId) {
-      onNotify('Apenas faixas com áudio local podem ser abertas no editor SoundCraft.');
-      return;
-    }
-    const blob = await getBlob(trk.blobId);
-    if (!blob) {
-      onNotify('Áudio local da faixa não encontrado neste navegador.');
-      return;
-    }
-    const dur = Math.max(0.5, trk.duration || 30);
-    setStudioProj((prev) => ({
-      ...prev,
-      audioTrack: {
-        id: generateId('aud'),
-        name: trk.title,
-        blobId: trk.blobId!,
-        duration: dur,
-        trimStart: 0,
-        trimEnd: dur,
-        gain: 1,
-        fadeIn: 0,
-        fadeOut: 0.05,
-        speed: 1,
-        eqLow: 0,
-        eqMid: 0,
-        eqHigh: 0,
-        loop: false,
-      },
-    }));
-    setSaveTrackTitle(trk.title);
-    setSaveTrackArtist(trk.artist);
-    onChangeTool('estudio');
-    setStudioSubMode('soundcraft');
-    onNotify(`"${trk.title}" aberta no SoundCraft.`);
-  };
+      onUpdateData((prev) => {
+        const exists = prev.albums.some((a) => a.id === targetAlbumId);
+        const newTrack: MusicTrack = {
+          id: trackId,
+          albumId: targetAlbumId,
+          title: payload.title,
+          artist: 'O-DIRÃ Studio',
+          duration: Math.round(payload.duration),
+          blobId,
+          bpm: payload.bpm,
+          source: 'estudio',
+          addedAt: now,
+        };
+        const albums = exists
+          ? prev.albums.map((a) =>
+              a.id === targetAlbumId ? { ...a, trackIds: [...a.trackIds, trackId] } : a
+            )
+          : [
+              {
+                id: targetAlbumId,
+                title: 'Produções do Estúdio',
+                artist: 'O-DIRÃ Studio',
+                vinylColor: VINYL_COLORS[0],
+                labelColor: LABEL_COLORS[0],
+                year: String(new Date().getFullYear()),
+                genre: 'Original',
+                trackIds: [trackId],
+                createdAt: now,
+              },
+              ...prev.albums,
+            ];
+        return { ...prev, albums, tracks: [...prev.tracks, newTrack] };
+      });
+      setActiveVinylId(targetAlbumId);
+      onMajorChange?.();
+      onNotify(`"${payload.title}" enviada para a Coleção de Vinil!`);
+    },
+    [activeAlbum, onUpdateData, onMajorChange, onNotify]
+  );
 
-  const handleSendTrackToDaw = (trk: MusicTrack) => {
-    setPendingDawImport({
-      id: generateId('dawimp'),
-      name: trk.title,
-      kind: 'audio',
-      patch: 'pad',
-      color: '#A855F7',
-      bpm: trk.bpm || clampBpm(bpm, 112),
-    });
-    onChangeTool('estudio');
-    setStudioSubMode('daw');
-    onNotify(`Faixa "${trk.title}" enviada para a DAW Multipista.`);
-  };
-
-  const handleNormalizeMusicTrack = async (trk: MusicTrack) => {
-    if (!trk.blobId) {
-      onNotify('Apenas faixas locais podem ser normalizadas.');
-      return;
-    }
-    const result = await normalizeAudioBlob(trk.blobId, trk.title);
-    if (!result) {
-      onNotify('Não foi possível normalizar a faixa.');
-      return;
-    }
-    const oldBlobId = trk.blobId;
-    onUpdateData((prev) => ({
-      ...prev,
-      tracks: prev.tracks.map((t) =>
-        t.id === trk.id ? { ...t, blobId: result.newBlobId, duration: result.duration } : t
-      ),
-    }));
-    if (oldBlobId !== result.newBlobId) {
-      void deleteBlob(oldBlobId);
-    }
-    onMajorChange?.();
-    onNotify(`Faixa "${trk.title}" normalizada (${result.gainApplied.toFixed(2)}x).`);
-  };
-
-  const handleSaveTrackToTargetAlbum = async (trk: MusicTrack) => {
-    const albumId = targetAlbumId || data.albums[0]?.id;
-    if (!albumId) {
-      onNotify('Crie um álbum de vinil primeiro.');
-      return;
-    }
-    let copiedBlobId: string | undefined;
-    if (trk.blobId) {
-      const raw = await getBlob(trk.blobId);
-      if (raw) {
-        copiedBlobId = generateId('trk');
-        await saveBlob(copiedBlobId, raw, { name: `${trk.title}.wav`, type: raw.type || 'audio/wav' });
-      }
-    }
-    const copy: MusicTrack = {
-      ...trk,
-      id: generateId('trk'),
-      albumId,
-      blobId: copiedBlobId,
-      addedAt: new Date().toISOString(),
-    };
-    const albTitle = data.albums.find((a) => a.id === albumId)?.title || 'Álbum Vinil';
-    onUpdateData((prev) => ({
-      ...prev,
-      tracks: [copy, ...prev.tracks],
-      albums: prev.albums.map((a) =>
-        a.id === albumId ? { ...a, trackIds: [copy.id, ...a.trackIds] } : a
-      ),
-    }));
-    onMajorChange?.();
-    onNotify(`"${trk.title}" salva no disco "${albTitle}".`);
-  };
-
-  const handleSaveTrackAsSfx = async (trk: MusicTrack) => {
-    if (!trk.blobId) {
-      onNotify('Apenas faixas locais podem ser salvas como SFX.');
-      return;
-    }
-    const raw = await getBlob(trk.blobId);
-    if (!raw) {
-      onNotify('Áudio local da faixa não encontrado.');
-      return;
-    }
-    const savedBlobId = generateId('sfx');
-    await saveBlob(savedBlobId, raw, { name: `${trk.title}.wav`, type: raw.type || 'audio/wav' });
-    const iconMeta = SFX_ICON_OPTIONS.find((o) => o.id === sfxSaveIcon) || SFX_ICON_OPTIONS[0];
-    const item: SfxAudioItem = {
-      id: generateId('sfx'),
-      name: trk.title,
-      folderId: sfxFolderTarget,
-      iconId: iconMeta.id,
-      color: iconMeta.color,
-      blobId: savedBlobId,
-      duration: Math.max(0.2, trk.duration || 2),
-      source: 'estudio',
-      category: 'Faixa',
-      createdAt: new Date().toISOString(),
-    };
-    onUpdateData((prev) => ({ ...prev, sfxItems: [item, ...prev.sfxItems] }));
-    onMajorChange?.();
-    onNotify(`"${trk.title}" salva em Pastas de SFX.`);
-  };
-
-  const openSequencerRowContextMenu = (e: ReactMouseEvent, rIdx: number) => {
-    const meta = SEQUENCER_ROW_META[rIdx];
-    if (!meta) return;
-    const entries: ContextMenuEntry[] = [
-      {
-        id: `seq-clear-${rIdx}`,
-        label: 'Limpar Canal',
-        icon: <Eraser className="w-3.5 h-3.5" />,
-        onSelect: () => handleClearSequencerRow(rIdx),
-      },
-      {
-        id: `seq-rand-${rIdx}`,
-        label: 'Gerar Ritmo Aleatório',
-        icon: <Dices className="w-3.5 h-3.5" />,
-        onSelect: () => handleRandomizeSequencerRow(rIdx),
-      },
-      { type: 'divider', id: `seq-div-${rIdx}` },
-      {
-        id: `seq-export-${rIdx}`,
-        label: 'Exportar WAV',
-        icon: <Download className="w-3.5 h-3.5" />,
-        onSelect: handleExportBeatWav,
-      },
-      {
-        id: `seq-soundcraft-${rIdx}`,
-        label: 'Enviar para SoundCraft',
-        icon: <Waves className="w-3.5 h-3.5" />,
-        onSelect: () => void handleLoadBeatIntoStudio(),
-      },
-      {
-        id: `seq-daw-${rIdx}`,
-        label: 'Enviar para DAW',
-        icon: <Layers className="w-3.5 h-3.5" />,
-        onSelect: handleSendBeatToDaw,
-      },
-    ];
-    openMenu(e, entries, `Canal · ${meta.label}`);
-  };
-
-  const openSoundCraftContextMenu = (e: ReactMouseEvent) => {
-    const hasAudio = Boolean(studioProj.audioTrack?.blobId);
-    const entries: ContextMenuEntry[] = [
-      {
-        id: 'sc-send-daw',
-        label: 'Enviar Faixa para DAW',
-        icon: <Layers className="w-3.5 h-3.5" />,
-        disabled: !hasAudio,
-        onSelect: handleSendSoundCraftToDaw,
-      },
-      {
-        id: 'sc-normalize',
-        label: 'Normalizar Áudio',
-        icon: <Sliders className="w-3.5 h-3.5" />,
-        disabled: !hasAudio,
-        onSelect: () => void handleNormalizeSoundCraftAudio(),
-      },
-      { type: 'divider', id: 'sc-div-save' },
-      {
-        id: 'sc-save-vinyl',
-        label: 'Salvar em Álbum Vinil',
-        icon: <Disc3 className="w-3.5 h-3.5" />,
-        disabled: !hasAudio,
-        onSelect: () => void handleSaveStudioToAlbum(),
-      },
-      {
-        id: 'sc-save-sfx',
-        label: 'Salvar como SFX',
-        icon: <Folder className="w-3.5 h-3.5" />,
-        disabled: !hasAudio,
-        onSelect: () => void handleSaveStudioAsSfx(),
-      },
-    ];
-    openMenu(e, entries, studioProj.audioTrack?.name || 'SoundCraft');
-  };
-
-  const openTrackContextMenu = (e: ReactMouseEvent, trk: MusicTrack) => {
-    const hasLocal = Boolean(trk.blobId);
-    const entries: ContextMenuEntry[] = [
-      {
-        id: `trk-play-${trk.id}`,
-        label: playingTrackId === trk.id && isPlaying ? 'Pausar Faixa' : 'Tocar Faixa',
-        icon: playingTrackId === trk.id && isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />,
-        onSelect: () => {
-          if (playingTrackId === trk.id && isPlaying) {
-            togglePlayPause();
-          } else {
-            void playTrack(trk);
-          }
-        },
-      },
-      {
-        id: `trk-sc-${trk.id}`,
-        label: 'Abrir no SoundCraft',
-        icon: <Waves className="w-3.5 h-3.5" />,
-        disabled: !hasLocal,
-        onSelect: () => void handleOpenTrackInSoundCraft(trk),
-      },
-      {
-        id: `trk-daw-${trk.id}`,
-        label: 'Enviar Faixa para DAW',
-        icon: <Layers className="w-3.5 h-3.5" />,
-        onSelect: () => handleSendTrackToDaw(trk),
-      },
-      {
-        id: `trk-norm-${trk.id}`,
-        label: 'Normalizar Áudio',
-        icon: <Sliders className="w-3.5 h-3.5" />,
-        disabled: !hasLocal,
-        onSelect: () => void handleNormalizeMusicTrack(trk),
-      },
-      { type: 'divider', id: `trk-div1-${trk.id}` },
-      {
-        id: `trk-vinyl-${trk.id}`,
-        label: 'Salvar em Álbum Vinil',
-        icon: <Disc3 className="w-3.5 h-3.5" />,
-        onSelect: () => void handleSaveTrackToTargetAlbum(trk),
-      },
-      {
-        id: `trk-sfx-${trk.id}`,
-        label: 'Salvar como SFX',
-        icon: <Folder className="w-3.5 h-3.5" />,
-        disabled: !hasLocal,
-        onSelect: () => void handleSaveTrackAsSfx(trk),
-      },
-      { type: 'divider', id: `trk-div2-${trk.id}` },
-      {
-        id: `trk-del-${trk.id}`,
-        label: 'Remover Faixa',
-        icon: <Trash2 className="w-3.5 h-3.5" />,
-        danger: true,
-        onSelect: () => {
-          if (trk.blobId) void deleteBlob(trk.blobId);
-          onUpdateData((prev) => ({
-            ...prev,
-            tracks: prev.tracks.filter((t) => t.id !== trk.id),
-            albums: prev.albums.map((a) => ({
-              ...a,
-              trackIds: a.trackIds.filter((id) => id !== trk.id),
-            })),
-            playlists: prev.playlists.map((p) => ({
-              ...p,
-              trackIds: p.trackIds.filter((id) => id !== trk.id),
-            })),
-          }));
-          onNotify(`Faixa "${trk.title}" removida.`);
-        },
-      },
-    ];
-    openMenu(e, entries, trk.title);
-  };
-
-  const openAlbumContextMenu = (e: ReactMouseEvent, alb: MusicAlbum) => {
-    const albumTracks = data.tracks.filter((t) => t.albumId === alb.id);
-    const entries: ContextMenuEntry[] = [
-      {
-        id: `alb-play-${alb.id}`,
-        label: 'Tocar Álbum Vinil',
-        icon: <Play className="w-3.5 h-3.5" />,
-        disabled: albumTracks.length === 0,
-        onSelect: () => {
-          setSelectedPlaylistId(null);
-          setSelectedAlbumId(alb.id);
-          if (albumTracks[0]) void playTrack(albumTracks[0]);
-        },
-      },
-      {
-        id: `alb-target-${alb.id}`,
-        label: 'Usar como Destino no Estúdio',
-        icon: <Disc3 className="w-3.5 h-3.5" />,
-        onSelect: () => {
-          setTargetAlbumId(alb.id);
-          onNotify(`"${alb.title}" definido como álbum de destino no Estúdio.`);
-        },
-      },
-      {
-        id: `alb-daw-${alb.id}`,
-        label: 'Enviar Faixa para DAW',
-        icon: <Layers className="w-3.5 h-3.5" />,
-        disabled: albumTracks.length === 0,
-        onSelect: () => {
-          if (albumTracks[0]) handleSendTrackToDaw(albumTracks[0]);
-        },
-      },
-    ];
-    openMenu(e, entries, alb.title);
-  };
-
-  const handleSaveStudioToAlbum = async () => {
-    const track = studioProj.audioTrack;
-    if (!track?.blobId) {
-      onNotify('Grave, importe ou carregue uma batida no Estúdio antes de salvar.');
-      return;
-    }
-    const albumId = targetAlbumId || data.albums[0]?.id;
-    if (!albumId) {
-      onNotify('Crie um álbum de vinil antes de salvar a música.');
-      return;
-    }
-    const title = saveTrackTitle.trim() || track.name || 'Nova Faixa';
-    const rendered = await renderStudioTrackToWav(track.blobId, track).catch(() => null);
-    const savedBlobId = generateId('trk');
-    if (rendered) {
-      await saveBlob(savedBlobId, rendered.blob, { name: `${title}.wav`, type: 'audio/wav' });
-    } else {
-      const raw = await getBlob(track.blobId);
-      if (!raw) {
-        onNotify('Não foi possível ler o áudio do Estúdio.');
-        return;
-      }
-      await saveBlob(savedBlobId, raw, { name: `${title}.wav`, type: raw.type || 'audio/wav' });
-    }
-    const newTrack: MusicTrack = {
-      id: generateId('trk'),
-      albumId,
-      title,
-      artist: saveTrackArtist.trim() || 'Artista do Espaço',
-      duration: rendered?.duration ?? Math.max(0.5, track.trimEnd - track.trimStart),
-      blobId: savedBlobId,
-      bpm: clampBpm(bpm, 112),
-      source: 'estudio',
-      addedAt: new Date().toISOString(),
-    };
-    onUpdateData((prev) => ({
-      ...prev,
-      tracks: [newTrack, ...prev.tracks],
-      albums: prev.albums.map((a) =>
-        a.id === albumId ? { ...a, trackIds: [newTrack.id, ...a.trackIds] } : a
-      ),
-    }));
-    onMajorChange?.();
-    onNotify(`Faixa "${newTrack.title}" salva no disco de vinil.`);
-  };
-
-  const handleSaveStudioAsSfx = async () => {
-    const track = studioProj.audioTrack;
-    if (!track?.blobId) {
-      onNotify('Carregue ou grave um áudio no Estúdio primeiro.');
-      return;
-    }
-    const iconMeta = SFX_ICON_OPTIONS.find((o) => o.id === sfxSaveIcon) || SFX_ICON_OPTIONS[0];
-    const name = saveTrackTitle.trim() || track.name || 'Efeito Editado';
-    const rendered = await renderStudioTrackToWav(track.blobId, track).catch(() => null);
-    const savedBlobId = generateId('sfx');
-    if (rendered) {
-      await saveBlob(savedBlobId, rendered.blob, { name: `${name}.wav`, type: 'audio/wav' });
-    } else {
-      const raw = await getBlob(track.blobId);
-      if (!raw) {
-        onNotify('Não foi possível ler o áudio do Estúdio.');
-        return;
-      }
-      await saveBlob(savedBlobId, raw, { name: `${name}.wav`, type: raw.type || 'audio/wav' });
-    }
-    const item: SfxAudioItem = {
-      id: generateId('sfx'),
-      name,
-      folderId: sfxFolderTarget,
-      iconId: iconMeta.id,
-      color: iconMeta.color,
-      blobId: savedBlobId,
-      duration: rendered?.duration ?? Math.max(0.2, track.trimEnd - track.trimStart),
-      source: 'estudio',
-      category: 'Estúdio',
-      createdAt: new Date().toISOString(),
-    };
-    onUpdateData((prev) => ({
-      ...prev,
-      sfxItems: [item, ...prev.sfxItems],
-    }));
-    onMajorChange?.();
-    onNotify(`Áudio "${item.name}" salvo em Pastas de SFX.`);
-  };
-
-  // --- Banco de SFX Online ---
-  const filteredCatalog = useMemo(() => {
-    const q = sfxQuery.trim().toLowerCase();
-    return SFX_ONLINE_CATALOG.filter((item) => {
-      if (sfxCat !== 'Todos' && item.category !== sfxCat) return false;
-      if (!q) return true;
-      return (
-        item.name.toLowerCase().includes(q) ||
-        item.description.toLowerCase().includes(q) ||
-        item.category.toLowerCase().includes(q)
-      );
-    });
-  }, [sfxQuery, sfxCat]);
-
-  const handlePreviewCatalogSfx = (item: OnlineSfxCatalogItem) => {
-    const { blob } = renderProceduralSfxWav(item.synthKind, item.durationSec);
-    playBlobOnce(blob);
-  };
-
-  const handleDownloadCatalogSfx = (item: OnlineSfxCatalogItem) => {
-    const { blob } = renderProceduralSfxWav(item.synthKind, item.durationSec);
-    triggerBlobDownload(`${item.name.toLowerCase().replace(/\s+/g, '_')}.wav`, blob);
-    onNotify(`WAV "${item.name}" baixado.`);
-  };
-
-  const handleEditCatalogSfxInStudio = async (item: OnlineSfxCatalogItem) => {
-    const { blob, duration } = renderProceduralSfxWav(item.synthKind, item.durationSec);
-    const blobId = generateId('audb');
-    await saveBlob(blobId, blob, { name: `${item.name}.wav`, type: 'audio/wav' });
-    setStudioProj((prev) => ({
-      ...prev,
-      audioTrack: {
-        id: generateId('aud'),
-        name: item.name,
+  const handleSaveSfxToLibrary = useCallback(
+    async (payload: {
+      name: string;
+      blob: Blob;
+      duration: number;
+      category?: string;
+      iconId?: SfxIconId;
+    }) => {
+      const blobId = generateId('sfx_blob');
+      await saveBlob(blobId, payload.blob, { name: `${payload.name}.wav`, type: 'audio/wav' });
+      const item: SfxAudioItem = {
+        id: generateId('sfx'),
+        name: payload.name,
+        folderId: selectedFolderId,
+        iconId: payload.iconId || 'spark',
+        color: '#6366f1',
         blobId,
-        duration,
-        trimStart: 0,
-        trimEnd: duration,
-        gain: 1,
-        fadeIn: 0,
-        fadeOut: 0.05,
-        speed: 1,
-        eqLow: 0,
-        eqMid: 0,
-        eqHigh: 0,
-        loop: false,
-      },
-    }));
-    setSaveTrackTitle(item.name);
-    onChangeTool('estudio');
-    setStudioSubMode('soundcraft');
-    onNotify(`"${item.name}" aberto no SoundCraft para edição.`);
-  };
+        duration: Number(payload.duration.toFixed(2)),
+        source: 'estudio',
+        category: payload.category || 'Estúdio',
+        createdAt: new Date().toISOString(),
+      };
+      onUpdateData((prev) => ({ ...prev, sfxItems: [item, ...prev.sfxItems] }));
+      onMajorChange?.();
+      onNotify(`SFX "${payload.name}" salvo na Biblioteca de SFX!`);
+    },
+    [selectedFolderId, onUpdateData, onMajorChange, onNotify]
+  );
 
-  const handleSaveCatalogSfxToFolder = async (item: OnlineSfxCatalogItem) => {
-    const { blob, duration, waveformBars } = renderProceduralSfxWav(item.synthKind, item.durationSec);
-    const blobId = generateId('sfx');
-    await saveBlob(blobId, blob, { name: `${item.name}.wav`, type: 'audio/wav' });
-    const created: SfxAudioItem = {
-      id: generateId('sfx'),
-      name: item.name,
-      folderId: sfxFolderTarget,
-      iconId: item.iconId,
-      color: item.color,
-      blobId,
-      duration,
-      source: 'banco_online',
-      category: item.category,
-      waveformBars,
-      createdAt: new Date().toISOString(),
-    };
-    onUpdateData((prev) => ({
-      ...prev,
-      sfxItems: [created, ...prev.sfxItems],
-    }));
-    onMajorChange?.();
-    onNotify(`"${item.name}" salvo em Pastas de SFX.`);
-  };
-
-  // --- Streaming Spotify & YT Music ---
-  const handleSaveStreamingEmail = () => {
-    onUpdateData((prev) => ({ ...prev, streamingEmail: emailInput.trim() }));
-    onNotify(
-      emailInput.trim()
-        ? `Conta conectada para busca: ${emailInput.trim()}`
-        : 'E-mail de streaming limpo.'
-    );
-  };
-
-  const handlePreviewStreamLink = () => {
-    const embed =
-      extractSpotifyEmbedUrl(streamLinkUrl) || extractYouTubeEmbedUrl(streamLinkUrl);
-    if (!embed) {
-      onNotify('Cole um link válido de faixa/álbum do Spotify ou YouTube/YT Music.');
-      return;
-    }
-    setPreviewEmbedUrl(embed);
-  };
-
-  const handleAddStreamTrackToAlbum = () => {
-    const url = streamLinkUrl.trim();
-    if (!url) {
-      onNotify('Informe o link do Spotify ou YouTube Music.');
-      return;
-    }
-    const albumId = targetAlbumId || data.albums[0]?.id;
-    if (!albumId) return;
-    const isSpotify = url.toLowerCase().includes('spotify');
-    const trk: MusicTrack = {
-      id: generateId('trk'),
-      albumId,
-      title: streamLinkTitle.trim() || (isSpotify ? 'Faixa do Spotify' : 'Faixa do YT Music'),
-      artist: streamLinkArtist.trim() || 'Streaming Conectado',
-      duration: 180,
-      source: isSpotify ? 'spotify' : 'youtube_music',
-      externalUrl: url,
-      addedAt: new Date().toISOString(),
-    };
-    onUpdateData((prev) => ({
-      ...prev,
-      tracks: [trk, ...prev.tracks],
-      albums: prev.albums.map((a) =>
-        a.id === albumId ? { ...a, trackIds: [trk.id, ...a.trackIds] } : a
-      ),
-    }));
-    setStreamLinkTitle('');
-    setStreamLinkArtist('');
-    setStreamLinkUrl('');
-    onMajorChange?.();
-    onNotify(`"${trk.title}" adicionada ao álbum de vinil.`);
-  };
-
-  // --- Álbuns & Uploads ---
-  const handleCreateAlbum = () => {
+  const handleCreateVinyl = () => {
     const title = newAlbumTitle.trim();
     if (!title) return;
-    const created: MusicAlbum = {
-      id: generateId('alb'),
+    const id = generateId('alb');
+    const album: MusicAlbum = {
+      id,
       title,
-      artist: newAlbumArtist.trim() || 'Artista do Espaço',
-      vinylColor: newAlbumVinylColor,
-      labelColor: newAlbumLabelColor,
+      artist: newAlbumArtist.trim() || 'Artista Independente',
+      vinylColor: VINYL_COLORS[data.albums.length % VINYL_COLORS.length],
+      labelColor: LABEL_COLORS[data.albums.length % LABEL_COLORS.length],
       year: String(new Date().getFullYear()),
-      genre: newAlbumGenre.trim() || 'Original',
+      genre: 'Vinil',
       trackIds: [],
       createdAt: new Date().toISOString(),
     };
-    onUpdateData((prev) => ({ ...prev, albums: [created, ...prev.albums] }));
-    setSelectedAlbumId(created.id);
-    setTargetAlbumId(created.id);
+    onUpdateData((prev) => ({ ...prev, albums: [album, ...prev.albums] }));
+    setActiveVinylId(id);
     setNewAlbumTitle('');
     setNewAlbumArtist('');
-    setNewAlbumOpen(false);
     onMajorChange?.();
-    onNotify(`Álbum "${created.title}" prensado em vinil.`);
+    onNotify(`Disco "${title}" adicionado à estante!`);
   };
 
-  const handleUploadTrackToAlbum = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    const albumId = selectedAlbumId || data.albums[0]?.id;
-    if (!albumId) return;
-    const added: MusicTrack[] = [];
-    const uploadQueue: Array<{ trackId: string; blobId: string; file: File }> = [];
-    for (const file of Array.from(files)) {
-      const trackId = generateId('trk');
-      const blobId = generateId('trk');
-      await saveBlob(blobId, file, { name: file.name, type: file.type || 'audio/mpeg' });
-      added.push({
-        id: trackId,
-        albumId,
-        title: file.name.replace(/\.[^.]+$/, ''),
-        artist: selectedAlbum?.artist || 'Importado',
-        duration: 120,
-        blobId,
-        source: 'upload',
-        addedAt: new Date().toISOString(),
-      });
-      uploadQueue.push({ trackId, blobId, file });
-    }
-    onUpdateData((prev) => ({
-      ...prev,
-      tracks: [...added, ...prev.tracks],
-      albums: prev.albums.map((a) =>
-        a.id === albumId
-          ? { ...a, trackIds: [...added.map((t) => t.id), ...a.trackIds] }
-          : a
-      ),
-    }));
-    onMajorChange?.();
-    onNotify(`${added.length} faixa(s) adicionada(s) ao álbum.`);
-    if (hasDriveConnection() && uploadQueue.length > 0) {
-      void (async () => {
-        for (const item of uploadQueue) {
-          try {
-            const uploaded = await uploadMusicAudioToDrive({
-              fileName: item.file.name,
-              blob: item.file,
-              blobId: item.blobId,
-            });
-            if (uploaded?.driveFileId) {
-              onUpdateData((prev) => ({
-                ...prev,
-                tracks: prev.tracks.map((t) =>
-                  t.id === item.trackId ? { ...t, driveFileId: uploaded.driveFileId } : t
-                ),
-              }));
-            }
-          } catch {
-            // Keep local IndexedDB copy safely
-          }
-        }
-      })();
+  const handleLoadSpotifyLibrary = async () => {
+    setLoadingSpotifyLib(true);
+    try {
+      const [albs, pls] = await Promise.all([
+        fetchSavedAlbums(spotifyQuery),
+        fetchUserPlaylists(spotifyQuery),
+      ]);
+      setSavedAlbums(albs);
+      setUserPlaylists(pls);
+    } catch (err: unknown) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao buscar biblioteca do Spotify.');
+    } finally {
+      setLoadingSpotifyLib(false);
     }
   };
 
-  const handleUploadSfxFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    const folderId = activeSfxFolderId === 'todas' ? null : activeSfxFolderId;
-    const iconMeta = SFX_ICON_OPTIONS.find((o) => o.id === sfxSaveIcon) || SFX_ICON_OPTIONS[0];
-    const items: SfxAudioItem[] = [];
-    const uploadQueue: Array<{ sfxId: string; blobId: string; file: File }> = [];
-    for (const f of Array.from(files)) {
-      const sfxId = generateId('sfx');
-      const blobId = generateId('sfx');
-      await saveBlob(blobId, f, { name: f.name, type: f.type || 'audio/wav' });
-      items.push({
-        id: sfxId,
-        name: f.name.replace(/\.[^.]+$/, ''),
-        folderId,
-        iconId: iconMeta.id,
-        color: iconMeta.color,
-        blobId,
-        duration: 2.0,
-        source: 'upload',
-        category: 'Importado',
-        createdAt: new Date().toISOString(),
-      });
-      uploadQueue.push({ sfxId, blobId, file: f });
-    }
-    onUpdateData((prev) => ({ ...prev, sfxItems: [...items, ...prev.sfxItems] }));
-    onMajorChange?.();
-    onNotify(`${items.length} efeito(s) sonoro(s) adicionado(s).`);
-    if (hasDriveConnection() && uploadQueue.length > 0) {
-      void (async () => {
-        for (const item of uploadQueue) {
-          try {
-            const uploaded = await uploadMusicAudioToDrive({
-              fileName: item.file.name,
-              blob: item.file,
-              blobId: item.blobId,
-            });
-            if (uploaded?.driveFileId) {
-              onUpdateData((prev) => ({
-                ...prev,
-                sfxItems: prev.sfxItems.map((s) =>
-                  s.id === item.sfxId ? { ...s, driveFileId: uploaded.driveFileId } : s
-                ),
-              }));
-            }
-          } catch {
-            // Keep local IndexedDB copy safely
-          }
-        }
-      })();
+  const handleConnectSpotify = async () => {
+    try {
+      saveSpotifyClientId(spotifyClientId);
+      await startSpotifyPkceLogin(spotifyClientId);
+    } catch (err: unknown) {
+      onNotify(err instanceof Error ? err.message : 'Informe um Spotify Client ID válido.');
     }
   };
 
-  const selectedAlbum = useMemo(
-    () => data.albums.find((a) => a.id === selectedAlbumId) || data.albums[0] || null,
-    [data.albums, selectedAlbumId]
+  const handlePreviewOnlineSfx = async (item: (typeof SFX_ONLINE_CATALOG)[number]) => {
+    const { blob } = renderProceduralSfxWav(item.synthKind);
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    audio.onended = () => URL.revokeObjectURL(url);
+    await audio.play();
+  };
+
+  const filteredOnlineSfx = useMemo(
+    () =>
+      sfxCategory === 'Todos'
+        ? SFX_ONLINE_CATALOG
+        : SFX_ONLINE_CATALOG.filter((i) => i.category === sfxCategory),
+    [sfxCategory]
   );
 
-  const selectedPlaylist = useMemo(
-    () => (selectedPlaylistId ? data.playlists.find((p) => p.id === selectedPlaylistId) || null : null),
-    [data.playlists, selectedPlaylistId]
+  const filteredFolderSfx = useMemo(
+    () =>
+      selectedFolderId
+        ? data.sfxItems.filter((s) => s.folderId === selectedFolderId)
+        : data.sfxItems,
+    [data.sfxItems, selectedFolderId]
   );
-
-  const displayedTracks = useMemo(() => {
-    if (selectedPlaylist) {
-      return selectedPlaylist.trackIds
-        .map((id) => data.tracks.find((t) => t.id === id))
-        .filter((t): t is MusicTrack => Boolean(t));
-    }
-    if (selectedAlbum) {
-      return data.tracks.filter((t) => t.albumId === selectedAlbum.id);
-    }
-    return data.tracks;
-  }, [data.tracks, selectedAlbum, selectedPlaylist]);
-
-  const currentPlayingTrack = useMemo(
-    () => data.tracks.find((t) => t.id === playingTrackId) || null,
-    [data.tracks, playingTrackId]
-  );
-
-  const filteredSfxItems = useMemo(() => {
-    if (activeSfxFolderId === 'todas') return data.sfxItems;
-    return data.sfxItems.filter((s) => (s.folderId ?? null) === activeSfxFolderId);
-  }, [data.sfxItems, activeSfxFolderId]);
-
-  const sameEmailAsAccount =
-    Boolean(connectedEmail && data.streamingEmail) &&
-    connectedEmail?.trim().toLowerCase() === data.streamingEmail?.trim().toLowerCase();
-
-  const customization = useCustomization();
-  const showDesc = Boolean(customization?.settings.chrome.showCardDescriptions);
 
   return (
-    <div className="h-full flex flex-col overflow-hidden bg-transparent">
-      {/* Mobile-only navigation bar (desktop uses Sidebar) */}
-      <div className="lg:hidden px-3 py-1.5 border-b border-[var(--cg-border)] bg-[var(--cg-sidebar)] flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <nav
-          aria-label="Sub-ferramentas do módulo Músico"
-          className="flex flex-wrap items-center gap-1"
-        >
-          {MUSIC_TABS.map(({ id, label, desc, icon: Icon }) => {
-            const active = activeTool === id;
+    <div className="flex h-full flex-col gap-3 overflow-y-auto p-3 text-zinc-100">
+      {/* Hidden native audio element for local/offline vinyl playback */}
+      <audio
+        ref={audioElRef}
+        onTimeUpdate={(e) => setCurrentTimeSec(e.currentTarget.currentTime)}
+        onLoadedMetadata={(e) => setDurationSec(e.currentTarget.duration || 0)}
+        onEnded={() => {
+          if (activeAlbum && currentTrackIndex + 1 < activeAlbumTracks.length) {
+            void playTrack(activeAlbum.id, currentTrackIndex + 1);
+          } else {
+            setIsPlaying(false);
+          }
+        }}
+      />
+
+      {/* Top Module Navigation */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {MUSIC_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTool === tab.id;
             return (
-              <AccessibleTooltip key={id} title={label} content={desc} side="bottom">
+              <AccessibleTooltip key={tab.id} content={tab.desc} side="bottom">
                 <button
                   type="button"
-                  onClick={() => onChangeTool(id)}
-                  aria-label={label}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg whitespace-nowrap transition-colors ${
+                  onClick={() => onChangeTool(tab.id)}
+                  className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
                     active
-                      ? 'bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] border border-[var(--cg-border)]'
-                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-transparent'
+                      ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-500/30'
+                      : 'border border-zinc-800 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-800'
                   }`}
                 >
-                  <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#EC4899]' : ''}`} />
-                  <span className="cg-legend">{label}</span>
+                  <Icon className="h-3.5 w-3.5" />
+                  {tab.label}
                 </button>
               </AccessibleTooltip>
             );
           })}
-        </nav>
+        </div>
+
+        {/* Mini unified playback indicator */}
+        {currentTrack && (
+          <div className="flex items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-900/80 px-2.5 py-1 text-xs">
+            <button
+              type="button"
+              onClick={() => void togglePlayPause()}
+              className="rounded-full bg-amber-500 p-1 text-zinc-950 hover:bg-amber-400"
+              title={isPlaying ? 'Parar Vinil' : 'Tocar Vinil'}
+            >
+              {isPlaying ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+            </button>
+            <span className="max-w-[160px] truncate font-medium text-zinc-200">{currentTrack.title}</span>
+            {isPlaying && (
+              <span className="flex items-end gap-0.5 h-3">
+                <span className="w-0.5 animate-pulse bg-emerald-400 h-2" />
+                <span className="w-0.5 animate-pulse bg-emerald-400 h-3" />
+                <span className="w-0.5 animate-pulse bg-emerald-400 h-1.5" />
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Main Content */}
-      <div className="flex-1 min-h-0 overflow-y-auto">
-        {activeTool === 'estudio' && (
-          <div className={studioSubMode === 'daw' || studioSubMode === 'soundcraft' ? 'h-full flex flex-col' : 'min-h-full flex flex-col'}>
-            {/* 3 Dedicated Studio Sub-Tabs Bar */}
-            <div className="px-3.5 py-1.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0">
-              <div
-                role="tablist"
-                aria-label="Sub-módulos do Estúdio Musical"
-                className="flex flex-wrap items-center gap-1 p-0.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-xs"
-              >
-                {(
-                  [
-                    {
-                      id: 'sequenciador',
-                      label: 'Sequenciador',
-                      desc: 'Matriz rítmica e melódica de 16 passos com presets, swing e escalas.',
-                      icon: AudioLines,
-                    },
-                    {
-                      id: 'soundcraft',
-                      label: 'SoundCraft',
-                      desc: 'Importe MP3/WAV/OGG, grave microfone, corte, fade e EQ de 3 bandas.',
-                      icon: Waves,
-                    },
-                    {
-                      id: 'daw',
-                      label: 'DAW Multipista',
-                      desc: 'Console multipista com régua de compassos, Solo/Mute, automação e Piano-Roll.',
-                      icon: Layers,
-                    },
-                  ] as const
-                ).map(({ id, label, desc, icon: Icon }) => {
-                  const active = studioSubMode === id;
-                  return (
-                    <AccessibleTooltip key={id} title={label} content={desc} side="bottom">
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        onClick={() => setStudioSubMode(id)}
-                        className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md font-medium cursor-pointer transition-colors ${
-                          active
-                            ? 'bg-[var(--cg-accent)] text-white shadow-sm'
-                            : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                        }`}
-                      >
-                        <Icon className="w-3.5 h-3.5 shrink-0" />
-                        <span>{label}</span>
-                      </button>
-                    </AccessibleTooltip>
-                  );
-                })}
+      {/* ==================== TAB 1: ESTÚDIO MUSICAL ==================== */}
+      {activeTool === 'estudio' && (
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'daw', label: 'DAW Multipista', icon: AudioLines },
+                { id: 'pianoroll', label: 'Piano-Roll & Synth', icon: Music2 },
+                { id: 'sequencer', label: 'Sequenciador (Drum)', icon: Radio },
+                { id: 'effects', label: 'Efeitos & Master DSP', icon: Sliders },
+                { id: 'soundcraft', label: 'SoundCraft & SFX', icon: Wand2 },
+              ] as const
+            ).map((sub) => {
+              const Icon = sub.icon;
+              return (
+                <button
+                  key={sub.id}
+                  type="button"
+                  onClick={() => setStudioView(sub.id)}
+                  className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                    studioView === sub.id
+                      ? 'bg-amber-500 text-zinc-950'
+                      : 'border border-zinc-800 bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {sub.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {studioView === 'daw' && (
+            <DawStudioView
+              incomingClip={incomingDawClip}
+              onConsumeIncomingClip={() => setIncomingDawClip(null)}
+              onPublishToVinyl={(p) => void handlePublishToVinyl(p)}
+              onPublishToSfx={(p) =>
+                void handleSaveSfxToLibrary({
+                  name: p.title,
+                  blob: p.blob,
+                  duration: p.duration,
+                  category: 'DAW',
+                  iconId: 'music',
+                })
+              }
+              onNotify={onNotify}
+            />
+          )}
+
+          {studioView === 'pianoroll' && (
+            <PianoRollEditor
+              onExportWavToDaw={(clip) => {
+                setIncomingDawClip(clip);
+                setStudioView('daw');
+              }}
+              onNotify={onNotify}
+            />
+          )}
+
+          {studioView === 'sequencer' && (
+            <SequencerView
+              sfxItems={data.sfxItems}
+              onExportWavToDaw={(clip) => {
+                setIncomingDawClip(clip);
+                setStudioView('daw');
+              }}
+              onNotify={onNotify}
+            />
+          )}
+
+          {studioView === 'effects' && <AudioEffectsRack />}
+
+          {studioView === 'soundcraft' && (
+            <SoundCraftView
+              onSaveSfx={(p) => void handleSaveSfxToLibrary(p)}
+              onNotify={onNotify}
+            />
+          )}
+        </div>
+      )}
+
+      {/* ==================== TAB 2: VITROLA & ÁLBUNS (VINIL) ==================== */}
+      {activeTool === 'albuns' && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[380px_1fr]">
+          {/* Redesigned Interactive Turntable */}
+          <div className="flex flex-col gap-3 rounded-2xl border border-zinc-800 bg-gradient-to-b from-zinc-900 via-zinc-950 to-black p-4 shadow-xl">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-xs font-semibold text-amber-400">O-DIRÃ VITROLA</div>
+                <div className="truncate text-sm font-bold text-zinc-100">
+                  {activeAlbum?.title || 'Selecione um Vinil'}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <AccessibleTooltip content="Velocidade de rotação do prato" side="bottom">
+                  <button
+                    type="button"
+                    onClick={() => setRpm((r) => (r === '33' ? '45' : '33'))}
+                    className="rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1 text-[10px] font-mono text-amber-300 hover:bg-zinc-800"
+                  >
+                    {rpm === '33' ? '33⅓ RPM' : '45 RPM'}
+                  </button>
+                </AccessibleTooltip>
+                <AccessibleTooltip content="Ruído analógico de vinil (Web Audio)" side="bottom">
+                  <button
+                    type="button"
+                    onClick={() => setCrackleEnabled((v) => !v)}
+                    className={`rounded-md border px-2 py-1 text-[10px] ${
+                      crackleEnabled
+                        ? 'border-amber-500/60 bg-amber-500/20 text-amber-200'
+                        : 'border-zinc-700 bg-zinc-900 text-zinc-400'
+                    }`}
+                  >
+                    Crackle
+                  </button>
+                </AccessibleTooltip>
               </div>
             </div>
 
-            {/* Aba 3 — DAW Multipista & Piano-Roll (kept mounted so user's MIDI tracks are never wiped) */}
-            <div className={studioSubMode === 'daw' ? 'flex-1 min-h-0 flex flex-col' : 'hidden'}>
-              <DawConsolePanel
-                active={activeTool === 'estudio' && studioSubMode === 'daw'}
-                bpm={bpm}
-                onChangeBpm={(next) => setBpm(clampBpm(next, 112))}
-                onNotify={onNotify}
-                pendingImport={pendingDawImport}
-                onConsumePendingImport={() => setPendingDawImport(null)}
-                onExportWavToAlbum={async (wavBlob, title) => {
-                  const albumId = targetAlbumId || data.albums[0]?.id;
-                  if (!albumId) {
-                    onNotify('Crie um álbum na aba Álbuns primeiro.');
-                    return;
-                  }
-                  const blobId = generateId('trk');
-                  await saveBlob(blobId, wavBlob, { name: `${title}.wav`, type: 'audio/wav' });
-                  const trk: MusicTrack = {
-                    id: generateId('trk'),
-                    albumId,
-                    title,
-                    artist: saveTrackArtist.trim() || 'DAW O-DIRÃ',
-                    duration: Math.round((60 / Math.max(40, bpm)) * 4),
-                    blobId,
-                    source: 'estudio',
-                    addedAt: new Date().toISOString(),
-                  };
-                  onUpdateData((prev) => ({
-                    ...prev,
-                    tracks: [trk, ...prev.tracks],
-                    albums: prev.albums.map((a) =>
-                      a.id === albumId ? { ...a, trackIds: [trk.id, ...a.trackIds] } : a
-                    ),
-                  }));
-                  onMajorChange?.();
-                  onNotify(`"${title}" gravada no álbum de vinil.`);
+            {/* Platter + Grooved Vinyl + Articulated Tonearm */}
+            <div className="relative mx-auto flex h-60 w-60 items-center justify-center rounded-full border-4 border-zinc-800 bg-[radial-gradient(circle_at_center,#27272a_0%,#18181b_55%,#09090b_100%)] shadow-inner">
+              <div
+                className="relative flex h-52 w-52 items-center justify-center rounded-full border border-zinc-700/60 shadow-2xl"
+                style={{
+                  background: `repeating-radial-gradient(circle at center, ${
+                    activeAlbum?.vinylColor || '#111827'
+                  } 0px, #09090b 2px, #18181b 4px)`,
+                  animation: `spin ${rpm === '45' ? '1.35s' : '1.8s'} linear infinite`,
+                  animationPlayState: isPlaying ? 'running' : 'paused',
                 }}
+              >
+                {/* Circular Album Art Label */}
+                <div
+                  className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-full border-2 border-zinc-900 shadow-md"
+                  style={{ backgroundColor: activeAlbum?.labelColor || '#f59e0b' }}
+                >
+                  {activeAlbum?.coverUrl ? (
+                    <img
+                      src={activeAlbum.coverUrl}
+                      alt={activeAlbum.title}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <Disc3 className="h-7 w-7 text-zinc-950/70" />
+                  )}
+                </div>
+                <div className="absolute h-3 w-3 rounded-full border border-zinc-600 bg-zinc-200" />
+              </div>
+
+              {/* Articulated Tonearm */}
+              <div className="absolute -top-2 -right-5">
+                <VinylTonearmSvg playing={isPlaying} />
+              </div>
+            </div>
+
+            {/* Track Info & Seek Bar */}
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="truncate font-semibold text-zinc-100">
+                  {currentTrack?.title || 'Nenhuma faixa selecionada'}
+                </span>
+                <span className="font-mono text-[10px] text-zinc-400">
+                  {formatTime(currentTimeSec)} / {formatTime(durationSec || currentTrack?.duration || 0)}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={Math.max(1, durationSec || currentTrack?.duration || 100)}
+                step={0.5}
+                value={Math.min(currentTimeSec, Math.max(1, durationSec || currentTrack?.duration || 100))}
+                onChange={(e) => handleSeek(Number(e.target.value))}
+                className="w-full accent-amber-500"
               />
             </div>
 
-            {/* Aba 1 — Sequenciador (Dedicated 16-Step Matrix, Presets, Swing, Scale, Volume/Pan, WAV & Direct Send) */}
-            {studioSubMode === 'sequenciador' && (
-              <div className="flex-1 p-4 max-w-6xl w-full mx-auto space-y-4">
-                {/* Header & Transport Controls */}
-                <div className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-3.5 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2.5">
-                    <AccessibleTooltip
-                      title="Sequenciador (16 Passos)"
-                      content="Programe batidas e linhas melódicas com swing, escala musical, volume/pan por canal e presets prontos. Clique direito no canal para opções rápidas."
-                      side="bottom"
-                    >
-                      <h2 className="text-sm font-semibold text-[var(--cg-ink)] cursor-default">
-                        Sequenciador Rítmico &amp; Melódico
-                      </h2>
-                    </AccessibleTooltip>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={handlePreviewBeat}
-                        className={`inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-medium rounded-lg border cursor-pointer transition-colors ${
-                          beatPreviewPlaying
-                            ? 'border-[#EC4899] bg-[#EC4899]/15 text-[#F472B6]'
-                            : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]'
-                        }`}
-                      >
-                        {beatPreviewPlaying ? <Square className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                        <span>{beatPreviewPlaying ? 'Parar batida' : 'Ouvir batida'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={handleExportBeatWav}
-                        title="Baixar batida diretamente em arquivo .WAV"
-                        className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[#EC4899] cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Exportar .WAV</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => void handleLoadBeatIntoStudio()}
-                        className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-medium rounded-lg bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)] cursor-pointer"
-                      >
-                        <Waves className="w-3.5 h-3.5" />
-                        <span>Enviar para SoundCraft</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={handleSendBeatToDaw}
-                        className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-medium rounded-lg bg-[#EC4899] text-white hover:bg-[#DB2777] cursor-pointer"
-                      >
-                        <Layers className="w-3.5 h-3.5" />
-                        <span>Enviar para DAW</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* BPM, Swing, Scale & Rhythm Presets Bar */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--cg-border)]">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-xs text-[var(--cg-ink-muted)]">
-                        <span>BPM</span>
-                        <input
-                          type="number"
-                          min={60}
-                          max={200}
-                          value={bpmDraft}
-                          onChange={(e) => {
-                            const raw = e.target.value;
-                            setBpmDraft(raw);
-                            const n = Number(raw);
-                            if (Number.isFinite(n) && n >= 60 && n <= 200) {
-                              setBpm(Math.round(n));
-                            }
-                          }}
-                          onBlur={() => {
-                            const next = clampBpm(Number(bpmDraft), bpm);
-                            setBpm(next);
-                            setBpmDraft(String(next));
-                          }}
-                          className="w-12 bg-transparent text-[var(--cg-ink)] text-xs font-mono tabular-nums text-right focus:outline-none"
-                        />
-                      </label>
-
-                      <label
-                        title="Atraso de Swing nos tempos ímpares (0% a 65%)"
-                        className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-xs text-[var(--cg-ink-muted)]"
-                      >
-                        <span>Swing</span>
-                        <input
-                          type="range"
-                          min={0}
-                          max={65}
-                          step={1}
-                          value={beatSwing}
-                          onChange={(e) => setBeatSwing(clampSwing(Number(e.target.value)))}
-                          aria-label="Swing do sequenciador"
-                          className="w-20 accent-[#EC4899]"
-                        />
-                        <span className="font-mono tabular-nums text-[var(--cg-ink)] w-8 text-right">
-                          {beatSwing}%
-                        </span>
-                      </label>
-
-                      <label className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-xs text-[var(--cg-ink-muted)]">
-                        <span>Escala</span>
-                        <select
-                          value={beatScale}
-                          onChange={(e) => setBeatScale(e.target.value as MusicalScaleId)}
-                          aria-label="Escala Musical"
-                          className="bg-transparent text-[var(--cg-ink)] text-xs focus:outline-none"
-                        >
-                          {MUSICAL_SCALES.map((sc) => (
-                            <option key={sc.id} value={sc.id} className="bg-[#0E1116] text-white">
-                              {sc.label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
-
-                    {/* 5 Rhythm Presets */}
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] font-medium text-[var(--cg-ink-muted)] mr-1">
-                        Presets:
-                      </span>
-                      {SEQUENCER_RHYTHM_PRESETS.map((preset) => {
-                        const isActive = activePresetId === preset.id;
-                        return (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            title={`${preset.label} (${preset.bpm} BPM · ${preset.description})`}
-                            onClick={() => handleApplyRhythmPreset(preset)}
-                            className={`inline-flex items-center h-8 px-2.5 text-xs rounded-lg border cursor-pointer transition-colors ${
-                              isActive
-                                ? 'border-[#EC4899] bg-[#EC4899]/15 text-[#F472B6] font-medium'
-                                : 'border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)]'
-                            }`}
-                          >
-                            {preset.label}
-                          </button>
-                        );
-                      })}
-                      <button
-                        type="button"
-                        onClick={handleClearAllSequencer}
-                        title="Limpar todos os canais da matriz"
-                        className="inline-flex items-center gap-1 h-8 px-2.5 text-xs rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] hover:text-[#FCA5A5] hover:border-[#FCA5A5]/50 cursor-pointer"
-                      >
-                        <Eraser className="w-3.5 h-3.5" />
-                        <span>Limpar</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 5x16 Step Matrix with Bar/Step Ruler, Per-Channel Volume/Pan & Context Menu */}
-                <div className="rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-4 overflow-x-auto">
-                  <div className="min-w-[780px] space-y-2">
-                    {/* Step Ruler Header */}
-                    <div className="flex items-center gap-2 pb-1.5 border-b border-[var(--cg-border)]">
-                      <span className="w-20 text-[10px] font-mono uppercase tracking-wider text-[var(--cg-ink-muted)] shrink-0">
-                        Canal
-                      </span>
-                      <span className="w-[184px] text-[10px] font-mono uppercase tracking-wider text-[var(--cg-ink-muted)] shrink-0 text-center">
-                        Vol / Pan
-                      </span>
-                      <div className="grid grid-cols-16 gap-1.5 flex-1">
-                        {Array.from({ length: 16 }).map((_, stepIdx) => {
-                          const isBeatStart = stepIdx % 4 === 0;
-                          const isCurrent = beatPlayStep === stepIdx;
-                          return (
-                            <div
-                              key={stepIdx}
-                              className={`text-center text-[10px] font-mono py-0.5 rounded ${
-                                isCurrent
-                                  ? 'bg-[#EC4899]/30 text-white font-semibold'
-                                  : isBeatStart
-                                  ? 'bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] font-semibold'
-                                  : 'text-[var(--cg-ink-muted)]'
-                              }`}
-                            >
-                              {stepIdx + 1}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* 5 Channels */}
-                    {SEQUENCER_ROW_META.map((rowMeta, rIdx) => {
-                      const vol = rowVolumes[rIdx] ?? 0.85;
-                      const pan = rowPans[rIdx] ?? 0;
-                      const panLabel =
-                        pan === 0
-                          ? 'C'
-                          : pan < 0
-                          ? `L${Math.round(-pan * 100)}`
-                          : `R${Math.round(pan * 100)}`;
-                      return (
-                        <div
-                          key={rowMeta.id}
-                          onContextMenu={(e) => openSequencerRowContextMenu(e, rIdx)}
-                          className="flex items-center gap-2 py-1 px-1 rounded-lg hover:bg-[var(--cg-surface-soft)]/50 transition-colors"
-                        >
-                          <div className="w-20 shrink-0 flex items-center justify-between gap-1">
-                            <span className="text-xs font-medium text-[var(--cg-ink)] truncate">
-                              {rowMeta.label}
-                            </span>
-                            <button
-                              type="button"
-                              title={`Gerar ritmo aleatório em ${rowMeta.label}`}
-                              aria-label={`Aleatorizar ${rowMeta.label}`}
-                              onClick={() => handleRandomizeSequencerRow(rIdx)}
-                              className="p-1 rounded text-[var(--cg-ink-muted)] hover:text-[#F472B6] cursor-pointer"
-                            >
-                              <Dices className="w-3 h-3" />
-                            </button>
-                          </div>
-
-                          {/* Individual Row Volume & Pan Controls */}
-                          <div className="w-[184px] flex items-center justify-between gap-2 shrink-0 h-8 px-2 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)]">
-                            <label
-                              title={`Volume de ${rowMeta.label}: ${Math.round(vol * 100)}%`}
-                              className="inline-flex items-center gap-1 text-[10px] text-[var(--cg-ink-muted)]"
-                            >
-                              <Volume2 className="w-3 h-3 shrink-0" />
-                              <input
-                                type="range"
-                                min={0}
-                                max={1.2}
-                                step={0.05}
-                                value={vol}
-                                aria-label={`Volume ${rowMeta.label}`}
-                                onChange={(e) => {
-                                  const nextVal = Number(e.target.value);
-                                  setRowVolumes((prev) =>
-                                    prev.map((v, idx) => (idx === rIdx ? nextVal : v))
-                                  );
-                                }}
-                                className="w-12 accent-[var(--cg-accent)]"
-                              />
-                            </label>
-                            <label
-                              title={`Pan de ${rowMeta.label}: ${panLabel}`}
-                              className="inline-flex items-center gap-1 text-[10px] text-[var(--cg-ink-muted)]"
-                            >
-                              <span className="font-mono text-[9px] w-6 text-right tabular-nums">
-                                {panLabel}
-                              </span>
-                              <input
-                                type="range"
-                                min={-1}
-                                max={1}
-                                step={0.05}
-                                value={pan}
-                                aria-label={`Pan ${rowMeta.label}`}
-                                onChange={(e) => {
-                                  const nextPan = Number(e.target.value);
-                                  setRowPans((prev) =>
-                                    prev.map((p, idx) => (idx === rIdx ? nextPan : p))
-                                  );
-                                }}
-                                className="w-11 accent-[#EC4899]"
-                              />
-                            </label>
-                          </div>
-
-                          <div className="grid grid-cols-16 gap-1.5 flex-1">
-                            {beatGrid[rIdx].map((active, cIdx) => {
-                              const isCurrentCol = beatPlayStep === cIdx;
-                              const noteHint = rowMeta.melodic
-                                ? getScaleNoteForStep(beatScale, rIdx === 3 ? 0 : 1, cIdx).note
-                                : null;
-                              return (
-                                <button
-                                  key={cIdx}
-                                  type="button"
-                                  title={
-                                    noteHint
-                                      ? `${rowMeta.label} · Passo ${cIdx + 1} (${noteHint})`
-                                      : `${rowMeta.label} · Passo ${cIdx + 1}`
-                                  }
-                                  aria-label={`${rowMeta.label} passo ${cIdx + 1}`}
-                                  onClick={() => {
-                                    setActivePresetId(null);
-                                    setBeatGrid((prev) =>
-                                      prev.map((row, r) =>
-                                        r === rIdx ? row.map((v, c) => (c === cIdx ? !v : v)) : row
-                                      )
-                                    );
-                                  }}
-                                  className={`h-8 rounded-md transition-colors cursor-pointer flex items-center justify-center text-[9px] font-mono ${
-                                    active
-                                      ? isCurrentCol
-                                        ? 'bg-[#F472B6] border border-white text-white shadow-[0_0_10px_rgba(244,114,182,0.85)]'
-                                        : rowMeta.melodic
-                                        ? 'bg-[#8B5CF6] border border-[#A78BFA] text-white/90'
-                                        : 'bg-[#EC4899] border border-[#F472B6] text-white/90'
-                                      : isCurrentCol
-                                      ? 'bg-white/15 border border-white/40'
-                                      : cIdx % 4 === 0
-                                      ? 'bg-[#1D2430] border border-[#2D3647] hover:border-[#475569]'
-                                      : 'bg-[#12161E] border border-[#222936] hover:border-[#334155]'
-                                  }`}
-                                >
-                                  {active && noteHint ? noteHint : ''}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Aba 2 — SoundCraft (Dedicated Audio Studio: Import, Mic Record, Waveform, Trim, Fade, 3-Band EQ, Save to Vinyl/SFX) */}
-            {studioSubMode === 'soundcraft' && (
-              <div className="flex-1 min-h-0 flex flex-col">
-                <div
-                  onContextMenu={openSoundCraftContextMenu}
-                  className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0"
-                >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--cg-ink)] mr-1">
-                      <Mic className="w-3.5 h-3.5 text-[#EC4899]" />
-                      <span>Destino SoundCraft</span>
-                    </span>
-                    <input
-                      type="text"
-                      value={saveTrackTitle}
-                      onChange={(e) => setSaveTrackTitle(e.target.value)}
-                      placeholder="Nome da faixa ou SFX"
-                      className="h-8 px-2.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] w-44"
-                    />
-                    <input
-                      type="text"
-                      value={saveTrackArtist}
-                      onChange={(e) => setSaveTrackArtist(e.target.value)}
-                      placeholder="Artista"
-                      className="h-8 px-2.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] w-32"
-                    />
-                    <select
-                      value={targetAlbumId}
-                      onChange={(e) => setTargetAlbumId(e.target.value)}
-                      aria-label="Álbum de destino"
-                      className="h-8 px-2.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-                    >
-                      {data.albums.map((alb) => (
-                        <option key={alb.id} value={alb.id}>
-                          Vinil: {alb.title}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={sfxSaveIcon}
-                      onChange={(e) => setSfxSaveIcon(e.target.value as SfxIconId)}
-                      aria-label="Ícone do SFX"
-                      className="h-8 px-2.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-                    >
-                      {SFX_ICON_OPTIONS.map((opt) => (
-                        <option key={opt.id} value={opt.id}>
-                          Ícone: {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleNormalizeSoundCraftAudio()}
-                      title="Normalizar pico do áudio para -0.5 dBFS"
-                      className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
-                    >
-                      <Sliders className="w-3.5 h-3.5" />
-                      <span>Normalizar</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSendSoundCraftToDaw}
-                      className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
-                    >
-                      <Layers className="w-3.5 h-3.5" />
-                      <span>Enviar para DAW</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleSaveStudioToAlbum()}
-                      className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium rounded-lg bg-[#EC4899] text-white hover:bg-[#DB2777] cursor-pointer"
-                    >
-                      <Disc3 className="w-3.5 h-3.5" />
-                      <span>Salvar no Álbum (Vinil)</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleSaveStudioAsSfx()}
-                      className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
-                    >
-                      <Folder className="w-3.5 h-3.5" />
-                      <span>Salvar como SFX</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex-1 min-h-0 flex flex-col bg-[#090C10]">
-                  <SoundCraftTab
-                    project={studioProj}
-                    onUpdate={(patch) => setStudioProj((prev) => ({ ...prev, ...patch }))}
-                    onNotify={onNotify}
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {activeTool === 'banco_sfx' && (
-          <div className="max-w-6xl mx-auto p-4 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <AccessibleTooltip
-                title="Banco de SFX Online"
-                content="Ouça efeitos prontos, edite no Estúdio, baixe em WAV ou salve com ícone nas pastas do Espaço."
-                side="bottom"
-              >
-                <h2 className="text-base font-semibold text-[var(--cg-ink)] cursor-default">
-                  Banco de Efeitos Sonoros
-                </h2>
-              </AccessibleTooltip>
-              <div className="flex items-center gap-2">
-                <select
-                  value={sfxFolderTarget || ''}
-                  onChange={(e) => setSfxFolderTarget(e.target.value || null)}
-                  aria-label="Pasta de destino para salvar SFX"
-                  className="px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-                >
-                  <option value="">Sem pasta (raiz)</option>
-                  {data.sfxFolders.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      Pasta: {f.name}
-                    </option>
-                  ))}
-                </select>
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-[var(--cg-ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={sfxQuery}
-                    onChange={(e) => setSfxQuery(e.target.value)}
-                    placeholder="Buscar SFX..."
-                    className="pl-8 pr-3 py-1.5 text-xs rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)] w-48"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Category filter */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              {SFX_CATEGORIES.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => setSfxCat(c)}
-                  className={`px-2.5 py-1 text-xs rounded-lg border transition-colors ${
-                    sfxCat === c
-                      ? 'bg-[#EC4899]/15 border-[#EC4899] text-[#F472B6] font-medium'
-                      : 'bg-[var(--cg-surface)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                  }`}
-                >
-                  {c}
-                </button>
-              ))}
-            </div>
-
-            {/* Synthesized Ready-to-Use & Editable SFX Grid */}
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {filteredCatalog.map((item) => (
-                <AccessibleTooltip key={item.id} title={item.name} content={item.description} side="top">
-                  <div className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-3.5 space-y-2.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div
-                          className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
-                          style={{ backgroundColor: `${item.color}22`, color: item.color }}
-                        >
-                          {renderSfxGlyph(item.iconId, 'w-4 h-4')}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-sm font-semibold text-[var(--cg-ink)] truncate">
-                            {item.name}
-                          </div>
-                          <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
-                            {item.category} · {item.durationSec.toFixed(1)}s · {item.sourceLabel}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {showDesc && (
-                      <p className="text-xs text-[var(--cg-ink-muted)] leading-relaxed">
-                        {item.description}
-                      </p>
-                    )}
-
-                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--cg-border)]">
-                      <button
-                        type="button"
-                        onClick={() => handlePreviewCatalogSfx(item)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)]"
-                      >
-                        <Play className="w-3 h-3" />
-                        Ouvir
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleSaveCatalogSfxToFolder(item)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
-                      >
-                        <Plus className="w-3 h-3" />
-                        Salvar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleEditCatalogSfxInStudio(item)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-                      >
-                        <AudioLines className="w-3 h-3" />
-                        Editar
-                      </button>
-                      <AccessibleTooltip content="Baixar WAV para o PC" side="top">
-                        <button
-                          type="button"
-                          onClick={() => handleDownloadCatalogSfx(item)}
-                          aria-label={`Baixar ${item.name} em WAV`}
-                          className="p-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                        </button>
-                      </AccessibleTooltip>
-                      <AccessibleTooltip content="Explorar variações online" side="top">
-                        <a
-                          href={item.externalSearchUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          aria-label={`Explorar ${item.name} online`}
-                          className="p-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] ml-auto"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                      </AccessibleTooltip>
-                    </div>
-                  </div>
-                </AccessibleTooltip>
-              ))}
-            </div>
-
-            {/* External Sound Databases */}
-            <section className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-4 space-y-2.5">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                Portais externos CC0
-              </h3>
-              <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                {SFX_DATABASE_PORTALS.map((portal) => (
-                  <AccessibleTooltip key={portal.name} title={portal.name} content={portal.desc} side="top">
-                    <a
-                      href={portal.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] px-3 py-2.5 hover:border-[#EC4899] transition-colors flex items-center justify-between gap-2"
-                    >
-                      <span className="text-xs font-semibold text-[var(--cg-ink)] truncate">
-                        {portal.name}
-                      </span>
-                      <ExternalLink className="w-3.5 h-3.5 text-[var(--cg-ink-muted)] shrink-0" />
-                    </a>
-                  </AccessibleTooltip>
-                ))}
-              </div>
-            </section>
-          </div>
-        )}
-
-        {activeTool === 'streaming' && (
-          <div className="max-w-5xl mx-auto p-4 space-y-4">
-            <section className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <AccessibleTooltip
-                  title="Spotify & YouTube Music"
-                  content="Conecte o e-mail da sua conta para pesquisar faixas e importar referências musicais diretamente para os discos de vinil."
-                  side="bottom"
-                >
-                  <h2 className="text-base font-semibold text-[var(--cg-ink)] cursor-default">
-                    Conexão Spotify &amp; YouTube Music
-                  </h2>
-                </AccessibleTooltip>
-                {sameEmailAsAccount && (
-                  <span className="inline-flex items-center gap-1.5 text-xs text-[#4ADE80]">
-                    <Cloud className="w-3.5 h-3.5" />
-                    Mesmo e-mail da conta conectada
-                  </span>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="email"
-                  value={emailInput}
-                  onChange={(e) => setEmailInput(e.target.value)}
-                  placeholder={connectedEmail || 'seu-email@gmail.com'}
-                  className="flex-1 min-w-[220px] px-3 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-                />
-                {connectedEmail && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEmailInput(connectedEmail);
-                      onUpdateData((prev) => ({ ...prev, streamingEmail: connectedEmail }));
-                      onNotify(`Vinculado ao e-mail ${connectedEmail}.`);
-                    }}
-                    className="px-3 py-2 text-xs rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
-                  >
-                    Usar e-mail do login
-                  </button>
-                )}
+            {/* Transport & Volume */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={handleSaveStreamingEmail}
-                  className="px-4 py-2 text-xs font-medium rounded-lg bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)]"
-                >
-                  Conectar conta
-                </button>
-              </div>
-            </section>
-
-            {/* Pesquisar no Spotify / YouTube Music */}
-            <section className="rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-5 space-y-4">
-              <h3 className="text-sm font-semibold text-[var(--cg-ink)]">
-                Pesquisar músicas no Spotify ou YouTube Music
-              </h3>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1 p-1 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)]">
-                  <button
-                    type="button"
-                    onClick={() => setStreamProvider('spotify')}
-                    className={`px-3 py-1 text-xs rounded-md font-medium ${
-                      streamProvider === 'spotify'
-                        ? 'bg-[#1DB954] text-black'
-                        : 'text-[var(--cg-ink-muted)]'
-                    }`}
-                  >
-                    Spotify
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStreamProvider('youtube_music')}
-                    className={`px-3 py-1 text-xs rounded-md font-medium ${
-                      streamProvider === 'youtube_music'
-                        ? 'bg-[#EF4444] text-white'
-                        : 'text-[var(--cg-ink-muted)]'
-                    }`}
-                  >
-                    YouTube Music
-                  </button>
-                </div>
-
-                <input
-                  type="text"
-                  value={streamSearch}
-                  onChange={(e) => setStreamSearch(e.target.value)}
-                  placeholder="Nome da música, trilha, álbum ou artista..."
-                  className="flex-1 min-w-[200px] px-3 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-                />
-                <a
-                  href={buildStreamingSearchUrl(streamProvider, streamSearch)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg bg-[#EC4899] text-white hover:bg-[#DB2777]"
-                >
-                  <Search className="w-3.5 h-3.5" />
-                  Pesquisar no {streamProvider === 'spotify' ? 'Spotify' : 'YT Music'}
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              </div>
-            </section>
-
-            {/* Incorporar & Salvar faixa externa no disco */}
-            <section className="rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-5 space-y-4">
-              <h3 className="text-sm font-semibold text-[var(--cg-ink)]">
-                Incorporar & usar faixa/álbum no Espaço
-              </h3>
-              <div className="grid sm:grid-cols-2 gap-3">
-                <input
-                  type="url"
-                  value={streamLinkUrl}
-                  onChange={(e) => setStreamLinkUrl(e.target.value)}
-                  placeholder="Cole URL do Spotify (open.spotify.com/track/...) ou YouTube Music"
-                  className="sm:col-span-2 px-3 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-                />
-                <input
-                  type="text"
-                  value={streamLinkTitle}
-                  onChange={(e) => setStreamLinkTitle(e.target.value)}
-                  placeholder="Título da música"
-                  className="px-3 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-                />
-                <input
-                  type="text"
-                  value={streamLinkArtist}
-                  onChange={(e) => setStreamLinkArtist(e.target.value)}
-                  placeholder="Artista / Compositor"
-                  className="px-3 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handlePreviewStreamLink}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)]"
-                >
-                  <Play className="w-3.5 h-3.5" />
-                  Pré-visualizar player
-                </button>
-                <select
-                  value={targetAlbumId}
-                  onChange={(e) => setTargetAlbumId(e.target.value)}
-                  aria-label="Álbum de destino para faixa"
-                  className="px-2.5 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-                >
-                  {data.albums.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      Álbum: {a.title}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={handleAddStreamTrackToAlbum}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)]"
-                >
-                  <Link2 className="w-3.5 h-3.5" />
-                  Salvar no Disco de Vinil
-                </button>
-              </div>
-
-              {previewEmbedUrl && (
-                <div className="pt-2">
-                  <iframe
-                    src={previewEmbedUrl}
-                    title="Player incorporado"
-                    width="100%"
-                    height="152"
-                    allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-                    className="rounded-xl border border-[var(--cg-border)]"
-                  />
-                </div>
-              )}
-            </section>
-          </div>
-        )}
-
-        {activeTool === 'albuns' && (
-          <div className="max-w-6xl mx-auto p-4 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <AccessibleTooltip
-                title="Discos de Vinil & Playlists"
-                content="Organize suas músicas em álbuns com toca-discos giratório e playlists."
-                side="bottom"
-              >
-                <h2 className="text-base font-semibold text-[var(--cg-ink)] cursor-default">
-                  Discos de Vinil &amp; Playlists
-                </h2>
-              </AccessibleTooltip>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => trackUploadInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  Importar MP3/WAV
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNewAlbumOpen((v) => !v)}
-                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-medium rounded-lg bg-[#EC4899] text-white hover:bg-[#DB2777] cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Novo Disco de Vinil
-                </button>
-                <input
-                  ref={trackUploadInputRef}
-                  type="file"
-                  accept="audio/*"
-                  multiple
-                  className="hidden"
-                  onChange={(e) => {
-                    void handleUploadTrackToAlbum(e.target.files);
-                    e.target.value = '';
+                  onClick={() => {
+                    if (!activeAlbum || activeAlbumTracks.length === 0) return;
+                    const prevIdx = (currentTrackIndex - 1 + activeAlbumTracks.length) % activeAlbumTracks.length;
+                    void playTrack(activeAlbum.id, prevIdx);
                   }}
+                  className="rounded-lg border border-zinc-700 bg-zinc-900 p-2 text-zinc-200 hover:bg-zinc-800"
+                  title="Faixa anterior"
+                >
+                  <SkipBack className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void togglePlayPause()}
+                  className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-zinc-950 hover:bg-amber-400"
+                >
+                  {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                  {isPlaying ? 'Parar Vinil' : 'Tocar Vinil'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!activeAlbum || activeAlbumTracks.length === 0) return;
+                    const nextIdx = (currentTrackIndex + 1) % activeAlbumTracks.length;
+                    void playTrack(activeAlbum.id, nextIdx);
+                  }}
+                  className="rounded-lg border border-zinc-700 bg-zinc-900 p-2 text-zinc-200 hover:bg-zinc-800"
+                  title="Próxima faixa"
+                >
+                  <SkipForward className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <Volume2 className="h-3.5 w-3.5 text-zinc-400" />
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={volume}
+                  onChange={(e) => setVolume(Number(e.target.value))}
+                  className="w-20 accent-emerald-500"
                 />
               </div>
             </div>
 
-            {newAlbumOpen && (
-              <div className="rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-4 space-y-3">
-                <div className="grid sm:grid-cols-3 gap-3">
-                  <input
-                    type="text"
-                    value={newAlbumTitle}
-                    onChange={(e) => setNewAlbumTitle(e.target.value)}
-                    placeholder="Título do álbum..."
-                    className="px-3 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-                  />
-                  <input
-                    type="text"
-                    value={newAlbumArtist}
-                    onChange={(e) => setNewAlbumArtist(e.target.value)}
-                    placeholder="Artista / Projeto..."
-                    className="px-3 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-                  />
-                  <input
-                    type="text"
-                    value={newAlbumGenre}
-                    onChange={(e) => setNewAlbumGenre(e.target.value)}
-                    placeholder="Gênero (ex: Synthwave, RPG)"
-                    className="px-3 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-                  />
+            {/* Compact Spotify Premium Connect prompt if Spotify track & not connected */}
+            {currentTrack?.source === 'spotify' && !currentTrack.blobId && !spotifyConnected && (
+              <div className="flex flex-col gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-xs">
+                <div className="font-medium text-emerald-200">
+                  Faixa Spotify (reprodução nativa via Web Playback SDK, sem iframe)
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-4 text-xs text-[var(--cg-ink-muted)]">
-                    <div className="flex items-center gap-1.5">
-                      <span>Cor do vinil:</span>
-                      {VINYL_COLORS.map((c) => (
-                        <button
-                          key={c}
-                          type="button"
-                          onClick={() => setNewAlbumVinylColor(c)}
-                          className={`w-5 h-5 rounded-full border-2 ${
-                            newAlbumVinylColor === c ? 'border-white scale-110' : 'border-transparent'
-                          }`}
-                          style={{ backgroundColor: c }}
-                          aria-label={`Cor do vinil ${c}`}
-                        />
-                      ))}
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <span>Rótulo:</span>
-                      {LABEL_COLORS.map((c) => (
-                        <button
-                          key={c}
-                          type="button"
-                          onClick={() => setNewAlbumLabelColor(c)}
-                          className={`w-5 h-5 rounded-full border-2 ${
-                            newAlbumLabelColor === c ? 'border-white scale-110' : 'border-transparent'
-                          }`}
-                          style={{ backgroundColor: c }}
-                          aria-label={`Cor do rótulo ${c}`}
-                        />
-                      ))}
-                    </div>
-                  </div>
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={spotifyClientId}
+                    onChange={(e) => setSpotifyClientId(e.target.value)}
+                    placeholder="Spotify Client ID"
+                    className="min-w-0 flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs"
+                  />
                   <button
                     type="button"
-                    onClick={handleCreateAlbum}
-                    className="px-4 py-1.5 text-xs font-medium rounded-lg bg-[var(--cg-accent)] text-white"
+                    onClick={() => void handleConnectSpotify()}
+                    className="rounded bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-500"
                   >
-                    Criar Disco
+                    Conectar Spotify Premium para tocar na vitrola
                   </button>
                 </div>
               </div>
             )}
+          </div>
 
-            {/* Featured Turntable Player Deck (Toca-Discos com Braço e Agulha SVG) */}
-            {selectedAlbum && (() => {
-              const deckTracks = data.tracks.filter((t) => t.albumId === selectedAlbum.id);
-              const deckPlaying =
-                isPlaying && currentPlayingTrack?.albumId === selectedAlbum.id;
-              return (
-                <div className="rounded-2xl border border-[var(--cg-border)] bg-gradient-to-br from-[#131822] via-[#0F131B] to-[#17121E] p-5 flex flex-col sm:flex-row items-center justify-between gap-6 shadow-xl">
-                  <div className="flex items-center gap-6">
-                    {/* Turntable Plinth + Vinyl Record + Animated SVG Tonearm */}
-                    <div className="relative w-52 h-44 rounded-2xl bg-[#0B0E14] border border-white/10 shadow-[inset_0_2px_12px_rgba(0,0,0,0.7)] flex items-center pl-4 shrink-0 overflow-visible">
-                      {/* Subtle platter strobe LED */}
-                      <span
-                        aria-hidden="true"
-                        className={`absolute left-2.5 bottom-2.5 w-2 h-2 rounded-full transition-colors ${
-                          deckPlaying
-                            ? 'bg-[#EC4899] shadow-[0_0_8px_rgba(236,72,153,0.9)]'
-                            : 'bg-slate-600'
-                        }`}
-                      />
-                      {/* Spinning Vinyl Record */}
-                      <div
-                        className={`relative w-36 h-36 rounded-full shadow-[0_12px_30px_rgba(0,0,0,0.7)] border border-white/15 flex items-center justify-center overflow-hidden ${
-                          deckPlaying ? 'animate-spin' : ''
-                        }`}
-                        style={{
-                          animationDuration: deckPlaying ? '3.8s' : undefined,
-                          background: `repeating-radial-gradient(circle at center, ${selectedAlbum.vinylColor} 0px, ${selectedAlbum.vinylColor} 2.5px, rgba(255,255,255,0.08) 3.2px, ${selectedAlbum.vinylColor} 5.2px)`,
-                        }}
-                      >
-                        <div
-                          aria-hidden="true"
-                          className="absolute inset-0 rounded-full pointer-events-none"
-                          style={{
-                            background:
-                              'conic-gradient(from 35deg, transparent 0deg, rgba(255,255,255,0.18) 28deg, transparent 60deg, transparent 180deg, rgba(255,255,255,0.12) 215deg, transparent 250deg)',
-                          }}
-                        />
-                        <div
-                          className="relative z-10 w-14 h-14 rounded-full border-2 border-black/50 flex items-center justify-center shadow-[inset_0_2px_6px_rgba(0,0,0,0.5)]"
-                          style={{ backgroundColor: selectedAlbum.labelColor }}
-                        >
-                          <div className="w-9 h-9 rounded-full border border-white/25 flex items-center justify-center">
-                            <div className="w-3.5 h-3.5 rounded-full bg-[#0E1116] border border-white/50 shadow-inner" />
-                          </div>
-                        </div>
-                      </div>
+          {/* Right: Vinyl Shelf + Active Album Tracklist & Offline Audio Binding */}
+          <div className="flex flex-col gap-3">
+            {/* Create Vinyl Bar */}
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900/50 p-2.5">
+              <input
+                type="text"
+                value={newAlbumTitle}
+                onChange={(e) => setNewAlbumTitle(e.target.value)}
+                placeholder="Nome do novo disco de vinil..."
+                className="min-w-[160px] flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs"
+              />
+              <input
+                type="text"
+                value={newAlbumArtist}
+                onChange={(e) => setNewAlbumArtist(e.target.value)}
+                placeholder="Artista"
+                className="w-36 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs"
+              />
+              <button
+                type="button"
+                onClick={handleCreateVinyl}
+                className="flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Novo Vinil
+              </button>
+            </div>
 
-                      {/* Sleek SVG Tonearm (rotates 22deg onto vinyl when playing, 0deg at rest) */}
-                      <div className="absolute right-1.5 top-2 z-20">
-                        <VinylTonearmSvg playing={deckPlaying} size="lg" />
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5 min-w-0">
-                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono uppercase tracking-wider bg-[#EC4899]/15 text-[#F472B6] border border-[#EC4899]/30">
-                        {deckPlaying ? 'Agulha no Vinil · 33 RPM' : 'Toca-Discos em Repouso'}
-                      </span>
-                      <h3 className="text-base font-semibold text-white truncate">
-                        {selectedAlbum.title}
-                      </h3>
-                      <p className="text-xs text-[var(--cg-ink-muted)] truncate">
-                        {selectedAlbum.artist} · {selectedAlbum.genre} · {deckTracks.length}{' '}
-                        {deckTracks.length === 1 ? 'faixa' : 'faixas'}
-                      </p>
-                      {deckPlaying && currentPlayingTrack && (
-                        <p className="text-xs text-[#F472B6] font-medium truncate">
-                          Tocando agora: {currentPlayingTrack.title}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
+            {/* Shelf Cards with Vinyl Peeking Out */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {data.albums.map((album) => {
+                const isSelected = activeAlbum?.id === album.id;
+                const isThisPlaying = isSelected && isPlaying;
+                return (
+                  <div
+                    key={album.id}
                     onClick={() => {
-                      if (deckPlaying) {
-                        togglePlayPause();
-                      } else if (
-                        currentPlayingTrack?.albumId === selectedAlbum.id &&
-                        activeAudioUrl
-                      ) {
-                        togglePlayPause();
-                      } else if (deckTracks[0]) {
-                        void playTrack(deckTracks[0]);
-                      } else {
-                        onNotify('Adicione ou importe faixas neste disco antes de tocar.');
+                      setActiveVinylId(album.id);
+                      setCurrentTrackIndex(0);
+                    }}
+                    onDragOver={(e: DragEvent<HTMLDivElement>) => {
+                      e.preventDefault();
+                      setDragOverAlbumId(album.id);
+                    }}
+                    onDragLeave={() => setDragOverAlbumId(null)}
+                    onDrop={(e: DragEvent<HTMLDivElement>) => {
+                      e.preventDefault();
+                      setDragOverAlbumId(null);
+                      if (e.dataTransfer.files?.length) {
+                        void bindOfflineFilesToAlbum(album.id, e.dataTransfer.files);
                       }
                     }}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#EC4899] hover:bg-[#DB2777] text-white text-xs font-semibold shadow-lg cursor-pointer shrink-0 transition-colors"
-                  >
-                    {deckPlaying ? (
-                      <>
-                        <Pause className="w-4 h-4" />
-                        <span>Pausar Vinil</span>
-                      </>
-                    ) : (
-                      <>
-                        <Play className="w-4 h-4" />
-                        <span>Tocar Vinil</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              );
-            })()}
-
-            {/* Vinyl Disc Shelf */}
-            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {data.albums.map((alb) => {
-                const active = !selectedPlaylist && selectedAlbum?.id === alb.id;
-                const isThisAlbumPlaying =
-                  isPlaying && currentPlayingTrack?.albumId === alb.id;
-                const count = data.tracks.filter((t) => t.albumId === alb.id).length;
-                return (
-                  <button
-                    key={alb.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedPlaylistId(null);
-                      setSelectedAlbumId(alb.id);
-                    }}
-                    onContextMenu={(e) => openAlbumContextMenu(e, alb)}
-                    className={`group text-left rounded-2xl border p-4 transition-all cursor-pointer ${
-                      active
-                        ? 'border-[#EC4899] bg-[var(--cg-surface)] shadow-lg'
-                        : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)]'
+                    className={`group relative flex cursor-pointer items-center gap-3 rounded-xl border p-2.5 transition ${
+                      dragOverAlbumId === album.id
+                        ? 'border-amber-400 bg-amber-500/10'
+                        : isSelected
+                          ? 'border-indigo-500/70 bg-indigo-500/10'
+                          : 'border-zinc-800 bg-zinc-900/50 hover:border-zinc-700'
                     }`}
                   >
-                    {/* Vinyl record graphic with anisotropic light sheen + SVG tonearm */}
-                    <div className="relative mx-auto w-36 h-32 mb-3 flex items-center justify-center">
+                    {/* Album sleeve with vinyl peeking out */}
+                    <div className="relative h-16 w-20 shrink-0">
                       <div
-                        className={`relative w-28 h-28 rounded-full shadow-[0_12px_28px_rgba(0,0,0,0.55)] border border-white/15 flex items-center justify-center transition-transform overflow-hidden ${
-                          isThisAlbumPlaying ? 'animate-spin' : 'group-hover:rotate-12'
-                        }`}
+                        className="absolute top-1 right-0 h-14 w-14 rounded-full border border-zinc-700 transition-transform group-hover:translate-x-1"
                         style={{
-                          animationDuration: isThisAlbumPlaying ? '4s' : undefined,
-                          background: `repeating-radial-gradient(circle at center, ${alb.vinylColor} 0px, ${alb.vinylColor} 2.5px, rgba(255,255,255,0.07) 3.2px, ${alb.vinylColor} 5px)`,
+                          background: `radial-gradient(circle, ${album.labelColor} 0%, ${album.labelColor} 28%, ${album.vinylColor} 30%, #09090b 100%)`,
                         }}
-                      >
-                        <div
-                          aria-hidden="true"
-                          className="absolute inset-0 rounded-full pointer-events-none"
-                          style={{
-                            background:
-                              'conic-gradient(from 35deg, transparent 0deg, rgba(255,255,255,0.16) 28deg, transparent 60deg, transparent 180deg, rgba(255,255,255,0.12) 215deg, transparent 250deg)',
+                      />
+                      <div className="relative z-10 flex h-16 w-16 items-center justify-center overflow-hidden rounded-md border border-zinc-700 bg-zinc-950 shadow-md">
+                        {album.coverUrl ? (
+                          <img src={album.coverUrl} alt={album.title} className="h-full w-full object-cover" />
+                        ) : (
+                          <Disc3 className="h-6 w-6 text-zinc-500" />
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs font-bold text-zinc-100">{album.title}</div>
+                      <div className="truncate text-[11px] text-zinc-400">{album.artist}</div>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void togglePlayPause(album.id, isSelected ? currentTrackIndex : 0);
                           }}
-                        />
-                        <div
-                          className="relative z-10 w-11 h-11 rounded-full border-2 border-black/50 flex items-center justify-center shadow-[inset_0_2px_6px_rgba(0,0,0,0.45)]"
-                          style={{ backgroundColor: alb.labelColor }}
+                          className={`flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-semibold ${
+                            isThisPlaying
+                              ? 'bg-rose-600 text-white'
+                              : 'bg-amber-500 text-zinc-950 hover:bg-amber-400'
+                          }`}
                         >
-                          <div className="w-7 h-7 rounded-full border border-white/20 flex items-center justify-center">
-                            <div className="w-3 h-3 rounded-full bg-[#0E1116] border border-white/40 shadow-inner" />
-                          </div>
-                        </div>
+                          {isThisPlaying ? <Pause className="h-2.5 w-2.5" /> : <Play className="h-2.5 w-2.5" />}
+                          {isThisPlaying ? 'Parar' : 'Tocar'}
+                        </button>
+                        <label
+                          onClick={(e) => e.stopPropagation()}
+                          className="flex cursor-pointer items-center gap-1 rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-300 hover:bg-zinc-800"
+                          title="Vincular arquivos .mp3/.wav/.ogg offline"
+                        >
+                          <Upload className="h-2.5 w-2.5" />
+                          Offline
+                          <input
+                            type="file"
+                            accept="audio/*,.mp3,.wav,.ogg"
+                            multiple
+                            className="hidden"
+                            onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                              if (e.target.files?.length) {
+                                void bindOfflineFilesToAlbum(album.id, e.target.files);
+                              }
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
                       </div>
-                      <div className="absolute -right-1 top-1 z-20">
-                        <VinylTonearmSvg playing={isThisAlbumPlaying} size="sm" />
-                      </div>
                     </div>
-                    <div className="text-sm font-semibold text-[var(--cg-ink)] truncate">
-                      {alb.title}
-                    </div>
-                    <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
-                      {alb.artist} · {count} {count === 1 ? 'faixa' : 'faixas'}
-                    </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>
 
-            {/* Playlists + Tracklist */}
-            <div className="grid lg:grid-cols-[260px_1fr] gap-5">
-              {/* Playlists column */}
-              <aside className="rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-4 space-y-3">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[var(--cg-ink)]">
-                  <ListMusic className="w-4 h-4 text-[#1DB954]" />
-                  Playlists (Estilo Spotify)
-                </div>
-                <div className="space-y-1">
-                  {data.playlists.map((pl) => (
-                    <button
-                      key={pl.id}
-                      type="button"
-                      onClick={() => setSelectedPlaylistId(pl.id)}
-                      className={`w-full text-left px-3 py-2 rounded-lg text-xs flex items-center justify-between ${
-                        selectedPlaylistId === pl.id
-                          ? 'bg-[#1DB954]/15 text-[#4ADE80] font-medium'
-                          : 'text-[var(--cg-ink-muted)] hover:bg-[var(--cg-surface-soft)] hover:text-[var(--cg-ink)]'
-                      }`}
-                    >
-                      <span className="truncate">{pl.name}</span>
-                      <span className="font-mono text-[10px] opacity-75">{pl.trackIds.length}</span>
-                    </button>
-                  ))}
-                </div>
-                <div className="flex items-center gap-1.5 pt-2 border-t border-[var(--cg-border)]">
-                  <input
-                    type="text"
-                    value={newPlaylistName}
-                    onChange={(e) => setNewPlaylistName(e.target.value)}
-                    placeholder="Nova playlist..."
-                    className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!newPlaylistName.trim()) return;
-                      const created = {
-                        id: generateId('pl'),
-                        name: newPlaylistName.trim(),
-                        trackIds: [],
-                        createdAt: new Date().toISOString(),
-                      };
-                      onUpdateData((prev) => ({
-                        ...prev,
-                        playlists: [...prev.playlists, created],
-                      }));
-                      setSelectedPlaylistId(created.id);
-                      setNewPlaylistName('');
-                    }}
-                    className="p-1.5 rounded-lg bg-[var(--cg-accent)] text-white"
-                    aria-label="Criar playlist"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </aside>
-
-              {/* Tracklist */}
-              <div className="rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-5 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-base font-semibold text-[var(--cg-ink)]">
-                      {selectedPlaylist
-                        ? `Playlist: ${selectedPlaylist.name}`
-                        : selectedAlbum?.title || 'Todas as faixas'}
-                    </h3>
-                    <p className="text-xs text-[var(--cg-ink-muted)]">
-                      {selectedPlaylist
-                        ? `${displayedTracks.length} faixa(s) na fila`
-                        : `${selectedAlbum?.artist || ''} · ${selectedAlbum?.genre || ''}`}
-                    </p>
-                  </div>
+            {/* Active Album Tracklist & Offline Dropzone */}
+            {activeAlbum && (
+              <div className="flex flex-col gap-2 rounded-xl border border-zinc-800 bg-zinc-950/70 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2">
+                  <span className="text-xs font-semibold text-zinc-200">
+                    Faixas de "{activeAlbum.title}" ({activeAlbumTracks.length})
+                  </span>
+                  <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/25">
+                    <Upload className="h-3.5 w-3.5" />
+                    Vincular Áudios Offline (.mp3/.wav/.ogg)
+                    <input
+                      type="file"
+                      accept="audio/*,.mp3,.wav,.ogg"
+                      multiple
+                      className="hidden"
+                      onChange={(e) => {
+                        if (e.target.files?.length) {
+                          void bindOfflineFilesToAlbum(activeAlbum.id, e.target.files);
+                        }
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
                 </div>
 
-                {displayedTracks.length === 0 ? (
-                  <div className="py-10 text-center text-xs text-[var(--cg-ink-muted)]">
-                    Nenhuma faixa neste disco ainda. Crie no Estúdio, importe MP3/WAV ou conecte faixas do Spotify / YouTube Music.
+                {activeAlbumTracks.length === 0 ? (
+                  <div className="py-4 text-center text-xs text-zinc-500">
+                    Arraste arquivos .mp3/.wav/.ogg sobre o disco ou clique em "Vincular Áudios Offline".
                   </div>
                 ) : (
-                  <div className="divide-y divide-[var(--cg-border)]">
-                    {displayedTracks.map((trk, idx) => {
-                      const active = playingTrackId === trk.id;
+                  <div className="flex flex-col gap-1">
+                    {activeAlbumTracks.map((trk, idx) => {
+                      const isCur = idx === currentTrackIndex && activeAlbum.id === activeVinylId;
                       return (
                         <div
                           key={trk.id}
-                          onContextMenu={(e) => openTrackContextMenu(e, trk)}
-                          className={`py-2.5 px-2 flex items-center justify-between gap-3 rounded-lg transition-colors ${
-                            active ? 'bg-[#EC4899]/10' : 'hover:bg-[var(--cg-surface-soft)]'
+                          onClick={() => void togglePlayPause(activeAlbum.id, idx)}
+                          className={`flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition ${
+                            isCur
+                              ? 'bg-indigo-600/25 text-indigo-100'
+                              : 'hover:bg-zinc-900 text-zinc-300'
                           }`}
                         >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <button
-                              type="button"
-                              onClick={() => void playTrack(trk)}
-                              className="w-8 h-8 rounded-full bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] flex items-center justify-center text-[var(--cg-ink)] hover:border-[#EC4899] shrink-0"
-                              aria-label={`Tocar ${trk.title}`}
-                            >
-                              {active && isPlaying ? (
-                                <Pause className="w-3.5 h-3.5 text-[#EC4899]" />
-                              ) : (
-                                <Play className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold text-[var(--cg-ink)] truncate">
-                                {idx + 1}. {trk.title}
-                              </div>
-                              <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
-                                {trk.artist} ·{' '}
-                                {trk.source === 'spotify'
-                                  ? 'Spotify'
-                                  : trk.source === 'youtube_music'
-                                  ? 'YouTube Music'
-                                  : trk.source === 'estudio'
-                                  ? 'Estúdio O-Dirã'
-                                  : 'Arquivo local'}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            {data.playlists[0] && (
-                              <button
-                                type="button"
-                                title="Adicionar à playlist"
-                                onClick={() => {
-                                  const targetPlId = selectedPlaylistId || data.playlists[0].id;
-                                  onUpdateData((prev) => ({
-                                    ...prev,
-                                    playlists: prev.playlists.map((p) =>
-                                      p.id === targetPlId && !p.trackIds.includes(trk.id)
-                                        ? { ...p, trackIds: [...p.trackIds, trk.id] }
-                                        : p
-                                    ),
-                                  }));
-                                  onNotify('Faixa adicionada à playlist.');
-                                }}
-                                className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[#4ADE80]"
-                              >
-                                <Heart className="w-3.5 h-3.5" />
-                              </button>
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="w-5 font-mono text-[10px] text-zinc-500">{idx + 1}.</span>
+                            <span className="truncate font-medium">{trk.title}</span>
+                            {trk.blobId && (
+                              <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] text-emerald-300">
+                                Offline
+                              </span>
                             )}
-                            <button
-                              type="button"
-                              title="Remover faixa"
-                              onClick={() => {
-                                if (trk.blobId) void deleteBlob(trk.blobId);
-                                onUpdateData((prev) => ({
-                                  ...prev,
-                                  tracks: prev.tracks.filter((t) => t.id !== trk.id),
-                                  albums: prev.albums.map((a) => ({
-                                    ...a,
-                                    trackIds: a.trackIds.filter((id) => id !== trk.id),
-                                  })),
-                                  playlists: prev.playlists.map((p) => ({
-                                    ...p,
-                                    trackIds: p.trackIds.filter((id) => id !== trk.id),
-                                  })),
-                                }));
-                              }}
-                              className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {trk.source === 'spotify' && !trk.blobId && (
+                              <span className="rounded bg-green-500/20 px-1.5 py-0.5 text-[9px] text-green-300">
+                                Spotify SDK
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {isCur && isPlaying && (
+                              <span className="flex h-3 items-end gap-0.5">
+                                <span className="h-2 w-0.5 animate-pulse bg-amber-400" />
+                                <span className="h-3 w-0.5 animate-pulse bg-amber-400" />
+                                <span className="h-1.5 w-0.5 animate-pulse bg-amber-400" />
+                              </span>
+                            )}
+                            <span className="font-mono text-[10px] text-zinc-500">
+                              {trk.duration ? formatTime(trk.duration) : '--:--'}
+                            </span>
                           </div>
                         </div>
                       );
@@ -2929,375 +1220,368 @@ export function MusicModuleView({
                   </div>
                 )}
               </div>
-            </div>
+            )}
           </div>
-        )}
+        </div>
+      )}
 
-        {activeTool === 'sfx_pasta' && (
-          <div className="max-w-6xl mx-auto p-4 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <AccessibleTooltip
-                title="Pastas & Efeitos Sonoros"
-                content="Organize efeitos sonoros em pastas ou soltos e escolha um ícone para cada áudio."
-                side="bottom"
-              >
-                <h2 className="text-base font-semibold text-[var(--cg-ink)] cursor-default">
-                  Pastas &amp; Efeitos Sonoros
-                </h2>
-              </AccessibleTooltip>
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="text"
-                  value={newSfxFolderName}
-                  onChange={(e) => setNewSfxFolderName(e.target.value)}
-                  placeholder="Nova pasta SFX..."
-                  className="h-9 px-3 text-xs rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)] w-40"
-                />
+      {/* ==================== TAB 3: SPOTIFY PREMIUM PKCE (ZERO IFRAME) ==================== */}
+      {activeTool === 'streaming' && (
+        <div className="flex flex-col gap-3 rounded-xl border border-zinc-800 bg-zinc-950/80 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2">
+            <div>
+              <div className="text-sm font-bold text-emerald-400">
+                Spotify Premium · OAuth 2.0 PKCE + Web Playback SDK
+              </div>
+              <div className="text-[11px] text-zinc-400">
+                Sem iframe. Suas músicas tocam diretamente na vitrola "O-DIRÃ Vitrola".
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <input
+                type="text"
+                value={spotifyClientId}
+                onChange={(e) => setSpotifyClientId(e.target.value)}
+                placeholder="Spotify Client ID"
+                className="w-48 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs"
+              />
+              {spotifyConnected ? (
                 <button
                   type="button"
                   onClick={() => {
-                    if (!newSfxFolderName.trim()) return;
-                    const f = {
-                      id: generateId('sf'),
-                      name: newSfxFolderName.trim(),
-                      parentId: null,
-                      color: '#38BDF8',
-                      createdAt: new Date().toISOString(),
-                    };
-                    onUpdateData((prev) => ({
-                      ...prev,
-                      sfxFolders: [...prev.sfxFolders, f],
-                    }));
-                    setActiveSfxFolderId(f.id);
-                    setNewSfxFolderName('');
+                    disconnectSpotifySession();
+                    setSpotifyConnected(false);
+                    onNotify('Sessão Spotify desconectada.');
                   }}
-                  className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
+                  className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-500/25"
                 >
-                  <FolderPlus className="w-3.5 h-3.5" />
-                  Criar pasta
+                  Desconectar
                 </button>
+              ) : (
                 <button
                   type="button"
-                  onClick={() => sfxUploadInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-medium rounded-lg bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)] cursor-pointer"
+                  onClick={() => void handleConnectSpotify()}
+                  className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
                 >
-                  <Upload className="w-3.5 h-3.5" />
-                  Importar SFX
+                  Conectar Spotify Premium para tocar na vitrola
                 </button>
+              )}
+            </div>
+          </div>
+
+          {spotifyConnected && (
+            <>
+              <div className="flex items-center gap-2">
                 <input
-                  ref={sfxUploadInputRef}
-                  type="file"
-                  accept="audio/*"
-                  multiple
-                  className="hidden"
-                  onChange={(e) => {
-                    void handleUploadSfxFiles(e.target.files);
-                    e.target.value = '';
-                  }}
+                  type="text"
+                  value={spotifyQuery}
+                  onChange={(e) => setSpotifyQuery(e.target.value)}
+                  placeholder="Filtrar seus Álbuns Salvos e Playlists..."
+                  className="flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs"
                 />
-              </div>
-            </div>
-
-            {/* Folder bar */}
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setActiveSfxFolderId('todas')}
-                className={`px-3 py-1.5 text-xs rounded-lg border ${
-                  activeSfxFolderId === 'todas'
-                    ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
-                    : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)]'
-                }`}
-              >
-                Todos ({data.sfxItems.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveSfxFolderId(null)}
-                className={`px-3 py-1.5 text-xs rounded-lg border ${
-                  activeSfxFolderId === null
-                    ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
-                    : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)]'
-                }`}
-              >
-                Soltos (sem pasta)
-              </button>
-              {data.sfxFolders.map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setActiveSfxFolderId(f.id)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border ${
-                    activeSfxFolderId === f.id
-                      ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
-                      : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)]'
-                  }`}
-                >
-                  <Folder className="w-3.5 h-3.5" style={{ color: f.color }} />
-                  <span>{f.name}</span>
-                </button>
-              ))}
-            </div>
-
-            {filteredSfxItems.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-[var(--cg-border)] py-14 text-center space-y-2">
-                <p className="text-sm text-[var(--cg-ink-muted)]">
-                  Nenhum efeito sonoro nesta pasta ainda.
-                </p>
                 <button
                   type="button"
-                  onClick={() => onChangeTool('banco_sfx')}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg bg-[var(--cg-accent)] text-white"
+                  disabled={loadingSpotifyLib}
+                  onClick={() => void handleLoadSpotifyLibrary()}
+                  className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
                 >
-                  <Wand2 className="w-3.5 h-3.5" />
-                  Explorar Banco de SFX Online
+                  <Search className="h-3.5 w-3.5" />
+                  {loadingSpotifyLib ? 'Carregando...' : 'Carregar Biblioteca'}
                 </button>
               </div>
-            ) : (
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                {filteredSfxItems.map((sfx) => (
-                  <div
-                    key={sfx.id}
-                    className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-4 space-y-3"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditingIconSfxId((cur) => (cur === sfx.id ? null : sfx.id))
-                        }
-                        title="Trocar ícone deste SFX"
-                        className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border border-white/10 hover:scale-105 transition-transform"
-                        style={{ backgroundColor: `${sfx.color}22`, color: sfx.color }}
-                      >
-                        {renderSfxGlyph(sfx.iconId, 'w-5 h-5')}
-                      </button>
 
-                      <div className="flex-1 min-w-0">
-                        <div className="text-sm font-semibold text-[var(--cg-ink)] truncate">
-                          {sfx.name}
-                        </div>
-                        <div className="text-[11px] text-[var(--cg-ink-muted)]">
-                          {sfx.category} · {sfx.duration.toFixed(1)}s
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {/* Saved Albums */}
+                <div className="flex flex-col gap-2 rounded-lg border border-zinc-800 bg-zinc-900/40 p-2.5">
+                  <div className="text-xs font-semibold text-zinc-200">
+                    Álbuns Salvos ({savedAlbums.length})
+                  </div>
+                  {savedAlbums.map((alb) => (
+                    <div key={alb.id} className="flex items-center justify-between gap-2 rounded-lg bg-zinc-950/70 p-2 text-xs">
+                      <div className="flex min-w-0 items-center gap-2">
+                        {alb.coverUrl && <img src={alb.coverUrl} alt={alb.name} className="h-9 w-9 rounded object-cover" />}
+                        <div className="min-w-0">
+                          <div className="truncate font-medium">{alb.name}</div>
+                          <div className="truncate text-[10px] text-zinc-400">{alb.artist}</div>
                         </div>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const { album, tracks } = spotifyAlbumToVinyl(alb);
+                          onUpdateData((prev) => ({
+                            ...prev,
+                            albums: [album, ...prev.albums],
+                            tracks: [...prev.tracks, ...tracks],
+                          }));
+                          setActiveVinylId(album.id);
+                          onChangeTool('albuns');
+                          onNotify(`Álbum "${album.title}" importado como Vinil!`);
+                        }}
+                        className="shrink-0 rounded bg-emerald-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-emerald-500"
+                      >
+                        Importar Vinil
+                      </button>
+                    </div>
+                  ))}
+                </div>
 
+                {/* User Playlists */}
+                <div className="flex flex-col gap-2 rounded-lg border border-zinc-800 bg-zinc-900/40 p-2.5">
+                  <div className="text-xs font-semibold text-zinc-200">
+                    Playlists ({userPlaylists.length})
+                  </div>
+                  {userPlaylists.map((pl) => (
+                    <div key={pl.id} className="flex items-center justify-between gap-2 rounded-lg bg-zinc-950/70 p-2 text-xs">
+                      <div className="flex min-w-0 items-center gap-2">
+                        {pl.coverUrl && <img src={pl.coverUrl} alt={pl.name} className="h-9 w-9 rounded object-cover" />}
+                        <div className="min-w-0">
+                          <div className="truncate font-medium">{pl.name}</div>
+                          <div className="truncate text-[10px] text-zinc-400">
+                            {pl.owner} · {pl.trackCount} faixas
+                          </div>
+                        </div>
+                      </div>
                       <button
                         type="button"
                         onClick={async () => {
-                          let blob = sfx.blobId ? await getBlob(sfx.blobId) : null;
-                          if (!blob && sfx.driveFileId && hasDriveConnection()) {
-                            blob = await downloadMusicAudioFromDrive({
-                              driveFileId: sfx.driveFileId,
-                              blobId: sfx.blobId || `sfx_${sfx.id}`,
-                              fileName: `${sfx.name}.wav`,
-                            });
-                          }
-                          if (blob) playBlobOnce(blob);
-                        }}
-                        className="p-2 rounded-lg bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)]"
-                        aria-label={`Ouvir ${sfx.name}`}
-                      >
-                        <Play className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    {editingIconSfxId === sfx.id && (
-                      <div className="p-2 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] grid grid-cols-5 gap-1">
-                        {SFX_ICON_OPTIONS.map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            title={opt.label}
-                            onClick={() => {
-                              onUpdateData((prev) => ({
-                                ...prev,
-                                sfxItems: prev.sfxItems.map((it) =>
-                                  it.id === sfx.id
-                                    ? { ...it, iconId: opt.id, color: opt.color }
-                                    : it
-                                ),
-                              }));
-                              setEditingIconSfxId(null);
-                            }}
-                            className={`p-1.5 rounded flex items-center justify-center hover:bg-[var(--cg-surface-soft)] ${
-                              sfx.iconId === opt.id ? 'ring-1 ring-[var(--cg-accent)]' : ''
-                            }`}
-                            style={{ color: opt.color }}
-                          >
-                            {renderSfxGlyph(opt.id, 'w-4 h-4')}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--cg-border)]">
-                      <select
-                        value={sfx.folderId || ''}
-                        onChange={(e) => {
-                          const nextFolder = e.target.value || null;
-                          onUpdateData((prev) => ({
-                            ...prev,
-                            sfxItems: prev.sfxItems.map((it) =>
-                              it.id === sfx.id ? { ...it, folderId: nextFolder } : it
-                            ),
-                          }));
-                        }}
-                        aria-label={`Pasta de ${sfx.name}`}
-                        className="px-2 py-1 text-[11px] rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] max-w-[140px]"
-                      >
-                        <option value="">Sem pasta</option>
-                        {data.sfxFolders.map((f) => (
-                          <option key={f.id} value={f.id}>
-                            {f.name}
-                          </option>
-                        ))}
-                      </select>
-
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          title="Baixar áudio"
-                          onClick={async () => {
-                            let blob = sfx.blobId ? await getBlob(sfx.blobId) : null;
-                            if (!blob && sfx.driveFileId && hasDriveConnection()) {
-                              blob = await downloadMusicAudioFromDrive({
-                                driveFileId: sfx.driveFileId,
-                                blobId: sfx.blobId || `sfx_${sfx.id}`,
-                                fileName: `${sfx.name}.wav`,
-                              });
-                            }
-                            if (blob) triggerBlobDownload(`${sfx.name}.wav`, blob);
-                          }}
-                          className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          title="Excluir SFX"
-                          onClick={() => {
-                            if (sfx.blobId) void deleteBlob(sfx.blobId);
+                          try {
+                            const { album, tracks } = await fetchPlaylistAsVinyl(pl);
                             onUpdateData((prev) => ({
                               ...prev,
-                              sfxItems: prev.sfxItems.filter((it) => it.id !== sfx.id),
+                              albums: [album, ...prev.albums],
+                              tracks: [...prev.tracks, ...tracks],
                             }));
-                          }}
-                          className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                            setActiveVinylId(album.id);
+                            onChangeTool('albuns');
+                            onNotify(`Playlist "${album.title}" importada como Vinil!`);
+                          } catch (err: unknown) {
+                            onNotify(err instanceof Error ? err.message : 'Erro ao importar playlist.');
+                          }
+                        }}
+                        className="shrink-0 rounded bg-indigo-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-indigo-500"
+                      >
+                        Importar Vinil
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* ==================== TAB 4: BANCO DE SFX ONLINE ==================== */}
+      {activeTool === 'banco_sfx' && (
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap gap-1.5">
+            {SFX_CATEGORIES.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setSfxCategory(cat)}
+                className={`rounded-lg px-2.5 py-1 text-xs ${
+                  sfxCategory === cat
+                    ? 'bg-amber-500 font-semibold text-zinc-950'
+                    : 'border border-zinc-800 bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {filteredOnlineSfx.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-900/50 p-2.5"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <div className="rounded-lg bg-zinc-950 p-2 text-amber-400">
+                    {renderSfxGlyph(item.iconId, 'h-4 w-4')}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-semibold">{item.name}</div>
+                    <div className="truncate text-[10px] text-zinc-400">{item.category}</div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => void handlePreviewOnlineSfx(item)}
+                    className="rounded border border-zinc-700 bg-zinc-950 p-1.5 text-emerald-400 hover:bg-zinc-800"
+                    title="Ouvir SFX"
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const { blob, duration } = renderProceduralSfxWav(item.synthKind);
+                      void handleSaveSfxToLibrary({
+                        name: item.name,
+                        blob,
+                        duration,
+                        category: item.category,
+                        iconId: item.iconId,
+                      });
+                    }}
+                    className="rounded bg-indigo-600 px-2 py-1 text-[10px] font-medium text-white hover:bg-indigo-500"
+                  >
+                    Salvar
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap gap-2 border-t border-zinc-800 pt-2">
+            {SFX_DATABASE_PORTALS.map((portal) => (
+              <a
+                key={portal.url}
+                href={portal.url}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900/70 px-2.5 py-1 text-[11px] text-zinc-300 hover:border-indigo-500/50"
+              >
+                <ExternalLink className="h-3 w-3 text-indigo-400" />
+                {portal.name}
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== TAB 5: PASTAS DE SFX ==================== */}
+      {activeTool === 'sfx_pasta' && (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-[220px_1fr]">
+          <div className="flex flex-col gap-2 rounded-xl border border-zinc-800 bg-zinc-900/50 p-2.5">
+            <div className="flex items-center gap-1">
+              <input
+                type="text"
+                value={newFolderName}
+                onChange={(e) => setNewFolderName(e.target.value)}
+                placeholder="Nova pasta..."
+                className="min-w-0 flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const name = newFolderName.trim();
+                  if (!name) return;
+                  onUpdateData((prev) => ({
+                    ...prev,
+                    sfxFolders: [
+                      ...prev.sfxFolders,
+                      {
+                        id: generateId('sfxf'),
+                        name,
+                        parentId: null,
+                        color: '#6366f1',
+                        createdAt: new Date().toISOString(),
+                      },
+                    ],
+                  }));
+                  setNewFolderName('');
+                }}
+                className="rounded bg-indigo-600 p-1.5 text-white hover:bg-indigo-500"
+                title="Criar pasta"
+              >
+                <FolderPlus className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setSelectedFolderId(null)}
+              className={`rounded-lg px-2 py-1.5 text-left text-xs ${
+                selectedFolderId === null ? 'bg-indigo-600 text-white' : 'text-zinc-300 hover:bg-zinc-800'
+              }`}
+            >
+              Todos os SFX ({data.sfxItems.length})
+            </button>
+
+            {data.sfxFolders.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setSelectedFolderId(f.id)}
+                className={`flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-xs ${
+                  selectedFolderId === f.id ? 'bg-indigo-600 text-white' : 'text-zinc-300 hover:bg-zinc-800'
+                }`}
+              >
+                <Folder className="h-3.5 w-3.5" />
+                <span className="truncate">{f.name}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {filteredFolderSfx.map((sfx) => (
+              <div
+                key={sfx.id}
+                className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-900/50 p-2.5"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <div className="rounded-lg bg-zinc-950 p-2 text-indigo-400">
+                    {renderSfxGlyph(sfx.iconId, 'h-4 w-4')}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-semibold">{sfx.name}</div>
+                    <div className="text-[10px] text-zinc-400">
+                      {sfx.category} · {sfx.duration.toFixed(1)}s
                     </div>
                   </div>
-                ))}
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!sfx.blobId) return;
+                      const blob = await getBlob(sfx.blobId);
+                      if (!blob) return;
+                      const url = URL.createObjectURL(blob);
+                      const a = new Audio(url);
+                      a.onended = () => URL.revokeObjectURL(url);
+                      await a.play();
+                    }}
+                    className="rounded border border-zinc-700 bg-zinc-950 p-1.5 text-emerald-400 hover:bg-zinc-800"
+                    title="Tocar SFX"
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!sfx.blobId) return;
+                      const blob = await getBlob(sfx.blobId);
+                      if (blob) triggerBlobDownload(`${sfx.name}.wav`, blob);
+                    }}
+                    className="rounded border border-zinc-700 bg-zinc-950 p-1.5 text-zinc-300 hover:bg-zinc-800"
+                    title="Baixar .WAV"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (sfx.blobId) await deleteBlob(sfx.blobId);
+                      onUpdateData((prev) => ({
+                        ...prev,
+                        sfxItems: prev.sfxItems.filter((i) => i.id !== sfx.id),
+                      }));
+                    }}
+                    className="rounded border border-zinc-700 bg-zinc-950 p-1.5 text-rose-400 hover:bg-zinc-800"
+                    title="Remover SFX"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
-            )}
+            ))}
           </div>
-        )}
-      </div>
-
-      {/* Persistent Spotify-like Bottom Audio Player Bar */}
-      {(currentPlayingTrack || activeEmbedUrl) && (
-        <div className="border-t border-[var(--cg-border)] bg-[#0E1116] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <audio
-            ref={audioElRef}
-            src={activeAudioUrl || undefined}
-            onTimeUpdate={(e) => setProgressSec(e.currentTarget.currentTime)}
-            onLoadedMetadata={(e) => setDurationSec(e.currentTarget.duration || 0)}
-            onEnded={() => setIsPlaying(false)}
-          />
-
-          <div className="flex items-center gap-3 min-w-0">
-            <div
-              className={`w-9 h-9 rounded-full bg-[#111827] border border-[#EC4899]/60 flex items-center justify-center shrink-0 ${
-                isPlaying ? 'animate-spin' : ''
-              }`}
-              style={{ animationDuration: '4s' }}
-            >
-              <Disc3 className="w-4 h-4 text-[#EC4899]" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-white truncate">
-                {currentPlayingTrack?.title || 'Player'}
-              </div>
-              <div className="text-[11px] text-[#94A3B8] truncate">
-                {currentPlayingTrack?.artist || ''}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => stepQueue(-1)}
-              className="p-1.5 text-[#94A3B8] hover:text-white"
-              aria-label="Faixa anterior"
-            >
-              <SkipBack className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={togglePlayPause}
-              className="w-8 h-8 rounded-full bg-white text-black flex items-center justify-center hover:scale-105 transition-transform"
-              aria-label={isPlaying ? 'Pausar' : 'Tocar'}
-            >
-              {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => stepQueue(1)}
-              className="p-1.5 text-[#94A3B8] hover:text-white"
-              aria-label="Próxima faixa"
-            >
-              <SkipForward className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                audioElRef.current?.pause();
-                setIsPlaying(false);
-                setPlayingTrackId(null);
-                setActiveEmbedUrl(null);
-              }}
-              className="p-1.5 text-[#94A3B8] hover:text-white"
-              aria-label="Parar reprodução"
-            >
-              <Square className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {activeAudioUrl && durationSec > 0 && (
-            <div className="flex items-center gap-2 text-[11px] font-mono text-[#94A3B8] min-w-[160px]">
-              <span>{Math.floor(progressSec)}s</span>
-              <input
-                type="range"
-                min={0}
-                max={durationSec}
-                value={progressSec}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  setProgressSec(val);
-                  if (audioElRef.current) audioElRef.current.currentTime = val;
-                }}
-                className="w-28 accent-[#EC4899]"
-              />
-              <span>{Math.floor(durationSec)}s</span>
-            </div>
-          )}
-
-          {activeEmbedUrl && (
-            <div className="w-full pt-1">
-              <iframe
-                src={activeEmbedUrl}
-                title="Stream ativo"
-                width="100%"
-                height="80"
-                allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-                className="rounded-lg border border-[var(--cg-border)]"
-              />
-            </div>
-          )}
         </div>
       )}
     </div>

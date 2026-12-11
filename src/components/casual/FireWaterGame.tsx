@@ -13,7 +13,10 @@ import {
   VolumeX,
   ChevronRight,
   Shuffle,
+  Swords,
+  Zap,
 } from 'lucide-react';
+import { AccessibleTooltip } from '../ui';
 import {
   ALL_FIRE_WATER_LEVELS,
   calculateFireWaterStars,
@@ -265,6 +268,42 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
   const activeSoloRef = useRef<'fire' | 'water'>('fire');
   const clearedRef = useRef(levelsCleared);
   const onRecordLevelClearedRef = useRef(onRecordLevelCleared);
+  const [sabotageMode, setSabotageMode] = useState(false);
+  const sabotageModeRef = useRef(false);
+  const [sabotageWinner, setSabotageWinner] = useState<'fire' | 'water' | null>(null);
+  const [powerHud, setPowerHud] = useState({ fireCd: 0, waterCd: 0, bubbleActive: false });
+  const powersRef = useRef({
+    fireDashCd: 0,
+    waterBubbleCd: 0,
+    waterBubbleTimer: 0,
+    sabotageSlowFire: 0,
+    sabotageSlowWater: 0,
+    crystalX: FW_WIDTH / 2,
+    crystalY: 120,
+  });
+
+  useEffect(() => {
+    sabotageModeRef.current = sabotageMode;
+  }, [sabotageMode]);
+
+  const triggerFireDash = useCallback(() => {
+    const p = powersRef.current;
+    if (p.fireDashCd > 0 || uiPhaseRef.current !== 'playing') return;
+    const hero = stateRef.current.fire;
+    const dir = hero.facing < 0 ? -1 : 1;
+    hero.x = Math.max(20, Math.min(FW_WIDTH - hero.w - 20, hero.x + dir * 86));
+    hero.vx = dir * 240;
+    p.fireDashCd = 4.0;
+    casualSfx.jump();
+  }, []);
+
+  const triggerWaterBubble = useCallback(() => {
+    const p = powersRef.current;
+    if (p.waterBubbleCd > 0 || uiPhaseRef.current !== 'playing') return;
+    p.waterBubbleTimer = 3.5;
+    p.waterBubbleCd = 5.0;
+    casualSfx.match();
+  }, []);
 
   useEffect(() => {
     uiPhaseRef.current = uiPhase;
@@ -807,6 +846,53 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
       drawHeroSprite(ctx, st.water, time, soloModeRef.current && activeSoloRef.current === 'water');
       drawHeroSprite(ctx, st.fire, time, soloModeRef.current && activeSoloRef.current === 'fire');
 
+      // Elemental Power & Sabotage Mode overlays
+      const pw = powersRef.current;
+      if (pw.waterBubbleTimer > 0) {
+        const bx = st.water.x + st.water.w / 2;
+        const by = st.water.y + st.water.h + 4;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.9)';
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(bx, by, 20, 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (pw.sabotageSlowFire > 0) {
+        ctx.strokeStyle = '#E879F9';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(st.fire.x + st.fire.w / 2, st.fire.y + st.fire.h / 2, 22, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (pw.sabotageSlowWater > 0) {
+        ctx.strokeStyle = '#E879F9';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(st.water.x + st.water.w / 2, st.water.y + st.water.h / 2, 22, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (sabotageModeRef.current) {
+        const cx = pw.crystalX;
+        const cy = pw.crystalY + Math.sin(time * 4) * 5;
+        ctx.save();
+        ctx.fillStyle = '#F0ABFC';
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 16);
+        ctx.lineTo(cx + 12, cy);
+        ctx.lineTo(cx, cy + 16);
+        ctx.lineTo(cx - 12, cy);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // 11. Pooled Particles
       for (const p of particles) {
         if (!p.active) continue;
@@ -862,7 +948,74 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
         fireJumpEdge = false;
         waterJumpEdge = false;
 
+        // Elemental Power hotkeys (Fire: ArrowDown/ShiftRight, Water: KeyS/KeyE)
+        const pw = powersRef.current;
+        pw.fireDashCd = Math.max(0, pw.fireDashCd - dt);
+        pw.waterBubbleCd = Math.max(0, pw.waterBubbleCd - dt);
+        pw.waterBubbleTimer = Math.max(0, pw.waterBubbleTimer - dt);
+        pw.sabotageSlowFire = Math.max(0, pw.sabotageSlowFire - dt);
+        pw.sabotageSlowWater = Math.max(0, pw.sabotageSlowWater - dt);
+
+        if ((heldKeys.has('ArrowDown') || heldKeys.has('ShiftRight')) && pw.fireDashCd <= 0) {
+          triggerFireDash();
+        }
+        if ((heldKeys.has('KeyS') || heldKeys.has('KeyE')) && pw.waterBubbleCd <= 0) {
+          triggerWaterBubble();
+        }
+
+        // Apply Sabotage slow debuff if opponent flipped a lever
+        if (pw.sabotageSlowFire > 0) {
+          stateRef.current.fire.vx *= 0.45;
+        }
+        if (pw.sabotageSlowWater > 0) {
+          stateRef.current.water.vx *= 0.45;
+        }
+
+        // Bolha Flutuante: protect Water over acid puddles
+        if (pw.waterBubbleTimer > 0) {
+          const wHero = stateRef.current.water;
+          for (const hz of stateRef.current.hazards) {
+            if (hz.kind !== 'acid') continue;
+            if (
+              wHero.x + wHero.w > hz.x - 6 &&
+              wHero.x < hz.x + hz.w + 6 &&
+              wHero.y + wHero.h >= hz.y - 14 &&
+              wHero.y <= hz.y + hz.h
+            ) {
+              wHero.y = hz.y - wHero.h - 14;
+              if (wHero.vy > 0) wHero.vy = -40;
+            }
+          }
+        }
+
         const st = stepFireWaterState(stateRef.current, input, dt);
+
+        // Sabotage Mode: lever flips slow opponent; touching Central Crystal wins immediately
+        if (sabotageModeRef.current) {
+          if (st.events.includes('switch')) {
+            const dFire = Math.min(
+              ...st.levers.map((l) => Math.hypot(st.fire.x - l.x, st.fire.y - l.y)),
+              999
+            );
+            const dWater = Math.min(
+              ...st.levers.map((l) => Math.hypot(st.water.x - l.x, st.water.y - l.y)),
+              999
+            );
+            if (dFire < dWater) {
+              pw.sabotageSlowWater = 2.5;
+            } else {
+              pw.sabotageSlowFire = 2.5;
+            }
+          }
+          const fireDist = Math.hypot(st.fire.x + st.fire.w / 2 - pw.crystalX, st.fire.y + st.fire.h / 2 - pw.crystalY);
+          const waterDist = Math.hypot(st.water.x + st.water.w / 2 - pw.crystalX, st.water.y + st.water.h / 2 - pw.crystalY);
+          if (fireDist < 28 || waterDist < 28) {
+            const winner: 'fire' | 'water' = fireDist < waterDist ? 'fire' : 'water';
+            setSabotageWinner(winner);
+            casualSfx.victory();
+            setUiPhase('victory');
+          }
+        }
         const didJump = st.events.includes('jump');
 
         // Lightweight water/lava splash particles when heroes walk or jump on their matching pools
@@ -1135,25 +1288,50 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
 
               <div className="mt-4 grid grid-cols-2 gap-2 text-left text-[11px] bg-black/35 rounded-xl p-3 border border-white/10">
                 <div className="text-orange-300">
-                  <strong>Fogo:</strong> Setas ← → ↑ · Imune à Lava
+                  <strong>Fogo:</strong> Setas ← → ↑ · <strong>↓ / Shift</strong> Dash Ígneo
                 </div>
                 <div className="text-sky-300">
-                  <strong>Água:</strong> W A D · Imune à Água
+                  <strong>Água:</strong> W A D · <strong>S / E</strong> Bolha Flutuante
                 </div>
               </div>
 
-              <div className="mt-4 flex gap-2">
+              <div className="mt-4 flex flex-wrap gap-2">
                 <button
                   data-start="true"
-                  onClick={() => startLevel(levelIdx)}
+                  onClick={() => {
+                    setSabotageMode(false);
+                    setSabotageWinner(null);
+                    startLevel(levelIdx);
+                  }}
                   className="flex-1 py-3 rounded-xl bg-gradient-to-r from-orange-500 to-sky-500 hover:brightness-110 text-zinc-950 font-black text-sm flex items-center justify-center gap-2 shadow-lg cursor-pointer"
                 >
                   <Play className="w-4 h-4 fill-current" />
                   JOGAR FASE {ALL_FIRE_WATER_LEVELS[levelIdx].id}
                 </button>
+                <AccessibleTooltip
+                  title="Modo Sabotagem (2P Competitivo)"
+                  content="Quem pegar o Cristal Central primeiro vence! Alavancas desaceleram o oponente."
+                  side="top"
+                >
+                  <button
+                    onClick={() => {
+                      setSabotageMode(true);
+                      setSabotageWinner(null);
+                      startLevel(levelIdx);
+                    }}
+                    className="px-3.5 py-3 rounded-xl bg-fuchsia-500 hover:bg-fuchsia-400 text-zinc-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-lg cursor-pointer"
+                  >
+                    <Swords className="w-4 h-4" />
+                    Sabotagem 2P
+                  </button>
+                </AccessibleTooltip>
                 <button
-                  onClick={() => startRandomLevel()}
-                  className="px-4 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-lg cursor-pointer"
+                  onClick={() => {
+                    setSabotageMode(false);
+                    setSabotageWinner(null);
+                    startRandomLevel();
+                  }}
+                  className="px-3.5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-lg cursor-pointer"
                 >
                   <Shuffle className="w-4 h-4" />
                   Aleatória
@@ -1221,7 +1399,13 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
           <div className="absolute inset-0 flex items-center justify-center bg-black/78 z-20 p-4">
             <div className="w-full max-w-sm rounded-2xl bg-[#121c18] border border-emerald-400/40 p-6 text-center shadow-2xl">
               <Trophy className="w-9 h-9 text-amber-400 mx-auto mb-1.5" />
-              <h3 className="text-xl font-black text-emerald-300">TEMPLO CONCLUÍDO!</h3>
+              <h3 className="text-xl font-black text-emerald-300">
+                {sabotageWinner
+                  ? sabotageWinner === 'fire'
+                    ? 'FOGO CONQUISTOU O CRISTAL!'
+                    : 'ÁGUA CONQUISTOU O CRISTAL!'
+                  : 'TEMPLO CONCLUÍDO!'}
+              </h3>
 
               {/* Classificação por Estrelas (★ / ★★ / ★★★) */}
               <div className="mt-2.5 flex items-center justify-center gap-2" aria-label={`Classificação ${earnedStars} de 3 estrelas`}>

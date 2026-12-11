@@ -7,6 +7,7 @@ import {
   Dices,
   DoorClosed,
   Eye,
+  Gamepad2,
   Lightbulb,
   Music,
   Play,
@@ -47,9 +48,152 @@ import {
 } from '../../utils/fnafLogic';
 import { FnafAnimatronicPortrait, FnafCameraFeedScene } from './FnafAnimatronicArt';
 import { FnafPizzeriaBuilder } from './FnafPizzeriaBuilder';
+import { AccessibleTooltip } from '../ui';
 
 const CUSTOM_PIZZERIA_STORAGE_KEY = 'odira_fnaf_custom_pizzeria_v1';
 const UCN_BEST_POINTS_STORAGE_KEY = 'odira_fnaf_ucn_best_points_v1';
+const ATARI_LORE_FRAGMENTS = [
+  'REGISTRO #1987: "As câmeras da cozinha nunca falharam... alguém desligou o vídeo de propósito."',
+  'REGISTRO #1993: "A caixa de música não acalma a Marionete — ela lembra quem a construiu."',
+  'REGISTRO #2026: "Cinco chaves douradas escondidas sob o palco principal. Nunca abra o alçapão às 3 AM."',
+];
+
+function AtariLoreMinigame({ onClose }: { onClose: () => void }) {
+  const [player, setPlayer] = useState({ x: 1, y: 4 });
+  const [shadow, setShadow] = useState({ x: 10, y: 4, dir: -1 });
+  const [orbs, setOrbs] = useState<Array<{ x: number; y: number; collected: boolean }>>([
+    { x: 4, y: 1, collected: false },
+    { x: 8, y: 6, collected: false },
+    { x: 11, y: 2, collected: false },
+  ]);
+  const [loreText, setLoreText] = useState<string | null>(null);
+  const [caught, setCaught] = useState(false);
+
+  const movePlayer = useCallback(
+    (dx: number, dy: number) => {
+      if (caught) return;
+      setPlayer((prev) => {
+        const nx = Math.max(0, Math.min(12, prev.x + dx));
+        const ny = Math.max(0, Math.min(7, prev.y + dy));
+        setOrbs((curOrbs) =>
+          curOrbs.map((o, i) => {
+            if (!o.collected && o.x === nx && o.y === ny) {
+              setLoreText(ATARI_LORE_FRAGMENTS[i % ATARI_LORE_FRAGMENTS.length]);
+              return { ...o, collected: true };
+            }
+            return o;
+          })
+        );
+        return { x: nx, y: ny };
+      });
+    },
+    [caught]
+  );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') { e.preventDefault(); movePlayer(0, -1); }
+      else if (e.code === 'ArrowDown' || e.code === 'KeyS') { e.preventDefault(); movePlayer(0, 1); }
+      else if (e.code === 'ArrowLeft' || e.code === 'KeyA') { e.preventDefault(); movePlayer(-1, 0); }
+      else if (e.code === 'ArrowRight' || e.code === 'KeyD') { e.preventDefault(); movePlayer(1, 0); }
+      else if (e.code === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [movePlayer, onClose]);
+
+  useEffect(() => {
+    if (caught) return;
+    const t = window.setInterval(() => {
+      setShadow((s) => {
+        const nx = s.x + s.dir;
+        const nextDir = nx <= 2 || nx >= 11 ? -s.dir : s.dir;
+        return { x: Math.max(1, Math.min(11, nx)), y: s.y, dir: nextDir };
+      });
+    }, 420);
+    return () => window.clearInterval(t);
+  }, [caught]);
+
+  useEffect(() => {
+    if (player.x === shadow.x && player.y === shadow.y) {
+      setCaught(true);
+    }
+  }, [player, shadow]);
+
+  const collectedCount = orbs.filter((o) => o.collected).length;
+
+  return (
+    <div className="fixed inset-0 z-[70] bg-black/95 flex items-center justify-center p-4 font-mono">
+      <div className="w-full max-w-lg rounded-xl border-2 border-purple-500/70 bg-[#05030A] p-4 shadow-2xl space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="text-xs font-black tracking-widest text-purple-300 uppercase">
+            🕹️ MINIGAME 8-BITS · FRAGMENTOS ({collectedCount}/3)
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 rounded border border-zinc-700 text-zinc-400 hover:text-white cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div
+          className="grid gap-0.5 bg-[#0A0714] p-2 border border-purple-900/60"
+          style={{ gridTemplateColumns: 'repeat(13, minmax(0, 1fr))', imageRendering: 'pixelated' }}
+        >
+          {Array.from({ length: 8 * 13 }, (_, idx) => {
+            const r = Math.floor(idx / 13);
+            const c = idx % 13;
+            const isPlayer = player.x === c && player.y === r;
+            const isShadow = shadow.x === c && shadow.y === r;
+            const hasOrb = orbs.some((o) => !o.collected && o.x === c && o.y === r);
+            return (
+              <div
+                key={idx}
+                className={`aspect-square flex items-center justify-center text-[10px] ${
+                  isPlayer
+                    ? 'bg-amber-400 text-black font-black'
+                    : isShadow
+                      ? 'bg-purple-600 text-white animate-pulse'
+                      : hasOrb
+                        ? 'bg-emerald-400/25 border border-emerald-400 text-emerald-300'
+                        : (r + c) % 2 === 0
+                          ? 'bg-[#120D24]'
+                          : 'bg-[#0E0A1B]'
+                }`}
+              >
+                {isPlayer ? 'P' : isShadow ? 'X' : hasOrb ? '◆' : ''}
+              </div>
+            );
+          })}
+        </div>
+
+        {loreText && (
+          <div className="p-2.5 rounded bg-purple-950/60 border border-purple-400/40 text-[11px] text-amber-200 leading-relaxed">
+            {loreText}
+          </div>
+        )}
+
+        {caught && (
+          <div className="text-xs font-black text-rose-400 text-center">
+            SINAL PERDIDO... A SOMBRA ALCANÇOU VOCÊ.
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-2 pt-1">
+          <div className="flex items-center gap-1">
+            <button type="button" onClick={() => movePlayer(-1, 0)} className="px-2.5 py-1 bg-zinc-900 border border-zinc-700 text-xs text-zinc-200 cursor-pointer">◀</button>
+            <button type="button" onClick={() => movePlayer(0, -1)} className="px-2.5 py-1 bg-zinc-900 border border-zinc-700 text-xs text-zinc-200 cursor-pointer">▲</button>
+            <button type="button" onClick={() => movePlayer(0, 1)} className="px-2.5 py-1 bg-zinc-900 border border-zinc-700 text-xs text-zinc-200 cursor-pointer">▼</button>
+            <button type="button" onClick={() => movePlayer(1, 0)} className="px-2.5 py-1 bg-zinc-900 border border-zinc-700 text-xs text-zinc-200 cursor-pointer">▶</button>
+          </div>
+          <span className="text-[10px] text-zinc-400">WASD / Setas · Colete ◆</span>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 interface FnafGameProps {
   nightsCleared: number;
@@ -225,6 +369,7 @@ export const FnafGame: React.FC<FnafGameProps> = ({
     loadSavedUcnBestPoints(bestCustomTotal)
   );
   const [newRecordAchieved, setNewRecordAchieved] = useState<boolean>(false);
+  const [showAtariMinigame, setShowAtariMinigame] = useState<boolean>(false);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
   const victoryReportedRef = useRef<boolean>(false);
@@ -621,7 +766,20 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                 <RotateCcw className="w-3.5 h-3.5" />
                 Zerar
               </button>
+              <AccessibleTooltip content="Jogar minigame retrô 8-bits estilo Atari com fragmentos secretos de lore">
+                <button
+                  type="button"
+                  onClick={() => setShowAtariMinigame(true)}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 bg-purple-600/25 border border-purple-400/40 text-purple-200 hover:bg-purple-600/40 cursor-pointer transition-all"
+                >
+                  <Gamepad2 className="w-3.5 h-3.5" />
+                  Minigame 8-Bits
+                </button>
+              </AccessibleTooltip>
             </div>
+            {showAtariMinigame && (
+              <AtariLoreMinigame onClose={() => setShowAtariMinigame(false)} />
+            )}
 
             {/* 12-Animatronic UCN Roster Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
@@ -1436,13 +1594,21 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                 </p>
               )}
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
                 onClick={() => launchShift()}
                 className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black uppercase tracking-wider cursor-pointer"
               >
                 Tentar Novamente
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAtariMinigame(true)}
+                className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+              >
+                <Gamepad2 className="w-4 h-4" />
+                Minigame 8-Bits
               </button>
               <button
                 type="button"
@@ -1476,13 +1642,21 @@ export const FnafGame: React.FC<FnafGameProps> = ({
             <div className="text-xs font-mono text-zinc-400">
               Recorde Atual: <strong className="text-amber-300">{bestUcnPoints.toLocaleString('pt-BR')} PTS</strong>
             </div>
-            <div className="flex items-center gap-3 mt-1">
+            <div className="flex flex-wrap items-center justify-center gap-3 mt-1">
               <button
                 type="button"
                 onClick={() => launchShift()}
                 className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black uppercase tracking-wider cursor-pointer"
               >
                 Jogar Outro Turno
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAtariMinigame(true)}
+                className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+              >
+                <Gamepad2 className="w-4 h-4" />
+                Minigame 8-Bits (Lore)
               </button>
               <button
                 type="button"
@@ -1493,6 +1667,10 @@ export const FnafGame: React.FC<FnafGameProps> = ({
               </button>
             </div>
           </div>
+        )}
+
+        {showAtariMinigame && (
+          <AtariLoreMinigame onClose={() => setShowAtariMinigame(false)} />
         )}
       </div>
     </div>

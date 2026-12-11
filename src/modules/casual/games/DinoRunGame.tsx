@@ -1,11 +1,39 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Magnet, Shield, Sparkles } from 'lucide-react';
+import { Flame, Magnet, Shield, Sparkles } from 'lucide-react';
 import { DINO_SKINS } from '../../../utils/casualGamesLogic';
 import { casualSfx } from '../../../utils/casualAudio';
+import { AccessibleTooltip } from '../../../components/ui';
 
 // ========================
-// 9. DINO RUN PREMIUM (Paralaxe Multi-Camada, Dia/Noite c/ Estrelas, Corrida/Agachar, Escudo & Ímã, Skins)
+// 9. DINO RUN PREMIUM (Biomas Dinâmicos: Deserto/Floresta Neon/Espaço + Chefes a cada 1000m + Escudo & Ímã)
 // ========================
+type BiomeId = 'deserto' | 'floresta_neon' | 'espaco';
+
+const BIOME_META: Record<BiomeId, { label: string; badgeClass: string; desc: string }> = {
+  deserto: {
+    label: 'Deserto',
+    badgeClass: 'bg-amber-500/20 border-amber-400/40 text-amber-200',
+    desc: 'Gravidade padrão · Dunas escaldantes',
+  },
+  floresta_neon: {
+    label: 'Floresta Neon',
+    badgeClass: 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200',
+    desc: 'Selva cibernética com flora luminosa',
+  },
+  espaco: {
+    label: 'Espaço Sideral',
+    badgeClass: 'bg-indigo-500/20 border-indigo-400/40 text-indigo-200',
+    desc: 'Gravidade reduzida no pulo!',
+  },
+};
+
+interface BossAttack {
+  lane: 'high' | 'low';
+  telegraph: number;
+  active: number;
+  x: number;
+}
+
 interface CloudLayerItem {
   x: number;
   y: number;
@@ -69,6 +97,8 @@ export function DinoRunPanel({
   const [score, setScore] = useState(0);
   const [hasShield, setHasShield] = useState(false);
   const [magnetSec, setMagnetSec] = useState(0);
+  const [biome, setBiome] = useState<BiomeId>('deserto');
+  const [bossName, setBossName] = useState<string | null>(null);
 
   const skinRef = useRef(DINO_SKINS.find((s) => s.id === selectedSkinId) || DINO_SKINS[0]);
   const phaseRef = useRef(phase);
@@ -121,6 +151,12 @@ export function DinoRunPanel({
     let obstacles: Obstacle[] = [];
     let pickups: Pickup[] = [];
     let popups: ScorePopup[] = [];
+    let curBiome: BiomeId = 'deserto';
+    let nextBossMilestone = 1000;
+    let bossTimer = 0;
+    let bossType: 'mecha_rex' | 'meteor_shower' = 'mecha_rex';
+    let bossAttackCd = 1.6;
+    let bossAttacks: BossAttack[] = [];
 
     const stars: StarItem[] = Array.from({ length: 42 }, (_, idx) => ({
       x: ((idx * 173 + 31) % (W - 20)) + 10,
@@ -178,6 +214,14 @@ export function DinoRunPanel({
       obstacles = [];
       pickups = [];
       popups = [];
+      curBiome = 'deserto';
+      nextBossMilestone = 1000;
+      bossTimer = 0;
+      bossType = 'mecha_rex';
+      bossAttackCd = 1.6;
+      bossAttacks = [];
+      setBiome('deserto');
+      setBossName(null);
       setScore(0);
       setHasShield(false);
       setMagnetSec(0);
@@ -233,6 +277,54 @@ export function DinoRunPanel({
         farMountainOffset = (farMountainOffset + speed * 0.11 * dt) % 280;
         nearHillOffset = (nearHillOffset + speed * 0.26 * dt) % 220;
 
+        // Dynamic Biome Transition based on score (Deserto -> Floresta Neon -> Espaço Sideral)
+        const cycle = distScore % 1200;
+        const nextBiome: BiomeId =
+          cycle < 400 ? 'deserto' : cycle < 800 ? 'floresta_neon' : 'espaco';
+        if (nextBiome !== curBiome) {
+          curBiome = nextBiome;
+          setBiome(nextBiome);
+          popups.push({
+            x: W / 2,
+            y: 78,
+            text: `BIOMA: ${BIOME_META[nextBiome].label.toUpperCase()}`,
+            color: nextBiome === 'espaco' ? '#A5B4FC' : nextBiome === 'floresta_neon' ? '#34D399' : '#FBBF24',
+            life: 1.4,
+          });
+        }
+
+        // Boss trigger every 1000m
+        if (distScore >= nextBossMilestone && bossTimer <= 0) {
+          bossType = (nextBossMilestone / 1000) % 2 === 1 ? 'mecha_rex' : 'meteor_shower';
+          bossTimer = 11.5;
+          bossAttackCd = 1.2;
+          nextBossMilestone += 1000;
+          const label = bossType === 'mecha_rex' ? 'MECHA-REX' : 'CHUVA DE METEOROS';
+          setBossName(label);
+          casualSfx.switch();
+          popups.push({ x: W / 2, y: 104, text: `⚠️ CHEFE: ${label}!`, color: '#FB7185', life: 1.6 });
+        }
+
+        if (bossTimer > 0) {
+          bossTimer -= dt;
+          bossAttackCd -= dt;
+          if (bossAttackCd <= 0) {
+            bossAttackCd = 2.1;
+            bossAttacks.push({
+              lane: Math.random() < 0.5 ? 'high' : 'low',
+              telegraph: 0.72,
+              active: 0.55,
+              x: W - 90,
+            });
+          }
+          if (bossTimer <= 0) {
+            setBossName(null);
+            distScore += 250;
+            casualSfx.victory();
+            popups.push({ x: W / 2, y: 92, text: 'CHEFE DERROTADO! +250', color: '#FACC15', life: 1.4 });
+          }
+        }
+
         for (const cl of clouds) {
           cl.x -= speed * cl.speedMult * dt;
           if (cl.x + cl.w < -20) {
@@ -250,7 +342,9 @@ export function DinoRunPanel({
         const dinoH = ducking && isGrounded ? 28 : 46;
         const dinoW = ducking && isGrounded ? 44 : 34;
 
-        dinoVy += 1550 * dt;
+        // Reduced jump gravity in Espaço Sideral!
+        const gravity = curBiome === 'espaco' ? 1020 : 1550;
+        dinoVy += gravity * dt;
         dinoY += dinoVy * dt;
         if (dinoY >= GROUND_Y - dinoH) {
           if (jumpsLeft < 2) {
@@ -342,6 +436,40 @@ export function DinoRunPanel({
           }
         }
         obstacles = obstacles.filter((o) => o.x > -80);
+
+        // Step Boss telegraphed attacks
+        for (const ba of bossAttacks) {
+          if (ba.telegraph > 0) {
+            ba.telegraph -= dt;
+          } else {
+            ba.active -= dt;
+            const atkY = ba.lane === 'high' ? GROUND_Y - 58 : GROUND_Y - 26;
+            const atkH = 22;
+            const hitBoss =
+              invuln <= 0 &&
+              dBox.y < atkY + atkH &&
+              dBox.y + dBox.h > atkY;
+            if (hitBoss) {
+              if (shield) {
+                shield = false;
+                invuln = 0.9;
+                setHasShield(false);
+                casualSfx.explosion();
+              } else {
+                hitstop = 0.1;
+                casualSfx.defeat();
+                const finalScore = Math.floor(distScore);
+                setScore(finalScore);
+                setMagnetSec(0);
+                setBossName(null);
+                onRecordScoreRef.current(finalScore);
+                setPhase('gameover');
+                break;
+              }
+            }
+          }
+        }
+        bossAttacks = bossAttacks.filter((ba) => ba.active > 0);
 
         // Step pickups (with active Magnet attraction!)
         const dinoCenterX = 84 + dinoW / 2;
@@ -886,6 +1014,50 @@ export function DinoRunPanel({
       }
       ctx.restore();
 
+      // Dynamic Biome atmosphere overlay & 1000m Boss rendering
+      if (curBiome === 'floresta_neon') {
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.12)';
+        ctx.fillRect(0, 0, W, H);
+      } else if (curBiome === 'espaco') {
+        ctx.fillStyle = 'rgba(30, 27, 75, 0.34)';
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      if (bossTimer > 0) {
+        ctx.save();
+        const bxPos = W - 86;
+        const byPos = 84 + Math.sin(now * 0.005) * 10;
+        ctx.font = '48px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(bossType === 'mecha_rex' ? '🤖' : '☄️', bxPos, byPos);
+        ctx.font = 'bold 10px monospace';
+        ctx.fillStyle = '#FB7185';
+        ctx.fillText(bossType === 'mecha_rex' ? 'MECHA-REX' : 'METEOROS', bxPos, byPos + 18);
+        ctx.restore();
+      }
+
+      for (const ba of bossAttacks) {
+        const laneY = ba.lane === 'high' ? GROUND_Y - 58 : GROUND_Y - 26;
+        ctx.save();
+        if (ba.telegraph > 0) {
+          ctx.fillStyle = 'rgba(251, 113, 133, 0.25)';
+          ctx.fillRect(0, laneY, W, 22);
+          ctx.strokeStyle = '#FB7185';
+          ctx.setLineDash([8, 6]);
+          ctx.strokeRect(0, laneY, W, 22);
+          ctx.font = 'bold 11px sans-serif';
+          ctx.fillStyle = '#FFE4E6';
+          ctx.textAlign = 'left';
+          ctx.fillText(ba.lane === 'high' ? '⚠️ ABAIXE! (↓)' : '⚠️ PULE! (↑)', 16, laneY + 15);
+        } else {
+          ctx.fillStyle = 'rgba(244, 63, 94, 0.85)';
+          ctx.fillRect(0, laneY + 3, W, 16);
+          ctx.fillStyle = '#FEF08A';
+          ctx.fillRect(0, laneY + 7, W, 8);
+        }
+        ctx.restore();
+      }
+
       // Dust particles
       for (const p of dust) {
         if (!p.active) continue;
@@ -926,6 +1098,16 @@ export function DinoRunPanel({
           <span className="px-2.5 py-1 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)]">
             Recorde: <strong className="text-emerald-400">{Math.max(bestScore, score)}</strong>
           </span>
+          <AccessibleTooltip content={BIOME_META[biome].desc}>
+            <span className={`px-2 py-1 rounded-lg border font-semibold text-[11px] ${BIOME_META[biome].badgeClass}`}>
+              {BIOME_META[biome].label}
+            </span>
+          </AccessibleTooltip>
+          {bossName && (
+            <span className="px-2 py-1 rounded-lg bg-rose-500/20 border border-rose-400/50 text-rose-200 font-black text-[11px] flex items-center gap-1 animate-pulse">
+              <Flame className="w-3 h-3" /> {bossName}
+            </span>
+          )}
           {hasShield && (
             <span className="px-2 py-1 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-300 font-semibold flex items-center gap-1">
               <Shield className="w-3 h-3" /> Escudo

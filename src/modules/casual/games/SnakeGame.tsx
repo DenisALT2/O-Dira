@@ -1,11 +1,42 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { Ghost, Magnet, Pause, Play, Volume2, VolumeX, Zap } from 'lucide-react';
 import { casualSfx, isCasualAudioMuted, setCasualAudioMuted } from '../../../utils/casualAudio';
+import { AccessibleTooltip } from '../../../components/ui';
 
 // ========================
-// 8. SNAKE GAME PREMIUM (Cobra Articulada + Olhos na Fruta + Rastro Brilhante + Dourada +30 + 3 Modos)
+// 8. SNAKE GAME PREMIUM (Cobra Articulada + Cobras Rivais IA + Power-ups Fantasma/Ímã/Laser)
 // ========================
-type SnakeMode = 'classico' | 'sem_paredes' | 'progressivo';
+type SnakeMode = 'classico' | 'sem_paredes' | 'progressivo' | 'arena';
+type PowerupKind = 'ghost' | 'magnet' | 'laser';
+
+interface SnakePowerup {
+  x: number;
+  y: number;
+  kind: PowerupKind;
+  ttl: number;
+}
+
+interface RivalSnake {
+  segments: Array<{ x: number; y: number }>;
+  dir: { x: number; y: number };
+  color: string;
+  respawnTimer: number;
+}
+
+interface BonusOrb {
+  x: number;
+  y: number;
+  color: string;
+  ttl: number;
+}
+
+interface LaserBeam {
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  life: number;
+}
 
 interface SnakeParticle {
   active: boolean;
@@ -47,6 +78,7 @@ const SNAKE_MODES: Array<{ id: SnakeMode; label: string; desc: string }> = [
   { id: 'classico', label: 'Clássico', desc: 'Paredes sólidas e ritmo equilibrado' },
   { id: 'sem_paredes', label: 'Sem Paredes', desc: 'Atravesse as bordas da arena' },
   { id: 'progressivo', label: 'Velocidade Progressiva', desc: 'Acelera a cada fruta coletada' },
+  { id: 'arena', label: 'Arena (Cobras Rivais IA)', desc: '2–3 rivais IA disputam frutas e explodem em bônus!' },
 ];
 
 export function SnakeGamePanel({
@@ -62,6 +94,7 @@ export function SnakeGamePanel({
   const [score, setScore] = useState(0);
   const [combo, setCombo] = useState(1);
   const [speedLevel, setSpeedLevel] = useState(1);
+  const [activePowerup, setActivePowerup] = useState<{ kind: PowerupKind; sec: number } | null>(null);
   const [muted, setMuted] = useState(isCasualAudioMuted());
 
   const phaseRef = useRef(phase);
@@ -110,6 +143,13 @@ export function SnakeGamePanel({
     const dirQueue: Array<{ x: number; y: number }> = [];
     let food = { x: 15, y: 10 };
     let goldenFood: { x: number; y: number; ttl: number; maxTtl: number } | null = null;
+    let powerup: SnakePowerup | null = null;
+    let ghostTimer = 0;
+    let magnetTimer = 0;
+    let powerupSpawnCd = 5.5;
+    let laserBeam: LaserBeam | null = null;
+    let rivals: RivalSnake[] = [];
+    let bonusOrbs: BonusOrb[] = [];
     let curScore = 0;
     let fruitsEaten = 0;
     let curCombo = 1;
@@ -120,6 +160,24 @@ export function SnakeGamePanel({
     let trail: TrailNode[] = [];
     let rings: CollectRing[] = [];
     let popups: FloatingPopup[] = [];
+
+    const RIVAL_COLORS = ['#F43F5E', '#38BDF8', '#C084FC'];
+
+    const createRivals = (): RivalSnake[] => [
+      { segments: [{ x: 3, y: 3 }, { x: 2, y: 3 }, { x: 1, y: 3 }], dir: { x: 1, y: 0 }, color: RIVAL_COLORS[0], respawnTimer: 0 },
+      { segments: [{ x: 16, y: 16 }, { x: 17, y: 16 }, { x: 18, y: 16 }], dir: { x: -1, y: 0 }, color: RIVAL_COLORS[1], respawnTimer: 0 },
+      { segments: [{ x: 16, y: 3 }, { x: 16, y: 2 }, { x: 16, y: 1 }], dir: { x: 0, y: 1 }, color: RIVAL_COLORS[2], respawnTimer: 0 },
+    ];
+
+    const explodeRival = (r: RivalSnake) => {
+      for (const seg of r.segments) {
+        bonusOrbs.push({ x: seg.x, y: seg.y, color: r.color, ttl: 10 });
+        spawnBurst(seg.x, seg.y, r.color, 6);
+      }
+      r.segments = [];
+      r.respawnTimer = 4.5;
+      casualSfx.explosion();
+    };
 
     const particles: SnakeParticle[] = Array.from({ length: 64 }, () => ({
       active: false,
@@ -179,6 +237,14 @@ export function SnakeGamePanel({
       dir = { x: 1, y: 0 };
       dirQueue.length = 0;
       goldenFood = null;
+      powerup = null;
+      ghostTimer = 0;
+      magnetTimer = 0;
+      powerupSpawnCd = 4.5;
+      laserBeam = null;
+      bonusOrbs = [];
+      rivals = modeRef.current === 'arena' ? createRivals() : [];
+      setActivePowerup(null);
       food = randomFreeCell();
       curScore = 0;
       fruitsEaten = 0;
@@ -261,6 +327,36 @@ export function SnakeGamePanel({
           goldenFood.ttl -= dt;
           if (goldenFood.ttl <= 0) goldenFood = null;
         }
+        if (ghostTimer > 0) {
+          ghostTimer = Math.max(0, ghostTimer - dt);
+          setActivePowerup(ghostTimer > 0 ? { kind: 'ghost', sec: Math.ceil(ghostTimer) } : null);
+        }
+        if (magnetTimer > 0) {
+          magnetTimer = Math.max(0, magnetTimer - dt);
+          if (ghostTimer <= 0) {
+            setActivePowerup(magnetTimer > 0 ? { kind: 'magnet', sec: Math.ceil(magnetTimer) } : null);
+          }
+        }
+        if (laserBeam) {
+          laserBeam.life -= dt;
+          if (laserBeam.life <= 0) laserBeam = null;
+        }
+        if (powerup) {
+          powerup.ttl -= dt;
+          if (powerup.ttl <= 0) powerup = null;
+        } else {
+          powerupSpawnCd -= dt;
+          if (powerupSpawnCd <= 0) {
+            powerupSpawnCd = 8 + Math.random() * 5;
+            const kinds: PowerupKind[] = ['ghost', 'magnet', 'laser'];
+            const cell = randomFreeCell();
+            powerup = { ...cell, kind: kinds[Math.floor(Math.random() * kinds.length)], ttl: 9.5 };
+          }
+        }
+        bonusOrbs = bonusOrbs.filter((o) => {
+          o.ttl -= dt;
+          return o.ttl > 0;
+        });
         if (shake > 0) shake = Math.max(0, shake - dt * 28);
 
         accum += dt;
@@ -272,7 +368,7 @@ export function SnakeGamePanel({
           let nx = snake[0].x + dir.x;
           let ny = snake[0].y + dir.y;
 
-          if (modeRef.current === 'sem_paredes') {
+          if (modeRef.current === 'sem_paredes' || modeRef.current === 'arena') {
             nx = (nx + GRID) % GRID;
             ny = (ny + GRID) % GRID;
           } else if (nx < 0 || nx >= GRID || ny < 0 || ny >= GRID) {
@@ -283,7 +379,9 @@ export function SnakeGamePanel({
             break;
           }
 
-          if (snake.some((s) => s.x === nx && s.y === ny)) {
+          const hitSelf = snake.some((s) => s.x === nx && s.y === ny);
+          const hitRival = rivals.some((r) => r.segments.some((s) => s.x === nx && s.y === ny));
+          if ((hitSelf || hitRival) && ghostTimer <= 0) {
             shake = 9;
             casualSfx.defeat();
             if (curScore > bestRef.current) onSaveBestRef.current(curScore);
@@ -292,6 +390,100 @@ export function SnakeGamePanel({
           }
 
           snake.unshift({ x: nx, y: ny });
+
+          // Magnet pulls food & nearby bonus orbs 1 cell closer
+          if (magnetTimer > 0) {
+            const distF = Math.hypot(food.x - nx, food.y - ny);
+            if (distF > 0 && distF <= 5) {
+              food.x += Math.sign(nx - food.x);
+              food.y += Math.sign(ny - food.y);
+            }
+          }
+
+          // Collect special power-up
+          if (powerup && nx === powerup.x && ny === powerup.y) {
+            const picked = powerup.kind;
+            powerup = null;
+            if (picked === 'ghost') {
+              ghostTimer = 6.5;
+              setActivePowerup({ kind: 'ghost', sec: 7 });
+              popups.push({ x: nx * CELL + CELL / 2, y: ny * CELL, text: 'FANTASMA!', color: '#38BDF8', life: 1.0 });
+            } else if (picked === 'magnet') {
+              magnetTimer = 7.5;
+              setActivePowerup({ kind: 'magnet', sec: 8 });
+              popups.push({ x: nx * CELL + CELL / 2, y: ny * CELL, text: 'ÍMÃ!', color: '#E879F9', life: 1.0 });
+            } else {
+              laserBeam = { x: nx, y: ny, dx: dir.x, dy: dir.y, life: 0.4 };
+              popups.push({ x: nx * CELL + CELL / 2, y: ny * CELL, text: 'LASER!', color: '#FB923C', life: 1.0 });
+              // Destroy any rival in laser path
+              for (const r of rivals) {
+                const hitByLaser = r.segments.some(
+                  (seg) =>
+                    (dir.x !== 0 && seg.y === ny && Math.sign(seg.x - nx) === dir.x) ||
+                    (dir.y !== 0 && seg.x === nx && Math.sign(seg.y - ny) === dir.y)
+                );
+                if (hitByLaser) explodeRival(r);
+              }
+            }
+            spawnBurst(nx, ny, '#38BDF8', 16);
+            casualSfx.match();
+          }
+
+          // Collect bonus orbs from exploded rivals
+          const orbIdx = bonusOrbs.findIndex((o) => o.x === nx && o.y === ny);
+          if (orbIdx !== -1) {
+            const orb = bonusOrbs[orbIdx];
+            bonusOrbs.splice(orbIdx, 1);
+            curScore += 15;
+            setScore(curScore);
+            if (curScore > bestRef.current) onSaveBestRef.current(curScore);
+            spawnBurst(nx, ny, orb.color, 10);
+            popups.push({ x: nx * CELL + CELL / 2, y: ny * CELL, text: '+15', color: orb.color, life: 0.7 });
+            casualSfx.gem();
+          }
+
+          // Step Arena Rival Snakes AI
+          if (modeRef.current === 'arena') {
+            for (const r of rivals) {
+              if (r.segments.length === 0) {
+                r.respawnTimer -= baseStep;
+                if (r.respawnTimer <= 0) {
+                  const sp = randomFreeCell();
+                  r.segments = [sp, { x: (sp.x - 1 + GRID) % GRID, y: sp.y }, { x: (sp.x - 2 + GRID) % GRID, y: sp.y }];
+                  r.dir = { x: 1, y: 0 };
+                }
+                continue;
+              }
+              const head = r.segments[0];
+              const candidates = [
+                { x: 1, y: 0 },
+                { x: -1, y: 0 },
+                { x: 0, y: 1 },
+                { x: 0, y: -1 },
+              ].filter((d) => !(d.x === -r.dir.x && d.y === -r.dir.y));
+              candidates.sort((a, b) => {
+                const da = Math.abs(((head.x + a.x + GRID) % GRID) - food.x) + Math.abs(((head.y + a.y + GRID) % GRID) - food.y);
+                const db = Math.abs(((head.x + b.x + GRID) % GRID) - food.x) + Math.abs(((head.y + b.y + GRID) % GRID) - food.y);
+                return da - db;
+              });
+              const chosen = candidates[0] || r.dir;
+              r.dir = chosen;
+              const rx = (head.x + chosen.x + GRID) % GRID;
+              const ry = (head.y + chosen.y + GRID) % GRID;
+              // If rival crashes into player's body -> explodes into bonus orbs!
+              if (snake.some((s) => s.x === rx && s.y === ry)) {
+                explodeRival(r);
+                popups.push({ x: rx * CELL + CELL / 2, y: ry * CELL, text: 'RIVAL EXPLODIU!', color: '#FACC15', life: 1.0 });
+                continue;
+              }
+              r.segments.unshift({ x: rx, y: ry });
+              if (rx === food.x && ry === food.y) {
+                food = randomFreeCell();
+              } else {
+                r.segments.pop();
+              }
+            }
+          }
 
           let ate = false;
           if (nx === food.x && ny === food.y) {
@@ -621,6 +813,68 @@ export function SnakeGamePanel({
         }
       }
 
+      // Draw Bonus Orbs from exploded rivals
+      for (const orb of bonusOrbs) {
+        ctx.save();
+        ctx.fillStyle = orb.color;
+        ctx.shadowColor = orb.color;
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.arc(orb.x * CELL + CELL / 2, orb.y * CELL + CELL / 2, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Draw Special Power-up (Ghost / Magnet / Laser)
+      if (powerup) {
+        const px = powerup.x * CELL + CELL / 2;
+        const py = powerup.y * CELL + CELL / 2;
+        const pColor = powerup.kind === 'ghost' ? '#38BDF8' : powerup.kind === 'magnet' ? '#E879F9' : '#FB923C';
+        const pIcon = powerup.kind === 'ghost' ? '👻' : powerup.kind === 'magnet' ? '🧲' : '⚡';
+        ctx.save();
+        ctx.fillStyle = `${pColor}33`;
+        ctx.strokeStyle = pColor;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(px, py, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.font = '12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(pIcon, px, py + 1);
+        ctx.restore();
+      }
+
+      // Draw Arena Rival Snakes
+      for (const r of rivals) {
+        if (r.segments.length === 0) continue;
+        ctx.save();
+        r.segments.forEach((seg, idx) => {
+          ctx.fillStyle = idx === 0 ? '#FFFFFF' : r.color;
+          ctx.beginPath();
+          ctx.roundRect(seg.x * CELL + 3, seg.y * CELL + 3, CELL - 6, CELL - 6, 5);
+          ctx.fill();
+        });
+        ctx.restore();
+      }
+
+      // Draw Laser Beam
+      if (laserBeam) {
+        ctx.save();
+        ctx.strokeStyle = '#FB923C';
+        ctx.lineWidth = 8 * (laserBeam.life / 0.4);
+        ctx.shadowColor = '#F97316';
+        ctx.shadowBlur = 16;
+        ctx.beginPath();
+        const sx = laserBeam.x * CELL + CELL / 2;
+        const sy = laserBeam.y * CELL + CELL / 2;
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + laserBeam.dx * 480, sy + laserBeam.dy * 480);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // Collect expanding rings
       for (const r of rings) {
         ctx.save();
@@ -679,6 +933,28 @@ export function SnakeGamePanel({
             <span className="px-2 py-1 rounded-lg bg-sky-500/15 border border-sky-400/30 text-sky-300 font-mono font-bold text-[11px]">
               Vel. {speedLevel}
             </span>
+          )}
+          {activePowerup && phase === 'playing' && (
+            <AccessibleTooltip
+              content={
+                activePowerup.kind === 'ghost'
+                  ? 'Fantasma: atravesse o próprio corpo e rivais'
+                  : activePowerup.kind === 'magnet'
+                    ? 'Ímã: puxa frutas próximas'
+                    : 'Laser: dispara feixe destruidor'
+              }
+            >
+              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-fuchsia-500/20 border border-fuchsia-400/40 text-fuchsia-200 font-bold text-[11px]">
+                {activePowerup.kind === 'ghost' ? (
+                  <Ghost className="w-3 h-3" />
+                ) : activePowerup.kind === 'magnet' ? (
+                  <Magnet className="w-3 h-3" />
+                ) : (
+                  <Zap className="w-3 h-3" />
+                )}
+                {activePowerup.kind === 'ghost' ? 'Fantasma' : activePowerup.kind === 'magnet' ? 'Ímã' : 'Laser'} {activePowerup.sec}s
+              </span>
+            </AccessibleTooltip>
           )}
         </div>
         <div className="flex items-center gap-1.5">

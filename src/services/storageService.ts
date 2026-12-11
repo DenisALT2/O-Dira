@@ -213,8 +213,10 @@ export function collectReferencedBlobIds(vault: VaultDatabase): Set<string> {
     }
   }
   for (const vis of Object.values(vault.visualData || {})) {
-    for (const model of vis?.scene3d?.models || []) {
-      if (model.externalBlobId) ids.add(model.externalBlobId);
+    for (const scene of vis?.scenes3d || []) {
+      for (const model of scene?.models || []) {
+        if (model.externalBlobId) ids.add(model.externalBlobId);
+      }
     }
   }
   for (const mus of Object.values(vault.musicData || {})) {
