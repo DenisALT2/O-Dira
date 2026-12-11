@@ -31,6 +31,8 @@ import type {
   WorldLocation,
   WorldMap,
 } from '../types/vault';
+import type { RpgWorkspaceData } from '../types/rpg';
+import { createDefaultRpgWorkspaceData } from '../modules/rpg/rpgPresets';
 import {
   applySettingsToDocument,
   createEmptyVault,
@@ -144,7 +146,7 @@ export function useVaultApp() {
     if (stored === 'chat' || stored === 'configuracoes') return stored;
     return 'inicio';
   });
-  const [activeArtModule, setActiveArtModule] = useState<ArtModuleId>('visual');
+  const [activeArtModule, setActiveArtModule] = useState<ArtModuleId>('base');
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>('aparencia');
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -1003,6 +1005,10 @@ export function useVaultApp() {
     () => normalizeCalendarData(vault.calendarData?.[activeSpaceId]),
     [vault.calendarData, activeSpaceId]
   );
+  const activeRpgData: RpgWorkspaceData = useMemo(
+    () => vault.rpgData?.[activeSpaceId] || createDefaultRpgWorkspaceData(),
+    [vault.rpgData, activeSpaceId]
+  );
 
   // Updaters for active space slices
   const handleUpdateVisual = useCallback(
@@ -1083,6 +1089,22 @@ export function useVaultApp() {
         casualData: {
           ...(prev.casualData || {}),
           [activeSpaceId]: updater(normalizeCasualData(prev.casualData?.[activeSpaceId])),
+        },
+      }));
+    },
+    [activeSpaceId, updateVault]
+  );
+
+  const handleUpdateRpg = useCallback(
+    (updater: (prev: RpgWorkspaceData) => RpgWorkspaceData) => {
+      if (!activeSpaceId) return;
+      updateVault((prev) => ({
+        ...prev,
+        rpgData: {
+          ...(prev.rpgData || {}),
+          [activeSpaceId]: updater(
+            prev.rpgData?.[activeSpaceId] || createDefaultRpgWorkspaceData()
+          ),
         },
       }));
     },
@@ -1931,6 +1953,7 @@ export function useVaultApp() {
     activeCasualData,
     activeArkData,
     activeCalendarData,
+    activeRpgData,
     // Handlers
     handleSwitchUniverse,
     handleCreateWorkspace,
@@ -1944,6 +1967,7 @@ export function useVaultApp() {
     handleUpdateCasual,
     handleUpdateArkanyamon,
     handleUpdateCalendar,
+    handleUpdateRpg,
     handleSaveAvatar,
     handleDeleteAvatar,
     handleApplyAvatarToNote,

@@ -3,11 +3,13 @@ import {
   BookOpen,
   Calendar,
   Clock,
+  Dices,
   Download,
   FilePlus,
   Film,
   Gamepad2,
   GitFork,
+  Home,
   Image as ImageIcon,
   Layers,
   LayoutGrid,
@@ -17,9 +19,14 @@ import {
   Music2,
   Network,
   Palette,
+  Pause,
   PenTool,
+  Play,
   Search,
   Sliders,
+  Sun,
+  Swords,
+  Volume2,
   X,
 } from 'lucide-react';
 import type {
@@ -36,10 +43,14 @@ import type {
   VaultNote,
   WorldMap,
 } from '../types/vault';
+import type { RpgDiceRollResult } from '../types/rpg';
 import { ENTITY_TYPE_LABELS } from '../types/vault';
 import { getEntitySingular, getSectionLabel } from '../data/settingsDefaults';
 import { ART_MODULES } from '../data/workspaceFormats';
 import { fuzzySearchNotes, normalizeText } from '../utils/vaultLogic';
+import { rollDiceFormula } from '../utils/diceRoller';
+import { playUiSound, toggleUiSound } from '../services/uiSoundService';
+import { useGlobalAudio } from '../contexts/GlobalAudioContext';
 
 const ALL_CASUAL_GAMES: Array<{ id: CasualGameId; label: string; meta: string }> = [
   { id: 'arkanyamon', label: 'Arkanyamon TCG', meta: 'Cartas, baralhos e Arena 2P' },
@@ -81,6 +92,7 @@ interface CommandPaletteProps {
   onOpenNewNote: () => void;
   onOpenQuickCapture: () => void;
   onExportJson: () => void;
+  onToggleTheme?: () => void;
 }
 
 interface PaletteEntry {
@@ -100,7 +112,8 @@ interface PaletteEntry {
     | 'gallery'
     | 'music'
     | 'game'
-    | 'chat';
+    | 'chat'
+    | 'dice';
   onRun: () => void;
 }
 
@@ -127,9 +140,12 @@ export function CommandPalette({
   onOpenNewNote,
   onOpenQuickCapture,
   onExportJson,
+  onToggleTheme,
 }: CommandPaletteProps) {
+  const audio = useGlobalAudio();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const [diceResult, setDiceResult] = useState<RpgDiceRollResult | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const onCloseRef = useRef(onClose);
@@ -137,7 +153,9 @@ export function CommandPalette({
 
   useEffect(() => {
     if (!open) return;
+    playUiSound('palette');
     setQuery('');
+    setDiceResult(null);
     setActiveIndex(0);
     const timer = setTimeout(() => inputRef.current?.focus(), 20);
     const onWinKey = (e: KeyboardEvent) => {
@@ -462,13 +480,19 @@ export function CommandPalette({
     if (entry.id === 'act_focus') return <Maximize2 className="w-4 h-4" />;
     if (entry.id === 'act_settings') return <Sliders className="w-4 h-4" />;
     if (entry.id === 'act_export') return <Download className="w-4 h-4" />;
+    if (entry.id === 'act_audio') return audio.isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />;
+    if (entry.id === 'act_theme') return <Sun className="w-4 h-4" />;
+    if (entry.id === 'act_ui_sound') return <Volume2 className="w-4 h-4" />;
     if (entry.id === 'nav_diario') return <Calendar className="w-4 h-4" />;
     if (entry.id === 'nav_grafo') return <Network className="w-4 h-4" />;
+    if (entry.id === 'mod_base') return <Home className="w-4 h-4" />;
+    if (entry.id === 'mod_rpg') return <Swords className="w-4 h-4" />;
     if (entry.id === 'mod_visual') return <Palette className="w-4 h-4" />;
     if (entry.id === 'mod_musico') return <Music2 className="w-4 h-4" />;
     if (entry.id === 'mod_cinematico') return <Film className="w-4 h-4" />;
     if (entry.id === 'mod_casual') return <Gamepad2 className="w-4 h-4" />;
     if (entry.id === 'mod_pontual') return <Calendar className="w-4 h-4" />;
+    if (entry.icon === 'dice') return <Dices className="w-4 h-4 text-rose-400" />;
     if (entry.icon === 'space') return <Layers className="w-4 h-4" />;
     if (entry.icon === 'module') return <LayoutGrid className="w-4 h-4" />;
     if (entry.icon === 'gallery') return <ImageIcon className="w-4 h-4" />;
@@ -480,6 +504,16 @@ export function CommandPalette({
     if (entry.icon === 'member') return <GitFork className="w-4 h-4" />;
     if (entry.icon === 'action') return <PenTool className="w-4 h-4" />;
     return <BookOpen className="w-4 h-4" />;
+  };
+
+  const isDiceQuery = /^\/(r|roll|gmroll|gmr)\b/i.test(query.trim());
+
+  const handleRunDice = () => {
+    const res = rollDiceFormula(query.trim());
+    setDiceResult(res);
+    if (res.isCrit) playUiSound('crit');
+    else if (res.isFumble) playUiSound('fumble');
+    else playUiSound('dice');
   };
 
   return (
@@ -496,7 +530,11 @@ export function CommandPalette({
         className="w-full max-w-xl bg-[var(--cg-surface)] border border-[var(--cg-border)] rounded-xl shadow-2xl overflow-hidden"
       >
         <div className="flex items-center gap-3 px-4 py-3 border-b border-[var(--cg-border)]">
-          <Search className="w-4 h-4 text-[var(--cg-ink-muted)] shrink-0" />
+          {isDiceQuery ? (
+            <Dices className="w-4 h-4 text-rose-400 shrink-0" />
+          ) : (
+            <Search className="w-4 h-4 text-[var(--cg-ink-muted)] shrink-0" />
+          )}
           <input
             ref={inputRef}
             type="text"
@@ -505,6 +543,9 @@ export function CommandPalette({
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
                 onClose();
+              } else if (e.key === 'Enter' && isDiceQuery) {
+                e.preventDefault();
+                handleRunDice();
               } else if (e.key === 'ArrowDown') {
                 e.preventDefault();
                 setActiveIndex((prev) => (entries.length ? (prev + 1) % entries.length : 0));
@@ -515,10 +556,11 @@ export function CommandPalette({
                 );
               } else if (e.key === 'Enter' && entries[activeIndex]) {
                 e.preventDefault();
+                playUiSound('click');
                 entries[activeIndex].onRun();
               }
             }}
-            placeholder="Buscar espaços, módulos, documentos, livros, jogos ou ações..."
+            placeholder="Buscar módulos, docs, jogos ou rolar dados (ex: /r 1d20+5)..."
             className="w-full bg-transparent text-sm text-[var(--cg-ink)] placeholder:text-[var(--cg-ink-muted)] focus:outline-none"
           />
           <button
@@ -530,6 +572,85 @@ export function CommandPalette({
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {/* Quick Controls Strip */}
+        <div className="px-4 py-1.5 border-b border-[var(--cg-border)] bg-[var(--cg-bg)]/40 flex flex-wrap items-center gap-1.5 text-[11px]">
+          <button
+            type="button"
+            onClick={() => {
+              playUiSound('click');
+              void audio.togglePlayPause();
+            }}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.05] hover:bg-white/[0.1] text-[var(--cg-ink)]"
+          >
+            {audio.isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+            <span>{audio.isPlaying ? 'Pausar Vitrola' : 'Tocar Vitrola'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => toggleUiSound()}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.05] hover:bg-white/[0.1] text-[var(--cg-ink)]"
+          >
+            <Volume2 className="w-3 h-3" />
+            <span>Sons UI</span>
+          </button>
+          {onToggleTheme && (
+            <button
+              type="button"
+              onClick={() => {
+                playUiSound('toggle');
+                onToggleTheme();
+              }}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.05] hover:bg-white/[0.1] text-[var(--cg-ink)]"
+            >
+              <Sun className="w-3 h-3" />
+              <span>Alternar Tema</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setQuery('/r 1d20+5');
+              const res = rollDiceFormula('/r 1d20+5');
+              setDiceResult(res);
+              playUiSound(res.isCrit ? 'crit' : res.isFumble ? 'fumble' : 'dice');
+            }}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/15 hover:bg-rose-500/25 text-rose-300"
+          >
+            <Dices className="w-3 h-3" />
+            <span>/r 1d20+5</span>
+          </button>
+        </div>
+
+        {/* Instant Dice Result Banner */}
+        {diceResult && (
+          <div
+            className={`px-4 py-2.5 border-b border-[var(--cg-border)] flex items-center justify-between ${
+              diceResult.isCrit
+                ? 'bg-emerald-500/15 text-emerald-200'
+                : diceResult.isFumble
+                  ? 'bg-rose-500/15 text-rose-200'
+                  : 'bg-[var(--cg-accent)]/10 text-[var(--cg-ink)]'
+            }`}
+          >
+            <div className="flex items-center gap-2 text-xs">
+              <Dices className="w-4 h-4 shrink-0" />
+              <span className="font-mono font-semibold">{diceResult.formula}</span>
+              <span className="opacity-75">= {diceResult.breakdown}</span>
+              {diceResult.isCrit && (
+                <span className="px-1.5 py-0.5 rounded bg-emerald-500/30 text-[10px] font-bold">
+                  CRÍTICO!
+                </span>
+              )}
+              {diceResult.isFumble && (
+                <span className="px-1.5 py-0.5 rounded bg-rose-500/30 text-[10px] font-bold">
+                  DESASTRE!
+                </span>
+              )}
+            </div>
+            <span className="text-lg font-extrabold font-mono">{diceResult.total}</span>
+          </div>
+        )}
 
         <div className="max-h-[58vh] overflow-y-auto py-2">
           {entries.length === 0 ? (

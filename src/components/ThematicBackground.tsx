@@ -1,6 +1,8 @@
 import { memo } from 'react';
 
 export type ThematicBackgroundContext =
+  | 'base'
+  | 'rpg'
   | 'biblioteca'
   | 'documentos'
   | 'worldbuilding'

@@ -69,6 +69,8 @@ const NODE_COLORS: Record<EntityType, string> = {
 };
 
 const MODULE_COLORS: Record<ArtModuleId, string> = {
+  base: '#F59E0B',
+  rpg: '#EF4444',
   visual: '#3B82F6',
   literario: '#10B981',
   musico: '#EC4899',
@@ -78,6 +80,8 @@ const MODULE_COLORS: Record<ArtModuleId, string> = {
 };
 
 const MODULE_LABELS: Record<ArtModuleId, string> = {
+  base: 'Início',
+  rpg: 'RPG',
   visual: 'Visual',
   literario: 'Literário',
   musico: 'Músico',
@@ -87,6 +91,8 @@ const MODULE_LABELS: Record<ArtModuleId, string> = {
 };
 
 const MODULE_SECTOR_ANGLES: Record<ArtModuleId, number> = {
+  base: -Math.PI / 4,
+  rpg: Math.PI / 6,
   literario: -Math.PI / 2,
   visual: 0,
   musico: Math.PI / 3,
@@ -463,6 +469,8 @@ export function GraphAuditView({
 
   const moduleCounts = useMemo(() => {
     const counts: Record<ArtModuleId, number> = {
+      base: 0,
+      rpg: 0,
       literario: 0,
       visual: 0,
       musico: 0,

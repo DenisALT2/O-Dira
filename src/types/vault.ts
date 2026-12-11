@@ -462,6 +462,8 @@ export interface Whiteboard {
 // --- O-Dirã: 6 Módulos das Artes ---
 
 export type ArtModuleId =
+  | 'base'
+  | 'rpg'
   | 'visual'
   | 'literario'
   | 'musico'
@@ -1939,6 +1941,7 @@ export interface VaultDatabase {
   studioData?: Record<string, StudioWorkspaceData>;
   galleryData?: Record<string, GalleryWorkspaceData>;
   arkanyamonData?: Record<string, ArkanyamonWorkspaceData>;
+  rpgData?: Record<string, import('./rpg').RpgWorkspaceData>;
   passwordData?: Record<string, any>;
   programmingData?: Record<string, any>;
   financeData?: Record<string, any>;

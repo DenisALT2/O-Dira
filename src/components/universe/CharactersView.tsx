@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
+  BookOpen,
   Box,
   ChevronDown,
   ChevronRight,
@@ -47,6 +48,7 @@ import { generateId } from '../../utils/vaultLogic';
 import { AvatarSvg } from '../avatar/AvatarSvg';
 import { CharacterStudioView } from '../avatar/CharacterStudioView';
 import { CharacterChatPanel } from './CharacterChatPanel';
+import { CharacterDossierView } from './DossierReaderOverlay';
 import { useContextMenu } from '../ContextMenu';
 import { AccessibleTooltip } from '../ui';
 
@@ -130,6 +132,7 @@ export function CharactersView({
   const [query, setQuery] = useState('');
   const [activeTab, setActiveTab] = useState<CharacterSheetTab>('identidade');
   const [chatOpen, setChatOpen] = useState(false);
+  const [dossierMode, setDossierMode] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [roleplayExpanded, setRoleplayExpanded] = useState(true);
   const [visualPickerOpen, setVisualPickerOpen] = useState(false);
@@ -541,6 +544,12 @@ export function CharactersView({
             onBackToSheet={() => setChatOpen(false)}
             onNotify={onNotify}
           />
+        ) : dossierMode ? (
+          <CharacterDossierView
+            character={active}
+            avatarUrl={active.customAvatarUrl || linkedAvatar?.previewDataUrl || active.coverImage}
+            onExitDossier={() => setDossierMode(false)}
+          />
         ) : (
           <div className="flex-1 overflow-y-auto p-4 sm:p-6">
             <div className="max-w-4xl mx-auto space-y-4">
@@ -620,6 +629,16 @@ export function CharactersView({
                         >
                           <MessageSquareHeart className="w-3.5 h-3.5" />
                           <span>Conversar com Personagem</span>
+                        </button>
+                      </AccessibleTooltip>
+                      <AccessibleTooltip content="Visualização limpa estilo enciclopédia/wiki" side="bottom">
+                        <button
+                          type="button"
+                          onClick={() => setDossierMode(true)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] hover:border-[var(--cg-accent)] text-xs font-medium text-[var(--cg-ink)] whitespace-nowrap shrink-0"
+                        >
+                          <BookOpen className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
+                          <span>Modo Dossiê</span>
                         </button>
                       </AccessibleTooltip>
                       <AccessibleTooltip content="Excluir ficha" side="bottom">

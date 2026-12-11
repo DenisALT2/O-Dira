@@ -23,6 +23,7 @@ import type {
 } from '../../types/vault';
 import { generateId } from '../../utils/vaultLogic';
 import { AccessibleTooltip } from '../ui';
+import { BibleDossierView } from './DossierReaderOverlay';
 
 interface WorldBibleViewProps {
   universeId: string;
@@ -67,6 +68,7 @@ export function WorldBibleView({
   const [query, setQuery] = useState('');
   const [tagInput, setTagInput] = useState('');
   const [wikiOpen, setWikiOpen] = useState(false);
+  const [dossierMode, setDossierMode] = useState(false);
   const coverRef = useRef<HTMLInputElement>(null);
 
   const activeId = selectedEntryId || internalSelectedId;
@@ -301,7 +303,9 @@ export function WorldBibleView({
 
       {/* Main editor */}
       <div className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-5">
-        {active ? (
+        {active && dossierMode ? (
+          <BibleDossierView entry={active} onExitDossier={() => setDossierMode(false)} />
+        ) : active ? (
           <div className="max-w-3xl mx-auto space-y-4">
             {/* Compact header / cover */}
             <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--cg-border)]">
@@ -337,6 +341,16 @@ export function WorldBibleView({
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
+                <AccessibleTooltip content="Visualização editorial estilo enciclopédia" side="bottom">
+                  <button
+                    type="button"
+                    onClick={() => setDossierMode(true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-xs text-[var(--cg-ink)] hover:border-[var(--cg-accent)] whitespace-nowrap shrink-0"
+                  >
+                    <BookOpen className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
+                    <span>Modo Dossiê</span>
+                  </button>
+                </AccessibleTooltip>
                 <AccessibleTooltip content="Imagem ilustrativa do verbete" side="bottom">
                   <button
                     type="button"

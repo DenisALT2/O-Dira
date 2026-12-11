@@ -1,11 +1,13 @@
-import { lazy, Suspense, useEffect } from 'react';
-import { Menu } from 'lucide-react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { Layers, Menu, Search, Volume2, VolumeX } from 'lucide-react';
 import { CustomizationProvider } from './components/CustomizationProvider';
 import { ContextMenuProvider } from './components/ContextMenu';
 import { Sidebar } from './components/Sidebar';
 import { EmptyUniverseView } from './components/EmptyUniverseView';
 import { DriveVaultStatusCard, FirebaseCloudPanel } from './components/FirebaseCloudPanel';
 import { CommandPalette } from './components/CommandPalette';
+import { CrossSpaceAssetModal } from './components/CrossSpaceAssetModal';
+import { AccessibleTooltip } from './components/ui';
 import { NewNoteModal, NewUniverseModal, QuickCaptureModal } from './components/QuickModals';
 import { WorkspaceErrorBoundary } from './components/WorkspaceErrorBoundary';
 import { ConfirmDialog } from './components/ConfirmDialog';
@@ -13,6 +15,12 @@ import { ThematicBackground } from './components/ThematicBackground';
 import { GlobalAudioProvider, GlobalMiniPlayer } from './contexts/GlobalAudioContext';
 import { useVaultApp } from './hooks/useVaultApp';
 import { DEFAULT_SETTINGS, mergeSettings } from './data/settingsDefaults';
+import {
+  isUiSoundEnabled,
+  playUiSound,
+  subscribeUiSound,
+  toggleUiSound,
+} from './services/uiSoundService';
 import {
   BLOCKED_ASSET_URL_EVENT,
   LOCAL_FILE_URL_WARNING,
@@ -22,6 +30,8 @@ import {
 } from './services/storageService';
 import { generateId } from './utils/vaultLogic';
 
+const BaseHubView = lazy(() => import('./modules/base/BaseHubView'));
+const RpgHubView = lazy(() => import('./modules/rpg/RpgHubView'));
 const VisualModuleView = lazy(() => import('./modules/visual'));
 const LiteraryModuleView = lazy(() => import('./modules/literario'));
 const MusicModuleView = lazy(() => import('./modules/musico'));
@@ -60,6 +70,10 @@ export default function App() {
 
 function ODirãShell() {
   const app = useVaultApp();
+  const [uiSoundOn, setUiSoundOn] = useState<boolean>(() => isUiSoundEnabled());
+  const [crossSpacePickerOpen, setCrossSpacePickerOpen] = useState(false);
+
+  useEffect(() => subscribeUiSound(setUiSoundOn), []);
 
   useEffect(() => {
     const onBlockedUrl = (event: Event) => {
@@ -202,19 +216,71 @@ function ODirãShell() {
 
           {/* Main Content Shell */}
           <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
-            <header className="lg:hidden h-10 shrink-0 px-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => app.setMobileOpen(true)}
-                aria-label="Abrir menu lateral"
-                title="Abrir menu lateral"
-                data-custom-id="hdr:menu"
-                data-custom-label="Menu"
-                data-custom-icon="layers"
-                className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.05]"
-              >
-                <Menu className="w-4 h-4" />
-              </button>
+            <header className="h-9 shrink-0 px-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)]/90 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => app.setMobileOpen(true)}
+                  aria-label="Abrir menu lateral"
+                  title="Abrir menu lateral"
+                  data-custom-id="hdr:menu"
+                  data-custom-label="Menu"
+                  data-custom-icon="layers"
+                  className="lg:hidden p-1 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.05]"
+                >
+                  <Menu className="w-4 h-4" />
+                </button>
+                {app.activeUniverse && (
+                  <span className="text-[11px] font-semibold text-[var(--cg-ink-muted)] truncate">
+                    {app.activeUniverse.name}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <AccessibleTooltip content="Seletor Unificado Cross-Space (Cofre)" side="bottom">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playUiSound('click');
+                      setCrossSpacePickerOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.06] transition"
+                  >
+                    <Layers className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
+                    <span className="hidden sm:inline">Cofre</span>
+                  </button>
+                </AccessibleTooltip>
+
+                <AccessibleTooltip content="Paleta de Comandos & Rolagem Rápida" shortcut="Ctrl+K" side="bottom">
+                  <button
+                    type="button"
+                    onClick={() => app.setSearchOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)]/60 text-[11px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] transition"
+                  >
+                    <Search className="w-3 h-3" />
+                    <span className="font-mono">Ctrl+K</span>
+                  </button>
+                </AccessibleTooltip>
+
+                <AccessibleTooltip
+                  content={uiSoundOn ? 'Desativar micro-sons táteis de UI' : 'Ativar micro-sons táteis de UI'}
+                  side="bottom"
+                >
+                  <button
+                    type="button"
+                    onClick={() => toggleUiSound()}
+                    aria-label="Alternar micro-sons de interface"
+                    className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.06] transition"
+                  >
+                    {uiSoundOn ? (
+                      <Volume2 className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
+                    ) : (
+                      <VolumeX className="w-3.5 h-3.5 opacity-60" />
+                    )}
+                  </button>
+                </AccessibleTooltip>
+              </div>
             </header>
 
             {/* Layer 0: Base theme color inside isolated workspace stacking context */}
@@ -355,6 +421,66 @@ function ODirãShell() {
 
                   {app.activeUniverse && app.activeSection === 'inicio' && (
                     <>
+                      {app.activeArtModule === 'base' && (
+                        <BaseHubView
+                          universe={app.activeUniverse}
+                          notes={app.spaceNotes}
+                          avatars={app.spaceAvatars}
+                          galleryData={app.activeGalleryData}
+                          calendarData={app.activeCalendarData}
+                          casualData={app.activeCasualData}
+                          activeCasualGame={app.activeCasualGame}
+                          rpgData={app.activeRpgData}
+                          onJumpToModule={(mod) => app.ensureModuleAndOpen(mod)}
+                          onOpenNote={(noteId) => {
+                            app.setActiveNoteId(noteId);
+                            app.setLiteraryTool('documentos');
+                            app.ensureModuleAndOpen('literario');
+                          }}
+                          onOpenCharacterChat={(noteId) => {
+                            app.setActiveNoteId(noteId);
+                            app.setLiteraryTool('personagens');
+                            app.ensureModuleAndOpen('literario');
+                          }}
+                          onCreateNewChapter={() => {
+                            app.ensureModuleAndOpen('literario');
+                            app.setNewNoteOpen(true);
+                          }}
+                          onOpenCasualGame={(gid) => {
+                            app.ensureModuleAndOpen('casual', () => app.setActiveCasualGame(gid));
+                          }}
+                          onToggleTodo={(todoId) => {
+                            app.handleUpdateCalendar((prev) => ({
+                              ...prev,
+                              todos: (prev.todos || []).map((t) =>
+                                t.id === todoId ? { ...t, checked: !t.checked } : t
+                              ),
+                            }));
+                          }}
+                          onOpenCrossSpacePicker={() => setCrossSpacePickerOpen(true)}
+                          onOpenCommandPalette={() => app.setSearchOpen(true)}
+                        />
+                      )}
+
+                      {app.activeArtModule === 'rpg' && (
+                        <RpgHubView
+                          vault={app.vault}
+                          activeUniverseId={app.activeUniverse.id}
+                          data={app.activeRpgData}
+                          literaryCharacters={app.spaceNotes.filter((n) => n.type === 'personagem')}
+                          avatars={app.spaceAvatars}
+                          bibleEntries={app.spaceBibleEntries}
+                          musicData={app.activeMusicData}
+                          userName={app.firebaseUser?.displayName || 'Mestre'}
+                          onUpdateData={app.handleUpdateRpg}
+                          onShareRoomToChat={(code, campName) => {
+                            app.setActiveSection('chat');
+                            app.showNotice(`Sala RPG "${campName}" (${code}) pronta para compartilhar no Chat Global!`);
+                          }}
+                          onNotify={app.showNotice}
+                        />
+                      )}
+
                       {app.activeArtModule === 'visual' && (
                         <VisualModuleView
                           universeId={app.activeUniverse.id}
@@ -585,6 +711,27 @@ function ODirãShell() {
             onOpenNewNote={() => app.setNewNoteOpen(true)}
             onOpenQuickCapture={() => app.setQuickCaptureOpen(true)}
             onExportJson={app.handleExportVaultJson}
+          />
+
+          <CrossSpaceAssetModal
+            open={crossSpacePickerOpen}
+            onClose={() => setCrossSpacePickerOpen(false)}
+            vault={app.vault}
+            activeUniverseId={app.activeSpaceId}
+            onSelect={(asset) => {
+              if (asset.kind === 'note') {
+                app.setActiveNoteId(asset.id.replace(/^note:/, ''));
+                app.setLiteraryTool('documentos');
+                app.ensureModuleAndOpen('literario');
+              } else if (asset.kind === 'rpg_system' || asset.kind === 'rpg_sheet') {
+                app.ensureModuleAndOpen('rpg');
+              } else if (asset.category === 'audio') {
+                app.ensureModuleAndOpen('musico');
+              } else {
+                app.ensureModuleAndOpen('visual');
+              }
+              app.showNotice(`Ativo "${asset.title}" aberto a partir de ${asset.universeName}!`);
+            }}
           />
 
           <NewUniverseModal

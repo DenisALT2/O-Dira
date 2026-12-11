@@ -4,10 +4,12 @@ import {
   Clapperboard,
   Compass,
   Gamepad2,
+  Home,
   Layers,
   Music2,
   Palette,
   Sparkles,
+  Swords,
   type LucideIcon,
 } from 'lucide-react';
 import type { ArtModuleId, Universe, WorkspaceKind } from '../types/vault';
@@ -23,6 +25,26 @@ export interface ArtModuleMeta {
 }
 
 export const ART_MODULES: ArtModuleMeta[] = [
+  {
+    id: 'base',
+    label: 'Início',
+    subtitle: 'Painel Bento · Vitrola · Atalhos · Visão Geral',
+    description:
+      'Tela inicial modular estilo Bento conectada a todos os módulos do seu Espaço.',
+    icon: Home,
+    iconName: 'home',
+    accentColor: '#F59E0B',
+  },
+  {
+    id: 'rpg',
+    label: 'RPG',
+    subtitle: 'Mesa VTT · RPGpedia · Fichas · Dados · P2P',
+    description:
+      'Mesa tática VTT 60 FPS, criador de sistemas customizáveis, fichas dinâmicas, rolador de dados e salas multiplayer P2P.',
+    icon: Swords,
+    iconName: 'swords',
+    accentColor: '#EF4444',
+  },
   {
     id: 'visual',
     label: 'Visual',
@@ -102,32 +124,48 @@ export function resolveAutoSpaceIcon(modules: ArtModuleId[]): string {
 }
 
 export function getUniverseModules(u?: Pick<Universe, 'kind' | 'modules'> | null): ArtModuleId[] {
+  let list: ArtModuleId[] = [];
   if (u?.modules && Array.isArray(u.modules) && u.modules.length > 0) {
     const valid = u.modules.filter((m): m is ArtModuleId => m in ART_MODULE_MAP);
-    if (valid.length > 0) return valid;
+    if (valid.length > 0) list = valid;
   }
-  switch (u?.kind) {
-    case 'visual':
-      return ['visual'];
-    case 'literario':
-    case 'universo':
-      return ['literario'];
-    case 'musico':
-      return ['musico'];
-    case 'cinematico':
-      return ['cinematico'];
-    case 'casual':
-      return ['casual'];
-    case 'pontual':
-    case 'calendario':
-      return ['pontual'];
-    case 'arquivo':
-      return ['visual', 'literario'];
-    case 'arte':
-      return ['visual', 'musico', 'cinematico'];
-    default:
-      return ['visual'];
+  if (list.length === 0) {
+    switch (u?.kind) {
+      case 'rpg':
+        list = ['rpg'];
+        break;
+      case 'visual':
+        list = ['visual'];
+        break;
+      case 'literario':
+      case 'universo':
+        list = ['literario'];
+        break;
+      case 'musico':
+        list = ['musico'];
+        break;
+      case 'cinematico':
+        list = ['cinematico'];
+        break;
+      case 'casual':
+        list = ['casual'];
+        break;
+      case 'pontual':
+      case 'calendario':
+        list = ['pontual'];
+        break;
+      case 'arquivo':
+        list = ['visual', 'literario'];
+        break;
+      case 'arte':
+        list = ['visual', 'musico', 'cinematico'];
+        break;
+      default:
+        list = ['visual'];
+        break;
+    }
   }
+  return list.includes('base') ? list : ['base', ...list];
 }
 
 export function nextDefaultSpaceName(existingUniverses: Array<{ name: string }>): string {
