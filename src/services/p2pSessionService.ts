@@ -45,6 +45,7 @@ export type P2pPacket =
   | { type: 'rpg_roll'; payload: Record<string, unknown> }
   | { type: 'rpg_ping'; x: number; y: number; color: string; sender: string }
   | { type: 'rpg_handout'; handoutId: string; title: string; content: string; imageUrl?: string }
+  | { type: 'rpg_view_sync'; mapId: string; panX: number; panY: number; zoom: number; sender: string }
   | { type: 'rpg_audio_cue'; action: 'play' | 'pause' | 'sfx'; label: string; url?: string }
   | {
       type: 'cursor_move';

@@ -38,9 +38,12 @@ export function rollDiceFormula(
   const terms = clean.match(/[+-]?[^+-]+/g) || [];
 
   let total = 0;
+  let flatBonus = 0;
   let isCrit = false;
   let isFumble = false;
   const parts: string[] = [];
+  const dice: NonNullable<RpgDiceRollResult['dice']> = [];
+  let dieIdx = 0;
 
   for (const rawTerm of terms) {
     const sign = rawTerm.startsWith('-') ? -1 : 1;
@@ -68,12 +71,34 @@ export function rollDiceFormula(
         }
       }
 
-      let kept = [...rolls];
+      const indexed = rolls.map((value, idx) => ({ value, idx }));
+      let keptIndices = new Set<number>(indexed.map((item) => item.idx));
       if (keepMode === 'kh') {
-        kept = [...rolls].sort((a, b) => b - a).slice(0, Math.min(keepCount, rolls.length));
+        keptIndices = new Set(
+          [...indexed]
+            .sort((a, b) => b.value - a.value)
+            .slice(0, Math.min(keepCount, rolls.length))
+            .map((item) => item.idx)
+        );
       } else if (keepMode === 'kl') {
-        kept = [...rolls].sort((a, b) => a - b).slice(0, Math.min(keepCount, rolls.length));
+        keptIndices = new Set(
+          [...indexed]
+            .sort((a, b) => a.value - b.value)
+            .slice(0, Math.min(keepCount, rolls.length))
+            .map((item) => item.idx)
+        );
       }
+
+      const kept = rolls.filter((_, idx) => keptIndices.has(idx));
+      rolls.forEach((value, idx) => {
+        dice.push({
+          id: `die_${dieIdx++}`,
+          sides,
+          value,
+          sign,
+          kept: keptIndices.has(idx),
+        });
+      });
 
       if (sides === 20 && kept.length === 1) {
         if (kept[0] === 20) isCrit = true;
@@ -88,6 +113,7 @@ export function rollDiceFormula(
       const num = Number(body);
       if (Number.isFinite(num)) {
         total += sign * num;
+        flatBonus += sign * num;
         const prefix = parts.length === 0 ? (sign < 0 ? '-' : '') : sign < 0 ? ' - ' : ' + ';
         parts.push(`${prefix}${Math.abs(num)}`);
       }
@@ -101,6 +127,8 @@ export function rollDiceFormula(
     isCrit,
     isFumble,
     gmOnly,
+    dice,
+    flatBonus,
   };
 }
 

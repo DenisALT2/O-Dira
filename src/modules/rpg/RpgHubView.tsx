@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CollaborativeCursorsOverlay } from '../../components/P2pCoopWidgets';
-import { MidiAndVoiceRack } from '../musico/MidiAndVoiceRack';
 import {
   BookOpen,
   Crown,
@@ -77,6 +76,13 @@ export function RpgHubView({
 
   // WebRTC P2P Multiplayer Room
   const roomRef = useRef<P2pSessionRoom | null>(null);
+  const [syncedView, setSyncedView] = useState<{
+    mapId: string;
+    panX: number;
+    panY: number;
+    zoom: number;
+    ts: number;
+  } | null>(null);
   const [roomCode, setRoomCode] = useState<string>('');
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [peers, setPeers] = useState<P2pPeerInfo[]>([]);
@@ -165,6 +171,16 @@ export function RpgHubView({
           sharedWithPlayers: true,
           createdAt: new Date().toISOString(),
         });
+      } else if (pkt.type === 'rpg_view_sync') {
+        updateCampaign((c) => ({ ...c, activeMapId: pkt.mapId }));
+        setSyncedView({
+          mapId: pkt.mapId,
+          panX: pkt.panX,
+          panY: pkt.panY,
+          zoom: pkt.zoom,
+          ts: Date.now(),
+        });
+        onNotify(`Câmera sincronizada pelo Mestre (${pkt.sender})`);
       }
     });
     await room.start();
@@ -230,7 +246,6 @@ export function RpgHubView({
         displayName={userName || 'Mestre/Jogador'}
         containerRef={rpgRootRef}
       />
-      <MidiAndVoiceRack mode="rpg" onNotify={onNotify} />
       {/* Top RPG Campaign & Role Bar */}
       <header className="h-12 shrink-0 px-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)]/95 flex items-center justify-between gap-2 overflow-x-auto">
         <div className="flex items-center gap-2">
@@ -409,6 +424,19 @@ export function RpgHubView({
                   map={activeMap}
                   role={data.role}
                   pings={pings}
+                  syncedView={syncedView}
+                  onSyncView={(panX, panY, zoom) => {
+                    roomRef.current?.send({
+                      type: 'rpg_view_sync',
+                      mapId: activeMap.id,
+                      panX,
+                      panY,
+                      zoom,
+                      sender: userName,
+                    });
+                    playUiSound('ping');
+                    onNotify('Visão sincronizada com os jogadores conectados!');
+                  }}
                   onUpdateMap={(updater) =>
                     updateCampaign((c) => ({
                       ...c,
@@ -459,6 +487,25 @@ export function RpgHubView({
               tracks={musicData.tracks || []}
               sfxItems={musicData.sfxItems || []}
               onRoll={(label, formula) => handleRollFormula(label, formula)}
+              onUpdateRollMessage={(msgId, updatedDice, newTotal, newBreakdown) =>
+                updateCampaign((c) => ({
+                  ...c,
+                  chatLog: c.chatLog.map((m) =>
+                    m.id === msgId && m.roll
+                      ? {
+                          ...m,
+                          text: `${m.roll.formula} = ${newTotal}`,
+                          roll: {
+                            ...m.roll,
+                            dice: updatedDice,
+                            total: newTotal,
+                            breakdown: newBreakdown,
+                          },
+                        }
+                      : m
+                  ),
+                }))
+              }
               onSendChat={(text) =>
                 updateCampaign((c) => ({
                   ...c,
@@ -506,6 +553,7 @@ export function RpgHubView({
                 });
                 onNotify(`Áudio disparado na mesa: ${label}`);
               }}
+              onNotify={onNotify}
             />
           </>
         )}

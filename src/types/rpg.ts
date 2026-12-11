@@ -73,6 +73,8 @@ export interface RpgSystem {
   updatedAt: string;
 }
 
+export type RpgTokenLayer = 'map' | 'prop' | 'character' | 'drawing';
+
 export interface RpgToken {
   id: string;
   name: string;
@@ -89,6 +91,22 @@ export interface RpgToken {
   conditions: RpgTokenCondition[];
   hiddenFromPlayers: boolean;
   ownerId?: string;
+  rotation?: number;
+  scale?: number;
+  layer?: RpgTokenLayer;
+  parentId?: string;
+}
+
+export interface RpgSceneSubMap {
+  id: string;
+  name: string;
+  imageUrl?: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color?: string;
+  locked?: boolean;
 }
 
 export interface RpgFogRegion {
@@ -143,6 +161,7 @@ export interface RpgMap {
   tokens: RpgToken[];
   strokes: RpgDrawStroke[];
   notes: RpgMapNote[];
+  sceneMaps?: RpgSceneSubMap[];
 }
 
 export interface RpgCharacterSheet {
@@ -169,6 +188,14 @@ export interface RpgCharacterSheet {
   updatedAt: string;
 }
 
+export interface RpgDiceRollDie {
+  id: string;
+  sides: number;
+  value: number;
+  sign: number;
+  kept: boolean;
+}
+
 export interface RpgDiceRollResult {
   formula: string;
   total: number;
@@ -176,6 +203,8 @@ export interface RpgDiceRollResult {
   isCrit: boolean;
   isFumble: boolean;
   gmOnly: boolean;
+  dice?: RpgDiceRollDie[];
+  flatBonus?: number;
 }
 
 export interface RpgChatMessage {
