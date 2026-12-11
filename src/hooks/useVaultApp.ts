@@ -76,9 +76,11 @@ import {
   firebaseLogout,
   FIRESTORE_QUOTA_WARNING,
   getFirestoreCircuitState,
+  hasPreviouslyAuthorizedDrive,
   initFirebaseAuth,
   subscribeFirestoreCircuit,
   toUserProfile,
+  trySilentDriveTokenRefresh,
   type AuthUserProfile,
 } from '../services/firebaseService';
 import {
@@ -88,10 +90,12 @@ import {
   DRIVE_ROOT_FOLDER_NAME,
   DriveAuthExpiredError,
   ensureDriveVaultFolders,
+  getPendingDriveSync,
   hasDriveConnection,
   loadVaultFromDrive,
   readCachedDriveFolders,
   saveVaultToDrive,
+  setPendingDriveSync,
   type DebouncedVaultSaver,
 } from '../services/driveService';
 import { resolveBackgroundStyles, resolveWorkspaceBackground } from '../utils/customizationLogic';
@@ -259,11 +263,15 @@ export function useVaultApp() {
     };
   }, []);
 
-  // Persist vault to IndexedDB / localStorage on changes
+  // Persist vault to IndexedDB / localStorage on changes (Offline-First)
   useEffect(() => {
     if (!hydrated) return;
     const t = setTimeout(() => {
       void saveVaultToStorage(vault);
+      setPendingDriveSync(true);
+      if (activeUidRef.current) {
+        setFirebasePending(true);
+      }
     }, 120);
     return () => clearTimeout(t);
   }, [vault, hydrated]);
@@ -343,6 +351,7 @@ export function useVaultApp() {
             force,
             userKey: uid,
           });
+          setPendingDriveSync(false);
           setFirebasePending(false);
           setFirebaseError(null);
           if (!result.skipped) {
@@ -367,6 +376,7 @@ export function useVaultApp() {
       driveAutoDelayMs,
       {
         onSkipped: () => {
+          setPendingDriveSync(false);
           setFirebasePending(false);
         },
       }
@@ -384,6 +394,43 @@ export function useVaultApp() {
 
   // Firebase Auth persistent session observer (Firestore kept lightweight; Vault uses Google Drive)
   useEffect(() => {
+    const runBackgroundDriveSync = (uid: string) => {
+      if (autoCloudCheckedUidRef.current === uid) return;
+      autoCloudCheckedUidRef.current = uid;
+      void ensureDriveVaultFolders(uid)
+        .then((folders) => {
+          setDriveFolderId(folders.rootFolderId);
+          return loadVaultFromDrive(uid);
+        })
+        .then((loaded) => {
+          if (loaded && loaded.vault.universes.length > 0) {
+            driveSaverRef.current?.setLastHash(loaded.hash);
+            if (vaultRef.current.universes.length === 0) {
+              const normalized = normalizeLoadedVault(loaded.vault);
+              setVault(normalized);
+              const u =
+                normalized.universes.find((x) => x.id === normalized.activeUniverseId) ||
+                normalized.universes[0];
+              if (u) setActiveArtModule(getUniverseModules(u)[0]);
+              setFirebaseLastSyncedAt(new Date().toISOString());
+              setPendingDriveSync(false);
+              showNotice(`Cofre restaurado automaticamente de "${DRIVE_ROOT_FOLDER_NAME}".`);
+              return;
+            }
+          }
+          // If offline changes were queued in IndexedDB while disconnected, flush them now
+          if (getPendingDriveSync()) {
+            setFirebasePending(true);
+            driveSaverRef.current?.schedule(vaultRef.current);
+          }
+        })
+        .catch((err) => {
+          if (err instanceof DriveAuthExpiredError) {
+            setDriveConnected(false);
+          }
+        });
+    };
+
     const unsubscribe = initFirebaseAuth(
       (user) => {
         const profile = toUserProfile(user);
@@ -392,35 +439,26 @@ export function useVaultApp() {
         const tokenReady = hasDriveConnection();
         setDriveConnected(tokenReady);
 
+        if (getPendingDriveSync()) {
+          setFirebasePending(true);
+        }
+
         const cachedFolders = readCachedDriveFolders(user.uid);
         setDriveFolderId(cachedFolders?.rootFolderId || null);
 
-        if (tokenReady && autoCloudCheckedUidRef.current !== user.uid) {
-          autoCloudCheckedUidRef.current = user.uid;
-          void ensureDriveVaultFolders(user.uid)
-            .then((folders) => {
-              setDriveFolderId(folders.rootFolderId);
-              return loadVaultFromDrive(user.uid);
-            })
-            .then((loaded) => {
-              if (!loaded || loaded.vault.universes.length === 0) return;
-              driveSaverRef.current?.setLastHash(loaded.hash);
-              if (vaultRef.current.universes.length === 0) {
-                const normalized = normalizeLoadedVault(loaded.vault);
-                setVault(normalized);
-                const u =
-                  normalized.universes.find((x) => x.id === normalized.activeUniverseId) ||
-                  normalized.universes[0];
-                if (u) setActiveArtModule(getUniverseModules(u)[0]);
-                setFirebaseLastSyncedAt(new Date().toISOString());
-                showNotice(`Cofre restaurado automaticamente de "${DRIVE_ROOT_FOLDER_NAME}".`);
-              }
-            })
-            .catch((err) => {
-              if (err instanceof DriveAuthExpiredError) {
-                setDriveConnected(false);
-              }
-            });
+        if (tokenReady) {
+          runBackgroundDriveSync(user.uid);
+        } else if (hasPreviouslyAuthorizedDrive(user.uid) && user.email) {
+          // Token expired or absent on reload: attempt silent GIS refresh (zero popup)
+          void trySilentDriveTokenRefresh(user.uid, user.email).then((refreshed) => {
+            if (refreshed) {
+              setDriveConnected(true);
+              setFirebaseError(null);
+              runBackgroundDriveSync(user.uid);
+            } else {
+              setDriveConnected(false);
+            }
+          });
         }
       },
       () => {

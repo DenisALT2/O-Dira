@@ -29,12 +29,17 @@ export {
   getDriveAccessToken,
   getDriveTokenAgeMs,
   GOOGLE_DRIVE_FILE_SCOPE,
+  hasPreviouslyAuthorizedDrive,
   initFirebaseAuth,
   initFirebasePersistence,
+  restorePersistedDriveToken,
+  savePersistedDriveToken,
   setDriveAccessToken,
   syncUserProfileToFirestore,
   toUserProfile,
+  trySilentDriveTokenRefresh,
   type AuthUserProfile,
+  type PersistedDriveToken,
 } from './firebaseAuth';
 
 export {

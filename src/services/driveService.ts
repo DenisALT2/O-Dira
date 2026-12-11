@@ -127,6 +127,30 @@ export function clearCachedDriveFolders(userKey?: string): void {
   }
 }
 
+const PENDING_DRIVE_SYNC_KEY = 'odira_pending_drive_sync';
+
+export function getPendingDriveSync(): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    return localStorage.getItem(PENDING_DRIVE_SYNC_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setPendingDriveSync(pending: boolean): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (pending) {
+      localStorage.setItem(PENDING_DRIVE_SYNC_KEY, '1');
+    } else {
+      localStorage.removeItem(PENDING_DRIVE_SYNC_KEY);
+    }
+  } catch {
+    // Ignore
+  }
+}
+
 export function hasDriveConnection(): boolean {
   return Boolean(getDriveAccessToken());
 }
