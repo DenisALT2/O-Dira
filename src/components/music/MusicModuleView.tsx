@@ -2,7 +2,6 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ChangeEvent,
   type DragEvent,
@@ -59,27 +58,23 @@ import {
 import { deleteBlob, getBlob, saveBlob, triggerBlobDownload } from '../../store/blobDb';
 import { generateId } from '../../utils/vaultLogic';
 import { AccessibleTooltip } from '../ui';
+import { useGlobalAudio } from '../../contexts/GlobalAudioContext';
 import { DawStudioView, type DawIncomingClip } from '../../modules/musico/DawStudioView';
 import { PianoRollEditor } from '../../modules/musico/PianoRollEditor';
 import { SequencerView } from '../../modules/musico/SequencerView';
 import { AudioEffectsRack } from '../../modules/musico/AudioEffectsRack';
 import { SoundCraftView } from '../../modules/musico/SoundCraftView';
 import {
-  disconnectSpotifySession,
-  extractSpotifyTrackUri,
   fetchPlaylistAsVinyl,
   fetchSavedAlbums,
   fetchUserPlaylists,
   getStoredSpotifyClientId,
-  getStoredSpotifyTokens,
-  handleSpotifyCallbackIfPresent,
+  hasEnvSpotifyClientId,
   importSpotifyPlaylistByUrlOrId,
   saveSpotifyClientId,
   spotifyAlbumToVinyl,
   SpotifyApiError,
-  SpotifyTurntableController,
   startSpotifyPkceLogin,
-  type SpotifyPlaybackSnapshot,
   type SpotifyPlaylistSummary,
   type SpotifySavedAlbumItem,
 } from '../../services/spotifyAuthService';
@@ -217,32 +212,44 @@ export function MusicModuleView({
   const [studioView, setStudioView] = useState<StudioSubView>('daw');
   const [incomingDawClip, setIncomingDawClip] = useState<DawIncomingClip | null>(null);
 
-  // Unified Turntable Play/Pause State
-  const [activeVinylId, setActiveVinylId] = useState<string | null>(() => data.albums[0]?.id || null);
-  const [currentTrackIndex, setCurrentTrackIndex] = useState<number>(0);
-  const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [rpm, setRpm] = useState<'33' | '45'>('33');
-  const [crackleEnabled, setCrackleEnabled] = useState<boolean>(false);
-  const [volume, setVolume] = useState<number>(0.8);
-  const [currentTimeSec, setCurrentTimeSec] = useState<number>(0);
-  const [durationSec, setDurationSec] = useState<number>(0);
+  // Persistent Global Audio Engine (lives at App.tsx root)
+  const {
+    activeVinylId,
+    setActiveVinylId,
+    currentTrackIndex,
+    setCurrentTrackIndex,
+    activeAlbum,
+    activeAlbumTracks,
+    currentTrack,
+    isPlaying,
+    rpm,
+    setRpm,
+    crackleEnabled,
+    setCrackleEnabled,
+    volume,
+    setVolume,
+    currentTimeSec,
+    durationSec,
+    spotifyConnected,
+    spotifySnap,
+    playTrack,
+    togglePlayPause,
+    playNext,
+    playPrev,
+    seek: handleSeek,
+    disconnectSpotify,
+    handleAlbumRemoved,
+    handleTrackRemoved,
+  } = useGlobalAudio();
+
   const [newAlbumTitle, setNewAlbumTitle] = useState('');
   const [newAlbumArtist, setNewAlbumArtist] = useState('');
   const [dragOverAlbumId, setDragOverAlbumId] = useState<string | null>(null);
+  const [confirmDeleteAlbumId, setConfirmDeleteAlbumId] = useState<string | null>(null);
 
-  // Spotify PKCE & Web Playback SDK
+  // Spotify PKCE UI state
+  const envHasSpotifyClientId = useMemo(() => hasEnvSpotifyClientId(), []);
   const [spotifyClientId, setSpotifyClientId] = useState<string>(() => getStoredSpotifyClientId());
-  const [spotifyConnected, setSpotifyConnected] = useState<boolean>(() => Boolean(getStoredSpotifyTokens()));
-  const [spotifySnap, setSpotifySnap] = useState<SpotifyPlaybackSnapshot>({
-    deviceId: null,
-    ready: false,
-    isPlaying: false,
-    positionMs: 0,
-    durationMs: 0,
-    trackUri: null,
-    trackName: null,
-    artistName: null,
-  });
   const [spotifyQuery, setSpotifyQuery] = useState('');
   const [savedAlbums, setSavedAlbums] = useState<SpotifySavedAlbumItem[]>([]);
   const [userPlaylists, setUserPlaylists] = useState<SpotifyPlaylistSummary[]>([]);
@@ -262,246 +269,63 @@ export function MusicModuleView({
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
   const [newFolderName, setNewFolderName] = useState('');
 
-  const audioElRef = useRef<HTMLAudioElement | null>(null);
-  const activeObjectUrlRef = useRef<string | null>(null);
-  const spotifyCtrlRef = useRef<SpotifyTurntableController | null>(null);
-  const crackleCtxRef = useRef<AudioContext | null>(null);
-  const crackleGainRef = useRef<GainNode | null>(null);
+  // Delete entire Vinyl Album + all linked IndexedDB audio blobs
+  const handleDeleteVinyl = useCallback(
+    async (album: MusicAlbum) => {
+      const albumTrackIds = new Set(album.trackIds);
+      const tracksToDelete = data.tracks.filter(
+        (t) => albumTrackIds.has(t.id) || t.albumId === album.id
+      );
 
-  const activeAlbum = useMemo(
-    () => data.albums.find((a) => a.id === activeVinylId) || data.albums[0] || null,
-    [data.albums, activeVinylId]
+      for (const trk of tracksToDelete) {
+        if (trk.blobId) {
+          try {
+            await deleteBlob(trk.blobId);
+          } catch {
+            // ignore missing blob
+          }
+        }
+      }
+
+      handleAlbumRemoved(album.id);
+      onUpdateData((prev) => ({
+        ...prev,
+        albums: prev.albums.filter((a) => a.id !== album.id),
+        tracks: prev.tracks.filter((t) => !albumTrackIds.has(t.id) && t.albumId !== album.id),
+      }));
+      setConfirmDeleteAlbumId(null);
+      onMajorChange?.();
+      onNotify(`Disco "${album.title}" removido da coleção e do cofre.`);
+    },
+    [data.tracks, handleAlbumRemoved, onUpdateData, onMajorChange, onNotify]
   );
 
-  const activeAlbumTracks = useMemo(() => {
-    if (!activeAlbum) return [];
-    const byId = new Map(data.tracks.map((t) => [t.id, t]));
-    return activeAlbum.trackIds
-      .map((id) => byId.get(id))
-      .filter((t): t is MusicTrack => Boolean(t));
-  }, [activeAlbum, data.tracks]);
-
-  const currentTrack = activeAlbumTracks[currentTrackIndex] || activeAlbumTracks[0] || null;
-
-  // Handle Spotify OAuth PKCE callback on mount
-  useEffect(() => {
-    void handleSpotifyCallbackIfPresent()
-      .then((bundle) => {
-        if (bundle) {
-          setSpotifyConnected(true);
-          onNotify('Spotify Premium conectado via PKCE!');
-        }
-      })
-      .catch((err: unknown) => {
-        onNotify(err instanceof Error ? err.message : 'Erro na conexão Spotify.');
-      });
-  }, [onNotify]);
-
-  // Connect Spotify Web Playback SDK when authenticated
-  useEffect(() => {
-    if (!spotifyConnected) {
-      spotifyCtrlRef.current?.disconnect();
-      spotifyCtrlRef.current = null;
-      return;
-    }
-    const ctrl = new SpotifyTurntableController();
-    spotifyCtrlRef.current = ctrl;
-    const unsub = ctrl.subscribe((snap) => {
-      setSpotifySnap(snap);
-      if (snap.durationMs > 0) {
-        setDurationSec(snap.durationMs / 1000);
-        setCurrentTimeSec(snap.positionMs / 1000);
-      }
-    });
-    void ctrl.connect();
-    return () => {
-      unsub();
-      ctrl.disconnect();
-    };
-  }, [spotifyConnected]);
-
-  // Vinyl Crackle Web Audio generator
-  useEffect(() => {
-    if (!crackleEnabled || !isPlaying) {
-      if (crackleCtxRef.current) {
-        void crackleCtxRef.current.close();
-        crackleCtxRef.current = null;
-        crackleGainRef.current = null;
-      }
-      return;
-    }
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new AudioCtx();
-    const bufferSize = ctx.sampleRate * 2;
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const ch = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i += 1) {
-      const pop = Math.random() < 0.0012 ? (Math.random() * 2 - 1) * 0.45 : 0;
-      const hiss = (Math.random() * 2 - 1) * 0.015;
-      ch[i] = pop + hiss;
-    }
-    const src = ctx.createBufferSource();
-    src.buffer = buffer;
-    src.loop = true;
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 1800;
-    const g = ctx.createGain();
-    g.gain.value = 0.28;
-    src.connect(hp);
-    hp.connect(g);
-    g.connect(ctx.destination);
-    src.start();
-    crackleCtxRef.current = ctx;
-    crackleGainRef.current = g;
-    return () => {
-      try {
-        src.stop();
-      } catch {
-        // ignore
-      }
-      void ctx.close();
-    };
-  }, [crackleEnabled, isPlaying]);
-
-  // Keep HTMLAudioElement volume & RPM playbackRate synced
-  useEffect(() => {
-    if (audioElRef.current) {
-      audioElRef.current.volume = volume;
-      audioElRef.current.playbackRate = rpm === '45' ? 1.35 : 1.0;
-    }
-    if (spotifyCtrlRef.current && spotifySnap.ready) {
-      void spotifyCtrlRef.current.setVolume(volume);
-    }
-  }, [volume, rpm, spotifySnap.ready]);
-
-  const stopAllPlayback = useCallback(() => {
-    if (audioElRef.current) {
-      audioElRef.current.pause();
-    }
-    if (spotifyCtrlRef.current && spotifySnap.ready) {
-      void spotifyCtrlRef.current.pause();
-    }
-    setIsPlaying(false);
-  }, [spotifySnap.ready]);
-
-  const playTrack = useCallback(
-    async (albumId: string, trackIndex: number) => {
-      const album = data.albums.find((a) => a.id === albumId);
-      if (!album) return;
-      const byId = new Map(data.tracks.map((t) => [t.id, t]));
-      const tracks = album.trackIds.map((id) => byId.get(id)).filter((t): t is MusicTrack => Boolean(t));
-      const track = tracks[trackIndex];
-      if (!track) {
-        onNotify('Este disco ainda não tem faixas. Vincule áudios offline ou importe do Estúdio.');
-        return;
-      }
-
-      setActiveVinylId(albumId);
-      setCurrentTrackIndex(trackIndex);
-
-      // Prefer local offline blob if bound
+  // Delete single Track from Vinyl Album + IndexedDB blob cleanup + queue update
+  const handleDeleteTrack = useCallback(
+    async (albumId: string, track: MusicTrack, index: number) => {
       if (track.blobId) {
-        if (spotifyCtrlRef.current && spotifySnap.ready) {
-          void spotifyCtrlRef.current.pause();
-        }
-        const blob = await getBlob(track.blobId);
-        if (!blob) {
-          onNotify('Áudio offline não encontrado no IndexedDB.');
-          setIsPlaying(false);
-          return;
-        }
-        if (activeObjectUrlRef.current) URL.revokeObjectURL(activeObjectUrlRef.current);
-        const url = URL.createObjectURL(blob);
-        activeObjectUrlRef.current = url;
-        if (audioElRef.current) {
-          audioElRef.current.src = url;
-          audioElRef.current.volume = volume;
-          audioElRef.current.playbackRate = rpm === '45' ? 1.35 : 1.0;
-          await audioElRef.current.play();
-          setIsPlaying(true);
-        }
-        return;
-      }
-
-      // Spotify track via Web Playback SDK (zero iframe)
-      const spotifyUri = extractSpotifyTrackUri(track.externalUrl);
-      if (track.source === 'spotify' && spotifyUri) {
-        if (audioElRef.current) audioElRef.current.pause();
-        if (!spotifyConnected || !spotifyCtrlRef.current || !spotifySnap.ready) {
-          onNotify('Conecte o Spotify Premium para tocar faixas do Spotify na vitrola.');
-          setIsPlaying(false);
-          return;
-        }
         try {
-          await spotifyCtrlRef.current.playTrackUri(spotifyUri, 0);
-          setIsPlaying(true);
-        } catch (err: unknown) {
-          onNotify(err instanceof Error ? err.message : 'Erro ao tocar faixa no Spotify.');
-          setIsPlaying(false);
+          await deleteBlob(track.blobId);
+        } catch {
+          // ignore missing blob
         }
-        return;
       }
 
-      onNotify('Vincule um arquivo de áudio offline nesta faixa para tocar na vitrola.');
-      setIsPlaying(false);
+      await handleTrackRemoved(albumId, track.id, index);
+      onUpdateData((prev) => ({
+        ...prev,
+        albums: prev.albums.map((a) =>
+          a.id === albumId
+            ? { ...a, trackIds: a.trackIds.filter((id) => id !== track.id) }
+            : a
+        ),
+        tracks: prev.tracks.filter((t) => t.id !== track.id),
+      }));
+      onMajorChange?.();
+      onNotify(`Faixa "${track.title}" removida.`);
     },
-    [data.albums, data.tracks, volume, rpm, spotifyConnected, spotifySnap.ready, onNotify]
+    [handleTrackRemoved, onUpdateData, onMajorChange, onNotify]
   );
-
-  // Unified Play/Pause toggle called by ALL "Tocar Vinil / Parar Vinil" buttons
-  const togglePlayPause = useCallback(
-    async (targetAlbumId?: string, targetTrackIdx?: number) => {
-      const albumId = targetAlbumId ?? activeAlbum?.id;
-      if (!albumId) {
-        onNotify('Crie ou importe um disco de vinil primeiro.');
-        return;
-      }
-      const trackIdx = targetTrackIdx ?? (albumId === activeVinylId ? currentTrackIndex : 0);
-      const isSameTarget = albumId === activeVinylId && trackIdx === currentTrackIndex;
-
-      if (isSameTarget && isPlaying) {
-        stopAllPlayback();
-        return;
-      }
-
-      if (isSameTarget && !isPlaying && currentTrack) {
-        if (currentTrack.blobId && audioElRef.current?.src) {
-          await audioElRef.current.play();
-          setIsPlaying(true);
-          return;
-        }
-        if (currentTrack.source === 'spotify' && spotifyCtrlRef.current && spotifySnap.ready && spotifySnap.trackUri) {
-          await spotifyCtrlRef.current.resume();
-          setIsPlaying(true);
-          return;
-        }
-      }
-
-      await playTrack(albumId, trackIdx);
-    },
-    [
-      activeAlbum,
-      activeVinylId,
-      currentTrackIndex,
-      isPlaying,
-      currentTrack,
-      spotifySnap.ready,
-      spotifySnap.trackUri,
-      stopAllPlayback,
-      playTrack,
-      onNotify,
-    ]
-  );
-
-  const handleSeek = (nextSec: number) => {
-    setCurrentTimeSec(nextSec);
-    if (currentTrack?.blobId && audioElRef.current) {
-      audioElRef.current.currentTime = nextSec;
-    } else if (currentTrack?.source === 'spotify' && spotifyCtrlRef.current && spotifySnap.ready) {
-      void spotifyCtrlRef.current.seek(nextSec * 1000);
-    }
-  };
 
   // Offline Local Audio Binding (multi-file & drag-drop)
   const bindOfflineFilesToAlbum = useCallback(
@@ -786,20 +610,6 @@ export function MusicModuleView({
 
   return (
     <div className="flex h-full flex-col gap-3 overflow-y-auto p-3 text-zinc-100">
-      {/* Hidden native audio element for local/offline vinyl playback */}
-      <audio
-        ref={audioElRef}
-        onTimeUpdate={(e) => setCurrentTimeSec(e.currentTarget.currentTime)}
-        onLoadedMetadata={(e) => setDurationSec(e.currentTarget.duration || 0)}
-        onEnded={() => {
-          if (activeAlbum && currentTrackIndex + 1 < activeAlbumTracks.length) {
-            void playTrack(activeAlbum.id, currentTrackIndex + 1);
-          } else {
-            setIsPlaying(false);
-          }
-        }}
-      />
-
       {/* Top Module Navigation */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2">
         <div className="flex flex-wrap items-center gap-1.5">
@@ -1030,11 +840,7 @@ export function MusicModuleView({
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => {
-                    if (!activeAlbum || activeAlbumTracks.length === 0) return;
-                    const prevIdx = (currentTrackIndex - 1 + activeAlbumTracks.length) % activeAlbumTracks.length;
-                    void playTrack(activeAlbum.id, prevIdx);
-                  }}
+                  onClick={() => void playPrev()}
                   className="rounded-lg border border-zinc-700 bg-zinc-900 p-2 text-zinc-200 hover:bg-zinc-800"
                   title="Faixa anterior"
                 >
@@ -1050,11 +856,7 @@ export function MusicModuleView({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (!activeAlbum || activeAlbumTracks.length === 0) return;
-                    const nextIdx = (currentTrackIndex + 1) % activeAlbumTracks.length;
-                    void playTrack(activeAlbum.id, nextIdx);
-                  }}
+                  onClick={() => void playNext()}
                   className="rounded-lg border border-zinc-700 bg-zinc-900 p-2 text-zinc-200 hover:bg-zinc-800"
                   title="Próxima faixa"
                 >
@@ -1083,13 +885,15 @@ export function MusicModuleView({
                   Faixa Spotify (reprodução nativa via Web Playback SDK, sem iframe)
                 </div>
                 <div className="flex gap-1.5">
-                  <input
-                    type="text"
-                    value={spotifyClientId}
-                    onChange={(e) => setSpotifyClientId(e.target.value)}
-                    placeholder="Spotify Client ID"
-                    className="min-w-0 flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs"
-                  />
+                  {!envHasSpotifyClientId && (
+                    <input
+                      type="text"
+                      value={spotifyClientId}
+                      onChange={(e) => setSpotifyClientId(e.target.value)}
+                      placeholder="Spotify Client ID"
+                      className="min-w-0 flex-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs"
+                    />
+                  )}
                   <button
                     type="button"
                     onClick={() => void handleConnectSpotify()}
@@ -1218,6 +1022,41 @@ export function MusicModuleView({
                             }}
                           />
                         </label>
+                        {confirmDeleteAlbumId === album.id ? (
+                          <div
+                            className="flex items-center gap-1"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteVinyl(album)}
+                              className="rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-semibold text-white hover:bg-rose-500"
+                            >
+                              Excluir?
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteAlbumId(null)}
+                              className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-300 hover:bg-zinc-800"
+                            >
+                              Não
+                            </button>
+                          </div>
+                        ) : (
+                          <AccessibleTooltip content="Remover disco de vinil" side="top">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setConfirmDeleteAlbumId(album.id);
+                              }}
+                              className="rounded border border-zinc-800 bg-zinc-950 p-1 text-zinc-400 hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300"
+                              aria-label={`Remover disco ${album.title}`}
+                            >
+                              <Trash2 className="h-2.5 w-2.5" />
+                            </button>
+                          </AccessibleTooltip>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1262,7 +1101,7 @@ export function MusicModuleView({
                         <div
                           key={trk.id}
                           onClick={() => void togglePlayPause(activeAlbum.id, idx)}
-                          className={`flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition ${
+                          className={`group flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition ${
                             isCur
                               ? 'bg-indigo-600/25 text-indigo-100'
                               : 'hover:bg-zinc-900 text-zinc-300'
@@ -1293,6 +1132,19 @@ export function MusicModuleView({
                             <span className="font-mono text-[10px] text-zinc-500">
                               {trk.duration ? formatTime(trk.duration) : '--:--'}
                             </span>
+                            <AccessibleTooltip content="Remover faixa" side="left">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleDeleteTrack(activeAlbum.id, trk, idx);
+                                }}
+                                className="rounded p-1 text-zinc-500 opacity-70 transition hover:bg-rose-500/20 hover:text-rose-300 group-hover:opacity-100"
+                                aria-label={`Remover faixa ${trk.title}`}
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </AccessibleTooltip>
                           </div>
                         </div>
                       );
@@ -1318,21 +1170,19 @@ export function MusicModuleView({
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              <input
-                type="text"
-                value={spotifyClientId}
-                onChange={(e) => setSpotifyClientId(e.target.value)}
-                placeholder="Spotify Client ID"
-                className="w-48 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs"
-              />
+              {!envHasSpotifyClientId && (
+                <input
+                  type="text"
+                  value={spotifyClientId}
+                  onChange={(e) => setSpotifyClientId(e.target.value)}
+                  placeholder="Spotify Client ID"
+                  className="w-48 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs"
+                />
+              )}
               {spotifyConnected ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    disconnectSpotifySession();
-                    setSpotifyConnected(false);
-                    onNotify('Sessão Spotify desconectada.');
-                  }}
+                  onClick={disconnectSpotify}
                   className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-500/25"
                 >
                   Desconectar

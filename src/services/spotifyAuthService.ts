@@ -97,15 +97,23 @@ interface SpotifyWindow extends Window {
   onSpotifyWebPlaybackSDKReady?: () => void;
 }
 
+export function hasEnvSpotifyClientId(): boolean {
+  const envVal = (import.meta.env as Record<string, string | undefined>).VITE_SPOTIFY_CLIENT_ID;
+  return Boolean(envVal && envVal.trim().length > 0);
+}
+
 export function getStoredSpotifyClientId(): string {
+  const envVal = (import.meta.env as Record<string, string | undefined>).VITE_SPOTIFY_CLIENT_ID;
+  if (envVal && envVal.trim().length > 0) {
+    return envVal.trim();
+  }
   try {
     const fromStorage = localStorage.getItem(SPOTIFY_CLIENT_ID_STORAGE_KEY)?.trim();
     if (fromStorage) return fromStorage;
   } catch {
     // ignore storage errors
   }
-  const envVal = (import.meta.env as Record<string, string | undefined>).VITE_SPOTIFY_CLIENT_ID;
-  return envVal?.trim() || '';
+  return '';
 }
 
 export function saveSpotifyClientId(clientId: string): void {
@@ -149,7 +157,7 @@ export function disconnectSpotifySession(): void {
 }
 
 function getRedirectUri(): string {
-  return `${window.location.origin}${window.location.pathname}`;
+  return `${window.location.origin}/`;
 }
 
 function generateRandomVerifier(length = 64): string {
@@ -197,7 +205,12 @@ export async function startSpotifyPkceLogin(clientIdInput?: string): Promise<voi
   window.location.assign(`https://accounts.spotify.com/authorize?${params.toString()}`);
 }
 
+let callbackInFlight: Promise<SpotifyTokenBundle | null> | null = null;
+const processedAuthCodes = new Set<string>();
+
 export async function handleSpotifyCallbackIfPresent(): Promise<SpotifyTokenBundle | null> {
+  if (callbackInFlight) return callbackInFlight;
+
   const url = new URL(window.location.href);
   const code = url.searchParams.get('code');
   const error = url.searchParams.get('error');
@@ -206,49 +219,60 @@ export async function handleSpotifyCallbackIfPresent(): Promise<SpotifyTokenBund
     window.history.replaceState({}, document.title, url.toString());
     throw new Error(`Autorização Spotify cancelada: ${error}`);
   }
-  if (!code) return null;
+  if (!code || processedAuthCodes.has(code)) return null;
 
   const verifier = sessionStorage.getItem(SPOTIFY_VERIFIER_STORAGE_KEY);
   const clientId = getStoredSpotifyClientId();
   if (!verifier || !clientId) return null;
 
-  const body = new URLSearchParams({
-    client_id: clientId,
-    grant_type: 'authorization_code',
-    code,
-    redirect_uri: getRedirectUri(),
-    code_verifier: verifier,
-  });
-
-  const res = await fetch('https://accounts.spotify.com/api/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: body.toString(),
-  });
-
+  processedAuthCodes.add(code);
+  // Immediately clean URL to prevent StrictMode or re-renders from reusing the one-time code
   url.searchParams.delete('code');
   url.searchParams.delete('state');
   window.history.replaceState({}, document.title, url.toString());
-  sessionStorage.removeItem(SPOTIFY_VERIFIER_STORAGE_KEY);
 
-  if (!res.ok) {
-    throw new Error(`Falha ao trocar código Spotify (${res.status}).`);
-  }
+  callbackInFlight = (async () => {
+    try {
+      const body = new URLSearchParams({
+        client_id: clientId,
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: getRedirectUri(),
+        code_verifier: verifier,
+      });
 
-  const json = (await res.json()) as {
-    access_token: string;
-    refresh_token?: string;
-    expires_in: number;
-  };
+      const res = await fetch('https://accounts.spotify.com/api/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString(),
+      });
 
-  const bundle: SpotifyTokenBundle = {
-    accessToken: json.access_token,
-    refreshToken: json.refresh_token,
-    expiresAt: Date.now() + Math.max(60, json.expires_in - 60) * 1000,
-    clientId,
-  };
-  persistTokens(bundle);
-  return bundle;
+      sessionStorage.removeItem(SPOTIFY_VERIFIER_STORAGE_KEY);
+
+      if (!res.ok) {
+        throw new Error(`Falha ao trocar código Spotify (${res.status}).`);
+      }
+
+      const json = (await res.json()) as {
+        access_token: string;
+        refresh_token?: string;
+        expires_in: number;
+      };
+
+      const bundle: SpotifyTokenBundle = {
+        accessToken: json.access_token,
+        refreshToken: json.refresh_token,
+        expiresAt: Date.now() + Math.max(60, json.expires_in - 60) * 1000,
+        clientId,
+      };
+      persistTokens(bundle);
+      return bundle;
+    } finally {
+      callbackInFlight = null;
+    }
+  })();
+
+  return callbackInFlight;
 }
 
 export async function getValidSpotifyAccessToken(): Promise<string | null> {

@@ -1,0 +1,686 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Disc3,
+  Pause,
+  Play,
+  SkipBack,
+  SkipForward,
+} from 'lucide-react';
+import type { MusicAlbum, MusicTrack, MusicWorkspaceData } from '../types/vault';
+import { getBlob } from '../store/blobDb';
+import {
+  disconnectSpotifySession,
+  extractSpotifyTrackUri,
+  getStoredSpotifyTokens,
+  handleSpotifyCallbackIfPresent,
+  SpotifyTurntableController,
+  type SpotifyPlaybackSnapshot,
+} from '../services/spotifyAuthService';
+import { AccessibleTooltip } from '../components/ui';
+
+export interface GlobalAudioContextValue {
+  activeVinylId: string | null;
+  setActiveVinylId: (albumId: string | null) => void;
+  currentTrackIndex: number;
+  setCurrentTrackIndex: (index: number) => void;
+  activeAlbum: MusicAlbum | null;
+  activeAlbumTracks: MusicTrack[];
+  currentTrack: MusicTrack | null;
+  isPlaying: boolean;
+  rpm: '33' | '45';
+  setRpm: (rpm: '33' | '45' | ((prev: '33' | '45') => '33' | '45')) => void;
+  crackleEnabled: boolean;
+  setCrackleEnabled: (enabled: boolean | ((prev: boolean) => boolean)) => void;
+  volume: number;
+  setVolume: (vol: number) => void;
+  currentTimeSec: number;
+  durationSec: number;
+  spotifyConnected: boolean;
+  setSpotifyConnected: (connected: boolean) => void;
+  spotifySnap: SpotifyPlaybackSnapshot;
+  playTrack: (albumId: string, trackIndex: number) => Promise<void>;
+  togglePlayPause: (targetAlbumId?: string, targetTrackIdx?: number) => Promise<void>;
+  playNext: () => Promise<void>;
+  playPrev: () => Promise<void>;
+  stopAllPlayback: () => void;
+  seek: (nextSec: number) => void;
+  disconnectSpotify: () => void;
+  handleAlbumRemoved: (albumId: string) => void;
+  handleTrackRemoved: (albumId: string, trackId: string, removedIndex: number) => Promise<void>;
+}
+
+const GlobalAudioContext = createContext<GlobalAudioContextValue | null>(null);
+
+interface GlobalAudioProviderProps {
+  musicData: MusicWorkspaceData;
+  onNotify: (msg: string) => void;
+  children: ReactNode;
+}
+
+export function GlobalAudioProvider({
+  musicData,
+  onNotify,
+  children,
+}: GlobalAudioProviderProps) {
+  const [activeVinylId, setActiveVinylId] = useState<string | null>(
+    () => musicData.albums[0]?.id || null
+  );
+  const [currentTrackIndex, setCurrentTrackIndex] = useState<number>(0);
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [rpm, setRpm] = useState<'33' | '45'>('33');
+  const [crackleEnabled, setCrackleEnabled] = useState<boolean>(false);
+  const [volume, setVolume] = useState<number>(0.8);
+  const [currentTimeSec, setCurrentTimeSec] = useState<number>(0);
+  const [durationSec, setDurationSec] = useState<number>(0);
+
+  const [spotifyConnected, setSpotifyConnected] = useState<boolean>(() =>
+    Boolean(getStoredSpotifyTokens())
+  );
+  const [spotifySnap, setSpotifySnap] = useState<SpotifyPlaybackSnapshot>({
+    deviceId: null,
+    ready: false,
+    isPlaying: false,
+    positionMs: 0,
+    durationMs: 0,
+    trackUri: null,
+    trackName: null,
+    artistName: null,
+  });
+
+  const audioElRef = useRef<HTMLAudioElement | null>(null);
+  const activeObjectUrlRef = useRef<string | null>(null);
+  const spotifyCtrlRef = useRef<SpotifyTurntableController | null>(null);
+  const crackleCtxRef = useRef<AudioContext | null>(null);
+  const crackleGainRef = useRef<GainNode | null>(null);
+
+  // Keep latest musicData in ref for async callbacks
+  const musicDataRef = useRef(musicData);
+  musicDataRef.current = musicData;
+
+  const activeAlbum = useMemo(
+    () => musicData.albums.find((a) => a.id === activeVinylId) || musicData.albums[0] || null,
+    [musicData.albums, activeVinylId]
+  );
+
+  const activeAlbumTracks = useMemo(() => {
+    if (!activeAlbum) return [];
+    const byId = new Map(musicData.tracks.map((t) => [t.id, t]));
+    return activeAlbum.trackIds
+      .map((id) => byId.get(id))
+      .filter((t): t is MusicTrack => Boolean(t));
+  }, [activeAlbum, musicData.tracks]);
+
+  const currentTrack = activeAlbumTracks[currentTrackIndex] || activeAlbumTracks[0] || null;
+
+  // Handle Spotify OAuth PKCE callback once at app root
+  useEffect(() => {
+    void handleSpotifyCallbackIfPresent()
+      .then((bundle) => {
+        if (bundle) {
+          setSpotifyConnected(true);
+          onNotify('Spotify Premium conectado via PKCE!');
+        }
+      })
+      .catch((err: unknown) => {
+        onNotify(err instanceof Error ? err.message : 'Erro na conexão Spotify.');
+      });
+  }, [onNotify]);
+
+  // Connect Spotify Web Playback SDK at app root so it persists across all tabs/modules
+  useEffect(() => {
+    if (!spotifyConnected) {
+      spotifyCtrlRef.current?.disconnect();
+      spotifyCtrlRef.current = null;
+      return;
+    }
+    const ctrl = new SpotifyTurntableController();
+    spotifyCtrlRef.current = ctrl;
+    const unsub = ctrl.subscribe((snap) => {
+      setSpotifySnap(snap);
+      if (snap.durationMs > 0) {
+        setDurationSec(snap.durationMs / 1000);
+        setCurrentTimeSec(snap.positionMs / 1000);
+      }
+    });
+    void ctrl.connect();
+    return () => {
+      unsub();
+      ctrl.disconnect();
+    };
+  }, [spotifyConnected]);
+
+  // Persistent Vinyl Crackle Web Audio generator
+  useEffect(() => {
+    if (!crackleEnabled || !isPlaying) {
+      if (crackleCtxRef.current) {
+        void crackleCtxRef.current.close();
+        crackleCtxRef.current = null;
+        crackleGainRef.current = null;
+      }
+      return;
+    }
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const ctx = new AudioCtx();
+    const bufferSize = ctx.sampleRate * 2;
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const ch = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i += 1) {
+      const pop = Math.random() < 0.0012 ? (Math.random() * 2 - 1) * 0.45 : 0;
+      const hiss = (Math.random() * 2 - 1) * 0.015;
+      ch[i] = pop + hiss;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 1800;
+    const g = ctx.createGain();
+    g.gain.value = 0.28;
+    src.connect(hp);
+    hp.connect(g);
+    g.connect(ctx.destination);
+    src.start();
+    crackleCtxRef.current = ctx;
+    crackleGainRef.current = g;
+    return () => {
+      try {
+        src.stop();
+      } catch {
+        // ignore
+      }
+      void ctx.close();
+    };
+  }, [crackleEnabled, isPlaying]);
+
+  // Keep HTMLAudioElement volume & RPM playbackRate synced
+  useEffect(() => {
+    if (audioElRef.current) {
+      audioElRef.current.volume = volume;
+      audioElRef.current.playbackRate = rpm === '45' ? 1.35 : 1.0;
+    }
+    if (spotifyCtrlRef.current && spotifySnap.ready) {
+      void spotifyCtrlRef.current.setVolume(volume);
+    }
+  }, [volume, rpm, spotifySnap.ready]);
+
+  // Cleanup object URL only on full app unmount
+  useEffect(() => {
+    return () => {
+      if (activeObjectUrlRef.current) {
+        URL.revokeObjectURL(activeObjectUrlRef.current);
+      }
+    };
+  }, []);
+
+  const stopAllPlayback = useCallback(() => {
+    if (audioElRef.current) {
+      audioElRef.current.pause();
+    }
+    if (spotifyCtrlRef.current && spotifySnap.ready) {
+      void spotifyCtrlRef.current.pause();
+    }
+    setIsPlaying(false);
+  }, [spotifySnap.ready]);
+
+  const playTrack = useCallback(
+    async (albumId: string, trackIndex: number) => {
+      const data = musicDataRef.current;
+      const album = data.albums.find((a) => a.id === albumId);
+      if (!album) return;
+      const byId = new Map(data.tracks.map((t) => [t.id, t]));
+      const tracks = album.trackIds
+        .map((id) => byId.get(id))
+        .filter((t): t is MusicTrack => Boolean(t));
+      const track = tracks[trackIndex];
+      if (!track) {
+        onNotify(
+          'Este disco ainda não tem faixas. Vincule áudios offline ou importe do Estúdio.'
+        );
+        return;
+      }
+
+      setActiveVinylId(albumId);
+      setCurrentTrackIndex(trackIndex);
+
+      if (track.blobId) {
+        if (spotifyCtrlRef.current && spotifySnap.ready) {
+          void spotifyCtrlRef.current.pause();
+        }
+        const blob = await getBlob(track.blobId);
+        if (!blob) {
+          onNotify('Áudio offline não encontrado no IndexedDB.');
+          setIsPlaying(false);
+          return;
+        }
+        if (activeObjectUrlRef.current) URL.revokeObjectURL(activeObjectUrlRef.current);
+        const url = URL.createObjectURL(blob);
+        activeObjectUrlRef.current = url;
+        if (audioElRef.current) {
+          audioElRef.current.src = url;
+          audioElRef.current.volume = volume;
+          audioElRef.current.playbackRate = rpm === '45' ? 1.35 : 1.0;
+          await audioElRef.current.play();
+          setIsPlaying(true);
+        }
+        return;
+      }
+
+      const spotifyUri = extractSpotifyTrackUri(track.externalUrl);
+      if (track.source === 'spotify' && spotifyUri) {
+        if (audioElRef.current) audioElRef.current.pause();
+        if (!spotifyConnected || !spotifyCtrlRef.current || !spotifySnap.ready) {
+          onNotify('Conecte o Spotify Premium para tocar faixas do Spotify na vitrola.');
+          setIsPlaying(false);
+          return;
+        }
+        try {
+          await spotifyCtrlRef.current.playTrackUri(spotifyUri, 0);
+          setIsPlaying(true);
+        } catch (err: unknown) {
+          onNotify(err instanceof Error ? err.message : 'Erro ao tocar faixa no Spotify.');
+          setIsPlaying(false);
+        }
+        return;
+      }
+
+      onNotify('Vincule um arquivo de áudio offline nesta faixa para tocar na vitrola.');
+      setIsPlaying(false);
+    },
+    [volume, rpm, spotifyConnected, spotifySnap.ready, onNotify]
+  );
+
+  const togglePlayPause = useCallback(
+    async (targetAlbumId?: string, targetTrackIdx?: number) => {
+      const albumId = targetAlbumId ?? activeAlbum?.id;
+      if (!albumId) {
+        onNotify('Crie ou importe um disco de vinil primeiro.');
+        return;
+      }
+      const trackIdx = targetTrackIdx ?? (albumId === activeVinylId ? currentTrackIndex : 0);
+      const isSameTarget = albumId === activeVinylId && trackIdx === currentTrackIndex;
+
+      if (isSameTarget && isPlaying) {
+        stopAllPlayback();
+        return;
+      }
+
+      if (isSameTarget && !isPlaying && currentTrack) {
+        if (currentTrack.blobId && audioElRef.current?.src) {
+          await audioElRef.current.play();
+          setIsPlaying(true);
+          return;
+        }
+        if (
+          currentTrack.source === 'spotify' &&
+          spotifyCtrlRef.current &&
+          spotifySnap.ready &&
+          spotifySnap.trackUri
+        ) {
+          await spotifyCtrlRef.current.resume();
+          setIsPlaying(true);
+          return;
+        }
+      }
+
+      await playTrack(albumId, trackIdx);
+    },
+    [
+      activeAlbum,
+      activeVinylId,
+      currentTrackIndex,
+      isPlaying,
+      currentTrack,
+      spotifySnap.ready,
+      spotifySnap.trackUri,
+      stopAllPlayback,
+      playTrack,
+      onNotify,
+    ]
+  );
+
+  const playNext = useCallback(async () => {
+    if (!activeAlbum || activeAlbumTracks.length === 0) return;
+    const nextIdx = (currentTrackIndex + 1) % activeAlbumTracks.length;
+    await playTrack(activeAlbum.id, nextIdx);
+  }, [activeAlbum, activeAlbumTracks.length, currentTrackIndex, playTrack]);
+
+  const playPrev = useCallback(async () => {
+    if (!activeAlbum || activeAlbumTracks.length === 0) return;
+    const prevIdx = (currentTrackIndex - 1 + activeAlbumTracks.length) % activeAlbumTracks.length;
+    await playTrack(activeAlbum.id, prevIdx);
+  }, [activeAlbum, activeAlbumTracks.length, currentTrackIndex, playTrack]);
+
+  const seek = useCallback(
+    (nextSec: number) => {
+      setCurrentTimeSec(nextSec);
+      if (currentTrack?.blobId && audioElRef.current) {
+        audioElRef.current.currentTime = nextSec;
+      } else if (
+        currentTrack?.source === 'spotify' &&
+        spotifyCtrlRef.current &&
+        spotifySnap.ready
+      ) {
+        void spotifyCtrlRef.current.seek(nextSec * 1000);
+      }
+    },
+    [currentTrack, spotifySnap.ready]
+  );
+
+  const disconnectSpotify = useCallback(() => {
+    stopAllPlayback();
+    disconnectSpotifySession();
+    setSpotifyConnected(false);
+    onNotify('Sessão Spotify desconectada.');
+  }, [stopAllPlayback, onNotify]);
+
+  const handleAlbumRemoved = useCallback(
+    (albumId: string) => {
+      if (activeVinylId === albumId || activeAlbum?.id === albumId) {
+        stopAllPlayback();
+        if (audioElRef.current) {
+          audioElRef.current.removeAttribute('src');
+          audioElRef.current.load();
+        }
+        setCurrentTimeSec(0);
+        setDurationSec(0);
+        const remaining = musicDataRef.current.albums.filter((a) => a.id !== albumId);
+        setActiveVinylId(remaining[0]?.id || null);
+        setCurrentTrackIndex(0);
+      }
+    },
+    [activeVinylId, activeAlbum?.id, stopAllPlayback]
+  );
+
+  const handleTrackRemoved = useCallback(
+    async (albumId: string, trackId: string, removedIndex: number) => {
+      if (activeAlbum?.id !== albumId) return;
+
+      const remainingTracks = activeAlbumTracks.filter((t) => t.id !== trackId);
+      const wasCurrent = removedIndex === currentTrackIndex;
+
+      if (removedIndex < currentTrackIndex) {
+        setCurrentTrackIndex((prev) => Math.max(0, prev - 1));
+        return;
+      }
+
+      if (!wasCurrent) return;
+
+      if (remainingTracks.length === 0) {
+        stopAllPlayback();
+        if (audioElRef.current) {
+          audioElRef.current.removeAttribute('src');
+          audioElRef.current.load();
+        }
+        setCurrentTimeSec(0);
+        setDurationSec(0);
+        setCurrentTrackIndex(0);
+        return;
+      }
+
+      const nextIndex = Math.min(removedIndex, remainingTracks.length - 1);
+      if (isPlaying) {
+        // Advance cleanly to next available track after state settles
+        const nextTrack = remainingTracks[nextIndex];
+        setCurrentTrackIndex(nextIndex);
+        if (nextTrack.blobId) {
+          const blob = await getBlob(nextTrack.blobId);
+          if (blob && audioElRef.current) {
+            if (activeObjectUrlRef.current) URL.revokeObjectURL(activeObjectUrlRef.current);
+            const url = URL.createObjectURL(blob);
+            activeObjectUrlRef.current = url;
+            audioElRef.current.src = url;
+            audioElRef.current.volume = volume;
+            audioElRef.current.playbackRate = rpm === '45' ? 1.35 : 1.0;
+            await audioElRef.current.play();
+            setIsPlaying(true);
+            return;
+          }
+        }
+        const spotifyUri = extractSpotifyTrackUri(nextTrack.externalUrl);
+        if (
+          nextTrack.source === 'spotify' &&
+          spotifyUri &&
+          spotifyConnected &&
+          spotifyCtrlRef.current &&
+          spotifySnap.ready
+        ) {
+          try {
+            await spotifyCtrlRef.current.playTrackUri(spotifyUri, 0);
+            setIsPlaying(true);
+            return;
+          } catch {
+            // fallback to pause
+          }
+        }
+        stopAllPlayback();
+      } else {
+        setCurrentTrackIndex(nextIndex);
+      }
+    },
+    [
+      activeAlbum?.id,
+      activeAlbumTracks,
+      currentTrackIndex,
+      isPlaying,
+      volume,
+      rpm,
+      spotifyConnected,
+      spotifySnap.ready,
+      stopAllPlayback,
+    ]
+  );
+
+  const value = useMemo<GlobalAudioContextValue>(
+    () => ({
+      activeVinylId,
+      setActiveVinylId,
+      currentTrackIndex,
+      setCurrentTrackIndex,
+      activeAlbum,
+      activeAlbumTracks,
+      currentTrack,
+      isPlaying,
+      rpm,
+      setRpm,
+      crackleEnabled,
+      setCrackleEnabled,
+      volume,
+      setVolume,
+      currentTimeSec,
+      durationSec,
+      spotifyConnected,
+      setSpotifyConnected,
+      spotifySnap,
+      playTrack,
+      togglePlayPause,
+      playNext,
+      playPrev,
+      stopAllPlayback,
+      seek,
+      disconnectSpotify,
+      handleAlbumRemoved,
+      handleTrackRemoved,
+    }),
+    [
+      activeVinylId,
+      currentTrackIndex,
+      activeAlbum,
+      activeAlbumTracks,
+      currentTrack,
+      isPlaying,
+      rpm,
+      crackleEnabled,
+      volume,
+      currentTimeSec,
+      durationSec,
+      spotifyConnected,
+      spotifySnap,
+      playTrack,
+      togglePlayPause,
+      playNext,
+      playPrev,
+      stopAllPlayback,
+      seek,
+      disconnectSpotify,
+      handleAlbumRemoved,
+      handleTrackRemoved,
+    ]
+  );
+
+  return (
+    <GlobalAudioContext.Provider value={value}>
+      {/* Persistent root-level native audio element — never unmounts across tabs/modules */}
+      <audio
+        ref={audioElRef}
+        onTimeUpdate={(e) => setCurrentTimeSec(e.currentTarget.currentTime)}
+        onLoadedMetadata={(e) => setDurationSec(e.currentTarget.duration || 0)}
+        onEnded={() => {
+          if (activeAlbum && currentTrackIndex + 1 < activeAlbumTracks.length) {
+            void playTrack(activeAlbum.id, currentTrackIndex + 1);
+          } else {
+            setIsPlaying(false);
+          }
+        }}
+      />
+      {children}
+    </GlobalAudioContext.Provider>
+  );
+}
+
+export function useGlobalAudio(): GlobalAudioContextValue {
+  const ctx = useContext(GlobalAudioContext);
+  if (!ctx) {
+    throw new Error('useGlobalAudio must be used within a GlobalAudioProvider');
+  }
+  return ctx;
+}
+
+interface GlobalMiniPlayerProps {
+  onOpenTurntable: () => void;
+}
+
+export function GlobalMiniPlayer({ onOpenTurntable }: GlobalMiniPlayerProps) {
+  const {
+    activeAlbum,
+    currentTrack,
+    isPlaying,
+    rpm,
+    togglePlayPause,
+    playNext,
+    playPrev,
+  } = useGlobalAudio();
+  const [collapsed, setCollapsed] = useState(false);
+
+  if (!currentTrack) return null;
+
+  return (
+    <div
+      className="fixed bottom-4 right-4 z-40 flex items-center gap-2 rounded-2xl border border-zinc-700/80 bg-zinc-950/90 px-2.5 py-2 text-zinc-100 shadow-2xl backdrop-blur-md transition-all"
+      role="region"
+      aria-label="Mini-Player Global O-DIRÃ"
+    >
+      {/* Spinning mini vinyl disc — click to jump straight to Vitrola */}
+      <AccessibleTooltip content="Abrir Vitrola" side="top">
+        <button
+          type="button"
+          onClick={onOpenTurntable}
+          className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-zinc-700 shadow-md transition hover:scale-105"
+          style={{
+            background: `repeating-radial-gradient(circle at center, ${
+              activeAlbum?.vinylColor || '#111827'
+            } 0px, #09090b 1.5px, #18181b 3px)`,
+            animation: `spin ${rpm === '45' ? '1.35s' : '1.8s'} linear infinite`,
+            animationPlayState: isPlaying ? 'running' : 'paused',
+          }}
+        >
+          <div
+            className="flex h-4 w-4 items-center justify-center overflow-hidden rounded-full border border-zinc-900"
+            style={{ backgroundColor: activeAlbum?.labelColor || '#f59e0b' }}
+          >
+            {activeAlbum?.coverUrl ? (
+              <img
+                src={activeAlbum.coverUrl}
+                alt={activeAlbum.title}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <Disc3 className="h-2.5 w-2.5 text-zinc-950" />
+            )}
+          </div>
+        </button>
+      </AccessibleTooltip>
+
+      {!collapsed && (
+        <>
+          <button
+            type="button"
+            onClick={onOpenTurntable}
+            className="flex max-w-[150px] flex-col text-left hover:opacity-90"
+            title="Ir para a Vitrola"
+          >
+            <span className="truncate text-xs font-semibold leading-tight text-zinc-100">
+              {currentTrack.title}
+            </span>
+            <span className="truncate text-[10px] leading-tight text-zinc-400">
+              {currentTrack.artist || activeAlbum?.artist || 'O-DIRÃ Vitrola'}
+            </span>
+          </button>
+
+          <div className="flex items-center gap-1">
+            <AccessibleTooltip content="Faixa anterior" side="top">
+              <button
+                type="button"
+                onClick={() => void playPrev()}
+                className="rounded-md p-1 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+              >
+                <SkipBack className="h-3.5 w-3.5" />
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content={isPlaying ? 'Pausar' : 'Tocar'} side="top">
+              <button
+                type="button"
+                onClick={() => void togglePlayPause()}
+                className="flex h-7 w-7 items-center justify-center rounded-full bg-amber-500 text-zinc-950 hover:bg-amber-400"
+              >
+                {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Próxima faixa" side="top">
+              <button
+                type="button"
+                onClick={() => void playNext()}
+                className="rounded-md p-1 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+              >
+                <SkipForward className="h-3.5 w-3.5" />
+              </button>
+            </AccessibleTooltip>
+          </div>
+        </>
+      )}
+
+      <AccessibleTooltip content={collapsed ? 'Expandir player' : 'Recolher player'} side="top">
+        <button
+          type="button"
+          onClick={() => setCollapsed((v) => !v)}
+          className="rounded-md p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+        >
+          {collapsed ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+        </button>
+      </AccessibleTooltip>
+    </div>
+  );
+}

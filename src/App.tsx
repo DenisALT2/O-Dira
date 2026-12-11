@@ -10,6 +10,7 @@ import { NewNoteModal, NewUniverseModal, QuickCaptureModal } from './components/
 import { WorkspaceErrorBoundary } from './components/WorkspaceErrorBoundary';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { ThematicBackground } from './components/ThematicBackground';
+import { GlobalAudioProvider, GlobalMiniPlayer } from './contexts/GlobalAudioContext';
 import { useVaultApp } from './hooks/useVaultApp';
 import { DEFAULT_SETTINGS, mergeSettings } from './data/settingsDefaults';
 import {
@@ -102,6 +103,7 @@ function ODirãShell() {
       settings={app.appSettings}
       onUpdateSettings={app.handleUpdateSettings}
     >
+      <GlobalAudioProvider musicData={app.activeMusicData} onNotify={app.showNotice}>
       <div
         className="h-screen w-screen overflow-hidden flex bg-[var(--cg-bg)] text-[var(--cg-ink)] relative"
         style={{
@@ -619,17 +621,25 @@ function ODirãShell() {
             onCancel={() => app.setConfirmDialog(null)}
           />
 
+          <GlobalMiniPlayer
+            onOpenTurntable={() => {
+              app.ensureModuleAndOpen('musico');
+              app.setMusicTool('albuns');
+            }}
+          />
+
           {app.notice && (
             <div
               role="status"
               aria-live="polite"
-              className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] text-xs font-medium text-[var(--cg-ink)] shadow-2xl"
+              className="fixed bottom-16 right-4 z-50 px-3.5 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] text-xs font-medium text-[var(--cg-ink)] shadow-2xl"
             >
               {app.notice}
             </div>
           )}
         </div>
       </div>
+      </GlobalAudioProvider>
     </CustomizationProvider>
   );
 }
