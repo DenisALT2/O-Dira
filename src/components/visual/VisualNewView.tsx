@@ -1,3 +1,4 @@
+import { CollapsibleInspectorPanel } from '../ui';
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import {
   ArrowDown,
@@ -1613,7 +1614,7 @@ export function VisualNewView({
           </div>
 
           {/* Right Brush & Layers Inspector */}
-          <aside className="w-80 shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] p-3.5 overflow-y-auto space-y-4 text-xs">
+          <CollapsibleInspectorPanel title="Pincel & Camadas" side="right" widthClass="w-80" storageKey="odira_panel_pixel"><div className="p-3.5 space-y-4 text-xs">
             {/* Krita Brush Presets Engine + .abr/.bundle Import */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
@@ -2036,7 +2037,7 @@ export function VisualNewView({
                 })}
               </div>
             </div>
-          </aside>
+          </div></CollapsibleInspectorPanel>
         </div>
       )}
 

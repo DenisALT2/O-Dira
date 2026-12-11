@@ -1,3 +1,4 @@
+import { useTouchPinchPan } from '../../hooks/useTouchPinchPan';
 import { useEffect, useRef, useState } from 'react';
 import {
   Circle as CircleIcon,
@@ -89,6 +90,10 @@ export function RpgTabletopVtt({
   const [tool, setTool] = useState<VttTool>('select');
   const [zoom, setZoom] = useState(0.85);
   const [pan, setPan] = useState({ x: 40, y: 40 });
+  const { touchHandlers: pinchPanHandlers } = useTouchPinchPan({
+    onPinchZoom: (ratio) => setZoom((z) => Math.max(0.3, Math.min(2.5, +(z * ratio).toFixed(3)))),
+    onPan: (dx, dy) => setPan((p) => ({ x: p.x + dx, y: p.y + dy })),
+  });
   const [selectedTokenId, setSelectedTokenId] = useState<string | null>(null);
   const [drawColor, setDrawColor] = useState('#38BDF8');
   const [spacePressed, setSpacePressed] = useState(false);
@@ -803,6 +808,7 @@ export function RpgTabletopVtt({
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
+          {...pinchPanHandlers}
           onWheel={handleWheel}
           className="w-full h-full block cursor-crosshair touch-none"
         />

@@ -1,8 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { Layers, Menu, Search, Volume2, VolumeX } from 'lucide-react';
+import { Cloud, Layers, Menu, Search, Volume2, VolumeX } from 'lucide-react';
 import { CustomizationProvider } from './components/CustomizationProvider';
 import { ContextMenuProvider } from './components/ContextMenu';
 import { Sidebar } from './components/Sidebar';
+import { DynamicIcon } from './components/IconRegistry';
+import { getArtModuleMeta, getUniverseModules } from './data/workspaceFormats';
 import { EmptyUniverseView } from './components/EmptyUniverseView';
 import { DriveVaultStatusCard, FirebaseCloudPanel } from './components/FirebaseCloudPanel';
 import { CommandPalette } from './components/CommandPalette';
@@ -75,6 +77,32 @@ function ODirãShell() {
   const app = useVaultApp();
   const [uiSoundOn, setUiSoundOn] = useState<boolean>(() => isUiSoundEnabled());
   const [crossSpacePickerOpen, setCrossSpacePickerOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('odira_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('odira_sidebar_collapsed', sidebarCollapsed ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }, [sidebarCollapsed]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
+        e.preventDefault();
+        setSidebarCollapsed((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   useEffect(() => subscribeUiSound(setUiSoundOn), []);
 
@@ -141,6 +169,8 @@ function ODirãShell() {
             activeSection={app.activeSection}
             activeArtModule={app.activeArtModule}
             mobileOpen={app.mobileOpen}
+            collapsed={sidebarCollapsed}
+            onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
             settings={app.appSettings}
             onCloseMobile={() => app.setMobileOpen(false)}
             onSwitchUniverse={app.handleSwitchUniverse}
@@ -219,8 +249,8 @@ function ODirãShell() {
 
           {/* Main Content Shell */}
           <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
-            <header className="h-9 shrink-0 px-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)]/90 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+            <header className="h-10 md:h-9 shrink-0 px-2.5 md:px-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)]/95 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
                 <button
                   type="button"
                   onClick={() => app.setMobileOpen(true)}
@@ -229,18 +259,55 @@ function ODirãShell() {
                   data-custom-id="hdr:menu"
                   data-custom-label="Menu"
                   data-custom-icon="layers"
-                  className="lg:hidden p-1 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.05]"
+                  className="md:hidden p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.06] shrink-0"
                 >
                   <Menu className="w-4 h-4" />
                 </button>
+                <div className="md:hidden flex items-center gap-1.5 shrink-0">
+                  <DynamicIcon
+                    name={app.appSettings.identity.brandIcon || 'compass'}
+                    className="w-4 h-4 text-[var(--cg-accent-text)]"
+                  />
+                  <span className="font-editorial text-xs font-semibold text-[var(--cg-ink)] tracking-tight">
+                    {app.appSettings.identity.brandName || 'O-Dirã'}
+                  </span>
+                </div>
                 {app.activeUniverse && (
                   <span className="text-[11px] font-semibold text-[var(--cg-ink-muted)] truncate">
+                    <span className="md:hidden opacity-40 mr-1">/</span>
                     {app.activeUniverse.name}
                   </span>
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1 md:gap-1.5 shrink-0">
+                <AccessibleTooltip
+                  content={
+                    app.driveConnected
+                      ? app.firebaseSyncing
+                        ? 'Sincronizando Cofre Drive...'
+                        : 'Cofre Google Drive conectado'
+                      : 'Status do Cofre Google Drive'
+                  }
+                  side="bottom"
+                >
+                  <button
+                    type="button"
+                    onClick={() => { app.setSettingsInitialTab('drive'); app.setActiveSection('configuracoes'); }}
+                    aria-label="Status do Cofre"
+                    className="md:hidden relative p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.06] transition"
+                  >
+                    <Cloud
+                      className={`w-3.5 h-3.5 ${
+                        app.driveConnected ? 'text-emerald-400' : 'text-[var(--cg-ink-muted)]'
+                      }`}
+                    />
+                    {app.firebasePending && (
+                      <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400" />
+                    )}
+                  </button>
+                </AccessibleTooltip>
+
                 <AccessibleTooltip content="Seletor Unificado Cross-Space (Cofre)" side="bottom">
                   <button
                     type="button"
@@ -262,7 +329,7 @@ function ODirãShell() {
                     className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)]/60 text-[11px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] transition"
                   >
                     <Search className="w-3 h-3" />
-                    <span className="font-mono">Ctrl+K</span>
+                    <span className="hidden sm:inline font-mono">Ctrl+K</span>
                   </button>
                 </AccessibleTooltip>
 
@@ -662,6 +729,51 @@ function ODirãShell() {
                 </Suspense>
               </div>
             </main>
+
+            {/* Mobile Bottom Navigation Bar (< 768px) */}
+            <nav
+              aria-label="Navegação Mobile"
+              className="md:hidden shrink-0 h-14 border-t border-[var(--cg-border)] bg-[#141820]/95 backdrop-blur-md flex items-center justify-around px-1 z-30"
+            >
+              {getUniverseModules(app.activeUniverse)
+                .slice(0, 4)
+                .map((modId) => {
+                  const meta = getArtModuleMeta(modId);
+                  const ModIcon = meta.icon;
+                  const isActive =
+                    app.activeSection === 'inicio' && app.activeArtModule === modId;
+                  return (
+                    <button
+                      key={modId}
+                      type="button"
+                      onClick={() => {
+                        app.setActiveArtModule(modId);
+                        app.setActiveSection('inicio');
+                      }}
+                      aria-label={meta.label}
+                      className={`flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-lg transition-colors ${
+                        isActive
+                          ? 'text-[var(--cg-accent-text)]'
+                          : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                      }`}
+                    >
+                      <ModIcon className="w-4 h-4 shrink-0" />
+                      <span className="text-[10px] font-medium truncate max-w-[64px]">
+                        {meta.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              <button
+                type="button"
+                onClick={() => app.setMobileOpen(true)}
+                aria-label="Menu e Módulos"
+                className="flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] transition-colors"
+              >
+                <Menu className="w-4 h-4 shrink-0" />
+                <span className="text-[10px] font-medium truncate max-w-[64px]">Menu</span>
+              </button>
+            </nav>
           </div>
 
           {/* Global Modals & Overlays */}

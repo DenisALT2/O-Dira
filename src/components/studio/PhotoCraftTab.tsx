@@ -1,3 +1,4 @@
+import { CollapsibleInspectorPanel } from '../ui';
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from 'react';
 import {
   AlignCenter,
@@ -2350,9 +2351,9 @@ export function PhotoCraftTab({
       </div>
 
       {/* Desktop Right Inspector */}
-      <aside className="hidden md:block w-72 shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-y-auto p-3.5">
+      <CollapsibleInspectorPanel title="Ajustes & Camadas" side="right" widthClass="w-72" storageKey="odira_panel_photo"><div className="p-3.5">
         {controlsPanel}
-      </aside>
+      </div></CollapsibleInspectorPanel>
 
       {/* Mobile Slide-Up Sheet */}
       {drawerOpen && (

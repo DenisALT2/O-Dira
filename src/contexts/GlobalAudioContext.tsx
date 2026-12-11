@@ -589,7 +589,7 @@ export function GlobalMiniPlayer({ onOpenTurntable }: GlobalMiniPlayerProps) {
 
   return (
     <div
-      className="fixed bottom-4 right-4 z-40 flex items-center gap-2 rounded-2xl border border-zinc-700/80 bg-zinc-950/90 px-2.5 py-2 text-zinc-100 shadow-2xl backdrop-blur-md transition-all"
+      className="fixed bottom-[62px] left-2 right-2 md:bottom-4 md:left-auto md:right-4 z-40 flex items-center gap-2 rounded-2xl border border-zinc-700/80 bg-zinc-950/92 px-2.5 py-2 text-zinc-100 shadow-2xl backdrop-blur-md transition-all max-w-[calc(100vw-1rem)] md:max-w-[340px]"
       role="region"
       aria-label="Mini-Player Global O-DIRÃ"
     >

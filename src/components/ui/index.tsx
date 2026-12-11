@@ -14,6 +14,10 @@ export {
   type AccessibleTooltipProps,
   type TooltipSide,
 } from './AccessibleTooltip';
+export {
+  CollapsibleInspectorPanel,
+  type CollapsibleInspectorPanelProps,
+} from './CollapsibleInspectorPanel';
 
 export type UiSize = 'xs' | 'sm' | 'md';
 export type UiButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'accent-soft';

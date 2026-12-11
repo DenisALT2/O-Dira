@@ -1,3 +1,5 @@
+import { useTouchPinchPan } from '../../hooks/useTouchPinchPan';
+import { CollapsibleInspectorPanel } from '../ui';
 import {
   useCallback,
   useEffect,
@@ -136,6 +138,10 @@ export function MoodBoardView({
   const [tool, setTool] = useState<ToolMode>('select');
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 40, y: 40 });
+  const { touchHandlers: pinchPanHandlers } = useTouchPinchPan({
+    onPinchZoom: (ratio) => setZoom((z) => Math.max(0.35, Math.min(2, +(z * ratio).toFixed(3)))),
+    onPan: (dx, dy) => setPan((p) => ({ x: p.x + dx, y: p.y + dy })),
+  });
   const [selectedCardIds, setSelectedCardIds] = useState<string[]>([]);
   const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null);
   const [selectedConnectorId, setSelectedConnectorId] = useState<string | null>(null);
@@ -1435,6 +1441,7 @@ export function MoodBoardView({
         {/* Infinite Board Stage */}
         <div
           ref={stageRef}
+          {...pinchPanHandlers}
           onWheel={handleStageWheel}
           onPointerDown={handleStagePointerDown}
           onPointerMove={handleStagePointerMove}
@@ -2046,7 +2053,7 @@ export function MoodBoardView({
 
         {/* Selected Card Quick Style Inspector */}
         {selectedCard && (
-          <aside className="w-60 shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] p-3.5 space-y-4 overflow-y-auto text-xs">
+          <CollapsibleInspectorPanel title="Inspetor MoodBoard" side="right" widthClass="w-60" storageKey="odira_panel_moodboard"><div className="p-3.5 space-y-4 text-xs">
             <div className="font-semibold text-[var(--cg-ink)]">Propriedades do cartão</div>
             <div className="space-y-1">
               <label className="text-[11px] text-[var(--cg-ink-muted)] block">Cor do cartão</label>
@@ -2091,12 +2098,12 @@ export function MoodBoardView({
             >
               Excluir cartão
             </button>
-          </aside>
+          </div></CollapsibleInspectorPanel>
         )}
 
         {/* Selected Frame Inspector */}
         {!selectedCard && selectedFrame && (
-          <aside className="w-60 shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] p-3.5 space-y-4 overflow-y-auto text-xs">
+          <CollapsibleInspectorPanel title="Inspetor MoodBoard" side="right" widthClass="w-60" storageKey="odira_panel_moodboard"><div className="p-3.5 space-y-4 text-xs">
             <div className="font-semibold text-[var(--cg-ink)]">Seção / Frame</div>
             <div className="space-y-1">
               <label className="text-[11px] text-[var(--cg-ink-muted)] block">Título</label>
@@ -2167,12 +2174,12 @@ export function MoodBoardView({
             >
               Excluir seção
             </button>
-          </aside>
+          </div></CollapsibleInspectorPanel>
         )}
 
         {/* Selected Connector Inspector */}
         {!selectedCard && !selectedFrame && selectedConnector && (
-          <aside className="w-60 shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] p-3.5 space-y-4 overflow-y-auto text-xs">
+          <CollapsibleInspectorPanel title="Inspetor MoodBoard" side="right" widthClass="w-60" storageKey="odira_panel_moodboard"><div className="p-3.5 space-y-4 text-xs">
             <div className="font-semibold text-[var(--cg-ink)]">Conector / Seta</div>
             <div className="space-y-1">
               <label className="text-[11px] text-[var(--cg-ink-muted)] block">Rótulo</label>
@@ -2228,7 +2235,7 @@ export function MoodBoardView({
             >
               Excluir conector
             </button>
-          </aside>
+          </div></CollapsibleInspectorPanel>
         )}
       </div>
 

@@ -1,3 +1,5 @@
+import { useTouchPinchPan } from '../../hooks/useTouchPinchPan';
+import { CollapsibleInspectorPanel } from '../ui';
 import {
   useCallback,
   useEffect,
@@ -320,6 +322,10 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
   const [alignRelativeTo, setAlignRelativeTo] = useState<'selection' | 'canvas'>('selection');
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const { touchHandlers: pinchPanHandlers } = useTouchPinchPan({
+    onPinchZoom: (ratio) => setZoom((z) => Math.max(0.25, Math.min(5, +(z * ratio).toFixed(3)))),
+    onPan: (dx, dy) => setPan((p) => ({ x: p.x + dx, y: p.y + dy })),
+  });
   const [spaceDown, setSpaceDown] = useState(false);
   const [rightTab, setRightTab] = useState<'style' | 'layers'>('style');
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -2204,7 +2210,8 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
       <div
         ref={stageRef}
         onContextMenu={openCanvasMenu}
-        onWheel={(e) => {
+        {...pinchPanHandlers}
+          onWheel={(e) => {
           e.preventDefault();
           const host = artboardHostRef.current ?? stageRef.current;
           if (!host) return;
@@ -3160,9 +3167,9 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
       </div>
 
       {/* Desktop inspector */}
-      <aside className="hidden md:block w-72 shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-y-auto p-3.5">
+      <CollapsibleInspectorPanel title="Inspetor Vetorial" side="right" widthClass="w-72" storageKey="odira_panel_vector"><div className="p-3.5">
         {inspector}
-      </aside>
+      </div></CollapsibleInspectorPanel>
 
       {/* Mobile slide-up inspector */}
       {drawerOpen && (

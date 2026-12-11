@@ -1,3 +1,4 @@
+import { CollapsibleInspectorPanel } from '../ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -2176,7 +2177,7 @@ export function Visual3DView({
         </div>
 
         {/* Right Mannequin Pose / Mass / Lighting Panel */}
-        <aside className="w-76 shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-col overflow-hidden text-xs">
+        <CollapsibleInspectorPanel title="Cena & Materiais 3D" side="right" widthClass="w-72" storageKey="odira_panel_3d"><div className="flex flex-col h-full text-xs">
           {/* Mannequin Selector */}
           <div className="p-2.5 border-b border-[var(--cg-border)] flex items-center gap-1.5">
             <select
@@ -2883,7 +2884,7 @@ export function Visual3DView({
               </div>
             )}
           </div>
-        </aside>
+        </div></CollapsibleInspectorPanel>
       </div>
     </div>
   );

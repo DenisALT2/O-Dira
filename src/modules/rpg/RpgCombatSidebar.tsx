@@ -1,3 +1,4 @@
+import { CollapsibleInspectorPanel } from '../../components/ui';
 import { useState } from 'react';
 import {
   Dices,
@@ -103,7 +104,7 @@ export function RpgCombatSidebar({
   };
 
   return (
-    <aside className="w-full lg:w-80 shrink-0 border-t lg:border-t-0 lg:border-l border-[var(--cg-border)] bg-[var(--cg-surface)]/90 flex flex-col h-full overflow-hidden">
+    <CollapsibleInspectorPanel title="Combate & Iniciativa" side="right" widthClass="w-80" storageKey="odira_panel_rpg_combat"><div className="flex flex-col h-full">
       {/* Tabs */}
       <div className="grid grid-cols-4 border-b border-[var(--cg-border)] bg-[var(--cg-bg)]/60 text-[11px] font-semibold">
         {(
@@ -393,6 +394,6 @@ export function RpgCombatSidebar({
           )}
         </div>
       )}
-    </aside>
+    </div></CollapsibleInspectorPanel>
   );
 }

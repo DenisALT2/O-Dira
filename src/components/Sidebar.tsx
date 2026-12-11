@@ -32,6 +32,8 @@ import {
   Music2,
   Network,
   Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
   PenTool,
   Pencil,
   Pin,
@@ -83,6 +85,8 @@ interface SidebarProps {
   activeSection: ActiveSection;
   activeArtModule: ArtModuleId;
   mobileOpen: boolean;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
   settings: AppSettings;
   onCloseMobile: () => void;
   onSwitchUniverse: (id: string) => void;
@@ -189,6 +193,8 @@ export function Sidebar({
   activeSection,
   activeArtModule,
   mobileOpen,
+  collapsed = false,
+  onToggleCollapse,
   settings,
   onCloseMobile,
   onSwitchUniverse,
@@ -503,15 +509,29 @@ export function Sidebar({
               </div>
             </button>
           </AccessibleTooltip>
-          <button
-            type="button"
-            onClick={onCloseMobile}
-            aria-label="Fechar menu lateral"
-            title="Fechar menu lateral"
-            className="lg:hidden p-1 text-[#94A3B8] hover:text-white rounded shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {onToggleCollapse && (
+              <AccessibleTooltip content="Recolher barra lateral" shortcut="Ctrl+\" side="right">
+                <button
+                  type="button"
+                  onClick={onToggleCollapse}
+                  aria-label="Recolher barra lateral"
+                  className="hidden md:inline-flex p-1 text-[#94A3B8] hover:text-white hover:bg-white/[0.06] rounded transition-colors"
+                >
+                  <PanelLeftClose className="w-4 h-4" />
+                </button>
+              </AccessibleTooltip>
+            )}
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              aria-label="Fechar menu lateral"
+              title="Fechar menu lateral"
+              className="md:hidden p-1 text-[#94A3B8] hover:text-white rounded shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <div className="relative">
@@ -1421,17 +1441,200 @@ export function Sidebar({
     </aside>
   );
 
+  const collapsedRailContent = (
+    <aside
+      onContextMenu={openSidebarBgMenu}
+      className={`w-[60px] flex flex-col items-center h-full bg-[#141820] ${
+        isRightSide ? 'border-l' : 'border-r'
+      } border-[#242A35] select-none py-3 gap-2`}
+    >
+      {/* Topo: Logo + Expandir */}
+      <div className="flex flex-col items-center gap-1.5 pb-2 border-b border-[#242A35] w-full px-1.5">
+        <AccessibleTooltip
+          content={`${settings.identity.brandName || 'O-Dirã'} — Ir ao início`}
+          side={isRightSide ? 'left' : 'right'}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              onNavigate('inicio');
+              if (activeArtModule === 'visual') onSelectVisualTool('inicio');
+            }}
+            aria-label={settings.identity.brandName || 'O-Dirã'}
+            className="w-9 h-9 rounded-lg flex items-center justify-center bg-white/[0.04] hover:bg-white/[0.09] transition-colors"
+          >
+            <DynamicIcon
+              name={settings.identity.brandIcon || 'compass'}
+              className="w-4 h-4 text-[var(--cg-accent-text)]"
+            />
+          </button>
+        </AccessibleTooltip>
+
+        {onToggleCollapse && (
+          <AccessibleTooltip
+            content="Expandir barra lateral"
+            shortcut="Ctrl+\"
+            side={isRightSide ? 'left' : 'right'}
+          >
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              aria-label="Expandir barra lateral"
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-[#94A3B8] hover:text-white hover:bg-white/[0.06] transition-colors"
+            >
+              <PanelLeftOpen className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
+        )}
+      </div>
+
+      {/* Ícone do Espaço Ativo */}
+      {activeUniverse && (
+        <div className="pb-2 border-b border-[#242A35] w-full flex justify-center px-1.5">
+          <AccessibleTooltip
+            content={`Espaço: ${activeUniverse.name} (clique para expandir)`}
+            side={isRightSide ? 'left' : 'right'}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                if (onToggleCollapse) onToggleCollapse();
+                setUniverseMenuOpen(true);
+              }}
+              aria-label={`Espaço ativo: ${activeUniverse.name}`}
+              className="w-9 h-9 rounded-lg flex items-center justify-center border border-white/10 bg-white/[0.03] hover:bg-white/[0.08] transition-colors"
+            >
+              <DynamicIcon name={activeSpaceIcon} className="w-4 h-4 text-[#E2E8F0]" />
+            </button>
+          </AccessibleTooltip>
+        </div>
+      )}
+
+      {/* Módulos do Espaço */}
+      <div className="flex-1 min-h-0 overflow-y-auto w-full flex flex-col items-center gap-1 px-1.5 py-1">
+        {enabledModules.map((modId) => {
+          const meta = getArtModuleMeta(modId);
+          const ModIcon = meta.icon;
+          const isActive = activeSection === 'inicio' && activeArtModule === modId;
+          return (
+            <AccessibleTooltip
+              key={modId}
+              content={meta.label}
+              side={isRightSide ? 'left' : 'right'}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigate('inicio');
+                  onSelectArtModule(modId);
+                }}
+                aria-label={meta.label}
+                className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors ${
+                  isActive
+                    ? 'bg-[var(--cg-accent)]/20 text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/40'
+                    : 'text-[#9CA3AF] hover:text-white hover:bg-white/[0.06]'
+                }`}
+              >
+                <ModIcon className="w-4 h-4" />
+              </button>
+            </AccessibleTooltip>
+          );
+        })}
+      </div>
+
+      {/* Rodapé: Chat, Cofre Drive, Backup, Configurações */}
+      <div className="pt-2 border-t border-[#242A35] w-full flex flex-col items-center gap-1 px-1.5">
+        <AccessibleTooltip content="Chat Global" side={isRightSide ? 'left' : 'right'}>
+          <button
+            type="button"
+            onClick={() => onNavigate('chat')}
+            aria-label="Chat Global"
+            className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors ${
+              isChatOpen
+                ? 'bg-[var(--cg-accent)]/20 text-[var(--cg-accent-text)]'
+                : 'text-[#9CA3AF] hover:text-white hover:bg-white/[0.06]'
+            }`}
+          >
+            <MessageCircle className="w-4 h-4" />
+          </button>
+        </AccessibleTooltip>
+
+        {onOpenDrive && (
+          <AccessibleTooltip
+            content={
+              driveStatus?.connected
+                ? driveStatus.syncing
+                  ? 'Sincronizando Cofre Drive...'
+                  : 'Cofre Google Drive conectado'
+                : 'Conectar Cofre Google Drive'
+            }
+            side={isRightSide ? 'left' : 'right'}
+          >
+            <button
+              type="button"
+              onClick={onOpenDrive}
+              aria-label="Cofre Google Drive"
+              className="w-9 h-9 rounded-lg flex items-center justify-center text-[#9CA3AF] hover:text-white hover:bg-white/[0.06] transition-colors relative"
+            >
+              <Cloud
+                className={`w-4 h-4 ${
+                  driveStatus?.connected ? 'text-[#34D399]' : 'text-[#9CA3AF]'
+                }`}
+              />
+              {driveStatus?.hasPending && (
+                <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-amber-400" />
+              )}
+            </button>
+          </AccessibleTooltip>
+        )}
+
+        {settings.chrome.showBackupButton && (
+          <AccessibleTooltip
+            content="Exportar backup completo (.json)"
+            side={isRightSide ? 'left' : 'right'}
+          >
+            <button
+              type="button"
+              onClick={onExportJson}
+              aria-label="Exportar backup local em JSON"
+              className="w-9 h-9 rounded-lg flex items-center justify-center text-[#9CA3AF] hover:text-white hover:bg-white/[0.06] transition-colors"
+            >
+              <Download className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
+        )}
+
+        <AccessibleTooltip content="Configurações" side={isRightSide ? 'left' : 'right'}>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label="Configurações"
+            className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors ${
+              isSettingsOpen
+                ? 'bg-[var(--cg-accent)]/20 text-[var(--cg-accent-text)]'
+                : 'text-[#9CA3AF] hover:text-white hover:bg-white/[0.06]'
+            }`}
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+          </button>
+        </AccessibleTooltip>
+      </div>
+    </aside>
+  );
+
   return (
     <>
-      <div className="hidden lg:block shrink-0 h-full">{sidebarContent}</div>
+      <div className="hidden md:block shrink-0 h-full transition-all duration-200">
+        {collapsed ? collapsedRailContent : sidebarContent}
+      </div>
       {mobileOpen && (
         <div
-          className="fixed inset-0 z-40 lg:hidden flex bg-black/50"
+          className="fixed inset-0 z-50 md:hidden flex bg-black/55 backdrop-blur-[2px]"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) onCloseMobile();
           }}
         >
-          <div className="h-full shadow-2xl">{sidebarContent}</div>
+          <div className="h-full shadow-2xl max-w-[86vw]">{sidebarContent}</div>
         </div>
       )}
     </>

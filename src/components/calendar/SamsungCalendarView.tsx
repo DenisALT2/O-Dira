@@ -1,3 +1,4 @@
+import { CollapsibleInspectorPanel } from '../ui';
 import { useMemo, useState, type FormEvent } from 'react';
 import {
   CalendarDays,
@@ -1616,7 +1617,7 @@ export function SamsungCalendarView({
 
         {/* Samsung-inspired Right Day Agenda Sheet */}
         {sheetOpen && (
-          <aside className="hidden md:flex w-80 shrink-0 flex-col border-l border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-hidden">
+          <CollapsibleInspectorPanel title="Detalhes do Dia" side="right" widthClass="w-80" storageKey="odira_panel_cal_day"><div className="flex flex-col h-full">
             <div className="px-4 pt-4 pb-3 border-b border-[var(--cg-border)] flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="font-editorial text-lg font-semibold text-[var(--cg-ink)] truncate">
@@ -1857,7 +1858,7 @@ export function SamsungCalendarView({
                 ))}
               </div>
             </form>
-          </aside>
+          </div></CollapsibleInspectorPanel>
         )}
       </div>
 

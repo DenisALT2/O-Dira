@@ -1,3 +1,4 @@
+import { VirtualGameControls, type VirtualControlLayout } from './VirtualGameControls';
 import { lazy, Suspense, useState } from 'react';
 import {
   ArrowLeft,
@@ -766,6 +767,18 @@ export function CasualGamesView({
                 </Suspense>
               </ModuleErrorBoundary>
             </div>
+            {(() => {
+              const layoutMap: Partial<Record<CasualGameId, VirtualControlLayout>> = {
+                fogo_agua: 'dual',
+                snake: 'dpad',
+                dino: 'jump',
+                fnf: 'rhythm',
+                soul_battle: 'dpad_action',
+                minecraft: 'dpad_action',
+              };
+              const layout = layoutMap[activeGame];
+              return layout ? <VirtualGameControls layout={layout} /> : null;
+            })()}
           </div>
         )}
       </div>

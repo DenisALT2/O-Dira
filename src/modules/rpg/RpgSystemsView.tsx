@@ -1,3 +1,4 @@
+import { CollapsibleInspectorPanel } from '../../components/ui';
 import { useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
@@ -167,7 +168,7 @@ export function RpgSystemsView({
   return (
     <div className="h-full flex flex-col lg:flex-row overflow-hidden">
       {/* Systems List Sidebar */}
-      <aside className="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-[var(--cg-border)] bg-[var(--cg-surface)]/70 p-3 flex flex-col gap-2 overflow-y-auto">
+      <CollapsibleInspectorPanel title="Sistemas RPG" side="left" widthClass="w-64" storageKey="odira_panel_rpg_systems"><div className="p-3 flex flex-col gap-2">
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--cg-ink-muted)]">
             RPGpedia · Sistemas
@@ -233,7 +234,7 @@ export function RpgSystemsView({
             );
           })}
         </div>
-      </aside>
+      </div></CollapsibleInspectorPanel>
 
       {/* Main Editor / Compendium */}
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden">

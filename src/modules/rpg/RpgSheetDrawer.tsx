@@ -1,3 +1,4 @@
+import { CollapsibleInspectorPanel } from '../../components/ui';
 import { useMemo, useState } from 'react';
 import { BookOpen, Dices, Plus, Swords, Trash2, User } from 'lucide-react';
 import type { RpgCharacterSheet, RpgSystem } from '../../types/rpg';
@@ -97,7 +98,7 @@ export function RpgSheetDrawer({
   return (
     <div className="h-full flex flex-col lg:flex-row overflow-hidden">
       {/* Left list */}
-      <aside className="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-[var(--cg-border)] bg-[var(--cg-surface)]/70 p-3 flex flex-col gap-2 overflow-y-auto">
+      <CollapsibleInspectorPanel title="Fichas RPG" side="left" widthClass="w-64" storageKey="odira_panel_rpg_sheets"><div className="p-3 flex flex-col gap-2">
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--cg-ink-muted)]">
             Fichas ({sheets.length})
@@ -177,7 +178,7 @@ export function RpgSheetDrawer({
             ))}
           </div>
         )}
-      </aside>
+      </div></CollapsibleInspectorPanel>
 
       {/* Sheet Body */}
       {active ? (

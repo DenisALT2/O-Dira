@@ -1,3 +1,4 @@
+import { CollapsibleInspectorPanel } from '../ui';
 import {
   useCallback,
   useEffect,
@@ -3465,9 +3466,9 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
       </div>
 
       {/* Desktop Clip Inspector */}
-      <aside className="hidden lg:block w-64 shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-y-auto p-3.5">
+      <CollapsibleInspectorPanel title="Inspetor de Vídeo" side="right" widthClass="w-64" storageKey="odira_panel_film"><div className="p-3.5">
         {inspectorBody}
-      </aside>
+      </div></CollapsibleInspectorPanel>
 
       {/* Mobile / Tablet Slide-up Clip Inspector */}
       {inspectorOpen && (
