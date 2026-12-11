@@ -867,6 +867,76 @@ export function Visual3DView({
   const [refPlaneOpacity, setRefPlaneOpacity] = useState(0.85);
   const [exportKind, setExportKind] = useState<TechnicalExportKind>('png');
 
+  // 3D Keyframe Animation Timeline state
+  const [animKeyframes, setAnimKeyframes] = useState<
+    Array<{ id: string; timeSec: number; joints: Record<string, [number, number, number]> }>
+  >([]);
+  const [animPlaying, setAnimPlaying] = useState(false);
+  const [animLoop, setAnimLoop] = useState(true);
+  const [animTime, setAnimTime] = useState(0);
+  const [animRecording, setAnimRecording] = useState(false);
+
+  // Playback loop for 3D Keyframe Timeline using THREE.Clock + Quaternion slerp
+  useEffect(() => {
+    if (!animPlaying || animKeyframes.length < 2 || !selectedModelId) return;
+    const sorted = [...animKeyframes].sort((a, b) => a.timeSec - b.timeSec);
+    const maxTime = Math.max(0.5, sorted[sorted.length - 1].timeSec);
+    const clock = new THREE.Clock();
+    let rafId = 0;
+    let curr = animTime;
+
+    const tick = () => {
+      const dt = clock.getDelta();
+      curr += dt;
+      if (curr > maxTime) {
+        if (animLoop) curr = curr % maxTime;
+        else {
+          setAnimPlaying(false);
+          setAnimTime(maxTime);
+          return;
+        }
+      }
+      setAnimTime(curr);
+      let k0 = sorted[0];
+      let k1 = sorted[sorted.length - 1];
+      for (let i = 0; i < sorted.length - 1; i += 1) {
+        if (curr >= sorted[i].timeSec && curr <= sorted[i + 1].timeSec) {
+          k0 = sorted[i];
+          k1 = sorted[i + 1];
+          break;
+        }
+      }
+      const alpha = Math.max(0, Math.min(1, (curr - k0.timeSec) / Math.max(0.001, k1.timeSec - k0.timeSec)));
+      const q0 = new THREE.Quaternion();
+      const q1 = new THREE.Quaternion();
+      const qOut = new THREE.Quaternion();
+      const eOut = new THREE.Euler();
+      const modelGroup = modelGroupRef.current?.children.find(
+        (ch) => ch.userData?.modelId === selectedModelId
+      );
+      if (modelGroup) {
+        modelGroup.traverse((obj) => {
+          const jk = obj.userData?.jointKey as string | undefined;
+          if (obj.userData?.isJointPivot && jk && k0.joints[jk]) {
+            const r0 = k0.joints[jk];
+            const r1 = k1.joints[jk] || r0;
+            q0.setFromEuler(new THREE.Euler(r0[0], r0[1], r0[2]));
+            q1.setFromEuler(new THREE.Euler(r1[0], r1[1], r1[2]));
+            qOut.slerpQuaternions(q0, q1, alpha);
+            eOut.setFromQuaternion(qOut);
+            obj.rotation.set(eOut.x, eOut.y, eOut.z);
+          }
+        });
+        if (rendererRef.current && sceneRef.current && cameraRef.current) {
+          rendererRef.current.render(sceneRef.current, cameraRef.current);
+        }
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [animPlaying, animKeyframes, animLoop, selectedModelId]);
+
   const [activeJointKey, setActiveJointKey] = useState<string | null>(null);
   const [hoveredJoint, setHoveredJoint] = useState<{ key: string; label: string } | null>(null);
   const [isDraggingJoint, setIsDraggingJoint] = useState(false);
@@ -2183,9 +2253,161 @@ export function Visual3DView({
             </div>
           )}
 
-          <div className="absolute bottom-3 left-3 px-2.5 py-1 rounded-lg bg-[#0B0F17]/88 border border-white/10 text-[11px] text-white/90 pointer-events-none flex items-center gap-1.5 shadow-md">
-            <Camera className="w-3.5 h-3.5 text-[#60A5FA]" />
-            <span>R: Câmera · G: Gizmo · M: Espelhar</span>
+          {/* Compact 3D Keyframe Animation Timeline Bar */}
+          <div className="absolute bottom-2.5 left-2.5 right-2.5 z-20 flex flex-wrap items-center gap-2 rounded-xl border border-white/15 bg-[#0B0F17]/92 backdrop-blur-md px-2.5 py-1.5 text-[11px] text-white shadow-xl">
+            <button
+              type="button"
+              onClick={() => {
+                if (!selectedModel) return;
+                const nextTime =
+                  animKeyframes.length === 0
+                    ? 0
+                    : +(animKeyframes[animKeyframes.length - 1].timeSec + 0.5).toFixed(1);
+                const snapshot: Record<string, [number, number, number]> = {};
+                Object.entries(selectedModel.joints || {}).forEach(([k, v]) => {
+                  snapshot[k] = [v[0], v[1], v[2]];
+                });
+                setAnimKeyframes((prev) => [
+                  ...prev,
+                  { id: `kf_${Date.now().toString(36)}`, timeSec: nextTime, joints: snapshot },
+                ]);
+                setAnimTime(nextTime);
+                onNotify(`Keyframe adicionado em ${nextTime.toFixed(1)}s`);
+              }}
+              className="inline-flex items-center gap-1 rounded-md bg-[var(--cg-accent)] px-2 py-0.5 font-bold text-black hover:opacity-90"
+            >
+              + Keyframe
+            </button>
+            <button
+              type="button"
+              disabled={animKeyframes.length < 2}
+              onClick={() => setAnimPlaying((p) => !p)}
+              aria-label={animPlaying ? 'Pausar animação' : 'Reproduzir animação'}
+              className="rounded-md border border-white/20 bg-white/10 p-1 text-white hover:bg-white/20 disabled:opacity-40"
+            >
+              {animPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAnimLoop((l) => !l)}
+              className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
+                animLoop
+                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent)]/20 text-[var(--cg-accent)]'
+                  : 'border-white/15 text-white/60'
+              }`}
+            >
+              Loop
+            </button>
+            <input
+              type="range"
+              min={0}
+              max={Math.max(1, animKeyframes[animKeyframes.length - 1]?.timeSec || 1)}
+              step={0.05}
+              value={animTime}
+              onChange={(e) => {
+                const t = parseFloat(e.target.value);
+                setAnimTime(t);
+                if (!selectedModel || animKeyframes.length < 2) return;
+                const sorted = [...animKeyframes].sort((a, b) => a.timeSec - b.timeSec);
+                let k0 = sorted[0];
+                let k1 = sorted[sorted.length - 1];
+                for (let i = 0; i < sorted.length - 1; i += 1) {
+                  if (t >= sorted[i].timeSec && t <= sorted[i + 1].timeSec) {
+                    k0 = sorted[i];
+                    k1 = sorted[i + 1];
+                    break;
+                  }
+                }
+                const alpha = Math.max(0, Math.min(1, (t - k0.timeSec) / Math.max(0.001, k1.timeSec - k0.timeSec)));
+                const interp: Record<string, [number, number, number]> = {};
+                const q0 = new THREE.Quaternion();
+                const q1 = new THREE.Quaternion();
+                const qOut = new THREE.Quaternion();
+                const eOut = new THREE.Euler();
+                Object.keys(k0.joints).forEach((jk) => {
+                  const r0 = k0.joints[jk] || [0, 0, 0];
+                  const r1 = k1.joints[jk] || r0;
+                  q0.setFromEuler(new THREE.Euler(r0[0], r0[1], r0[2]));
+                  q1.setFromEuler(new THREE.Euler(r1[0], r1[1], r1[2]));
+                  qOut.slerpQuaternions(q0, q1, alpha);
+                  eOut.setFromQuaternion(qOut);
+                  interp[jk] = [eOut.x, eOut.y, eOut.z];
+                });
+                onUpdateScene({
+                  ...sceneData,
+                  models: sceneData.models.map((m) =>
+                    m.id === selectedModel.id ? { ...m, joints: { ...m.joints, ...interp } } : m
+                  ),
+                });
+              }}
+              aria-label="Agulha da timeline 3D"
+              className="flex-1 min-w-[80px] accent-[var(--cg-accent)]"
+            />
+            <span className="font-mono text-[10px] text-white/80 tabular-nums">
+              {animTime.toFixed(1)}s ({animKeyframes.length} kf)
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                const renderer = rendererRef.current;
+                const scene = sceneRef.current;
+                const camera = cameraRef.current;
+                if (!renderer || !scene || !camera) return;
+                const frames = Math.max(4, Math.min(8, animKeyframes.length || 4));
+                const fw = 256;
+                const fh = 256;
+                const sheet = document.createElement('canvas');
+                sheet.width = fw * frames;
+                sheet.height = fh;
+                const sctx = sheet.getContext('2d');
+                if (!sctx) return;
+                for (let i = 0; i < frames; i += 1) {
+                  renderer.render(scene, camera);
+                  sctx.drawImage(renderer.domElement, 0, 0, renderer.domElement.width, renderer.domElement.height, i * fw, 0, fw, fh);
+                }
+                const a = document.createElement('a');
+                a.href = sheet.toDataURL('image/png');
+                a.download = `odira-3d-spritesheet-${frames}f.png`;
+                a.click();
+                onNotify(`Sprite Sheet PNG (${frames} quadros) exportado!`);
+              }}
+              className="rounded-md border border-white/20 bg-white/10 px-2 py-0.5 text-[10px] font-semibold hover:bg-white/20"
+            >
+              Sprite PNG
+            </button>
+            <button
+              type="button"
+              disabled={animRecording}
+              onClick={() => {
+                const renderer = rendererRef.current;
+                if (!renderer || animRecording) return;
+                const stream = renderer.domElement.captureStream(30);
+                const rec = new MediaRecorder(stream, { mimeType: 'video/webm' });
+                const chunks: Blob[] = [];
+                rec.ondataavailable = (ev) => {
+                  if (ev.data.size > 0) chunks.push(ev.data);
+                };
+                rec.onstop = () => {
+                  const blob = new Blob(chunks, { type: 'video/webm' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `odira-3d-anim-${Date.now()}.webm`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                  setAnimRecording(false);
+                  onNotify('Clipe .webm exportado do Estúdio 3D!');
+                };
+                setAnimRecording(true);
+                rec.start();
+                window.setTimeout(() => {
+                  if (rec.state === 'recording') rec.stop();
+                }, 2500);
+              }}
+              className="rounded-md bg-emerald-500/25 border border-emerald-400/40 px-2 py-0.5 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/35 disabled:opacity-50"
+            >
+              {animRecording ? 'Gravando...' : '.webm'}
+            </button>
           </div>
         </div>
 

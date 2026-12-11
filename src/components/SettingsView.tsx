@@ -1373,6 +1373,35 @@ export function SettingsView({
                       </select>
                     </div>
 
+                    <label className="flex items-center justify-between gap-3 rounded-lg border border-[#DDE1E7] dark:border-[#2A313D] bg-[#F8F9FA] dark:bg-[#0E1116] px-3 py-2 text-xs cursor-pointer">
+                      <div>
+                        <div className="font-medium">Reduzir Animações</div>
+                        <div className="text-[11px] opacity-70">
+                          Sincronizado com prefers-reduced-motion (troca movimentos por fades instantâneos).
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        defaultChecked={
+                          typeof document !== 'undefined' &&
+                          (document.documentElement.classList.contains('odira-reduced-motion') ||
+                            window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+                        }
+                        onChange={(e) => {
+                          document.documentElement.classList.toggle(
+                            'odira-reduced-motion',
+                            e.target.checked
+                          );
+                          try {
+                            localStorage.setItem('odira_reduced_motion', e.target.checked ? '1' : '0');
+                          } catch {
+                            // ignore storage quota
+                          }
+                        }}
+                        className="h-4 w-4 accent-[var(--cg-accent)]"
+                      />
+                    </label>
+
                     <div className="space-y-1.5">
                       <span className="block text-xs font-medium">Escala global de espaçamento</span>
                       <div className="grid grid-cols-3 gap-1.5">

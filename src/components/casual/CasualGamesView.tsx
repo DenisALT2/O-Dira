@@ -285,6 +285,7 @@ export function CasualGamesView({
   const customization = useCustomization();
   const showDesc = Boolean(customization?.settings.chrome.showCardDescriptions);
   const [showHub, setShowHub] = useState(false);
+  const [genreFilter, setGenreFilter] = useState<'todos' | 'acao' | 'estrategia' | 'rpg' | 'p2p'>('todos');
   const activeGameMeta = GAME_LIST.find((g) => g.id === activeGame) || GAME_LIST[0];
   const destaques = GAME_LIST.filter((g) => g.tier === 'destaque');
   const arcadeGames = GAME_LIST.filter((g) => g.tier === 'arcade');
@@ -437,46 +438,90 @@ export function CasualGamesView({
             </section>
 
             <section className="space-y-2.5">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                <Gamepad2 className="w-3.5 h-3.5 text-[#38BDF8]" />
-                <span>Arcade, Estratégia &amp; Tabuleiro (5–18)</span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                  <Gamepad2 className="w-3.5 h-3.5 text-[#38BDF8]" />
+                  <span>Arcade, Estratégia &amp; Tabuleiro</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1 text-[11px]">
+                  {(
+                    [
+                      { id: 'todos', label: 'Todos' },
+                      { id: 'acao', label: 'Ação & Ritmo' },
+                      { id: 'estrategia', label: 'Estratégia & Tabuleiro' },
+                      { id: 'rpg', label: 'RPG & Cartas' },
+                      { id: 'p2p', label: 'Multiplayer P2P' },
+                    ] as const
+                  ).map((pill) => (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      onClick={() => setGenreFilter(pill.id)}
+                      className={`px-2 py-0.5 rounded-full border transition cursor-pointer ${
+                        genreFilter === pill.id
+                          ? 'border-[var(--cg-accent)] bg-[var(--cg-accent)] text-black font-bold'
+                          : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                      }`}
+                    >
+                      {pill.label}
+                    </button>
+                  ))}
+                </div>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-                {arcadeGames.map((g) => {
-                  const Icon = g.icon;
-                  const isCurrent = g.id === activeGame;
-                  return (
-                    <AccessibleTooltip key={g.id} title={g.label} content={g.desc} side="top">
-                      <button
-                        type="button"
-                        onClick={() => openGame(g.id)}
-                        className={`group text-left p-3 rounded-xl border transition-all cursor-pointer bg-[var(--cg-surface)] hover:border-[var(--cg-accent)] ${
-                          isCurrent ? 'border-[var(--cg-accent)] ring-1 ring-[var(--cg-accent)]' : 'border-[var(--cg-border)]'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2 mb-1.5">
-                          <span
-                            className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
-                            style={{ backgroundColor: `${g.accent}22`, color: g.accent }}
-                          >
-                            <Icon className="w-4 h-4" />
-                          </span>
-                          <div className="text-xs font-semibold text-[var(--cg-ink)] group-hover:text-[var(--cg-accent-text)] truncate">
-                            {g.label}
+                {arcadeGames
+                  .filter((g) => {
+                    if (genreFilter === 'todos') return true;
+                    if (genreFilter === 'acao') {
+                      return ['fogo_agua', 'snake', 'dino', 'fnf', 'soul_battle', 'fnaf1'].includes(g.id);
+                    }
+                    if (genreFilter === 'estrategia') {
+                      return ['xadrez', 'velha', 'memoria', 'tower_defense', 'campo_minado', 'vizinho'].includes(g.id);
+                    }
+                    if (genreFilter === 'rpg') {
+                      return ['arkanyamon', 'pocket_monsters', 'alchemy', 'minecraft'].includes(g.id);
+                    }
+                    if (genreFilter === 'p2p') {
+                      return ['xadrez', 'velha', 'fogo_agua', 'arkanyamon'].includes(g.id);
+                    }
+                    return true;
+                  })
+                  .map((g) => {
+                    const Icon = g.icon;
+                    const isCurrent = g.id === activeGame;
+                    return (
+                      <AccessibleTooltip key={g.id} title={g.label} content={g.desc} side="top">
+                        <button
+                          type="button"
+                          onClick={() => openGame(g.id)}
+                          style={{ borderTopColor: g.accent, borderTopWidth: '3px' }}
+                          className={`odira-card-interactive group text-left p-3 rounded-xl border cursor-pointer bg-[var(--cg-surface)] hover:border-[var(--cg-accent)] ${
+                            isCurrent ? 'border-[var(--cg-accent)] ring-1 ring-[var(--cg-accent)]' : 'border-[var(--cg-border)]'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 mb-1.5">
+                            <span
+                              className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-110"
+                              style={{ backgroundColor: `${g.accent}22`, color: g.accent }}
+                            >
+                              <Icon className="w-4 h-4" />
+                            </span>
+                            <div className="text-xs font-semibold text-[var(--cg-ink)] group-hover:text-[var(--cg-accent)] truncate">
+                              {g.label}
+                            </div>
                           </div>
-                        </div>
-                        <div className="text-[10px] font-mono text-[var(--cg-ink-muted)] truncate">
-                          {g.getRecordLabel(data, arkanyamonData)}
-                        </div>
-                        {showDesc && (
-                          <p className="text-[10px] text-[var(--cg-ink-muted)] mt-1 line-clamp-2">
-                            {g.desc}
-                          </p>
-                        )}
-                      </button>
-                    </AccessibleTooltip>
-                  );
-                })}
+                          <div className="text-[10px] font-mono tabular-nums text-[var(--cg-ink-muted)] truncate">
+                            {g.getRecordLabel(data, arkanyamonData)}
+                          </div>
+                          {showDesc && (
+                            <p className="text-[10px] text-[var(--cg-ink-muted)] mt-1 line-clamp-2">
+                              {g.desc}
+                            </p>
+                          )}
+                        </button>
+                      </AccessibleTooltip>
+                    );
+                  })}
               </div>
             </section>
           </div>

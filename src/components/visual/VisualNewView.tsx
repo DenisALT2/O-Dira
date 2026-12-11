@@ -1370,7 +1370,11 @@ export function VisualNewView({
                     const ry = rect ? e.clientY - rect.top : e.clientY;
                     setPopupPalette({ x: Math.max(16, rx), y: Math.max(16, ry) });
                   }}
-                  style={{ width: '100%', height: '100%' }}
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    imageRendering: activeProj.width <= 128 ? 'pixelated' : 'auto',
+                  }}
                   className={`block touch-none ${
                     spaceDown ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
                   }`}
