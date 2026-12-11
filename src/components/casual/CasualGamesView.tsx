@@ -319,7 +319,7 @@ export function CasualGamesView({
           ) : (
             <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--cg-ink)]">
               <Home className="w-3.5 h-3.5 text-[#F59E0B]" />
-              <span>Sala de Jogos (18)</span>
+              <span className="tabular-nums">Sala de Jogos ({GAME_LIST.length})</span>
             </div>
           )}
 
@@ -341,7 +341,7 @@ export function CasualGamesView({
                     aria-label={label}
                     className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-lg whitespace-nowrap transition-colors ${
                       active
-                        ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                        ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
                         : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
                     }`}
                   >
@@ -363,7 +363,7 @@ export function CasualGamesView({
               data-custom-id="cas:invite"
               data-custom-label="Convidar"
               data-custom-icon="message-circle"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] text-xs text-[#38BDF8] hover:border-[var(--cg-accent)] shrink-0 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] text-xs text-[#38BDF8] hover:border-[var(--cg-accent)] shrink-0 transition-colors cursor-pointer active:scale-[0.97]"
             >
               <MessageCircle className="w-3.5 h-3.5" />
               <span className="hidden sm:inline cg-legend">Desafiar no Chat</span>
@@ -375,23 +375,21 @@ export function CasualGamesView({
       {/* Hub Sala de Jogos OR Active Lazy-Loaded Game */}
       <div className="flex-1 min-h-0 overflow-y-auto">
         {showHub ? (
-          <div className="max-w-6xl mx-auto p-4 space-y-4">
+          <div className="max-w-6xl mx-auto p-4 space-y-4 odira-view-enter">
             <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <h2 className="text-lg font-bold text-[var(--cg-ink)] font-editorial">
-                Sala de Jogos · Casual
+              <h2 className="text-lg font-bold text-[var(--cg-ink)] font-editorial tabular-nums">
+                Sala de Jogos · Casual ({GAME_LIST.length})
               </h2>
               <div className="flex items-center gap-2 flex-wrap">
                 <button
                   type="button"
                   onClick={() => setShowHub(false)}
-                  className="px-3 py-1.5 text-xs font-medium rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white whitespace-nowrap shrink-0 cursor-pointer"
+                  className="px-3 py-1.5 text-xs font-medium rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.97] transition-transform"
                 >
                   Continuar: {activeGameMeta.label}
                 </button>
               </div>
             </div>
-
-
 
             <section className="space-y-2.5">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
@@ -407,13 +405,14 @@ export function CasualGamesView({
                       <button
                         type="button"
                         onClick={() => openGame(g.id)}
-                        className={`group text-left p-3 rounded-xl border transition-all cursor-pointer bg-[var(--cg-surface)] hover:border-[var(--cg-accent)] ${
+                        style={{ borderTopColor: g.accent, borderTopWidth: '3px' }}
+                        className={`odira-card-interactive group text-left p-3 rounded-xl border cursor-pointer bg-[var(--cg-surface)] hover:border-[var(--cg-accent)] ${
                           isCurrent ? 'border-[var(--cg-accent)] ring-1 ring-[var(--cg-accent)]' : 'border-[var(--cg-border)]'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2 mb-1.5">
                           <span
-                            className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                            className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-110"
                             style={{ backgroundColor: `${g.accent}22`, color: g.accent }}
                           >
                             <Icon className="w-4 h-4" />

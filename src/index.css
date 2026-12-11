@@ -385,3 +385,83 @@ input[type="range"].odira-range:focus-visible {
 :root[data-cg-has-custom-bg="1"] .bg-\[var\(--bg-surface-elevated\)\] {
   background-color: color-mix(in srgb, var(--bg-surface-elevated) var(--cg-surface-alpha, 80%), transparent);
 }
+
+/* ==========================================================================
+   O-DIRÃ Global GPU-Only Micro-Animations (transform & opacity ONLY, 60 FPS)
+   ========================================================================== */
+@keyframes odira-enter-fade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes odira-popover-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes odira-eq-bar {
+  0%, 100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.odira-view-enter {
+  animation: odira-enter-fade 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.odira-popover-enter {
+  animation: odira-popover-in 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.odira-card-interactive {
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
+  will-change: transform;
+}
+
+.odira-card-interactive:hover {
+  transform: translateY(-2px);
+}
+
+.odira-card-interactive:active {
+  transform: scale(0.97);
+}
+
+.odira-eq-bar {
+  transform-origin: bottom;
+  animation: odira-eq-bar 680ms ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .odira-view-enter,
+  .odira-popover-enter,
+  .odira-card-interactive,
+  .odira-eq-bar {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+html.odira-reduced-motion *,
+html.odira-reduced-motion *::before,
+html.odira-reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}

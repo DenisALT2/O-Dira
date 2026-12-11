@@ -180,6 +180,9 @@ const CASUAL_NAV: Array<{ id: CasualGameId; label: string; icon: typeof Gamepad2
   { id: 'tower_defense', label: 'Tower Defense', icon: Shield },
   { id: 'fnaf1', label: 'FNAF', icon: Camera },
   { id: 'campo_minado', label: 'Campo Minado', icon: Bomb },
+  { id: 'fnf', label: "O-DIRÃ Funkin'", icon: Music2 },
+  { id: 'soul_battle', label: 'Batalha de Alma', icon: Flame },
+  { id: 'alchemy', label: 'Caldeirão & Alquimia', icon: Sparkles },
 ];
 
 function BrainIcon({ className }: { className?: string }) {
