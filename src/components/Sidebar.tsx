@@ -146,6 +146,7 @@ const LITERARY_NAV: Array<{ id: LiterarySubTool; label: string; icon: typeof Boo
   { id: 'worldbuilding', label: 'WorldBuilding', icon: Globe },
   { id: 'personagens', label: 'Personagens', icon: Users },
   { id: 'grafo', label: 'Grafo', icon: Network },
+  { id: 'historia_arg', label: 'História & ARG', icon: Sparkles },
 ];
 
 const MUSIC_NAV: Array<{ id: MusicSubTool; label: string; icon: typeof Music2 }> = [

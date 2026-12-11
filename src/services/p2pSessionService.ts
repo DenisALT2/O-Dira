@@ -8,13 +8,33 @@ import {
 } from 'firebase/firestore';
 import { db, guardFirestoreWrite, isFirestoreCircuitOpen } from './firebaseClient';
 
-export type P2pRoomKind = 'game' | 'rpg';
+export type P2pRoomKind = 'game' | 'rpg' | 'coop' | 'listen' | 'transfer';
 
 export interface P2pPeerInfo {
   peerId: string;
   name: string;
   role: 'host' | 'guest';
   connected: boolean;
+}
+
+export interface RemoteCursorState {
+  peerId: string;
+  name: string;
+  color: string;
+  boardId: string;
+  x: number;
+  y: number;
+  updatedAt: number;
+}
+
+export interface ReceivedP2pFile {
+  transferId: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  senderName: string;
+  blob: Blob;
+  receivedAt: string;
 }
 
 export type P2pPacket =
@@ -25,7 +45,38 @@ export type P2pPacket =
   | { type: 'rpg_roll'; payload: Record<string, unknown> }
   | { type: 'rpg_ping'; x: number; y: number; color: string; sender: string }
   | { type: 'rpg_handout'; handoutId: string; title: string; content: string; imageUrl?: string }
-  | { type: 'rpg_audio_cue'; action: 'play' | 'pause' | 'sfx'; label: string; url?: string };
+  | { type: 'rpg_audio_cue'; action: 'play' | 'pause' | 'sfx'; label: string; url?: string }
+  | {
+      type: 'cursor_move';
+      peerId: string;
+      name: string;
+      color: string;
+      boardId: string;
+      x: number;
+      y: number;
+    }
+  | { type: 'board_sync'; boardId: string; action: string; payload: Record<string, unknown> }
+  | {
+      type: 'listen_party_sync';
+      action: 'play' | 'pause' | 'seek' | 'track';
+      albumId?: string;
+      trackIndex?: number;
+      trackTitle?: string;
+      positionSec: number;
+      isPlaying: boolean;
+      sentAt: number;
+    }
+  | {
+      type: 'file_offer';
+      transferId: string;
+      fileName: string;
+      mimeType: string;
+      size: number;
+      totalChunks: number;
+      senderName: string;
+    }
+  | { type: 'file_chunk'; transferId: string; index: number; dataBase64: string }
+  | { type: 'file_complete'; transferId: string };
 
 const RTC_CONFIG: RTCConfiguration = {
   iceServers: [
@@ -332,6 +383,149 @@ export class P2pSessionRoom {
   }
 }
 
-export function createP2pRoomCode(prefix: 'rpg' | 'game' = 'rpg'): string {
+export function createP2pRoomCode(
+  prefix: 'rpg' | 'game' | 'coop' | 'listen' | 'p2p' = 'rpg'
+): string {
   return `${prefix}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+}
+
+const P2P_FILE_CHUNK_BYTES = 16 * 1024;
+
+function arrayBufferToBase64(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  let binary = '';
+  for (let i = 0; i < bytes.byteLength; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+function base64ToUint8Array(b64: string): Uint8Array {
+  const binary = atob(b64);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+/**
+ * Sends a Blob/File in 16KB chunks over RTCDataChannel (and BroadcastChannel fallback)
+ * with zero Firestore write overhead.
+ */
+export async function sendFileOverP2p(
+  room: P2pSessionRoom,
+  file: Blob,
+  fileName: string,
+  senderName: string,
+  onProgress?: (pct: number) => void
+): Promise<string> {
+  const transferId = `xfer_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  const buffer = await file.arrayBuffer();
+  const totalChunks = Math.max(1, Math.ceil(buffer.byteLength / P2P_FILE_CHUNK_BYTES));
+
+  room.send({
+    type: 'file_offer',
+    transferId,
+    fileName,
+    mimeType: file.type || 'application/octet-stream',
+    size: buffer.byteLength,
+    totalChunks,
+    senderName,
+  });
+
+  for (let i = 0; i < totalChunks; i++) {
+    const slice = buffer.slice(i * P2P_FILE_CHUNK_BYTES, (i + 1) * P2P_FILE_CHUNK_BYTES);
+    room.send({
+      type: 'file_chunk',
+      transferId,
+      index: i,
+      dataBase64: arrayBufferToBase64(slice),
+    });
+    if (onProgress) {
+      onProgress(Math.round(((i + 1) / totalChunks) * 100));
+    }
+    if (i % 8 === 7) {
+      await new Promise((r) => window.setTimeout(r, 8));
+    }
+  }
+
+  room.send({ type: 'file_complete', transferId });
+  return transferId;
+}
+
+interface IncomingTransferBuffer {
+  transferId: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  totalChunks: number;
+  senderName: string;
+  chunks: Array<Uint8Array | null>;
+  receivedCount: number;
+}
+
+export class P2pFileReceiver {
+  private buffers = new Map<string, IncomingTransferBuffer>();
+
+  public handlePacket(packet: P2pPacket): {
+    progress?: { transferId: string; fileName: string; pct: number };
+    completed?: ReceivedP2pFile;
+  } {
+    if (packet.type === 'file_offer') {
+      this.buffers.set(packet.transferId, {
+        transferId: packet.transferId,
+        fileName: packet.fileName,
+        mimeType: packet.mimeType,
+        size: packet.size,
+        totalChunks: packet.totalChunks,
+        senderName: packet.senderName,
+        chunks: new Array<Uint8Array | null>(packet.totalChunks).fill(null),
+        receivedCount: 0,
+      });
+      return {
+        progress: { transferId: packet.transferId, fileName: packet.fileName, pct: 0 },
+      };
+    }
+
+    if (packet.type === 'file_chunk') {
+      const buf = this.buffers.get(packet.transferId);
+      if (!buf || packet.index < 0 || packet.index >= buf.totalChunks) return {};
+      if (!buf.chunks[packet.index]) {
+        buf.chunks[packet.index] = base64ToUint8Array(packet.dataBase64);
+        buf.receivedCount++;
+      }
+      return {
+        progress: {
+          transferId: buf.transferId,
+          fileName: buf.fileName,
+          pct: Math.round((buf.receivedCount / buf.totalChunks) * 100),
+        },
+      };
+    }
+
+    if (packet.type === 'file_complete') {
+      const buf = this.buffers.get(packet.transferId);
+      if (!buf) return {};
+      this.buffers.delete(packet.transferId);
+      const parts: BlobPart[] = [];
+      for (const c of buf.chunks) {
+        if (c) parts.push(c.buffer.slice(c.byteOffset, c.byteOffset + c.byteLength) as ArrayBuffer);
+      }
+      const blob = new Blob(parts, { type: buf.mimeType });
+      return {
+        completed: {
+          transferId: buf.transferId,
+          fileName: buf.fileName,
+          mimeType: buf.mimeType,
+          size: blob.size,
+          senderName: buf.senderName,
+          blob,
+          receivedAt: new Date().toISOString(),
+        },
+      };
+    }
+
+    return {};
+  }
 }

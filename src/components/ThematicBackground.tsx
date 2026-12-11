@@ -8,6 +8,7 @@ export type ThematicBackgroundContext =
   | 'worldbuilding'
   | 'personagens'
   | 'grafo'
+  | 'historia_arg'
   | 'visual'
   | 'musico'
   | 'cinematico'

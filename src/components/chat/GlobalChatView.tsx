@@ -38,6 +38,7 @@ import type {
 } from '../../types/vault';
 import { GoogleSignInButton } from '../GoogleSignInButton';
 import { AccessibleTooltip } from '../ui';
+import { P2pFileTransferBar } from '../P2pCoopWidgets';
 
 const CASUAL_GAMES_FOR_CHAT: Array<{ id: CasualGameId; label: string; desc: string }> = [
   { id: 'arkanyamon', label: 'Arkanyamon', desc: 'Duelo de cartas e essências' },
@@ -308,6 +309,7 @@ export function GlobalChatView({
 
   return (
     <div className="h-full flex flex-col bg-transparent overflow-hidden">
+      <P2pFileTransferBar displayName={user.displayName || user.email || 'Usuário'} />
       {/* Barra superior do chat */}
       <div className="shrink-0 px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-2 min-w-0">

@@ -44,6 +44,9 @@ const CharactersView = lazy(() =>
 const GraphAuditView = lazy(() =>
   import('../../components/GraphAuditView').then((m) => ({ default: m.GraphAuditView }))
 );
+const StoryEngineView = lazy(() =>
+  import('./StoryEngineView').then((m) => ({ default: m.StoryEngineView }))
+);
 
 export interface LiteraryModuleViewProps {
   vault: VaultDatabase;
@@ -345,6 +348,17 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
           onAddCrossLink={onAddCrossLink}
           onRemoveCrossLink={onRemoveCrossLink}
           onJumpToModuleItem={onJumpToModuleItem}
+        />
+      )}
+      {literaryTool === 'historia_arg' && (
+        <StoryEngineView
+          universeId={universe.id}
+          universeName={universe.name}
+          avatars={avatars}
+          galleryItems={galleryItems}
+          albums={albums}
+          sfxItems={sfxItems}
+          onNotify={onNotify}
         />
       )}
     </Suspense>

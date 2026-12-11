@@ -494,7 +494,13 @@ export type WorldBuildingSubTab = 'biblia' | 'dicionario' | 'mapas' | 'locais' |
 export type StudySubTab = 'horarios' | 'professores' | 'materiais' | 'lousa';
 
 export type VisualSubTool = 'inicio' | 'galeria' | 'moodboard' | 'novo' | 'edicao' | '3d';
-export type LiterarySubTool = 'biblioteca' | 'documentos' | 'worldbuilding' | 'personagens' | 'grafo';
+export type LiterarySubTool =
+  | 'biblioteca'
+  | 'documentos'
+  | 'worldbuilding'
+  | 'personagens'
+  | 'grafo'
+  | 'historia_arg';
 export type MusicSubTool = 'estudio' | 'banco_sfx' | 'streaming' | 'albuns' | 'sfx_pasta';
 export type CasualGameId =
   | 'arkanyamon'

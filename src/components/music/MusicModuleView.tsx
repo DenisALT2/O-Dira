@@ -58,6 +58,7 @@ import {
 import { deleteBlob, getBlob, saveBlob, triggerBlobDownload } from '../../store/blobDb';
 import { generateId } from '../../utils/vaultLogic';
 import { AccessibleTooltip } from '../ui';
+import { ListenPartyBar } from '../P2pCoopWidgets';
 import { useGlobalAudio } from '../../contexts/GlobalAudioContext';
 import { DawStudioView, type DawIncomingClip } from '../../modules/musico/DawStudioView';
 import { PianoRollEditor } from '../../modules/musico/PianoRollEditor';
@@ -635,27 +636,30 @@ export function MusicModuleView({
           })}
         </div>
 
-        {/* Mini unified playback indicator */}
-        {currentTrack && (
-          <div className="flex items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-900/80 px-2.5 py-1 text-xs">
-            <button
-              type="button"
-              onClick={() => void togglePlayPause()}
-              className="rounded-full bg-amber-500 p-1 text-zinc-950 hover:bg-amber-400"
-              title={isPlaying ? 'Parar Vinil' : 'Tocar Vinil'}
-            >
-              {isPlaying ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
-            </button>
-            <span className="max-w-[160px] truncate font-medium text-zinc-200">{currentTrack.title}</span>
-            {isPlaying && (
-              <span className="flex items-end gap-0.5 h-3">
-                <span className="w-0.5 animate-pulse bg-emerald-400 h-2" />
-                <span className="w-0.5 animate-pulse bg-emerald-400 h-3" />
-                <span className="w-0.5 animate-pulse bg-emerald-400 h-1.5" />
-              </span>
-            )}
-          </div>
-        )}
+        <div className="flex items-center gap-2">
+          <ListenPartyBar displayName="Vitrola O-DIRÃ" />
+          {/* Mini unified playback indicator */}
+          {currentTrack && (
+            <div className="flex items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-900/80 px-2.5 py-1 text-xs">
+              <button
+                type="button"
+                onClick={() => void togglePlayPause()}
+                className="rounded-full bg-amber-500 p-1 text-zinc-950 hover:bg-amber-400"
+                title={isPlaying ? 'Parar Vinil' : 'Tocar Vinil'}
+              >
+                {isPlaying ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+              </button>
+              <span className="max-w-[160px] truncate font-medium text-zinc-200">{currentTrack.title}</span>
+              {isPlaying && (
+                <span className="flex items-end gap-0.5 h-3">
+                  <span className="w-0.5 animate-pulse bg-emerald-400 h-2" />
+                  <span className="w-0.5 animate-pulse bg-emerald-400 h-3" />
+                  <span className="w-0.5 animate-pulse bg-emerald-400 h-1.5" />
+                </span>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* ==================== TAB 1: ESTÚDIO MUSICAL ==================== */}

@@ -9,6 +9,7 @@ import {
   type WheelEvent,
 } from 'react';
 import { sanitizeAssetUrl } from '../../services/storageService';
+import { CollaborativeCursorsOverlay } from '../P2pCoopWidgets';
 import {
   ArrowDownToLine,
   ArrowLeft,
@@ -1054,8 +1055,15 @@ export function MoodBoardView({
     });
   };
 
+  const moodboardRootRef = useRef<HTMLDivElement | null>(null);
+
   return (
-    <div className="h-full flex flex-col overflow-hidden bg-transparent">
+    <div ref={moodboardRootRef} className="h-full flex flex-col overflow-hidden bg-transparent relative">
+      <CollaborativeCursorsOverlay
+        boardId={`moodboard_${activeBoard?.id || 'main'}`}
+        displayName="MoodBoard"
+        containerRef={moodboardRootRef}
+      />
       {/* Top Milanote-style bar */}
       <div className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">

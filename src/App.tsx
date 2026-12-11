@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
-import { Layers, Menu, Search, Volume2, VolumeX } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { FolderSync, Layers, Menu, Search, Volume2, VolumeX } from 'lucide-react';
 import { CustomizationProvider } from './components/CustomizationProvider';
 import { ContextMenuProvider } from './components/ContextMenu';
 import { Sidebar } from './components/Sidebar';
@@ -12,6 +12,14 @@ import { NewNoteModal, NewUniverseModal, QuickCaptureModal } from './components/
 import { WorkspaceErrorBoundary } from './components/WorkspaceErrorBoundary';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { ThematicBackground } from './components/ThematicBackground';
+import {
+  FloatingPipLayer,
+  SplitViewContainer,
+  WorkspaceToolbarControls,
+  type FloatingPipWindow,
+  type PipWidgetKind,
+  type SplitPanePresetId,
+} from './components/WorkspaceLayoutManager';
 import { GlobalAudioProvider, GlobalMiniPlayer } from './contexts/GlobalAudioContext';
 import { useVaultApp } from './hooks/useVaultApp';
 import { DEFAULT_SETTINGS, mergeSettings } from './data/settingsDefaults';
@@ -23,11 +31,14 @@ import {
 } from './services/uiSoundService';
 import {
   BLOCKED_ASSET_URL_EVENT,
+  getStoredDirectoryHandle,
   LOCAL_FILE_URL_WARNING,
   normalizeLoadedVault,
   saveBlob,
   setStoredActiveSection,
+  verifyOrPickLocalFolder,
 } from './services/storageService';
+import { syncVaultBidirectionalWithLocalFolder } from './services/localFolderSyncService';
 import { generateId } from './utils/vaultLogic';
 
 const BaseHubView = lazy(() => import('./modules/base/BaseHubView'));
@@ -72,6 +83,68 @@ function ODirãShell() {
   const app = useVaultApp();
   const [uiSoundOn, setUiSoundOn] = useState<boolean>(() => isUiSoundEnabled());
   const [crossSpacePickerOpen, setCrossSpacePickerOpen] = useState(false);
+  const [splitEnabled, setSplitEnabled] = useState(false);
+  const [secondaryPreset, setSecondaryPreset] = useState<SplitPanePresetId>('worldbuilding');
+  const [pipWindows, setPipWindows] = useState<FloatingPipWindow[]>([]);
+  const [pipZCounter, setPipZCounter] = useState(45);
+  const [mirrorSyncing, setMirrorSyncing] = useState(false);
+
+  const handleTogglePip = useCallback(
+    (kind: PipWidgetKind) => {
+      setPipWindows((prev) => {
+        if (prev.some((w) => w.id === kind)) {
+          return prev.filter((w) => w.id !== kind);
+        }
+        const titles: Record<PipWidgetKind, string> = {
+          vitrola: 'Vitrola PiP',
+          dice: 'Rolador de Dados',
+          pomodoro: 'Timer Pomodoro',
+          reference: 'Card de Referência',
+        };
+        const offset = prev.length * 24;
+        const nextZ = pipZCounter + 1;
+        setPipZCounter(nextZ);
+        return [
+          ...prev,
+          {
+            id: kind,
+            title: titles[kind],
+            x: Math.max(24, window.innerWidth - 300 - offset),
+            y: 56 + offset,
+            zIndex: nextZ,
+            minimized: false,
+          },
+        ];
+      });
+    },
+    [pipZCounter]
+  );
+
+  const handleMirrorSyncLocalFolder = useCallback(async () => {
+    if (mirrorSyncing || !app.activeUniverse) return;
+    setMirrorSyncing(true);
+    try {
+      const stored = await getStoredDirectoryHandle();
+      const handle = await verifyOrPickLocalFolder(stored, false);
+      if (!handle) {
+        app.showNotice('Navegador sem suporte à File System Access API.');
+        return;
+      }
+      const report = await syncVaultBidirectionalWithLocalFolder(
+        handle,
+        app.vault,
+        app.activeUniverse.id
+      );
+      app.updateVault(() => report.updatedVault, true);
+      app.showNotice(
+        `Espelho Local sincronizado: ${report.exportedMd}↑/${report.importedMd}↓ .md, ${report.exportedVisual}↑/${report.importedVisual}↓ .png, ${report.exportedAudio}↑/${report.importedAudio}↓ .wav`
+      );
+    } catch {
+      app.showNotice('Sincronização com pasta local cancelada.');
+    } finally {
+      setMirrorSyncing(false);
+    }
+  }, [app, mirrorSyncing]);
 
   useEffect(() => subscribeUiSound(setUiSoundOn), []);
 
@@ -238,6 +311,35 @@ function ODirãShell() {
               </div>
 
               <div className="flex items-center gap-1.5">
+                {app.activeUniverse && (
+                  <>
+                    <WorkspaceToolbarControls
+                      splitEnabled={splitEnabled}
+                      onToggleSplit={() => setSplitEnabled((v) => !v)}
+                      openPips={pipWindows.map((w) => w.id)}
+                      onTogglePip={handleTogglePip}
+                    />
+                    <AccessibleTooltip
+                      content="Espelhamento Bidirecional com Pasta Local (/Literario, /Visual, /Musico, /RPG)"
+                      side="bottom"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => void handleMirrorSyncLocalFolder()}
+                        disabled={mirrorSyncing}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.06] transition disabled:opacity-50"
+                      >
+                        <FolderSync
+                          className={`w-3.5 h-3.5 text-[var(--cg-accent)] ${
+                            mirrorSyncing ? 'animate-spin' : ''
+                          }`}
+                        />
+                        <span className="hidden lg:inline">Espelho</span>
+                      </button>
+                    </AccessibleTooltip>
+                  </>
+                )}
+
                 <AccessibleTooltip content="Seletor Unificado Cross-Space (Cofre)" side="bottom">
                   <button
                     type="button"
@@ -320,6 +422,187 @@ function ODirãShell() {
 
               {/* Layer 3: Workspace Interactive Content */}
               <div className="relative z-10 h-full w-full overflow-hidden bg-transparent odira-workspace-content">
+                <SplitViewContainer
+                  splitEnabled={splitEnabled && Boolean(app.activeUniverse)}
+                  secondaryPreset={secondaryPreset}
+                  onChangeSecondaryPreset={setSecondaryPreset}
+                  onCloseSplit={() => setSplitEnabled(false)}
+                  secondaryPane={
+                    app.activeUniverse ? (
+                      <Suspense fallback={<ODirãLoadingFallback />}>
+                        {secondaryPreset === 'chat' && (
+                          <GlobalChatView
+                            onRequestGoogleSignIn={app.handleFirebaseSignIn}
+                            onJoinGameInvite={(gameId) => {
+                              app.ensureModuleAndOpen('casual', () => app.setActiveCasualGame(gameId));
+                              app.showNotice('Abrindo jogo do convite!');
+                            }}
+                            shareableGalleryItems={app.activeGalleryData.items}
+                            shareableNotes={app.spaceNotes}
+                            shareableBooks={app.activeLibraryData.books}
+                            shareableTracks={app.activeMusicData.tracks}
+                            onNotify={app.showNotice}
+                          />
+                        )}
+                        {secondaryPreset === 'rpg' && (
+                          <RpgHubView
+                            vault={app.vault}
+                            activeUniverseId={app.activeUniverse.id}
+                            data={app.activeRpgData}
+                            literaryCharacters={app.spaceNotes.filter((n) => n.type === 'personagem')}
+                            avatars={app.spaceAvatars}
+                            bibleEntries={app.spaceBibleEntries}
+                            musicData={app.activeMusicData}
+                            userName={app.firebaseUser?.displayName || 'Mestre'}
+                            onUpdateData={app.handleUpdateRpg}
+                            onShareRoomToChat={(code, campName) => {
+                              app.setActiveSection('chat');
+                              app.showNotice(`Sala RPG "${campName}" (${code}) pronta para compartilhar!`);
+                            }}
+                            onNotify={app.showNotice}
+                          />
+                        )}
+                        {secondaryPreset === 'musico' && (
+                          <MusicModuleView
+                            data={app.activeMusicData}
+                            activeTool={app.musicTool}
+                            connectedEmail={app.firebaseUser?.email}
+                            onChangeTool={app.setMusicTool}
+                            onUpdateData={app.handleUpdateMusic}
+                            onNotify={app.showNotice}
+                            onMajorChange={app.markMajorChange}
+                          />
+                        )}
+                        {(secondaryPreset === 'visual' || secondaryPreset === 'studio3d') && (
+                          <VisualModuleView
+                            universeId={app.activeUniverse.id}
+                            visualData={app.activeVisualData}
+                            galleryData={app.activeGalleryData}
+                            avatars={app.spaceAvatars}
+                            characterNotes={app.spaceNotes.filter((n) => n.type === 'personagem')}
+                            onUpdateVisual={app.handleUpdateVisual}
+                            onUpdateGallery={app.handleUpdateGallery}
+                            onSaveAvatar={app.handleSaveAvatar}
+                            onDeleteAvatar={app.handleDeleteAvatar}
+                            onApplyToCharacterNote={app.handleApplyAvatarToNote}
+                            onJumpToModule={(mod) => app.ensureModuleAndOpen(mod)}
+                            onNotify={app.showNotice}
+                            onMajorChange={app.markMajorChange}
+                          />
+                        )}
+                        {(secondaryPreset === 'wordcraft' ||
+                          secondaryPreset === 'worldbuilding' ||
+                          secondaryPreset === 'story_arg') && (
+                          <LiteraryModuleView
+                            vault={app.vault}
+                            universe={app.activeUniverse}
+                            literaryTool={
+                              secondaryPreset === 'story_arg'
+                                ? 'historia_arg'
+                                : secondaryPreset === 'worldbuilding'
+                                ? 'worldbuilding'
+                                : 'documentos'
+                            }
+                            worldSubTab={app.worldSubTab}
+                            darkMode={app.themePreset.dark}
+                            settings={app.appSettings}
+                            notes={app.spaceNotes}
+                            folders={app.spaceFolders}
+                            avatars={app.spaceAvatars}
+                            events={app.spaceEvents}
+                            maps={app.spaceMaps}
+                            locations={app.spaceLocations}
+                            bibleEntries={app.spaceBibleEntries}
+                            conlangDictionaries={app.spaceConlangDictionaries}
+                            libraryData={app.activeLibraryData}
+                            activeBookId={app.activeBookId}
+                            activeNoteId={app.activeNoteId}
+                            galleryItems={app.activeGalleryData.items}
+                            moodboards={app.activeVisualData.moodboards}
+                            scenes3d={app.activeVisualData.scenes3d}
+                            albums={app.activeMusicData.albums}
+                            sfxItems={app.activeMusicData.sfxItems}
+                            studioProjects={app.activeStudioData.projects}
+                            crossLinks={app.vault.crossLinks || []}
+                            firebaseUid={app.firebaseUser?.uid || null}
+                            onChangeLiteraryTool={app.setLiteraryTool}
+                            onChangeWorldSubTab={app.setWorldSubTab}
+                            onSelectBook={app.setActiveBookId}
+                            onSelectNote={app.setActiveNoteId}
+                            onUpdateLibrary={app.handleUpdateLibrary}
+                            onCreateDocument={(folderId) => {
+                              app.setPendingDocFolderId(folderId ?? null);
+                              app.setNewNoteOpen(true);
+                            }}
+                            onCreateCharacterNote={(created) => {
+                              app.updateVault((prev) => ({ ...prev, notes: [created, ...prev.notes] }), true);
+                            }}
+                            onCreateLinkedNote={app.handleCreateLinkedNote}
+                            onUpdateNote={app.handleUpdateNote}
+                            onDeleteNote={app.handleDeleteNote}
+                            onExportNoteMd={app.handleExportNoteMd}
+                            onCreateFolder={app.handleCreateFolder}
+                            onDeleteFolder={app.handleDeleteFolder}
+                            onSaveEvent={app.handleSaveEvent}
+                            onDeleteEvent={app.handleDeleteEvent}
+                            onUpdateEras={app.handleUpdateEras}
+                            onCreateMap={app.handleCreateMap}
+                            onUpdateMap={app.handleUpdateMap}
+                            onDeleteMap={app.handleDeleteMap}
+                            onCreateLocation={app.handleCreateLocation}
+                            onUpdateLocation={app.handleUpdateLocation}
+                            onDeleteLocation={app.handleDeleteLocation}
+                            onSaveBibleEntry={app.handleSaveBibleEntry}
+                            onDeleteBibleEntry={app.handleDeleteBibleEntry}
+                            onSaveConlangDict={app.handleSaveConlangDict}
+                            onDeleteConlangDict={app.handleDeleteConlangDict}
+                            onSaveWordToDictionary={app.handleSaveWordToDictionary}
+                            onSaveAvatar={app.handleSaveAvatar}
+                            onDeleteAvatar={app.handleDeleteAvatar}
+                            onApplyAvatarToNote={app.handleApplyAvatarToNote}
+                            onRenameSupertag={(oldTag, newTag) => {
+                              const univId = app.activeUniverse?.id;
+                              app.updateVault((prev) => ({
+                                ...prev,
+                                notes: prev.notes.map((n) =>
+                                  n.universeId === univId
+                                    ? {
+                                        ...n,
+                                        supertags: n.supertags.map((t) =>
+                                          t === oldTag ? newTag : t
+                                        ),
+                                      }
+                                    : n
+                                ),
+                              }));
+                            }}
+                            onImportNote={(note) => {
+                              if (!app.activeUniverse) return;
+                              app.updateVault(
+                                (prev) => ({
+                                  ...prev,
+                                  notes: [{ ...note, universeId: app.activeUniverse!.id }, ...prev.notes],
+                                }),
+                                true
+                              );
+                            }}
+                            onImportVaultJson={(db) => {
+                              app.updateVault(() => normalizeLoadedVault(db), true);
+                            }}
+                            onClearVault={async () => {
+                              app.showNotice('Use Configurações para limpar o cofre.');
+                            }}
+                            onAddCrossLink={app.handleAddCrossLink}
+                            onRemoveCrossLink={app.handleRemoveCrossLink}
+                            onJumpToModuleItem={(mod) => app.ensureModuleAndOpen(mod)}
+                            onNotify={app.showNotice}
+                            onMajorChange={app.markMajorChange}
+                          />
+                        )}
+                      </Suspense>
+                    ) : null
+                  }
+                  primaryPane={
                 <Suspense fallback={<ODirãLoadingFallback />}>
                   {app.showEmptyHome && (
                     <EmptyUniverseView
@@ -657,9 +940,33 @@ function ODirãShell() {
                     </>
                   )}
                 </Suspense>
+                  }
+                />
               </div>
             </main>
           </div>
+
+          <FloatingPipLayer
+            windows={pipWindows}
+            notes={app.spaceNotes}
+            bibleEntries={app.spaceBibleEntries}
+            onMove={(id, x, y) =>
+              setPipWindows((prev) => prev.map((w) => (w.id === id ? { ...w, x, y } : w)))
+            }
+            onFocus={(id) => {
+              const nextZ = pipZCounter + 1;
+              setPipZCounter(nextZ);
+              setPipWindows((prev) =>
+                prev.map((w) => (w.id === id ? { ...w, zIndex: nextZ } : w))
+              );
+            }}
+            onToggleMinimize={(id) =>
+              setPipWindows((prev) =>
+                prev.map((w) => (w.id === id ? { ...w, minimized: !w.minimized } : w))
+              )
+            }
+            onClose={(id) => setPipWindows((prev) => prev.filter((w) => w.id !== id))}
+          />
 
           {/* Global Modals & Overlays */}
           <CommandPalette
