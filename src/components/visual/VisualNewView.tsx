@@ -100,11 +100,15 @@ const KRITA_PALETTE = [
 ];
 
 const CANVAS_PRESETS = [
+  { label: 'Pixel Art (16×16)', w: 16, h: 16 },
+  { label: 'Pixel Art (32×32)', w: 32, h: 32 },
+  { label: 'Pixel Art (64×64)', w: 64, h: 64 },
+  { label: 'Pixel Art (128×128)', w: 128, h: 128 },
   { label: 'Paisagem (1200×900)', w: 1200, h: 900 },
   { label: 'Quadrado (1080×1080)', w: 1080, h: 1080 },
+  { label: 'A4 Ilustração (1240×1754)', w: 1240, h: 1754 },
   { label: 'Widescreen (1280×720)', w: 1280, h: 720 },
   { label: 'Retrato (800×1120)', w: 800, h: 1120 },
-  { label: 'Compacto (640×480)', w: 640, h: 480 },
 ];
 
 const CHECKERBOARD_STYLE = {
@@ -1213,7 +1217,7 @@ export function VisualNewView({
               }
               className={`p-2 rounded-xl ${
                 symmetryMode !== 'none'
-                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
                   : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
               }`}
             >
@@ -1238,7 +1242,7 @@ export function VisualNewView({
               }
               className={`p-2 rounded-xl ${
                 assistantMode !== 'none'
-                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
                   : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
               }`}
             >
@@ -1251,7 +1255,7 @@ export function VisualNewView({
               onClick={() => setWrapAround((v) => !v)}
               className={`p-2 rounded-xl ${
                 wrapAround
-                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
                   : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
               }`}
             >
@@ -1264,7 +1268,7 @@ export function VisualNewView({
               onClick={() => setTimelineOpen((v) => !v)}
               className={`p-2 rounded-xl ${
                 timelineOpen
-                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
                   : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
               }`}
             >
@@ -1497,7 +1501,7 @@ export function VisualNewView({
                         }}
                         className={`px-2 py-0.5 rounded text-[10px] border ${
                           kritaPresetId === p.id
-                            ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                            ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
                             : 'border-[var(--cg-border)] text-[var(--cg-ink-muted)]'
                         }`}
                       >
@@ -1601,7 +1605,7 @@ export function VisualNewView({
                       onClick={() => switchToFrame(idx)}
                       className={`px-3 py-1.5 rounded-md border text-[11px] font-mono tabular-nums shrink-0 ${
                         idx === activeFrameIdx
-                          ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-semibold'
+                          ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)] font-semibold'
                           : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
                       }`}
                     >
@@ -1666,7 +1670,7 @@ export function VisualNewView({
                       }}
                       className={`px-2 py-1.5 rounded-lg border text-left transition-all flex flex-col gap-0.5 ${
                         isSelected
-                          ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-semibold'
+                          ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)] font-semibold'
                           : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
                       }`}
                     >
@@ -1814,7 +1818,7 @@ export function VisualNewView({
             </div>
 
             {/* Layers Panel */}
-            <div className="pt-2 border-t border-[var(--cg-border)] space-y-2">
+            <div className="pt-2 pb-24 border-t border-[var(--cg-border)] space-y-2">
               <div className="flex items-center justify-between">
                 <span className="font-semibold text-[var(--cg-ink)] inline-flex items-center gap-1.5">
                   <Layers className="w-3.5 h-3.5" /> Camadas ({activeProj.layers.length})
@@ -2125,7 +2129,7 @@ export function VisualNewView({
                 onClick={() => setNewMode('pixel')}
                 className={`py-2 rounded-lg border font-medium ${
                   newMode === 'pixel'
-                    ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                    ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
                     : 'border-[var(--cg-border)] text-[var(--cg-ink-muted)]'
                 }`}
               >
@@ -2136,7 +2140,7 @@ export function VisualNewView({
                 onClick={() => setNewMode('vector')}
                 className={`py-2 rounded-lg border font-medium ${
                   newMode === 'vector'
-                    ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                    ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
                     : 'border-[var(--cg-border)] text-[var(--cg-ink-muted)]'
                 }`}
               >

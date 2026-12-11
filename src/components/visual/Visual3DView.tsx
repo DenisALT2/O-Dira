@@ -312,34 +312,47 @@ function buildMannequinObject(
   const segs = style === 'geometrico' ? 8 : 14;
   const clayBump = getClayBumpTexture();
 
-  // Body-kun / Clip Studio Paint matte-satin sculptor clay material (MeshStandardMaterial, roughness ~0.62)
-  const mat = new THREE.MeshStandardMaterial({
-    color: inst.color || '#DFCFC0',
-    roughness: style === 'geometrico' ? 0.34 : 0.62,
-    metalness: style === 'geometrico' ? 0.24 : 0.04,
-    bumpMap: style === 'geometrico' ? null : clayBump,
-    bumpScale: 0.0018,
-    flatShading: style === 'geometrico',
+  // 3-step cel-shading gradient map for stylized anime / Body-kun MeshToonMaterial
+  const toonGrad = (() => {
+    const data = new Uint8Array([95, 185, 255]);
+    const tex = new THREE.DataTexture(data, 3, 1, THREE.RedFormat);
+    tex.minFilter = THREE.NearestFilter;
+    tex.magFilter = THREE.NearestFilter;
+    tex.needsUpdate = true;
+    return tex;
+  })();
+
+  // Warm ivory stylized cel-shaded clay material (MeshToonMaterial)
+  const mat =
+    style === 'geometrico'
+      ? new THREE.MeshStandardMaterial({
+          color: inst.color || '#F6EFE6',
+          roughness: 0.34,
+          metalness: 0.24,
+          flatShading: true,
+        })
+      : new THREE.MeshToonMaterial({
+          color: inst.color || '#F6EFE6',
+          gradientMap: toonGrad,
+          bumpMap: clayBump,
+          bumpScale: 0.0012,
+        });
+
+  // Soft pastel lavender-rose ball joints for friendly articulated mannequin look
+  const jointMat = new THREE.MeshToonMaterial({
+    color: '#D8B4FE',
+    gradientMap: toonGrad,
   });
 
-  // Subtle satin warm-stone ball joints (cohesive anatomical figure instead of bright toy hardware)
-  const jointMat = new THREE.MeshStandardMaterial({
-    color: '#8C847C',
-    roughness: 0.5,
-    metalness: 0.1,
+  // Soft anatomical reference seam/plane material
+  const accentMat = new THREE.MeshToonMaterial({
+    color: '#A78BFA',
+    gradientMap: toonGrad,
   });
 
-  // Soft anatomical reference seam/plane material (harmonizes cleanly with clay)
-  const accentMat = new THREE.MeshStandardMaterial({
-    color: '#736C65',
-    roughness: 0.56,
-    metalness: 0.08,
-  });
-
-  const faceSeamMat = new THREE.MeshStandardMaterial({
-    color: '#9F968E',
-    roughness: 0.6,
-    metalness: 0.04,
+  const faceSeamMat = new THREE.MeshToonMaterial({
+    color: '#C4B5FD',
+    gradientMap: toonGrad,
   });
 
   const applyJoint = (obj: THREE.Object3D, key: string) => {
@@ -2039,10 +2052,10 @@ export function Visual3DView({
               type="button"
               onClick={() => setGizmoVisible((v) => !v)}
               aria-label="Alternar Gizmo 3D (G)"
-              className={`px-2 py-1 text-xs rounded-lg border font-medium transition-colors ${
+              className={`px-2 py-1 text-xs rounded-lg border font-semibold transition-colors ${
                 gizmoVisible
-                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                  : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent)] text-black'
+                  : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]'
               }`}
             >
               Gizmo
@@ -2054,7 +2067,7 @@ export function Visual3DView({
               onClick={() => mirrorSelectedPose('swap')}
               disabled={!selectedModel}
               aria-label="Espelhar pose (M)"
-              className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] disabled:opacity-40"
+              className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] disabled:opacity-40"
             >
               <FlipHorizontal2 className="w-3.5 h-3.5" />
               <span className="cg-legend">Espelhar</span>
@@ -2065,10 +2078,10 @@ export function Visual3DView({
               type="button"
               onClick={() => setDirectPoseActive((v) => !v)}
               aria-label="Pose Direta"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border font-medium transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border font-semibold transition-colors ${
                 directPoseActive
-                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                  : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent)] text-black'
+                  : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]'
               }`}
             >
               <Crosshair className="w-3.5 h-3.5" />
@@ -2080,10 +2093,10 @@ export function Visual3DView({
               type="button"
               onClick={() => setKinematicsMode((m) => (m === 'fk' ? 'ik' : 'fk'))}
               aria-label={`Modo cinemática ${kinematicsMode.toUpperCase()}`}
-              className={`px-2 py-1 text-xs rounded-lg border font-mono font-semibold ${
+              className={`px-2 py-1 text-xs rounded-lg border font-mono font-bold ${
                 kinematicsMode === 'ik'
-                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                  : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)]'
+                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent)] text-black'
+                  : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)]'
               }`}
             >
               {kinematicsMode.toUpperCase()}
@@ -2223,7 +2236,7 @@ export function Visual3DView({
                 onClick={() => setInspectorTab(t.id)}
                 className={`py-2 font-medium transition-colors ${
                   inspectorTab === t.id
-                    ? 'bg-[var(--cg-surface)] text-[var(--cg-accent-text)] border-b-2 border-[var(--cg-accent)]'
+                    ? 'bg-[var(--cg-surface)] text-[var(--cg-accent)] border-b-2 border-[var(--cg-accent)]'
                     : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
                 }`}
               >
@@ -2238,7 +2251,7 @@ export function Visual3DView({
                 {activeJointKey && (
                   <div className="p-3 rounded-lg border-2 border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] space-y-2">
                     <div className="flex items-center justify-between">
-                      <div className="font-semibold text-xs text-[var(--cg-accent-text)] flex items-center gap-1.5">
+                      <div className="font-semibold text-xs text-[var(--cg-accent)] flex items-center gap-1.5">
                         <Crosshair className="w-3.5 h-3.5" />
                         <span>{MANNEQUIN_JOINT_META[activeJointKey]?.label || activeJointKey}</span>
                       </div>
@@ -2364,7 +2377,7 @@ export function Visual3DView({
                           onClick={() => setMannequinStyle(style.id)}
                           className={`px-2 py-1.5 rounded-md border text-[11px] text-left transition-colors ${
                             mannequinStyle === style.id
-                              ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-semibold'
+                              ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)] font-semibold'
                               : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
                           }`}
                         >
@@ -2421,7 +2434,7 @@ export function Visual3DView({
                           }}
                           className={`px-2 py-1 rounded-md border text-[10px] ${
                             mocapPreset === id
-                              ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-semibold'
+                              ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)] font-semibold'
                               : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)]'
                           }`}
                         >
@@ -2505,7 +2518,7 @@ export function Visual3DView({
                           className="w-full font-medium text-left text-[var(--cg-ink)] flex items-center justify-between"
                         >
                           <span>{j.label}</span>
-                          {isActive && <span className="text-[10px] text-[var(--cg-accent-text)] font-semibold">Ativo</span>}
+                          {isActive && <span className="text-[10px] text-[var(--cg-accent)] font-semibold">Ativo</span>}
                         </button>
                         {(['X', 'Y', 'Z'] as const).map((axis, ai) => (
                           <label key={axis} className="flex items-center gap-2 text-[11px] text-[var(--cg-ink-muted)]">
