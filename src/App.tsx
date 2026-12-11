@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { Cloud, Layers, Menu, Search, Volume2, VolumeX } from 'lucide-react';
+import { Cloud, Menu } from 'lucide-react';
 import { CustomizationProvider } from './components/CustomizationProvider';
 import { ContextMenuProvider } from './components/ContextMenu';
 import { Sidebar } from './components/Sidebar';
@@ -210,6 +210,12 @@ function ODirãShell() {
             }}
             localFolderStatus={app.localFolderStatus}
             onPickLocalFolder={app.handlePickLocalFolder}
+            onOpenCrossSpace={() => {
+              playUiSound('click');
+              setCrossSpacePickerOpen(true);
+            }}
+            uiSoundOn={uiSoundOn}
+            onToggleUiSound={() => toggleUiSound()}
             visualTool={app.visualTool}
             onSelectVisualTool={app.handleSelectVisualTool}
             literaryTool={app.literaryTool}
@@ -247,40 +253,38 @@ function ODirãShell() {
             }}
           />
 
-          {/* Main Content Shell */}
+          {/* Main Content Shell (100vh on desktop, compact drawer trigger on mobile) */}
           <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
-            <header className="h-10 md:h-9 shrink-0 px-2.5 md:px-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)]/95 flex items-center justify-between gap-2">
+            <header className="md:hidden h-10 shrink-0 px-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <button
-                  type="button"
-                  onClick={() => app.setMobileOpen(true)}
-                  aria-label="Abrir menu lateral"
-                  title="Abrir menu lateral"
-                  data-custom-id="hdr:menu"
-                  data-custom-label="Menu"
-                  data-custom-icon="layers"
-                  className="md:hidden p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.06] shrink-0"
-                >
-                  <Menu className="w-4 h-4" />
-                </button>
-                <div className="md:hidden flex items-center gap-1.5 shrink-0">
+                <AccessibleTooltip content="Abrir menu lateral" side="bottom">
+                  <button
+                    type="button"
+                    onClick={() => app.setMobileOpen(true)}
+                    aria-label="Abrir menu lateral"
+                    className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.06] shrink-0"
+                  >
+                    <Menu className="w-[18px] h-[18px]" strokeWidth={1.75} />
+                  </button>
+                </AccessibleTooltip>
+                <div className="flex items-center gap-1.5 shrink-0">
                   <DynamicIcon
                     name={app.appSettings.identity.brandIcon || 'compass'}
-                    className="w-4 h-4 text-[var(--cg-accent-text)]"
+                    className="w-[18px] h-[18px] text-[var(--accent-primary)]"
                   />
-                  <span className="font-editorial text-xs font-semibold text-[var(--cg-ink)] tracking-tight">
+                  <span className="font-editorial text-xs font-semibold text-[var(--text-primary)] tracking-tight">
                     {app.appSettings.identity.brandName || 'O-Dirã'}
                   </span>
                 </div>
                 {app.activeUniverse && (
-                  <span className="text-[11px] font-semibold text-[var(--cg-ink-muted)] truncate">
-                    <span className="md:hidden opacity-40 mr-1">/</span>
+                  <span className="text-[11px] font-semibold text-[var(--text-secondary)] truncate">
+                    <span className="opacity-40 mr-1">/</span>
                     {app.activeUniverse.name}
                   </span>
                 )}
               </div>
 
-              <div className="flex items-center gap-1 md:gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
                 <AccessibleTooltip
                   content={
                     app.driveConnected
@@ -293,60 +297,21 @@ function ODirãShell() {
                 >
                   <button
                     type="button"
-                    onClick={() => { app.setSettingsInitialTab('drive'); app.setActiveSection('configuracoes'); }}
+                    onClick={() => {
+                      app.setSettingsInitialTab('drive');
+                      app.setActiveSection('configuracoes');
+                    }}
                     aria-label="Status do Cofre"
-                    className="md:hidden relative p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.06] transition"
+                    className="relative p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.06] transition"
                   >
                     <Cloud
-                      className={`w-3.5 h-3.5 ${
-                        app.driveConnected ? 'text-emerald-400' : 'text-[var(--cg-ink-muted)]'
+                      className={`w-[15px] h-[15px] ${
+                        app.driveConnected ? 'text-emerald-400' : 'text-[var(--text-secondary)]'
                       }`}
+                      strokeWidth={1.75}
                     />
                     {app.firebasePending && (
                       <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400" />
-                    )}
-                  </button>
-                </AccessibleTooltip>
-
-                <AccessibleTooltip content="Seletor Unificado Cross-Space (Cofre)" side="bottom">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playUiSound('click');
-                      setCrossSpacePickerOpen(true);
-                    }}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.06] transition"
-                  >
-                    <Layers className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
-                    <span className="hidden sm:inline">Cofre</span>
-                  </button>
-                </AccessibleTooltip>
-
-                <AccessibleTooltip content="Paleta de Comandos & Rolagem Rápida" shortcut="Ctrl+K" side="bottom">
-                  <button
-                    type="button"
-                    onClick={() => app.setSearchOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)]/60 text-[11px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] transition"
-                  >
-                    <Search className="w-3 h-3" />
-                    <span className="hidden sm:inline font-mono">Ctrl+K</span>
-                  </button>
-                </AccessibleTooltip>
-
-                <AccessibleTooltip
-                  content={uiSoundOn ? 'Desativar micro-sons táteis de UI' : 'Ativar micro-sons táteis de UI'}
-                  side="bottom"
-                >
-                  <button
-                    type="button"
-                    onClick={() => toggleUiSound()}
-                    aria-label="Alternar micro-sons de interface"
-                    className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.06] transition"
-                  >
-                    {uiSoundOn ? (
-                      <Volume2 className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
-                    ) : (
-                      <VolumeX className="w-3.5 h-3.5 opacity-60" />
                     )}
                   </button>
                 </AccessibleTooltip>

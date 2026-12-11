@@ -27,7 +27,7 @@ import {
   SpotifyTurntableController,
   type SpotifyPlaybackSnapshot,
 } from '../services/spotifyAuthService';
-import { AccessibleTooltip } from '../components/ui';
+import { AccessibleTooltip, IconButton, RangeSlider } from '../components/ui';
 
 export interface GlobalAudioContextValue {
   activeVinylId: string | null;
@@ -579,9 +579,12 @@ export function GlobalMiniPlayer({ onOpenTurntable }: GlobalMiniPlayerProps) {
     currentTrack,
     isPlaying,
     rpm,
+    currentTimeSec,
+    durationSec,
     togglePlayPause,
     playNext,
     playPrev,
+    seek,
   } = useGlobalAudio();
   const [collapsed, setCollapsed] = useState(false);
 
@@ -589,98 +592,120 @@ export function GlobalMiniPlayer({ onOpenTurntable }: GlobalMiniPlayerProps) {
 
   return (
     <div
-      className="fixed bottom-[62px] left-2 right-2 md:bottom-4 md:left-auto md:right-4 z-40 flex items-center gap-2 rounded-2xl border border-zinc-700/80 bg-zinc-950/92 px-2.5 py-2 text-zinc-100 shadow-2xl backdrop-blur-md transition-all max-w-[calc(100vw-1rem)] md:max-w-[340px]"
+      className="fixed bottom-[62px] left-2 right-2 md:bottom-4 md:left-auto md:right-4 z-40 flex flex-col gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 px-2.5 py-2 text-[var(--text-primary)] shadow-2xl backdrop-blur-md transition-all max-w-[calc(100vw-1rem)] md:max-w-[340px]"
       role="region"
       aria-label="Mini-Player Global O-DIRÃ"
     >
-      {/* Spinning mini vinyl disc — click to jump straight to Vitrola */}
-      <AccessibleTooltip content="Abrir Vitrola" side="top">
-        <button
-          type="button"
-          onClick={onOpenTurntable}
-          className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-zinc-700 shadow-md transition hover:scale-105"
-          style={{
-            background: `repeating-radial-gradient(circle at center, ${
-              activeAlbum?.vinylColor || '#111827'
-            } 0px, #09090b 1.5px, #18181b 3px)`,
-            animation: `spin ${rpm === '45' ? '1.35s' : '1.8s'} linear infinite`,
-            animationPlayState: isPlaying ? 'running' : 'paused',
-          }}
-        >
-          <div
-            className="flex h-4 w-4 items-center justify-center overflow-hidden rounded-full border border-zinc-900"
-            style={{ backgroundColor: activeAlbum?.labelColor || '#f59e0b' }}
-          >
-            {activeAlbum?.coverUrl ? (
-              <img
-                src={activeAlbum.coverUrl}
-                alt={activeAlbum.title}
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <Disc3 className="h-2.5 w-2.5 text-zinc-950" />
-            )}
-          </div>
-        </button>
-      </AccessibleTooltip>
-
-      {!collapsed && (
-        <>
+      <div className="flex items-center gap-2">
+        {/* Spinning mini vinyl disc — click to jump straight to Vitrola */}
+        <AccessibleTooltip content="Abrir Vitrola" side="top">
           <button
             type="button"
             onClick={onOpenTurntable}
-            className="flex max-w-[150px] flex-col text-left hover:opacity-90"
-            title="Ir para a Vitrola"
+            aria-label="Abrir Vitrola"
+            className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] shadow-md transition hover:scale-105 cursor-pointer"
+            style={{
+              background: `repeating-radial-gradient(circle at center, ${
+                activeAlbum?.vinylColor || '#111827'
+              } 0px, #09090b 1.5px, #18181b 3px)`,
+              animation: `spin ${rpm === '45' ? '1.35s' : '1.8s'} linear infinite`,
+              animationPlayState: isPlaying ? 'running' : 'paused',
+            }}
           >
-            <span className="truncate text-xs font-semibold leading-tight text-zinc-100">
-              {currentTrack.title}
-            </span>
-            <span className="truncate text-[10px] leading-tight text-zinc-400">
-              {currentTrack.artist || activeAlbum?.artist || 'O-DIRÃ Vitrola'}
-            </span>
+            <div
+              className="flex h-4 w-4 items-center justify-center overflow-hidden rounded-full border border-black/40"
+              style={{ backgroundColor: activeAlbum?.labelColor || 'var(--accent-primary)' }}
+            >
+              {activeAlbum?.coverUrl ? (
+                <img
+                  src={activeAlbum.coverUrl}
+                  alt={activeAlbum.title}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <Disc3 className="h-2.5 w-2.5 text-[var(--accent-contrast)]" />
+              )}
+            </div>
           </button>
+        </AccessibleTooltip>
 
-          <div className="flex items-center gap-1">
-            <AccessibleTooltip content="Faixa anterior" side="top">
+        {!collapsed && (
+          <>
+            <AccessibleTooltip content="Ir para a Vitrola" side="top">
               <button
                 type="button"
+                onClick={onOpenTurntable}
+                className="flex min-w-0 flex-1 max-w-[140px] flex-col text-left hover:opacity-90 cursor-pointer"
+              >
+                <span className="truncate text-xs font-semibold leading-tight text-[var(--text-primary)]">
+                  {currentTrack.title}
+                </span>
+                <span className="truncate text-[10px] leading-tight text-[var(--text-secondary)]">
+                  {currentTrack.artist || activeAlbum?.artist || 'O-DIRÃ Vitrola'}
+                </span>
+              </button>
+            </AccessibleTooltip>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <IconButton
+                size="xs"
+                variant="ghost"
+                label="Faixa anterior"
                 onClick={() => void playPrev()}
-                className="rounded-md p-1 text-zinc-300 hover:bg-zinc-800 hover:text-white"
               >
-                <SkipBack className="h-3.5 w-3.5" />
-              </button>
-            </AccessibleTooltip>
-            <AccessibleTooltip content={isPlaying ? 'Pausar' : 'Tocar'} side="top">
-              <button
-                type="button"
+                <SkipBack className="w-[15px] h-[15px]" strokeWidth={1.75} />
+              </IconButton>
+              <IconButton
+                size="sm"
+                variant="primary"
+                label={isPlaying ? 'Pausar' : 'Tocar'}
+                className="!rounded-full"
                 onClick={() => void togglePlayPause()}
-                className="flex h-7 w-7 items-center justify-center rounded-full bg-amber-500 text-zinc-950 hover:bg-amber-400"
               >
-                {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-              </button>
-            </AccessibleTooltip>
-            <AccessibleTooltip content="Próxima faixa" side="top">
-              <button
-                type="button"
+                {isPlaying ? (
+                  <Pause className="w-[15px] h-[15px]" strokeWidth={1.75} />
+                ) : (
+                  <Play className="w-[15px] h-[15px]" strokeWidth={1.75} />
+                )}
+              </IconButton>
+              <IconButton
+                size="xs"
+                variant="ghost"
+                label="Próxima faixa"
                 onClick={() => void playNext()}
-                className="rounded-md p-1 text-zinc-300 hover:bg-zinc-800 hover:text-white"
               >
-                <SkipForward className="h-3.5 w-3.5" />
-              </button>
-            </AccessibleTooltip>
-          </div>
-        </>
-      )}
+                <SkipForward className="w-[15px] h-[15px]" strokeWidth={1.75} />
+              </IconButton>
+            </div>
+          </>
+        )}
 
-      <AccessibleTooltip content={collapsed ? 'Expandir player' : 'Recolher player'} side="top">
-        <button
-          type="button"
+        <IconButton
+          size="xs"
+          variant="ghost"
+          label={collapsed ? 'Expandir player' : 'Recolher player'}
           onClick={() => setCollapsed((v) => !v)}
-          className="rounded-md p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
         >
-          {collapsed ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-        </button>
-      </AccessibleTooltip>
+          {collapsed ? (
+            <ChevronUp className="w-[15px] h-[15px]" strokeWidth={1.75} />
+          ) : (
+            <ChevronDown className="w-[15px] h-[15px]" strokeWidth={1.75} />
+          )}
+        </IconButton>
+      </div>
+
+      {!collapsed && durationSec > 0 && (
+        <div className="px-0.5">
+          <RangeSlider
+            min={0}
+            max={Math.max(1, durationSec)}
+            step={0.5}
+            value={Math.min(currentTimeSec, durationSec)}
+            aria-label="Progresso da faixa"
+            onChange={(e) => seek(Number(e.target.value))}
+          />
+        </div>
+      )}
     </div>
   );
 }

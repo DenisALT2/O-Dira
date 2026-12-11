@@ -115,7 +115,6 @@ export function ContextMenuProvider({
         return;
       }
       e.preventDefault();
-      const customEl = target?.closest('[data-custom-id]') as HTMLElement | null;
       const entries: ContextMenuEntry[] = [
         {
           id: 'global:search',
@@ -127,26 +126,6 @@ export function ContextMenuProvider({
             );
           },
         },
-        ...(customEl
-          ? [
-              {
-                id: 'global:customize',
-                label: `Personalizar "${customEl.getAttribute('data-custom-label') || 'Elemento'}"`,
-                shortcut: 'Alt+Clique',
-                onSelect: () => {
-                  customEl.dispatchEvent(
-                    new MouseEvent('click', {
-                      bubbles: true,
-                      cancelable: true,
-                      altKey: true,
-                      clientX: e.clientX,
-                      clientY: e.clientY,
-                    })
-                  );
-                },
-              } as ContextMenuEntry,
-            ]
-          : []),
         { type: 'divider', id: 'global:div1' },
         {
           id: 'global:native-hint',

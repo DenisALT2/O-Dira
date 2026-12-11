@@ -1959,8 +1959,8 @@ export function SettingsView({
                 </SectionCard>
 
                 <SectionCard
-                  title="Edição direta (Alt + Clique) e Reordenação"
-                  subtitle="Segure Alt e clique em qualquer botão ou card para editar cor, ícone e texto, ou arraste módulos para reordenar."
+                  title="Reordenação de Listas e Módulos"
+                  subtitle="Arraste módulos e espaços na barra lateral para personalizar a ordem de navegação."
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="text-xs text-[var(--cg-ink-muted)]">
@@ -2476,7 +2476,7 @@ export function SettingsView({
                       ['Esc', 'Sair do modo foco / fechar janela'],
                       ['Ctrl / Cmd + F', 'Buscar no leitor da Biblioteca'],
                       ['Ctrl / Cmd + Z / Y', 'Desfazer / refazer nos editores'],
-                      ['Alt + Clique', 'Editar estilo, ícone e texto de qualquer controle'],
+                      ['Ctrl + K', 'Abrir Paleta de Comandos e busca rápida'],
                       ['Delete / Backspace', 'Apagar seleção em Vetor / MoodBoard / PDF'],
                       ['Setas / Espaço', 'Mover seleção ou navegar páginas'],
                       ['Botão direito', 'Paleta rápida no desenho e menu contextual'],

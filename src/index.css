@@ -34,6 +34,25 @@
   --cg-radius-control: 0.5rem;
   --cg-font-display: "Fraunces", Georgia, Cambria, serif;
   --cg-font-body: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  /* Canonical semantic tokens synchronized with theme engine */
+  --bg-app: var(--cg-bg);
+  --bg-surface: var(--cg-surface);
+  --bg-surface-elevated: var(--cg-surface-soft);
+  --border-subtle: var(--cg-border);
+  --text-primary: var(--cg-ink);
+  --text-secondary: var(--cg-ink-muted);
+  --accent-primary: var(--cg-accent);
+  --accent-contrast: #FFFFFF;
+
+  /* Global density tokens */
+  --odira-pad: 1.125rem;
+  --odira-gap: 0.75rem;
+
+  /* Scrollbar tokens */
+  --scrollbar-thumb: color-mix(in srgb, var(--text-secondary) 36%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--text-secondary) 56%, transparent);
+  --scrollbar-track: transparent;
 }
 
 /* Font pairings controlled seamlessly from Settings */
@@ -155,20 +174,102 @@
   font-variant-numeric: normal;
 }
 
-/* Custom subtle scrollbars */
-::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+/* Unified thin scrollbars (light & dark themes) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
-::-webkit-scrollbar-track {
+.odira-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+@supports not (scrollbar-color: auto) {
+  *,
+  .odira-scroll {
+    scrollbar-width: auto;
+  }
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+  }
+}
+
+/* Unified range slider primitive (.odira-range) */
+input[type="range"].odira-range {
+  --slider-track-size: 4px;
+  --slider-thumb-size: 14px;
+  --slider-track-color: color-mix(in srgb, var(--border-subtle) 85%, var(--text-secondary) 15%);
+  --slider-fill-color: var(--accent-primary);
+  --slider-thumb-color: var(--accent-primary);
+  --slider-progress: 50%;
+  appearance: none;
+  -webkit-appearance: none;
+  inline-size: 100%;
+  block-size: 22px;
+  margin: 0;
+  padding: 0;
+  border: 0;
   background: transparent;
+  cursor: pointer;
 }
-::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.28);
+input[type="range"].odira-range::-webkit-slider-runnable-track {
+  block-size: var(--slider-track-size);
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--slider-fill-color) var(--slider-progress),
+    var(--slider-track-color) var(--slider-progress)
+  );
+}
+input[type="range"].odira-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  margin-block-start: calc((var(--slider-track-size) - var(--slider-thumb-size)) / 2);
+  border: 2px solid var(--bg-surface);
+  border-radius: 999px;
+  background: var(--slider-thumb-color);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: transform 120ms ease;
+}
+input[type="range"].odira-range::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+input[type="range"].odira-range::-moz-range-track {
+  block-size: var(--slider-track-size);
+  border: 0;
+  border-radius: 999px;
+  background: var(--slider-track-color);
+}
+input[type="range"].odira-range::-moz-range-progress {
+  block-size: var(--slider-track-size);
+  border-radius: 999px;
+  background: var(--slider-fill-color);
+}
+input[type="range"].odira-range::-moz-range-thumb {
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  border: 2px solid var(--bg-surface);
+  border-radius: 999px;
+  background: var(--slider-thumb-color);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+input[type="range"].odira-range:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 3px;
   border-radius: 4px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.48);
 }
 
 /* Canvas background patterns (switchable from Settings) */
@@ -255,17 +356,6 @@
   display: none !important;
 }
 
-/* Subtle Alt-key highlight for any element customizable via Alt + Click */
-:root[data-cg-alt="on"] [data-custom-id] {
-  outline: 1.5px dashed var(--cg-accent);
-  outline-offset: 2px;
-  cursor: alias !important;
-}
-:root[data-cg-alt="on"] [data-custom-id]:hover {
-  outline-style: solid;
-  box-shadow: 0 0 0 3px var(--cg-accent-soft);
-}
-
 /* Workspace content transparency & glass harmonization so thematic SVGs and custom wallpapers/gradients show through */
 .odira-workspace-content,
 .odira-workspace-content > div {
@@ -277,19 +367,21 @@
 }
 :root[data-cg-has-custom-bg="1"] header,
 :root[data-cg-has-custom-bg="1"] aside {
-  background-color: color-mix(in srgb, var(--cg-surface) var(--cg-surface-alpha, 82%), transparent) !important;
+  background-color: color-mix(in srgb, var(--bg-surface) var(--cg-surface-alpha, 82%), transparent) !important;
   backdrop-filter: blur(var(--cg-surface-blur, 8px));
   -webkit-backdrop-filter: blur(var(--cg-surface-blur, 8px));
 }
 :root[data-cg-has-custom-bg="1"] .bg-white,
 :root[data-cg-has-custom-bg="1"] .dark\:bg-\[\#161B22\],
-:root[data-cg-has-custom-bg="1"] .bg-\[var\(--cg-surface\)\] {
-  background-color: color-mix(in srgb, var(--cg-surface) var(--cg-surface-alpha, 84%), transparent);
+:root[data-cg-has-custom-bg="1"] .bg-\[var\(--cg-surface\)\],
+:root[data-cg-has-custom-bg="1"] .bg-\[var\(--bg-surface\)\] {
+  background-color: color-mix(in srgb, var(--bg-surface) var(--cg-surface-alpha, 84%), transparent);
   backdrop-filter: blur(var(--cg-surface-blur, 8px));
   -webkit-backdrop-filter: blur(var(--cg-surface-blur, 8px));
 }
 :root[data-cg-has-custom-bg="1"] .bg-\[\#F8F9FA\],
 :root[data-cg-has-custom-bg="1"] .dark\:bg-\[\#1B202A\],
-:root[data-cg-has-custom-bg="1"] .bg-\[var\(--cg-surface-soft\)\] {
-  background-color: color-mix(in srgb, var(--cg-surface-soft) var(--cg-surface-alpha, 80%), transparent);
+:root[data-cg-has-custom-bg="1"] .bg-\[var\(--cg-surface-soft\)\],
+:root[data-cg-has-custom-bg="1"] .bg-\[var\(--bg-surface-elevated\)\] {
+  background-color: color-mix(in srgb, var(--bg-surface-elevated) var(--cg-surface-alpha, 80%), transparent);
 }

@@ -27,6 +27,7 @@ import {
   HardDrive,
   Home,
   Image as ImageIcon,
+  Layers,
   LayoutDashboard,
   MessageCircle,
   Music2,
@@ -46,6 +47,8 @@ import {
   Swords,
   Trash2,
   Users,
+  Volume2,
+  VolumeX,
   Wand2,
   X,
 } from 'lucide-react';
@@ -76,7 +79,7 @@ import { getSectionLabel } from '../data/settingsDefaults';
 import type { LocalFolderStatus } from '../store/localFolderDb';
 import { DynamicIcon } from './IconRegistry';
 import { useContextMenu, type ContextMenuEntry } from './ContextMenu';
-import { CustomizationModeToggle, useCustomization } from './CustomizationProvider';
+import { useCustomization } from './CustomizationProvider';
 import { AccessibleTooltip } from './ui';
 
 interface SidebarProps {
@@ -110,6 +113,9 @@ interface SidebarProps {
   onOpenDrive?: () => void;
   localFolderStatus: LocalFolderStatus;
   onPickLocalFolder: (forceNew?: boolean) => void;
+  onOpenCrossSpace?: () => void;
+  uiSoundOn?: boolean;
+  onToggleUiSound?: () => void;
   // Sub-tools per module
   visualTool: VisualSubTool;
   onSelectVisualTool: (tool: VisualSubTool) => void;
@@ -213,6 +219,9 @@ export function Sidebar({
   onOpenDrive,
   localFolderStatus,
   onPickLocalFolder,
+  onOpenCrossSpace,
+  uiSoundOn = true,
+  onToggleUiSound,
   visualTool,
   onSelectVisualTool,
   literaryTool,
@@ -268,40 +277,24 @@ export function Sidebar({
     e.dataTransfer.effectAllowed = 'move';
   };
 
-  const triggerElementInspector = (
-    e: React.MouseEvent,
-    id: string,
-    defaultLabel: string,
-    defaultIcon: string
-  ) => {
-    customization?.openElementEditor({
-      id,
-      defaultLabel,
-      defaultIcon,
-      x: e.clientX,
-      y: e.clientY,
-    });
-  };
-
-  const openUniverseContextMenu = (e: React.MouseEvent, u: Universe, iconName: string) => {
+  const openUniverseContextMenu = (e: React.MouseEvent, u: Universe, _iconName: string) => {
     if (e.shiftKey) return;
-    const customId = `sb_univ:${u.id}`;
     const entries: ContextMenuEntry[] = [
-      {
-        id: `ctx_univ_rename_${u.id}`,
-        label: 'Renomear',
-        icon: <Pencil className="w-3.5 h-3.5" />,
-        onSelect: () => {
-          if (onRenameUniverse) {
-            const next = window.prompt('Novo nome do espaço:', u.name);
-            if (next && next.trim()) {
-              onRenameUniverse(u.id, next.trim());
-            }
-          } else {
-            triggerElementInspector(e, customId, u.name, iconName);
-          }
-        },
-      },
+      ...(onRenameUniverse
+        ? [
+            {
+              id: `ctx_univ_rename_${u.id}`,
+              label: 'Renomear',
+              icon: <Pencil className="w-3.5 h-3.5" />,
+              onSelect: () => {
+                const next = window.prompt('Novo nome do espaço:', u.name);
+                if (next && next.trim()) {
+                  onRenameUniverse(u.id, next.trim());
+                }
+              },
+            } as ContextMenuEntry,
+          ]
+        : []),
       {
         id: `ctx_univ_dup_${u.id}`,
         label: 'Duplicar',
@@ -316,10 +309,9 @@ export function Sidebar({
       },
       {
         id: `ctx_univ_custom_${u.id}`,
-        label: 'Personalizar Visual',
+        label: 'Aparência & Temas',
         icon: <Sparkles className="w-3.5 h-3.5" />,
-        shortcut: 'Alt+Clique',
-        onSelect: () => triggerElementInspector(e, customId, u.name, iconName),
+        onSelect: () => onOpenSettings(),
       },
     ];
 
@@ -341,20 +333,12 @@ export function Sidebar({
 
   const openModuleContextMenu = (e: React.MouseEvent, modId: ArtModuleId, defaultLabel: string) => {
     if (e.shiftKey) return;
-    const customId = `sb_mod:${modId}`;
     const entries: ContextMenuEntry[] = [
       {
-        id: `ctx_mod_rename_${modId}`,
-        label: 'Renomear',
-        icon: <Pencil className="w-3.5 h-3.5" />,
-        onSelect: () => triggerElementInspector(e, customId, defaultLabel, 'sparkles'),
-      },
-      {
         id: `ctx_mod_custom_${modId}`,
-        label: 'Personalizar Visual',
+        label: 'Aparência & Temas',
         icon: <Sparkles className="w-3.5 h-3.5" />,
-        shortcut: 'Alt+Clique',
-        onSelect: () => triggerElementInspector(e, customId, defaultLabel, 'sparkles'),
+        onSelect: () => onOpenSettings(),
       },
     ];
 
@@ -388,13 +372,6 @@ export function Sidebar({
   ) => {
     if (e.shiftKey) return;
     const entries: ContextMenuEntry[] = [
-      {
-        id: `ctx_sc_rename_${opts.customId}`,
-        label: 'Renomear',
-        icon: <Pencil className="w-3.5 h-3.5" />,
-        onSelect: () =>
-          triggerElementInspector(e, opts.customId, opts.defaultLabel, opts.defaultIcon),
-      },
       ...(opts.onDuplicate
         ? [
             {
@@ -407,11 +384,9 @@ export function Sidebar({
         : []),
       {
         id: `ctx_sc_custom_${opts.customId}`,
-        label: 'Personalizar Visual',
+        label: 'Aparência & Temas',
         icon: <Sparkles className="w-3.5 h-3.5" />,
-        shortcut: 'Alt+Clique',
-        onSelect: () =>
-          triggerElementInspector(e, opts.customId, opts.defaultLabel, opts.defaultIcon),
+        onSelect: () => onOpenSettings(),
       },
       ...(opts.onDelete
         ? [
@@ -1287,9 +1262,9 @@ export function Sidebar({
         })()}
       </div>
 
-      {/* Rodapé compacto: Configurações, Drive, Pasta Local, Backup JSON */}
-      <div className="px-2.5 py-2 border-t border-[#242A35] flex items-center justify-between gap-1">
-        <div className="flex items-center gap-1">
+      {/* Rodapé compacto: Configurações, Cofre, Som, Drive, Pasta Local, Backup JSON */}
+      <div className="px-2.5 py-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-1">
+        <div className="flex items-center gap-0.5 flex-wrap">
           <AccessibleTooltip content={getSectionLabel(settings, 'configuracoes')} side="top">
             <button
               type="button"
@@ -1297,36 +1272,56 @@ export function Sidebar({
                 onOpenSettings();
                 onCloseMobile();
               }}
-              onContextMenu={(e) =>
-                openShortcutContextMenu(e, {
-                  customId: 'sb:settings',
-                  defaultLabel: getSectionLabel(settings, 'configuracoes'),
-                  defaultIcon: settings.icons.sections.configuracoes || 'sliders',
-                })
-              }
-              data-custom-id="sb:settings"
-              data-custom-label={getSectionLabel(settings, 'configuracoes')}
-              data-custom-icon={settings.icons.sections.configuracoes || 'sliders'}
-              style={
-                customization?.getElementMeta('sb:settings', {
-                  label: getSectionLabel(settings, 'configuracoes'),
-                }).style
-              }
               aria-label={getSectionLabel(settings, 'configuracoes')}
-              className={`p-2 rounded-md transition-colors ${
+              className={`p-2 rounded-lg transition-colors ${
                 isSettingsOpen
-                  ? 'bg-[#1E2430] text-[var(--cg-accent-text)] border border-[#2D3545]'
-                  : 'text-[#9CA3AF] hover:text-white hover:bg-white/[0.04] border border-transparent'
+                  ? 'bg-[var(--bg-surface-elevated)] text-[var(--accent-primary)] border border-[var(--border-subtle)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.05] border border-transparent'
               }`}
             >
               <DynamicIcon
                 name={settings.icons.sections.configuracoes || 'sliders'}
-                className="w-4 h-4"
+                className="w-[18px] h-[18px]"
               />
             </button>
           </AccessibleTooltip>
 
-          <CustomizationModeToggle variant="sidebar" />
+          {onOpenCrossSpace && (
+            <AccessibleTooltip content="Seletor Unificado de Ativos (Cofre)" side="top">
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenCrossSpace();
+                  onCloseMobile();
+                }}
+                aria-label="Abrir Cofre Cross-Space"
+                className="p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.05] border border-transparent transition-colors"
+              >
+                <Layers className="w-[18px] h-[18px] text-[var(--accent-primary)]" strokeWidth={1.75} />
+              </button>
+            </AccessibleTooltip>
+          )}
+
+          {onToggleUiSound && (
+            <AccessibleTooltip
+              content={uiSoundOn ? 'Desativar micro-sons táteis de UI' : 'Ativar micro-sons táteis de UI'}
+              side="top"
+            >
+              <button
+                type="button"
+                onClick={onToggleUiSound}
+                aria-label="Alternar micro-sons de interface"
+                aria-pressed={uiSoundOn}
+                className="p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.05] border border-transparent transition-colors"
+              >
+                {uiSoundOn ? (
+                  <Volume2 className="w-[18px] h-[18px] text-[var(--accent-primary)]" strokeWidth={1.75} />
+                ) : (
+                  <VolumeX className="w-[18px] h-[18px] opacity-60" strokeWidth={1.75} />
+                )}
+              </button>
+            </AccessibleTooltip>
+          )}
 
           {onOpenDrive && (
             <AccessibleTooltip
@@ -1345,29 +1340,22 @@ export function Sidebar({
                   onOpenDrive();
                   onCloseMobile();
                 }}
-                onContextMenu={(e) =>
-                  openShortcutContextMenu(e, {
-                    customId: 'sb:drive',
-                    defaultLabel: 'Google Drive',
-                    defaultIcon: 'cloud',
-                  })
-                }
-                data-custom-id="sb:drive"
-                data-custom-label="Google Drive"
-                data-custom-icon="cloud"
-                style={customization?.getElementMeta('sb:drive', { label: 'Google Drive' }).style}
                 aria-label="Google Drive"
-                className="p-2 rounded-md text-[#9CA3AF] hover:text-white hover:bg-white/[0.04] transition-colors"
+                className="relative p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.05] border border-transparent transition-colors"
               >
                 <Cloud
-                  className={`w-4 h-4 ${
+                  className={`w-[18px] h-[18px] ${
                     driveStatus?.connected
-                      ? 'text-[#4ADE80]'
+                      ? 'text-emerald-400'
                       : driveStatus?.needsReauth
                         ? 'text-amber-400'
                         : ''
                   }`}
+                  strokeWidth={1.75}
                 />
+                {driveStatus?.hasPending && (
+                  <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-amber-400" />
+                )}
               </button>
             </AccessibleTooltip>
           )}
@@ -1384,27 +1372,13 @@ export function Sidebar({
               <button
                 type="button"
                 onClick={() => onPickLocalFolder(!localFolderStatus.hasHandle)}
-                onContextMenu={(e) =>
-                  openShortcutContextMenu(e, {
-                    customId: 'sb:local_folder',
-                    defaultLabel: 'Pasta Local no PC',
-                    defaultIcon: 'hard-drive',
-                  })
-                }
-                data-custom-id="sb:local_folder"
-                data-custom-label="Pasta Local no PC"
-                data-custom-icon="hard-drive"
-                style={
-                  customization?.getElementMeta('sb:local_folder', { label: 'Pasta Local no PC' })
-                    .style
-                }
                 aria-label="Pasta Local no PC"
-                className="p-2 rounded-md text-[#9CA3AF] hover:text-white hover:bg-white/[0.04] transition-colors"
+                className="p-2 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.05] border border-transparent transition-colors"
               >
                 {localFolderStatus.hasHandle && localFolderStatus.permission === 'granted' ? (
-                  <FolderCheck className="w-4 h-4 text-[#34D399]" />
+                  <FolderCheck className="w-[18px] h-[18px] text-emerald-400" strokeWidth={1.75} />
                 ) : (
-                  <HardDrive className="w-4 h-4" />
+                  <HardDrive className="w-[18px] h-[18px]" strokeWidth={1.75} />
                 )}
               </button>
             </AccessibleTooltip>
@@ -1416,24 +1390,10 @@ export function Sidebar({
             <button
               type="button"
               onClick={onExportJson}
-              onContextMenu={(e) =>
-                openShortcutContextMenu(e, {
-                  customId: 'sb:backup',
-                  defaultLabel: 'Exportar backup (.json)',
-                  defaultIcon: 'download',
-                })
-              }
-              data-custom-id="sb:backup"
-              data-custom-label="Exportar backup (.json)"
-              data-custom-icon="download"
-              style={
-                customization?.getElementMeta('sb:backup', { label: 'Exportar backup (.json)' })
-                  .style
-              }
               aria-label="Exportar backup local em JSON"
-              className="p-2 text-[#9CA3AF] hover:text-white rounded-md hover:bg-white/[0.04] transition-colors"
+              className="p-2 text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded-lg hover:bg-white/[0.05] transition-colors shrink-0"
             >
-              <Download className="w-4 h-4" />
+              <Download className="w-[18px] h-[18px]" strokeWidth={1.75} />
             </button>
           </AccessibleTooltip>
         )}
@@ -1542,8 +1502,8 @@ export function Sidebar({
         })}
       </div>
 
-      {/* Rodapé: Chat, Cofre Drive, Backup, Configurações */}
-      <div className="pt-2 border-t border-[#242A35] w-full flex flex-col items-center gap-1 px-1.5">
+      {/* Rodapé: Chat, Cofre, Som, Drive, Backup, Configurações */}
+      <div className="pt-2 border-t border-[var(--border-subtle)] w-full flex flex-col items-center gap-1 px-1.5">
         <AccessibleTooltip content="Chat Global" side={isRightSide ? 'left' : 'right'}>
           <button
             type="button"
@@ -1551,13 +1511,50 @@ export function Sidebar({
             aria-label="Chat Global"
             className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors ${
               isChatOpen
-                ? 'bg-[var(--cg-accent)]/20 text-[var(--cg-accent-text)]'
-                : 'text-[#9CA3AF] hover:text-white hover:bg-white/[0.06]'
+                ? 'bg-[var(--accent-primary)]/20 text-[var(--accent-primary)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.06]'
             }`}
           >
-            <MessageCircle className="w-4 h-4" />
+            <MessageCircle className="w-[18px] h-[18px]" strokeWidth={1.75} />
           </button>
         </AccessibleTooltip>
+
+        {onOpenCrossSpace && (
+          <AccessibleTooltip
+            content="Seletor Unificado de Ativos (Cofre)"
+            side={isRightSide ? 'left' : 'right'}
+          >
+            <button
+              type="button"
+              onClick={onOpenCrossSpace}
+              aria-label="Abrir Cofre Cross-Space"
+              className="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.06] transition-colors"
+            >
+              <Layers className="w-[18px] h-[18px] text-[var(--accent-primary)]" strokeWidth={1.75} />
+            </button>
+          </AccessibleTooltip>
+        )}
+
+        {onToggleUiSound && (
+          <AccessibleTooltip
+            content={uiSoundOn ? 'Desativar micro-sons táteis de UI' : 'Ativar micro-sons táteis de UI'}
+            side={isRightSide ? 'left' : 'right'}
+          >
+            <button
+              type="button"
+              onClick={onToggleUiSound}
+              aria-label="Alternar micro-sons de interface"
+              aria-pressed={uiSoundOn}
+              className="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.06] transition-colors"
+            >
+              {uiSoundOn ? (
+                <Volume2 className="w-[18px] h-[18px] text-[var(--accent-primary)]" strokeWidth={1.75} />
+              ) : (
+                <VolumeX className="w-[18px] h-[18px] opacity-60" strokeWidth={1.75} />
+              )}
+            </button>
+          </AccessibleTooltip>
+        )}
 
         {onOpenDrive && (
           <AccessibleTooltip
@@ -1574,12 +1571,13 @@ export function Sidebar({
               type="button"
               onClick={onOpenDrive}
               aria-label="Cofre Google Drive"
-              className="w-9 h-9 rounded-lg flex items-center justify-center text-[#9CA3AF] hover:text-white hover:bg-white/[0.06] transition-colors relative"
+              className="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.06] transition-colors relative"
             >
               <Cloud
-                className={`w-4 h-4 ${
-                  driveStatus?.connected ? 'text-[#34D399]' : 'text-[#9CA3AF]'
+                className={`w-[18px] h-[18px] ${
+                  driveStatus?.connected ? 'text-emerald-400' : 'text-[var(--text-secondary)]'
                 }`}
+                strokeWidth={1.75}
               />
               {driveStatus?.hasPending && (
                 <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-amber-400" />
@@ -1597,9 +1595,9 @@ export function Sidebar({
               type="button"
               onClick={onExportJson}
               aria-label="Exportar backup local em JSON"
-              className="w-9 h-9 rounded-lg flex items-center justify-center text-[#9CA3AF] hover:text-white hover:bg-white/[0.06] transition-colors"
+              className="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.06] transition-colors"
             >
-              <Download className="w-4 h-4" />
+              <Download className="w-[18px] h-[18px]" strokeWidth={1.75} />
             </button>
           </AccessibleTooltip>
         )}
@@ -1611,11 +1609,11 @@ export function Sidebar({
             aria-label="Configurações"
             className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors ${
               isSettingsOpen
-                ? 'bg-[var(--cg-accent)]/20 text-[var(--cg-accent-text)]'
-                : 'text-[#9CA3AF] hover:text-white hover:bg-white/[0.06]'
+                ? 'bg-[var(--accent-primary)]/20 text-[var(--accent-primary)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.06]'
             }`}
           >
-            <SlidersHorizontal className="w-4 h-4" />
+            <SlidersHorizontal className="w-[18px] h-[18px]" strokeWidth={1.75} />
           </button>
         </AccessibleTooltip>
       </div>
