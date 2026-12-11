@@ -36,6 +36,7 @@ import type {
 import type { RpgWorkspaceData } from '../../types/rpg';
 import { useGlobalAudio } from '../../contexts/GlobalAudioContext';
 import { AccessibleTooltip } from '../../components/ui';
+import { ModuleErrorBoundary } from '../../components/ModuleErrorBoundary';
 import { playUiSound } from '../../services/uiSoundService';
 
 type BentoWidgetId = 'quick_actions' | 'music' | 'literary' | 'rpg' | 'casual' | 'pontual_visual';
@@ -333,6 +334,7 @@ export function BaseHubView({
 
         {/* Quick Actions Bar */}
         {widgets.quick_actions && (
+          <ModuleErrorBoundary moduleName={WIDGET_LABELS.quick_actions} layer="widget" compact resetKeys={[universe.id, "quick_actions"]}>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
             {quickActions.map((act) => {
               const Icon = act.icon;
@@ -359,12 +361,14 @@ export function BaseHubView({
               );
             })}
           </div>
+          </ModuleErrorBoundary>
         )}
 
         {/* Bento Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {/* Widget 1: Mini-Vitrola ao Vivo */}
           {widgets.music && (
+            <ModuleErrorBoundary moduleName={WIDGET_LABELS.music} layer="widget" compact resetKeys={[universe.id, "music"]}>
             <section className="p-4 rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/85 backdrop-blur-md flex flex-col justify-between gap-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -473,10 +477,12 @@ export function BaseHubView({
                 </div>
               </div>
             </section>
+            </ModuleErrorBoundary>
           )}
 
           {/* Widget 2: RPG Active Table */}
           {widgets.rpg && (
+            <ModuleErrorBoundary moduleName={WIDGET_LABELS.rpg} layer="widget" compact resetKeys={[universe.id, "rpg"]}>
             <section className="p-4 rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/85 backdrop-blur-md flex flex-col justify-between gap-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -520,10 +526,12 @@ export function BaseHubView({
                 Entrar na Mesa
               </button>
             </section>
+            </ModuleErrorBoundary>
           )}
 
           {/* Widget 3: Casual Games */}
           {widgets.casual && (
+            <ModuleErrorBoundary moduleName={WIDGET_LABELS.casual} layer="widget" compact resetKeys={[universe.id, "casual"]}>
             <section className="p-4 rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/85 backdrop-blur-md flex flex-col justify-between gap-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -557,10 +565,12 @@ export function BaseHubView({
                 Jogar Agora
               </button>
             </section>
+            </ModuleErrorBoundary>
           )}
 
           {/* Widget 4: Literary + Featured Character */}
           {widgets.literary && (
+            <ModuleErrorBoundary moduleName={WIDGET_LABELS.literary} layer="widget" compact resetKeys={[universe.id, "literary"]}>
             <section className="p-4 rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/85 backdrop-blur-md md:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
               {/* Latest Doc */}
               <div className="flex flex-col justify-between gap-3 sm:pr-4 sm:border-r border-[var(--cg-border)]">
@@ -655,10 +665,12 @@ export function BaseHubView({
                 </button>
               </div>
             </section>
+            </ModuleErrorBoundary>
           )}
 
           {/* Widget 5: Pontual & Visual */}
           {widgets.pontual_visual && (
+            <ModuleErrorBoundary moduleName={WIDGET_LABELS.pontual_visual} layer="widget" compact resetKeys={[universe.id, "pontual_visual"]}>
             <section className="p-4 rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/85 backdrop-blur-md flex flex-col justify-between gap-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -747,6 +759,7 @@ export function BaseHubView({
                 </div>
               )}
             </section>
+            </ModuleErrorBoundary>
           )}
         </div>
       </div>

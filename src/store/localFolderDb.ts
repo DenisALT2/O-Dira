@@ -183,3 +183,109 @@ export async function readBlobFromLocalFolder(
     return null;
   }
 }
+
+/* ============================================================================
+ * FIREFOX / SAFARI / MOBILE FALLBACK: OPFS (Web Worker) + ZIP EXPORT / IMPORT
+ * ============================================================================ */
+
+export function isOpfsSupported(): boolean {
+  return (
+    typeof navigator !== 'undefined' &&
+    typeof navigator.storage?.getDirectory === 'function'
+  );
+}
+
+let opfsReqCounter = 1;
+
+function runOpfsWorkerRequest<T>(
+  buildPayload: (requestId: number) => Record<string, unknown>,
+  expectedType: string
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    if (typeof Worker === 'undefined') {
+      reject(new Error('Web Worker indisponível'));
+      return;
+    }
+    const requestId = opfsReqCounter++;
+    const worker = new Worker(new URL('../workers/vaultWorker.ts', import.meta.url), {
+      type: 'module',
+    });
+    const timer = setTimeout(() => {
+      worker.terminate();
+      reject(new Error('Timeout OPFS Worker'));
+    }, 10_000);
+    worker.onmessage = (ev: MessageEvent<{ type: string; requestId?: number }>) => {
+      if (ev.data?.type === expectedType && ev.data.requestId === requestId) {
+        clearTimeout(timer);
+        worker.terminate();
+        resolve(ev.data as unknown as T);
+      }
+    };
+    worker.onerror = (err) => {
+      clearTimeout(timer);
+      worker.terminate();
+      reject(err);
+    };
+    worker.postMessage(buildPayload(requestId));
+  });
+}
+
+export async function writeVaultToOpfs(vault: VaultDatabase): Promise<boolean> {
+  if (!isOpfsSupported()) return false;
+  const json = JSON.stringify(deepSanitizeVault(vault));
+  try {
+    const res = await runOpfsWorkerRequest<{ ok: boolean }>(
+      (requestId) => ({
+        type: 'OPFS_WRITE_VAULT',
+        requestId,
+        fileName: VAULT_FILE_NAME,
+        json,
+      }),
+      'OPFS_WRITE_RESULT'
+    );
+    return Boolean(res.ok);
+  } catch {
+    return false;
+  }
+}
+
+export async function readVaultFromOpfs(): Promise<VaultDatabase | null> {
+  if (!isOpfsSupported()) return null;
+  try {
+    const res = await runOpfsWorkerRequest<{ json: string | null }>(
+      (requestId) => ({
+        type: 'OPFS_READ_VAULT',
+        requestId,
+        fileName: VAULT_FILE_NAME,
+      }),
+      'OPFS_READ_RESULT'
+    );
+    if (!res.json) return null;
+    const parsed = deepSanitizeVault(JSON.parse(res.json) as VaultDatabase);
+    return parsed && Array.isArray(parsed.universes) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function exportVaultZipBackup(vault: VaultDatabase): Promise<Blob> {
+  const { default: JSZip } = await import('jszip');
+  const zip = new JSZip();
+  zip.file(VAULT_FILE_NAME, JSON.stringify(deepSanitizeVault(vault), null, 2));
+  return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+}
+
+export async function importVaultZipBackup(file: File): Promise<VaultDatabase | null> {
+  try {
+    const { default: JSZip } = await import('jszip');
+    const zip = await JSZip.loadAsync(file);
+    const entry = zip.file(VAULT_FILE_NAME) || zip.file(/\.json$/i)[0];
+    if (!entry) return null;
+    const text = await entry.async('string');
+    const parsed = deepSanitizeVault(JSON.parse(text) as VaultDatabase);
+    return parsed && Array.isArray(parsed.universes) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+

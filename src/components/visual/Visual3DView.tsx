@@ -1180,11 +1180,16 @@ export function Visual3DView({
       e.preventDefault();
       setWebglError('Contexto 3D interrompido temporariamente.');
     };
+    const onContextRestored = () => {
+      setWebglError(null);
+      requestRender();
+    };
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
     requestRender();
 
-    return () => {
+    const disposeAll = () => {
       if (rafIdRef.current !== null) {
         cancelAnimationFrame(rafIdRef.current);
         rafIdRef.current = null;
@@ -1198,6 +1203,7 @@ export function Visual3DView({
       controls.removeEventListener('change', handleControlsChange);
       controls.dispose();
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
 
       // Complete GPU disposal of geometries, materials, textures, caches, and renderer
       disposeThreeObject(scene);
@@ -1208,6 +1214,16 @@ export function Visual3DView({
       envTex.dispose();
       pmrem.dispose();
       renderer.dispose();
+      renderer.forceContextLoss();
+      renderer.domElement.remove();
+    };
+
+    if (import.meta.hot) {
+      import.meta.hot.dispose(disposeAll);
+    }
+
+    return () => {
+      disposeAll();
 
       rendererRef.current = null;
       sceneRef.current = null;

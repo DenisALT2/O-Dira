@@ -33,6 +33,7 @@ import { resolveUnlockedDinoSkins } from '../../utils/casualGamesLogic';
 import { generateAiJson, useAiAvailability } from '../../services/aiService';
 import { parseDailyChallengeJson, type ParsedDailyChallenge } from '../../utils/aiJsonLogic';
 import { AccessibleTooltip } from '../ui';
+import { ModuleErrorBoundary } from '../ModuleErrorBoundary';
 import { useCustomization } from '../CustomizationProvider';
 
 const ArkanyamonView = lazy(() =>
@@ -636,13 +637,19 @@ export function CasualGamesView({
               </div>
             )}
             <div className="flex-1 min-h-0">
-              <Suspense
-                fallback={
-                  <div className="h-full flex items-center justify-center text-xs text-[var(--cg-ink-muted)]">
-                    Carregando {activeGameMeta.label}...
-                  </div>
-                }
+              <ModuleErrorBoundary
+                moduleName={activeGameMeta.label}
+                asyncScope={`casual:${activeGame}`}
+                layer="module"
+                resetKeys={[activeGame]}
               >
+                <Suspense
+                  fallback={
+                    <div className="h-full flex items-center justify-center text-xs text-[var(--cg-ink-muted)]">
+                      Carregando {activeGameMeta.label}...
+                    </div>
+                  }
+                >
                 {activeGame === 'arkanyamon' && (
               <ArkanyamonView
                 data={arkanyamonData}
@@ -943,7 +950,8 @@ export function CasualGamesView({
                 onNotify={onNotify}
               />
             )}
-              </Suspense>
+                </Suspense>
+              </ModuleErrorBoundary>
             </div>
           </div>
         )}

@@ -151,7 +151,7 @@ export function subscribeGlobalMessages(
     collection(db, colPath),
     where('roomId', '==', 'global'),
     orderBy('createdAt', 'asc'),
-    limit(60)
+    limit(50)
   );
   return onSnapshot(
     q,

@@ -1631,6 +1631,8 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
       envTarget?.dispose();
       pmrem?.dispose();
       renderer.dispose();
+      renderer.forceContextLoss();
+      renderer.domElement.remove();
     };
   }, [seed, flashToast]);
 

@@ -123,6 +123,47 @@ export function setDriveFolderPreference(name: string): void {
   }
 }
 
+export const CURRENT_VAULT_SCHEMA_VERSION = 5;
+export const STORAGE_QUOTA_EXCEEDED_EVENT = 'odira:storage-quota-exceeded';
+
+export interface VaultSaveResult {
+  committed: boolean;
+  backend: 'indexeddb' | 'localstorage' | 'drive_only' | 'none';
+  quotaExceeded?: boolean;
+  error?: string;
+}
+
+export interface StorageEstimateInfo {
+  usage: number;
+  quota: number;
+  persisted: boolean;
+  supported: boolean;
+}
+
+export function isQuotaExceededError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { name?: string; code?: number; message?: string };
+  return (
+    e.name === 'QuotaExceededError' ||
+    e.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    e.code === 22 ||
+    e.code === 1014 ||
+    (typeof e.message === 'string' && /quota/i.test(e.message))
+  );
+}
+
+function notifyQuotaExceeded(context: string): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(
+    new CustomEvent(STORAGE_QUOTA_EXCEEDED_EVENT, {
+      detail: {
+        context,
+        message: 'Armazenamento local cheio (QuotaExceededError). Libere espaço ou ative o armazenamento persistente.',
+      },
+    })
+  );
+}
+
 const MAX_LS_FALLBACK_CHARS = 3_800_000;
 let cachedVaultDbPromise: Promise<IDBDatabase> | null = null;
 let didRequestPersist = false;
@@ -137,6 +178,41 @@ export function requestPersistentStorageOnce(): void {
   } catch {
     // Ignore unsupported environments
   }
+}
+
+export async function requestPersistentStorage(): Promise<boolean> {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
+      return await navigator.storage.persist();
+    }
+  } catch {
+    // Ignore unsupported environments
+  }
+  return false;
+}
+
+export async function getStorageEstimate(): Promise<StorageEstimateInfo> {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.storage) {
+      const [est, persisted] = await Promise.all([
+        typeof navigator.storage.estimate === 'function'
+          ? navigator.storage.estimate()
+          : Promise.resolve({ usage: 0, quota: 0 }),
+        typeof navigator.storage.persisted === 'function'
+          ? navigator.storage.persisted()
+          : Promise.resolve(false),
+      ]);
+      return {
+        usage: typeof est.usage === 'number' ? est.usage : 0,
+        quota: typeof est.quota === 'number' ? est.quota : 0,
+        persisted: Boolean(persisted),
+        supported: true,
+      };
+    }
+  } catch {
+    // Ignore unsupported environments
+  }
+  return { usage: 0, quota: 0, persisted: false, supported: false };
 }
 
 function openIdb(): Promise<IDBDatabase> {
@@ -337,39 +413,71 @@ export async function loadVaultFromStorage(): Promise<VaultDatabase> {
   return empty;
 }
 
-export async function saveVaultToStorage(vault: VaultDatabase): Promise<void> {
-  if (vault.settings) {
-    saveStoredSettings(vault.settings);
+export async function saveVaultToStorage(vault: VaultDatabase): Promise<VaultSaveResult> {
+  const vaultWithSchema: VaultDatabase = {
+    ...vault,
+    schemaVersion: Math.max(CURRENT_VAULT_SCHEMA_VERSION, Number(vault.schemaVersion) || 0),
+  };
+
+  if (vaultWithSchema.settings) {
+    saveStoredSettings(vaultWithSchema.settings);
   }
-  if (vault.activeUniverseId) {
-    setStoredActiveUniverseId(vault.activeUniverseId);
+  if (vaultWithSchema.activeUniverseId) {
+    setStoredActiveUniverseId(vaultWithSchema.activeUniverseId);
   }
 
   if (getDriveOnlyPreference()) {
-    return;
+    return { committed: true, backend: 'drive_only' };
   }
+
+  let lsCommitted = false;
+  let quotaHit = false;
 
   // Write localStorage fallback synchronously when within safe quota (survives instant reload)
   try {
-    const serialized = JSON.stringify(vault);
+    const serialized = JSON.stringify(vaultWithSchema);
     if (serialized.length <= MAX_LS_FALLBACK_CHARS) {
       localStorage.setItem(LS_FALLBACK_KEY, serialized);
+      lsCommitted = true;
     }
-  } catch {
-    // Quota exceeded (e.g., large cover data URLs) — IndexedDB handles big payloads below
+  } catch (err) {
+    if (isQuotaExceededError(err)) {
+      quotaHit = true;
+    }
   }
 
   try {
     const db = await openIdb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).put(vault, RECORD_KEY);
+      tx.objectStore(STORE_NAME).put(vaultWithSchema, RECORD_KEY);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('Transação IndexedDB abortada'));
+      tx.onerror = () => reject(tx.error || new Error('Erro ao gravar no IndexedDB'));
     });
-  } catch {
+    return { committed: true, backend: 'indexeddb' };
+  } catch (err) {
     cachedVaultDbPromise = null;
-    // localStorage fallback already written above when within quota
+    if (isQuotaExceededError(err)) {
+      quotaHit = true;
+      notifyQuotaExceeded('indexeddb');
+    }
+    if (lsCommitted) {
+      return {
+        committed: true,
+        backend: 'localstorage',
+        quotaExceeded: quotaHit || undefined,
+      };
+    }
+    if (quotaHit) {
+      notifyQuotaExceeded('localstorage');
+    }
+    return {
+      committed: false,
+      backend: 'none',
+      quotaExceeded: quotaHit || undefined,
+      error: err instanceof Error ? err.message : 'Falha ao gravar cofre localmente',
+    };
   }
 }
 

@@ -529,3 +529,94 @@ export class P2pFileReceiver {
     return {};
   }
 }
+
+/* ============================================================================
+ * 16 KiB BINARY CHUNKING + BACKPRESSURE & SIGNALING TTL (+2h)
+ * ============================================================================ */
+
+export const P2P_BINARY_CHUNK_SIZE = 16 * 1024; // 16 KiB (Firefox <-> Chrome safe)
+export const P2P_BUFFERED_AMOUNT_LOW_THRESHOLD = 64 * 1024; // 64 KiB backpressure threshold
+export const P2P_SIGNALING_TTL_MS = 2 * 60 * 60 * 1000; // +2 hours
+
+export function createSignalingExpireAt(nowMs = Date.now()): Date {
+  return new Date(nowMs + P2P_SIGNALING_TTL_MS);
+}
+
+export function isSignalingDocExpired(
+  expireAt: Date | { toMillis?: () => number } | number | string | null | undefined,
+  nowMs = Date.now()
+): boolean {
+  if (!expireAt) return false;
+  if (expireAt instanceof Date) return expireAt.getTime() <= nowMs;
+  if (typeof expireAt === 'number') return expireAt <= nowMs;
+  if (typeof expireAt === 'string') return Date.parse(expireAt) <= nowMs;
+  if (typeof expireAt === 'object' && typeof expireAt.toMillis === 'function') {
+    return expireAt.toMillis() <= nowMs;
+  }
+  return false;
+}
+
+export function chunkBinaryPayload(
+  data: Uint8Array,
+  chunkSize = P2P_BINARY_CHUNK_SIZE
+): Uint8Array[] {
+  const safeSize = Math.max(1, Math.min(P2P_BINARY_CHUNK_SIZE, Math.floor(chunkSize)));
+  if (data.byteLength === 0) return [new Uint8Array(0)];
+  const chunks: Uint8Array[] = [];
+  for (let offset = 0; offset < data.byteLength; offset += safeSize) {
+    chunks.push(data.subarray(offset, Math.min(offset + safeSize, data.byteLength)));
+  }
+  return chunks;
+}
+
+export function reassembleBinaryChunks(chunks: Uint8Array[]): Uint8Array {
+  const total = chunks.reduce((sum, c) => sum + c.byteLength, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
+/**
+ * Streams a binary payload over an RTCDataChannel in 16 KiB chunks with
+ * `bufferedAmountLowThreshold` / `bufferedamountlow` backpressure.
+ */
+export async function sendChunkedOverDataChannel(
+  channel: Pick<
+    RTCDataChannel,
+    'readyState' | 'bufferedAmount' | 'bufferedAmountLowThreshold' | 'send' | 'addEventListener' | 'removeEventListener'
+  >,
+  payload: Uint8Array,
+  chunkSize = P2P_BINARY_CHUNK_SIZE
+): Promise<number> {
+  const chunks = chunkBinaryPayload(payload, chunkSize);
+  channel.bufferedAmountLowThreshold = P2P_BUFFERED_AMOUNT_LOW_THRESHOLD;
+
+  const waitForDrain = () =>
+    new Promise<void>((resolve) => {
+      const onLow = () => {
+        channel.removeEventListener('bufferedamountlow', onLow);
+        resolve();
+      };
+      channel.addEventListener('bufferedamountlow', onLow);
+    });
+
+  let sentCount = 0;
+  for (const chunk of chunks) {
+    if (channel.readyState !== 'open') {
+      throw new Error('RTCDataChannel fechado durante envio em chunks.');
+    }
+    if (channel.bufferedAmount > P2P_BUFFERED_AMOUNT_LOW_THRESHOLD) {
+      await waitForDrain();
+    }
+    const copy = new Uint8Array(chunk.byteLength);
+    copy.set(chunk);
+    channel.send(copy.buffer);
+    sentCount += 1;
+  }
+  return sentCount;
+}
+

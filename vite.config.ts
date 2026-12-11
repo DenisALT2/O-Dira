@@ -2,7 +2,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import { defineConfig } from 'vite';
 
 export default defineConfig(() => {
   return {
@@ -10,8 +10,7 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
+      // "/src/assets/images/..." still resolve in production builds.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -19,37 +18,53 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const rootDir = import.meta.dirname;
+          const distDir = path.resolve(rootDir, 'dist');
+          const srcAssets = path.resolve(rootDir, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+            fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
           }
         },
       },
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     build: {
-      rollupOptions: {
+      rolldownOptions: {
         output: {
-          manualChunks(id) {
-            if (!id.includes('node_modules')) return undefined;
-            if (id.includes('three')) return 'vendor-three';
-            if (id.includes('firebase')) return 'vendor-firebase';
-            if (id.includes('pdfjs-dist')) return 'vendor-pdfjs';
-            if (id.includes('pdf-lib')) return 'vendor-pdflib';
-            if (id.includes('jszip')) return 'vendor-jszip';
-            if (id.includes('lucide-react')) return 'vendor-icons';
-            return undefined;
+          codeSplitting: {
+            groups: [
+              {
+                name: 'react-core',
+                test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+                priority: 40,
+              },
+              {
+                name: 'three-engine',
+                test: /node_modules[\\/]three[\\/]/,
+                priority: 30,
+              },
+              {
+                name: 'pdf-engine',
+                test: /node_modules[\\/](pdfjs-dist|pdf-lib)[\\/]/,
+                priority: 30,
+              },
+              {
+                name: 'firebase-sdk',
+                test: /node_modules[\\/](firebase|@firebase)[\\/]/,
+                priority: 25,
+              },
+            ],
           },
         },
       },
     },
     server: {
+      forwardConsole: true,
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

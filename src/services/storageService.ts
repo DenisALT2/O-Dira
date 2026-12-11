@@ -34,13 +34,17 @@ import { deepSanitizeVault, sanitizeAssetUrl } from '../utils/assetUrlSanitizer'
 
 export {
   clearLocalVaultStorage,
+  CURRENT_VAULT_SCHEMA_VERSION,
   getDriveFolderPreference,
   getDriveOnlyPreference,
   getRawStoredSettings,
+  getStorageEstimate,
   getStoredActiveSection,
   getStoredActiveUniverseId,
   getStoredSettings,
+  isQuotaExceededError,
   loadVaultFromStorage,
+  requestPersistentStorage,
   requestPersistentStorageOnce,
   saveStoredSettings,
   saveVaultToStorage,
@@ -48,7 +52,10 @@ export {
   setDriveOnlyPreference,
   setStoredActiveSection,
   setStoredActiveUniverseId,
+  STORAGE_QUOTA_EXCEEDED_EVENT,
   triggerFileDownload,
+  type StorageEstimateInfo,
+  type VaultSaveResult,
 } from '../store/vaultDb';
 
 export {
@@ -62,14 +69,19 @@ export {
 export {
   checkLocalFolderPermission,
   clearStoredDirectoryHandle,
+  exportVaultZipBackup,
   getStoredDirectoryHandle,
+  importVaultZipBackup,
   isLocalFolderSupported,
+  isOpfsSupported,
   readBlobFromLocalFolder,
   readVaultFromLocalFolder,
+  readVaultFromOpfs,
   saveStoredDirectoryHandle,
   verifyOrPickLocalFolder,
   writeBlobToLocalFolder,
   writeVaultToLocalFolder,
+  writeVaultToOpfs,
   type LocalFolderStatus,
 } from '../store/localFolderDb';
 
@@ -138,6 +150,7 @@ export function normalizeLoadedVault(rawInput: VaultDatabase): VaultDatabase {
     ...createEmptyVault(nextSettings),
     ...raw,
     version: 4,
+    schemaVersion: Math.max(5, Number(raw.schemaVersion) || 0),
     activeUniverseId:
       raw.activeUniverseId && universes.some((u) => u.id === raw.activeUniverseId)
         ? raw.activeUniverseId
@@ -262,3 +275,93 @@ export function parseImportedVaultJson(rawText: string): VaultDatabase | null {
     return null;
   }
 }
+
+/* ============================================================================
+ * MULTI-TAB COORDINATION (BroadcastChannel + Web Locks Leader Election)
+ * ============================================================================ */
+
+export const VAULT_SYNC_CHANNEL_NAME = 'odira-vault-sync';
+export const DRIVE_SYNC_LOCK_NAME = 'odira-drive-sync';
+
+export interface VaultSyncBroadcastMessage {
+  type: 'vault_saved' | 'drive_synced' | 'conflict_resolved';
+  tabId: string;
+  updatedAt: string;
+  hash?: string;
+}
+
+const CURRENT_TAB_ID = `tab_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+
+export function getCurrentTabId(): string {
+  return CURRENT_TAB_ID;
+}
+
+export function broadcastVaultSyncEvent(
+  type: VaultSyncBroadcastMessage['type'],
+  hash?: string
+): void {
+  if (typeof BroadcastChannel === 'undefined') return;
+  try {
+    const ch = new BroadcastChannel(VAULT_SYNC_CHANNEL_NAME);
+    const msg: VaultSyncBroadcastMessage = {
+      type,
+      tabId: CURRENT_TAB_ID,
+      updatedAt: new Date().toISOString(),
+      hash,
+    };
+    ch.postMessage(msg);
+    ch.close();
+  } catch {
+    // Ignore restricted contexts
+  }
+}
+
+export function subscribeVaultSyncChannel(
+  onMessage: (msg: VaultSyncBroadcastMessage) => void
+): () => void {
+  if (typeof BroadcastChannel === 'undefined') return () => undefined;
+  try {
+    const ch = new BroadcastChannel(VAULT_SYNC_CHANNEL_NAME);
+    ch.onmessage = (ev: MessageEvent<VaultSyncBroadcastMessage>) => {
+      const data = ev.data;
+      if (!data || data.tabId === CURRENT_TAB_ID) return;
+      onMessage(data);
+    };
+    return () => {
+      try {
+        ch.close();
+      } catch {
+        // Ignore
+      }
+    };
+  } catch {
+    return () => undefined;
+  }
+}
+
+/**
+ * Leader-tab election for Google Drive sync using Web Locks API (`ifAvailable: true`).
+ * If another tab already holds `odira-drive-sync`, returns `{ acquired: false }` immediately.
+ */
+export async function withDriveSyncLeaderLock<T>(
+  fn: () => Promise<T>
+): Promise<{ acquired: boolean; result?: T }> {
+  const nav = typeof navigator !== 'undefined' ? navigator : undefined;
+  const locks = nav && 'locks' in nav ? nav.locks : undefined;
+  if (!locks || typeof locks.request !== 'function') {
+    const result = await fn();
+    return { acquired: true, result };
+  }
+  return locks.request(
+    DRIVE_SYNC_LOCK_NAME,
+    { ifAvailable: true },
+    async (lock) => {
+      if (!lock) {
+        return { acquired: false };
+      }
+      const result = await fn();
+      return { acquired: true, result };
+    }
+  );
+}
+

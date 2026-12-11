@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/utils/*.test.ts"
+    "test": "vitest run",
+    "check:no-ai-media": "node -e \"const fs=require('fs'),p=require('path');const bad=/(generateImages|imagen-|veo-|dall-e|stable-diffusion|midjourney)/i;function walk(d){for(const e of fs.readdirSync(d,{withFileTypes:true})){const f=p.join(d,e.name);if(e.isDirectory())walk(f);else if(/\\.(ts|tsx)$/.test(e.name)&&!e.name.endsWith('.test.ts')){const c=fs.readFileSync(f,'utf8');if(bad.test(c)){console.error('AI media reference found in',f);process.exit(1);}}}}walk('src');console.log('check:no-ai-media passed');\""
   },
   "dependencies": {
     "@google/genai": "^3.9.0",
@@ -18,6 +19,7 @@
     "@types/express": "^5.0.6",
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.1.1",
+    "dompurify": "^3.5.1",
     "express": "^5.3.0",
     "firebase": "^13.4.0",
     "jszip": "^3.10.2",
@@ -31,6 +33,7 @@
   },
   "devDependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
+    "@types/dompurify": "^3.0.5",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
@@ -38,6 +41,7 @@
     "esbuild": "^0.28.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }

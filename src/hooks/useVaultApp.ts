@@ -64,12 +64,16 @@ import {
   parseImportedVaultJson,
   pruneVaultOrphanBlobs,
   readVaultFromLocalFolder,
+  broadcastVaultSyncEvent,
   saveStoredSettings,
   saveVaultToStorage,
   setStoredActiveSection,
   setStoredActiveUniverseId,
+  STORAGE_QUOTA_EXCEEDED_EVENT,
+  subscribeVaultSyncChannel,
   triggerFileDownload,
   verifyOrPickLocalFolder,
+  withDriveSyncLeaderLock,
   writeVaultToLocalFolder,
   type LocalFolderStatus,
 } from '../services/storageService';
@@ -78,7 +82,6 @@ import {
   firebaseLogout,
   FIRESTORE_QUOTA_WARNING,
   getFirestoreCircuitState,
-  hasPreviouslyAuthorizedDrive,
   initFirebaseAuth,
   subscribeFirestoreCircuit,
   toUserProfile,
@@ -88,17 +91,21 @@ import {
 import {
   clearCachedDriveFolders,
   createDebouncedVaultSaver,
+  createDriveConflictCopy,
   DRIVE_DEBOUNCE_MS,
   DRIVE_ROOT_FOLDER_NAME,
   DriveAuthExpiredError,
+  DriveConflictError,
   ensureDriveVaultFolders,
   getPendingDriveSync,
   hasDriveConnection,
   loadVaultFromDrive,
+  mergeVaultDatabases,
   readCachedDriveFolders,
   saveVaultToDrive,
   setPendingDriveSync,
   type DebouncedVaultSaver,
+  type DriveVaultRevisionMeta,
 } from '../services/driveService';
 import { resolveBackgroundStyles, resolveWorkspaceBackground } from '../utils/customizationLogic';
 import { generateId, serializeNoteToMarkdown, todayIsoDate } from '../utils/vaultLogic';
@@ -265,18 +272,52 @@ export function useVaultApp() {
     };
   }, []);
 
-  // Persist vault to IndexedDB / localStorage on changes (Offline-First)
+  const [driveConflict, setDriveConflict] = useState<{
+    remoteMeta: DriveVaultRevisionMeta;
+    localMeta: DriveVaultRevisionMeta | null;
+  } | null>(null);
+  const [driveConflictBusy, setDriveConflictBusy] = useState(false);
+
+  // Persist vault to IndexedDB / localStorage on changes (Offline-First, commit-confirmed)
   useEffect(() => {
     if (!hydrated) return;
     const t = setTimeout(() => {
-      void saveVaultToStorage(vault);
-      setPendingDriveSync(true);
-      if (activeUidRef.current) {
-        setFirebasePending(true);
-      }
+      void saveVaultToStorage(vault).then((res) => {
+        if (res.committed) {
+          broadcastVaultSyncEvent('vault_saved');
+          setPendingDriveSync(true);
+          if (activeUidRef.current) {
+            setFirebasePending(true);
+          }
+        } else if (res.quotaExceeded) {
+          showNotice('Armazenamento local cheio (QuotaExceededError). Libere espaço ou exporte backup.');
+        }
+      });
     }, 120);
     return () => clearTimeout(t);
-  }, [vault, hydrated]);
+  }, [vault, hydrated, showNotice]);
+
+  // Multi-tab coordination via BroadcastChannel('odira-vault-sync') + quota alerts
+  useEffect(() => {
+    const unsubChannel = subscribeVaultSyncChannel((msg) => {
+      if (msg.type === 'drive_synced') {
+        setPendingDriveSync(false);
+        setFirebasePending(false);
+        setFirebaseLastSyncedAt(msg.updatedAt);
+      } else if (msg.type === 'conflict_resolved') {
+        setDriveConflict(null);
+      }
+    });
+    const onQuota = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ message?: string }>).detail;
+      showNotice(detail?.message || 'Armazenamento local cheio (QuotaExceededError).');
+    };
+    window.addEventListener(STORAGE_QUOTA_EXCEEDED_EVENT, onQuota);
+    return () => {
+      unsubChannel();
+      window.removeEventListener(STORAGE_QUOTA_EXCEEDED_EVENT, onQuota);
+    };
+  }, [showNotice]);
 
   // Persist vault to Local PC Folder silently when permission is granted
   useEffect(() => {
@@ -347,32 +388,47 @@ export function useVaultApp() {
       async (data, _hash, force) => {
         const uid = activeUidRef.current;
         if (!uid || !hasDriveConnection()) return;
-        setFirebaseSyncing(true);
-        try {
-          const result = await saveVaultToDrive(data, {
-            force,
-            userKey: uid,
-          });
-          setPendingDriveSync(false);
-          setFirebasePending(false);
-          setFirebaseError(null);
-          if (!result.skipped) {
-            setFirebaseLastSyncedAt(result.syncedAt);
+        const lockOutcome = await withDriveSyncLeaderLock(async () => {
+          setFirebaseSyncing(true);
+          try {
+            const result = await saveVaultToDrive(data, {
+              force,
+              userKey: uid,
+            });
+            setPendingDriveSync(false);
+            setFirebasePending(false);
+            setFirebaseError(null);
+            if (!result.skipped) {
+              setFirebaseLastSyncedAt(result.syncedAt);
+              broadcastVaultSyncEvent('drive_synced', result.hash);
+            }
+            const cached = readCachedDriveFolders(uid);
+            if (cached?.rootFolderId) {
+              setDriveFolderId(cached.rootFolderId);
+            }
+          } catch (err) {
+            if (err instanceof DriveConflictError) {
+              setDriveConflict({
+                remoteMeta: err.remoteMeta,
+                localMeta: err.localMeta,
+              });
+              setFirebaseError(err.message);
+              return;
+            }
+            if (err instanceof DriveAuthExpiredError) {
+              setDriveConnected(false);
+            }
+            setFirebaseError(
+              err instanceof Error ? err.message : 'Erro ao sincronizar no Google Drive.'
+            );
+            throw err;
+          } finally {
+            setFirebaseSyncing(false);
           }
-          const cached = readCachedDriveFolders(uid);
-          if (cached?.rootFolderId) {
-            setDriveFolderId(cached.rootFolderId);
-          }
-        } catch (err) {
-          if (err instanceof DriveAuthExpiredError) {
-            setDriveConnected(false);
-          }
-          setFirebaseError(
-            err instanceof Error ? err.message : 'Erro ao sincronizar no Google Drive.'
-          );
-          throw err;
-        } finally {
-          setFirebaseSyncing(false);
+        });
+        if (!lockOutcome.acquired) {
+          // Another tab is currently leader for odira-drive-sync
+          return;
         }
       },
       driveAutoDelayMs,
@@ -450,17 +506,11 @@ export function useVaultApp() {
 
         if (tokenReady) {
           runBackgroundDriveSync(user.uid);
-        } else if (hasPreviouslyAuthorizedDrive(user.uid) && user.email) {
-          // Token expired or absent on reload: attempt silent GIS refresh (zero popup)
-          void trySilentDriveTokenRefresh(user.uid, user.email).then((refreshed) => {
-            if (refreshed) {
-              setDriveConnected(true);
-              setFirebaseError(null);
-              runBackgroundDriveSync(user.uid);
-            } else {
-              setDriveConnected(false);
-            }
-          });
+        } else {
+          // Firefox ETP/TCP fix: never attempt hidden GIS token renewal on reload.
+          // Keep changes safely in IndexedDB with pendingDriveSync=true and let the user
+          // click the discreet "Sincronizar Drive" pill to call requestAccessToken({ prompt: '', hint }).
+          setDriveConnected(false);
         }
       },
       () => {
@@ -474,6 +524,118 @@ export function useVaultApp() {
     );
     return unsubscribe;
   }, [showNotice]);
+
+  // Explicit user-gesture GIS renewal for the discreet "Sincronizar Drive" pill
+  const handleDrivePillSync = useCallback(async () => {
+    if (!firebaseUser?.uid || !firebaseUser.email) {
+      showNotice('Entre com sua conta Google para sincronizar o Drive.');
+      return;
+    }
+    setFirebaseSyncing(true);
+    try {
+      const refreshed = await trySilentDriveTokenRefresh(firebaseUser.uid, firebaseUser.email);
+      if (!refreshed) {
+        showNotice('Não foi possível renovar o token automaticamente. Use "Conectar Google Drive" nas Configurações.');
+        return;
+      }
+      setDriveConnected(true);
+      setFirebaseError(null);
+      const result = await saveVaultToDrive(vaultRef.current, {
+        force: true,
+        userKey: firebaseUser.uid,
+        explicitToken: refreshed,
+      });
+      setPendingDriveSync(false);
+      setFirebasePending(false);
+      setFirebaseLastSyncedAt(result.syncedAt);
+      broadcastVaultSyncEvent('drive_synced', result.hash);
+      showNotice('Cofre sincronizado com o Google Drive!');
+    } catch (err) {
+      if (err instanceof DriveConflictError) {
+        setDriveConflict({ remoteMeta: err.remoteMeta, localMeta: err.localMeta });
+        showNotice('Conflito detectado no Google Drive. Escolha como resolver.');
+      } else {
+        setFirebaseError(err instanceof Error ? err.message : 'Erro ao sincronizar Drive.');
+        showNotice(err instanceof Error ? err.message : 'Erro ao sincronizar Drive.');
+      }
+    } finally {
+      setFirebaseSyncing(false);
+    }
+  }, [firebaseUser, showNotice]);
+
+  const resolveDriveConflictKeepLocal = useCallback(async () => {
+    if (!firebaseUser?.uid) return;
+    setDriveConflictBusy(true);
+    try {
+      await createDriveConflictCopy(vaultRef.current, { userKey: firebaseUser.uid });
+      const result = await saveVaultToDrive(vaultRef.current, {
+        force: true,
+        skipPreflight: true,
+        userKey: firebaseUser.uid,
+      });
+      setDriveConflict(null);
+      setPendingDriveSync(false);
+      setFirebasePending(false);
+      setFirebaseLastSyncedAt(result.syncedAt);
+      broadcastVaultSyncEvent('conflict_resolved', result.hash);
+      showNotice('Cópia de conflito salva em backups/ e versão local enviada ao Drive!');
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : 'Falha ao resolver conflito.');
+    } finally {
+      setDriveConflictBusy(false);
+    }
+  }, [firebaseUser, showNotice]);
+
+  const resolveDriveConflictDownloadCloud = useCallback(async () => {
+    if (!firebaseUser?.uid) return;
+    setDriveConflictBusy(true);
+    try {
+      const remote = await loadVaultFromDrive(firebaseUser.uid);
+      if (remote?.vault) {
+        const normalized = normalizeLoadedVault(remote.vault);
+        setVault(normalized);
+        await saveVaultToStorage(normalized);
+        setDriveConflict(null);
+        setPendingDriveSync(false);
+        setFirebasePending(false);
+        setFirebaseLastSyncedAt(new Date().toISOString());
+        broadcastVaultSyncEvent('conflict_resolved', remote.hash);
+        showNotice('Versão do Google Drive carregada com sucesso!');
+      }
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : 'Falha ao baixar versão da nuvem.');
+    } finally {
+      setDriveConflictBusy(false);
+    }
+  }, [firebaseUser, showNotice]);
+
+  const resolveDriveConflictMerge = useCallback(async () => {
+    if (!firebaseUser?.uid) return;
+    setDriveConflictBusy(true);
+    try {
+      const remote = await loadVaultFromDrive(firebaseUser.uid);
+      if (remote?.vault) {
+        const merged = normalizeLoadedVault(mergeVaultDatabases(vaultRef.current, remote.vault));
+        setVault(merged);
+        await saveVaultToStorage(merged);
+        const result = await saveVaultToDrive(merged, {
+          force: true,
+          skipPreflight: true,
+          userKey: firebaseUser.uid,
+        });
+        setDriveConflict(null);
+        setPendingDriveSync(false);
+        setFirebasePending(false);
+        setFirebaseLastSyncedAt(result.syncedAt);
+        broadcastVaultSyncEvent('conflict_resolved', result.hash);
+        showNotice('Cofre local e da nuvem mesclados e sincronizados!');
+      }
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : 'Falha ao mesclar cofres.');
+    } finally {
+      setDriveConflictBusy(false);
+    }
+  }, [firebaseUser, showNotice]);
 
   // Schedule 8s debounced Google Drive auto-save when connected and changes are pending
   useEffect(() => {
@@ -1916,6 +2078,13 @@ export function useVaultApp() {
     firebaseLoggingIn,
     driveConnected,
     driveNeedsReauth: Boolean(firebaseUser && !driveConnected),
+    driveConflict,
+    driveConflictBusy,
+    dismissDriveConflict: () => setDriveConflict(null),
+    handleDrivePillSync,
+    resolveDriveConflictKeepLocal,
+    resolveDriveConflictDownloadCloud,
+    resolveDriveConflictMerge,
     driveFolderId,
     driveFolderName: DRIVE_ROOT_FOLDER_NAME,
     firestoreCircuitOpen,

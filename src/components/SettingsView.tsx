@@ -18,6 +18,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import { VaultStoragePersistenceCard } from './VaultStoragePersistenceCard';
 import type {
   ActiveSection,
   AppSettings,
@@ -2723,6 +2724,13 @@ export function SettingsView({
                     {driveStatusCard}
                   </SectionCard>
                 )}
+
+                <SectionCard
+                  title="Armazenamento Local & Persistência"
+                  subtitle="Proteja seu cofre contra limpeza automática do navegador e acompanhe a cota estimada."
+                >
+                  <VaultStoragePersistenceCard />
+                </SectionCard>
 
                 <SectionCard
                   title="Seus universos"

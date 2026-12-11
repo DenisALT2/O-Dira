@@ -1919,6 +1919,7 @@ export interface CrossModuleLink {
 
 export interface VaultDatabase {
   version: number;
+  schemaVersion?: number;
   activeUniverseId: string;
   universes: Universe[];
   notes: VaultNote[];

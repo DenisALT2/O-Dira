@@ -138,3 +138,16 @@ O-Dira/
 | **Minecraft 3D (Casual)** | `1` – `9` | Selecionar slot da hotbar |
 | **FNAF UCN (Casual)** | `A` / `D` / `W` / `F` / `Espaço` | Porta E / Porta D / Duto / Máscara / Câmeras |
 | **Lousa (Pontual)** | `Espaço + Arrastar` / `Roda` | Pan e Zoom no quadro infinito |
+
+---
+
+## 6. Hardening P0–P3 (Segurança, Vite 8 Rolldown, Firefox & QoL)
+
+- **Error Boundaries em 3 Camadas (`src/components/ModuleErrorBoundary.tsx`):** Shell principal, painéis Split-View/PiP, widgets Bento da Base e os 18 jogos do Casual isolados com `resetKeys` e recuperação assíncrona (`pdf`, `webgl`, `webrtc`, `drive`).
+- **Cofre & Multi-Aba (`storageService.ts`, `vaultDb.ts`, `driveService.ts`):** `schemaVersion` com normalização aditiva, tratamento de `QuotaExceededError` com confirmação pós-commit, `navigator.storage.persist()` + `estimate()`, `BroadcastChannel('odira-vault-sync')`, `navigator.locks('odira-drive-sync')`, preflight `GET ?fields=modifiedTime,headRevisionId,md5Checksum` + `DriveConflictModal`, e pílula GIS no Firefox.
+- **Fallbacks Firefox:** OPFS via `createSyncAccessHandle()` em `vaultWorker.ts` + ZIP (`JSZip`), Web MIDI sob clique com guia Site Permission Add-On + alerta de latência BT (10–30 ms), e TTS (`ttsEngine.ts`) com divisão em frases e pausa/retomada por índice + `cancel()`.
+- **Vite 8 Rolldown & Memória:** `build.rolldownOptions.output.codeSplitting.groups` (`react-core`, `three-engine`, `pdf-engine`, `firebase-sdk`), `server.forwardConsole: true`, `useObjectUrl`, `audioEngineSingleton.ts` (idle `suspend()`, LRU `AudioBuffer`), e `forceContextLoss()` + `webglcontextrestored` + `import.meta.hot.dispose` no WebGL.
+- **Segurança XSS (`xssSanitizer.ts`):** `DOMPurify` para SVGs inline (bloqueando `foreignObject`, `script`, `animate`, `set`) e `contentEditable` (com `Element.setHTML()` progressivo), além de escape `<`, `>`, `&`, `\u2028`, `\u2029` + CSP restritiva no export `.html` do Story Engine.
+- **Atalhos, WebRTC & Firestore:** `ShortcutManagerContext.tsx` (escopos + `Mod+Shift+E`), `/api/turn-credentials.ts` (Cloudflare TURN + fallback STUN), chunking binário de 16 KiB com backpressure (`bufferedAmountLowThreshold`), `limit(50)` no Chat Global e `expireAt` (+2h) para política nativa de TTL no Firestore.
+- **Estado Seletivo & QoL:** `externalStores.ts` (`useSyncExternalStore`), `visibility2d.ts` (Polígono de Visibilidade 2D + portas clicáveis), `dirtyRectUndo.ts` (Undo por Dirty-Rectangle), `tokenBudget.ts` (<15.000 TPM + cascata `gemma-3-27b-it` → `gemini-3.1-flash-lite` → `gemini-2.5-flash`), `mediaRecorderNegotiation.ts`, `GameShell.tsx`, `fsrsEngine.ts` (FSRS DSR + SM-2) e guarda `npm run check:no-ai-media`.
+

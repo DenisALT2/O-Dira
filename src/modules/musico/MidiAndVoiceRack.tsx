@@ -47,26 +47,46 @@ export function MidiAndVoiceRack({
   const fmParamsRef = useRef(fmParams);
   fmParamsRef.current = fmParams;
 
+  const [midiConnected, setMidiConnected] = useState(false);
+  const [midiConnecting, setMidiConnecting] = useState(false);
+  const midiCleanupRef = useRef<(() => void) | null>(null);
+  const isFirefox =
+    typeof navigator !== 'undefined' && /firefox/i.test(navigator.userAgent || '');
+
   useEffect(() => {
-    if (mode === 'rpg') return;
-    let cleanup: (() => void) | undefined;
-    void connectWebMidi(setDevices, (ev) => {
-      if (ev.type === 'noteon') {
-        setLastNote(`MIDI ${ev.note} (${Math.round(ev.velocity * 100)}%)`);
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        if (!synthCtxRef.current && AudioCtx) synthCtxRef.current = new AudioCtx();
-        if (synthCtxRef.current) {
-          playFmWavetableNote(synthCtxRef.current, ev.note, ev.velocity, fmParamsRef.current);
+    return () => {
+      midiCleanupRef.current?.();
+      midiCleanupRef.current = null;
+    };
+  }, []);
+
+  const handleConnectMidiClick = async () => {
+    if (midiConnecting) return;
+    setMidiConnecting(true);
+    try {
+      midiCleanupRef.current?.();
+      const cleanup = await connectWebMidi(setDevices, (ev) => {
+        if (ev.type === 'noteon') {
+          setLastNote(`MIDI ${ev.note} (${Math.round(ev.velocity * 100)}%)`);
+          const AudioCtx =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+          if (!synthCtxRef.current && AudioCtx) synthCtxRef.current = new AudioCtx();
+          if (synthCtxRef.current) {
+            playFmWavetableNote(synthCtxRef.current, ev.note, ev.velocity, fmParamsRef.current);
+          }
+          onMidiNoteRecorded?.(ev);
         }
-        onMidiNoteRecorded?.(ev);
-      }
-    }).then((fn) => {
-      cleanup = fn;
-    });
-    return () => cleanup?.();
-  }, [mode, onMidiNoteRecorded]);
+      });
+      midiCleanupRef.current = cleanup;
+      setMidiConnected(true);
+      onNotify?.(
+        'Web MIDI ativado! Dica: teclados Bluetooth MIDI podem ter latência de 10–30 ms; prefira cabo USB para gravação precisa.'
+      );
+    } finally {
+      setMidiConnecting(false);
+    }
+  };
 
   useEffect(() => {
     voiceProcRef.current?.update(voiceFx);
@@ -101,9 +121,35 @@ export function MidiAndVoiceRack({
           <span className="inline-flex items-center gap-1 font-semibold text-[var(--cg-accent)]">
             <Piano className="w-3.5 h-3.5" /> Web MIDI & FM Synth
           </span>
+          <button
+            type="button"
+            onClick={() => void handleConnectMidiClick()}
+            disabled={midiConnecting}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold border border-[var(--cg-accent)]/50 bg-[var(--cg-accent)]/15 text-[var(--cg-accent)] hover:bg-[var(--cg-accent)]/25 transition cursor-pointer disabled:opacity-50"
+          >
+            {midiConnecting
+              ? 'Conectando...'
+              : midiConnected
+                ? 'Reconectar Teclado MIDI'
+                : 'Conectar Teclado MIDI'}
+          </button>
           <span className="px-2 py-0.5 rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] font-mono text-[10px] text-[var(--cg-ink-muted)]">
-            {devices.length > 0 ? `${devices[0].name} (${devices.length})` : 'Sem MIDI USB'} · {lastNote}
+            {devices.length > 0 ? `${devices[0].name} (${devices.length})` : 'Aguardando MIDI'} · {lastNote}
           </span>
+          <span
+            title="Bluetooth MIDI adiciona 10–30 ms de latência; prefira USB MIDI para precisão rítmica."
+            className="px-2 py-0.5 rounded bg-amber-500/10 border border-amber-400/30 text-[10px] text-amber-200"
+          >
+            BT MIDI: latência 10–30 ms
+          </span>
+          {isFirefox && (
+            <span
+              title="No Firefox, autorize o Site Permission Add-On solicitado ao clicar em Conectar Teclado MIDI."
+              className="px-2 py-0.5 rounded bg-sky-500/10 border border-sky-400/30 text-[10px] text-sky-200"
+            >
+              Firefox: aceite o Site Permission Add-On para Web MIDI
+            </span>
+          )}
           <label className="inline-flex items-center gap-1 text-[10px] text-[var(--cg-ink-muted)]">
             FM Ratio
             <input

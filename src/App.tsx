@@ -9,8 +9,9 @@ import { CommandPalette } from './components/CommandPalette';
 import { CrossSpaceAssetModal } from './components/CrossSpaceAssetModal';
 import { AccessibleTooltip } from './components/ui';
 import { NewNoteModal, NewUniverseModal, QuickCaptureModal } from './components/QuickModals';
-import { WorkspaceErrorBoundary } from './components/WorkspaceErrorBoundary';
+import { ModuleErrorBoundary } from './components/ModuleErrorBoundary';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { DriveConflictModal } from './components/DriveConflictModal';
 import { ThematicBackground } from './components/ThematicBackground';
 import {
   FloatingPipLayer,
@@ -68,14 +69,16 @@ function ODirãLoadingFallback() {
 export default function App() {
   return (
     <ContextMenuProvider enabled>
-      <WorkspaceErrorBoundary
-        resetKey="root"
+      <ModuleErrorBoundary
+        moduleName="O-DIRÃ Shell"
+        layer="shell"
+        resetKeys={['root']}
         onGoHome={() => {
           setStoredActiveSection('inicio');
         }}
       >
         <ODirãShell />
-      </WorkspaceErrorBoundary>
+      </ModuleErrorBoundary>
     </ContextMenuProvider>
   );
 }
@@ -1093,6 +1096,29 @@ function ODirãShell() {
               app.setMusicTool('albuns');
             }}
           />
+
+          <DriveConflictModal
+            open={Boolean(app.driveConflict)}
+            remoteMeta={app.driveConflict?.remoteMeta ?? null}
+            localMeta={app.driveConflict?.localMeta ?? null}
+            busy={app.driveConflictBusy}
+            onKeepLocal={() => void app.resolveDriveConflictKeepLocal()}
+            onDownloadCloud={() => void app.resolveDriveConflictDownloadCloud()}
+            onMerge={() => void app.resolveDriveConflictMerge()}
+            onClose={app.dismissDriveConflict}
+          />
+
+          {app.driveNeedsReauth && app.firebasePending && (
+            <button
+              type="button"
+              onClick={() => void app.handleDrivePillSync()}
+              disabled={app.firebaseSyncing}
+              className="fixed bottom-4 right-4 z-50 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-amber-400/50 bg-[var(--cg-surface)]/95 hover:bg-amber-500/15 text-xs font-semibold text-amber-200 shadow-2xl backdrop-blur-md transition cursor-pointer disabled:opacity-60"
+            >
+              <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+              {app.firebaseSyncing ? 'Sincronizando Drive...' : 'Sincronizar Drive'}
+            </button>
+          )}
 
           {app.notice && (
             <div

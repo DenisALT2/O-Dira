@@ -31,12 +31,20 @@ export const DRIVE_SUBFOLDERS = {
 
 export type DriveSubfolderKey = keyof typeof DRIVE_SUBFOLDERS;
 
+export interface DriveVaultRevisionMeta {
+  fileId: string;
+  modifiedTime: string | null;
+  headRevisionId: string | null;
+  md5Checksum: string | null;
+}
+
 export interface DriveFolderCache {
   rootFolderId: string;
   booksFolderId: string;
   mediaFolderId: string;
   backupsFolderId: string;
   vaultFileId?: string | null;
+  lastRemoteRevision?: DriveVaultRevisionMeta | null;
   cachedAt: string;
 }
 
@@ -45,6 +53,7 @@ export interface DriveVaultSaveResult {
   fileId: string | null;
   hash: string;
   syncedAt: string;
+  revision?: DriveVaultRevisionMeta | null;
 }
 
 export interface DriveAssetUploadResult {
@@ -59,6 +68,22 @@ export class DriveAuthExpiredError extends Error {
   constructor(message = 'Sessão do Google Drive expirada. Conecte novamente para sincronizar.') {
     super(message);
     this.name = 'DriveAuthExpiredError';
+  }
+}
+
+export class DriveConflictError extends Error {
+  readonly remoteMeta: DriveVaultRevisionMeta;
+  readonly localMeta: DriveVaultRevisionMeta | null;
+
+  constructor(
+    remoteMeta: DriveVaultRevisionMeta,
+    localMeta: DriveVaultRevisionMeta | null,
+    message = 'O cofre no Google Drive foi modificado em outro dispositivo ou aba.'
+  ) {
+    super(message);
+    this.name = 'DriveConflictError';
+    this.remoteMeta = remoteMeta;
+    this.localMeta = localMeta;
   }
 }
 
@@ -436,7 +461,7 @@ async function uploadMultipartToDrive(params: {
   parentId: string;
   existingFileId?: string | null;
   explicitToken?: string | null;
-}): Promise<{ id: string }> {
+}): Promise<DriveVaultRevisionMeta & { id: string }> {
   const boundary = `odira_drive_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
   const metadata: Record<string, unknown> = {
     name: params.fileName,
@@ -463,9 +488,10 @@ async function uploadMultipartToDrive(params: {
     type: `multipart/related; boundary=${boundary}`,
   });
 
+  const fields = 'id,modifiedTime,headRevisionId,md5Checksum';
   const url = params.existingFileId
-    ? `${DRIVE_UPLOAD_BASE}/files/${encodeURIComponent(params.existingFileId)}?uploadType=multipart&fields=id`
-    : `${DRIVE_UPLOAD_BASE}/files?uploadType=multipart&fields=id`;
+    ? `${DRIVE_UPLOAD_BASE}/files/${encodeURIComponent(params.existingFileId)}?uploadType=multipart&fields=${fields}`
+    : `${DRIVE_UPLOAD_BASE}/files?uploadType=multipart&fields=${fields}`;
 
   const res = await driveFetch(
     url,
@@ -484,17 +510,149 @@ async function uploadMultipartToDrive(params: {
     throw new Error(`Erro no upload ao Google Drive (${res.status}): ${errText.slice(0, 140)}`);
   }
 
-  return (await res.json()) as { id: string };
+  const json = (await res.json()) as {
+    id: string;
+    modifiedTime?: string;
+    headRevisionId?: string;
+    md5Checksum?: string;
+  };
+  return {
+    id: json.id,
+    fileId: json.id,
+    modifiedTime: json.modifiedTime ?? null,
+    headRevisionId: json.headRevisionId ?? null,
+    md5Checksum: json.md5Checksum ?? null,
+  };
+}
+
+/**
+ * Preflight metadata check before PATCHing `odira-vault.json`.
+ */
+export async function preflightDriveVaultRevision(
+  fileId: string,
+  explicitToken?: string | null
+): Promise<DriveVaultRevisionMeta | null> {
+  const res = await driveFetch(
+    `${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}?fields=modifiedTime,headRevisionId,md5Checksum`,
+    { method: 'GET' },
+    explicitToken
+  );
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    throw new Error(`Falha no preflight do Google Drive (${res.status})`);
+  }
+  const json = (await res.json()) as {
+    modifiedTime?: string;
+    headRevisionId?: string;
+    md5Checksum?: string;
+  };
+  return {
+    fileId,
+    modifiedTime: json.modifiedTime ?? null,
+    headRevisionId: json.headRevisionId ?? null,
+    md5Checksum: json.md5Checksum ?? null,
+  };
+}
+
+export function isDriveRevisionDivergent(
+  known: DriveVaultRevisionMeta | null | undefined,
+  remote: DriveVaultRevisionMeta | null | undefined
+): boolean {
+  if (!known || !remote) return false;
+  if (known.headRevisionId && remote.headRevisionId && known.headRevisionId !== remote.headRevisionId) {
+    return true;
+  }
+  if (known.md5Checksum && remote.md5Checksum && known.md5Checksum !== remote.md5Checksum) {
+    return true;
+  }
+  if (known.modifiedTime && remote.modifiedTime && known.modifiedTime !== remote.modifiedTime) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Saves a dated conflict copy of the local vault inside `O-DIRÃ Vault/backups/`.
+ */
+export async function createDriveConflictCopy(
+  vault: VaultDatabase,
+  options?: { userKey?: string; explicitToken?: string | null }
+): Promise<string> {
+  const folders = await ensureDriveVaultFolders(options?.userKey, options?.explicitToken);
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const uploaded = await uploadMultipartToDrive({
+    fileName: `odira-vault-conflito-${stamp}.json`,
+    mimeType: 'application/json',
+    content: JSON.stringify(deepSanitizeVault(vault)),
+    parentId: folders.backupsFolderId,
+    explicitToken: options?.explicitToken,
+  });
+  return uploaded.id;
+}
+
+/**
+ * Additive merge between local and remote vaults (preserves both sides, preferring newer records).
+ */
+export function mergeVaultDatabases(
+  localVault: VaultDatabase,
+  remoteVault: VaultDatabase
+): VaultDatabase {
+  const mergeById = <T extends { id: string; updatedAt?: string }>(
+    localList: T[] = [],
+    remoteList: T[] = []
+  ): T[] => {
+    const map = new Map<string, T>();
+    for (const item of remoteList) map.set(item.id, item);
+    for (const item of localList) {
+      const existing = map.get(item.id);
+      if (!existing) {
+        map.set(item.id, item);
+      } else {
+        const localTs = item.updatedAt || '';
+        const remoteTs = existing.updatedAt || '';
+        map.set(item.id, localTs >= remoteTs ? item : existing);
+      }
+    }
+    return Array.from(map.values());
+  };
+
+  return {
+    ...remoteVault,
+    ...localVault,
+    universes: mergeById(localVault.universes, remoteVault.universes),
+    folders: mergeById(localVault.folders, remoteVault.folders),
+    locations: mergeById(localVault.locations, remoteVault.locations),
+    worldBibleEntries: mergeById(localVault.worldBibleEntries, remoteVault.worldBibleEntries),
+    conlangDictionaries: mergeById(localVault.conlangDictionaries, remoteVault.conlangDictionaries),
+    characterAvatars: mergeById(localVault.characterAvatars, remoteVault.characterAvatars),
+    notes: mergeById(localVault.notes, remoteVault.notes),
+    timelineEvents: mergeById(localVault.timelineEvents, remoteVault.timelineEvents),
+    maps: mergeById(localVault.maps, remoteVault.maps),
+    genealogyTrees: mergeById(localVault.genealogyTrees, remoteVault.genealogyTrees),
+    whiteboards: mergeById(localVault.whiteboards, remoteVault.whiteboards),
+    standaloneTasks: mergeById(localVault.standaloneTasks, remoteVault.standaloneTasks),
+    inboxItems: mergeById(localVault.inboxItems, remoteVault.inboxItems),
+    crossLinks: mergeById(localVault.crossLinks, remoteVault.crossLinks),
+    visualData: { ...remoteVault.visualData, ...localVault.visualData },
+    musicData: { ...remoteVault.musicData, ...localVault.musicData },
+    casualData: { ...remoteVault.casualData, ...localVault.casualData },
+    calendarData: { ...remoteVault.calendarData, ...localVault.calendarData },
+    libraryData: { ...remoteVault.libraryData, ...localVault.libraryData },
+    studioData: { ...remoteVault.studioData, ...localVault.studioData },
+    galleryData: { ...remoteVault.galleryData, ...localVault.galleryData },
+    arkanyamonData: { ...remoteVault.arkanyamonData, ...localVault.arkanyamonData },
+  };
 }
 
 /**
  * Saves the main vault `odira-vault.json` to `O-DIRÃ Vault` in Google Drive.
- * Uses hash/diff verification so unchanged payloads are skipped unless `force: true`.
+ * Uses hash/diff verification and preflight revision check before PATCHing.
  */
 export async function saveVaultToDrive(
   vault: VaultDatabase,
   options?: {
     force?: boolean;
+    skipPreflight?: boolean;
     userKey?: string;
     explicitToken?: string | null;
     createBackup?: boolean;
@@ -511,6 +669,7 @@ export async function saveVaultToDrive(
       fileId: cached?.vaultFileId || null,
       hash,
       syncedAt: new Date().toISOString(),
+      revision: cached?.lastRemoteRevision ?? null,
     };
   }
 
@@ -525,7 +684,15 @@ export async function saveVaultToDrive(
     vaultFileId = found?.id || null;
   }
 
-  let uploaded: { id: string };
+  // Preflight check before PATCH to prevent silent overwrite of remote changes
+  if (vaultFileId && !options?.skipPreflight) {
+    const remoteMeta = await preflightDriveVaultRevision(vaultFileId, options?.explicitToken);
+    if (remoteMeta && isDriveRevisionDivergent(folders.lastRemoteRevision, remoteMeta)) {
+      throw new DriveConflictError(remoteMeta, folders.lastRemoteRevision ?? null);
+    }
+  }
+
+  let uploaded: DriveVaultRevisionMeta & { id: string };
   try {
     uploaded = await uploadMultipartToDrive({
       fileName: DRIVE_VAULT_FILENAME,
@@ -536,7 +703,7 @@ export async function saveVaultToDrive(
       explicitToken: options?.explicitToken,
     });
   } catch (err) {
-    if (err instanceof DriveAuthExpiredError) throw err;
+    if (err instanceof DriveAuthExpiredError || err instanceof DriveConflictError) throw err;
     // Cached folder or file may have been deleted in Drive; refresh once and recreate
     folders = await ensureDriveVaultFolders(options?.userKey, options?.explicitToken, true);
     uploaded = await uploadMultipartToDrive({
@@ -549,9 +716,17 @@ export async function saveVaultToDrive(
     });
   }
 
+  const revision: DriveVaultRevisionMeta = {
+    fileId: uploaded.id,
+    modifiedTime: uploaded.modifiedTime,
+    headRevisionId: uploaded.headRevisionId,
+    md5Checksum: uploaded.md5Checksum,
+  };
+
   const nextCache: DriveFolderCache = {
     ...folders,
     vaultFileId: uploaded.id,
+    lastRemoteRevision: revision,
     cachedAt: new Date().toISOString(),
   };
   writeCachedDriveFolders(nextCache, options?.userKey);
@@ -573,6 +748,7 @@ export async function saveVaultToDrive(
     fileId: uploaded.id,
     hash,
     syncedAt: new Date().toISOString(),
+    revision,
   };
 }
 

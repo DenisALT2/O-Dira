@@ -27,6 +27,7 @@ import {
 import type { VaultNote, WorldBibleEntry } from '../types/vault';
 import { useGlobalAudio } from '../contexts/GlobalAudioContext';
 import { AccessibleTooltip } from './ui';
+import { ModuleErrorBoundary } from './ModuleErrorBoundary';
 import { playUiSound } from '../services/uiSoundService';
 
 export type SplitPanePresetId =
@@ -122,7 +123,13 @@ export function SplitViewContainer({
         className="h-full min-w-0 overflow-hidden"
         style={{ width: `${ratio}%` }}
       >
-        {primaryPane}
+        <ModuleErrorBoundary
+          moduleName="Painel Principal"
+          layer="module"
+          resetKeys={[splitEnabled, secondaryPreset]}
+        >
+          {primaryPane}
+        </ModuleErrorBoundary>
       </div>
 
       <div
@@ -183,7 +190,16 @@ export function SplitViewContainer({
           </AccessibleTooltip>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-hidden">{secondaryPane}</div>
+        <div className="flex-1 min-h-0 overflow-hidden">
+          <ModuleErrorBoundary
+            moduleName={`Painel Split (${secondaryPreset})`}
+            layer="module"
+            compact
+            resetKeys={[secondaryPreset]}
+          >
+            {secondaryPane}
+          </ModuleErrorBoundary>
+        </div>
       </div>
     </div>
   );
@@ -653,12 +669,19 @@ export function FloatingPipLayer({
 
           {!win.minimized && (
             <div>
-              {win.id === 'vitrola' && <VitrolaPipBody />}
-              {win.id === 'dice' && <DicePipBody />}
-              {win.id === 'pomodoro' && <PomodoroPipBody />}
-              {win.id === 'reference' && (
-                <ReferencePipBody notes={notes} bibleEntries={bibleEntries} />
-              )}
+              <ModuleErrorBoundary
+                moduleName={win.title}
+                layer="widget"
+                compact
+                resetKeys={[win.id]}
+              >
+                {win.id === 'vitrola' && <VitrolaPipBody />}
+                {win.id === 'dice' && <DicePipBody />}
+                {win.id === 'pomodoro' && <PomodoroPipBody />}
+                {win.id === 'reference' && (
+                  <ReferencePipBody notes={notes} bibleEntries={bibleEntries} />
+                )}
+              </ModuleErrorBoundary>
             </div>
           )}
         </div>

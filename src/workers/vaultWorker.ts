@@ -14,12 +14,33 @@ export interface WorkerSearchDoc {
 export type VaultWorkerRequest =
   | { type: 'INDEX_DOCS'; docs: WorkerSearchDoc[] }
   | { type: 'SEARCH_DOCS'; requestId: number; query: string; limit?: number }
-  | { type: 'SERIALIZE_VAULT'; requestId: number; payload: unknown };
+  | { type: 'SERIALIZE_VAULT'; requestId: number; payload: unknown }
+  | { type: 'OPFS_WRITE_VAULT'; requestId: number; fileName: string; json: string }
+  | { type: 'OPFS_READ_VAULT'; requestId: number; fileName: string }
+  | { type: 'OPFS_WRITE_BINARY'; requestId: number; fileName: string; buffer: ArrayBuffer };
 
 export type VaultWorkerResponse =
   | { type: 'INDEX_READY'; count: number }
   | { type: 'SEARCH_RESULTS'; requestId: number; results: WorkerSearchDoc[] }
-  | { type: 'SERIALIZE_RESULT'; requestId: number; json: string };
+  | { type: 'SERIALIZE_RESULT'; requestId: number; json: string }
+  | { type: 'OPFS_WRITE_RESULT'; requestId: number; ok: boolean; error?: string }
+  | { type: 'OPFS_READ_RESULT'; requestId: number; json: string | null; error?: string }
+  | { type: 'OPFS_BINARY_RESULT'; requestId: number; ok: boolean; buffer?: ArrayBuffer; error?: string };
+
+export const MAX_VAULT_WORKER_POOL = 4;
+
+interface SyncAccessHandleLike {
+  truncate: (newSize: number) => void;
+  write: (buffer: Uint8Array, options?: { at?: number }) => number;
+  read: (buffer: Uint8Array, options?: { at?: number }) => number;
+  getSize: () => number;
+  flush: () => void;
+  close: () => void;
+}
+
+interface OpfsFileHandleWithSync extends FileSystemFileHandle {
+  createSyncAccessHandle?: () => Promise<SyncAccessHandleLike>;
+}
 
 let indexedDocs: WorkerSearchDoc[] = [];
 
@@ -60,5 +81,87 @@ self.onmessage = (ev: MessageEvent<VaultWorkerRequest>) => {
       json,
     };
     self.postMessage(res);
+    return;
+  }
+
+  if (msg.type === 'OPFS_WRITE_VAULT') {
+    void (async () => {
+      try {
+        const root = await navigator.storage.getDirectory();
+        const fileHandle = (await root.getFileHandle(msg.fileName, {
+          create: true,
+        })) as OpfsFileHandleWithSync;
+        if (typeof fileHandle.createSyncAccessHandle === 'function') {
+          const access = await fileHandle.createSyncAccessHandle();
+          try {
+            const bytes = new TextEncoder().encode(msg.json);
+            access.truncate(0);
+            access.write(bytes, { at: 0 });
+            access.flush();
+          } finally {
+            access.close();
+          }
+        } else {
+          const writable = await fileHandle.createWritable();
+          await writable.write(msg.json);
+          await writable.close();
+        }
+        const res: VaultWorkerResponse = {
+          type: 'OPFS_WRITE_RESULT',
+          requestId: msg.requestId,
+          ok: true,
+        };
+        self.postMessage(res);
+      } catch (err) {
+        const res: VaultWorkerResponse = {
+          type: 'OPFS_WRITE_RESULT',
+          requestId: msg.requestId,
+          ok: false,
+          error: err instanceof Error ? err.message : 'OPFS write failed',
+        };
+        self.postMessage(res);
+      }
+    })();
+    return;
+  }
+
+  if (msg.type === 'OPFS_READ_VAULT') {
+    void (async () => {
+      try {
+        const root = await navigator.storage.getDirectory();
+        const fileHandle = (await root.getFileHandle(msg.fileName, {
+          create: false,
+        })) as OpfsFileHandleWithSync;
+        let json: string;
+        if (typeof fileHandle.createSyncAccessHandle === 'function') {
+          const access = await fileHandle.createSyncAccessHandle();
+          try {
+            const size = access.getSize();
+            const buf = new Uint8Array(size);
+            access.read(buf, { at: 0 });
+            json = new TextDecoder().decode(buf);
+          } finally {
+            access.close();
+          }
+        } else {
+          const file = await fileHandle.getFile();
+          json = await file.text();
+        }
+        const res: VaultWorkerResponse = {
+          type: 'OPFS_READ_RESULT',
+          requestId: msg.requestId,
+          json,
+        };
+        self.postMessage(res);
+      } catch (err) {
+        const res: VaultWorkerResponse = {
+          type: 'OPFS_READ_RESULT',
+          requestId: msg.requestId,
+          json: null,
+          error: err instanceof Error ? err.message : 'OPFS read failed',
+        };
+        self.postMessage(res);
+      }
+    })();
   }
 };
