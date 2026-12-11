@@ -342,8 +342,15 @@ export class PolySynthEngine {
 
   private ensureContext(): AudioContext {
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      this.ctx = new AudioCtx();
+      const win = window as unknown as {
+        __odiraSharedAudioCtx?: AudioContext;
+        webkitAudioContext?: typeof AudioContext;
+      };
+      if (!win.__odiraSharedAudioCtx || win.__odiraSharedAudioCtx.state === 'closed') {
+        const AudioCtx = window.AudioContext || win.webkitAudioContext!;
+        win.__odiraSharedAudioCtx = new AudioCtx();
+      }
+      this.ctx = win.__odiraSharedAudioCtx;
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = 0.85;
       this.masterGain.connect(this.ctx.destination);
@@ -352,6 +359,10 @@ export class PolySynthEngine {
       void this.ctx.resume();
     }
     return this.ctx;
+  }
+
+  getContext(): AudioContext {
+    return this.ensureContext();
   }
 
   noteOn(midi: number, velocity: number, params: SynthParams): void {
@@ -370,10 +381,17 @@ export class PolySynthEngine {
     }
   }
 
-  triggerNote(midi: number, velocity: number, durationSec: number, params: SynthParams): void {
+  triggerNote(
+    midi: number,
+    velocity: number,
+    durationSec: number,
+    params: SynthParams,
+    when?: number
+  ): void {
     const ctx = this.ensureContext();
     if (!this.masterGain) return;
-    scheduleVoice(ctx, this.masterGain, midi, velocity, params, ctx.currentTime, durationSec);
+    const startTime = typeof when === 'number' && when >= ctx.currentTime ? when : ctx.currentTime;
+    scheduleVoice(ctx, this.masterGain, midi, velocity, params, startTime, durationSec);
   }
 
   panic(): void {
@@ -385,11 +403,15 @@ export class PolySynthEngine {
 
   dispose(): void {
     this.panic();
-    if (this.ctx) {
-      void this.ctx.close();
-      this.ctx = null;
+    if (this.masterGain) {
+      try {
+        this.masterGain.disconnect();
+      } catch {
+        // ignore
+      }
       this.masterGain = null;
     }
+    this.ctx = null;
   }
 }
 

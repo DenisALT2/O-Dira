@@ -172,10 +172,16 @@ export function PianoRollEditor({
     return new Set(intervals.map((i) => (rootPitchClass + i) % 12));
   }, [scaleId, rootPitchClass]);
 
+  const rafRef = useRef<number | null>(null);
+
   const stopPlayback = useCallback(() => {
     if (playTimerRef.current !== null) {
       window.clearInterval(playTimerRef.current);
       playTimerRef.current = null;
+    }
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
     }
     setIsPlaying(false);
     setPlayheadStep(null);
@@ -187,24 +193,43 @@ export function PianoRollEditor({
       stopPlayback();
       return;
     }
-    setIsPlaying(true);
-    let step = 0;
-    const stepMs = (60 / Math.max(40, Math.min(240, bpm)) / 4) * 1000;
-    const stepSec = stepMs / 1000;
+    const synth = getSynth();
+    const ctx = synth.getContext();
+    void ctx.resume().then(() => {
+      setIsPlaying(true);
+      const LOOKAHEAD_MS = 25;
+      const SCHEDULE_AHEAD_SEC = 0.1;
+      const stepSec = 60 / Math.max(40, Math.min(240, bpm)) / 4;
+      const playbackStartTime = ctx.currentTime + 0.02;
+      let nextStep = 0;
+      let nextNoteTime = playbackStartTime;
 
-    const triggerStep = (currentStep: number) => {
-      setPlayheadStep(currentStep);
-      const due = notesRef.current.filter((n) => n.startStep === currentStep);
-      for (const n of due) {
-        getSynth().triggerNote(n.midi, n.velocity, n.durationSteps * stepSec, paramsRef.current);
-      }
-    };
+      const scheduleStep = (stepIndex: number, when: number) => {
+        const due = notesRef.current.filter((n) => n.startStep === stepIndex);
+        for (const n of due) {
+          synth.triggerNote(n.midi, n.velocity, n.durationSteps * stepSec, paramsRef.current, when);
+        }
+      };
 
-    triggerStep(0);
-    playTimerRef.current = window.setInterval(() => {
-      step = (step + 1) % TOTAL_STEPS;
-      triggerStep(step);
-    }, stepMs);
+      const scheduler = () => {
+        while (nextNoteTime < ctx.currentTime + SCHEDULE_AHEAD_SEC) {
+          scheduleStep(nextStep, nextNoteTime);
+          nextNoteTime += stepSec;
+          nextStep = (nextStep + 1) % TOTAL_STEPS;
+        }
+      };
+
+      scheduler();
+      playTimerRef.current = window.setInterval(scheduler, LOOKAHEAD_MS);
+
+      const updatePlayhead = () => {
+        const elapsed = Math.max(0, ctx.currentTime - playbackStartTime);
+        const currentVisualStep = Math.floor(elapsed / stepSec) % TOTAL_STEPS;
+        setPlayheadStep(currentVisualStep);
+        rafRef.current = requestAnimationFrame(updatePlayhead);
+      };
+      rafRef.current = requestAnimationFrame(updatePlayhead);
+    });
   }, [isPlaying, bpm, stopPlayback, getSynth]);
 
   const handleCellClick = (midi: number, step: number) => {

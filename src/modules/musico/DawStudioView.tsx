@@ -583,18 +583,26 @@ export function DawStudioView({
   };
 
   const timelineWidthPx = useMemo(() => totalBeats * zoomX, [zoomX]);
+  const [midiPopoverOpen, setMidiPopoverOpen] = useState(false);
+  const [addTrackMenuOpen, setAddTrackMenuOpen] = useState(false);
+  const hasArmedMic = useMemo(
+    () => tracks.some((t) => t.kind === 'mic' && t.armed),
+    [tracks]
+  );
 
   return (
-    <div className="flex flex-col gap-2.5 rounded-xl border border-zinc-800 bg-zinc-950/90 p-3 text-zinc-100">
-      <MidiAndVoiceRack mode="daw" onNotify={onNotify} />
-      {/* Transport & Cross-Module Publish Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2">
+    <div className="flex flex-col gap-2 rounded-xl border border-zinc-800 bg-zinc-950/90 p-3 text-zinc-100">
+      {/* Contextual Voice FX only when a Mic track is armed */}
+      {hasArmedMic && <MidiAndVoiceRack mode="rpg" onNotify={onNotify} />}
+
+      {/* Single-row Consolidated Transport Bar */}
+      <div className="relative flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <input
             type="text"
             value={projectTitle}
             onChange={(e) => setProjectTitle(e.target.value)}
-            className="w-40 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs font-semibold text-zinc-100"
+            className="w-36 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs font-semibold text-zinc-100"
             aria-label="Nome do projeto DAW"
           />
 
@@ -622,6 +630,26 @@ export function DawStudioView({
               <Square className="h-4 w-4" />
             </button>
           </AccessibleTooltip>
+
+          <AccessibleTooltip content="Conectar controlador Web MIDI & FM Synth" side="bottom">
+            <button
+              type="button"
+              onClick={() => setMidiPopoverOpen((v) => !v)}
+              className={`rounded-lg border px-2 py-1 text-[11px] font-mono font-semibold transition ${
+                midiPopoverOpen
+                  ? 'border-indigo-400 bg-indigo-500/25 text-indigo-200'
+                  : 'border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
+              }`}
+            >
+              MIDI
+            </button>
+          </AccessibleTooltip>
+
+          {midiPopoverOpen && (
+            <div className="absolute left-0 top-full z-40 mt-2 w-full max-w-2xl rounded-xl border border-zinc-700 bg-zinc-950 p-2 shadow-2xl">
+              <MidiAndVoiceRack mode="daw" onNotify={onNotify} />
+            </div>
+          )}
 
           <AccessibleTooltip content="Gravar Microfone com Count-in" side="bottom">
             <button
@@ -787,48 +815,68 @@ export function DawStudioView({
         </div>
       </div>
 
-      {/* Add Track & Vertical Zoom Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-zinc-400">Adicionar Faixa:</span>
-          <button type="button" onClick={() => addTrack('synth')} className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 hover:bg-zinc-800">
-            <Plus className="h-3 w-3 text-indigo-400" /> Synth/MIDI
-          </button>
-          <button type="button" onClick={() => addTrack('drum')} className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 hover:bg-zinc-800">
-            <Plus className="h-3 w-3 text-emerald-400" /> Drum/Beat
-          </button>
-          <button type="button" onClick={() => addTrack('audio')} className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 hover:bg-zinc-800">
-            <Plus className="h-3 w-3 text-amber-400" /> Audio/Sample
-          </button>
-          <button type="button" onClick={() => addTrack('mic')} className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 hover:bg-zinc-800">
-            <Mic className="h-3 w-3 text-pink-400" /> Mic
-          </button>
-        </div>
-        <div className="flex items-center gap-2 text-zinc-400">
-          <label className="flex items-center gap-1">
-            Altura
-            <input
-              type="range"
-              min={52}
-              max={96}
-              value={trackHeight}
-              onChange={(e) => setTrackHeight(Number(e.target.value))}
-              className="w-16 accent-indigo-500"
-            />
-          </label>
-          <span className="font-mono text-emerald-400">
-            Beat {(playheadBeat + 1).toFixed(1)}
-          </span>
-        </div>
-      </div>
-
       {/* Multi-Track Timeline */}
       <div className="overflow-auto rounded-lg border border-zinc-800 bg-zinc-950">
         <div className="min-w-[820px]">
           {/* Measure Ruler + Loop Bar */}
           <div className="flex border-b border-zinc-800 bg-zinc-900/70">
-            <div className="w-56 shrink-0 border-r border-zinc-800 px-2 py-1 text-[10px] font-semibold text-zinc-400">
-              FAIXAS ({tracks.length})
+            <div className="relative flex w-56 shrink-0 items-center justify-between border-r border-zinc-800 px-2 py-1 text-[10px] font-semibold text-zinc-400">
+              <span>FAIXAS ({tracks.length})</span>
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono text-emerald-400">
+                  B{(playheadBeat + 1).toFixed(1)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAddTrackMenuOpen((v) => !v)}
+                  className="inline-flex items-center gap-0.5 rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-bold text-indigo-200 hover:bg-indigo-500/35"
+                >
+                  <Plus className="h-3 w-3" /> Nova Faixa
+                </button>
+              </div>
+              {addTrackMenuOpen && (
+                <div className="absolute right-1 top-full z-40 mt-1 w-40 rounded-lg border border-zinc-700 bg-zinc-950 p-1 shadow-xl space-y-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => { addTrack('synth'); setAddTrackMenuOpen(false); }}
+                    className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left hover:bg-zinc-800 text-zinc-200"
+                  >
+                    <Plus className="h-3 w-3 text-indigo-400" /> Synth / MIDI
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { addTrack('drum'); setAddTrackMenuOpen(false); }}
+                    className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left hover:bg-zinc-800 text-zinc-200"
+                  >
+                    <Plus className="h-3 w-3 text-emerald-400" /> Drum / Beat
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { addTrack('audio'); setAddTrackMenuOpen(false); }}
+                    className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left hover:bg-zinc-800 text-zinc-200"
+                  >
+                    <Plus className="h-3 w-3 text-amber-400" /> Audio / Sample
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { addTrack('mic'); setAddTrackMenuOpen(false); }}
+                    className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left hover:bg-zinc-800 text-zinc-200"
+                  >
+                    <Mic className="h-3 w-3 text-pink-400" /> Voz / Microfone
+                  </button>
+                  <div className="border-t border-zinc-800 pt-1 px-2 flex items-center justify-between text-[10px] text-zinc-400">
+                    <span>Altura</span>
+                    <input
+                      type="range"
+                      min={52}
+                      max={96}
+                      value={trackHeight}
+                      onChange={(e) => setTrackHeight(Number(e.target.value))}
+                      className="w-16 accent-indigo-500"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
             <div
               className="relative h-7 select-none"
