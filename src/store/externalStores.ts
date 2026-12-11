@@ -42,7 +42,7 @@ export function useExternalStore<T>(store: ExternalStore<T>): T {
 }
 
 /* ============================================================================
- * HIGH-FREQUENCY SLICES (Audio Clock, VTT/MoodBoard Drag, Mastery Counters)
+ * HIGH-FREQUENCY SLICES (Audio Clock, VTT/MoodBoard Drag)
  * ============================================================================ */
 
 export interface AudioClockSnapshot {
@@ -69,18 +69,6 @@ export const canvasDragStore = createExternalStore<CanvasDragSnapshot>({
   x: 0,
   y: 0,
   surface: null,
-});
-
-export interface MasteryCountersSnapshot {
-  totalXp: number;
-  completedModules: number;
-  streakDays: number;
-}
-
-export const masteryCounterStore = createExternalStore<MasteryCountersSnapshot>({
-  totalXp: 0,
-  completedModules: 0,
-  streakDays: 0,
 });
 
 /**

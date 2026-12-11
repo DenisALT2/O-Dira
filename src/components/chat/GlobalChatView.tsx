@@ -44,7 +44,6 @@ const CASUAL_GAMES_FOR_CHAT: Array<{ id: CasualGameId; label: string; desc: stri
   { id: 'arkanyamon', label: 'Arkanyamon', desc: 'Duelo de cartas e essências' },
   { id: 'minecraft', label: 'Minecraft 3D', desc: 'Sandbox voxel 3D criativo' },
   { id: 'fogo_agua', label: 'Fogo & Água', desc: 'Templo cooperativo de 5 fases' },
-  { id: 'playground', label: 'Sandbox Ragdoll', desc: 'Laboratório físico de bonecos e explosões' },
   { id: 'vizinho', label: 'Portaria D.D.D.', desc: 'Detecte doppelgängers na portaria' },
   { id: 'pocket_monsters', label: 'Pocket Routes', desc: 'Rotas, grama alta, captura e ginásio' },
   { id: 'xadrez', label: 'Xadrez', desc: 'Partida estratégica clássica' },

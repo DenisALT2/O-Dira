@@ -57,7 +57,6 @@ const ALL_CASUAL_GAMES: Array<{ id: CasualGameId; label: string; meta: string }>
   { id: 'pocket_monsters', label: 'Pocket Routes (Kanto 151)', meta: 'Rotas, capturas e evoluções' },
   { id: 'fogo_agua', label: 'Fogo & Água', meta: 'Templo Elemental cooperativo' },
   { id: 'minecraft', label: 'Minecraft 3D', meta: 'Sandbox voxel 3D' },
-  { id: 'playground', label: 'Sandbox Ragdoll', meta: 'Física 2D com bonecos' },
   { id: 'vizinho', label: 'Portaria D.D.D.', meta: 'Inspeção de doppelgängers' },
   { id: 'xadrez', label: 'Xadrez', meta: 'Partida clássica completa' },
   { id: 'snake', label: 'Snake Game', meta: 'Arcade 60 FPS' },

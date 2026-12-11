@@ -64,7 +64,6 @@ import { DawStudioView, type DawIncomingClip } from '../../modules/musico/DawStu
 import { PianoRollEditor } from '../../modules/musico/PianoRollEditor';
 import { SequencerView } from '../../modules/musico/SequencerView';
 import { AudioEffectsRack } from '../../modules/musico/AudioEffectsRack';
-import { SoundCraftView } from '../../modules/musico/SoundCraftView';
 import {
   fetchPlaylistAsVinyl,
   fetchSavedAlbums,
@@ -90,10 +89,10 @@ interface MusicModuleViewProps {
   onMajorChange?: () => void;
 }
 
-type StudioSubView = 'daw' | 'pianoroll' | 'sequencer' | 'effects' | 'soundcraft';
+type StudioSubView = 'daw' | 'pianoroll' | 'sequencer' | 'effects';
 
 const MUSIC_TABS: Array<{ id: MusicSubTool; label: string; desc: string; icon: typeof AudioLines }> = [
-  { id: 'estudio', label: 'Estúdio', desc: 'DAW, Piano-Roll, Sequenciador, Efeitos e SoundCraft.', icon: AudioLines },
+  { id: 'estudio', label: 'Estúdio', desc: 'DAW, Piano-Roll, Sequenciador e Efeitos.', icon: AudioLines },
   { id: 'albuns', label: 'Vitrola & Vinis', desc: 'Vitrola interativa, discos de vinil e áudios offline.', icon: Disc3 },
   { id: 'streaming', label: 'Spotify Premium', desc: 'Conexão PKCE oficial sem iframe.', icon: Music2 },
   { id: 'banco_sfx', label: 'Banco SFX Online', desc: 'Efeitos procedurais e portais CC0.', icon: Wand2 },
@@ -672,7 +671,6 @@ export function MusicModuleView({
                 { id: 'pianoroll', label: 'Piano-Roll & Synth', icon: Music2 },
                 { id: 'sequencer', label: 'Sequenciador (Drum)', icon: Radio },
                 { id: 'effects', label: 'Efeitos & Master DSP', icon: Sliders },
-                { id: 'soundcraft', label: 'SoundCraft & SFX', icon: Wand2 },
               ] as const
             ).map((sub) => {
               const Icon = sub.icon;
@@ -735,12 +733,6 @@ export function MusicModuleView({
 
           {studioView === 'effects' && <AudioEffectsRack />}
 
-          {studioView === 'soundcraft' && (
-            <SoundCraftView
-              onSaveSfx={(p) => void handleSaveSfxToLibrary(p)}
-              onNotify={onNotify}
-            />
-          )}
         </div>
       )}
 

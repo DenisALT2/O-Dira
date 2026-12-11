@@ -35,7 +35,6 @@ import {
   renderHeadgear,
   type AccRenderCtx,
 } from './avatarAccessories';
-import { renderFullBodyLower } from './avatarFullBody';
 
 interface AvatarSvgProps {
   config: CharacterAvatarConfig;
@@ -68,7 +67,6 @@ const AVATAR_ANCHORS = {
   headPivotY: 104,
   bodyPivotY: 186,
   bustViewBox: '32 16 256 256',
-  fullBodyViewBox: '0 0 320 640',
   cartoonStrokeWidth: 1.75,
 } as const;
 
@@ -2218,8 +2216,7 @@ export function AvatarSvg({
     }
   };
 
-  const isFullBody = Boolean(c.fullBody);
-  const camCy = isFullBody ? 320 : 144;
+  const camCy = 144;
 
   // Camera + pose transform chain
   const cameraTransform = [
@@ -2271,7 +2268,7 @@ export function AvatarSvg({
   return (
     <svg
       ref={svgRef}
-      viewBox={isFullBody ? AVATAR_ANCHORS.fullBodyViewBox : AVATAR_ANCHORS.bustViewBox}
+      viewBox={AVATAR_ANCHORS.bustViewBox}
       xmlns="http://www.w3.org/2000/svg"
       className={className}
       role="img"
@@ -2356,11 +2353,8 @@ export function AvatarSvg({
         </clipPath>
       </defs>
 
-      <g clipPath={!isFullBody && isCircleFrame ? `url(#clipCircle_${uid})` : undefined}>
+      <g clipPath={isCircleFrame ? `url(#clipCircle_${uid})` : undefined}>
         {/* 1. Atmospheric backdrop */}
-        {isFullBody && !transparent && (
-          <rect x="0" y="0" width="320" height="640" fill={`url(#bgGrad_${uid})`} />
-        )}
         {renderBackdrop(accCtx, transparent)}
 
         {/* 2. Character camera & pose root */}
@@ -2376,12 +2370,6 @@ export function AvatarSvg({
               </g>
             </g>
 
-            {/* Full-body lower torso, arms, fingered hands, legs & footwear when enabled */}
-            {isFullBody && (
-              <g transform={bodyScaleTransform}>
-                {renderFullBodyLower({ c, sw, uid })}
-              </g>
-            )}
 
             {/* Neck, collarbone, torso, outfit, necklace & collar */}
             <g transform={bodyScaleTransform}>

@@ -1084,7 +1084,7 @@ export function VisualNewView({
             <button
               type="button"
               onClick={() => setMode('personagem')}
-              title={`Criador de Personagem de Corpo Inteiro (${totalAvatarOpts}+ opções)`}
+              title={`Criador de Personagem SVG (${totalAvatarOpts}+ opções)`}
               aria-label={`Personagem (${totalAvatarOpts}+ opções)`}
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium ${
                 mode === 'personagem'

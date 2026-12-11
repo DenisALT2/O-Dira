@@ -13,10 +13,10 @@ export function renderBackdrop(ctx: AccRenderCtx, transparent: boolean) {
   const { c, uid } = ctx;
   if (transparent || c.backdrop === 'transparente') return null;
 
-  const bx = c.fullBody ? 0 : 32;
-  const by = c.fullBody ? 0 : 16;
-  const bw = c.fullBody ? 320 : 256;
-  const bh = c.fullBody ? 640 : 256;
+  const bx = 32;
+  const by = 16;
+  const bw = 256;
+  const bh = 256;
   const cx = bx + bw / 2; // 160
   const cy = by + bh / 2;
   const sx = bw / 400;
@@ -61,7 +61,7 @@ export function renderBackdrop(ctx: AccRenderCtx, transparent: boolean) {
         </g>
       )}
       {c.backdrop === 'lua_cheia' && (
-        <g transform={`translate(${cx},${by + bh * (c.fullBody ? 0.28 : 0.44)}) scale(${sx})`}>
+        <g transform={`translate(${cx},${by + bh * 0.44}) scale(${sx})`}>
           <circle cx="0" cy="0" r="144" fill="#fef3c7" opacity="0.12" filter={`url(#softBlur_${uid})`} />
           <circle cx="0" cy="0" r="102" fill="#f7eed2" opacity="0.9" />
           <circle cx="-34" cy="-28" r="22" fill="#d9cca8" opacity="0.38" />
@@ -153,7 +153,7 @@ export function renderBackdrop(ctx: AccRenderCtx, transparent: boolean) {
           {Array.from({ length: 11 }, (_, i) => (
             <line key={`vx${i}`} x1={bx + i * (bw / 10)} y1={by} x2={bx + i * (bw / 10)} y2={by + bh} />
           ))}
-          {Array.from({ length: c.fullBody ? 21 : 11 }, (_, i) => (
+          {Array.from({ length: 11 }, (_, i) => (
             <line key={`hz${i}`} x1={bx} y1={by + i * (bw / 10)} x2={bx + bw} y2={by + i * (bw / 10)} />
           ))}
         </g>
@@ -176,7 +176,7 @@ export function renderBackdrop(ctx: AccRenderCtx, transparent: boolean) {
       )}
       {c.backdrop === 'xadrez' && (
         <g fill="#ffffff" opacity="0.05">
-          {Array.from({ length: c.fullBody ? 20 : 8 }, (_, r) =>
+          {Array.from({ length: 8 }, (_, r) =>
             Array.from({ length: 8 }, (_, col) =>
               (r + col) % 2 === 0 ? (
                 <rect
@@ -617,10 +617,10 @@ export function renderHeadgear(ctx: AccRenderCtx) {
 /** Atmospheric foreground effects fitting both 320×640 full-body and 256×256 bust frames */
 export function renderEffect(ctx: AccRenderCtx) {
   const { c, uid } = ctx;
-  const bx = c.fullBody ? 0 : 32;
-  const by = c.fullBody ? 0 : 16;
-  const bw = c.fullBody ? 320 : 256;
-  const bh = c.fullBody ? 640 : 256;
+  const bx = 32;
+  const by = 16;
+  const bw = 256;
+  const bh = 256;
   const sx = bw / 400;
   const sy = bh / 400;
 
@@ -749,12 +749,12 @@ export function renderEffect(ctx: AccRenderCtx) {
 /** Portrait frames, speech bubbles, and nameplates aligned to unified viewBox bounds */
 export function renderFrameAndText(ctx: AccRenderCtx) {
   const { c, name } = ctx;
-  const bx = c.fullBody ? 0 : 32;
-  const by = c.fullBody ? 0 : 16;
-  const bw = c.fullBody ? 320 : 256;
-  const bh = c.fullBody ? 640 : 256;
+  const bx = 32;
+  const by = 16;
+  const bw = 256;
+  const bh = 256;
   const cx = bx + bw / 2; // 160
-  const cy = by + bh / 2; // 320 fullBody, 144 bust
+  const cy = by + bh / 2; // 144 bust
 
   return (
     <g pointerEvents="none">
@@ -809,35 +809,23 @@ export function renderFrameAndText(ctx: AccRenderCtx) {
           <path d={`M${bx + bw - 36},${by + bh - 11} L${bx + bw - 11},${by + bh - 11} L${bx + bw - 11},${by + bh - 36}`} />
         </g>
       )}
-      {c.frame === 'moldura_rpg' && !c.fullBody && (
+      {c.frame === 'moldura_rpg' && (
         <g fill="none">
           <circle cx={cx} cy={cy} r="120" stroke="#1e2432" strokeWidth="12" />
           <circle cx={cx} cy={cy} r="122" stroke="#d4ad55" strokeWidth="2.2" />
           <circle cx={cx} cy={cy} r="113" stroke="#d4ad55" strokeWidth="1.2" opacity="0.8" />
         </g>
       )}
-      {c.frame === 'moldura_rpg' && c.fullBody && (
-        <g fill="none">
-          <rect x={bx + 8} y={by + 8} width={bw - 16} height={bh - 16} rx="14" stroke="#1e2432" strokeWidth="10" />
-          <rect x={bx + 8} y={by + 8} width={bw - 16} height={bh - 16} rx="14" stroke="#d4ad55" strokeWidth="2.2" />
-          <rect x={bx + 14} y={by + 14} width={bw - 28} height={bh - 28} rx="9" stroke="#d4ad55" strokeWidth="1" opacity="0.75" />
-        </g>
-      )}
-      {c.frame === 'circular' && !c.fullBody && (
+      {c.frame === 'circular' && (
         <g fill="none">
           <circle cx={cx} cy={cy} r="118" stroke="#d4ad55" strokeWidth="2.4" opacity="0.85" />
           <circle cx={cx} cy={cy} r="113" stroke="#ffffff" strokeOpacity="0.3" strokeWidth="0.9" />
         </g>
       )}
-      {c.frame === 'circular' && c.fullBody && (
-        <g fill="none">
-          <rect x={bx + 10} y={by + 10} width={bw - 20} height={bh - 20} rx="150" stroke="#d4ad55" strokeWidth="2.4" opacity="0.85" />
-        </g>
-      )}
       {c.frame === 'cinema' && (
         <g fill="#050608">
-          <rect x={bx} y={by} width={bw} height={c.fullBody ? 28 : 22} />
-          <rect x={bx} y={by + bh - (c.fullBody ? 28 : 22)} width={bw} height={c.fullBody ? 28 : 22} />
+          <rect x={bx} y={by} width={bw} height={22} />
+          <rect x={bx} y={by + bh - 22} width={bw} height={22} />
         </g>
       )}
       {c.frame === 'hq' && (

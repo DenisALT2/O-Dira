@@ -13,13 +13,11 @@ import {
   Grid3X3,
   Heart,
   Home,
-  Loader2,
   MessageCircle,
   Music,
   ScanEye,
   Shield,
   Sparkles,
-  Target,
   Trophy,
   X,
   Zap,
@@ -30,8 +28,6 @@ import type {
   CasualWorkspaceData,
 } from '../../types/vault';
 import { resolveUnlockedDinoSkins } from '../../utils/casualGamesLogic';
-import { generateAiJson, useAiAvailability } from '../../services/aiService';
-import { parseDailyChallengeJson, type ParsedDailyChallenge } from '../../utils/aiJsonLogic';
 import { AccessibleTooltip } from '../ui';
 import { ModuleErrorBoundary } from '../ModuleErrorBoundary';
 import { useCustomization } from '../CustomizationProvider';
@@ -50,9 +46,6 @@ const MinecraftGame = lazy(() =>
 );
 const FireWaterGame = lazy(() =>
   import('./FireWaterGame').then((m) => ({ default: m.FireWaterGame }))
-);
-const RagdollPlaygroundGame = lazy(() =>
-  import('./RagdollPlaygroundGame').then((m) => ({ default: m.RagdollPlaygroundGame }))
 );
 const NotMyNeighborGame = lazy(() =>
   import('./NotMyNeighborGame').then((m) => ({ default: m.NotMyNeighborGame }))
@@ -93,11 +86,6 @@ const SoulBattleGamePanel = lazy(() =>
 const AlchemyGamePanel = lazy(() =>
   import('../../modules/casual/games/AlchemyGame').then((m) => ({
     default: m.AlchemyGamePanel,
-  }))
-);
-const GarticGamePanel = lazy(() =>
-  import('../../modules/casual/games/GarticGame').then((m) => ({
-    default: m.GarticGamePanel,
   }))
 );
 
@@ -164,15 +152,6 @@ const GAME_LIST: CasualGameMeta[] = [
     getRecordLabel: (d) => `Recorde: ${d.highScores.minecraftBlocksPlaced || 0} blocos`,
   },
   // Arcade, Estratégia & Tabuleiro (5 a 14)
-  {
-    id: 'playground',
-    label: 'Sandbox Ragdoll',
-    tier: 'arcade',
-    desc: 'Laboratório físico 2D com bonecos articulados, objetos e explosões.',
-    accent: '#06B6D4',
-    icon: FlaskConical,
-    getRecordLabel: (d) => `${d.highScores.playgroundInteractions || 0} interações`,
-  },
   {
     id: 'vizinho',
     label: 'Portaria D.D.D.',
@@ -288,15 +267,6 @@ const GAME_LIST: CasualGameMeta[] = [
     icon: FlaskConical,
     getRecordLabel: (d) => `${d.highScores.alchemyPotionsBrewed || 0} poções`,
   },
-  {
-    id: 'gartic',
-    label: 'Gartic · Desenho',
-    tier: 'arcade',
-    desc: 'Desenho rápido de 45s com palpite ao vivo da IA ou Modo Amigos.',
-    accent: '#38BDF8',
-    icon: Brush,
-    getRecordLabel: (d) => `${d.highScores.garticWins || 0} vitórias`,
-  },
 ];
 
 export function CasualGamesView({
@@ -314,10 +284,6 @@ export function CasualGamesView({
   const customization = useCustomization();
   const showDesc = Boolean(customization?.settings.chrome.showCardDescriptions);
   const [showHub, setShowHub] = useState(false);
-  const { available: aiAvailable } = useAiAvailability();
-  const [dailyChallenge, setDailyChallenge] = useState<ParsedDailyChallenge | null>(null);
-  const [challengeLoading, setChallengeLoading] = useState(false);
-  const [challengeError, setChallengeError] = useState<string | null>(null);
   const activeGameMeta = GAME_LIST.find((g) => g.id === activeGame) || GAME_LIST[0];
   const destaques = GAME_LIST.filter((g) => g.tier === 'destaque');
   const arcadeGames = GAME_LIST.filter((g) => g.tier === 'arcade');
@@ -327,37 +293,6 @@ export function CasualGamesView({
     setShowHub(false);
   };
 
-  const handleGenerateDailyChallenge = async () => {
-    if (!aiAvailable || challengeLoading) return;
-    setChallengeLoading(true);
-    setChallengeError(null);
-    try {
-      const catalog = GAME_LIST.map((g) => `${g.id} (${g.label})`).join(', ');
-      const prompt = [
-        `Crie 1 Desafio do Dia criativo e curto para a Sala de Jogos.`,
-        `Escolha um gameId exatamente desta lista: ${catalog}.`,
-        `Responda APENAS JSON válido: {"gameId":"...","title":"título curto","goal":"meta clara em 1 frase","twist":"restrição divertida em 1 frase"}`,
-      ].join('\n');
-      const res = await generateAiJson(
-        {
-          prompt,
-          systemPrompt: 'Você cria missões curtas e divertidas para jogos casuais em português.',
-          temperature: 0.75,
-          maxOutputTokens: 200,
-        },
-        (raw) => parseDailyChallengeJson(raw, GAME_LIST.map((g) => g.id))
-      );
-      if (!res.data) {
-        setChallengeError('Não foi possível gerar o desafio agora.');
-      } else {
-        setDailyChallenge(res.data);
-      }
-    } catch (err) {
-      setChallengeError(err instanceof Error ? err.message : 'Erro ao gerar desafio.');
-    } finally {
-      setChallengeLoading(false);
-    }
-  };
 
   return (
     <div className="flex flex-col h-full bg-transparent">
@@ -445,33 +380,6 @@ export function CasualGamesView({
                 Sala de Jogos · Casual
               </h2>
               <div className="flex items-center gap-2 flex-wrap">
-                <AccessibleTooltip
-                  title="Desafio do Dia (IA)"
-                  content={
-                    aiAvailable
-                      ? 'Gera uma meta personalizada pré-jogo com Gemma 3.'
-                      : 'Requer GEMINI_API_KEY configurada nos Segredos do servidor.'
-                  }
-                  side="bottom"
-                >
-                  <button
-                    type="button"
-                    disabled={!aiAvailable || challengeLoading}
-                    onClick={() => void handleGenerateDailyChallenge()}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border whitespace-nowrap shrink-0 transition-colors ${
-                      !aiAvailable
-                        ? 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] opacity-55 cursor-not-allowed'
-                        : 'border-amber-400/50 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 cursor-pointer'
-                    }`}
-                  >
-                    {challengeLoading ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Target className="w-3.5 h-3.5" />
-                    )}
-                    <span>Desafio do Dia (IA)</span>
-                  </button>
-                </AccessibleTooltip>
                 <button
                   type="button"
                   onClick={() => setShowHub(false)}
@@ -482,52 +390,7 @@ export function CasualGamesView({
               </div>
             </div>
 
-            {challengeError && (
-              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-rose-500/40 bg-rose-500/10 text-xs text-rose-200">
-                <span>{challengeError}</span>
-                <button
-                  type="button"
-                  onClick={() => setChallengeError(null)}
-                  className="p-1 text-rose-300 hover:text-white cursor-pointer"
-                  aria-label="Fechar aviso"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
 
-            {dailyChallenge && (
-              <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-amber-400/40 bg-[var(--cg-surface)]">
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
-                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{dailyChallenge.title}</span>
-                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-200">
-                      {GAME_LIST.find((g) => g.id === dailyChallenge.gameId)?.label ?? dailyChallenge.gameId}
-                    </span>
-                  </div>
-                  <p className="text-xs text-[var(--cg-ink)]">{dailyChallenge.goal}</p>
-                  <p className="text-[11px] text-[var(--cg-ink-muted)]">{dailyChallenge.twist}</p>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => openGame(dailyChallenge.gameId as CasualGameId)}
-                    className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold whitespace-nowrap cursor-pointer"
-                  >
-                    Jogar Agora
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDailyChallenge(null)}
-                    className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
-                    aria-label="Fechar desafio"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            )}
 
             <section className="space-y-2.5">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
@@ -619,23 +482,6 @@ export function CasualGamesView({
           </div>
         ) : (
           <div className="h-full flex flex-col min-h-0">
-            {dailyChallenge && dailyChallenge.gameId === activeGame && (
-              <div className="flex items-center justify-between gap-2 px-3 py-1 bg-amber-500/10 border-b border-amber-400/25 text-[11px] text-amber-200 shrink-0">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <Target className="w-3 h-3 text-amber-300 shrink-0" />
-                  <span className="font-semibold truncate">{dailyChallenge.title}:</span>
-                  <span className="truncate">{dailyChallenge.goal}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setDailyChallenge(null)}
-                  className="p-0.5 text-amber-300 hover:text-white shrink-0 cursor-pointer"
-                  aria-label="Dispensar desafio"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              </div>
-            )}
             <div className="flex-1 min-h-0">
               <ModuleErrorBoundary
                 moduleName={activeGameMeta.label}
@@ -693,23 +539,6 @@ export function CasualGamesView({
                   }));
                   onNotify(`Fase ${cleared} do Templo Fogo & Água concluída!`);
                 }}
-              />
-            )}
-            {activeGame === 'playground' && (
-              <RagdollPlaygroundGame
-                bestInteractions={data.highScores.playgroundInteractions || 0}
-                onRecordInteractions={(count) =>
-                  onUpdateCasual((prev) => ({
-                    ...prev,
-                    highScores: {
-                      ...prev.highScores,
-                      playgroundInteractions: Math.max(
-                        prev.highScores.playgroundInteractions || 0,
-                        count
-                      ),
-                    },
-                  }))
-                }
               />
             )}
             {activeGame === 'vizinho' && (
@@ -931,22 +760,6 @@ export function CasualGamesView({
                     },
                   }))
                 }
-                onNotify={onNotify}
-              />
-            )}
-            {activeGame === 'gartic' && (
-              <GarticGamePanel
-                wins={data.highScores.garticWins || 0}
-                onWin={() =>
-                  onUpdateCasual((prev) => ({
-                    ...prev,
-                    highScores: {
-                      ...prev.highScores,
-                      garticWins: (prev.highScores.garticWins || 0) + 1,
-                    },
-                  }))
-                }
-                onInviteFriend={onInviteFriend ? () => onInviteFriend('gartic') : undefined}
                 onNotify={onNotify}
               />
             )}

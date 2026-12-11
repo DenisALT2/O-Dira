@@ -34,9 +34,7 @@ import {
   AVATAR_AGE_DETAILS,
   AVATAR_BACKDROPS,
   AVATAR_BACK_ACCESSORIES,
-  AVATAR_BODY_POSES,
   AVATAR_BODY_TYPES,
-  AVATAR_BOTTOM_OUTFITS,
   AVATAR_COLLARS,
   AVATAR_EARRINGS,
   AVATAR_EARS,
@@ -66,7 +64,6 @@ import {
   AVATAR_POSES,
   AVATAR_PUPILS,
   AVATAR_RENDER_STYLES,
-  AVATAR_SHOES,
   AVATAR_STYLE_PRESETS,
   countTotalAvatarOptions,
   createDefaultAvatarConfig,
@@ -744,40 +741,12 @@ export function CharacterStudioView({
           )}
         </div>
 
-        {/* Portrait / Full-Body Preview Stage */}
+        {/* Portrait Preview Stage */}
         <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-5 gap-3 min-h-[280px]">
           <div className="flex items-center gap-1 p-1 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)]">
-            <button
-              type="button"
-              onClick={() => patch({ fullBody: false })}
-              className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
-                !config.fullBody
-                  ? 'bg-[var(--cg-accent)] text-white'
-                  : 'text-[var(--cg-ink-muted)] hover:text-white'
-              }`}
-            >
+            <span className="px-3 py-1 rounded-md text-xs font-medium bg-[var(--cg-accent)] text-white">
               Retrato (Busto)
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                patch({
-                  fullBody: true,
-                  bottomOutfit: config.bottomOutfit || 'calca_reta',
-                  bottomColor: config.bottomColor || '#1e2433',
-                  shoes: config.shoes || 'botas',
-                  shoesColor: config.shoesColor || '#14171f',
-                  bodyPose: config.bodyPose || 'padrao',
-                })
-              }
-              className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
-                config.fullBody
-                  ? 'bg-[var(--cg-accent)] text-white'
-                  : 'text-[var(--cg-ink-muted)] hover:text-white'
-              }`}
-            >
-              Corpo Inteiro
-            </button>
+            </span>
             <button
               type="button"
               onClick={() => setStageOpen(true)}
@@ -789,9 +758,7 @@ export function CharacterStudioView({
             </button>
           </div>
           <div
-            className={`w-full ${
-              config.fullBody ? 'max-w-[230px] aspect-[1/2]' : 'max-w-[380px] aspect-square'
-            } rounded-2xl overflow-hidden border border-[var(--cg-border)] shadow-2xl relative ${
+            className={`w-full max-w-[380px] aspect-square rounded-2xl overflow-hidden border border-[var(--cg-border)] shadow-2xl relative ${
               isTransparent
                 ? 'bg-[repeating-conic-gradient(#1f2430_0%_25%,#141821_0%_50%)] bg-[length:16px_16px]'
                 : 'bg-[var(--cg-bg)]'
@@ -1151,71 +1118,6 @@ export function CharacterStudioView({
                 onChange={(v) => patch({ bodyType: v as CharacterAvatarConfig['bodyType'] })}
                 columns={4}
               />
-              {config.fullBody && (
-                <div className="p-3.5 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-border)] space-y-4">
-                  <div className="text-xs font-semibold text-[var(--cg-accent-text)]">
-                    Corpo Inteiro — Parte Inferior & Calçados
-                  </div>
-                  <OptionSection
-                    title="Pose do corpo"
-                    options={AVATAR_BODY_POSES}
-                    value={config.bodyPose || 'padrao'}
-                    onChange={(v) => patch({ bodyPose: v as CharacterAvatarConfig['bodyPose'] })}
-                    columns={3}
-                  />
-                  <OptionSection
-                    title="Parte inferior"
-                    options={AVATAR_BOTTOM_OUTFITS}
-                    value={config.bottomOutfit || 'calca_reta'}
-                    onChange={(v) => patch({ bottomOutfit: v })}
-                    columns={4}
-                  />
-                  <div className="grid grid-cols-2 gap-3">
-                    <label className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-xs text-[var(--cg-ink-muted)]">
-                      <span>Cor inferior</span>
-                      <input
-                        type="color"
-                        value={config.bottomColor || '#1e2433'}
-                        onChange={(e) => patch({ bottomColor: e.target.value })}
-                        className="w-6 h-5 bg-transparent border-0 cursor-pointer"
-                      />
-                    </label>
-                    <label className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-xs text-[var(--cg-ink-muted)]">
-                      <span>Cor calçado</span>
-                      <input
-                        type="color"
-                        value={config.shoesColor || '#14171f'}
-                        onChange={(e) => patch({ shoesColor: e.target.value })}
-                        className="w-6 h-5 bg-transparent border-0 cursor-pointer"
-                      />
-                    </label>
-                  </div>
-                  <OptionSection
-                    title="Calçados"
-                    options={AVATAR_SHOES}
-                    value={config.shoes || 'botas'}
-                    onChange={(v) => patch({ shoes: v })}
-                    columns={3}
-                  />
-                  <label className="block space-y-1">
-                    <div className="flex items-center justify-between text-[11px] text-[var(--cg-ink-muted)]">
-                      <span>Altura das pernas</span>
-                      <span className="font-mono tabular-nums">
-                        {Math.round((config.legHeight ?? 1) * 100)}%
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0.86}
-                      max={1.16}
-                      step={0.02}
-                      value={config.legHeight ?? 1}
-                      onChange={(e) => patch({ legHeight: Number(e.target.value) })}
-                      className="w-full accent-[var(--cg-accent)]"
-                    />
-                  </label>
-                </div>
-              )}
               <OptionSection
                 title="Pose"
                 options={AVATAR_POSES}

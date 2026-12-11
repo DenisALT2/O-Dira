@@ -39,7 +39,7 @@ export function renderBackAccessory(ctx: OutfitRenderCtx) {
   const mat = makeMat(col, c.outlineColor);
   const cx = 160;
   const shY = 178;
-  const hipY = c.fullBody ? 296 : 248;
+  const hipY = 248;
 
   switch (c.backAccessory) {
     case 'circulo_magico':
@@ -258,16 +258,16 @@ export function renderBackAccessory(ctx: OutfitRenderCtx) {
       );
     case 'capa_esvoacante': {
       // Full-length flowing cape reaching down to calves (y=545) in fullBody, never cut at waist!
-      const botY = c.fullBody ? 548 : 288;
-      const spreadX = c.fullBody ? 114 : 112;
+      const botY = 288;
+      const spreadX = 112;
       return (
         <g stroke={mat.ink} strokeWidth={sw * 0.85} strokeLinejoin="round">
           <path
-            d={`M${cx - 56},${shY - 4} C${cx - 88},${shY + 34} ${cx - spreadX},${c.fullBody ? 380 : 230} ${cx - spreadX + 4},${botY} Q${cx - 48},${botY - 16} ${cx},${botY + 12} Q${cx + 48},${botY - 16} ${cx + spreadX - 4},${botY} C${cx + spreadX},${c.fullBody ? 380 : 230} ${cx + 88},${shY + 34} ${cx + 56},${shY - 4} Z`}
+            d={`M${cx - 56},${shY - 4} C${cx - 88},${shY + 34} ${cx - spreadX},230 ${cx - spreadX + 4},${botY} Q${cx - 48},${botY - 16} ${cx},${botY + 12} Q${cx + 48},${botY - 16} ${cx + spreadX - 4},${botY} C${cx + spreadX},230 ${cx + 88},${shY + 34} ${cx + 56},${shY - 4} Z`}
             fill={mat.shade}
           />
           <path
-            d={`M${cx - 64},${shY + 18} C${cx - 82},${c.fullBody ? 320 : 230} ${cx - 84},${botY - 60} ${cx - 78},${botY - 8} M${cx + 64},${shY + 18} C${cx + 82},${c.fullBody ? 320 : 230} ${cx + 84},${botY - 60} ${cx + 78},${botY - 8}`}
+            d={`M${cx - 64},${shY + 18} C${cx - 82},230 ${cx - 84},${botY - 60} ${cx - 78},${botY - 8} M${cx + 64},${shY + 18} C${cx + 82},230 ${cx + 84},${botY - 60} ${cx + 78},${botY - 8}`}
             fill="none"
             stroke={mat.deep}
             strokeWidth="3"
@@ -355,7 +355,7 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
   const sR = cx + m.shoulderW;
   const wL = cx - m.waistW;
   const wR = cx + m.waistW;
-  const torsoEnd = c.fullBody ? 265 : 284;
+  const torsoEnd = 284;
   const outfitFill = `url(#outfitGrad_${uid})`;
   const neckColMat = makeMat(c.necklaceColor || c.earringsColor || '#d4ad55', c.outlineColor);
 
@@ -370,12 +370,10 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
     c.outfit === 'kimono';
 
   // Contoured anatomical upper torso: shoulders -> chest curve -> tapered waist (y=265)
-  const torsoPath = c.fullBody
-    ? `M${wL - 1},${torsoEnd} C${wL - 3},244 ${sL + 10},226 ${sL + 2},${m.chestY + 8} C${sL - 2},${m.chestY - 4} ${sL + 6},${m.chestY - 14} ${nL - 8},${m.trapY + 5} Q${cx},${m.trapY + 18} ${nR + 8},${m.trapY + 5} C${sR - 6},${m.chestY - 14} ${sR + 2},${m.chestY - 4} ${sR - 2},${m.chestY + 8} C${sR - 10},226 ${wR + 3},244 ${wR + 1},${torsoEnd} Z`
-    : `M${sL - 8},${torsoEnd} C${sL - 4},228 ${sL + 4},${m.chestY - 4} ${nL - 8},${m.trapY + 5} Q${cx},${m.trapY + 18} ${nR + 8},${m.trapY + 5} C${sR - 4},${m.chestY - 4} ${sR + 4},228 ${sR + 8},${torsoEnd} Z`;
+  const torsoPath = `M${sL - 8},${torsoEnd} C${sL - 4},228 ${sL + 4},${m.chestY - 4} ${nL - 8},${m.trapY + 5} Q${cx},${m.trapY + 18} ${nR + 8},${m.trapY + 5} C${sR - 4},${m.chestY - 4} ${sR + 4},228 ${sR + 8},${torsoEnd} Z`;
 
-  const capeEnd = c.fullBody ? 538 : 286;
-  const capeWing = c.fullBody ? 46 : 42;
+  const capeEnd = 286;
+  const capeWing = 42;
 
   return (
     <g transform={`translate(${cx},186) scale(${c.bodyScale}) translate(${-cx},-186)`}>
@@ -383,7 +381,7 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
       {(c.collar === 'capa' || c.collar === 'corrente_capa') && (
         <g stroke={collar.ink} strokeWidth={sw * 0.88} strokeLinejoin="round">
           <path
-            d={`M${sL + 4},${m.trapY + 6} C${sL - 24},220 ${sL - capeWing},${c.fullBody ? 360 : 236} ${sL - capeWing + 2},${capeEnd} Q${cx - 34},${capeEnd - 12} ${cx},${capeEnd + 10} Q${cx + 34},${capeEnd - 12} ${sR + capeWing - 2},${capeEnd} C${sR + capeWing},${c.fullBody ? 360 : 236} ${sR + 24},220 ${sR - 4},${m.trapY + 6} Z`}
+            d={`M${sL + 4},${m.trapY + 6} C${sL - 24},220 ${sL - capeWing},236 ${sL - capeWing + 2},${capeEnd} Q${cx - 34},${capeEnd - 12} ${cx},${capeEnd + 10} Q${cx + 34},${capeEnd - 12} ${sR + capeWing - 2},${capeEnd} C${sR + capeWing},236 ${sR + 24},220 ${sR - 4},${m.trapY + 6} Z`}
             fill={collar.shade}
           />
           <path
@@ -399,12 +397,6 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
       {/* High royal back collar (+ full mantle train when fullBody) */}
       {c.collar === 'manto_dragao' && (
         <g stroke={collar.ink} strokeWidth={sw * 0.88} strokeLinejoin="round">
-          {c.fullBody && (
-            <path
-              d={`M${sL - 2},186 C${sL - 24},280 ${sL - 36},420 ${sL - 32},548 Q${cx},566 ${sR + 32},548 C${sR + 36},420 ${sR + 24},280 ${sR + 2},186 Z`}
-              fill={collar.shade}
-            />
-          )}
           <path
             d={`M${nL - 26},144 C${nL - 10},136 ${cx},134 ${nR + 26},144 L${nR + 18},190 L${nL - 18},190 Z`}
             fill={collar.deep}
@@ -962,8 +954,8 @@ export function renderHandProp(ctx: OutfitRenderCtx) {
   const col = c.handPropColor || '#d4ad55';
   const mat = makeMat(col, c.outlineColor);
 
-  const px = c.fullBody ? 228 : 238;
-  const py = c.fullBody ? 336 : 222;
+  const px = 238;
+  const py = 222;
   const sc = 0.64;
 
   const renderPropInner = () => {

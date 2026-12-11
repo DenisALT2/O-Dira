@@ -358,7 +358,6 @@ export function createDefaultCasualData(): CasualWorkspaceData {
       minesweeperExperiente: null,
       minecraftBlocksPlaced: 0,
       fireWaterLevelsCleared: 0,
-      playgroundInteractions: 0,
       neighborShiftsCleared: 0,
       pocketDexCaught: 0,
     },

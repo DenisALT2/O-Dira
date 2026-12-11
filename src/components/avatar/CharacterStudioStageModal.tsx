@@ -80,7 +80,7 @@ export function CharacterStudioStageModal({
       id: generateId('act'),
       avatarId: 'current',
       name: currentName || 'Personagem 1',
-      config: { ...currentConfig, fullBody: true },
+      config: { ...currentConfig },
       x: 50,
       y: 55,
       scale: 1,
@@ -137,7 +137,7 @@ export function CharacterStudioStageModal({
       id: generateId('act'),
       avatarId: av?.id || 'current',
       name: av?.name || currentName || `Personagem ${nextIdx + 1}`,
-      config: { ...(av?.config || currentConfig), fullBody: true },
+      config: { ...(av?.config || currentConfig) },
       x: Math.min(88, Math.max(12, 22 + (nextIdx % 5) * 15)),
       y: Math.min(82, Math.max(25, 48 + Math.floor(nextIdx / 5) * 12)),
       scale: 0.95,
@@ -211,8 +211,8 @@ export function CharacterStudioStageModal({
       await new Promise<void>((resolve) => {
         const img = new Image();
         img.onload = () => {
-          const w = (actor.config.fullBody ? 185 : 260) * actor.scale;
-          const h = (actor.config.fullBody ? 370 : 260) * actor.scale;
+          const w = 260 * actor.scale;
+          const h = 260 * actor.scale;
           const cx = (actor.x / 100) * canvas.width;
           const cy = (actor.y / 100) * canvas.height;
           ctx.save();
@@ -389,7 +389,7 @@ export function CharacterStudioStageModal({
                       zIndex: actor.zIndex,
                       transform: `translate(-50%, -50%) scale(${actor.scale}) rotate(${actor.rotation}deg) scaleX(${actor.flipX ? -1 : 1})`,
                     }}
-                    className={`absolute w-36 ${actor.config.fullBody ? 'aspect-[1/2]' : 'aspect-square'} cursor-grab active:cursor-grabbing ${
+                    className={`absolute w-36 aspect-square cursor-grab active:cursor-grabbing ${
                       selectedActorId === actor.id ? 'ring-2 ring-[var(--cg-accent)] rounded-xl' : ''
                     }`}
                   >

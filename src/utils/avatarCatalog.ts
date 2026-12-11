@@ -22,49 +22,6 @@ export const AVATAR_BODY_TYPES: AvatarOption[] = [
   { id: 'robusto', label: 'Robusto' },
 ];
 
-export const AVATAR_BODY_POSES: AvatarOption[] = [
-  { id: 'padrao', label: 'Em pé' },
-  { id: 'confiante', label: 'Mãos na cintura' },
-  { id: 'relaxada', label: 'Relaxada' },
-  { id: 'acao', label: 'Combate' },
-  { id: 'cruzada', label: 'Braços cruzados' },
-  { id: 'dinamica', label: 'Dinâmica / Salto' },
-  { id: 'sentada', label: 'Sentada' },
-  { id: 'vitoria', label: 'Vitória / Aceno' },
-];
-
-export const AVATAR_BOTTOM_OUTFITS: AvatarOption[] = [
-  { id: 'calca_reta', label: 'Calça Reta' },
-  { id: 'calca_cargo', label: 'Calça Cargo' },
-  { id: 'legging', label: 'Legging' },
-  { id: 'shorts', label: 'Shorts' },
-  { id: 'saia_curta', label: 'Saia Curta' },
-  { id: 'saia_longa', label: 'Saia Longa' },
-  { id: 'vestido_longo', label: 'Vestido Longo' },
-  { id: 'armadura_perna', label: 'Armadura' },
-  { id: 'meia_calca_saia', label: 'Saia + Meia 7/8' },
-  { id: 'calca_larga', label: 'Calça Larga' },
-  { id: 'bermuda_cargo', label: 'Bermuda Cargo' },
-  { id: 'saia_assimetrica', label: 'Saia Assimétrica' },
-  { id: 'calca_rasgada', label: 'Calça Rasgada' },
-  { id: 'capa_saia', label: 'Saia c/ Sobrecapa' },
-];
-
-export const AVATAR_SHOES: AvatarOption[] = [
-  { id: 'botas', label: 'Botas' },
-  { id: 'botas_altas', label: 'Botas Altas' },
-  { id: 'tenis', label: 'Tênis' },
-  { id: 'grevas', label: 'Grevas' },
-  { id: 'salto', label: 'Salto' },
-  { id: 'descalco', label: 'Descalço' },
-  { id: 'mocassim', label: 'Mocassim' },
-  { id: 'sandalia', label: 'Sandália' },
-  { id: 'sapatilha', label: 'Sapatilha' },
-  { id: 'plataforma', label: 'Plataforma' },
-  { id: 'botas_combate', label: 'Coturno' },
-  { id: 'patins', label: 'Patins' },
-];
-
 export const AVATAR_LIGHT_DIRS: AvatarOption[] = [
   { id: 'esquerda', label: 'Esquerda' },
   { id: 'direita', label: 'Direita' },
@@ -1652,9 +1609,6 @@ export function countTotalAvatarOptions(): number {
   return (
     AVATAR_RENDER_STYLES.length +
     AVATAR_BODY_TYPES.length +
-    AVATAR_BODY_POSES.length +
-    AVATAR_BOTTOM_OUTFITS.length +
-    AVATAR_SHOES.length +
     AVATAR_LIGHT_DIRS.length +
     AVATAR_EYE_GAZES.length +
     AVATAR_AGE_DETAILS.length +

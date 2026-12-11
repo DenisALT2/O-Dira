@@ -506,7 +506,6 @@ export type CasualGameId =
   | 'arkanyamon'
   | 'minecraft'
   | 'fogo_agua'
-  | 'playground'
   | 'vizinho'
   | 'pocket_monsters'
   | 'xadrez'
@@ -520,7 +519,7 @@ export type CasualGameId =
   | 'fnf'
   | 'soul_battle'
   | 'alchemy'
-  | 'gartic';
+;
 
 // --- Visual Module (Galeria, MoodBoard Milanote, Novo Px/Vetor/Personagem, Edição, 3D) ---
 
@@ -1223,13 +1222,11 @@ export interface CasualWorkspaceData {
     minesweeperExperiente?: number | null;
     minecraftBlocksPlaced?: number;
     fireWaterLevelsCleared?: number;
-    playgroundInteractions?: number;
     neighborShiftsCleared?: number;
     pocketDexCaught?: number;
     fnfBestScore?: number;
     soulBattleWins?: number;
     alchemyPotionsBrewed?: number;
-    garticWins?: number;
   };
   unlockedDinoSkins: string[];
   selectedDinoSkin: string;
@@ -1418,13 +1415,6 @@ export interface CharacterAvatarConfig {
   zoom?: number;
   offsetY?: number;
   flipX?: boolean;
-  fullBody?: boolean;
-  bodyPose?: 'padrao' | 'confiante' | 'relaxada' | 'acao' | 'cruzada' | 'dinamica' | 'sentada' | 'vitoria';
-  bottomOutfit?: string;
-  bottomColor?: string;
-  shoes?: string;
-  shoesColor?: string;
-  legHeight?: number;
   layerTransforms?: Record<
     string,
     { dx?: number; dy?: number; scale?: number; rotate?: number; skewX?: number; mirror?: boolean }

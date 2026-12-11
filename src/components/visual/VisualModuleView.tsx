@@ -72,7 +72,7 @@ const TOOL_CARDS: Array<{
   {
     id: 'novo',
     label: 'Novo',
-    desc: 'Desenho em Pixel ou Vetor SVG + Criador de Personagem de Corpo Inteiro (666+ opções).',
+    desc: 'Desenho em Pixel ou Vetor SVG + Criador de Personagem SVG (600+ opções).',
     accent: '#10B981',
     icon: PenTool,
   },

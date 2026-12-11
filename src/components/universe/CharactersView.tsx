@@ -556,13 +556,7 @@ export function CharactersView({
               {/* Compact Header Card */}
               <div className="flex flex-col sm:flex-row gap-4 p-4 rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)]">
                 <div className="flex flex-col items-center gap-2 shrink-0">
-                  <div
-                    className={`${
-                      linkedAvatar?.config.fullBody && !active.customAvatarUrl
-                        ? 'w-28 aspect-[1/2]'
-                        : 'w-32 aspect-square'
-                    } rounded-xl overflow-hidden bg-[var(--cg-bg)] border border-[var(--cg-border)] flex items-center justify-center`}
-                  >
+                  <div className="w-32 aspect-square rounded-xl overflow-hidden bg-[var(--cg-bg)] border border-[var(--cg-border)] flex items-center justify-center">
                     {active.customAvatarUrl ? (
                       <img
                         src={active.customAvatarUrl}

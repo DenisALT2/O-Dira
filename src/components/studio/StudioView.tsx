@@ -3,8 +3,6 @@ import {
   AudioLines,
   Copy,
   Film,
-  Image as ImageIcon,
-  PenTool,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -23,12 +21,6 @@ import { deleteBlobsByIds } from '../../store/blobDb';
 import { generateId } from '../../utils/vaultLogic';
 import { AccessibleTooltip } from '../ui';
 
-const PhotoCraftTab = lazy(() =>
-  import('./PhotoCraftTab').then((m) => ({ default: m.PhotoCraftTab }))
-);
-const VectorCraftTab = lazy(() =>
-  import('./VectorCraftTab').then((m) => ({ default: m.VectorCraftTab }))
-);
 const SoundCraftTab = lazy(() =>
   import('./SoundCraftTab').then((m) => ({ default: m.SoundCraftTab }))
 );
@@ -43,11 +35,9 @@ interface StudioViewProps {
   onRequestGoogleSignIn?: () => void;
 }
 
-const STUDIO_TABS: Array<{ id: StudioTab; icon: typeof ImageIcon; title: string }> = [
-  { id: 'photo', icon: ImageIcon, title: 'PhotoCraft — foto, filtros, pincel e texto' },
-  { id: 'vector', icon: PenTool, title: 'VectorCraft — formas, caneta e SVG' },
-  { id: 'sound', icon: AudioLines, title: 'SoundCraft — áudio, cortes, EQ e WAV' },
-  { id: 'film', icon: Film, title: 'FilmCraft — linha do tempo rápida e WebM' },
+const STUDIO_TABS: Array<{ id: StudioTab; icon: typeof Film; title: string }> = [
+  { id: 'sound', icon: AudioLines, title: 'Áudio — cortes, EQ e WAV' },
+  { id: 'film', icon: Film, title: 'Vídeo — linha do tempo rápida e WebM' },
 ];
 
 const ASPECTS: StudioAspectPreset[] = ['1:1', '9:16', '16:9', '4:5', 'A4'];
@@ -247,31 +237,14 @@ export function StudioView({
           </div>
         }
       >
-        {activeProject.activeTab === 'photo' && (
-          <PhotoCraftTab
-            key={activeProject.id}
-            project={activeProject}
-            onUpdate={updateActive}
-            onNotify={onNotify}
-          />
-        )}
-        {activeProject.activeTab === 'vector' && (
-          <VectorCraftTab
-            key={activeProject.id}
-            project={activeProject}
-            onUpdate={updateActive}
-            onNotify={onNotify}
-          />
-        )}
-        {activeProject.activeTab === 'sound' && (
+        {activeProject.activeTab === 'sound' ? (
           <SoundCraftTab
             key={activeProject.id}
             project={activeProject}
             onUpdate={updateActive}
             onNotify={onNotify}
           />
-        )}
-        {activeProject.activeTab === 'film' && (
+        ) : (
           <FilmCraftTab
             key={activeProject.id}
             project={activeProject}
@@ -284,7 +257,7 @@ export function StudioView({
       {/* Mobile thumb-friendly bottom dock */}
       <nav
         aria-label="Ferramentas do Estúdio"
-        className="md:hidden grid grid-cols-4 border-t border-[var(--cg-border)] bg-[var(--cg-surface)] shrink-0"
+        className="md:hidden grid grid-cols-2 border-t border-[var(--cg-border)] bg-[var(--cg-surface)] shrink-0"
       >
         {STUDIO_TABS.map(({ id, icon: Icon, title }) => {
           const active = activeProject.activeTab === id;
