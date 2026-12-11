@@ -1,5 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { FolderSync, Layers, Menu, Search, Volume2, VolumeX } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Award, FolderSync, Layers, Menu, Search, Volume2, VolumeX } from 'lucide-react';
 import { CustomizationProvider } from './components/CustomizationProvider';
 import { ContextMenuProvider } from './components/ContextMenu';
 import { Sidebar } from './components/Sidebar';
@@ -39,6 +39,7 @@ import {
   verifyOrPickLocalFolder,
 } from './services/storageService';
 import { syncVaultBidirectionalWithLocalFolder } from './services/localFolderSyncService';
+import { computeVaultMastery } from './services/masteryService';
 import { generateId } from './utils/vaultLogic';
 
 const BaseHubView = lazy(() => import('./modules/base/BaseHubView'));
@@ -88,6 +89,7 @@ function ODirãShell() {
   const [pipWindows, setPipWindows] = useState<FloatingPipWindow[]>([]);
   const [pipZCounter, setPipZCounter] = useState(45);
   const [mirrorSyncing, setMirrorSyncing] = useState(false);
+  const mastery = useMemo(() => computeVaultMastery(app.vault), [app.vault]);
 
   const handleTogglePip = useCallback(
     (kind: PipWidgetKind) => {
@@ -336,6 +338,16 @@ function ODirãShell() {
                         />
                         <span className="hidden lg:inline">Espelho</span>
                       </button>
+                    </AccessibleTooltip>
+                    <AccessibleTooltip
+                      content={`Maestria Nv.${mastery.level} · ${mastery.totalXp} XP · ${mastery.creativeFragments} Fragmentos Criativos (${mastery.unlocks.filter((u) => u.unlocked).length}/${mastery.unlocks.length} desbloqueios)`}
+                      side="bottom"
+                    >
+                      <div className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-amber-500/30 bg-amber-500/10 text-[10px] font-mono font-semibold text-amber-300">
+                        <Award className="w-3 h-3" />
+                        <span>Nv.{mastery.level}</span>
+                        <span className="opacity-70">· {mastery.creativeFragments}✦</span>
+                      </div>
                     </AccessibleTooltip>
                   </>
                 )}

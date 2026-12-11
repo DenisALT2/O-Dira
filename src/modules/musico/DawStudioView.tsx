@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MidiAndVoiceRack } from './MidiAndVoiceRack';
 import {
   Circle,
   Copy,
@@ -585,6 +586,7 @@ export function DawStudioView({
 
   return (
     <div className="flex flex-col gap-2.5 rounded-xl border border-zinc-800 bg-zinc-950/90 p-3 text-zinc-100">
+      <MidiAndVoiceRack mode="daw" onNotify={onNotify} />
       {/* Transport & Cross-Module Publish Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2">
         <div className="flex flex-wrap items-center gap-1.5">

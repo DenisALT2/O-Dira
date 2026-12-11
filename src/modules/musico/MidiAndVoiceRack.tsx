@@ -1,0 +1,197 @@
+import { useEffect, useRef, useState } from 'react';
+import { Mic, MicOff, Piano, Radio } from 'lucide-react';
+import {
+  connectWebMidi,
+  LiveVoiceFxProcessor,
+  playFmWavetableNote,
+  type FmSynthParams,
+  type MidiDeviceInfo,
+  type MidiNoteEvent,
+  type VoiceFxParams,
+} from './midiAndVoiceEngine';
+import { AccessibleTooltip } from '../../components/ui';
+
+export interface MidiAndVoiceRackProps {
+  mode?: 'daw' | 'rpg';
+  onMidiNoteRecorded?: (ev: MidiNoteEvent) => void;
+  onNotify?: (msg: string) => void;
+}
+
+export function MidiAndVoiceRack({
+  mode = 'daw',
+  onMidiNoteRecorded,
+  onNotify,
+}: MidiAndVoiceRackProps) {
+  const [devices, setDevices] = useState<MidiDeviceInfo[]>([]);
+  const [lastNote, setLastNote] = useState<string>('—');
+  const [fmParams, setFmParams] = useState<FmSynthParams>({
+    fmRatio: 2.0,
+    fmDepth: 120,
+    wavetableHarmonics: 5,
+    attackSec: 0.015,
+    releaseSec: 0.25,
+  });
+
+  const [voiceFx, setVoiceFx] = useState<VoiceFxParams>({
+    enabled: false,
+    formantFreqHz: 1100,
+    ringModFreqHz: 0,
+    ringModMix: 0.45,
+    echoDelaySec: 0.28,
+    echoFeedback: 0.35,
+    outputGain: 0.85,
+  });
+
+  const synthCtxRef = useRef<AudioContext | null>(null);
+  const voiceProcRef = useRef<LiveVoiceFxProcessor | null>(null);
+  const fmParamsRef = useRef(fmParams);
+  fmParamsRef.current = fmParams;
+
+  useEffect(() => {
+    if (mode === 'rpg') return;
+    let cleanup: (() => void) | undefined;
+    void connectWebMidi(setDevices, (ev) => {
+      if (ev.type === 'noteon') {
+        setLastNote(`MIDI ${ev.note} (${Math.round(ev.velocity * 100)}%)`);
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!synthCtxRef.current && AudioCtx) synthCtxRef.current = new AudioCtx();
+        if (synthCtxRef.current) {
+          playFmWavetableNote(synthCtxRef.current, ev.note, ev.velocity, fmParamsRef.current);
+        }
+        onMidiNoteRecorded?.(ev);
+      }
+    }).then((fn) => {
+      cleanup = fn;
+    });
+    return () => cleanup?.();
+  }, [mode, onMidiNoteRecorded]);
+
+  useEffect(() => {
+    voiceProcRef.current?.update(voiceFx);
+  }, [voiceFx]);
+
+  useEffect(() => {
+    return () => {
+      voiceProcRef.current?.stop();
+    };
+  }, []);
+
+  const toggleVoiceFx = async () => {
+    if (voiceFx.enabled) {
+      voiceProcRef.current?.stop();
+      setVoiceFx((p) => ({ ...p, enabled: false }));
+      return;
+    }
+    if (!voiceProcRef.current) voiceProcRef.current = new LiveVoiceFxProcessor();
+    const ok = await voiceProcRef.current.start({ ...voiceFx, enabled: true });
+    if (ok) {
+      setVoiceFx((p) => ({ ...p, enabled: true }));
+      onNotify?.('Rack de Voz ao Vivo ativado (use fones para evitar microfonia).');
+    } else {
+      onNotify?.('Microfone indisponível ou permissão negada.');
+    }
+  };
+
+  return (
+    <div className="px-3 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)]/90 flex flex-wrap items-center justify-between gap-3 text-[11px]">
+      {mode === 'daw' && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1 font-semibold text-[var(--cg-accent)]">
+            <Piano className="w-3.5 h-3.5" /> Web MIDI & FM Synth
+          </span>
+          <span className="px-2 py-0.5 rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] font-mono text-[10px] text-[var(--cg-ink-muted)]">
+            {devices.length > 0 ? `${devices[0].name} (${devices.length})` : 'Sem MIDI USB'} · {lastNote}
+          </span>
+          <label className="inline-flex items-center gap-1 text-[10px] text-[var(--cg-ink-muted)]">
+            FM Ratio
+            <input
+              type="range"
+              min={0.5}
+              max={6}
+              step={0.5}
+              value={fmParams.fmRatio}
+              onChange={(e) => setFmParams((p) => ({ ...p, fmRatio: parseFloat(e.target.value) }))}
+              className="w-16 accent-[var(--cg-accent)]"
+            />
+          </label>
+          <label className="inline-flex items-center gap-1 text-[10px] text-[var(--cg-ink-muted)]">
+            Depth
+            <input
+              type="range"
+              min={0}
+              max={400}
+              step={10}
+              value={fmParams.fmDepth}
+              onChange={(e) => setFmParams((p) => ({ ...p, fmDepth: parseFloat(e.target.value) }))}
+              className="w-16 accent-[var(--cg-accent)]"
+            />
+          </label>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <AccessibleTooltip content="Processador de Voz ao Vivo (Formant, Ring Mod, Eco Cavernoso)" side="bottom">
+          <button
+            type="button"
+            onClick={() => void toggleVoiceFx()}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold border transition ${
+              voiceFx.enabled
+                ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                : 'border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+            }`}
+          >
+            {voiceFx.enabled ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
+            <span>{mode === 'rpg' ? 'Voz do Mestre' : 'Voice FX'}</span>
+          </button>
+        </AccessibleTooltip>
+
+        <label className="inline-flex items-center gap-1 text-[10px] text-[var(--cg-ink-muted)]">
+          Formant
+          <input
+            type="range"
+            min={400}
+            max={2600}
+            step={50}
+            value={voiceFx.formantFreqHz}
+            onChange={(e) =>
+              setVoiceFx((p) => ({ ...p, formantFreqHz: parseFloat(e.target.value) }))
+            }
+            className="w-16 accent-[var(--cg-accent)]"
+          />
+        </label>
+
+        <label className="inline-flex items-center gap-1 text-[10px] text-[var(--cg-ink-muted)]">
+          <Radio className="w-3 h-3" /> Ring
+          <input
+            type="range"
+            min={0}
+            max={160}
+            step={5}
+            value={voiceFx.ringModFreqHz}
+            onChange={(e) =>
+              setVoiceFx((p) => ({ ...p, ringModFreqHz: parseFloat(e.target.value) }))
+            }
+            className="w-16 accent-[var(--cg-accent)]"
+          />
+        </label>
+
+        <label className="inline-flex items-center gap-1 text-[10px] text-[var(--cg-ink-muted)]">
+          Eco
+          <input
+            type="range"
+            min={0}
+            max={0.75}
+            step={0.05}
+            value={voiceFx.echoFeedback}
+            onChange={(e) =>
+              setVoiceFx((p) => ({ ...p, echoFeedback: parseFloat(e.target.value) }))
+            }
+            className="w-16 accent-[var(--cg-accent)]"
+          />
+        </label>
+      </div>
+    </div>
+  );
+}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CollaborativeCursorsOverlay } from '../../components/P2pCoopWidgets';
+import { MidiAndVoiceRack } from '../musico/MidiAndVoiceRack';
 import {
   BookOpen,
   Crown,
@@ -229,6 +230,7 @@ export function RpgHubView({
         displayName={userName || 'Mestre/Jogador'}
         containerRef={rpgRootRef}
       />
+      <MidiAndVoiceRack mode="rpg" onNotify={onNotify} />
       {/* Top RPG Campaign & Role Bar */}
       <header className="h-12 shrink-0 px-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)]/95 flex items-center justify-between gap-2 overflow-x-auto">
         <div className="flex items-center gap-2">
