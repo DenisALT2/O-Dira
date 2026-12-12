@@ -9,7 +9,6 @@ import {
   Music2,
   Palette,
   Sparkles,
-  Swords,
   type LucideIcon,
 } from 'lucide-react';
 import type { ArtModuleId, Universe, WorkspaceKind } from '../types/vault';
@@ -36,16 +35,6 @@ export const ART_MODULES: ArtModuleMeta[] = [
     accentColor: '#F59E0B',
   },
   {
-    id: 'rpg',
-    label: 'RPG',
-    subtitle: 'Mesa VTT · RPGpedia · Fichas · Dados · P2P',
-    description:
-      'Mesa tática VTT 60 FPS, criador de sistemas customizáveis, fichas dinâmicas, rolador de dados e salas multiplayer P2P.',
-    icon: Swords,
-    iconName: 'swords',
-    accentColor: '#EF4444',
-  },
-  {
     id: 'visual',
     label: 'Visual',
     subtitle: 'Galeria · MoodBoard · Novo · Edição · 3D',
@@ -58,9 +47,9 @@ export const ART_MODULES: ArtModuleMeta[] = [
   {
     id: 'literario',
     label: 'Literário',
-    subtitle: 'Biblioteca · Documentos · Worldbuilding · Grafo',
+    subtitle: 'Biblioteca · Documentos · Worldbuilding · Personagens',
     description:
-      'Estante de livros com conversor automático para PDF, editor em prosa para livros/RPG e grafo completo de conexões.',
+      'Estante de livros com conversor automático para PDF, editor em prosa para livros, construção de mundo e fichas de personagens.',
     icon: BookOpen,
     iconName: 'book-open',
     accentColor: '#F59E0B',
@@ -68,9 +57,9 @@ export const ART_MODULES: ArtModuleMeta[] = [
   {
     id: 'musico',
     label: 'Músico',
-    subtitle: 'Estúdio · SFX · Álbuns Vinil · Spotify & YT',
+    subtitle: 'Estúdio · SFX · Álbuns Vinil',
     description:
-      'Estúdio de áudio e efeitos, banco de SFX em pastas com ícones, player de álbuns em disco de vinil e busca Spotify/YouTube Music.',
+      'Estúdio de áudio (DAW, Piano-Roll e Sequenciador), banco de SFX em pastas com ícones e vitrola de álbuns em disco de vinil.',
     icon: Music2,
     iconName: 'music',
     accentColor: '#34D399',
@@ -88,9 +77,9 @@ export const ART_MODULES: ArtModuleMeta[] = [
   {
     id: 'casual',
     label: 'Casual',
-    subtitle: 'Minecraft 3D · Pocket Routes · Portaria D.D.D.',
+    subtitle: 'Arkanyamon · Pocket Routes · Portaria D.D.D.',
     description:
-      'Jogos completos com UI limpa para pausas criativas ou desafios pelo Chat: Portaria D.D.D., Pocket Routes, Minecraft 3D, Fogo & Água, Arkanyamon, Xadrez, Snake, Dino Run, Jogo da Velha, Memória, Tower Defense, FNAF e Campo Minado.',
+      'Jogos completos com UI limpa para pausas criativas ou desafios pelo Chat: Portaria D.D.D., Pocket Routes, Fogo & Água, Arkanyamon, Xadrez, Snake, Dino Run, Jogo da Velha, Memória, FNAF, Campo Minado, O-DIRÃ Funkin\' e Batalha de Alma.',
     icon: Gamepad2,
     iconName: 'gamepad-2',
     accentColor: '#A78BFA',
@@ -131,9 +120,6 @@ export function getUniverseModules(u?: Pick<Universe, 'kind' | 'modules'> | null
   }
   if (list.length === 0) {
     switch (u?.kind) {
-      case 'rpg':
-        list = ['rpg'];
-        break;
       case 'visual':
         list = ['visual'];
         break;

@@ -2,12 +2,10 @@ import { memo } from 'react';
 
 export type ThematicBackgroundContext =
   | 'base'
-  | 'rpg'
   | 'biblioteca'
   | 'documentos'
   | 'worldbuilding'
   | 'personagens'
-  | 'grafo'
   | 'historia_arg'
   | 'visual'
   | 'musico'
@@ -89,25 +87,6 @@ export const ThematicBackground = memo(function ThematicBackground({
               <rect x="26" y="24" width="84" height="108" rx="8" fill="none" stroke="currentColor" strokeWidth="0.7" strokeDasharray="5 4" />
               <circle cx="68" cy="64" r="14" fill="none" stroke="currentColor" strokeWidth="1" />
               <path d="M44 108 C44 92 92 92 92 108" fill="none" stroke="currentColor" strokeWidth="1" />
-            </pattern>
-          )}
-
-          {context === 'grafo' && (
-            /* Grafo: constelações */
-            <pattern id={patternId} width="180" height="180" patternUnits="userSpaceOnUse">
-              <path
-                d="M24 34 L76 58 L138 30 L152 96 L94 128 L34 114 Z M76 58 L94 128"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="0.9"
-                strokeDasharray="3 3"
-              />
-              <circle cx="24" cy="34" r="3" fill="currentColor" />
-              <circle cx="76" cy="58" r="3.5" fill="currentColor" />
-              <circle cx="138" cy="30" r="2.5" fill="currentColor" />
-              <circle cx="152" cy="96" r="3" fill="currentColor" />
-              <circle cx="94" cy="128" r="3.5" fill="currentColor" />
-              <circle cx="34" cy="114" r="2.5" fill="currentColor" />
             </pattern>
           )}
 

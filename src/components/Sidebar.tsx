@@ -41,7 +41,6 @@ import {
   Plus,
   ScanEye,
   Search,
-  Shield,
   SlidersHorizontal,
   Sparkles,
   Swords,
@@ -154,21 +153,18 @@ const LITERARY_NAV: Array<{ id: LiterarySubTool; label: string; icon: typeof Boo
   { id: 'documentos', label: 'Documentos & Livros', icon: BookOpen },
   { id: 'worldbuilding', label: 'WorldBuilding', icon: Globe },
   { id: 'personagens', label: 'Personagens', icon: Users },
-  { id: 'grafo', label: 'Grafo', icon: Network },
   { id: 'historia_arg', label: 'História & ARG', icon: Sparkles },
 ];
 
 const MUSIC_NAV: Array<{ id: MusicSubTool; label: string; icon: typeof Music2 }> = [
   { id: 'estudio', label: 'Estúdio', icon: AudioLines },
   { id: 'banco_sfx', label: 'Banco de SFX Online', icon: Wand2 },
-  { id: 'streaming', label: 'Spotify & YT Music', icon: Music2 },
   { id: 'albuns', label: 'Álbuns (Vinil)', icon: Disc3 },
   { id: 'sfx_pasta', label: 'Pastas de SFX', icon: Folder },
 ];
 
 const CASUAL_NAV: Array<{ id: CasualGameId; label: string; icon: typeof Gamepad2 }> = [
   { id: 'arkanyamon', label: 'Arkanyamon', icon: Sparkles },
-  { id: 'minecraft', label: 'Minecraft 3D', icon: Box },
   { id: 'fogo_agua', label: 'Fogo & Água', icon: Flame },
   { id: 'vizinho', label: 'Portaria D.D.D.', icon: ScanEye },
   { id: 'pocket_monsters', label: 'Pocket Routes', icon: Compass },
@@ -177,12 +173,10 @@ const CASUAL_NAV: Array<{ id: CasualGameId; label: string; icon: typeof Gamepad2
   { id: 'dino', label: 'Dino Run', icon: Swords },
   { id: 'velha', label: 'Jogo da Velha', icon: Grid3X3 },
   { id: 'memoria', label: 'Jogo da Memória', icon: Gamepad2 },
-  { id: 'tower_defense', label: 'Tower Defense', icon: Shield },
   { id: 'fnaf1', label: 'FNAF', icon: Camera },
   { id: 'campo_minado', label: 'Campo Minado', icon: Bomb },
   { id: 'fnf', label: "O-DIRÃ Funkin'", icon: Music2 },
   { id: 'soul_battle', label: 'Batalha de Alma', icon: Flame },
-  { id: 'alchemy', label: 'Caldeirão & Alquimia', icon: Sparkles },
 ];
 
 function BrainIcon({ className }: { className?: string }) {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import {
   BookOpen,
   Check,
@@ -24,7 +24,6 @@ import type {
   AppSettings,
   CanvasPatternId,
   CornerStyleId,
-  CustomTemplate,
   DensityId,
   EditorialStatus,
   EditorWidthId,
@@ -117,7 +116,6 @@ const ALL_SECTIONS: Array<Exclude<ActiveSection, 'configuracoes'>> = [
   'avatar',
   'quadro',
   'diario',
-  'grafo',
   'chat',
 ];
 
@@ -242,14 +240,6 @@ export function SettingsView({
   const [confirmDeleteUnivId, setConfirmDeleteUnivId] = useState<string | null>(null);
   const [renamingUniv, setRenamingUniv] = useState<{ id: string; name: string } | null>(null);
 
-  // Custom template form
-  const [tplLabel, setTplLabel] = useState('');
-  const [tplType, setTplType] = useState<EntityType>('nota');
-  const [tplDesc, setTplDesc] = useState('');
-  const [tplTags, setTplTags] = useState('');
-  const [tplHeadings, setTplHeadings] = useState('Visão geral, Detalhes importantes, Segredos');
-  const [tplError, setTplError] = useState('');
-
   const importPrefsRef = useRef<HTMLInputElement>(null);
   const importThemeRef = useRef<HTMLInputElement>(null);
   const importVaultRef = useRef<HTMLInputElement>(null);
@@ -334,7 +324,7 @@ export function SettingsView({
     { id: 'modulos', label: 'Seções & Barra Lateral', desc: 'Ligar ou ocultar áreas', icon: Layers },
     { id: 'editor', label: 'Escrita & Editor', desc: 'Modo, links e inspetor', icon: BookOpen },
     { id: 'estudios', label: 'Estúdios & Canvas', desc: 'Mapas, quadro e atalhos', icon: Sliders },
-    { id: 'modelos', label: 'Modelos & Rótulos', desc: 'Fichas e nomes próprios', icon: Heart },
+    { id: 'modelos', label: 'Rótulos & Tipos', desc: 'Tipos de ficha e nomes próprios', icon: Heart },
     { id: 'drive', label: 'Nuvem & Drive', desc: 'Google Drive (O-DIRÃ Vault) e conta', icon: Cloud },
     { id: 'cofre', label: 'Cofre & Backup', desc: 'Universos, Drive e cópias locais', icon: Database },
   ];
@@ -408,37 +398,6 @@ export function SettingsView({
     };
     reader.readAsText(file);
     e.target.value = '';
-  };
-
-  const handleCreateTemplate = (e: FormEvent) => {
-    e.preventDefault();
-    if (!tplLabel.trim()) {
-      setTplError('Dê um nome simpático ao modelo.');
-      return;
-    }
-    const created: CustomTemplate = {
-      id: generateId('ctpl'),
-      label: tplLabel.trim(),
-      type: tplType,
-      description: tplDesc.trim() || 'Modelo personalizado criado por você.',
-      supertags: tplTags
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean),
-      headings: tplHeadings
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean),
-    };
-    onUpdateSettings((prev) => ({
-      ...prev,
-      customTemplates: [...prev.customTemplates, created],
-    }));
-    setTplLabel('');
-    setTplDesc('');
-    setTplTags('');
-    setTplError('');
-    onNotify(`Modelo "${created.label}" adicionado!`);
   };
 
   const q = search.trim().toLowerCase();
@@ -531,14 +490,6 @@ export function SettingsView({
       hint: 'Alterne rapidamente entre várias fichas abertas.',
       checked: settings.editor.showTabs,
       toggle: (v) => onUpdateSettings((p) => ({ ...p, editor: { ...p.editor, showTabs: v } })),
-    },
-    {
-      key: 'localgraph',
-      label: 'Grafo local contextual no editor',
-      group: 'Editor',
-      hint: 'Mapa interativo das conexões imediatas da nota atual.',
-      checked: settings.editor.showLocalGraph,
-      toggle: (v) => onUpdateSettings((p) => ({ ...p, editor: { ...p.editor, showLocalGraph: v } })),
     },
     {
       key: 'slash',
@@ -2175,16 +2126,6 @@ export function SettingsView({
                     }
                   />
                   <SweetToggle
-                    label="Grafo local no inspetor"
-                    checked={settings.editor.showLocalGraph}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        editor: { ...p.editor, showLocalGraph: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
                     label="Retroligações (backlinks)"
                     checked={settings.editor.showBacklinks}
                     onChange={(v) =>
@@ -2607,138 +2548,6 @@ export function SettingsView({
                       </div>
                     ))}
                   </div>
-                </SectionCard>
-
-                <SectionCard
-                  title="Seus modelos de ficha personalizados"
-                  subtitle="Crie moldes próprios com as seções que você mais usa (ex.: Criatura, Feitiço, Idioma, Nave)."
-                >
-                  {settings.customTemplates.length > 0 && (
-                    <div className="space-y-2 mb-4">
-                      {settings.customTemplates.map((ct) => (
-                        <div
-                          key={ct.id}
-                          className="flex items-start justify-between gap-3 p-3 rounded-xl border border-[#E2E5EA] dark:border-[#242A35] bg-[#F8F9FA] dark:bg-[#0E1116]"
-                        >
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold">
-                              {ct.label}{' '}
-                              <span className="font-normal text-[#6B7280]">
-                                · {settings.labels.entitiesSingular[ct.type] || ENTITY_TYPE_LABELS[ct.type]}
-                              </span>
-                            </div>
-                            <div className="text-[11px] text-[#525B6B] dark:text-[#94A3B8] mt-0.5">
-                              {ct.description}
-                            </div>
-                            {ct.headings.length > 0 && (
-                              <div className="text-[11px] text-[#6B7280] mt-1">
-                                Seções: {ct.headings.join(' · ')}
-                              </div>
-                            )}
-                          </div>
-                          <button
-                            type="button"
-                            aria-label={`Remover modelo ${ct.label}`}
-                            onClick={() =>
-                              onUpdateSettings((p) => ({
-                                ...p,
-                                customTemplates: p.customTemplates.filter((x) => x.id !== ct.id),
-                              }))
-                            }
-                            className="p-1.5 text-[#6B7280] hover:text-[#B91C1C] rounded"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <form onSubmit={handleCreateTemplate} className="space-y-3 pt-2 border-t border-[#E2E5EA]/70 dark:border-[#242A35]">
-                    <div className="grid sm:grid-cols-2 gap-3">
-                      <div>
-                        <label htmlFor="ct-name" className="block text-[11px] font-medium mb-1">
-                          Nome do modelo
-                        </label>
-                        <input
-                          id="ct-name"
-                          type="text"
-                          value={tplLabel}
-                          onChange={(e) => {
-                            setTplLabel(e.target.value);
-                            setTplError('');
-                          }}
-                          placeholder="Ex.: Criatura ou Bestiário"
-                          className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                        />
-                        {tplError && <p className="text-[11px] text-[#B91C1C] mt-1">{tplError}</p>}
-                      </div>
-                      <div>
-                        <label htmlFor="ct-type" className="block text-[11px] font-medium mb-1">
-                          Categoria base
-                        </label>
-                        <select
-                          id="ct-type"
-                          value={tplType}
-                          onChange={(e) => setTplType(e.target.value as EntityType)}
-                          className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                        >
-                          {ENTITY_TYPES.map((t) => (
-                            <option key={t} value={t}>
-                              {ENTITY_TYPE_LABELS[t]}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-                    <div className="grid sm:grid-cols-2 gap-3">
-                      <div>
-                        <label htmlFor="ct-desc" className="block text-[11px] font-medium mb-1">
-                          Descrição curta
-                        </label>
-                        <input
-                          id="ct-desc"
-                          type="text"
-                          value={tplDesc}
-                          onChange={(e) => setTplDesc(e.target.value)}
-                          placeholder="Habitat, comportamento e lendas..."
-                          className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor="ct-tags" className="block text-[11px] font-medium mb-1">
-                          Etiquetas iniciais (separadas por vírgula)
-                        </label>
-                        <input
-                          id="ct-tags"
-                          type="text"
-                          value={tplTags}
-                          onChange={(e) => setTplTags(e.target.value)}
-                          placeholder="Fauna, Lore"
-                          className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                        />
-                      </div>
-                    </div>
-                    <div>
-                      <label htmlFor="ct-head" className="block text-[11px] font-medium mb-1">
-                        Seções / títulos iniciais (separados por vírgula)
-                      </label>
-                      <input
-                        id="ct-head"
-                        type="text"
-                        value={tplHeadings}
-                        onChange={(e) => setTplHeadings(e.target.value)}
-                        className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Adicionar modelo
-                    </button>
-                  </form>
                 </SectionCard>
               </>
             )}

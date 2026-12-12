@@ -2,10 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildDawNotesFromSequencer,
-  buildStreamingSearchUrl,
   clampBpm,
   cloneSequencerGrid,
-  extractSpotifyEmbedUrl,
   extractYouTubeEmbedUrl,
   generateRandomRowPattern,
   normalizePcmChannels,
@@ -100,15 +98,7 @@ test('buildDawNotesFromSequencer converts melodic and drum-only patterns into va
   assert.equal(fallbackNotes.length, 3);
 });
 
-test('Streaming helpers build search URLs and extract Spotify/YouTube embed URLs', () => {
-  assert.ok(buildStreamingSearchUrl('spotify', 'lofi').includes('open.spotify.com/search/lofi'));
-  assert.ok(
-    buildStreamingSearchUrl('youtube_music', 'trilha epica').includes('music.youtube.com/search')
-  );
-  assert.equal(
-    extractSpotifyEmbedUrl('https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT'),
-    'https://open.spotify.com/embed/track/4cOdK2wGLETKBW3PvgPWqT'
-  );
+test('YouTube embed helper and SFX catalogs work as expected', () => {
   assert.equal(
     extractYouTubeEmbedUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ'),
     'https://www.youtube.com/embed/dQw4w9WgXcQ'

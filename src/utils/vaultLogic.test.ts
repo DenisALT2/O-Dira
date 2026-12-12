@@ -2,10 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { GenealogyMember, GenealogyRelation, TimelineEvent, VaultNote } from '../types/vault';
 import {
-  auditVault,
   computeBacklinksAndUnlinked,
   computeGenealogyLayout,
-  computeLocalGraph,
   computeRouteDistance,
   evaluateFormula,
   extractWikilinks,
@@ -93,37 +91,6 @@ test('computeBacklinksAndUnlinked separates direct links and unlinked alias ment
     'Lyra Solis'
   );
   assert.equal(converted, 'Todos temiam [[Lyra Solis|A Navegadora]] no cais.');
-});
-
-test('computeLocalGraph respects BFS hop depth', () => {
-  const a = makeNote({
-    id: 'a',
-    title: 'Alpha',
-    blocks: [{ id: 'b1', type: 'paragraph', indent: 0, content: 'Liga a [[Beta]]' }],
-  });
-  const b = makeNote({
-    id: 'b',
-    title: 'Beta',
-    blocks: [{ id: 'b2', type: 'paragraph', indent: 0, content: 'Liga a [[Gamma]]' }],
-  });
-  const c = makeNote({
-    id: 'c',
-    title: 'Gamma',
-    blocks: [],
-  });
-  const orphan = makeNote({ id: 'o', title: 'Isolada', blocks: [] });
-
-  const hop1 = computeLocalGraph('a', [a, b, c, orphan], 1);
-  assert.deepEqual(
-    hop1.nodes.map((n) => n.id).sort(),
-    ['a', 'b']
-  );
-
-  const hop2 = computeLocalGraph('a', [a, b, c, orphan], 2);
-  assert.deepEqual(
-    hop2.nodes.map((n) => n.id).sort(),
-    ['a', 'b', 'c']
-  );
 });
 
 test('fuzzySearchNotes supports accent folding and title weighting', () => {
@@ -235,26 +202,6 @@ test('evaluateFormula evaluates safe arithmetic expressions and rejects unsafe t
   assert.equal(evaluateFormula('(importancia * 10) + links', { importancia: 4, links: 3 }), 43);
   assert.equal(evaluateFormula('palavras / 0', { palavras: 100 }), 0);
   assert.equal(evaluateFormula('process.exit(1)', { palavras: 100 }), null);
-});
-
-test('auditVault detects broken links, orphans, and task counts', () => {
-  const n1 = makeNote({
-    id: 'n1',
-    title: 'Origem',
-    summary: 'Tem resumo',
-    supertags: ['Trama'],
-    blocks: [
-      { id: 'b1', type: 'paragraph', indent: 0, content: 'Refere [[Fantasma Inexistente]]' },
-      { id: 'b2', type: 'task', indent: 0, content: 'Escrever cena', checked: false },
-      { id: 'b3', type: 'task', indent: 0, content: 'Revisar mapa', checked: true },
-    ],
-  });
-  const report = auditVault([n1]);
-  assert.equal(report.brokenLinks.length, 1);
-  assert.equal(report.brokenLinks[0].targetTitle, 'Fantasma Inexistente');
-  assert.equal(report.orphanNotes.length, 1);
-  assert.equal(report.openTasks, 1);
-  assert.equal(report.doneTasks, 1);
 });
 
 test('computeGenealogyLayout places parents above children with non-overlapping rows', () => {
@@ -372,7 +319,7 @@ test('createEmptyVault starts without any pre-seeded universe and mergeSettings 
 
   const merged = mergeSettings({
     identity: { brandName: 'Meu Ateliê', brandSubtitle: 'Notas', brandIcon: 'star', welcomeNote: '' },
-    modules: { inicio: true, documentos: true, notas: true, bases: true, worldbuilding: true, personagens: true, cronologia: false, mapas: true, genealogia: true, quadro: true, diario: true, grafo: true, avatar: true, chat: true },
+    modules: { inicio: true, documentos: true, notas: true, bases: true, worldbuilding: true, personagens: true, cronologia: false, mapas: true, genealogia: true, quadro: true, diario: true, avatar: true, chat: true },
   });
   assert.equal(merged.identity.brandName, 'Meu Ateliê');
   assert.equal(merged.modules.cronologia, false);

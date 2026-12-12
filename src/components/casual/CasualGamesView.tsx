@@ -3,13 +3,11 @@ import { lazy, Suspense, useState } from 'react';
 import {
   ArrowLeft,
   Bomb,
-  Box,
   Brush,
   Camera,
   Compass,
   Crown,
   Flame,
-  FlaskConical,
   Gamepad2,
   Grid3X3,
   Heart,
@@ -17,7 +15,6 @@ import {
   MessageCircle,
   Music,
   ScanEye,
-  Shield,
   Sparkles,
   Trophy,
   X,
@@ -41,9 +38,6 @@ const FnafGame = lazy(() =>
 );
 const MinesweeperGame = lazy(() =>
   import('./MinesweeperGame').then((m) => ({ default: m.MinesweeperGame }))
-);
-const MinecraftGame = lazy(() =>
-  import('./MinecraftGame').then((m) => ({ default: m.MinecraftGame }))
 );
 const FireWaterGame = lazy(() =>
   import('./FireWaterGame').then((m) => ({ default: m.FireWaterGame }))
@@ -69,11 +63,6 @@ const SnakeGamePanel = lazy(() =>
 const DinoRunPanel = lazy(() =>
   import('../../modules/casual/games/DinoRunGame').then((m) => ({ default: m.DinoRunPanel }))
 );
-const TowerDefensePanel = lazy(() =>
-  import('../../modules/casual/games/TowerDefenseGame').then((m) => ({
-    default: m.TowerDefensePanel,
-  }))
-);
 const FnfGamePanel = lazy(() =>
   import('../../modules/casual/games/FnfGame').then((m) => ({
     default: m.FnfGamePanel,
@@ -82,11 +71,6 @@ const FnfGamePanel = lazy(() =>
 const SoulBattleGamePanel = lazy(() =>
   import('../../modules/casual/games/SoulBattleGame').then((m) => ({
     default: m.SoulBattleGamePanel,
-  }))
-);
-const AlchemyGamePanel = lazy(() =>
-  import('../../modules/casual/games/AlchemyGame').then((m) => ({
-    default: m.AlchemyGamePanel,
   }))
 );
 
@@ -143,16 +127,7 @@ const GAME_LIST: CasualGameMeta[] = [
     icon: Flame,
     getRecordLabel: (d) => `${d.highScores.fireWaterLevelsCleared || 0}/5 fases`,
   },
-  {
-    id: 'minecraft',
-    label: 'Minecraft 3D',
-    tier: 'destaque',
-    desc: 'Sandbox voxel 3D criativo com ciclo dia/noite e mundos salvos.',
-    accent: '#22C55E',
-    icon: Box,
-    getRecordLabel: (d) => `Recorde: ${d.highScores.minecraftBlocksPlaced || 0} blocos`,
-  },
-  // Arcade, Estratégia & Tabuleiro (5 a 14)
+  // Arcade, Estratégia & Tabuleiro
   {
     id: 'vizinho',
     label: 'Portaria D.D.D.',
@@ -211,15 +186,6 @@ const GAME_LIST: CasualGameMeta[] = [
         : 'Sem recorde',
   },
   {
-    id: 'tower_defense',
-    label: 'Tower Defense',
-    tier: 'arcade',
-    desc: 'Defesa estratégica por ondas com 4 torres e upgrades.',
-    accent: '#6366F1',
-    icon: Shield,
-    getRecordLabel: (d) => `Melhor onda: ${d.highScores.towerDefenseBestWave || 0}`,
-  },
-  {
     id: 'fnaf1',
     label: 'FNAF UCN & Pizzaria',
     tier: 'arcade',
@@ -258,15 +224,6 @@ const GAME_LIST: CasualGameMeta[] = [
     accent: '#EF4444',
     icon: Heart,
     getRecordLabel: (d) => `${d.highScores.soulBattleWins || 0} vitórias`,
-  },
-  {
-    id: 'alchemy',
-    label: 'Caldeirão & Alquimia',
-    tier: 'arcade',
-    desc: 'Moa ervas no pilão, navegue no mapa alquímico 2D e destile poções.',
-    accent: '#10B981',
-    icon: FlaskConical,
-    getRecordLabel: (d) => `${d.highScores.alchemyPotionsBrewed || 0} poções`,
   },
 ];
 
@@ -476,10 +433,10 @@ export function CasualGamesView({
                       return ['fogo_agua', 'snake', 'dino', 'fnf', 'soul_battle', 'fnaf1'].includes(g.id);
                     }
                     if (genreFilter === 'estrategia') {
-                      return ['xadrez', 'velha', 'memoria', 'tower_defense', 'campo_minado', 'vizinho'].includes(g.id);
+                      return ['xadrez', 'velha', 'memoria', 'campo_minado', 'vizinho'].includes(g.id);
                     }
                     if (genreFilter === 'rpg') {
-                      return ['arkanyamon', 'pocket_monsters', 'alchemy', 'minecraft'].includes(g.id);
+                      return ['arkanyamon', 'pocket_monsters'].includes(g.id);
                     }
                     if (genreFilter === 'p2p') {
                       return ['xadrez', 'velha', 'fogo_agua', 'arkanyamon'].includes(g.id);
@@ -549,23 +506,6 @@ export function CasualGamesView({
                 onNotify={onNotify}
                 onRequestGoogleSignIn={onRequestGoogleSignIn}
                 onMajorChange={onMajorChange}
-              />
-            )}
-            {activeGame === 'minecraft' && (
-              <MinecraftGame
-                bestBlocksPlaced={data.highScores.minecraftBlocksPlaced || 0}
-                onRecordBlocksPlaced={(count) =>
-                  onUpdateCasual((prev) => ({
-                    ...prev,
-                    highScores: {
-                      ...prev.highScores,
-                      minecraftBlocksPlaced: Math.max(
-                        prev.highScores.minecraftBlocksPlaced || 0,
-                        count
-                      ),
-                    },
-                  }))
-                }
               />
             )}
             {activeGame === 'fogo_agua' && (
@@ -694,19 +634,6 @@ export function CasualGamesView({
                 }
               />
             )}
-            {activeGame === 'tower_defense' && (
-              <TowerDefensePanel
-                bestWave={data.highScores.towerDefenseBestWave}
-                onBestWave={(w) => {
-                  if (w > data.highScores.towerDefenseBestWave) {
-                    onUpdateCasual((prev) => ({
-                      ...prev,
-                      highScores: { ...prev.highScores, towerDefenseBestWave: w },
-                    }));
-                  }
-                }}
-              />
-            )}
             {activeGame === 'fnaf1' && (
               <FnafGame
                 nightsCleared={data.highScores.fnafNightsCleared || 0}
@@ -790,24 +717,6 @@ export function CasualGamesView({
                 onNotify={onNotify}
               />
             )}
-            {activeGame === 'alchemy' && (
-              <AlchemyGamePanel
-                potionsBrewed={data.highScores.alchemyPotionsBrewed || 0}
-                onBrewPotion={(_effect, total) =>
-                  onUpdateCasual((prev) => ({
-                    ...prev,
-                    highScores: {
-                      ...prev.highScores,
-                      alchemyPotionsBrewed: Math.max(
-                        prev.highScores.alchemyPotionsBrewed || 0,
-                        total
-                      ),
-                    },
-                  }))
-                }
-                onNotify={onNotify}
-              />
-            )}
                 </Suspense>
               </ModuleErrorBoundary>
             </div>
@@ -818,7 +727,6 @@ export function CasualGamesView({
                 dino: 'jump',
                 fnf: 'rhythm',
                 soul_battle: 'dpad_action',
-                minecraft: 'dpad_action',
               };
               const layout = layoutMap[activeGame];
               return layout ? <VirtualGameControls layout={layout} /> : null;

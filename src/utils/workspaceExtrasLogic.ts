@@ -321,7 +321,6 @@ export function createDefaultMusicData(): MusicWorkspaceData {
       },
     ],
     sfxItems: [],
-    streamingEmail: '',
     activePlayerTrackId: null,
   };
 }
@@ -335,7 +334,6 @@ export function normalizeMusicData(raw?: Partial<MusicWorkspaceData> | null): Mu
     playlists: Array.isArray(raw.playlists) && raw.playlists.length > 0 ? raw.playlists : def.playlists,
     sfxFolders: Array.isArray(raw.sfxFolders) ? raw.sfxFolders : def.sfxFolders,
     sfxItems: Array.isArray(raw.sfxItems) ? raw.sfxItems : [],
-    streamingEmail: typeof raw.streamingEmail === 'string' ? raw.streamingEmail : '',
     activePlayerTrackId: raw.activePlayerTrackId || null,
   };
 }
@@ -348,7 +346,6 @@ export function createDefaultCasualData(): CasualWorkspaceData {
       snake: 0,
       dino: 0,
       memoryBestMoves: 0,
-      towerDefenseBestWave: 0,
       chessWins: 0,
       tttWins: 0,
       fnafNightsCleared: 0,
@@ -356,7 +353,6 @@ export function createDefaultCasualData(): CasualWorkspaceData {
       minesweeperIniciante: null,
       minesweeperIntermediario: null,
       minesweeperExperiente: null,
-      minecraftBlocksPlaced: 0,
       fireWaterLevelsCleared: 0,
       neighborShiftsCleared: 0,
       pocketDexCaught: 0,

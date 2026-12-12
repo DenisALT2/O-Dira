@@ -152,7 +152,7 @@ export function LibraryView({
   const [shelfNameDraft, setShelfNameDraft] = useState('');
   const [convertTarget, setConvertTarget] = useState<TargetBookFormat>('pdf');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
-  const [viewMode, setViewMode] = useState<'shelf' | 'grid' | 'list'>('shelf');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [dragActive, setDragActive] = useState(false);
   const [importing, setImporting] = useState(false);
   const [editingBook, setEditingBook] = useState<LibraryBook | null>(null);
@@ -602,7 +602,7 @@ export function LibraryView({
             },
             {
               id: 'lib_toggle_view',
-              label: viewMode === 'grid' ? 'Ver como lista' : 'Ver como estante',
+              label: viewMode === 'grid' ? 'Ver como lista' : 'Ver como grade',
               icon: viewMode === 'grid' ? <List className="w-3.5 h-3.5" /> : <LayoutGrid className="w-3.5 h-3.5" />,
               onSelect: () => setViewMode((v) => (v === 'grid' ? 'list' : 'grid')),
             },
@@ -717,16 +717,12 @@ export function LibraryView({
             </button>
           </AccessibleTooltip>
           <AccessibleTooltip
-            content={
-              viewMode === 'shelf' ? 'Alternar para Grade' : viewMode === 'grid' ? 'Alternar para Lista' : 'Alternar para Estante'
-            }
+            content={viewMode === 'grid' ? 'Alternar para Lista' : 'Alternar para Grade'}
             side="bottom"
           >
             <button
               type="button"
-              onClick={() =>
-                setViewMode((v) => (v === 'shelf' ? 'grid' : v === 'grid' ? 'list' : 'shelf'))
-              }
+              onClick={() => setViewMode((v) => (v === 'grid' ? 'list' : 'grid'))}
               aria-label="Alternar visualização"
               className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04]"
             >
@@ -845,126 +841,7 @@ export function LibraryView({
           </div>
         ) : filteredBooks.length === 0 ? (
           <div className="py-20 text-center text-xs text-[var(--cg-ink-muted)]">
-            Nenhum livro nesta estante. Clique em &quot;+ Livro&quot; para adicionar.
-          </div>
-        ) : viewMode === 'shelf' ? (
-          /* Minimalist Bookshelf visual rows */
-          <div className="space-y-8 max-w-6xl mx-auto">
-            {Array.from({ length: Math.ceil(filteredBooks.length / 6) }).map((_, rowIdx) => {
-              const rowBooks = filteredBooks.slice(rowIdx * 6, rowIdx * 6 + 6);
-              return (
-                <div key={rowIdx} className="space-y-0">
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-4 px-3 items-end">
-                    {rowBooks.map((book) => {
-                      const pct =
-                        book.status === 'quero_ler' && book.currentUnit <= 1
-                          ? 0
-                          : computeBookProgress(book);
-                      const syncing = syncProgress[book.id];
-                      const isSynced = Boolean(book.driveFileId);
-                      return (
-                        <div key={book.id} className="group flex flex-col relative">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              updateBook(book.id, (b) => ({
-                                ...b,
-                                lastReadAt: new Date().toISOString(),
-                                status: b.status === 'quero_ler' ? 'lendo' : b.status,
-                              }));
-                              onSelectBook(book.id);
-                            }}
-                            className="text-left flex flex-col focus:outline-none"
-                          >
-                            <div
-                              className="relative w-full aspect-[2/3] rounded-t-md rounded-b-[2px] overflow-hidden border border-white/15 shadow-[0_6px_14px_rgba(0,0,0,0.45)] group-hover:-translate-y-1.5 transition-transform"
-                              style={{ backgroundColor: book.coverColor }}
-                            >
-                              {/* Subtle spine highlight */}
-                              <div className="absolute inset-y-0 left-0 w-2 bg-gradient-to-r from-black/35 via-white/15 to-transparent pointer-events-none z-10" />
-                              {book.coverDataUrl ? (
-                                <img
-                                  src={book.coverDataUrl}
-                                  alt={book.title}
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : (
-                                <div className="p-3 h-full flex flex-col justify-between">
-                                  <span className="text-[9px] font-mono uppercase tracking-wider text-white/60">
-                                    {book.format}
-                                  </span>
-                                  <div className="text-xs font-semibold text-white leading-snug line-clamp-4">
-                                    {book.title}
-                                  </div>
-                                  <div className="text-[10px] text-white/65 truncate">
-                                    {book.author || 'Biblioteca'}
-                                  </div>
-                                </div>
-                              )}
-                              {/* Cloud sync status indicator */}
-                              {(isSynced || syncing) && (
-                                <div
-                                  title={
-                                    syncing
-                                      ? 'Enviando para o Google Drive...'
-                                      : 'Salvo no Google Drive (O-DIRÃ Vault/books)'
-                                  }
-                                  className="absolute top-1.5 left-2.5 z-10 px-1.5 py-0.5 rounded bg-black/70 text-[9px] font-mono text-emerald-300 inline-flex items-center gap-1"
-                                >
-                                  {syncing ? (
-                                    <Loader2 className="w-2.5 h-2.5 animate-spin text-sky-300" />
-                                  ) : (
-                                    <CloudCheck className="w-3 h-3 text-emerald-400" />
-                                  )}
-                                </div>
-                              )}
-                              {pct > 0 && (
-                                <div className="absolute inset-x-0 bottom-0 h-1 bg-black/50">
-                                  <div
-                                    className="h-full bg-[var(--cg-accent)]"
-                                    style={{ width: `${pct}%` }}
-                                  />
-                                </div>
-                              )}
-                            </div>
-                          </button>
-                          {firebaseUid && !syncing && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void syncBookToCloud(book);
-                              }}
-                              title={isSynced ? 'Re-sincronizar na nuvem' : 'Sincronizar na nuvem'}
-                              aria-label={`Sincronizar ${book.title} na nuvem`}
-                              className="absolute top-1.5 right-1.5 z-20 p-1.5 rounded-lg bg-[#0E1116]/85 border border-white/15 text-white/85 hover:text-white opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
-                            >
-                              <CloudUpload className="w-3 h-3" />
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                  {/* Clean minimalist shelf ledge */}
-                  <div className="h-3 rounded-sm bg-gradient-to-b from-[#2b241d] via-[#1f1a15] to-[#13100d] border-t border-white/10 shadow-[0_8px_20px_rgba(0,0,0,0.45)]" />
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-4 px-3 pt-1.5">
-                    {rowBooks.map((book) => (
-                      <div key={book.id} className="min-w-0">
-                        <div className="text-[11px] font-medium text-[var(--cg-ink)] truncate">
-                          {book.title}
-                        </div>
-                        <div className="text-[10px] text-[var(--cg-ink-muted)] truncate">
-                          {book.format.toUpperCase()}
-                          {book.convertedFrom ? ` · de ${book.convertedFrom}` : ''}
-                          {book.driveFileId ? ' · Drive' : ''}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
+            Nenhum livro nesta biblioteca. Clique em &quot;+ Livro&quot; para adicionar.
           </div>
         ) : viewMode === 'grid' ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">

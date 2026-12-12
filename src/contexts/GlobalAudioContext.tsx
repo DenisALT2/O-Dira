@@ -19,14 +19,6 @@ import {
 } from 'lucide-react';
 import type { MusicAlbum, MusicTrack, MusicWorkspaceData } from '../types/vault';
 import { getBlob } from '../store/blobDb';
-import {
-  disconnectSpotifySession,
-  extractSpotifyTrackUri,
-  getStoredSpotifyTokens,
-  handleSpotifyCallbackIfPresent,
-  SpotifyTurntableController,
-  type SpotifyPlaybackSnapshot,
-} from '../services/spotifyAuthService';
 import { AccessibleTooltip, IconButton, RangeSlider } from '../components/ui';
 
 export interface GlobalAudioContextValue {
@@ -46,16 +38,12 @@ export interface GlobalAudioContextValue {
   setVolume: (vol: number) => void;
   currentTimeSec: number;
   durationSec: number;
-  spotifyConnected: boolean;
-  setSpotifyConnected: (connected: boolean) => void;
-  spotifySnap: SpotifyPlaybackSnapshot;
   playTrack: (albumId: string, trackIndex: number) => Promise<void>;
   togglePlayPause: (targetAlbumId?: string, targetTrackIdx?: number) => Promise<void>;
   playNext: () => Promise<void>;
   playPrev: () => Promise<void>;
   stopAllPlayback: () => void;
   seek: (nextSec: number) => void;
-  disconnectSpotify: () => void;
   handleAlbumRemoved: (albumId: string) => void;
   handleTrackRemoved: (albumId: string, trackId: string, removedIndex: number) => Promise<void>;
 }
@@ -84,23 +72,8 @@ export function GlobalAudioProvider({
   const [currentTimeSec, setCurrentTimeSec] = useState<number>(0);
   const [durationSec, setDurationSec] = useState<number>(0);
 
-  const [spotifyConnected, setSpotifyConnected] = useState<boolean>(() =>
-    Boolean(getStoredSpotifyTokens())
-  );
-  const [spotifySnap, setSpotifySnap] = useState<SpotifyPlaybackSnapshot>({
-    deviceId: null,
-    ready: false,
-    isPlaying: false,
-    positionMs: 0,
-    durationMs: 0,
-    trackUri: null,
-    trackName: null,
-    artistName: null,
-  });
-
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const activeObjectUrlRef = useRef<string | null>(null);
-  const spotifyCtrlRef = useRef<SpotifyTurntableController | null>(null);
   const crackleCtxRef = useRef<AudioContext | null>(null);
   const crackleGainRef = useRef<GainNode | null>(null);
 
@@ -122,43 +95,6 @@ export function GlobalAudioProvider({
   }, [activeAlbum, musicData.tracks]);
 
   const currentTrack = activeAlbumTracks[currentTrackIndex] || activeAlbumTracks[0] || null;
-
-  // Handle Spotify OAuth PKCE callback once at app root
-  useEffect(() => {
-    void handleSpotifyCallbackIfPresent()
-      .then((bundle) => {
-        if (bundle) {
-          setSpotifyConnected(true);
-          onNotify('Spotify Premium conectado via PKCE!');
-        }
-      })
-      .catch((err: unknown) => {
-        onNotify(err instanceof Error ? err.message : 'Erro na conexão Spotify.');
-      });
-  }, [onNotify]);
-
-  // Connect Spotify Web Playback SDK at app root so it persists across all tabs/modules
-  useEffect(() => {
-    if (!spotifyConnected) {
-      spotifyCtrlRef.current?.disconnect();
-      spotifyCtrlRef.current = null;
-      return;
-    }
-    const ctrl = new SpotifyTurntableController();
-    spotifyCtrlRef.current = ctrl;
-    const unsub = ctrl.subscribe((snap) => {
-      setSpotifySnap(snap);
-      if (snap.durationMs > 0) {
-        setDurationSec(snap.durationMs / 1000);
-        setCurrentTimeSec(snap.positionMs / 1000);
-      }
-    });
-    void ctrl.connect();
-    return () => {
-      unsub();
-      ctrl.disconnect();
-    };
-  }, [spotifyConnected]);
 
   // Persistent Vinyl Crackle Web Audio generator
   useEffect(() => {
@@ -212,10 +148,7 @@ export function GlobalAudioProvider({
       audioElRef.current.volume = volume;
       audioElRef.current.playbackRate = rpm === '45' ? 1.35 : 1.0;
     }
-    if (spotifyCtrlRef.current && spotifySnap.ready) {
-      void spotifyCtrlRef.current.setVolume(volume);
-    }
-  }, [volume, rpm, spotifySnap.ready]);
+  }, [volume, rpm]);
 
   // Cleanup object URL only on full app unmount
   useEffect(() => {
@@ -230,11 +163,8 @@ export function GlobalAudioProvider({
     if (audioElRef.current) {
       audioElRef.current.pause();
     }
-    if (spotifyCtrlRef.current && spotifySnap.ready) {
-      void spotifyCtrlRef.current.pause();
-    }
     setIsPlaying(false);
-  }, [spotifySnap.ready]);
+  }, []);
 
   const playTrack = useCallback(
     async (albumId: string, trackIndex: number) => {
@@ -257,9 +187,6 @@ export function GlobalAudioProvider({
       setCurrentTrackIndex(trackIndex);
 
       if (track.blobId) {
-        if (spotifyCtrlRef.current && spotifySnap.ready) {
-          void spotifyCtrlRef.current.pause();
-        }
         const blob = await getBlob(track.blobId);
         if (!blob) {
           onNotify('Áudio offline não encontrado no IndexedDB.');
@@ -279,28 +206,10 @@ export function GlobalAudioProvider({
         return;
       }
 
-      const spotifyUri = extractSpotifyTrackUri(track.externalUrl);
-      if (track.source === 'spotify' && spotifyUri) {
-        if (audioElRef.current) audioElRef.current.pause();
-        if (!spotifyConnected || !spotifyCtrlRef.current || !spotifySnap.ready) {
-          onNotify('Conecte o Spotify Premium para tocar faixas do Spotify na vitrola.');
-          setIsPlaying(false);
-          return;
-        }
-        try {
-          await spotifyCtrlRef.current.playTrackUri(spotifyUri, 0);
-          setIsPlaying(true);
-        } catch (err: unknown) {
-          onNotify(err instanceof Error ? err.message : 'Erro ao tocar faixa no Spotify.');
-          setIsPlaying(false);
-        }
-        return;
-      }
-
       onNotify('Vincule um arquivo de áudio offline nesta faixa para tocar na vitrola.');
       setIsPlaying(false);
     },
-    [volume, rpm, spotifyConnected, spotifySnap.ready, onNotify]
+    [volume, rpm, onNotify]
   );
 
   const togglePlayPause = useCallback(
@@ -324,16 +233,6 @@ export function GlobalAudioProvider({
           setIsPlaying(true);
           return;
         }
-        if (
-          currentTrack.source === 'spotify' &&
-          spotifyCtrlRef.current &&
-          spotifySnap.ready &&
-          spotifySnap.trackUri
-        ) {
-          await spotifyCtrlRef.current.resume();
-          setIsPlaying(true);
-          return;
-        }
       }
 
       await playTrack(albumId, trackIdx);
@@ -344,8 +243,6 @@ export function GlobalAudioProvider({
       currentTrackIndex,
       isPlaying,
       currentTrack,
-      spotifySnap.ready,
-      spotifySnap.trackUri,
       stopAllPlayback,
       playTrack,
       onNotify,
@@ -369,23 +266,10 @@ export function GlobalAudioProvider({
       setCurrentTimeSec(nextSec);
       if (currentTrack?.blobId && audioElRef.current) {
         audioElRef.current.currentTime = nextSec;
-      } else if (
-        currentTrack?.source === 'spotify' &&
-        spotifyCtrlRef.current &&
-        spotifySnap.ready
-      ) {
-        void spotifyCtrlRef.current.seek(nextSec * 1000);
       }
     },
-    [currentTrack, spotifySnap.ready]
+    [currentTrack]
   );
-
-  const disconnectSpotify = useCallback(() => {
-    stopAllPlayback();
-    disconnectSpotifySession();
-    setSpotifyConnected(false);
-    onNotify('Sessão Spotify desconectada.');
-  }, [stopAllPlayback, onNotify]);
 
   const handleAlbumRemoved = useCallback(
     (albumId: string) => {
@@ -450,22 +334,6 @@ export function GlobalAudioProvider({
             return;
           }
         }
-        const spotifyUri = extractSpotifyTrackUri(nextTrack.externalUrl);
-        if (
-          nextTrack.source === 'spotify' &&
-          spotifyUri &&
-          spotifyConnected &&
-          spotifyCtrlRef.current &&
-          spotifySnap.ready
-        ) {
-          try {
-            await spotifyCtrlRef.current.playTrackUri(spotifyUri, 0);
-            setIsPlaying(true);
-            return;
-          } catch {
-            // fallback to pause
-          }
-        }
         stopAllPlayback();
       } else {
         setCurrentTrackIndex(nextIndex);
@@ -478,8 +346,6 @@ export function GlobalAudioProvider({
       isPlaying,
       volume,
       rpm,
-      spotifyConnected,
-      spotifySnap.ready,
       stopAllPlayback,
     ]
   );
@@ -502,16 +368,12 @@ export function GlobalAudioProvider({
       setVolume,
       currentTimeSec,
       durationSec,
-      spotifyConnected,
-      setSpotifyConnected,
-      spotifySnap,
       playTrack,
       togglePlayPause,
       playNext,
       playPrev,
       stopAllPlayback,
       seek,
-      disconnectSpotify,
       handleAlbumRemoved,
       handleTrackRemoved,
     }),
@@ -527,15 +389,12 @@ export function GlobalAudioProvider({
       volume,
       currentTimeSec,
       durationSec,
-      spotifyConnected,
-      spotifySnap,
       playTrack,
       togglePlayPause,
       playNext,
       playPrev,
       stopAllPlayback,
       seek,
-      disconnectSpotify,
       handleAlbumRemoved,
       handleTrackRemoved,
     ]

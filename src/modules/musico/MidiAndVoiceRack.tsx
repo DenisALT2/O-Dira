@@ -12,7 +12,7 @@ import {
 import { AccessibleTooltip } from '../../components/ui';
 
 export interface MidiAndVoiceRackProps {
-  mode?: 'daw' | 'rpg';
+  mode?: 'daw' | 'voice';
   onMidiNoteRecorded?: (ev: MidiNoteEvent) => void;
   onNotify?: (msg: string) => void;
 }
@@ -189,7 +189,7 @@ export function MidiAndVoiceRack({
             }`}
           >
             {voiceFx.enabled ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
-            <span>{mode === 'rpg' ? 'Voz do Mestre' : 'Voice FX'}</span>
+            <span>Voice FX</span>
           </button>
         </AccessibleTooltip>
 

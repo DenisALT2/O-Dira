@@ -1,23 +1,19 @@
 import { lazy, Suspense } from 'react';
 import type {
   AppSettings,
-  ArtModuleId,
   CharacterAvatar,
   ConlangDictionary,
   CrossModuleLink,
   GalleryMediaItem,
-  LibraryBook,
   LibraryWorkspaceData,
   LiterarySubTool,
   MoodBoard,
   MusicAlbum,
   Scene3DData,
   SfxAudioItem,
-  StudioProject,
   TimelineEra,
   TimelineEvent,
   Universe,
-  VaultDatabase,
   VaultFolder,
   VaultNote,
   WorldBibleEntry,
@@ -25,7 +21,7 @@ import type {
   WorldLocation,
   WorldMap,
 } from '../../types/vault';
-import { createNoteFromTemplate, NOTE_TEMPLATES } from '../../data/templates';
+import { generateId } from '../../utils/vaultLogic';
 
 const LibraryView = lazy(() =>
   import('../../components/library/LibraryView').then((m) => ({ default: m.LibraryView }))
@@ -41,15 +37,11 @@ const WorldBuildingView = lazy(() =>
 const CharactersView = lazy(() =>
   import('../../components/universe/CharactersView').then((m) => ({ default: m.CharactersView }))
 );
-const GraphAuditView = lazy(() =>
-  import('../../components/GraphAuditView').then((m) => ({ default: m.GraphAuditView }))
-);
 const StoryEngineView = lazy(() =>
   import('./StoryEngineView').then((m) => ({ default: m.StoryEngineView }))
 );
 
 export interface LiteraryModuleViewProps {
-  vault: VaultDatabase;
   universe: Universe;
   literaryTool: LiterarySubTool;
   worldSubTab: WorldBuildingSubTab;
@@ -71,7 +63,6 @@ export interface LiteraryModuleViewProps {
   scenes3d: Scene3DData[];
   albums: MusicAlbum[];
   sfxItems: SfxAudioItem[];
-  studioProjects: StudioProject[];
   crossLinks: CrossModuleLink[];
   firebaseUid?: string | null;
   onChangeLiteraryTool: (tool: LiterarySubTool) => void;
@@ -111,20 +102,12 @@ export interface LiteraryModuleViewProps {
   onSaveAvatar: (avatar: CharacterAvatar, isNew: boolean) => void;
   onDeleteAvatar: (id: string) => void;
   onApplyAvatarToNote: (noteId: string, previewDataUrl: string, avatarId?: string) => void;
-  onRenameSupertag: (oldTag: string, newTag: string) => void;
-  onImportNote: (note: VaultNote) => void;
-  onImportVaultJson: (db: VaultDatabase) => void;
-  onClearVault: () => Promise<void>;
-  onAddCrossLink: (link: CrossModuleLink) => void;
-  onRemoveCrossLink: (linkId: string) => void;
-  onJumpToModuleItem: (mod: ArtModuleId) => void;
   onNotify: (msg: string) => void;
   onMajorChange: () => void;
 }
 
 export function LiteraryModuleView(props: LiteraryModuleViewProps) {
   const {
-    vault,
     universe,
     literaryTool,
     worldSubTab,
@@ -146,7 +129,6 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
     scenes3d,
     albums,
     sfxItems,
-    studioProjects,
     crossLinks,
     firebaseUid,
     onChangeLiteraryTool,
@@ -179,13 +161,6 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
     onSaveAvatar,
     onDeleteAvatar,
     onApplyAvatarToNote,
-    onRenameSupertag,
-    onImportNote,
-    onImportVaultJson,
-    onClearVault,
-    onAddCrossLink,
-    onRemoveCrossLink,
-    onJumpToModuleItem,
     onNotify,
     onMajorChange,
   } = props;
@@ -295,13 +270,27 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
             onChangeLiteraryTool('documentos');
           }}
           onCreateCharacter={() => {
-            const tpl =
-              NOTE_TEMPLATES.find((t) => t.id === 'tpl_personagem') || NOTE_TEMPLATES[0];
-            const created = createNoteFromTemplate(tpl, {
+            const now = new Date().toISOString();
+            const created: VaultNote = {
+              id: generateId('note'),
               universeId: universe.id,
-              universeName: universe.name,
               title: `Personagem ${notes.filter((n) => n.type === 'personagem').length + 1}`,
-            });
+              aliases: [],
+              type: 'personagem',
+              supertags: [],
+              summary: '',
+              editorMode: 'documento',
+              blocks: [{ id: generateId('b'), type: 'paragraph', content: '', indent: 0 }],
+              properties: {
+                status: 'rascunho',
+                mundoNome: universe.name,
+                importancia: 3,
+                custom: {},
+              },
+              snapshots: [],
+              createdAt: now,
+              updatedAt: now,
+            };
             onCreateCharacterNote(created);
             return created;
           }}
@@ -322,34 +311,6 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
         />
       )}
 
-      {literaryTool === 'grafo' && (
-        <GraphAuditView
-          vault={vault}
-          universeId={universe.id}
-          universeName={universe.name}
-          notes={notes}
-          onSelectNote={(nid) => {
-            onSelectNote(nid);
-            onChangeLiteraryTool('documentos');
-          }}
-          onCreateLinkedNote={onCreateLinkedNote}
-          onRenameSupertag={onRenameSupertag}
-          onImportNote={onImportNote}
-          onImportVaultJson={onImportVaultJson}
-          onClearVault={onClearVault}
-          onNotify={onNotify}
-          galleryItems={galleryItems}
-          moodboards={moodboards}
-          books={libraryData.books as LibraryBook[]}
-          albums={albums}
-          sfxItems={sfxItems}
-          studioProjects={studioProjects}
-          crossLinks={crossLinks}
-          onAddCrossLink={onAddCrossLink}
-          onRemoveCrossLink={onRemoveCrossLink}
-          onJumpToModuleItem={onJumpToModuleItem}
-        />
-      )}
       {literaryTool === 'historia_arg' && (
         <StoryEngineView
           universeId={universe.id}

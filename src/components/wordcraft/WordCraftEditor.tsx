@@ -26,7 +26,6 @@ import {
   Heading3,
   Highlighter,
   Italic,
-  LayoutTemplate,
   Lightbulb,
   Link2,
   List,
@@ -111,51 +110,6 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
   { type: 'divider', label: 'Divisor', keywords: 'divisor linha hr', icon: Minus },
 ];
 
-const EDITORIAL_TEMPLATES: Array<{
-  id: string;
-  label: string;
-  defaultTitle: string;
-  buildBlocks: () => NoteBlock[];
-}> = [
-  {
-    id: 'book-chapter',
-    label: 'Capítulo de Livro',
-    defaultTitle: 'Capítulo 1 — Título provisório',
-    buildBlocks: () => [
-      { id: generateId('blk'), type: 'callout', content: 'Objetivo do capítulo: apresentar o conflito central e mover o arco emocional.', indent: 0 },
-      { id: generateId('blk'), type: 'h2', content: 'Cena de Abertura', indent: 0 },
-      { id: generateId('blk'), type: 'paragraph', content: 'Estabeleça atmosfera, ponto de vista e o detalhe sensorial que ancora o leitor.', indent: 0 },
-      { id: generateId('blk'), type: 'h2', content: 'Desenvolvimento e Tensão', indent: 0 },
-      { id: generateId('blk'), type: 'paragraph', content: 'Confronto de interesses, diálogo com subtexto ou descoberta que altera os planos.', indent: 0 },
-      { id: generateId('blk'), type: 'h2', content: 'Gancho Final', indent: 0 },
-      { id: generateId('blk'), type: 'quote', content: 'Uma imagem ou decisão final que puxe o leitor para o próximo capítulo.', indent: 0 },
-    ],
-  },
-  {
-    id: 'scene-script',
-    label: 'Cena / Roteiro',
-    defaultTitle: 'Cena 01 — INT. ESTÚDIO — NOITE',
-    buildBlocks: () => [
-      { id: generateId('blk'), type: 'callout', content: 'Beats da cena: entrada tardia, virada de poder, saída antecipada.', indent: 0 },
-      { id: generateId('blk'), type: 'h2', content: 'INT. LOCAL DA CENA — NOITE', indent: 0 },
-      { id: generateId('blk'), type: 'paragraph', content: 'Descrição objetiva da luz, som ambiente e movimentação inicial em tela.', indent: 0 },
-      { id: generateId('blk'), type: 'quote', content: 'PERSONAGEM A: "Você sabia o tempo todo que a porta não estava trancada."', indent: 0 },
-    ],
-  },
-  {
-    id: 'research-note',
-    label: 'Nota de Pesquisa',
-    defaultTitle: 'Pesquisa — Tema Central',
-    buildBlocks: () => [
-      { id: generateId('blk'), type: 'callout', content: 'Pergunta de pesquisa: qual hipótese ou problema esta nota busca responder?', indent: 0 },
-      { id: generateId('blk'), type: 'h2', content: 'Achados Principais', indent: 0 },
-      { id: generateId('blk'), type: 'bullet', content: 'Evidência 1 — contexto histórico ou técnico', indent: 0 },
-      { id: generateId('blk'), type: 'bullet', content: 'Evidência 2 — contraponto ou nuance relevante', indent: 0 },
-      { id: generateId('blk'), type: 'quote', content: '"Citação direta de referência com página e autor."', indent: 0 },
-    ],
-  },
-];
-
 const WORD_GOAL_STORAGE_KEY = 'odira_wordcraft_daily_goal';
 
 function normalizeSearchStr(text: string): string {
@@ -214,7 +168,6 @@ export function WordCraftEditor({
   const [findQuery, setFindQuery] = useState('');
   const [replaceText, setReplaceText] = useState('');
   const [outlineOpen, setOutlineOpen] = useState(false);
-  const [templatesOpen, setTemplatesOpen] = useState(false);
 
   // Marginal Comments state
   const [localComments, setLocalComments] = useState<DocComment[]>([]);
@@ -852,21 +805,6 @@ export function WordCraftEditor({
     onNotify?.('Exportado em .md');
   };
 
-  const applyEditorialTemplate = (tpl: (typeof EDITORIAL_TEMPLATES)[number]) => {
-    const newBlocks = tpl.buildBlocks();
-    const empty = blocks.length === 0 || (blocks.length === 1 && !blocks[0].content.trim());
-    const next = empty
-      ? newBlocks
-      : [...blocks, { id: generateId('blk'), type: 'divider' as const, content: '', indent: 0 }, ...newBlocks];
-    onChangeBlocks(next);
-    forceSyncDomFromBlocks(next);
-    if (empty && (!title.trim() || title.trim().toLowerCase() === 'sem título')) {
-      onChangeTitle(tpl.defaultTitle);
-    }
-    setTemplatesOpen(false);
-    onNotify?.(`Template "${tpl.label}" aplicado.`);
-  };
-
   const handleImportFile = async (file: File) => {
     const text = await file.text();
     const lines = text.split(/\r?\n/);
@@ -1138,17 +1076,6 @@ export function WordCraftEditor({
             </AccessibleTooltip>
           )}
 
-          <AccessibleTooltip content="Templates editoriais" side="bottom">
-            <button
-              type="button"
-              onClick={() => setTemplatesOpen((v) => !v)}
-              aria-label="Templates"
-              className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.06]"
-            >
-              <LayoutTemplate className="w-3.5 h-3.5" />
-            </button>
-          </AccessibleTooltip>
-
           <AccessibleTooltip content="Localizar e substituir" side="bottom">
             <button
               type="button"
@@ -1250,26 +1177,6 @@ export function WordCraftEditor({
             <span>Substituir tudo</span>
           </button>
           <button type="button" onClick={() => setFindOpen(false)} aria-label="Fechar busca" className="ml-auto p-1 text-[var(--cg-ink-muted)]">
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
-      {/* Templates Popover Bar */}
-      {templatesOpen && (
-        <div className="border-b border-[var(--cg-border)] bg-[var(--cg-surface-soft)] px-4 py-2 flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-[11px] font-medium text-[var(--cg-ink-muted)]">Templates:</span>
-          {EDITORIAL_TEMPLATES.map((tpl) => (
-            <button
-              key={tpl.id}
-              type="button"
-              onClick={() => applyEditorialTemplate(tpl)}
-              className="px-2.5 py-1 rounded-md border border-[var(--cg-border)] bg-[var(--cg-bg)] hover:border-[var(--cg-accent)] text-[var(--cg-ink)]"
-            >
-              {tpl.label}
-            </button>
-          ))}
-          <button type="button" onClick={() => setTemplatesOpen(false)} className="ml-auto p-1 text-[var(--cg-ink-muted)]">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>

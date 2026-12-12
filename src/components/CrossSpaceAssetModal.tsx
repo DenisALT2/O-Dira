@@ -28,9 +28,7 @@ export interface CrossSpaceAssetPick {
     | 'sfx'
     | 'album'
     | 'note'
-    | 'bible'
-    | 'rpg_system'
-    | 'rpg_sheet';
+    | 'bible';
   title: string;
   subtitle: string;
   universeId: string;
@@ -149,41 +147,6 @@ export function CrossSpaceAssetModal({
           });
         }
       }
-
-      // 3. RPG Systems & Sheets
-      const rpg = vault.rpgData?.[uId];
-      if (rpg) {
-        for (const sys of rpg.systems || []) {
-          list.push({
-            id: `rpgsys:${sys.id}`,
-            category: 'text',
-            kind: 'rpg_system',
-            title: sys.name,
-            subtitle: `Sistema RPG · ${sys.attributes.length} atributos · ${uName}`,
-            universeId: uId,
-            universeName: uName,
-            textContent: sys.tagline,
-            raw: sys,
-          });
-        }
-        for (const camp of rpg.campaigns || []) {
-          for (const sheet of camp.sheets || []) {
-            list.push({
-              id: `rpgsheet:${sheet.id}`,
-              category: 'text',
-              kind: 'rpg_sheet',
-              title: sheet.name,
-              subtitle: `Ficha RPG (${camp.name}) · ${uName}`,
-              universeId: uId,
-              universeName: uName,
-              imageUrl: sheet.portraitUrl,
-              avatarSvg: sheet.avatarSvg,
-              textContent: sheet.biography,
-              raw: sheet,
-            });
-          }
-        }
-      }
     }
 
     // Avatars
@@ -275,7 +238,7 @@ export function CrossSpaceAssetModal({
   const allTabs: Array<{ id: CrossSpaceAssetCategory; label: string; icon: typeof ImageIcon }> = [
     { id: 'visual', label: 'Imagens / SVGs / Mapas', icon: ImageIcon },
     { id: 'audio', label: 'Áudios / SFX / Vinis', icon: Music2 },
-    { id: 'text', label: 'Fichas / Sistemas / Textos', icon: FileText },
+    { id: 'text', label: 'Notas / Textos / Lore', icon: FileText },
   ];
   const tabs = allTabs.filter((t) => allowedCategories.includes(t.id));
 

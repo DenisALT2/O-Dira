@@ -593,7 +593,7 @@ export function DawStudioView({
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-zinc-800 bg-zinc-950/90 p-3 text-zinc-100">
       {/* Contextual Voice FX only when a Mic track is armed */}
-      {hasArmedMic && <MidiAndVoiceRack mode="rpg" onNotify={onNotify} />}
+      {hasArmedMic && <MidiAndVoiceRack mode="voice" onNotify={onNotify} />}
 
       {/* Single-row Consolidated Transport Bar */}
       <div className="relative flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2">

@@ -1,60 +1,48 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Check, X } from 'lucide-react';
-import { buildAllTemplates, type NoteTemplate } from '../data/templates';
 import {
   ART_MODULES,
   nextDefaultSpaceName,
   resolveAutoSpaceIcon,
 } from '../data/workspaceFormats';
-import type { ArtModuleId, CustomTemplate, EntityType, Universe } from '../types/vault';
+import type { ArtModuleId, Universe } from '../types/vault';
 import { DynamicIcon } from './IconRegistry';
 import { AccessibleTooltip } from './ui';
 
 interface NewNoteModalProps {
   open: boolean;
-  initialType?: EntityType;
-  customTemplates?: CustomTemplate[];
   onClose: () => void;
-  onCreate: (template: NoteTemplate, title: string) => void;
+  onCreate: (title: string) => void;
 }
 
 export function NewNoteModal({
   open,
-  initialType,
-  customTemplates,
   onClose,
   onCreate,
 }: NewNoteModalProps) {
-  const allTemplates = buildAllTemplates(customTemplates);
-  const defaultTemplate =
-    allTemplates.find((t) => t.type === initialType) || allTemplates[1] || allTemplates[0];
-  const [selectedId, setSelectedId] = useState<string>(defaultTemplate.id);
   const [title, setTitle] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!open) return;
-    setSelectedId(defaultTemplate.id);
     setError('');
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, defaultTemplate.id, onClose]);
+  }, [open, onClose]);
 
   if (!open) return null;
-
-  const selected = allTemplates.find((t) => t.id === selectedId) || allTemplates[0];
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
-      setError('Informe um título para criar a nota.');
+      setError('Informe um título para criar o documento.');
       return;
     }
     setError('');
-    onCreate(selected, title.trim());
+    onCreate(title.trim());
     setTitle('');
     onClose();
   };
@@ -70,12 +58,12 @@ export function NewNoteModal({
         onSubmit={handleSubmit}
         role="dialog"
         aria-modal="true"
-        aria-label="Criar nova nota"
-        className="w-full max-w-lg bg-white dark:bg-[#161B22] border border-[#E2E5EA] dark:border-[#2A313D] rounded-xl shadow-2xl p-4 sm:p-5 space-y-4"
+        aria-label="Criar novo documento"
+        className="w-full max-w-md bg-white dark:bg-[#161B22] border border-[#E2E5EA] dark:border-[#2A313D] rounded-xl shadow-2xl p-4 sm:p-5 space-y-4"
       >
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold text-[#111827] dark:text-[#F1F5F9]">
-            Nova nota
+            Novo documento
           </h2>
           <AccessibleTooltip content="Fechar" shortcut="Esc" side="left">
             <button
@@ -111,34 +99,6 @@ export function NewNoteModal({
           {error && <p className="text-xs text-[#B91C1C] dark:text-[#FCA5A5]">{error}</p>}
         </div>
 
-        <div className="space-y-2">
-          <span className="block text-xs font-medium text-[#374151] dark:text-[#CBD5E1]">
-            Modelo
-          </span>
-          <div className="grid grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
-            {allTemplates.map((tpl) => {
-              const active = tpl.id === selected.id;
-              return (
-                <AccessibleTooltip key={tpl.id} content={tpl.description} side="top">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedId(tpl.id)}
-                    className={`px-3 py-2 text-left rounded-lg border transition-colors ${
-                      active
-                        ? 'border-[#1D4ED8] bg-[#EFF6FF] dark:border-[#60A5FA] dark:bg-[#1E293B]'
-                        : 'border-[#E2E5EA] dark:border-[#2A313D] hover:bg-[#F6F7F8] dark:hover:bg-[#1C222B]'
-                    }`}
-                  >
-                    <div className="text-sm font-medium text-[#111827] dark:text-[#F1F5F9]">
-                      {tpl.label}
-                    </div>
-                  </button>
-                </AccessibleTooltip>
-              );
-            })}
-          </div>
-        </div>
-
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E2E5EA] dark:border-[#2A313D]">
           <button
             type="button"
@@ -151,7 +111,7 @@ export function NewNoteModal({
             type="submit"
             className="px-4 py-2 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg whitespace-nowrap transition-colors"
           >
-            Criar nota
+            Criar documento
           </button>
         </div>
       </form>

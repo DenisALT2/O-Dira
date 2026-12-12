@@ -54,7 +54,6 @@ interface Visual3DViewProps {
 }
 
 type InspectorTab = 'pose' | 'massa' | 'luz';
-type MannequinStyle = 'realista' | 'anime' | 'animal' | 'geometrico';
 type TechnicalExportKind = 'png' | 'openpose' | 'depth' | 'normal' | 'canny';
 
 interface SavedCameraSlot {
@@ -281,38 +280,15 @@ function disposeSharedTextures() {
   }
 }
 
-function buildMannequinObject(
-  inst: Scene3DModelInstance,
-  style: MannequinStyle = 'realista'
-): THREE.Group {
+function buildMannequinObject(inst: Scene3DModelInstance): THREE.Group {
   const root = new THREE.Group();
   root.userData = { modelId: inst.id };
-  const baseMass = inst.mass || { torso: 1, shoulders: 1, arms: 1, legs: 1, hips: 1, head: 1 };
-  const mass =
-    style === 'anime'
-      ? {
-          torso: baseMass.torso * 0.84,
-          shoulders: baseMass.shoulders * 0.88,
-          arms: baseMass.arms * 0.82,
-          legs: baseMass.legs * 0.92,
-          hips: baseMass.hips * 0.92,
-          head: baseMass.head * 1.24,
-        }
-      : style === 'animal'
-      ? {
-          torso: baseMass.torso * 1.15,
-          shoulders: baseMass.shoulders * 1.05,
-          arms: baseMass.arms * 0.86,
-          legs: baseMass.legs * 1.14,
-          hips: baseMass.hips * 1.05,
-          head: baseMass.head * 1.08,
-        }
-      : baseMass;
+  const mass = inst.mass || { torso: 1, shoulders: 1, arms: 1, legs: 1, hips: 1, head: 1 };
   const joints = inst.joints || MANNEQUIN_BODY_PRESETS.neutro;
-  const segs = style === 'geometrico' ? 8 : 14;
+  const segs = 14;
   const clayBump = getClayBumpTexture();
 
-  // 3-step cel-shading gradient map for stylized anime / Body-kun MeshToonMaterial
+  // 3-step cel-shading gradient map for stylized Body-kun MeshToonMaterial
   const toonGrad = (() => {
     const data = new Uint8Array([95, 185, 255]);
     const tex = new THREE.DataTexture(data, 3, 1, THREE.RedFormat);
@@ -323,20 +299,12 @@ function buildMannequinObject(
   })();
 
   // Warm ivory stylized cel-shaded clay material (MeshToonMaterial)
-  const mat =
-    style === 'geometrico'
-      ? new THREE.MeshStandardMaterial({
-          color: inst.color || '#F6EFE6',
-          roughness: 0.34,
-          metalness: 0.24,
-          flatShading: true,
-        })
-      : new THREE.MeshToonMaterial({
-          color: inst.color || '#F6EFE6',
-          gradientMap: toonGrad,
-          bumpMap: clayBump,
-          bumpScale: 0.0012,
-        });
+  const mat = new THREE.MeshToonMaterial({
+    color: inst.color || '#F6EFE6',
+    gradientMap: toonGrad,
+    bumpMap: clayBump,
+    bumpScale: 0.0012,
+  });
 
   // Soft pastel lavender-rose ball joints for friendly articulated mannequin look
   const jointMat = new THREE.MeshToonMaterial({
@@ -560,31 +528,6 @@ function buildMannequinObject(
     tagMesh(ear, inst.id, 'neck', 'Plano Temporal / Orelha');
     neckGroup.add(ear);
   });
-
-  // Animal style ears & snout/tail cues
-  if (style === 'animal') {
-    const earGeo = new THREE.ConeGeometry(0.04 * mass.head, 0.115 * mass.head, 10);
-    const leftEar = new THREE.Mesh(earGeo, mat);
-    leftEar.position.set(0.068 * mass.head, 0.345 * mass.head, 0);
-    leftEar.rotation.z = -0.24;
-    const rightEar = new THREE.Mesh(earGeo, mat);
-    rightEar.position.set(-0.068 * mass.head, 0.345 * mass.head, 0);
-    rightEar.rotation.z = 0.24;
-    const snout = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.032 * mass.head, 0.05 * mass.head, 6, 12),
-      mat
-    );
-    snout.rotation.x = Math.PI / 2;
-    snout.position.set(0, 0.185 * mass.head, 0.12 * mass.head);
-    neckGroup.add(leftEar, rightEar, snout);
-    const tail = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.022, 0.38, 6, 12),
-      mat
-    );
-    tail.position.set(0, -0.05, -0.22);
-    tail.rotation.x = 1.08;
-    pelvisPivot.add(tail);
-  }
 
   // Build Arms with Sculpted Deltoid/Bicep/Forearm + Detailed 5-Finger Articulated Hands
   const buildArm = (side: 'left' | 'right') => {
@@ -855,7 +798,6 @@ export function Visual3DView({
   const [directPoseActive, setDirectPoseActive] = useState(true);
   const [gizmoVisible, setGizmoVisible] = useState(true);
   const [kinematicsMode, setKinematicsMode] = useState<'fk' | 'ik'>('fk');
-  const [mannequinStyle, setMannequinStyle] = useState<MannequinStyle>('realista');
   const [mocapPreset, setMocapPreset] = useState<MocapPreset>('none');
   const [mocapPlaying, setMocapPlaying] = useState(false);
   const [mocapPhase, setMocapPhase] = useState(0);
@@ -1386,7 +1328,6 @@ export function Visual3DView({
     const getStructuralSig = (inst: Scene3DModelInstance): string =>
       JSON.stringify({
         kind: inst.kind,
-        style: mannequinStyle,
         color: inst.color,
         mass: inst.mass,
         leftFingers: inst.leftFingers,
@@ -1433,7 +1374,7 @@ export function Visual3DView({
         modelEntriesRef.current.delete(inst.id);
       }
 
-      const obj = buildMannequinObject(inst, mannequinStyle);
+      const obj = buildMannequinObject(inst);
       obj.position.set(...inst.position);
       obj.rotation.set(...inst.rotation);
       obj.scale.set(...inst.scale);
@@ -1444,7 +1385,7 @@ export function Visual3DView({
 
     syncGizmoToActiveJoint();
     requestRender();
-  }, [sceneData, mannequinModels, mannequinStyle, requestRender, syncGizmoToActiveJoint]);
+  }, [sceneData, mannequinModels, requestRender, syncGizmoToActiveJoint]);
 
   // Reposition 3D gizmo rings immediately whenever the active joint, selected model, or visibility changes
   useEffect(() => {
@@ -2579,36 +2520,6 @@ export function Visual3DView({
                     })()}
                   </div>
                 )}
-
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold text-[var(--cg-ink)]">
-                    Estilo do Manequim
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {(
-                      [
-                        { id: 'realista', label: 'Realista', desc: 'Anatomia humana escultórica' },
-                        { id: 'anime', label: 'Anime', desc: 'Proporções estilizadas' },
-                        { id: 'animal', label: 'Animal', desc: 'Silhueta antropomórfica' },
-                        { id: 'geometrico', label: 'Geométrico', desc: 'Blocos de referência' },
-                      ] as const
-                    ).map((style) => (
-                      <AccessibleTooltip key={style.id} content={style.desc}>
-                        <button
-                          type="button"
-                          onClick={() => setMannequinStyle(style.id)}
-                          className={`px-2 py-1.5 rounded-md border text-[11px] text-left transition-colors ${
-                            mannequinStyle === style.id
-                              ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)] font-semibold'
-                              : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                          }`}
-                        >
-                          {style.label}
-                        </button>
-                      </AccessibleTooltip>
-                    ))}
-                  </div>
-                </div>
 
                 {/* Mocap Animation Player */}
                 <div className="space-y-2 pt-2 border-t border-[var(--cg-border)]">

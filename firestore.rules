@@ -110,9 +110,9 @@ service cloud.firestore {
         ])
         && data.roomId is string && data.roomId == 'global'
         && data.gameId is string && (data.gameId in [
-          'arkanyamon', 'minecraft', 'fogo_agua', 'playground', 'vizinho',
+          'arkanyamon', 'fogo_agua', 'playground', 'vizinho',
           'pocket_monsters', 'xadrez', 'snake', 'dino', 'velha',
-          'memoria', 'tower_defense', 'fnaf1', 'campo_minado'
+          'memoria', 'fnaf1', 'campo_minado'
         ])
         && data.gameLabel is string && data.gameLabel.size() >= 1 && data.gameLabel.size() <= 60
         && data.hostId is string && isValidId(data.hostId)

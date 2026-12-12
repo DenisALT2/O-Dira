@@ -3,7 +3,6 @@ import {
   BookOpen,
   Calendar,
   Clock,
-  Dices,
   Download,
   FilePlus,
   Film,
@@ -17,7 +16,6 @@ import {
   Maximize2,
   MessageSquare,
   Music2,
-  Network,
   Palette,
   Pause,
   PenTool,
@@ -25,7 +23,6 @@ import {
   Search,
   Sliders,
   Sun,
-  Swords,
   Volume2,
   X,
 } from 'lucide-react';
@@ -43,12 +40,10 @@ import type {
   VaultNote,
   WorldMap,
 } from '../types/vault';
-import type { RpgDiceRollResult } from '../types/rpg';
 import { ENTITY_TYPE_LABELS } from '../types/vault';
 import { getEntitySingular, getSectionLabel } from '../data/settingsDefaults';
 import { ART_MODULES } from '../data/workspaceFormats';
 import { fuzzySearchNotes, normalizeText } from '../utils/vaultLogic';
-import { rollDiceFormula } from '../utils/diceRoller';
 import { playUiSound, toggleUiSound } from '../services/uiSoundService';
 import { useGlobalAudio } from '../contexts/GlobalAudioContext';
 
@@ -56,14 +51,12 @@ const ALL_CASUAL_GAMES: Array<{ id: CasualGameId; label: string; meta: string }>
   { id: 'arkanyamon', label: 'Arkanyamon TCG', meta: 'Cartas, baralhos e Arena 2P' },
   { id: 'pocket_monsters', label: 'Pocket Routes (Kanto 151)', meta: 'Rotas, capturas e evoluções' },
   { id: 'fogo_agua', label: 'Fogo & Água', meta: 'Templo Elemental cooperativo' },
-  { id: 'minecraft', label: 'Minecraft 3D', meta: 'Sandbox voxel 3D' },
   { id: 'vizinho', label: 'Portaria D.D.D.', meta: 'Inspeção de doppelgängers' },
   { id: 'xadrez', label: 'Xadrez', meta: 'Partida clássica completa' },
   { id: 'snake', label: 'Snake Game', meta: 'Arcade 60 FPS' },
   { id: 'dino', label: 'Dino Run', meta: 'Corrida infinita com skins' },
   { id: 'velha', label: 'Jogo da Velha', meta: 'Clássico & Infinito' },
   { id: 'memoria', label: 'Jogo da Memória', meta: 'Pares cronometrado' },
-  { id: 'tower_defense', label: 'Tower Defense', meta: 'Defesa estratégica por ondas' },
   { id: 'fnaf1', label: 'FNAF UCN & Pizzaria', meta: '12 animatrônicos + construtor' },
   { id: 'campo_minado', label: 'Campo Minado', meta: 'Dedução lógica' },
 ];
@@ -144,7 +137,6 @@ export function CommandPalette({
   const audio = useGlobalAudio();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
-  const [diceResult, setDiceResult] = useState<RpgDiceRollResult | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const onCloseRef = useRef(onClose);
@@ -154,7 +146,6 @@ export function CommandPalette({
     if (!open) return;
     playUiSound('palette');
     setQuery('');
-    setDiceResult(null);
     setActiveIndex(0);
     const timer = setTimeout(() => inputRef.current?.focus(), 20);
     const onWinKey = (e: KeyboardEvent) => {
@@ -284,7 +275,7 @@ export function CommandPalette({
           if (normalizeText(`${g.label} ${g.meta} jogo casual`).includes(q)) {
             list.push({
               id: `game_${g.id}`,
-              group: 'Jogos Casual (14)',
+              group: `Jogos Casual (${ALL_CASUAL_GAMES.length})`,
               label: g.label,
               meta: g.meta,
               icon: 'game',
@@ -353,8 +344,8 @@ export function CommandPalette({
       {
         id: 'act_new_note',
         group: 'Ações rápidas',
-        label: 'Criar novo documento ou ficha por modelo',
-        meta: 'Mundo, personagem, história, lugar',
+        label: 'Criar novo documento',
+        meta: 'Documento em branco',
         icon: 'action',
         onRun: () => {
           onClose();
@@ -421,7 +412,6 @@ export function CommandPalette({
           { id: 'cronologia', meta: 'Linha temporal e eras', icon: 'event' },
           { id: 'mapas', meta: 'Atlas interativo e desenho', icon: 'map' },
           { id: 'diario', meta: 'Calendário e afazeres', icon: 'action' },
-          { id: 'grafo', meta: 'Conexões intermodulares e auditoria', icon: 'action' },
         ] as const
       ).map((s) => ({
         id: `nav_${s.id}`,
@@ -483,15 +473,12 @@ export function CommandPalette({
     if (entry.id === 'act_theme') return <Sun className="w-4 h-4" />;
     if (entry.id === 'act_ui_sound') return <Volume2 className="w-4 h-4" />;
     if (entry.id === 'nav_diario') return <Calendar className="w-4 h-4" />;
-    if (entry.id === 'nav_grafo') return <Network className="w-4 h-4" />;
     if (entry.id === 'mod_base') return <Home className="w-4 h-4" />;
-    if (entry.id === 'mod_rpg') return <Swords className="w-4 h-4" />;
     if (entry.id === 'mod_visual') return <Palette className="w-4 h-4" />;
     if (entry.id === 'mod_musico') return <Music2 className="w-4 h-4" />;
     if (entry.id === 'mod_cinematico') return <Film className="w-4 h-4" />;
     if (entry.id === 'mod_casual') return <Gamepad2 className="w-4 h-4" />;
     if (entry.id === 'mod_pontual') return <Calendar className="w-4 h-4" />;
-    if (entry.icon === 'dice') return <Dices className="w-4 h-4 text-rose-400" />;
     if (entry.icon === 'space') return <Layers className="w-4 h-4" />;
     if (entry.icon === 'module') return <LayoutGrid className="w-4 h-4" />;
     if (entry.icon === 'gallery') return <ImageIcon className="w-4 h-4" />;
@@ -503,16 +490,6 @@ export function CommandPalette({
     if (entry.icon === 'member') return <GitFork className="w-4 h-4" />;
     if (entry.icon === 'action') return <PenTool className="w-4 h-4" />;
     return <BookOpen className="w-4 h-4" />;
-  };
-
-  const isDiceQuery = /^\/(r|roll|gmroll|gmr)\b/i.test(query.trim());
-
-  const handleRunDice = () => {
-    const res = rollDiceFormula(query.trim());
-    setDiceResult(res);
-    if (res.isCrit) playUiSound('crit');
-    else if (res.isFumble) playUiSound('fumble');
-    else playUiSound('dice');
   };
 
   return (
@@ -529,11 +506,7 @@ export function CommandPalette({
         className="w-full max-w-xl bg-[var(--cg-surface)] border border-[var(--cg-border)] rounded-xl shadow-2xl overflow-hidden"
       >
         <div className="flex items-center gap-3 px-4 py-3 border-b border-[var(--cg-border)]">
-          {isDiceQuery ? (
-            <Dices className="w-4 h-4 text-rose-400 shrink-0" />
-          ) : (
-            <Search className="w-4 h-4 text-[var(--cg-ink-muted)] shrink-0" />
-          )}
+          <Search className="w-4 h-4 text-[var(--cg-ink-muted)] shrink-0" />
           <input
             ref={inputRef}
             type="text"
@@ -542,9 +515,6 @@ export function CommandPalette({
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
                 onClose();
-              } else if (e.key === 'Enter' && isDiceQuery) {
-                e.preventDefault();
-                handleRunDice();
               } else if (e.key === 'ArrowDown') {
                 e.preventDefault();
                 setActiveIndex((prev) => (entries.length ? (prev + 1) % entries.length : 0));
@@ -559,7 +529,7 @@ export function CommandPalette({
                 entries[activeIndex].onRun();
               }
             }}
-            placeholder="Buscar módulos, docs, jogos ou rolar dados (ex: /r 1d20+5)..."
+            placeholder="Buscar módulos, documentos, jogos ou atalhos..."
             className="w-full bg-transparent text-sm text-[var(--cg-ink)] placeholder:text-[var(--cg-ink-muted)] focus:outline-none"
           />
           <button
@@ -606,50 +576,7 @@ export function CommandPalette({
               <span>Alternar Tema</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              setQuery('/r 1d20+5');
-              const res = rollDiceFormula('/r 1d20+5');
-              setDiceResult(res);
-              playUiSound(res.isCrit ? 'crit' : res.isFumble ? 'fumble' : 'dice');
-            }}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/15 hover:bg-rose-500/25 text-rose-300"
-          >
-            <Dices className="w-3 h-3" />
-            <span>/r 1d20+5</span>
-          </button>
         </div>
-
-        {/* Instant Dice Result Banner */}
-        {diceResult && (
-          <div
-            className={`px-4 py-2.5 border-b border-[var(--cg-border)] flex items-center justify-between ${
-              diceResult.isCrit
-                ? 'bg-emerald-500/15 text-emerald-200'
-                : diceResult.isFumble
-                  ? 'bg-rose-500/15 text-rose-200'
-                  : 'bg-[var(--cg-accent)]/10 text-[var(--cg-ink)]'
-            }`}
-          >
-            <div className="flex items-center gap-2 text-xs">
-              <Dices className="w-4 h-4 shrink-0" />
-              <span className="font-mono font-semibold">{diceResult.formula}</span>
-              <span className="opacity-75">= {diceResult.breakdown}</span>
-              {diceResult.isCrit && (
-                <span className="px-1.5 py-0.5 rounded bg-emerald-500/30 text-[10px] font-bold">
-                  CRÍTICO!
-                </span>
-              )}
-              {diceResult.isFumble && (
-                <span className="px-1.5 py-0.5 rounded bg-rose-500/30 text-[10px] font-bold">
-                  DESASTRE!
-                </span>
-              )}
-            </div>
-            <span className="text-lg font-extrabold font-mono">{diceResult.total}</span>
-          </div>
-        )}
 
         <div className="max-h-[58vh] overflow-y-auto py-2">
           {entries.length === 0 ? (

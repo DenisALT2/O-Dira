@@ -3,26 +3,18 @@ import assert from 'node:assert/strict';
 import {
   applyBoltTicTacToeMove,
   applyChessMove,
-  buildWaveEnemies,
-  canPlaceTowerAt,
   checkTicTacToeWinner,
   createInitialCastlingRights,
   createInitialChessBoard,
   createMemoryDeck,
   DINO_SKINS,
   formatChessMoveNotation,
-  generateRandomTdPath,
   getAllLegalChessMoves,
   getLegalChessMovesForSquare,
-  getTowerUpgradeStats,
   pickChessBotMove,
   pickTicTacToeBotMove,
   resolveUnlockedDinoSkins,
-  TD_DIFFICULTY_SPECS,
-  TD_MAP_SIZE_SPECS,
-  TD_TOWER_SPECS,
   type ChessBoard,
-  type TdMapSize,
 } from './casualGamesLogic';
 
 test('Chess engine generates 20 opening legal moves, supports castling, and formats notation', () => {
@@ -102,34 +94,7 @@ test('TicTacToe minimax blocks threats and Bolt Infinite mode removes oldest 4th
   assert.deepEqual(bolt.queueX, [1, 3, 8]);
 });
 
-test('Memory deck supports 12 pairs and Tower Defense supports sizes, difficulties, and random maps', () => {
+test('Memory deck supports 12 pairs', () => {
   const deck12 = createMemoryDeck(12);
   assert.equal(deck12.length, 24);
-
-  assert.ok(TD_TOWER_SPECS.tesla.chainCount === 3);
-  const lv2 = getTowerUpgradeStats('tesla', 2);
-  const lv1 = getTowerUpgradeStats('tesla', 1);
-  assert.ok(lv2.damage > lv1.damage);
-  assert.ok(lv2.range > lv1.range);
-
-  const wave3 = buildWaveEnemies(3);
-  assert.ok(wave3.some((e) => e.kind === 'chefe'), 'Wave 3 should spawn a Boss Golem');
-
-  const easyWave = buildWaveEnemies(2, 'facil');
-  const nightmareWave = buildWaveEnemies(2, 'pesadelo');
-  assert.ok(nightmareWave[0].hp > easyWave[0].hp);
-  assert.ok(TD_DIFFICULTY_SPECS.facil.startLives > TD_DIFFICULTY_SPECS.pesadelo.startLives);
-
-  const sizes: TdMapSize[] = ['pequeno', 'medio', 'grande', 'gigante'];
-  for (const sz of sizes) {
-    const spec = TD_MAP_SIZE_SPECS[sz];
-    const path = generateRandomTdPath(sz);
-    assert.equal(path[0][0], 0);
-    assert.equal(path[path.length - 1][0], spec.width);
-    assert.ok(path.length >= 6);
-  }
-
-  assert.equal(canPlaceTowerAt(160, 80, []), false); // directly on path
-  assert.equal(canPlaceTowerAt(80, 200, []), true); // clear buildable spot
-  assert.equal(canPlaceTowerAt(80, 200, [{ x: 80, y: 200 }]), false); // overlapping tower
 });

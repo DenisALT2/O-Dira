@@ -42,7 +42,6 @@ import { P2pFileTransferBar } from '../P2pCoopWidgets';
 
 const CASUAL_GAMES_FOR_CHAT: Array<{ id: CasualGameId; label: string; desc: string }> = [
   { id: 'arkanyamon', label: 'Arkanyamon', desc: 'Duelo de cartas e essências' },
-  { id: 'minecraft', label: 'Minecraft 3D', desc: 'Sandbox voxel 3D criativo' },
   { id: 'fogo_agua', label: 'Fogo & Água', desc: 'Templo cooperativo de 5 fases' },
   { id: 'vizinho', label: 'Portaria D.D.D.', desc: 'Detecte doppelgängers na portaria' },
   { id: 'pocket_monsters', label: 'Pocket Routes', desc: 'Rotas, grama alta, captura e ginásio' },
@@ -51,7 +50,6 @@ const CASUAL_GAMES_FOR_CHAT: Array<{ id: CasualGameId; label: string; desc: stri
   { id: 'dino', label: 'Dino Run', desc: 'Corrida com skins desbloqueáveis' },
   { id: 'velha', label: 'Jogo da Velha', desc: 'Clássico & Modo Infinito' },
   { id: 'memoria', label: 'Jogo da Memória', desc: 'Encontre os pares no menor tempo' },
-  { id: 'tower_defense', label: 'Tower Defense', desc: 'Defenda a trilha das ondas' },
   { id: 'fnaf1', label: 'FNAF', desc: 'Ultimate Custom Night (12 animatrônicos) + Crie sua Pizzaria' },
   { id: 'campo_minado', label: 'Campo Minado', desc: 'Quebra-cabeça clássico de minas' },
 ];

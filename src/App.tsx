@@ -27,14 +27,12 @@ import {
 import {
   BLOCKED_ASSET_URL_EVENT,
   LOCAL_FILE_URL_WARNING,
-  normalizeLoadedVault,
   saveBlob,
   setStoredActiveSection,
 } from './services/storageService';
 import { generateId } from './utils/vaultLogic';
 
 const BaseHubView = lazy(() => import('./modules/base/BaseHubView'));
-const RpgHubView = lazy(() => import('./modules/rpg/RpgHubView'));
 const VisualModuleView = lazy(() => import('./modules/visual'));
 const LiteraryModuleView = lazy(() => import('./modules/literario'));
 const MusicModuleView = lazy(() => import('./modules/musico'));
@@ -465,7 +463,6 @@ function ODirãShell() {
                           calendarData={app.activeCalendarData}
                           casualData={app.activeCasualData}
                           activeCasualGame={app.activeCasualGame}
-                          rpgData={app.activeRpgData}
                           onJumpToModule={(mod) => app.ensureModuleAndOpen(mod)}
                           onOpenNote={(noteId) => {
                             app.setActiveNoteId(noteId);
@@ -497,25 +494,6 @@ function ODirãShell() {
                         />
                       )}
 
-                      {app.activeArtModule === 'rpg' && (
-                        <RpgHubView
-                          vault={app.vault}
-                          activeUniverseId={app.activeUniverse.id}
-                          data={app.activeRpgData}
-                          literaryCharacters={app.spaceNotes.filter((n) => n.type === 'personagem')}
-                          avatars={app.spaceAvatars}
-                          bibleEntries={app.spaceBibleEntries}
-                          musicData={app.activeMusicData}
-                          userName={app.firebaseUser?.displayName || 'Mestre'}
-                          onUpdateData={app.handleUpdateRpg}
-                          onShareRoomToChat={(code, campName) => {
-                            app.setActiveSection('chat');
-                            app.showNotice(`Sala RPG "${campName}" (${code}) pronta para compartilhar no Chat Global!`);
-                          }}
-                          onNotify={app.showNotice}
-                        />
-                      )}
-
                       {app.activeArtModule === 'visual' && (
                         <VisualModuleView
                           universeId={app.activeUniverse.id}
@@ -536,7 +514,6 @@ function ODirãShell() {
 
                       {app.activeArtModule === 'literario' && (
                         <LiteraryModuleView
-                          vault={app.vault}
                           universe={app.activeUniverse}
                           literaryTool={app.literaryTool}
                           worldSubTab={app.worldSubTab}
@@ -558,7 +535,6 @@ function ODirãShell() {
                           scenes3d={app.activeVisualData.scenes3d}
                           albums={app.activeMusicData.albums}
                           sfxItems={app.activeMusicData.sfxItems}
-                          studioProjects={app.activeStudioData.projects}
                           crossLinks={app.vault.crossLinks || []}
                           firebaseUid={app.firebaseUser?.uid || null}
                           onChangeLiteraryTool={app.setLiteraryTool}
@@ -596,37 +572,6 @@ function ODirãShell() {
                           onSaveAvatar={app.handleSaveAvatar}
                           onDeleteAvatar={app.handleDeleteAvatar}
                           onApplyAvatarToNote={app.handleApplyAvatarToNote}
-                          onRenameSupertag={(oldTag, newTag) => {
-                            const univId = app.activeUniverse?.id;
-                            app.updateVault((prev) => ({
-                              ...prev,
-                              notes: prev.notes.map((n) =>
-                                n.universeId === univId
-                                  ? {
-                                      ...n,
-                                      supertags: n.supertags.map((t) =>
-                                        t === oldTag ? newTag : t
-                                      ),
-                                    }
-                                  : n
-                              ),
-                            }));
-                          }}
-                          onImportNote={(note) => {
-                            if (!app.activeUniverse) return;
-                            app.updateVault(
-                              (prev) => ({
-                                ...prev,
-                                notes: [{ ...note, universeId: app.activeUniverse!.id }, ...prev.notes],
-                              }),
-                              true
-                            );
-                          }}
-                          onImportVaultJson={(db) => app.setVault(normalizeLoadedVault(db))}
-                          onClearVault={app.handleClearEntireVault}
-                          onAddCrossLink={app.handleAddCrossLink}
-                          onRemoveCrossLink={app.handleRemoveCrossLink}
-                          onJumpToModuleItem={(mod) => app.ensureModuleAndOpen(mod)}
                           onNotify={app.showNotice}
                           onMajorChange={app.markMajorChange}
                         />
@@ -636,7 +581,6 @@ function ODirãShell() {
                         <MusicModuleView
                           data={app.activeMusicData}
                           activeTool={app.musicTool}
-                          connectedEmail={app.firebaseUser?.email}
                           onChangeTool={app.setMusicTool}
                           onUpdateData={app.handleUpdateMusic}
                           onNotify={app.showNotice}
@@ -778,9 +722,6 @@ function ODirãShell() {
                 app.setWorldSubTab(sec === 'mapas' ? 'mapas' : 'cronologia');
                 app.setLiteraryTool('worldbuilding');
                 app.ensureModuleAndOpen('literario');
-              } else if (sec === 'grafo') {
-                app.setLiteraryTool('grafo');
-                app.ensureModuleAndOpen('literario');
               } else if (sec === 'diario') {
                 app.setCalendarSection('cal_agenda');
                 app.ensureModuleAndOpen('pontual');
@@ -803,8 +744,6 @@ function ODirãShell() {
                 app.setActiveNoteId(asset.id.replace(/^note:/, ''));
                 app.setLiteraryTool('documentos');
                 app.ensureModuleAndOpen('literario');
-              } else if (asset.kind === 'rpg_system' || asset.kind === 'rpg_sheet') {
-                app.ensureModuleAndOpen('rpg');
               } else if (asset.category === 'audio') {
                 app.ensureModuleAndOpen('musico');
               } else {
@@ -824,12 +763,11 @@ function ODirãShell() {
 
           <NewNoteModal
             open={app.newNoteOpen}
-            customTemplates={app.appSettings.customTemplates}
             onClose={() => {
               app.setNewNoteOpen(false);
               app.setPendingDocFolderId(null);
             }}
-            onCreate={app.handleCreateNoteFromTemplate}
+            onCreate={app.handleCreateDocument}
           />
 
           <QuickCaptureModal

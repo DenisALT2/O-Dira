@@ -8,7 +8,7 @@ import {
 } from 'firebase/firestore';
 import { db, guardFirestoreWrite, isFirestoreCircuitOpen } from './firebaseClient';
 
-export type P2pRoomKind = 'game' | 'rpg' | 'coop' | 'listen' | 'transfer';
+export type P2pRoomKind = 'game' | 'coop' | 'listen' | 'transfer';
 
 export interface P2pPeerInfo {
   peerId: string;
@@ -40,13 +40,6 @@ export interface ReceivedP2pFile {
 export type P2pPacket =
   | { type: 'peer_hello'; peerId: string; name: string }
   | { type: 'game_input'; gameId: string; payload: Record<string, unknown> }
-  | { type: 'rpg_state_sync'; payload: Record<string, unknown> }
-  | { type: 'rpg_token_move'; mapId: string; tokenId: string; x: number; y: number }
-  | { type: 'rpg_roll'; payload: Record<string, unknown> }
-  | { type: 'rpg_ping'; x: number; y: number; color: string; sender: string }
-  | { type: 'rpg_handout'; handoutId: string; title: string; content: string; imageUrl?: string }
-  | { type: 'rpg_view_sync'; mapId: string; panX: number; panY: number; zoom: number; sender: string }
-  | { type: 'rpg_audio_cue'; action: 'play' | 'pause' | 'sfx'; label: string; url?: string }
   | {
       type: 'cursor_move';
       peerId: string;
@@ -385,7 +378,7 @@ export class P2pSessionRoom {
 }
 
 export function createP2pRoomCode(
-  prefix: 'rpg' | 'game' | 'coop' | 'listen' | 'p2p' = 'rpg'
+  prefix: 'game' | 'coop' | 'listen' | 'p2p' = 'coop'
 ): string {
   return `${prefix}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
 }

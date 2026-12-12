@@ -202,7 +202,7 @@
         },
         "gameId": {
           "type": "string",
-          "enum": ["arkanyamon", "xadrez", "snake", "dino", "velha", "memoria", "tower_defense"]
+          "enum": ["arkanyamon", "xadrez", "snake", "dino", "velha", "memoria"]
         },
         "gameLabel": {
           "type": "string",

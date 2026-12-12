@@ -514,7 +514,6 @@ export const DEFAULT_SECTION_LABELS: Record<ActiveSection, string> = {
   quadro: 'Canvas',
   worldbuilding: 'WorldBuilding',
   personagens: 'Personagens',
-  grafo: 'Conexões',
   bases: 'Catálogo',
   avatar: 'Personagens',
   cronologia: 'Cronologia',
@@ -558,7 +557,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
       quadro: 'pen-tool',
       worldbuilding: 'globe',
       personagens: 'user',
-      grafo: 'network',
       bases: 'table',
       avatar: 'user',
       cronologia: 'clock',
@@ -602,7 +600,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
     quadro: true,
     worldbuilding: true,
     personagens: true,
-    grafo: true,
     bases: true,
     avatar: true,
     cronologia: true,
@@ -635,7 +632,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
     showPinned: true,
     showRecent: true,
     showStudios: false,
-    showTemplates: false,
     showInbox: true,
     showTasks: true,
   },
@@ -654,7 +650,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
     showDuplicateButton: true,
     showBacklinks: true,
     showUnlinkedMentions: true,
-    showLocalGraph: true,
     showOutlineTab: true,
     showHistoryTab: true,
     enableSlashCommands: true,
@@ -725,7 +720,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   perWorkspaceBackgrounds: {},
   customElements: {},
   elementOrder: {},
-  customTemplates: [],
 };
 
 export function mergeSettings(partial?: Partial<AppSettings> | null): AppSettings {
@@ -772,7 +766,6 @@ export function mergeSettings(partial?: Partial<AppSettings> | null): AppSetting
     perWorkspaceBackgrounds: { ...(partial.perWorkspaceBackgrounds || {}) },
     customElements: { ...(partial.customElements || {}) },
     elementOrder: { ...(partial.elementOrder || {}) },
-    customTemplates: Array.isArray(partial.customTemplates) ? partial.customTemplates : [],
   };
 }
 

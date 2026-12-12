@@ -22,7 +22,7 @@ function pickColor(seed: string): string {
 }
 
 /**
- * Collaborative P2P Cursors overlay & compact room bar for RPG VTT and MoodBoard.
+ * Collaborative P2P Cursors overlay & compact room bar for MoodBoard.
  */
 export function CollaborativeCursorsOverlay({
   boardId,
@@ -413,7 +413,7 @@ export function P2pFileTransferBar({
                 <Upload className="w-3 h-3" /> Enviar Ativo
                 <input
                   type="file"
-                  accept=".png,.wav,.json,.odira-rpg.json,.odira-story.json,.md,.html"
+                  accept=".png,.wav,.json,.odira-story.json,.md,.html"
                   className="hidden"
                   onChange={(e) => void handleSendFiles(e.target.files)}
                 />

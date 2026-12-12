@@ -22,11 +22,6 @@ import {
   reviewSm2Card,
 } from '../utils/fsrsEngine';
 import {
-  computeVisibilityPolygon2D,
-  cycleDoorState,
-  type WallSegment2D,
-} from '../utils/visibility2d';
-import {
   AI_MODEL_CASCADE,
   applyCharacterChatTokenBudget,
   GEMMA_TPM_CEILING,
@@ -162,24 +157,6 @@ describe('P3: FSRS (DSR), 2D Visibility Polygon & Character Chat Token Budget', 
 
     const sm2 = reviewSm2Card({ easeFactor: 2.5, intervalDays: 1, reps: 1 }, 4);
     expect(sm2.intervalDays).toBe(6);
-  });
-
-  it('computes 2D Visibility Polygon and respects clickable door states', () => {
-    const bounds = { minX: 0, minY: 0, maxX: 400, maxY: 400 };
-    const closedDoor: WallSegment2D = {
-      id: 'd1',
-      a: { x: 200, y: 100 },
-      b: { x: 200, y: 300 },
-      isDoor: true,
-      doorState: 'closed',
-    };
-    const polyClosed = computeVisibilityPolygon2D({ x: 100, y: 200 }, [closedDoor], bounds);
-    expect(polyClosed.length).toBeGreaterThanOrEqual(4);
-
-    const openDoor: WallSegment2D = { ...closedDoor, doorState: cycleDoorState('closed') };
-    expect(openDoor.doorState).toBe('open');
-    const polyOpen = computeVisibilityPolygon2D({ x: 100, y: 200 }, [openDoor], bounds);
-    expect(polyOpen.length).toBeGreaterThanOrEqual(4);
   });
 
   it('enforces Character Chat Token Budget under 15,000 TPM and runs model cascade fallback', async () => {

@@ -890,33 +890,6 @@ export function buildDawNotesFromSequencer(
   return notes;
 }
 
-export function buildStreamingSearchUrl(
-  provider: 'spotify' | 'youtube_music',
-  query: string
-): string {
-  const q = encodeURIComponent(query.trim() || 'trilha sonora instrumental');
-  return provider === 'spotify'
-    ? `https://open.spotify.com/search/${q}`
-    : `https://music.youtube.com/search?q=${q}`;
-}
-
-export function extractSpotifyEmbedUrl(rawUrl: string): string | null {
-  try {
-    const u = new URL(rawUrl.trim());
-    if (!u.hostname.includes('spotify.com')) return null;
-    const parts = u.pathname.split('/').filter(Boolean);
-    const kinds = ['track', 'album', 'playlist', 'artist'];
-    for (let i = 0; i < parts.length - 1; i++) {
-      if (kinds.includes(parts[i])) {
-        return `https://open.spotify.com/embed/${parts[i]}/${parts[i + 1]}`;
-      }
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
 export function extractYouTubeEmbedUrl(rawUrl: string): string | null {
   try {
     const u = new URL(rawUrl.trim());

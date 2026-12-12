@@ -31,8 +31,6 @@ import type {
   WorldLocation,
   WorldMap,
 } from '../types/vault';
-import type { RpgWorkspaceData } from '../types/rpg';
-import { createDefaultRpgWorkspaceData } from '../modules/rpg/rpgPresets';
 import {
   applySettingsToDocument,
   createEmptyVault,
@@ -46,7 +44,6 @@ import {
   nextDefaultSpaceName,
   resolveAutoSpaceIcon,
 } from '../data/workspaceFormats';
-import { createNoteFromTemplate, NOTE_TEMPLATES, type NoteTemplate } from '../data/templates';
 import {
   checkLocalFolderPermission,
   clearLocalVaultStorage,
@@ -1167,10 +1164,6 @@ export function useVaultApp() {
     () => normalizeCalendarData(vault.calendarData?.[activeSpaceId]),
     [vault.calendarData, activeSpaceId]
   );
-  const activeRpgData: RpgWorkspaceData = useMemo(
-    () => vault.rpgData?.[activeSpaceId] || createDefaultRpgWorkspaceData(),
-    [vault.rpgData, activeSpaceId]
-  );
 
   // Updaters for active space slices
   const handleUpdateVisual = useCallback(
@@ -1251,22 +1244,6 @@ export function useVaultApp() {
         casualData: {
           ...(prev.casualData || {}),
           [activeSpaceId]: updater(normalizeCasualData(prev.casualData?.[activeSpaceId])),
-        },
-      }));
-    },
-    [activeSpaceId, updateVault]
-  );
-
-  const handleUpdateRpg = useCallback(
-    (updater: (prev: RpgWorkspaceData) => RpgWorkspaceData) => {
-      if (!activeSpaceId) return;
-      updateVault((prev) => ({
-        ...prev,
-        rpgData: {
-          ...(prev.rpgData || {}),
-          [activeSpaceId]: updater(
-            prev.rpgData?.[activeSpaceId] || createDefaultRpgWorkspaceData()
-          ),
         },
       }));
     },
@@ -1366,22 +1343,35 @@ export function useVaultApp() {
     [updateVault, showNotice]
   );
 
-  const handleCreateNoteFromTemplate = useCallback(
-    (template: NoteTemplate, title: string) => {
+  const handleCreateDocument = useCallback(
+    (title: string) => {
       if (!activeUniverse) return;
-      const created = createNoteFromTemplate(template, {
+      const now = new Date().toISOString();
+      const created: VaultNote = {
+        id: generateId('note'),
         universeId: activeUniverse.id,
-        universeName: activeUniverse.name,
-        title,
-        defaultMode: vaultRef.current.settings?.editor.defaultMode,
-      });
-      if (pendingDocFolderId) {
-        created.folderId = pendingDocFolderId;
-        setPendingDocFolderId(null);
-      }
+        title: title.trim() || 'Sem título',
+        aliases: [],
+        type: 'nota',
+        supertags: [],
+        summary: '',
+        editorMode: vaultRef.current.settings?.editor.defaultMode || 'documento',
+        blocks: [{ id: generateId('b'), type: 'paragraph', content: '', indent: 0 }],
+        properties: {
+          status: 'rascunho',
+          mundoNome: activeUniverse.name,
+          importancia: 3,
+          custom: {},
+        },
+        snapshots: [],
+        folderId: pendingDocFolderId || undefined,
+        createdAt: now,
+        updatedAt: now,
+      };
+      if (pendingDocFolderId) setPendingDocFolderId(null);
       updateVault((prev) => ({ ...prev, notes: [created, ...prev.notes] }), true);
       setActiveNoteId(created.id);
-      setLiteraryTool(created.type === 'personagem' ? 'personagens' : 'documentos');
+      setLiteraryTool('documentos');
       ensureModuleAndOpen('literario');
       showNotice(`"${created.title}" criado.`);
     },
@@ -1395,15 +1385,34 @@ export function useVaultApp() {
         (n) => n.title.trim().toLowerCase() === title.trim().toLowerCase()
       );
       if (existing) return existing.id;
-      const tpl = NOTE_TEMPLATES.find((t) => t.id === 'tpl_nota') || NOTE_TEMPLATES[0];
-      const note = createNoteFromTemplate(tpl, {
+      const now = new Date().toISOString();
+      const note: VaultNote = {
+        id: generateId('note'),
         universeId: activeUniverse.id,
-        universeName: activeUniverse.name,
-        title,
-      });
-      if (initialContent.trim()) {
-        note.blocks = [{ id: generateId('b'), type: 'paragraph', content: initialContent, indent: 0 }];
-      }
+        title: title.trim() || 'Sem título',
+        aliases: [],
+        type: 'nota',
+        supertags: [],
+        summary: '',
+        editorMode: 'documento',
+        blocks: [
+          {
+            id: generateId('b'),
+            type: 'paragraph',
+            content: initialContent.trim() ? initialContent : '',
+            indent: 0,
+          },
+        ],
+        properties: {
+          status: 'rascunho',
+          mundoNome: activeUniverse.name,
+          importancia: 3,
+          custom: {},
+        },
+        snapshots: [],
+        createdAt: now,
+        updatedAt: now,
+      };
       updateVault((prev) => ({ ...prev, notes: [note, ...prev.notes] }), true);
       return note.id;
     },
@@ -2122,7 +2131,6 @@ export function useVaultApp() {
     activeCasualData,
     activeArkData,
     activeCalendarData,
-    activeRpgData,
     // Handlers
     handleSwitchUniverse,
     handleCreateWorkspace,
@@ -2136,11 +2144,10 @@ export function useVaultApp() {
     handleUpdateCasual,
     handleUpdateArkanyamon,
     handleUpdateCalendar,
-    handleUpdateRpg,
     handleSaveAvatar,
     handleDeleteAvatar,
     handleApplyAvatarToNote,
-    handleCreateNoteFromTemplate,
+    handleCreateDocument,
     handleCreateLinkedNote,
     handleUpdateNote,
     handleDeleteNote,

@@ -463,7 +463,6 @@ export interface Whiteboard {
 
 export type ArtModuleId =
   | 'base'
-  | 'rpg'
   | 'visual'
   | 'literario'
   | 'musico'
@@ -499,12 +498,10 @@ export type LiterarySubTool =
   | 'documentos'
   | 'worldbuilding'
   | 'personagens'
-  | 'grafo'
   | 'historia_arg';
-export type MusicSubTool = 'estudio' | 'banco_sfx' | 'streaming' | 'albuns' | 'sfx_pasta';
+export type MusicSubTool = 'estudio' | 'banco_sfx' | 'albuns' | 'sfx_pasta';
 export type CasualGameId =
   | 'arkanyamon'
-  | 'minecraft'
   | 'fogo_agua'
   | 'vizinho'
   | 'pocket_monsters'
@@ -513,13 +510,10 @@ export type CasualGameId =
   | 'dino'
   | 'velha'
   | 'memoria'
-  | 'tower_defense'
   | 'fnaf1'
   | 'campo_minado'
   | 'fnf'
-  | 'soul_battle'
-  | 'alchemy'
-;
+  | 'soul_battle';
 
 // --- Visual Module (Galeria, MoodBoard Milanote, Novo Px/Vetor/Personagem, Edição, 3D) ---
 
@@ -1146,7 +1140,7 @@ export interface MusicTrack {
   blobId?: string;
   driveFileId?: string;
   bpm?: number;
-  source: 'estudio' | 'upload' | 'synth' | 'spotify' | 'youtube_music';
+  source: 'estudio' | 'upload' | 'synth' | 'youtube_music';
   externalUrl?: string;
   addedAt: string;
 }
@@ -1201,7 +1195,6 @@ export interface MusicWorkspaceData {
   playlists: MusicPlaylist[];
   sfxFolders: SfxFolder[];
   sfxItems: SfxAudioItem[];
-  streamingEmail?: string;
   activePlayerTrackId?: string | null;
 }
 
@@ -1212,7 +1205,6 @@ export interface CasualWorkspaceData {
     snake: number;
     dino: number;
     memoryBestMoves: number;
-    towerDefenseBestWave: number;
     chessWins: number;
     tttWins: number;
     fnafNightsCleared?: number;
@@ -1220,13 +1212,11 @@ export interface CasualWorkspaceData {
     minesweeperIniciante?: number | null;
     minesweeperIntermediario?: number | null;
     minesweeperExperiente?: number | null;
-    minecraftBlocksPlaced?: number;
     fireWaterLevelsCleared?: number;
     neighborShiftsCleared?: number;
     pocketDexCaught?: number;
     fnfBestScore?: number;
     soulBattleWins?: number;
-    alchemyPotionsBrewed?: number;
   };
   unlockedDinoSkins: string[];
   selectedDinoSkin: string;
@@ -1684,15 +1674,6 @@ export type CanvasPatternId = 'pontos' | 'grade' | 'linhas' | 'liso';
 export type EditorWidthId = 'estreita' | 'media' | 'larga' | 'cheia';
 export type LineHeightId = 'compacto' | 'confortavel' | 'amplo';
 
-export interface CustomTemplate {
-  id: string;
-  label: string;
-  type: EntityType;
-  description: string;
-  supertags: string[];
-  headings: string[];
-}
-
 export interface AppSettings {
   identity: {
     brandName: string;
@@ -1756,7 +1737,6 @@ export interface AppSettings {
     showPinned: boolean;
     showRecent: boolean;
     showStudios: boolean;
-    showTemplates: boolean;
     showInbox: boolean;
     showTasks: boolean;
   };
@@ -1775,7 +1755,6 @@ export interface AppSettings {
     showDuplicateButton: boolean;
     showBacklinks: boolean;
     showUnlinkedMentions: boolean;
-    showLocalGraph: boolean;
     showOutlineTab: boolean;
     showHistoryTab: boolean;
     enableSlashCommands: boolean;
@@ -1892,7 +1871,6 @@ export interface AppSettings {
     }
   >;
   elementOrder?: Record<string, string[]>;
-  customTemplates: CustomTemplate[];
 }
 
 export interface CrossModuleLink {
@@ -1938,7 +1916,6 @@ export interface VaultDatabase {
   studioData?: Record<string, StudioWorkspaceData>;
   galleryData?: Record<string, GalleryWorkspaceData>;
   arkanyamonData?: Record<string, ArkanyamonWorkspaceData>;
-  rpgData?: Record<string, import('./rpg').RpgWorkspaceData>;
   passwordData?: Record<string, any>;
   programmingData?: Record<string, any>;
   financeData?: Record<string, any>;
@@ -1952,7 +1929,6 @@ export type ActiveSection =
   | 'quadro'
   | 'worldbuilding'
   | 'personagens'
-  | 'grafo'
   | 'bases'
   | 'avatar'
   | 'cronologia'

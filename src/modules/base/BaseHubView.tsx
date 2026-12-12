@@ -15,12 +15,10 @@ import {
   Palette,
   Pause,
   Play,
-  Shield,
   SkipBack,
   SkipForward,
   SlidersHorizontal,
   Sparkles,
-  Swords,
   User,
 } from 'lucide-react';
 import type {
@@ -33,19 +31,17 @@ import type {
   Universe,
   VaultNote,
 } from '../../types/vault';
-import type { RpgWorkspaceData } from '../../types/rpg';
 import { useGlobalAudio } from '../../contexts/GlobalAudioContext';
 import { AccessibleTooltip } from '../../components/ui';
 import { ModuleErrorBoundary } from '../../components/ModuleErrorBoundary';
 import { playUiSound } from '../../services/uiSoundService';
 
-type BentoWidgetId = 'quick_actions' | 'music' | 'literary' | 'rpg' | 'casual' | 'pontual_visual';
+type BentoWidgetId = 'quick_actions' | 'music' | 'literary' | 'casual' | 'pontual_visual';
 
 const WIDGET_LABELS: Record<BentoWidgetId, string> = {
   quick_actions: 'Ações Rápidas',
   music: 'Mini-Vitrola ao Vivo',
   literary: 'Literário & Personagem',
-  rpg: 'Mesa de RPG Ativa',
   casual: 'Sala de Jogos Casual',
   pontual_visual: 'Pontual & Galeria',
 };
@@ -61,7 +57,6 @@ function loadVisibleWidgets(): Record<BentoWidgetId, boolean> {
         quick_actions: parsed.quick_actions ?? true,
         music: parsed.music ?? true,
         literary: parsed.literary ?? true,
-        rpg: parsed.rpg ?? true,
         casual: parsed.casual ?? true,
         pontual_visual: parsed.pontual_visual ?? true,
       };
@@ -73,7 +68,6 @@ function loadVisibleWidgets(): Record<BentoWidgetId, boolean> {
     quick_actions: true,
     music: true,
     literary: true,
-    rpg: true,
     casual: true,
     pontual_visual: true,
   };
@@ -87,7 +81,6 @@ export interface BaseHubViewProps {
   calendarData: CalendarWorkspaceData;
   casualData: CasualWorkspaceData;
   activeCasualGame: CasualGameId;
-  rpgData: RpgWorkspaceData;
   onJumpToModule: (mod: ArtModuleId) => void;
   onOpenNote: (noteId: string) => void;
   onOpenCharacterChat: (noteId: string) => void;
@@ -106,7 +99,6 @@ export function BaseHubView({
   calendarData,
   casualData,
   activeCasualGame,
-  rpgData,
   onJumpToModule,
   onOpenNote,
   onOpenCharacterChat,
@@ -163,15 +155,6 @@ export function BaseHubView({
     return match?.previewDataUrl || null;
   }, [featuredCharacter, avatars]);
 
-  // Active RPG campaign
-  const activeCampaign = useMemo(() => {
-    if (!rpgData.campaigns.length) return null;
-    return (
-      rpgData.campaigns.find((c) => c.id === rpgData.activeCampaignId) ||
-      rpgData.campaigns[0]
-    );
-  }, [rpgData]);
-
   // Upcoming todos
   const upcomingTodos = useMemo(() => {
     return (calendarData.todos || []).slice(0, 4);
@@ -192,24 +175,16 @@ export function BaseHubView({
     if (activeCasualGame === 'dino') return hs.dino || 0;
     if (activeCasualGame === 'xadrez') return hs.chessWins || 0;
     if (activeCasualGame === 'velha') return hs.tttWins || 0;
-    if (activeCasualGame === 'tower_defense') return hs.towerDefenseBestWave || 0;
     return hs.snake || hs.dino || 0;
   }, [casualData, activeCasualGame]);
 
   const quickActions: Array<{
     id: string;
     label: string;
-    icon: typeof Swords;
+    icon: typeof Feather;
     color: string;
     onClick: () => void;
   }> = [
-    {
-      id: 'rpg',
-      label: 'Mesa de RPG',
-      icon: Swords,
-      color: '#EF4444',
-      onClick: () => onJumpToModule('rpg'),
-    },
     {
       id: 'chapter',
       label: 'Novo Capítulo',
@@ -480,55 +455,6 @@ export function BaseHubView({
             </ModuleErrorBoundary>
           )}
 
-          {/* Widget 2: RPG Active Table */}
-          {widgets.rpg && (
-            <ModuleErrorBoundary moduleName={WIDGET_LABELS.rpg} layer="widget" compact resetKeys={[universe.id, "rpg"]}>
-            <section className="p-4 rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/85 backdrop-blur-md flex flex-col justify-between gap-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Swords className="w-4 h-4 text-rose-400" />
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                    Mesa de RPG
-                  </h2>
-                </div>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 font-semibold">
-                  {rpgData.role === 'gm' ? 'Mestre' : 'Jogador'}
-                </span>
-              </div>
-
-              {activeCampaign ? (
-                <div className="space-y-1.5">
-                  <div className="text-sm font-bold text-[var(--cg-ink)] truncate">
-                    {activeCampaign.name}
-                  </div>
-                  <div className="text-xs text-[var(--cg-ink-muted)] flex items-center gap-2">
-                    <Shield className="w-3.5 h-3.5 text-rose-400" />
-                    <span>
-                      Sessão #{activeCampaign.sessionNumber} · {activeCampaign.maps.length} mapa(s) ·{' '}
-                      {activeCampaign.sheets.length} ficha(s)
-                    </span>
-                  </div>
-                </div>
-              ) : (
-                <div className="text-xs text-[var(--cg-ink-muted)]">
-                  Nenhuma campanha iniciada neste Espaço.
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  playUiSound('switch');
-                  onJumpToModule('rpg');
-                }}
-                className="w-full py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/30 text-xs font-semibold text-rose-200 transition"
-              >
-                Entrar na Mesa
-              </button>
-            </section>
-            </ModuleErrorBoundary>
-          )}
-
           {/* Widget 3: Casual Games */}
           {widgets.casual && (
             <ModuleErrorBoundary moduleName={WIDGET_LABELS.casual} layer="widget" compact resetKeys={[universe.id, "casual"]}>
@@ -537,7 +463,7 @@ export function BaseHubView({
                 <div className="flex items-center gap-2">
                   <Gamepad2 className="w-4 h-4 text-violet-400" />
                   <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                    Casual (18 Jogos)
+                    Casual
                   </h2>
                 </div>
                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300 font-semibold">
