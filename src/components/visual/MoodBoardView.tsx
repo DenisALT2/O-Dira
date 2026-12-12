@@ -1819,12 +1819,11 @@ export function MoodBoardView({
                     top: card.y,
                     width: card.width,
                     minHeight: card.height,
-                    backgroundColor: card.kind === 'heading' ? 'transparent' : card.color,
                   }}
                   className={`absolute rounded-xl transition-shadow ${
                     card.kind === 'heading'
-                      ? 'px-2 py-1'
-                      : 'border p-3 shadow-lg'
+                      ? 'px-2 py-1 bg-transparent'
+                      : 'border bg-[#121620]/95 backdrop-blur-md shadow-xl overflow-hidden flex flex-col'
                   } ${
                     isConnectSource
                       ? 'border-[#F59E0B] ring-2 ring-[#F59E0B]/40'
@@ -1844,7 +1843,16 @@ export function MoodBoardView({
                     />
                   ) : (
                     <>
-                      <div className="flex items-center justify-between gap-2 mb-2">
+                      <div
+                        className="px-3 py-1.5 border-b border-white/10 flex items-center justify-between gap-2 shrink-0"
+                        style={{
+                          backgroundColor: card.color ? `${card.color}40` : 'rgba(255,255,255,0.04)',
+                        }}
+                      >
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: card.color || 'var(--cg-accent)' }}
+                        />
                         <input
                           type="text"
                           value={card.title}
@@ -1862,6 +1870,7 @@ export function MoodBoardView({
                           <Trash2 className="w-3 h-3" />
                         </button>
                       </div>
+                      <div className="p-2.5 flex-1 flex flex-col">
 
                       {card.kind === 'image' && card.imageUrl && sanitizeAssetUrl(card.imageUrl) && (
                         <img
@@ -1989,6 +1998,7 @@ export function MoodBoardView({
                           className="w-full bg-black/20 rounded-lg p-2 text-xs text-white/85 outline-none resize-y"
                         />
                       )}
+                      </div>
                     </>
                   )}
                 </div>
