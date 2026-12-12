@@ -153,6 +153,7 @@ const LITERARY_NAV: Array<{ id: LiterarySubTool; label: string; icon: typeof Boo
   { id: 'documentos', label: 'Documentos & Livros', icon: BookOpen },
   { id: 'worldbuilding', label: 'WorldBuilding', icon: Globe },
   { id: 'personagens', label: 'Personagens', icon: Users },
+  { id: 'mapa_mental', label: 'Mapa Mental', icon: Network },
   { id: 'historia_arg', label: 'História & ARG', icon: Sparkles },
 ];
 

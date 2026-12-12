@@ -40,6 +40,9 @@ const CharactersView = lazy(() =>
 const StoryEngineView = lazy(() =>
   import('./StoryEngineView').then((m) => ({ default: m.StoryEngineView }))
 );
+const MoodBoardView = lazy(() =>
+  import('../../components/visual/MoodBoardView').then((m) => ({ default: m.MoodBoardView }))
+);
 
 export interface LiteraryModuleViewProps {
   universe: Universe;
@@ -299,6 +302,59 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
           onSaveAvatar={onSaveAvatar}
           onDeleteAvatar={onDeleteAvatar}
           onApplyAvatarToNote={onApplyAvatarToNote}
+          onNotify={onNotify}
+        />
+      )}
+
+      {literaryTool === 'mapa_mental' && (
+        <MoodBoardView
+          boards={libraryData.mindMaps || []}
+          activeBoardId={libraryData.activeMindMapId || libraryData.mindMaps?.[0]?.id || ''}
+          galleryItems={galleryItems}
+          boardTitle="Mapa Mental"
+          boardIdPrefix="mapa_mental"
+          inspectorStorageKey="odira_panel_mapa_mental"
+          onSelectBoard={(id) =>
+            onUpdateLibrary((prev) => ({
+              ...prev,
+              activeMindMapId: id,
+            }))
+          }
+          onCreateBoard={(name, parentBoardId = null) => {
+            const id = generateId('mm');
+            const newBoard: MoodBoard = {
+              id,
+              name,
+              parentBoardId,
+              cards: [],
+              connectors: [],
+              strokes: [],
+              updatedAt: new Date().toISOString(),
+            };
+            onUpdateLibrary((prev) => ({
+              ...prev,
+              mindMaps: [...(prev.mindMaps || []), newBoard],
+              activeMindMapId: id,
+            }));
+            return id;
+          }}
+          onUpdateBoard={(boardId, updater) =>
+            onUpdateLibrary((prev) => ({
+              ...prev,
+              mindMaps: (prev.mindMaps || []).map((b) => (b.id === boardId ? updater(b) : b)),
+            }))
+          }
+          onDeleteBoard={(boardId) =>
+            onUpdateLibrary((prev) => {
+              const rest = (prev.mindMaps || []).filter((b) => b.id !== boardId);
+              return {
+                ...prev,
+                mindMaps: rest,
+                activeMindMapId:
+                  prev.activeMindMapId === boardId ? rest[0]?.id || '' : prev.activeMindMapId,
+              };
+            })
+          }
           onNotify={onNotify}
         />
       )}

@@ -2,6 +2,7 @@ import type {
   LibraryBook,
   LibraryFileFormat,
   LibraryWorkspaceData,
+  MoodBoard,
   NoteBlock,
   StudioAspectPreset,
   StudioPhotoAdjustments,
@@ -61,7 +62,45 @@ export const DEFAULT_VECTOR_SWATCHES = [
   '#0E1116',
 ];
 
+export function createDefaultMindMap(name = 'Mapa Mental Principal'): MoodBoard {
+  const now = new Date().toISOString();
+  const id = `mm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  return {
+    id,
+    name,
+    description: 'Mapa mental literário para tramas, arcos, personagens e conexões',
+    parentBoardId: null,
+    cards: [
+      {
+        id: `mmc_col_${Date.now().toString(36)}`,
+        kind: 'column',
+        x: 60,
+        y: 60,
+        width: 280,
+        height: 320,
+        title: 'Tramas & Arcos',
+        content: '',
+        color: '#1E293B',
+      },
+      {
+        id: `mmc_note_${Date.now().toString(36)}`,
+        kind: 'note',
+        x: 380,
+        y: 60,
+        width: 260,
+        title: 'Ideia Central',
+        content: 'Conecte capítulos, personagens, pistas e sub-mapas neste quadro infinito.',
+        color: '#16231D',
+      },
+    ],
+    connectors: [],
+    strokes: [],
+    updatedAt: now,
+  };
+}
+
 export function createDefaultLibraryData(): LibraryWorkspaceData {
+  const defaultMindMap = createDefaultMindMap();
   return {
     books: [],
     shelves: [],
@@ -71,6 +110,8 @@ export function createDefaultLibraryData(): LibraryWorkspaceData {
     readerFontFamily: 'serif',
     readerLineHeight: 1.75,
     pdfViewMode: 'single',
+    mindMaps: [defaultMindMap],
+    activeMindMapId: defaultMindMap.id,
   };
 }
 
@@ -82,6 +123,12 @@ export function normalizeLibraryData(
   const theme = raw.readerTheme;
   const family = raw.readerFontFamily;
   const pdfMode = raw.pdfViewMode;
+  const mindMaps =
+    Array.isArray(raw.mindMaps) && raw.mindMaps.length > 0 ? raw.mindMaps : base.mindMaps || [];
+  const activeMindMapId =
+    raw.activeMindMapId && mindMaps.some((b) => b.id === raw.activeMindMapId)
+      ? raw.activeMindMapId
+      : mindMaps[0]?.id || '';
   return {
     books: Array.isArray(raw.books) ? raw.books : [],
     shelves: Array.isArray(raw.shelves) ? raw.shelves : [],
@@ -106,6 +153,8 @@ export function normalizeLibraryData(
         : 1.75,
     pdfViewMode:
       pdfMode === 'single' || pdfMode === 'scroll' || pdfMode === 'spread' ? pdfMode : 'single',
+    mindMaps,
+    activeMindMapId,
   };
 }
 

@@ -6,6 +6,7 @@ export type ThematicBackgroundContext =
   | 'documentos'
   | 'worldbuilding'
   | 'personagens'
+  | 'mapa_mental'
   | 'historia_arg'
   | 'visual'
   | 'musico'
@@ -153,6 +154,18 @@ export const ThematicBackground = memo(function ThematicBackground({
               <rect x="78" y="46" width="52" height="20" rx="7" fill="none" stroke="currentColor" strokeWidth="0.9" />
               <rect x="14" y="78" width="116" height="52" rx="10" fill="none" stroke="currentColor" strokeWidth="0.9" strokeDasharray="4 4" />
               <circle cx="40" cy="40" r="8" fill="none" stroke="currentColor" strokeWidth="1" />
+            </pattern>
+          )}
+
+          {context === 'mapa_mental' && (
+            /* Mapa Mental: nós conectados em constelação */
+            <pattern id={patternId} width="144" height="144" patternUnits="userSpaceOnUse">
+              <circle cx="32" cy="36" r="6" fill="none" stroke="currentColor" strokeWidth="1.2" />
+              <circle cx="104" cy="28" r="5" fill="none" stroke="currentColor" strokeWidth="1.1" />
+              <circle cx="72" cy="84" r="8" fill="none" stroke="currentColor" strokeWidth="1.3" />
+              <circle cx="28" cy="116" r="4.5" fill="none" stroke="currentColor" strokeWidth="1" />
+              <circle cx="118" cy="112" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.1" />
+              <path d="M38 40 L65 78 M99 32 L78 77 M65 89 L32 113 M79 88 L113 108" stroke="currentColor" strokeWidth="0.9" strokeDasharray="3 3" />
             </pattern>
           )}
 

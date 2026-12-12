@@ -5,10 +5,12 @@ import {
   buildWordDocumentXml,
   computeBookProgress,
   computeDocumentStats,
+  createDefaultLibraryData,
   detectLibraryFormat,
   encodePcmToWav,
   extractSafeReaderParagraphs,
   formatDuration,
+  normalizeLibraryData,
   serializeVectorShapesToSvg,
 } from './craftLogic';
 import type { NoteBlock, StudioVectorShape } from '../types/vault';
@@ -116,5 +118,51 @@ describe('VectorCraft & SoundCraft encoders', () => {
     assert.equal(formatDuration(0), '0:00');
     assert.equal(formatDuration(65), '1:05');
     assert.equal(formatDuration(125.9), '2:05');
+  });
+});
+
+describe('Mapa Mental (Literário) persistence', () => {
+  it('initializes default mindMaps and preserves saved boards on normalizeLibraryData', () => {
+    const def = createDefaultLibraryData();
+    assert.ok(Array.isArray(def.mindMaps) && def.mindMaps.length === 1);
+    assert.equal(def.activeMindMapId, def.mindMaps[0].id);
+
+    const customBoard = {
+      id: 'mm_custom_1',
+      name: 'Arco Principal',
+      parentBoardId: null,
+      cards: [
+        {
+          id: 'c1',
+          kind: 'note' as const,
+          x: 100,
+          y: 120,
+          width: 240,
+          title: 'Prólogo',
+          content: 'Conexão com o capítulo 1',
+          color: '#1A202C',
+        },
+      ],
+      connectors: [],
+      strokes: [],
+      updatedAt: '2026-12-12T00:00:00.000Z',
+    };
+
+    const normalized = normalizeLibraryData({
+      books: [],
+      mindMaps: [customBoard],
+      activeMindMapId: 'mm_custom_1',
+    });
+
+    assert.equal(normalized.mindMaps?.length, 1);
+    assert.equal(normalized.mindMaps?.[0].id, 'mm_custom_1');
+    assert.equal(normalized.mindMaps?.[0].cards.length, 1);
+    assert.equal(normalized.activeMindMapId, 'mm_custom_1');
+
+    const fallbackActive = normalizeLibraryData({
+      mindMaps: [customBoard],
+      activeMindMapId: 'non_existent',
+    });
+    assert.equal(fallbackActive.activeMindMapId, 'mm_custom_1');
   });
 });

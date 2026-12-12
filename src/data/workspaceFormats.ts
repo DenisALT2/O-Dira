@@ -47,9 +47,9 @@ export const ART_MODULES: ArtModuleMeta[] = [
   {
     id: 'literario',
     label: 'Literário',
-    subtitle: 'Biblioteca · Documentos · Worldbuilding · Personagens',
+    subtitle: 'Biblioteca · Documentos · Worldbuilding · Personagens · Mapa Mental',
     description:
-      'Estante de livros com conversor automático para PDF, editor em prosa para livros, construção de mundo e fichas de personagens.',
+      'Estante de livros com conversor automático para PDF, editor em prosa para livros, construção de mundo, fichas de personagens e mapa mental.',
     icon: BookOpen,
     iconName: 'book-open',
     accentColor: '#F59E0B',

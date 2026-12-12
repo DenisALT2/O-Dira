@@ -68,6 +68,9 @@ interface MoodBoardViewProps {
   onDeleteBoard: (boardId: string) => void;
   onJumpToModule?: (mod: ArtModuleId) => void;
   onNotify: (msg: string) => void;
+  boardTitle?: string;
+  boardIdPrefix?: string;
+  inspectorStorageKey?: string;
 }
 
 const CARD_TONES = [
@@ -126,6 +129,9 @@ export function MoodBoardView({
   onDeleteBoard,
   onJumpToModule,
   onNotify,
+  boardTitle = 'MoodBoard',
+  boardIdPrefix = 'moodboard',
+  inspectorStorageKey = 'odira_panel_moodboard',
 }: MoodBoardViewProps) {
   const { openMenu } = useContextMenu();
   const activeBoard = useMemo(
@@ -1029,8 +1035,8 @@ export function MoodBoardView({
   return (
     <div ref={moodboardRootRef} className="h-full flex flex-col overflow-hidden bg-transparent relative">
       <CollaborativeCursorsOverlay
-        boardId={`moodboard_${activeBoard?.id || 'main'}`}
-        displayName="MoodBoard"
+        boardId={`${boardIdPrefix}_${activeBoard?.id || 'main'}`}
+        displayName={boardTitle}
         containerRef={moodboardRootRef}
         showBar={coopOpen}
       />
@@ -1357,7 +1363,7 @@ export function MoodBoardView({
               type="button"
               onClick={() => setDockCollapsed((v) => !v)}
               title={dockCollapsed ? 'Expandir barra' : 'Recolher barra'}
-              aria-label={dockCollapsed ? 'Expandir barra do MoodBoard' : 'Recolher barra do MoodBoard'}
+              aria-label={dockCollapsed ? `Expandir barra do ${boardTitle}` : `Recolher barra do ${boardTitle}`}
               className="p-1 rounded-md text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.06] ml-auto"
             >
               {dockCollapsed ? <PanelLeftOpen className="w-3.5 h-3.5" /> : <PanelLeftClose className="w-3.5 h-3.5" />}
@@ -1454,7 +1460,7 @@ export function MoodBoardView({
                     title: file.name || 'Imagem colada',
                     imageUrl: String(reader.result || ''),
                   });
-                  onNotify('Imagem colada no MoodBoard.');
+                  onNotify(`Imagem colada no ${boardTitle}.`);
                 };
                 reader.readAsDataURL(file);
               }
@@ -1972,7 +1978,7 @@ export function MoodBoardView({
 
         {/* Selected Card Quick Style Inspector */}
         {selectedCard && (
-          <CollapsibleInspectorPanel title="Inspetor MoodBoard" side="right" widthClass="w-60" storageKey="odira_panel_moodboard"><div className="p-3.5 space-y-4 text-xs">
+          <CollapsibleInspectorPanel title={`Inspetor ${boardTitle}`} side="right" widthClass="w-60" storageKey={inspectorStorageKey}><div className="p-3.5 space-y-4 text-xs">
             <div className="font-semibold text-[var(--cg-ink)]">Propriedades do cartão</div>
             <div className="space-y-1">
               <label className="text-[11px] text-[var(--cg-ink-muted)] block">Cor do cartão</label>
@@ -2022,7 +2028,7 @@ export function MoodBoardView({
 
         {/* Selected Frame Inspector */}
         {!selectedCard && selectedFrame && (
-          <CollapsibleInspectorPanel title="Inspetor MoodBoard" side="right" widthClass="w-60" storageKey="odira_panel_moodboard"><div className="p-3.5 space-y-4 text-xs">
+          <CollapsibleInspectorPanel title={`Inspetor ${boardTitle}`} side="right" widthClass="w-60" storageKey={inspectorStorageKey}><div className="p-3.5 space-y-4 text-xs">
             <div className="font-semibold text-[var(--cg-ink)]">Seção / Frame</div>
             <div className="space-y-1">
               <label className="text-[11px] text-[var(--cg-ink-muted)] block">Título</label>
@@ -2098,7 +2104,7 @@ export function MoodBoardView({
 
         {/* Selected Connector Inspector */}
         {!selectedCard && !selectedFrame && selectedConnector && (
-          <CollapsibleInspectorPanel title="Inspetor MoodBoard" side="right" widthClass="w-60" storageKey="odira_panel_moodboard"><div className="p-3.5 space-y-4 text-xs">
+          <CollapsibleInspectorPanel title={`Inspetor ${boardTitle}`} side="right" widthClass="w-60" storageKey={inspectorStorageKey}><div className="p-3.5 space-y-4 text-xs">
             <div className="font-semibold text-[var(--cg-ink)]">Conector / Seta</div>
             <div className="space-y-1">
               <label className="text-[11px] text-[var(--cg-ink-muted)] block">Rótulo</label>
@@ -2218,7 +2224,7 @@ export function MoodBoardView({
         open={mediaOpen}
         onClose={() => setMediaOpen(false)}
         multiple
-        title="Adicionar imagens ao MoodBoard"
+        title={`Adicionar imagens ao ${boardTitle}`}
         onImport={(items) => {
           items.forEach((it, idx) => {
             addCard('image', {

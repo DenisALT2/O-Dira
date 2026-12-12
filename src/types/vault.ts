@@ -499,6 +499,7 @@ export type LiterarySubTool =
   | 'documentos'
   | 'worldbuilding'
   | 'personagens'
+  | 'mapa_mental'
   | 'historia_arg';
 export type MusicSubTool = 'estudio' | 'banco_sfx' | 'albuns' | 'sfx_pasta';
 export type CasualGameId =
@@ -932,6 +933,8 @@ export interface LibraryWorkspaceData {
   readerFontFamily?: 'serif' | 'sans' | 'mono';
   readerLineHeight?: number;
   pdfViewMode?: LibraryPdfViewMode;
+  mindMaps?: MoodBoard[];
+  activeMindMapId?: string;
 }
 
 // --- Estúdio (PhotoCraft + VectorCraft + SoundCraft + FilmCraft + EffectCraft + AniCraft) ---
