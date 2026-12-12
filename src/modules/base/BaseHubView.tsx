@@ -36,11 +36,10 @@ import { AccessibleTooltip } from '../../components/ui';
 import { ModuleErrorBoundary } from '../../components/ModuleErrorBoundary';
 import { playUiSound } from '../../services/uiSoundService';
 
-type BentoWidgetId = 'quick_actions' | 'music' | 'literary' | 'casual' | 'pontual_visual';
+type BentoWidgetId = 'quick_actions' | 'literary' | 'casual' | 'pontual_visual';
 
 const WIDGET_LABELS: Record<BentoWidgetId, string> = {
   quick_actions: 'Ações Rápidas',
-  music: 'Mini-Vitrola ao Vivo',
   literary: 'Literário & Personagem',
   casual: 'Sala de Jogos Casual',
   pontual_visual: 'Pontual & Galeria',
@@ -55,7 +54,6 @@ function loadVisibleWidgets(): Record<BentoWidgetId, boolean> {
       const parsed = JSON.parse(raw) as Partial<Record<BentoWidgetId, boolean>>;
       return {
         quick_actions: parsed.quick_actions ?? true,
-        music: parsed.music ?? true,
         literary: parsed.literary ?? true,
         casual: parsed.casual ?? true,
         pontual_visual: parsed.pontual_visual ?? true,
@@ -66,7 +64,6 @@ function loadVisibleWidgets(): Record<BentoWidgetId, boolean> {
   }
   return {
     quick_actions: true,
-    music: true,
     literary: true,
     casual: true,
     pontual_visual: true,
@@ -340,121 +337,7 @@ export function BaseHubView({
         )}
 
         {/* Bento Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {/* Widget 1: Mini-Vitrola ao Vivo */}
-          {widgets.music && (
-            <ModuleErrorBoundary moduleName={WIDGET_LABELS.music} layer="widget" compact resetKeys={[universe.id, "music"]}>
-            <section className="p-4 rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/85 backdrop-blur-md flex flex-col justify-between gap-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Disc3 className="w-4 h-4 text-emerald-400" />
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                    Mini-Vitrola
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    playUiSound('switch');
-                    onJumpToModule('musico');
-                  }}
-                  className="text-[11px] text-[var(--cg-accent)] hover:underline"
-                >
-                  Abrir Músico
-                </button>
-              </div>
-
-              <div className="flex items-center gap-3.5">
-                <div className="relative w-16 h-16 shrink-0">
-                  <div
-                    className={`w-16 h-16 rounded-full border-2 border-white/15 bg-zinc-900 flex items-center justify-center overflow-hidden shadow-lg ${
-                      audio.isPlaying ? 'animate-spin' : ''
-                    }`}
-                    style={{ animationDuration: '5s' }}
-                  >
-                    {audio.activeAlbum?.coverUrl ? (
-                      <img
-                        src={audio.activeAlbum.coverUrl}
-                        alt={audio.activeAlbum.title}
-                        className="w-full h-full object-cover opacity-85"
-                      />
-                    ) : (
-                      <svg viewBox="0 0 64 64" className="w-full h-full">
-                        <circle cx="32" cy="32" r="30" fill="#18181b" />
-                        <circle cx="32" cy="32" r="22" fill="none" stroke="#3f3f46" strokeWidth="1" />
-                        <circle cx="32" cy="32" r="14" fill="none" stroke="#3f3f46" strokeWidth="1" />
-                        <circle cx="32" cy="32" r="8" fill="#10b981" />
-                        <circle cx="32" cy="32" r="2.5" fill="#09090b" />
-                      </svg>
-                    )}
-                    <div className="absolute w-3 h-3 rounded-full bg-[var(--cg-bg)] border border-white/25" />
-                  </div>
-                </div>
-
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold text-[var(--cg-ink)] truncate">
-                    {audio.currentTrack?.title || audio.activeAlbum?.title || 'Sem disco ativo'}
-                  </div>
-                  <div className="text-xs text-[var(--cg-ink-muted)] truncate">
-                    {audio.currentTrack?.artist || audio.activeAlbum?.artist || 'Escolha um álbum no Músico'}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between pt-1 border-t border-[var(--cg-border)]">
-                <span className="text-[10px] text-[var(--cg-ink-muted)]">
-                  {audio.isPlaying ? 'Tocando agora' : 'Pausado'}
-                </span>
-                <div className="flex items-center gap-1">
-                  <AccessibleTooltip content="Faixa anterior">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        playUiSound('click');
-                        void audio.playPrev();
-                      }}
-                      aria-label="Faixa anterior"
-                      className="p-1.5 rounded-lg hover:bg-white/[0.08] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-                    >
-                      <SkipBack className="w-3.5 h-3.5" />
-                    </button>
-                  </AccessibleTooltip>
-                  <AccessibleTooltip content={audio.isPlaying ? 'Pausar' : 'Tocar'}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        playUiSound('click');
-                        void audio.togglePlayPause();
-                      }}
-                      aria-label={audio.isPlaying ? 'Pausar' : 'Tocar'}
-                      className="p-2 rounded-xl bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 transition"
-                    >
-                      {audio.isPlaying ? (
-                        <Pause className="w-3.5 h-3.5" />
-                      ) : (
-                        <Play className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                  </AccessibleTooltip>
-                  <AccessibleTooltip content="Próxima faixa">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        playUiSound('click');
-                        void audio.playNext();
-                      }}
-                      aria-label="Próxima faixa"
-                      className="p-1.5 rounded-lg hover:bg-white/[0.08] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-                    >
-                      <SkipForward className="w-3.5 h-3.5" />
-                    </button>
-                  </AccessibleTooltip>
-                </div>
-              </div>
-            </section>
-            </ModuleErrorBoundary>
-          )}
-
+        <div className="mt-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {/* Widget 3: Casual Games */}
           {widgets.casual && (
             <ModuleErrorBoundary moduleName={WIDGET_LABELS.casual} layer="widget" compact resetKeys={[universe.id, "casual"]}>

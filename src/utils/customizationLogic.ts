@@ -324,6 +324,7 @@ export interface WorkspaceBackgroundTarget {
 export const KNOWN_WORKSPACE_TARGETS: WorkspaceBackgroundTarget[] = [
   { id: 'global', label: 'Padrão Global (Todos os Espaços)', category: 'global' },
   { id: 'home', label: 'Área Inicial (Sem Espaços)', category: 'modulo' },
+  { id: 'base', label: 'Módulo Base / Início', category: 'modulo' },
   { id: 'visual', label: 'Módulo Visual', category: 'modulo' },
   { id: 'literario', label: 'Módulo Literário', category: 'modulo' },
   { id: 'musico', label: 'Módulo Músico', category: 'modulo' },
@@ -331,6 +332,7 @@ export const KNOWN_WORKSPACE_TARGETS: WorkspaceBackgroundTarget[] = [
   { id: 'casual', label: 'Módulo Casual (Jogos)', category: 'modulo' },
   { id: 'pontual', label: 'Módulo Pontual', category: 'modulo' },
   { id: 'chat', label: 'Chat Global', category: 'modulo' },
+  { id: 'configuracoes', label: 'Configurações', category: 'modulo' },
 ];
 
 export function resolveWorkspaceBackground(
