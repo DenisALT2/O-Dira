@@ -306,6 +306,12 @@ function migrateVaultIfNeeded(record: VaultDatabase): { vault: VaultDatabase; ch
     universes: migratedUniverses,
     folders: Array.isArray(record.folders) ? record.folders : [],
     locations: Array.isArray(record.locations) ? record.locations : [],
+    worldBibleEntries: Array.isArray(record.worldBibleEntries)
+      ? record.worldBibleEntries.filter((e) => keptIds.has(e.universeId))
+      : [],
+    conlangDictionaries: Array.isArray(record.conlangDictionaries)
+      ? record.conlangDictionaries.filter((d) => keptIds.has(d.universeId))
+      : [],
     characterAvatars: Array.isArray(record.characterAvatars) ? record.characterAvatars : [],
     notes: (record.notes || []).filter((n) => keptIds.has(n.universeId)),
     timelineEvents: (record.timelineEvents || []).filter((e) => keptIds.has(e.universeId)),
