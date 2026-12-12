@@ -182,6 +182,18 @@ export function ConlangDictionaryView({
     updateActive((cur) => ({ ...cur, customColumns: cols }));
   };
 
+  const handleRemoveColumn = (colId: string) => {
+    updateActive((cur) => ({
+      ...cur,
+      customColumns: (cur.customColumns || []).filter((c) => c.id !== colId),
+      entries: (cur.entries || []).map((entry) => {
+        if (!entry.customValues || !(colId in entry.customValues)) return entry;
+        const { [colId]: _, ...rest } = entry.customValues;
+        return { ...entry, customValues: rest };
+      }),
+    }));
+  };
+
   const handleAddAffix = () => {
     const form = newAffixForm.trim();
     if (!form || !active) return;
@@ -531,8 +543,19 @@ export function ConlangDictionaryView({
                   <th className="text-left px-2.5 py-2 font-semibold min-w-[180px]">Exemplo de Uso</th>
                   <th className="text-left px-2.5 py-2 font-semibold min-w-[150px]">Notas</th>
                   {(active.customColumns || []).map((col) => (
-                    <th key={col.id} className="text-left px-2.5 py-2 font-semibold min-w-[130px]">
-                      {col.label}
+                    <th key={col.id} className="text-left px-2.5 py-2 font-semibold min-w-[130px] group/col">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="truncate">{col.label}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveColumn(col.id)}
+                          aria-label={`Remover coluna ${col.label}`}
+                          title={`Remover coluna ${col.label}`}
+                          className="p-0.5 rounded opacity-60 group-hover/col:opacity-100 text-[var(--cg-ink-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
                     </th>
                   ))}
                   <th className="w-9 px-2 py-2" aria-label="Ações" />
@@ -725,12 +748,7 @@ export function ConlangDictionaryView({
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        updateActive((cur) => ({
-                          ...cur,
-                          customColumns: (cur.customColumns || []).filter((c) => c.id !== col.id),
-                        }))
-                      }
+                      onClick={() => handleRemoveColumn(col.id)}
                       aria-label={`Remover coluna ${col.label}`}
                       className="p-0.5 text-rose-400 hover:text-rose-300"
                     >
