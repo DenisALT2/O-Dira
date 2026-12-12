@@ -59,22 +59,25 @@ export function KantoSpriteRenderer({
   const eye = silhouetteOnly ? '#334155' : species.eyeColor;
   const ink = silhouetteOnly ? '#0F172A' : '#0B1120';
   const id = species.id;
-  const [imgFailed, setImgFailed] = useState(false);
+  const [srcIdx, setSrcIdx] = useState(0);
 
-  const officialUrl =
+  const pathSuffix =
     size >= 56
-      ? `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`
-      : `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${id}.png`;
+      ? `sprites/pokemon/other/official-artwork/${id}.png`
+      : `sprites/pokemon/${id}.png`;
+  const spriteUrls = [
+    `https://cdn.jsdelivr.net/gh/PokeAPI/sprites@master/${pathSuffix}`,
+    `https://raw.githubusercontent.com/PokeAPI/sprites/master/${pathSuffix}`,
+  ];
 
-  if (!imgFailed) {
+  if (srcIdx < spriteUrls.length) {
     return (
       <img
-        src={officialUrl}
+        src={spriteUrls[srcIdx]}
         alt={species.name}
         width={size}
         height={size}
-        loading="lazy"
-        onError={() => setImgFailed(true)}
+        onError={() => setSrcIdx((i) => i + 1)}
         className={`object-contain select-none shrink-0 ${animateIdle ? 'animate-bounce' : ''}`}
         style={{
           width: size,
