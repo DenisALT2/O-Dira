@@ -145,6 +145,17 @@ export const ThematicBackground = memo(function ThematicBackground({
             </pattern>
           )}
 
+          {context === 'base' && (
+            /* Base / Início: grade Bento & bússola */
+            <pattern id={patternId} width="144" height="144" patternUnits="userSpaceOnUse">
+              <rect x="14" y="14" width="52" height="52" rx="10" fill="none" stroke="currentColor" strokeWidth="1" />
+              <rect x="78" y="14" width="52" height="24" rx="7" fill="none" stroke="currentColor" strokeWidth="0.9" />
+              <rect x="78" y="46" width="52" height="20" rx="7" fill="none" stroke="currentColor" strokeWidth="0.9" />
+              <rect x="14" y="78" width="116" height="52" rx="10" fill="none" stroke="currentColor" strokeWidth="0.9" strokeDasharray="4 4" />
+              <circle cx="40" cy="40" r="8" fill="none" stroke="currentColor" strokeWidth="1" />
+            </pattern>
+          )}
+
           {context === 'pontual' && (
             /* Pontual: grade pontilhada/relógio */
             <pattern id={patternId} width="128" height="128" patternUnits="userSpaceOnUse">
