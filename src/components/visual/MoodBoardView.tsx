@@ -686,14 +686,26 @@ export function MoodBoardView({
       return;
     }
 
-    // In 'select' mode on empty background (or holding Shift) -> Marquee multi-selection drag box
+    // In 'select' mode on empty background: drag pans the board (mobile-friendly); Shift+drag does marquee multi-select
     if (tool === 'select') {
-      const pt = toCanvasCoords(e.clientX, e.clientY);
       const additive = e.shiftKey;
-      const baseSelection = additive ? [...selectedCardIds] : [];
       if (!additive) {
         setSelectedCardIds([]);
+        setSelectedFrameId(null);
+        setSelectedConnectorId(null);
+        setConnectFromId(null);
+        dragRef.current = {
+          kind: 'pan',
+          startX: e.clientX,
+          startY: e.clientY,
+          origX: pan.x,
+          origY: pan.y,
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        return;
       }
+      const pt = toCanvasCoords(e.clientX, e.clientY);
+      const baseSelection = [...selectedCardIds];
       setSelectedFrameId(null);
       setSelectedConnectorId(null);
       setConnectFromId(null);
