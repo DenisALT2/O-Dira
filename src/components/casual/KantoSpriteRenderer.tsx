@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { MonsterSpecies } from '../../data/kanto151';
 
 interface KantoSpriteProps {
@@ -58,6 +59,36 @@ export function KantoSpriteRenderer({
   const eye = silhouetteOnly ? '#334155' : species.eyeColor;
   const ink = silhouetteOnly ? '#0F172A' : '#0B1120';
   const id = species.id;
+  const [imgFailed, setImgFailed] = useState(false);
+
+  const officialUrl =
+    size >= 56
+      ? `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`
+      : `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${id}.png`;
+
+  if (!imgFailed) {
+    return (
+      <img
+        src={officialUrl}
+        alt={species.name}
+        width={size}
+        height={size}
+        loading="lazy"
+        onError={() => setImgFailed(true)}
+        className={`object-contain select-none shrink-0 ${animateIdle ? 'animate-bounce' : ''}`}
+        style={{
+          width: size,
+          height: size,
+          transform: flip ? 'scaleX(-1)' : undefined,
+          filter: silhouetteOnly
+            ? 'brightness(0) saturate(100%)'
+            : hit
+              ? 'brightness(2.2) contrast(1.2)'
+              : 'drop-shadow(0 4px 8px rgba(0,0,0,0.4))',
+        }}
+      />
+    );
+  }
   const arch = species.silhouette;
 
   const isLegendary = species.dexNumber >= 144 && species.dexNumber !== 147 && species.dexNumber !== 148;

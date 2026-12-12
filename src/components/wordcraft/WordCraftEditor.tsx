@@ -901,7 +901,7 @@ export function WordCraftEditor({
     <div className="flex flex-col h-full min-h-0 bg-[var(--cg-bg)]">
       {/* Compact Google Docs-style Toolbar */}
       <div
-        className={`border-b border-[var(--cg-border)] bg-[var(--cg-surface)] px-3 py-1.5 flex flex-wrap items-center gap-1 transition-opacity duration-200 ${
+        className={`border-b border-[var(--cg-border)] bg-[var(--cg-surface)] px-2.5 sm:px-3 py-1.5 flex flex-nowrap md:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar transition-opacity duration-200 ${
           focusMode ? 'opacity-20 hover:opacity-100 focus-within:opacity-100' : 'opacity-100'
         }`}
       >

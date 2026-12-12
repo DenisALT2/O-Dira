@@ -670,7 +670,7 @@ export function CharacterStudioView({
   const isTransparent = transparentExport || config.backdrop === 'transparente';
 
   return (
-    <div className="h-full flex flex-col lg:flex-row overflow-hidden bg-transparent">
+    <div className="h-full flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden bg-transparent pb-20 lg:pb-0">
       {/* Left: Live Stage + Saved Avatars */}
       <div className="lg:w-[45%] xl:w-[43%] flex flex-col border-b lg:border-b-0 lg:border-r border-[var(--cg-border)] bg-[var(--cg-surface)]/40 shrink-0 min-w-0">
         {/* Top bar */}
@@ -758,7 +758,7 @@ export function CharacterStudioView({
             </button>
           </div>
           <div
-            className={`w-full max-w-[380px] aspect-square rounded-2xl overflow-hidden border border-[var(--cg-border)] shadow-2xl relative ${
+            className={`w-full max-w-[190px] sm:max-w-[260px] lg:max-w-[380px] aspect-square rounded-2xl overflow-hidden border border-[var(--cg-border)] shadow-2xl relative ${
               isTransparent
                 ? 'bg-[repeating-conic-gradient(#1f2430_0%_25%,#141821_0%_50%)] bg-[length:16px_16px]'
                 : 'bg-[var(--cg-bg)]'
@@ -973,7 +973,7 @@ export function CharacterStudioView({
       </div>
 
       {/* Right: Studio Controls */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 min-h-[420px] lg:min-h-0 lg:overflow-hidden">
         {/* Compact Category Tab Bar */}
         <div className="px-3.5 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2">
           <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">

@@ -115,7 +115,7 @@ export function CollaborativeCursorsOverlay({
   return (
     <>
       {/* Compact P2P Co-op Pill */}
-      <div className="absolute top-2 right-2 z-30 flex items-center gap-1.5 px-2 py-1 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/90 backdrop-blur-md shadow-lg text-[11px]">
+      <div className="absolute top-14 right-2 z-30 flex items-center gap-1.5 px-2 py-1 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/90 backdrop-blur-md shadow-lg text-[11px] max-w-[calc(100vw-1rem)]">
         <Users className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
         {activeCode ? (
           <>

@@ -259,7 +259,7 @@ export function CasualGamesView({
       <div
         data-custom-id="cas:header"
         data-custom-label="Cabeçalho Casual"
-        className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] shrink-0"
+        className="flex items-center justify-between gap-2 px-2.5 sm:px-3 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] shrink-0 overflow-x-auto no-scrollbar"
       >
         <div className="flex items-center gap-2 min-w-0">
           {!showHub ? (
@@ -400,7 +400,7 @@ export function CasualGamesView({
                   <Gamepad2 className="w-3.5 h-3.5 text-[#38BDF8]" />
                   <span>Arcade, Estratégia &amp; Tabuleiro</span>
                 </div>
-                <div className="flex flex-wrap items-center gap-1 text-[11px]">
+                <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 text-[11px] overflow-x-auto no-scrollbar max-w-full pb-0.5 sm:pb-0">
                   {(
                     [
                       { id: 'todos', label: 'Todos' },

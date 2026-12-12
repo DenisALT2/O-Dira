@@ -215,7 +215,7 @@ export function FilmCraftView({ onNotify }: FilmCraftViewProps) {
 
   return (
     <div className="h-full flex flex-col bg-[var(--cg-bg)] text-[var(--cg-ink)] overflow-hidden">
-      <div className="h-10 shrink-0 px-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2 overflow-x-auto text-[11px]">
+      <div className="h-11 sm:h-12 shrink-0 px-2.5 sm:px-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2.5 sm:gap-3 overflow-x-auto no-scrollbar text-[11px]">
         <div className="flex items-center gap-2">
           <Film className="w-4 h-4 text-[var(--cg-accent)]" />
           <span className="font-semibold">Cinemático 2.5D Parallax & Espectro</span>

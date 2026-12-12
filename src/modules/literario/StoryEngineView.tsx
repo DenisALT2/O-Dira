@@ -614,15 +614,15 @@ export function StoryEngineView({
   return (
     <div className="h-full flex flex-col bg-[var(--cg-bg)] text-[var(--cg-ink)] overflow-hidden">
       {/* Top Toolbar */}
-      <div className="h-11 shrink-0 px-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="h-11 sm:h-12 shrink-0 px-2.5 sm:px-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-2 min-w-0 shrink-0">
           <GitBranch className="w-4 h-4 text-[var(--cg-accent)] shrink-0" />
           <input
             type="text"
             value={project.title}
             onChange={(e) => setProject((p) => ({ ...p, title: e.target.value }))}
             aria-label="Título da História Interativa"
-            className="bg-transparent text-xs font-semibold text-[var(--cg-ink)] border-b border-transparent hover:border-[var(--cg-border)] focus:border-[var(--cg-accent)] focus:outline-none truncate w-56"
+            className="bg-transparent text-xs font-semibold text-[var(--cg-ink)] border-b border-transparent hover:border-[var(--cg-border)] focus:border-[var(--cg-accent)] focus:outline-none truncate w-32 sm:w-56"
           />
         </div>
 
@@ -700,7 +700,7 @@ export function StoryEngineView({
       </div>
 
       {/* Main Split: Visual Node Graph + Inspector */}
-      <div className="flex-1 min-h-0 flex overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
         {/* Visual Node Graph Canvas */}
         <div className="flex-1 min-w-0 relative overflow-auto bg-[radial-gradient(circle_at_1px_1px,rgba(148,163,184,0.16)_1px,transparent_0)] [background-size:20px_20px]">
           <div className="relative min-w-[920px] min-h-[540px] p-6">
@@ -767,7 +767,7 @@ export function StoryEngineView({
 
         {/* Node Inspector */}
         {selectedNode && (
-          <aside className="w-80 shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-y-auto p-3 space-y-3">
+          <aside className="w-full md:w-80 max-h-[46vh] md:max-h-none shrink-0 border-t md:border-t-0 md:border-l border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-y-auto p-3 pb-16 md:pb-3 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-[var(--cg-ink-muted)]">
                 Inspetor do Nó
