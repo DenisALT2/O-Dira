@@ -54,6 +54,17 @@ const POS_OPTIONS = [
 ];
 
 type SortField = 'word' | 'pos' | 'translation';
+type BuiltinColumnId = 'word' | 'ipa' | 'pos' | 'root' | 'translation' | 'example' | 'notes';
+
+const BUILTIN_COLUMNS: { id: BuiltinColumnId; label: string }[] = [
+  { id: 'word', label: 'Palavra / Termo' },
+  { id: 'ipa', label: 'IPA' },
+  { id: 'pos', label: 'Classe' },
+  { id: 'root', label: 'Raiz / Etimologia' },
+  { id: 'translation', label: 'Tradução / Significado' },
+  { id: 'example', label: 'Exemplo de Uso' },
+  { id: 'notes', label: 'Notas' },
+];
 
 export function ConlangDictionaryView({
   universeId,
@@ -192,6 +203,19 @@ export function ConlangDictionaryView({
         return { ...entry, customValues: rest };
       }),
     }));
+  };
+
+  const hiddenCols = active?.hiddenColumns || [];
+  const isBuiltinVisible = (id: BuiltinColumnId) => !hiddenCols.includes(id);
+
+  const handleToggleBuiltinColumn = (id: BuiltinColumnId) => {
+    updateActive((cur) => {
+      const currentHidden = cur.hiddenColumns || [];
+      const nextHidden = currentHidden.includes(id)
+        ? currentHidden.filter((c) => c !== id)
+        : [...currentHidden, id];
+      return { ...cur, hiddenColumns: nextHidden };
+    });
   };
 
   const handleAddAffix = () => {
@@ -509,39 +533,138 @@ export function ConlangDictionaryView({
             <table className="w-full border-collapse text-xs">
               <thead className="sticky top-0 z-10 bg-[var(--cg-surface)] border-b border-[var(--cg-border)] text-[11px] text-[var(--cg-ink-muted)]">
                 <tr>
-                  <th className="text-left px-2.5 py-2 font-semibold min-w-[140px]">
-                    <button
-                      type="button"
-                      onClick={() => toggleSort('word')}
-                      className="inline-flex items-center gap-1 hover:text-[var(--cg-ink)]"
-                    >
-                      <span>Palavra / Termo</span>
-                      {sortField === 'word' &&
-                        (sortAsc ? <ArrowDownAZ className="w-3 h-3" /> : <ArrowUpAZ className="w-3 h-3" />)}
-                    </button>
-                  </th>
-                  <th className="text-left px-2.5 py-2 font-semibold min-w-[110px]">IPA</th>
-                  <th className="text-left px-2.5 py-2 font-semibold min-w-[125px]">
-                    <button
-                      type="button"
-                      onClick={() => toggleSort('pos')}
-                      className="inline-flex items-center gap-1 hover:text-[var(--cg-ink)]"
-                    >
-                      <span>Classe</span>
-                    </button>
-                  </th>
-                  <th className="text-left px-2.5 py-2 font-semibold min-w-[130px]">Raiz / Etimologia</th>
-                  <th className="text-left px-2.5 py-2 font-semibold min-w-[170px]">
-                    <button
-                      type="button"
-                      onClick={() => toggleSort('translation')}
-                      className="inline-flex items-center gap-1 hover:text-[var(--cg-ink)]"
-                    >
-                      <span>Tradução / Significado</span>
-                    </button>
-                  </th>
-                  <th className="text-left px-2.5 py-2 font-semibold min-w-[180px]">Exemplo de Uso</th>
-                  <th className="text-left px-2.5 py-2 font-semibold min-w-[150px]">Notas</th>
+                  {isBuiltinVisible('word') && (
+                    <th className="text-left px-2.5 py-2 font-semibold min-w-[140px] group/col">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => toggleSort('word')}
+                          className="inline-flex items-center gap-1 hover:text-[var(--cg-ink)] truncate"
+                        >
+                          <span>Palavra / Termo</span>
+                          {sortField === 'word' &&
+                            (sortAsc ? <ArrowDownAZ className="w-3 h-3" /> : <ArrowUpAZ className="w-3 h-3" />)}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleBuiltinColumn('word')}
+                          aria-label="Remover coluna Palavra / Termo"
+                          title="Remover coluna Palavra / Termo"
+                          className="p-0.5 rounded opacity-60 group-hover/col:opacity-100 text-[var(--cg-ink-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </th>
+                  )}
+                  {isBuiltinVisible('ipa') && (
+                    <th className="text-left px-2.5 py-2 font-semibold min-w-[110px] group/col">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="truncate">IPA</span>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleBuiltinColumn('ipa')}
+                          aria-label="Remover coluna IPA"
+                          title="Remover coluna IPA"
+                          className="p-0.5 rounded opacity-60 group-hover/col:opacity-100 text-[var(--cg-ink-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </th>
+                  )}
+                  {isBuiltinVisible('pos') && (
+                    <th className="text-left px-2.5 py-2 font-semibold min-w-[125px] group/col">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => toggleSort('pos')}
+                          className="inline-flex items-center gap-1 hover:text-[var(--cg-ink)] truncate"
+                        >
+                          <span>Classe</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleBuiltinColumn('pos')}
+                          aria-label="Remover coluna Classe"
+                          title="Remover coluna Classe"
+                          className="p-0.5 rounded opacity-60 group-hover/col:opacity-100 text-[var(--cg-ink-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </th>
+                  )}
+                  {isBuiltinVisible('root') && (
+                    <th className="text-left px-2.5 py-2 font-semibold min-w-[130px] group/col">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="truncate">Raiz / Etimologia</span>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleBuiltinColumn('root')}
+                          aria-label="Remover coluna Raiz / Etimologia"
+                          title="Remover coluna Raiz / Etimologia"
+                          className="p-0.5 rounded opacity-60 group-hover/col:opacity-100 text-[var(--cg-ink-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </th>
+                  )}
+                  {isBuiltinVisible('translation') && (
+                    <th className="text-left px-2.5 py-2 font-semibold min-w-[170px] group/col">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => toggleSort('translation')}
+                          className="inline-flex items-center gap-1 hover:text-[var(--cg-ink)] truncate"
+                        >
+                          <span>Tradução / Significado</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleBuiltinColumn('translation')}
+                          aria-label="Remover coluna Tradução / Significado"
+                          title="Remover coluna Tradução / Significado"
+                          className="p-0.5 rounded opacity-60 group-hover/col:opacity-100 text-[var(--cg-ink-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </th>
+                  )}
+                  {isBuiltinVisible('example') && (
+                    <th className="text-left px-2.5 py-2 font-semibold min-w-[180px] group/col">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="truncate">Exemplo de Uso</span>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleBuiltinColumn('example')}
+                          aria-label="Remover coluna Exemplo de Uso"
+                          title="Remover coluna Exemplo de Uso"
+                          className="p-0.5 rounded opacity-60 group-hover/col:opacity-100 text-[var(--cg-ink-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </th>
+                  )}
+                  {isBuiltinVisible('notes') && (
+                    <th className="text-left px-2.5 py-2 font-semibold min-w-[150px] group/col">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="truncate">Notas</span>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleBuiltinColumn('notes')}
+                          aria-label="Remover coluna Notas"
+                          title="Remover coluna Notas"
+                          className="p-0.5 rounded opacity-60 group-hover/col:opacity-100 text-[var(--cg-ink-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </th>
+                  )}
                   {(active.customColumns || []).map((col) => (
                     <th key={col.id} className="text-left px-2.5 py-2 font-semibold min-w-[130px] group/col">
                       <div className="flex items-center justify-between gap-1.5">
@@ -564,74 +687,88 @@ export function ConlangDictionaryView({
               <tbody className="divide-y divide-[var(--cg-border)]/70">
                 {filteredEntries.map((entry) => (
                   <tr key={entry.id} className="hover:bg-white/[0.02] group">
-                    <td className="p-1">
-                      <input
-                        type="text"
-                        value={entry.word}
-                        onChange={(e) => handleUpdateEntry(entry.id, { word: e.target.value })}
-                        placeholder="termo"
-                        className="w-full px-2 py-1 rounded bg-transparent focus:bg-[var(--cg-surface)] border border-transparent focus:border-[var(--cg-accent)] font-semibold text-[var(--cg-ink)] focus:outline-none"
-                      />
-                    </td>
-                    <td className="p-1">
-                      <input
-                        type="text"
-                        value={entry.ipa}
-                        onChange={(e) => handleUpdateEntry(entry.id, { ipa: e.target.value })}
-                        placeholder="/.../"
-                        className="w-full px-2 py-1 rounded bg-transparent focus:bg-[var(--cg-surface)] border border-transparent focus:border-[var(--cg-accent)] font-mono text-[11px] text-[var(--cg-ink-muted)] focus:text-[var(--cg-ink)] focus:outline-none"
-                      />
-                    </td>
-                    <td className="p-1">
-                      <select
-                        value={entry.pos}
-                        onChange={(e) => handleUpdateEntry(entry.id, { pos: e.target.value })}
-                        aria-label={`Classe gramatical de ${entry.word || 'palavra'}`}
-                        className="w-full px-1.5 py-1 rounded bg-transparent focus:bg-[var(--cg-surface)] border border-transparent focus:border-[var(--cg-accent)] text-[var(--cg-ink)] focus:outline-none"
-                      >
-                        {POS_OPTIONS.map((p) => (
-                          <option key={p} value={p} className="bg-[#161B22]">
-                            {p}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="p-1">
-                      <input
-                        type="text"
-                        value={entry.root}
-                        onChange={(e) => handleUpdateEntry(entry.id, { root: e.target.value })}
-                        placeholder="raiz..."
-                        className="w-full px-2 py-1 rounded bg-transparent focus:bg-[var(--cg-surface)] border border-transparent focus:border-[var(--cg-accent)] text-[var(--cg-ink)] focus:outline-none"
-                      />
-                    </td>
-                    <td className="p-1">
-                      <input
-                        type="text"
-                        value={entry.translation}
-                        onChange={(e) => handleUpdateEntry(entry.id, { translation: e.target.value })}
-                        placeholder="significado..."
-                        className="w-full px-2 py-1 rounded bg-transparent focus:bg-[var(--cg-surface)] border border-transparent focus:border-[var(--cg-accent)] text-[var(--cg-ink)] focus:outline-none"
-                      />
-                    </td>
-                    <td className="p-1">
-                      <input
-                        type="text"
-                        value={entry.example}
-                        onChange={(e) => handleUpdateEntry(entry.id, { example: e.target.value })}
-                        placeholder="frase exemplo..."
-                        className="w-full px-2 py-1 rounded bg-transparent focus:bg-[var(--cg-surface)] border border-transparent focus:border-[var(--cg-accent)] italic text-[var(--cg-ink)] focus:outline-none"
-                      />
-                    </td>
-                    <td className="p-1">
-                      <input
-                        type="text"
-                        value={entry.notes}
-                        onChange={(e) => handleUpdateEntry(entry.id, { notes: e.target.value })}
-                        placeholder="notas..."
-                        className="w-full px-2 py-1 rounded bg-transparent focus:bg-[var(--cg-surface)] border border-transparent focus:border-[var(--cg-accent)] text-[var(--cg-ink-muted)] focus:text-[var(--cg-ink)] focus:outline-none"
-                      />
-                    </td>
+                    {isBuiltinVisible('word') && (
+                      <td className="p-1">
+                        <input
+                          type="text"
+                          value={entry.word}
+                          onChange={(e) => handleUpdateEntry(entry.id, { word: e.target.value })}
+                          placeholder="termo"
+                          className="w-full px-2 py-1 rounded bg-transparent focus:bg-[var(--cg-surface)] border border-transparent focus:border-[var(--cg-accent)] font-semibold text-[var(--cg-ink)] focus:outline-none"
+                        />
+                      </td>
+                    )}
+                    {isBuiltinVisible('ipa') && (
+                      <td className="p-1">
+                        <input
+                          type="text"
+                          value={entry.ipa}
+                          onChange={(e) => handleUpdateEntry(entry.id, { ipa: e.target.value })}
+                          placeholder="/.../"
+                          className="w-full px-2 py-1 rounded bg-transparent focus:bg-[var(--cg-surface)] border border-transparent focus:border-[var(--cg-accent)] font-mono text-[11px] text-[var(--cg-ink-muted)] focus:text-[var(--cg-ink)] focus:outline-none"
+                        />
+                      </td>
+                    )}
+                    {isBuiltinVisible('pos') && (
+                      <td className="p-1">
+                        <select
+                          value={entry.pos}
+                          onChange={(e) => handleUpdateEntry(entry.id, { pos: e.target.value })}
+                          aria-label={`Classe gramatical de ${entry.word || 'palavra'}`}
+                          className="w-full px-1.5 py-1 rounded bg-transparent focus:bg-[var(--cg-surface)] border border-transparent focus:border-[var(--cg-accent)] text-[var(--cg-ink)] focus:outline-none"
+                        >
+                          {POS_OPTIONS.map((p) => (
+                            <option key={p} value={p} className="bg-[#161B22]">
+                              {p}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                    )}
+                    {isBuiltinVisible('root') && (
+                      <td className="p-1">
+                        <input
+                          type="text"
+                          value={entry.root}
+                          onChange={(e) => handleUpdateEntry(entry.id, { root: e.target.value })}
+                          placeholder="raiz..."
+                          className="w-full px-2 py-1 rounded bg-transparent focus:bg-[var(--cg-surface)] border border-transparent focus:border-[var(--cg-accent)] text-[var(--cg-ink)] focus:outline-none"
+                        />
+                      </td>
+                    )}
+                    {isBuiltinVisible('translation') && (
+                      <td className="p-1">
+                        <input
+                          type="text"
+                          value={entry.translation}
+                          onChange={(e) => handleUpdateEntry(entry.id, { translation: e.target.value })}
+                          placeholder="significado..."
+                          className="w-full px-2 py-1 rounded bg-transparent focus:bg-[var(--cg-surface)] border border-transparent focus:border-[var(--cg-accent)] text-[var(--cg-ink)] focus:outline-none"
+                        />
+                      </td>
+                    )}
+                    {isBuiltinVisible('example') && (
+                      <td className="p-1">
+                        <input
+                          type="text"
+                          value={entry.example}
+                          onChange={(e) => handleUpdateEntry(entry.id, { example: e.target.value })}
+                          placeholder="frase exemplo..."
+                          className="w-full px-2 py-1 rounded bg-transparent focus:bg-[var(--cg-surface)] border border-transparent focus:border-[var(--cg-accent)] italic text-[var(--cg-ink)] focus:outline-none"
+                        />
+                      </td>
+                    )}
+                    {isBuiltinVisible('notes') && (
+                      <td className="p-1">
+                        <input
+                          type="text"
+                          value={entry.notes}
+                          onChange={(e) => handleUpdateEntry(entry.id, { notes: e.target.value })}
+                          placeholder="notas..."
+                          className="w-full px-2 py-1 rounded bg-transparent focus:bg-[var(--cg-surface)] border border-transparent focus:border-[var(--cg-accent)] text-[var(--cg-ink-muted)] focus:text-[var(--cg-ink)] focus:outline-none"
+                        />
+                      </td>
+                    )}
                     {(active.customColumns || []).map((col) => (
                       <td key={col.id} className="p-1">
                         <input
@@ -659,7 +796,11 @@ export function ConlangDictionaryView({
                 {filteredEntries.length === 0 && (
                   <tr>
                     <td
-                      colSpan={8 + (active.customColumns?.length || 0)}
+                      colSpan={
+                        1 +
+                        BUILTIN_COLUMNS.filter((c) => isBuiltinVisible(c.id)).length +
+                        (active.customColumns?.length || 0)
+                      }
                       className="py-10 text-center text-xs text-[var(--cg-ink-muted)]"
                     >
                       <button
@@ -710,6 +851,39 @@ export function ConlangDictionaryView({
                 </button>
               </div>
               <div className="space-y-1.5">
+                <span className="text-[11px] font-medium text-[var(--cg-ink-muted)]">Colunas Padrão</span>
+                {BUILTIN_COLUMNS.map((col) => {
+                  const visible = isBuiltinVisible(col.id);
+                  return (
+                    <div
+                      key={col.id}
+                      className="flex items-center justify-between gap-1 px-2 py-1.5 rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)]"
+                    >
+                      <span
+                        className={`text-xs truncate ${
+                          visible ? 'text-[var(--cg-ink)]' : 'text-[var(--cg-ink-muted)] line-through opacity-60'
+                        }`}
+                      >
+                        {col.label}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleBuiltinColumn(col.id)}
+                        aria-label={visible ? `Remover coluna ${col.label}` : `Restaurar coluna ${col.label}`}
+                        className={`text-[11px] px-1.5 py-0.5 rounded transition-colors ${
+                          visible
+                            ? 'text-rose-400 hover:text-rose-300 hover:bg-rose-500/10'
+                            : 'text-[var(--cg-accent)] hover:bg-[var(--cg-accent)]/10'
+                        }`}
+                      >
+                        {visible ? 'Remover' : 'Restaurar'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-medium text-[var(--cg-ink-muted)]">Colunas Extras</span>
                 {(active.customColumns || []).map((col, idx) => (
                   <div
                     key={col.id}
