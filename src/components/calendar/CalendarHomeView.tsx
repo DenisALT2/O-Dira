@@ -188,7 +188,7 @@ export function CalendarHomeView({
     <div className="h-full overflow-y-auto bg-transparent">
       <div className="max-w-5xl mx-auto px-4 sm:px-5 py-5 space-y-5">
         {/* Header: Today's date */}
-        <header className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--cg-border)] pb-3.5">
+        <header className="flex flex-wrap items-end justify-between gap-3 rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/85 p-5 sm:p-6">
           <div>
             <p className="text-[11px] uppercase tracking-[0.14em] text-[var(--cg-text-muted)]">
               {workspaceName} · Hoje
