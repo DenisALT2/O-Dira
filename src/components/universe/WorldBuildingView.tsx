@@ -104,7 +104,7 @@ export function WorldBuildingView({
 
   return (
     <div className="flex flex-col h-full min-h-0 bg-transparent">
-      <div className="px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center gap-1 overflow-x-auto shrink-0">
+      <div className="h-11 sm:h-12 px-3 sm:px-4 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center gap-1 overflow-x-auto no-scrollbar shrink-0">
         {SUBTABS.map(({ id, label, icon: Icon }) => {
           const active = activeSubTab === id;
           const count =

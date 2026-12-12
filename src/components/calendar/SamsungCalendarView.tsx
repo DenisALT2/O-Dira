@@ -563,7 +563,7 @@ export function SamsungCalendarView({
   return (
     <div className="h-full flex flex-col bg-transparent overflow-hidden select-none">
       {/* Samsung One UI-inspired top bar */}
-      <div className="shrink-0 px-5 py-3 flex items-center justify-between gap-3 border-b border-[var(--cg-border)] bg-[var(--cg-bg)]">
+      <div className="shrink-0 h-11 sm:h-12 px-3 sm:px-4 flex items-center justify-between gap-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-x-auto no-scrollbar">
         <div className="flex items-center gap-2 relative">
           <button
             type="button"
