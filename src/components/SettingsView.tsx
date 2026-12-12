@@ -842,17 +842,17 @@ export function SettingsView({
                             }))
                           }
                           title={sw.name}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs transition-colors ${
+                          aria-label={sw.name}
+                          className={`inline-flex items-center justify-center p-1.5 rounded-lg border transition-colors ${
                             active
-                              ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
-                              : 'border-[#E2E5EA] dark:border-[#242A35] text-[#374151] dark:text-[#CBD5E1] hover:bg-[#F3F4F6] dark:hover:bg-[#1E242E]'
+                              ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] ring-1 ring-[var(--cg-accent)]'
+                              : 'border-[#E2E5EA] dark:border-[#242A35] hover:bg-[#F3F4F6] dark:hover:bg-[#1E242E]'
                           }`}
                         >
                           <span
                             style={{ backgroundColor: sw.color }}
-                            className="w-3.5 h-3.5 rounded-full shrink-0"
+                            className="w-4 h-4 rounded-full shrink-0"
                           />
-                          <span>{sw.name}</span>
                         </button>
                       );
                     })}

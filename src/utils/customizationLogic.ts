@@ -23,15 +23,15 @@ export const BACKGROUND_GRADIENT_PRESETS: GradientPreset[] = [
 ];
 
 export const DEFAULT_BACKGROUND_CONFIG: BackgroundConfig = {
-  mode: 'preset',
+  mode: 'gradient',
   solidColor: '#0E1116',
-  gradientType: 'linear',
+  gradientType: 'radial',
   gradientAngle: 135,
-  gradientStops: ['#0F172A', '#1E1B4B', '#311042'],
+  gradientStops: ['#2E1065', '#120B29', '#060410'],
   imageBlobId: undefined,
   imageUrl: '',
   blurPx: 0,
-  dimPercent: 35,
+  dimPercent: 18,
   sizeMode: 'cover',
 };
 
