@@ -1308,6 +1308,7 @@ export interface ConlangDictionary {
   family?: string;
   description?: string;
   customColumns: ConlangCustomColumn[];
+  hiddenColumns?: string[];
   affixes: ConlangAffix[];
   entries: ConlangEntry[];
   createdAt: string;
