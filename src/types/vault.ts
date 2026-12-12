@@ -101,6 +101,7 @@ export interface WorldLocation {
   linkedMapId?: string;
   linkedNoteIds: string[];
   tags: string[];
+  folder?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -1269,6 +1270,7 @@ export interface WorldBibleEntry {
   tags: string[];
   fields: WorldBibleField[];
   coverImage?: string;
+  folder?: string;
   createdAt: string;
   updatedAt: string;
 }

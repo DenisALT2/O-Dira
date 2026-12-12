@@ -2,13 +2,17 @@ import { useMemo, useRef, useState } from 'react';
 import {
   CloudSun,
   Compass,
+  Folder,
   ImagePlus,
   Landmark,
   MapPin,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   Search,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import type { WorldLocation, WorldMap } from '../../types/vault';
 import { generateId } from '../../utils/vaultLogic';
@@ -56,13 +60,27 @@ export function LocationsView({
   };
   const [query, setQuery] = useState('');
   const [kindFilter, setKindFilter] = useState('all');
+  const [folderFilter, setFolderFilter] = useState<string>('all');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const folderNames = useMemo(
+    () =>
+      Array.from(new Set(locations.map((l) => (l.folder || '').trim()).filter(Boolean))).sort((a, b) =>
+        a.localeCompare(b, 'pt-BR')
+      ),
+    [locations]
+  );
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return locations
       .filter((loc) => {
         if (kindFilter !== 'all' && loc.kind !== kindFilter) return false;
+        const locFolder = (loc.folder || '').trim();
+        if (folderFilter === 'none' && locFolder) return false;
+        if (folderFilter !== 'all' && folderFilter !== 'none' && locFolder !== folderFilter) return false;
         if (q) {
           const hay = `${loc.name} ${loc.region} ${loc.kind} ${loc.summary} ${loc.lore}`.toLowerCase();
           if (!hay.includes(q)) return false;
@@ -70,7 +88,7 @@ export function LocationsView({
         return true;
       })
       .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
-  }, [locations, query, kindFilter]);
+  }, [locations, query, kindFilter, folderFilter]);
 
   const active = useMemo(
     () => locations.find((l) => l.id === selectedId) || filtered[0] || null,
@@ -117,7 +135,14 @@ export function LocationsView({
   );
 
   return (
-    <div className="flex h-full min-h-0 bg-transparent">
+    <div className="relative flex h-full min-h-0 bg-transparent">
+      {mobileDrawerOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-black/50 md:hidden"
+          onClick={() => setMobileDrawerOpen(false)}
+          aria-hidden="true"
+        />
+      )}
       <input
         ref={fileRef}
         type="file"
@@ -131,20 +156,56 @@ export function LocationsView({
       />
 
       {/* Left locations list */}
-      <aside className="w-64 shrink-0 border-r border-[var(--cg-border)] bg-[var(--cg-sidebar)] flex flex-col min-h-0">
-        <div className="p-3 border-b border-[var(--cg-border)] space-y-2">
-          <div className="flex items-center justify-between">
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 md:static shrink-0 border-r border-[var(--cg-border)] bg-[var(--cg-sidebar)] flex flex-col min-h-0 transition-all duration-200 ${
+          mobileDrawerOpen ? 'translate-x-0 w-64 shadow-2xl' : '-translate-x-full md:translate-x-0'
+        } ${sidebarCollapsed ? 'md:w-11' : 'md:w-64'}`}
+      >
+        {sidebarCollapsed && (
+          <div className="hidden md:flex flex-col items-center py-2.5">
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(false)}
+              title="Expandir locais"
+              aria-label="Expandir barra de locais"
+              className="p-1.5 rounded-md text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.06]"
+            >
+              <PanelLeftOpen className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+        <div className={`p-3 border-b border-[var(--cg-border)] space-y-2 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
+          <div className="flex items-center justify-between gap-1">
             <span className="text-xs font-semibold text-[var(--cg-ink)]">
               Locais ({locations.length})
             </span>
-            <button
-              type="button"
-              onClick={handleCreate}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)]"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Novo</span>
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={handleCreate}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)]"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Novo</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSidebarCollapsed(true)}
+                title="Recolher barra"
+                aria-label="Recolher barra de locais"
+                className="hidden md:inline-flex p-1.5 rounded-md text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.05]"
+              >
+                <PanelLeftClose className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(false)}
+                aria-label="Fechar barra de locais"
+                className="md:hidden p-1.5 rounded-md text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
           <div className="relative">
             <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--cg-ink-muted)]" />
@@ -169,9 +230,44 @@ export function LocationsView({
               </option>
             ))}
           </select>
+          <select
+            aria-label="Filtrar por pasta"
+            value={folderFilter}
+            onChange={(e) => setFolderFilter(e.target.value)}
+            className="w-full px-2 py-1 text-xs rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] focus:outline-none"
+          >
+            <option value="all">Todas as pastas</option>
+            <option value="none">Sem pasta</option>
+            {folderNames.map((f) => (
+              <option key={f} value={f}>
+                Pasta: {f}
+              </option>
+            ))}
+          </select>
+          {active && (
+            <div className="flex items-center gap-1.5 pt-0.5">
+              <Folder className="w-3.5 h-3.5 shrink-0 text-[var(--cg-ink-muted)]" />
+              <input
+                type="text"
+                list="loc-folder-list"
+                value={active.folder || ''}
+                onChange={(e) =>
+                  onUpdateLocation(active.id, { folder: e.target.value.trim() || undefined })
+                }
+                placeholder="Pasta do local..."
+                aria-label="Pasta do local selecionado"
+                className="w-full px-2 py-1 text-[11px] rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+              />
+              <datalist id="loc-folder-list">
+                {folderNames.map((f) => (
+                  <option key={f} value={f} />
+                ))}
+              </datalist>
+            </div>
+          )}
         </div>
 
-        <div className="flex-1 overflow-y-auto p-2 space-y-1">
+        <div className={`flex-1 overflow-y-auto p-2 space-y-1 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
           {filtered.map((loc) => {
             const sel = active?.id === loc.id;
             return (
@@ -214,6 +310,22 @@ export function LocationsView({
           )}
         </div>
       </aside>
+
+      {/* Main editor */}
+      <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+        <div className="md:hidden px-3 h-11 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobileDrawerOpen(true)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs font-medium text-[var(--cg-ink)]"
+          >
+            <PanelLeftOpen className="w-3.5 h-3.5" />
+            <span>Locais</span>
+          </button>
+          <span className="text-xs text-[var(--cg-ink-muted)] truncate">
+            {active?.name || 'Sem local'}
+          </span>
+        </div>
 
       {/* Main location editor */}
       <div className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-5">
@@ -438,6 +550,7 @@ export function LocationsView({
             </button>
           </div>
         )}
+      </div>
       </div>
     </div>
   );
