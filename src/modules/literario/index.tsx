@@ -299,14 +299,6 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
           onSaveAvatar={onSaveAvatar}
           onDeleteAvatar={onDeleteAvatar}
           onApplyAvatarToNote={onApplyAvatarToNote}
-          onExportChatToWordCraft={(docTitle, proseBody) => {
-            const noteId = onCreateLinkedNote(docTitle, proseBody);
-            if (noteId) {
-              onSelectNote(noteId);
-              onChangeLiteraryTool('documentos');
-              onNotify('Conversa exportada para documento no WordCraft!');
-            }
-          }}
           onNotify={onNotify}
         />
       )}

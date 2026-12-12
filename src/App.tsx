@@ -469,11 +469,6 @@ function ODirãShell() {
                             app.setLiteraryTool('documentos');
                             app.ensureModuleAndOpen('literario');
                           }}
-                          onOpenCharacterChat={(noteId) => {
-                            app.setActiveNoteId(noteId);
-                            app.setLiteraryTool('personagens');
-                            app.ensureModuleAndOpen('literario');
-                          }}
                           onCreateNewChapter={() => {
                             app.ensureModuleAndOpen('literario');
                             app.setNewNoteOpen(true);

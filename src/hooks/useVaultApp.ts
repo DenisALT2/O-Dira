@@ -405,6 +405,21 @@ export function useVaultApp() {
             }
           } catch (err) {
             if (err instanceof DriveConflictError) {
+              try {
+                const remote = await loadVaultFromDrive();
+                if (remote) {
+                  const merged = normalizeLoadedVault(
+                    mergeVaultDatabases(vaultRef.current, remote.vault)
+                  );
+                  setVault(merged);
+                  await saveVaultToDrive(merged, { force: true, userKey: uid });
+                  setDriveConflict(null);
+                  setFirebaseError(null);
+                  return;
+                }
+              } catch {
+                // fallback to manual conflict prompt if auto-merge fails
+              }
               setDriveConflict({
                 remoteMeta: err.remoteMeta,
                 localMeta: err.localMeta,

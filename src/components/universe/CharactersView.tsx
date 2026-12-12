@@ -10,7 +10,6 @@ import {
   Image as ImageIcon,
   LayoutGrid,
   Link2,
-  MessageSquareHeart,
   Palette,
   PanelLeftClose,
   PanelLeftOpen,
@@ -30,7 +29,6 @@ import {
 import type {
   CharacterAbilityItem,
   CharacterAvatar,
-  CharacterChatSession,
   CharacterProfileData,
   CharacterRelationItem,
   CharacterTopic,
@@ -50,7 +48,6 @@ import {
 import { generateId } from '../../utils/vaultLogic';
 import { AvatarSvg } from '../avatar/AvatarSvg';
 import { CharacterStudioView } from '../avatar/CharacterStudioView';
-import { CharacterChatPanel } from './CharacterChatPanel';
 import { CharacterDossierView } from './DossierReaderOverlay';
 import { useContextMenu } from '../ContextMenu';
 import { AccessibleTooltip } from '../ui';
@@ -72,7 +69,6 @@ interface CharactersViewProps {
   onSaveAvatar: (avatar: CharacterAvatar, isNew: boolean) => void;
   onDeleteAvatar: (id: string) => void;
   onApplyAvatarToNote: (noteId: string, previewDataUrl: string, avatarId?: string) => void;
-  onExportChatToWordCraft?: (title: string, body: string) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -119,7 +115,6 @@ export function CharactersView({
   onSaveAvatar,
   onDeleteAvatar,
   onApplyAvatarToNote,
-  onExportChatToWordCraft,
   onNotify,
 }: CharactersViewProps) {
   const { openMenu } = useContextMenu();
@@ -137,7 +132,6 @@ export function CharactersView({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<CharacterSheetTab>('identidade');
-  const [chatOpen, setChatOpen] = useState(false);
   const [dossierMode, setDossierMode] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [roleplayExpanded, setRoleplayExpanded] = useState(true);
@@ -359,21 +353,11 @@ export function CharactersView({
       e,
       [
         {
-          id: 'open-chat',
-          label: 'Conversar com Personagem',
-          icon: <MessageSquareHeart className="w-3.5 h-3.5" />,
-          onSelect: () => {
-            setSelectedId(ch.id);
-            setChatOpen(true);
-          },
-        },
-        {
           id: 'open-studio',
           label: 'Editar Avatar no Estúdio',
           icon: <Sparkles className="w-3.5 h-3.5" />,
           onSelect: () => {
             setSelectedId(ch.id);
-            setChatOpen(false);
             setStudioOpen(true);
           },
         },
@@ -480,7 +464,6 @@ export function CharactersView({
                   const created = onCreateCharacter();
                   onUpdateNote(created.id, { characterTopics: createDefaultCharacterTopics() });
                   setSelectedId(created.id);
-                  setChatOpen(false);
                 }}
                 className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)] whitespace-nowrap shrink-0"
               >
@@ -639,20 +622,6 @@ export function CharactersView({
               Criar primeira ficha
             </button>
           </div>
-        ) : chatOpen ? (
-          <CharacterChatPanel
-            character={active}
-            linkedAvatar={linkedAvatar}
-            allNotes={notes}
-            locations={locations}
-            bibleEntries={bibleEntries}
-            onUpdateCharacterChats={(chats: CharacterChatSession[]) =>
-              onUpdateNote(active.id, { characterChats: chats })
-            }
-            onExportToWordCraft={onExportChatToWordCraft}
-            onBackToSheet={() => setChatOpen(false)}
-            onNotify={onNotify}
-          />
         ) : dossierMode ? (
           <CharacterDossierView
             character={active}
@@ -721,19 +690,6 @@ export function CharactersView({
                       className="flex-1 min-w-[180px] bg-transparent text-2xl font-bold text-[var(--cg-ink)] focus:outline-none"
                     />
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <AccessibleTooltip
-                        content="Iniciar chat roleplay em tempo real com esta personagem"
-                        side="bottom"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setChatOpen(true)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-semibold shadow-sm whitespace-nowrap shrink-0"
-                        >
-                          <MessageSquareHeart className="w-3.5 h-3.5" />
-                          <span>Conversar com Personagem</span>
-                        </button>
-                      </AccessibleTooltip>
                       <AccessibleTooltip content="Visualização limpa estilo enciclopédia/wiki" side="bottom">
                         <button
                           type="button"
@@ -992,8 +948,8 @@ export function CharactersView({
                         ) : (
                           <ChevronRight className="w-4 h-4 text-[var(--cg-ink-muted)]" />
                         )}
-                        <MessageSquareHeart className="w-4 h-4 text-[var(--cg-accent-text)]" />
-                        <span>Perfil de Interpretação (Roleplay IA)</span>
+                        <Sparkles className="w-4 h-4 text-[var(--cg-accent-text)]" />
+                        <span>Perfil de Interpretação</span>
                       </span>
                       <span className="text-[11px] text-[var(--cg-accent-text)]">
                         Calibra o chat da personagem

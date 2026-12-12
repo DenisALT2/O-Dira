@@ -80,7 +80,6 @@ export interface BaseHubViewProps {
   activeCasualGame: CasualGameId;
   onJumpToModule: (mod: ArtModuleId) => void;
   onOpenNote: (noteId: string) => void;
-  onOpenCharacterChat: (noteId: string) => void;
   onCreateNewChapter: () => void;
   onOpenCasualGame: (gameId: CasualGameId) => void;
   onToggleTodo: (todoId: string) => void;
@@ -98,7 +97,6 @@ export function BaseHubView({
   activeCasualGame,
   onJumpToModule,
   onOpenNote,
-  onOpenCharacterChat,
   onCreateNewChapter,
   onOpenCasualGame,
   onToggleTodo,
@@ -464,13 +462,13 @@ export function BaseHubView({
                   type="button"
                   onClick={() => {
                     playUiSound('switch');
-                    if (featuredCharacter) onOpenCharacterChat(featuredCharacter.id);
+                    if (featuredCharacter) onOpenNote(featuredCharacter.id);
                     else onJumpToModule('literario');
                   }}
                   className="w-full py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-[var(--cg-border)] text-xs font-semibold text-[var(--cg-ink)] inline-flex items-center justify-center gap-1.5 transition"
                 >
-                  <MessageSquare className="w-3.5 h-3.5 text-amber-300" />
-                  <span>{featuredCharacter ? 'Interpretar Personagem' : 'Abrir Personagens'}</span>
+                  <User className="w-3.5 h-3.5 text-amber-300" />
+                  <span>{featuredCharacter ? 'Abrir Personagem' : 'Abrir Personagens'}</span>
                 </button>
               </div>
             </section>
