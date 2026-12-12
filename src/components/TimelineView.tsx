@@ -574,7 +574,7 @@ export function TimelineView({
                       <section
                         key={er.id}
                         aria-label={`Era ${er.name}`}
-                        className="w-[310px] shrink-0 rounded-xl bg-white dark:bg-[#161B22] border border-[#E2E5EA] dark:border-[#242A35] overflow-hidden flex flex-col"
+                        className="w-[260px] sm:w-[310px] shrink-0 rounded-xl bg-white dark:bg-[#161B22] border border-[#E2E5EA] dark:border-[#242A35] overflow-hidden flex flex-col"
                       >
                         <div
                           className="px-4 py-3 border-b border-[#E2E5EA] dark:border-[#242A35] bg-[#F8F9FA] dark:bg-[#131720] space-y-1"
@@ -682,7 +682,7 @@ export function TimelineView({
                   })}
 
                   {unassignedEvents.length > 0 && (
-                    <section className="w-[310px] shrink-0 rounded-xl bg-white dark:bg-[#161B22] border border-[#E2E5EA] dark:border-[#242A35] overflow-hidden flex flex-col">
+                    <section className="w-[260px] sm:w-[310px] shrink-0 rounded-xl bg-white dark:bg-[#161B22] border border-[#E2E5EA] dark:border-[#242A35] overflow-hidden flex flex-col">
                       <div className="px-4 py-3 border-b border-[#E2E5EA] dark:border-[#242A35] bg-[#F8F9FA] dark:bg-[#131720] flex items-center justify-between">
                         <h2 className="text-sm font-semibold text-[#111827] dark:text-[#F8FAFC]">
                           Sem Era Definida

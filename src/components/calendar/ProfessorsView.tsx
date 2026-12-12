@@ -622,7 +622,7 @@ export function ProfessorsView({
                 activeProf.evalMethods.map((m, idx) => (
                   <div
                     key={m.id}
-                    className="grid grid-cols-[12px_1fr_76px_130px_28px] items-center gap-2"
+                    className="grid grid-cols-[12px_1fr_auto] sm:grid-cols-[12px_1fr_76px_130px_28px] items-center gap-2"
                   >
                     <span
                       className="w-2.5 h-2.5 rounded-full"

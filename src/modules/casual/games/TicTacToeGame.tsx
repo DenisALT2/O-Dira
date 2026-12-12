@@ -737,7 +737,7 @@ export function TicTacToePanel({ wins, onWin }: { wins: number; onWin: () => voi
 
         {/* ULTIMATE 9x9 BOARD */}
         {variant === 'ultimate' && (
-          <div className="mx-auto w-[312px] h-[312px] grid grid-cols-3 gap-2">
+          <div className="mx-auto w-full max-w-[312px] aspect-square grid grid-cols-3 gap-2">
             {ultBoards.map((sub, subIdx) => {
               const macroState = ultMacro[subIdx];
               const isAllowed =
@@ -786,7 +786,7 @@ export function TicTacToePanel({ wins, onWin }: { wins: number; onWin: () => voi
 
         {/* ENGOLE-PEÇA (GOBBLET) 3x3 BOARD */}
         {variant === 'gobblet' && (
-          <div className="mx-auto w-[300px] h-[300px] grid grid-cols-3 gap-2.5">
+          <div className="mx-auto w-full max-w-[300px] aspect-square grid grid-cols-3 gap-2.5">
             {gobbletBoard.map((piece, idx) => {
               const isWinCell = gobbletResult.line?.includes(idx);
               const activeReserve = turn === 'X' ? reserveX : reserveO;
@@ -836,7 +836,7 @@ export function TicTacToePanel({ wins, onWin }: { wins: number; onWin: () => voi
         {/* CLASSIC 3x3 or 4x4 BOARD */}
         {variant === 'classic' && (
           <div
-            className={`relative mx-auto w-[300px] h-[300px] grid ${
+            className={`relative mx-auto w-full max-w-[300px] aspect-square grid ${
               gridSize === 4 ? 'grid-cols-4 gap-2' : 'grid-cols-3 gap-2.5'
             }`}
           >

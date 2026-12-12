@@ -29,6 +29,8 @@ import {
   ImagePlus,
   Link2,
   MousePointer2,
+  PanelLeftClose,
+  PanelLeftOpen,
   PenTool,
   Plus,
   Redo2,
@@ -198,6 +200,8 @@ export function MoodBoardView({
       }
     | null
   >(null);
+
+  const [dockCollapsed, setDockCollapsed] = useState(false);
 
   // Initialize / reset compact action history when switching boards
   useEffect(() => {
@@ -1071,7 +1075,7 @@ export function MoodBoardView({
         containerRef={moodboardRootRef}
       />
       {/* Top Milanote-style bar */}
-      <div className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+      <div className="px-2.5 sm:px-4 h-11 sm:h-12 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2 shrink-0 overflow-x-auto no-scrollbar">
         <div className="flex items-center gap-2 min-w-0">
           {breadcrumbs.length > 1 && (
             <button
@@ -1364,9 +1368,26 @@ export function MoodBoardView({
       {/* Main Split: Milanote Left Dock + Infinite Canvas + Card/Frame/Connector Inspector */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
         {/* Left Milanote Palette Dock */}
-        <aside className="w-14 sm:w-44 shrink-0 border-r border-[var(--cg-border)] bg-[var(--cg-surface)] p-2 flex flex-col gap-1.5 overflow-y-auto">
-          <div className="hidden sm:block text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)] px-2 py-1">
-            Adicionar ao Quadro
+        <aside
+          className={`shrink-0 border-r border-[var(--cg-border)] bg-[var(--cg-surface)] p-1.5 sm:p-2 pb-16 sm:pb-2 flex flex-col gap-1.5 overflow-y-auto transition-all duration-200 ${
+            dockCollapsed ? 'w-11 items-center' : 'w-12 sm:w-44'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-1 px-1 py-0.5 w-full">
+            {!dockCollapsed && (
+              <span className="hidden sm:block text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)] truncate">
+                Adicionar ao Quadro
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setDockCollapsed((v) => !v)}
+              title={dockCollapsed ? 'Expandir barra' : 'Recolher barra'}
+              aria-label={dockCollapsed ? 'Expandir barra do MoodBoard' : 'Recolher barra do MoodBoard'}
+              className="p-1 rounded-md text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.06] ml-auto"
+            >
+              {dockCollapsed ? <PanelLeftOpen className="w-3.5 h-3.5" /> : <PanelLeftClose className="w-3.5 h-3.5" />}
+            </button>
           </div>
           {[
             { kind: 'note' as const, icon: StickyNote, label: 'Nota' },
@@ -1386,7 +1407,7 @@ export function MoodBoardView({
                 title={item.label}
               >
                 <Icon className="w-4 h-4 text-[var(--cg-accent-text)] shrink-0" />
-                <span className="hidden sm:inline truncate">{item.label}</span>
+                {!dockCollapsed && <span className="hidden sm:inline truncate">{item.label}</span>}
               </button>
             );
           })}
@@ -1398,7 +1419,7 @@ export function MoodBoardView({
             title="Adicionar Frame / Seção redimensionável"
           >
             <Frame className="w-4 h-4 text-[#A78BFA] shrink-0" />
-            <span className="hidden sm:inline truncate">Frame / Seção</span>
+            {!dockCollapsed && <span className="hidden sm:inline truncate">Frame / Seção</span>}
           </button>
 
           <button
@@ -1408,7 +1429,7 @@ export function MoodBoardView({
             title="Imagem da Galeria"
           >
             <ImagePlus className="w-4 h-4 text-[#34D399] shrink-0" />
-            <span className="hidden sm:inline truncate">Da Galeria</span>
+            {!dockCollapsed && <span className="hidden sm:inline truncate">Da Galeria</span>}
           </button>
 
           <button
@@ -1418,7 +1439,7 @@ export function MoodBoardView({
             title="Pinterest / Upload"
           >
             <ImagePlus className="w-4 h-4 text-[#FB7185] shrink-0" />
-            <span className="hidden sm:inline truncate">Pinterest / Foto</span>
+            {!dockCollapsed && <span className="hidden sm:inline truncate">Pinterest / Foto</span>}
           </button>
 
           {activeBoard.strokes.length > 0 && (

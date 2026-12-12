@@ -1185,7 +1185,7 @@ export function WordCraftEditor({
       {/* Main Content Area: Optional Outline + Continuous Paper + Optional Marginal Comments */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
         {outlineOpen && (
-          <aside className="w-52 shrink-0 border-r border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-y-auto p-3 space-y-1.5">
+          <aside className="absolute inset-y-0 left-0 z-20 sm:static w-52 shrink-0 border-r border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-y-auto p-3 space-y-1.5 shadow-xl sm:shadow-none">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
               Estrutura
             </div>

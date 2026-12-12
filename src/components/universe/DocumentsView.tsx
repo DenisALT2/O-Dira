@@ -9,8 +9,11 @@ import {
   FolderOpen,
   FolderPlus,
   Link2,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Trash2,
+  X,
 } from 'lucide-react';
 import type {
   CrossModuleLink,
@@ -80,6 +83,8 @@ export function DocumentsView({
   const [backlinksOpen, setBacklinksOpen] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [compilerOpen, setCompilerOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
   const docs = useMemo(
     () =>
@@ -299,14 +304,37 @@ export function DocumentsView({
   const rootDocs = filteredDocs.filter((d) => !d.folderId || !validFolderIds.has(d.folderId));
 
   return (
-    <div className="flex h-full min-h-0 bg-transparent">
-      {/* Left folder & document tree */}
+    <div className="relative flex h-full min-h-0 bg-transparent">
+      {mobileDrawerOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-black/50 md:hidden"
+          onClick={() => setMobileDrawerOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Left folder & document tree (collapsible desktop rail + mobile drawer) */}
       <aside
-        className={`w-64 shrink-0 border-r border-[var(--cg-border)] bg-[var(--cg-sidebar)] flex flex-col min-h-0 transition-opacity duration-200 ${
+        className={`fixed inset-y-0 left-0 z-40 md:static shrink-0 border-r border-[var(--cg-border)] bg-[var(--cg-sidebar)] flex flex-col min-h-0 transition-all duration-200 ${
+          mobileDrawerOpen ? 'translate-x-0 w-64 shadow-2xl' : '-translate-x-full md:translate-x-0'
+        } ${sidebarCollapsed ? 'md:w-11' : 'md:w-64'} ${
           focusMode ? 'opacity-20 hover:opacity-100 focus-within:opacity-100' : 'opacity-100'
         }`}
       >
-        <div className="p-3 border-b border-[var(--cg-border)] space-y-2">
+        {sidebarCollapsed ? (
+          <div className="hidden md:flex flex-col items-center py-2.5 gap-2">
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(false)}
+              title="Expandir documentos"
+              aria-label="Expandir painel de documentos"
+              className="p-1.5 rounded-md text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.06]"
+            >
+              <PanelLeftOpen className="w-4 h-4" />
+            </button>
+          </div>
+        ) : null}
+        <div className={`p-3 border-b border-[var(--cg-border)] space-y-2 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
           <div className="flex items-center justify-between gap-1">
             <span className="text-xs font-semibold text-[var(--cg-ink)]">Documentos</span>
             <div className="flex items-center gap-1">
@@ -327,6 +355,24 @@ export function DocumentsView({
                 <FilePlus2 className="w-3.5 h-3.5" />
                 <span>Novo</span>
               </button>
+              <button
+                type="button"
+                onClick={() => setSidebarCollapsed(true)}
+                title="Recolher barra"
+                aria-label="Recolher barra de documentos"
+                className="hidden md:inline-flex p-1.5 rounded-md text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.05]"
+              >
+                <PanelLeftClose className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(false)}
+                title="Fechar"
+                aria-label="Fechar painel de documentos"
+                className="md:hidden p-1.5 rounded-md text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
           </div>
           <div className="relative">
@@ -341,7 +387,7 @@ export function DocumentsView({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
+        <div className={`flex-1 overflow-y-auto p-2 space-y-0.5 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
           {creatingFolderParent === null && (
             <div className="px-1 py-1">
               <input
@@ -419,6 +465,19 @@ export function DocumentsView({
 
       {/* Main Google Docs-like prose editor */}
       <div className="flex-1 min-w-0 h-full overflow-hidden flex flex-col">
+        <div className="md:hidden px-3 h-11 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobileDrawerOpen(true)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs font-medium text-[var(--cg-ink)]"
+          >
+            <PanelLeftOpen className="w-3.5 h-3.5" />
+            <span>Documentos</span>
+          </button>
+          <span className="text-xs text-[var(--cg-ink-muted)] truncate">
+            {activeDoc?.title || 'Sem documento'}
+          </span>
+        </div>
         {activeDoc ? (
           <>
             {sortedFolders.length > 0 && (
