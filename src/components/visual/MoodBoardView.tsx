@@ -39,6 +39,7 @@ import {
   Tag,
   Trash2,
   Undo2,
+  Users,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -202,6 +203,7 @@ export function MoodBoardView({
   >(null);
 
   const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [coopOpen, setCoopOpen] = useState(false);
 
   // Initialize / reset compact action history when switching boards
   useEffect(() => {
@@ -1085,6 +1087,7 @@ export function MoodBoardView({
         boardId={`moodboard_${activeBoard?.id || 'main'}`}
         displayName="MoodBoard"
         containerRef={moodboardRootRef}
+        showBar={coopOpen}
       />
       {/* Top Milanote-style bar */}
       <div className="px-2.5 sm:px-4 h-11 sm:h-12 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2 shrink-0 overflow-x-auto no-scrollbar">
@@ -1374,6 +1377,20 @@ export function MoodBoardView({
               <ZoomIn className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setCoopOpen((v) => !v)}
+            title={coopOpen ? 'Ocultar Co-op P2P' : 'Abrir Co-op P2P'}
+            aria-label="Alternar menu Co-op P2P"
+            className={`p-1.5 rounded-lg border transition-colors shrink-0 ${
+              coopOpen
+                ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+          </button>
         </div>
       </div>
 

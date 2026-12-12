@@ -28,10 +28,12 @@ export function CollaborativeCursorsOverlay({
   boardId,
   displayName,
   containerRef,
+  showBar = true,
 }: {
   boardId: string;
   displayName: string;
   containerRef: React.RefObject<HTMLElement | null>;
+  showBar?: boolean;
 }) {
   const [roomCode, setRoomCode] = useState('');
   const [activeCode, setActiveCode] = useState<string | null>(null);
@@ -115,7 +117,8 @@ export function CollaborativeCursorsOverlay({
   return (
     <>
       {/* Compact P2P Co-op Pill */}
-      <div className="absolute top-14 right-2 z-30 flex items-center gap-1.5 px-2 py-1 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/90 backdrop-blur-md shadow-lg text-[11px] max-w-[calc(100vw-1rem)]">
+      {showBar && (
+      <div className="absolute top-12 right-2 z-30 flex items-center gap-1.5 px-2 py-1 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/95 backdrop-blur-md shadow-lg text-[11px] max-w-[calc(100vw-1rem)]">
         <Users className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
         {activeCode ? (
           <>
@@ -152,6 +155,7 @@ export function CollaborativeCursorsOverlay({
           </>
         )}
       </div>
+      )}
 
       {/* Remote Cursors Layer */}
       <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
