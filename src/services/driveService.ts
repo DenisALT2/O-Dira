@@ -17,7 +17,15 @@
 import type { VaultDatabase } from '../types/vault';
 import { getBlob, saveBlob } from '../store/blobDb';
 import { deepSanitizeVault } from '../utils/assetUrlSanitizer';
-import { clearDriveAccessToken, getDriveAccessToken } from './firebaseAuth';
+import {
+  clearDriveAccessToken,
+  connectGoogleDriveWithCodeClient,
+  DriveReconnectRequiredError,
+  getDriveAccessToken,
+  getValidDriveToken,
+} from './firebaseAuth';
+
+export { connectGoogleDriveWithCodeClient, getValidDriveToken };
 
 export const DRIVE_ROOT_FOLDER_NAME = 'O-DIRÃ Vault';
 export const DRIVE_VAULT_FILENAME = 'odira-vault.json';
@@ -292,12 +300,31 @@ function escapeDriveQueryLiteral(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 }
 
-function requireAccessToken(explicitToken?: string | null): string {
-  const token = explicitToken || getDriveAccessToken();
-  if (!token) {
-    throw new DriveAuthExpiredError();
+const DRIVE_PREVENTIVE_REFRESH_MS = 45 * 60 * 1000; // 45 minutes
+
+let preventiveRefreshTimer: ReturnType<typeof setInterval> | null = null;
+
+function ensurePreventiveDriveRefreshTimer(): void {
+  if (typeof window === 'undefined' || preventiveRefreshTimer !== null) return;
+  preventiveRefreshTimer = setInterval(() => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    if (!getDriveAccessToken()) return;
+    void getValidDriveToken({ forceRefresh: true }).catch(() => undefined);
+  }, DRIVE_PREVENTIVE_REFRESH_MS);
+}
+
+ensurePreventiveDriveRefreshTimer();
+
+async function resolveDriveAccessToken(explicitToken?: string | null): Promise<string> {
+  if (explicitToken) return explicitToken;
+  try {
+    return await getValidDriveToken();
+  } catch (err) {
+    if (err instanceof DriveReconnectRequiredError) {
+      throw new DriveAuthExpiredError();
+    }
+    throw err;
   }
-  return token;
 }
 
 async function driveFetch(
@@ -305,15 +332,28 @@ async function driveFetch(
   init: RequestInit,
   explicitToken?: string | null
 ): Promise<Response> {
-  const token = requireAccessToken(explicitToken);
+  const token = await resolveDriveAccessToken(explicitToken);
   const headers = new Headers(init.headers);
   headers.set('Authorization', `Bearer ${token}`);
 
   const response = await fetch(url, { ...init, headers });
 
   if (response.status === 401) {
-    clearDriveAccessToken();
-    throw new DriveAuthExpiredError();
+    try {
+      const freshToken = await getValidDriveToken({ forceRefresh: true });
+      const retryHeaders = new Headers(init.headers);
+      retryHeaders.set('Authorization', `Bearer ${freshToken}`);
+      const retryResponse = await fetch(url, { ...init, headers: retryHeaders });
+      if (retryResponse.status === 401) {
+        clearDriveAccessToken();
+        throw new DriveAuthExpiredError();
+      }
+      return retryResponse;
+    } catch (err) {
+      clearDriveAccessToken();
+      if (err instanceof DriveAuthExpiredError) throw err;
+      throw new DriveAuthExpiredError();
+    }
   }
 
   return response;
@@ -822,7 +862,7 @@ export async function uploadAssetToDrive(params: {
   userKey?: string;
   explicitToken?: string | null;
 }): Promise<DriveAssetUploadResult | null> {
-  const token = params.explicitToken || getDriveAccessToken();
+  const token = params.explicitToken || (await getValidDriveToken().catch(() => null));
   if (!token) return null;
 
   const safeName = params.fileName.replace(/[/\\:*?"<>|]/g, '_').slice(0, 180) || 'arquivo.bin';
@@ -870,7 +910,7 @@ export async function downloadAssetFromDrive(params: {
     if (cached && cached.size > 0) return cached;
   }
 
-  const token = params.explicitToken || getDriveAccessToken();
+  const token = params.explicitToken || (await getValidDriveToken().catch(() => null));
   if (!token || !params.driveFileId) return null;
 
   const res = await driveFetch(
@@ -900,7 +940,7 @@ export async function deleteAssetFromDrive(
   driveFileId: string,
   explicitToken?: string | null
 ): Promise<boolean> {
-  const token = explicitToken || getDriveAccessToken();
+  const token = explicitToken || (await getValidDriveToken().catch(() => null));
   if (!token || !driveFileId) return false;
   try {
     const res = await driveFetch(
