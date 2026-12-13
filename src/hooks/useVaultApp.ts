@@ -87,6 +87,7 @@ import {
 } from '../services/firebaseService';
 import {
   clearCachedDriveFolders,
+  connectGoogleDriveWithCodeClient,
   createDebouncedVaultSaver,
   createDriveConflictCopy,
   DRIVE_DEBOUNCE_MS,
@@ -94,6 +95,7 @@ import {
   DriveAuthExpiredError,
   DriveConflictError,
   ensureDriveVaultFolders,
+  getValidDriveToken,
   getPendingDriveSync,
   hasDriveConnection,
   loadVaultFromDrive,
@@ -519,10 +521,16 @@ export function useVaultApp() {
         if (tokenReady) {
           runBackgroundDriveSync(user.uid);
         } else {
-          // Firefox ETP/TCP fix: never attempt hidden GIS token renewal on reload.
-          // Keep changes safely in IndexedDB with pendingDriveSync=true and let the user
-          // click the discreet "Sincronizar Drive" pill to call requestAccessToken({ prompt: '', hint }).
-          setDriveConnected(false);
+          // Silently renew via HttpOnly refresh_token cookie (/api/drive-token).
+          // Only show "Reconectar permissão do Drive" if the endpoint returns 401 (needsReconnect).
+          void getValidDriveToken({ uid: user.uid, email: user.email || '' })
+            .then(() => {
+              setDriveConnected(true);
+              runBackgroundDriveSync(user.uid);
+            })
+            .catch(() => {
+              setDriveConnected(false);
+            });
         }
       },
       () => {
@@ -545,9 +553,13 @@ export function useVaultApp() {
     }
     setFirebaseSyncing(true);
     try {
-      const refreshed = await trySilentDriveTokenRefresh(firebaseUser.uid, firebaseUser.email);
+      let refreshed = await trySilentDriveTokenRefresh(firebaseUser.uid, firebaseUser.email);
       if (!refreshed) {
-        showNotice('Não foi possível renovar o token automaticamente. Use "Conectar Google Drive" nas Configurações.');
+        refreshed = await connectGoogleDriveWithCodeClient(firebaseUser.uid, firebaseUser.email);
+      }
+      if (!refreshed) {
+        setDriveConnected(false);
+        showNotice('Reconectar permissão do Drive para sincronizar.');
         return;
       }
       setDriveConnected(true);
@@ -693,9 +705,12 @@ export function useVaultApp() {
     setFirebaseLoggingIn(true);
     setFirebaseError(null);
     try {
-      const { user, accessToken } = await firebaseGoogleSignIn();
+      const { user, accessToken: firebaseAccessToken } = await firebaseGoogleSignIn();
       const profile = toUserProfile(user);
       setFirebaseUser(profile);
+      // Obtain offline refresh_token via GIS initCodeClient -> POST /api/drive-token ({ action: 'exchange' })
+      const exchangedToken = await connectGoogleDriveWithCodeClient(user.uid, user.email || '');
+      const accessToken = exchangedToken || firebaseAccessToken;
       const tokenAvailable = Boolean(accessToken || hasDriveConnection());
       setDriveConnected(tokenAvailable);
 
