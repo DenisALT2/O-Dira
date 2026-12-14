@@ -833,16 +833,16 @@ export function SamsungCalendarView({
         {/* Left/Main Calendar Surface */}
         <div className="flex-1 min-w-0 flex flex-col overflow-hidden p-3 sm:p-4">
           {viewMode === 'mes' && (
-            <div className="flex-1 min-h-0 flex flex-col rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] overflow-hidden">
+            <div className="odira-surface-card flex-1 min-h-0 flex flex-col rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] overflow-hidden">
               {/* Weekday Letter Strip — Samsung One UI colored Sun/Sat */}
-              <div className="grid grid-cols-7 shrink-0 border-b border-[var(--cg-border)] bg-[var(--cg-surface)]">
+              <div className="grid grid-cols-7 shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                 {weekdayLetters.map((letter, idx) => {
                   const jsDay = (data.firstDayOfWeek + idx) % 7;
                   const tone =
                     jsDay === 0
-                      ? 'text-[#F87171]'
+                      ? 'text-rose-500 dark:text-[#F87171]'
                       : jsDay === 6
-                      ? 'text-[#60A5FA]'
+                      ? 'text-blue-500 dark:text-[#60A5FA]'
                       : 'text-[var(--cg-ink-muted)]';
                   return (
                     <div
@@ -856,7 +856,7 @@ export function SamsungCalendarView({
               </div>
 
               {/* Week Rows with true multi-day horizontal spanning bars */}
-              <div className="flex-1 min-h-0 flex flex-col divide-y divide-white/[0.05]">
+              <div className="flex-1 min-h-0 flex flex-col divide-y divide-[var(--border-subtle)]">
                 {weekRows.map((week, rowIdx) => {
                   const spans = computeMonthWeekSpans(week, data.events);
                   const visibleSpans = spans.filter((s) => s.lane < maxVisibleLanes);
@@ -872,9 +872,10 @@ export function SamsungCalendarView({
                   return (
                     <div key={rowIdx} className="flex-1 min-h-0 relative flex flex-col">
                       {/* Clickable Day Background Cells */}
-                      <div className="absolute inset-0 grid grid-cols-7">
+                      <div className="absolute inset-0 grid grid-cols-7 divide-x divide-[var(--border-subtle)]/50">
                         {week.map((cell) => {
                           const isSelected = cell.iso === selectedIso;
+                          const isWeekend = cell.weekday === 0 || cell.weekday === 6;
                           return (
                             <button
                               key={cell.iso}
@@ -910,10 +911,12 @@ export function SamsungCalendarView({
                               aria-label={formatDateHeaderPt(cell.iso)}
                               className={`h-full w-full text-left transition-colors relative focus-visible:outline-none ${
                                 dropTargetIso === cell.iso
-                                  ? 'bg-[var(--cg-accent)]/20 ring-2 ring-inset ring-[var(--cg-accent)] rounded-xl'
+                                  ? 'bg-[var(--accent-primary)]/20 ring-2 ring-inset ring-[var(--accent-primary)] rounded-lg'
                                   : isSelected
-                                  ? 'bg-[var(--cg-accent)]/[0.08] ring-1 ring-inset ring-[var(--cg-accent)]/60 rounded-xl'
-                                  : 'hover:bg-white/[0.025]'
+                                  ? 'bg-[var(--accent-primary)]/[0.10] ring-1 ring-inset ring-[var(--accent-primary)]/65 rounded-lg'
+                                  : isWeekend
+                                  ? 'bg-[var(--cg-ink)]/[0.018] hover:bg-[var(--hover-tint)]'
+                                  : 'hover:bg-[var(--hover-tint)]'
                               }`}
                             />
                           );
@@ -936,13 +939,13 @@ export function SamsungCalendarView({
                               <span
                                 className={`w-6 h-6 rounded-full inline-flex items-center justify-center text-xs tabular-nums transition-colors ${
                                   cell.isToday
-                                    ? 'bg-[var(--cg-accent)] text-white font-semibold'
+                                    ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] font-bold ring-2 ring-[var(--accent-primary)]/30 shadow-xs'
                                     : !cell.inCurrentMonth
-                                    ? 'text-[var(--cg-ink-muted)]/35'
+                                    ? 'text-[var(--cg-ink-muted)]/40'
                                     : isSun
-                                    ? 'text-[#F87171] font-medium'
+                                    ? 'text-rose-500 dark:text-[#F87171] font-semibold'
                                     : isSat
-                                    ? 'text-[#93C5FD] font-medium'
+                                    ? 'text-blue-500 dark:text-[#93C5FD] font-semibold'
                                     : 'text-[var(--cg-ink)] font-medium'
                                 }`}
                               >
@@ -1004,9 +1007,9 @@ export function SamsungCalendarView({
                                       gridRow: 1,
                                       gridColumn: `${seg.startCol + 1} / span ${seg.span}`,
                                       backgroundColor: isMulti
-                                        ? hexAlpha(ev.color, 0.3)
-                                        : hexAlpha(ev.color, 0.17),
-                                      color: '#F1F5F9',
+                                        ? hexAlpha(ev.color, 0.24)
+                                        : hexAlpha(ev.color, 0.16),
+                                      borderColor: hexAlpha(ev.color, 0.35),
                                     }}
                                     onClick={(e) => {
                                       e.stopPropagation();
@@ -1015,7 +1018,7 @@ export function SamsungCalendarView({
                                     }}
                                     onContextMenu={(e) => openEventContextMenu(e, ev)}
                                     title={`${ev.title}${ev.startTime ? ` · ${ev.startTime}` : ''} (arraste para mover de dia)`}
-                                    className={`pointer-events-auto h-[18px] px-1.5 flex items-center gap-1 text-[10.5px] font-medium leading-none truncate text-left hover:brightness-125 transition-all cursor-grab active:cursor-grabbing ${
+                                    className={`pointer-events-auto h-[18px] px-1.5 flex items-center gap-1 text-[10.5px] font-medium text-[var(--cg-ink)] border leading-none truncate text-left hover:brightness-110 transition-all cursor-grab active:cursor-grabbing ${
                                       draggingEventId === ev.id ? 'opacity-50' : ''
                                     } ${radiusClass} ${marginClass}`}
                                   >
@@ -1167,9 +1170,10 @@ export function SamsungCalendarView({
                                   style={{
                                     gridRow: 1,
                                     gridColumn: `${seg.startCol + 1} / span ${seg.span}`,
-                                    backgroundColor: hexAlpha(ev.color, 0.3),
+                                    backgroundColor: hexAlpha(ev.color, 0.24),
+                                    borderColor: hexAlpha(ev.color, 0.35),
                                   }}
-                                  className={`h-[19px] px-1.5 flex items-center gap-1 text-[10px] font-medium text-[#F1F5F9] truncate text-left hover:brightness-125 transition-all ${radiusClass} ${marginClass}`}
+                                  className={`h-[19px] px-1.5 flex items-center gap-1 text-[10px] font-medium text-[var(--cg-ink)] border truncate text-left hover:brightness-110 transition-all ${radiusClass} ${marginClass}`}
                                 >
                                   {!seg.continuesLeft && (
                                     <span
@@ -1190,7 +1194,7 @@ export function SamsungCalendarView({
               </div>
 
               {/* Hourly grid */}
-              <div className="flex-1 min-h-0 overflow-y-auto">
+              <div className="flex-1 min-h-0 overflow-y-auto pb-24">
                 <div className="grid grid-cols-[54px_repeat(7,1fr)]">
                   {HOURS.map((hr) => {
                     const hh = `${String(hr).padStart(2, '0')}:00`;

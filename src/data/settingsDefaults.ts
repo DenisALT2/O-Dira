@@ -33,127 +33,8 @@ export interface ThemePresetMeta {
 
 export const THEME_PRESETS: ThemePresetMeta[] = [
   {
-    id: 'noturna',
-    name: 'Tinta Noturna',
-    mood: 'Azul carvão equilibrado',
-    dark: true,
-    bg: '#0E1116',
-    sidebar: '#141820',
-    surface: '#161B22',
-    surfaceSoft: '#1B212C',
-    border: '#242A35',
-    ink: '#EDF2F7',
-    inkMuted: '#94A3B8',
-    accent: '#3B82F6',
-    accentHover: '#2563EB',
-    accentSoft: '#1E293B',
-    accentText: '#93C5FD',
-  },
-  {
-    id: 'obsidiana',
-    name: 'Café & Âmbar',
-    mood: 'Carvão quente e dourado',
-    dark: true,
-    bg: '#14110F',
-    sidebar: '#1B1613',
-    surface: '#211B17',
-    surfaceSoft: '#29221D',
-    border: '#362D26',
-    ink: '#F5EDE4',
-    inkMuted: '#B3A192',
-    accent: '#D97706',
-    accentHover: '#B45309',
-    accentSoft: '#352616',
-    accentText: '#FCD34D',
-  },
-  {
-    id: 'floresta',
-    name: 'Bosque à Meia-Noite',
-    mood: 'Pinho profundo e musgo',
-    dark: true,
-    bg: '#0D1411',
-    sidebar: '#121C17',
-    surface: '#16231D',
-    surfaceSoft: '#1C2C24',
-    border: '#263930',
-    ink: '#E6F2EC',
-    inkMuted: '#8FA89B',
-    accent: '#10B981',
-    accentHover: '#059669',
-    accentSoft: '#163126',
-    accentText: '#6EE7B7',
-  },
-  {
-    id: 'ameixa',
-    name: 'Noite de Ameixa',
-    mood: 'Índigo escuro e violeta suave',
-    dark: true,
-    bg: '#121018',
-    sidebar: '#181521',
-    surface: '#1D1928',
-    surfaceSoft: '#242032',
-    border: '#312B42',
-    ink: '#EFEAF8',
-    inkMuted: '#A49BB8',
-    accent: '#8B5CF6',
-    accentHover: '#7C3AED',
-    accentSoft: '#2A2142',
-    accentText: '#C4B5FD',
-  },
-  {
-    id: 'ardosia',
-    name: 'Grafite Neutro',
-    mood: 'Cinza profundo sem matiz',
-    dark: true,
-    bg: '#111113',
-    sidebar: '#17171A',
-    surface: '#1C1C20',
-    surfaceSoft: '#232328',
-    border: '#2E2E35',
-    ink: '#F0F0F3',
-    inkMuted: '#9B9BA6',
-    accent: '#6366F1',
-    accentHover: '#4F46E5',
-    accentSoft: '#23243B',
-    accentText: '#A5B4FC',
-  },
-  {
-    id: 'marinho',
-    name: 'Abismo Marinho',
-    mood: 'Petróleo e turquesa calma',
-    dark: true,
-    bg: '#0B1319',
-    sidebar: '#101B23',
-    surface: '#14222C',
-    surfaceSoft: '#1A2C38',
-    border: '#243B4A',
-    ink: '#E6F1F7',
-    inkMuted: '#8BA6B8',
-    accent: '#14B8A6',
-    accentHover: '#0D9488',
-    accentSoft: '#133136',
-    accentText: '#5EEAD4',
-  },
-  {
-    id: 'oled',
-    name: 'Preto Absoluto',
-    mood: 'OLED puro de alto contraste',
-    dark: true,
-    bg: '#000000',
-    sidebar: '#06070A',
-    surface: '#0B0D12',
-    surfaceSoft: '#12151D',
-    border: '#1E2330',
-    ink: '#F8FAFC',
-    inkMuted: '#8A94A6',
-    accent: '#3B82F6',
-    accentHover: '#2563EB',
-    accentSoft: '#101D35',
-    accentText: '#93C5FD',
-  },
-  {
     id: 'carmesim',
-    name: 'Veludo Carmesim',
+    name: 'Carmesim',
     mood: 'Obsidiana e rubi editorial',
     dark: true,
     bg: '#130C0E',
@@ -170,24 +51,58 @@ export const THEME_PRESETS: ThemePresetMeta[] = [
   },
   {
     id: 'ouro',
-    name: 'Biblioteca Dourada',
-    mood: 'Ébano clássico e latão antigo',
+    name: 'Jarona',
+    mood: 'Âmbar escuro e laranja vivo',
     dark: true,
-    bg: '#11100C',
-    sidebar: '#17150F',
-    surface: '#1D1B14',
-    surfaceSoft: '#262319',
-    border: '#383324',
-    ink: '#F6F1E3',
-    inkMuted: '#B2A88D',
-    accent: '#CA8A04',
-    accentHover: '#A16207',
-    accentSoft: '#332A10',
-    accentText: '#FDE047',
+    bg: '#140E0A',
+    sidebar: '#1B130E',
+    surface: '#221811',
+    surfaceSoft: '#2B1E15',
+    border: '#3D2B1E',
+    ink: '#FBF2EB',
+    inkMuted: '#B8A08E',
+    accent: '#F97316',
+    accentHover: '#EA580C',
+    accentSoft: '#382010',
+    accentText: '#FDBA74',
+  },
+  {
+    id: 'floresta',
+    name: 'Bosque',
+    mood: 'Pinho profundo e musgo',
+    dark: true,
+    bg: '#0D1411',
+    sidebar: '#121C17',
+    surface: '#16231D',
+    surfaceSoft: '#1C2C24',
+    border: '#263930',
+    ink: '#E6F2EC',
+    inkMuted: '#8FA89B',
+    accent: '#10B981',
+    accentHover: '#059669',
+    accentSoft: '#163126',
+    accentText: '#6EE7B7',
+  },
+  {
+    id: 'marinho',
+    name: 'Glub-Glub',
+    mood: 'Petróleo profundo e turquesa calma',
+    dark: true,
+    bg: '#0B1319',
+    sidebar: '#101B23',
+    surface: '#14222C',
+    surfaceSoft: '#1A2C38',
+    border: '#243B4A',
+    ink: '#E6F1F7',
+    inkMuted: '#8BA6B8',
+    accent: '#14B8A6',
+    accentHover: '#0D9488',
+    accentSoft: '#133136',
+    accentText: '#5EEAD4',
   },
   {
     id: 'cyber',
-    name: 'Néon Ciano',
+    name: 'Panks',
     mood: 'Ardósia elétrica e ciano vivo',
     dark: true,
     bg: '#080D14',
@@ -201,6 +116,94 @@ export const THEME_PRESETS: ThemePresetMeta[] = [
     accentHover: '#0891B2',
     accentSoft: '#0E2E3A',
     accentText: '#67E8F9',
+  },
+  {
+    id: 'noturna',
+    name: 'Noite',
+    mood: 'Azul carvão equilibrado',
+    dark: true,
+    bg: '#0E1116',
+    sidebar: '#141820',
+    surface: '#161B22',
+    surfaceSoft: '#1B212C',
+    border: '#242A35',
+    ink: '#EDF2F7',
+    inkMuted: '#94A3B8',
+    accent: '#3B82F6',
+    accentHover: '#2563EB',
+    accentSoft: '#1E293B',
+    accentText: '#93C5FD',
+  },
+  {
+    id: 'ameixa',
+    name: 'Fotocópia',
+    mood: 'Índigo escuro e violeta suave',
+    dark: true,
+    bg: '#121018',
+    sidebar: '#181521',
+    surface: '#1D1928',
+    surfaceSoft: '#242032',
+    border: '#312B42',
+    ink: '#EFEAF8',
+    inkMuted: '#A49BB8',
+    accent: '#8B5CF6',
+    accentHover: '#7C3AED',
+    accentSoft: '#2A2142',
+    accentText: '#C4B5FD',
+  },
+  {
+    id: 'ardosia',
+    name: 'Clássico',
+    mood: 'Cinza profundo neutro',
+    dark: true,
+    bg: '#111113',
+    sidebar: '#17171A',
+    surface: '#1C1C20',
+    surfaceSoft: '#232328',
+    border: '#2E2E35',
+    ink: '#F0F0F3',
+    inkMuted: '#9B9BA6',
+    accent: '#6366F1',
+    accentHover: '#4F46E5',
+    accentSoft: '#23243B',
+    accentText: '#A5B4FC',
+  },
+  {
+    id: 'oled',
+    name: 'Destaque',
+    mood: 'Preto absoluto de alto contraste',
+    dark: true,
+    bg: '#000000',
+    sidebar: '#06070A',
+    surface: '#0B0D12',
+    surfaceSoft: '#12151D',
+    border: '#1E2330',
+    ink: '#F8FAFC',
+    inkMuted: '#8A94A6',
+    accent: '#3B82F6',
+    accentHover: '#2563EB',
+    accentSoft: '#101D35',
+    accentText: '#93C5FD',
+  },
+];
+
+const LEGACY_THEME_PRESETS: ThemePresetMeta[] = [
+  {
+    id: 'obsidiana',
+    name: 'Café & Âmbar',
+    mood: 'Carvão quente e dourado',
+    dark: true,
+    bg: '#14110F',
+    sidebar: '#1B1613',
+    surface: '#211B17',
+    surfaceSoft: '#29221D',
+    border: '#362D26',
+    ink: '#F5EDE4',
+    inkMuted: '#B3A192',
+    accent: '#D97706',
+    accentHover: '#B45309',
+    accentSoft: '#352616',
+    accentText: '#FCD34D',
   },
 ];
 
@@ -226,7 +229,7 @@ export interface CuratedThemeBundle {
 export const CURATED_THEMES: CuratedThemeBundle[] = [
   {
     id: 'obsidian-padrao',
-    name: 'Obsidian Padrão',
+    name: 'Clássico',
     description: 'Escuro limpo com destaque índigo e violeta equilibrado',
     badge: 'Escuro',
     preview: {
@@ -260,7 +263,7 @@ export const CURATED_THEMES: CuratedThemeBundle[] = [
   },
   {
     id: 'cosmos-roxo',
-    name: 'Cosmos Roxo',
+    name: 'Denicos',
     description: 'Gradiente espacial escuro, roxo vibrante e vidro fosco',
     badge: 'Glass',
     preview: {
@@ -299,7 +302,7 @@ export const CURATED_THEMES: CuratedThemeBundle[] = [
   },
   {
     id: 'pergaminho-quente',
-    name: 'Pergaminho Quente',
+    name: 'Quente',
     description: 'Claro sépia editorial em pergaminho com âmbar dourado',
     badge: 'Claro',
     preview: {
@@ -333,7 +336,7 @@ export const CURATED_THEMES: CuratedThemeBundle[] = [
   },
   {
     id: 'cyber-neon',
-    name: 'Cyber Neon',
+    name: 'TikTok',
     description: 'Escuro profundo com ciano elétrico, magenta neon e brilho',
     badge: 'Neon',
     preview: {
@@ -371,54 +374,55 @@ export const CURATED_THEMES: CuratedThemeBundle[] = [
     },
   },
   {
-    id: 'estudio-claro',
-    name: 'Estúdio Claro',
-    description: 'Claro neutro minimalista de ateliê com azul estúdio',
-    badge: 'Claro',
+    id: 'viscera',
+    name: 'Víscera',
+    description: 'Escuro vermelho sangue opaco, denso e sem transparências',
+    badge: 'Opaco',
     preview: {
-      bg: '#F5F7FA',
-      sidebar: '#EEF1F6',
-      surface: '#FFFFFF',
-      accent: '#2563EB',
-      ink: '#0F172A',
+      bg: '#130708',
+      sidebar: '#1B0A0C',
+      surface: '#230D10',
+      accent: '#DC2626',
+      accentSecondary: '#991B1B',
+      ink: '#FBECEE',
     },
     themePatch: {
-      preset: 'noturna',
-      accentColor: '#2563EB',
+      preset: 'carmesim',
+      accentColor: '#DC2626',
       useCustomAccent: true,
-      fontPairing: 'moderno',
-      headingFont: 'jakarta',
+      fontPairing: 'editorial',
+      headingFont: 'fraunces',
       bodyFont: 'jakarta',
-      cornerStyle: 'arredondado',
+      cornerStyle: 'suave',
       spacingScale: 'normal',
-      glassBlurPx: 10,
+      glassBlurPx: 0,
     },
     background: {
       ...DEFAULT_BACKGROUND_CONFIG,
       mode: 'solid',
-      solidColor: '#F5F7FA',
+      solidColor: '#130708',
     },
     chromePatch: {
-      surfaceOpacity: 94,
-      backdropBlurPx: 10,
-      reducedTransparency: false,
+      surfaceOpacity: 100,
+      backdropBlurPx: 0,
+      reducedTransparency: true,
     },
   },
   {
     id: 'alto-contraste',
     name: 'Alto Contraste',
-    description: 'Preto absoluto, texto branco nítido e destaque amarelo ouro',
+    description: 'Preto absoluto, texto branco nítido e destaque âmbar',
     badge: 'Acessível',
     preview: {
       bg: '#000000',
       sidebar: '#050505',
       surface: '#0A0A0A',
-      accent: '#FACC15',
+      accent: '#F59E0B',
       ink: '#FFFFFF',
     },
     themePatch: {
       preset: 'oled',
-      accentColor: '#FACC15',
+      accentColor: '#F59E0B',
       useCustomAccent: true,
       fontPairing: 'moderno',
       headingFont: 'system',
@@ -481,6 +485,7 @@ export function applyCuratedTheme(prev: AppSettings, curatedId: string): AppSett
     ...prev,
     theme: {
       ...prev.theme,
+      accentMode: 'solid',
       ...bundle.themePatch,
     },
     background: {
@@ -495,16 +500,26 @@ export function applyCuratedTheme(prev: AppSettings, curatedId: string): AppSett
 }
 
 export const ACCENT_SWATCHES: Array<{ name: string; color: string; hover: string }> = [
-  { name: 'Cobalto', color: '#1D4ED8', hover: '#1E40AF' },
-  { name: 'Mel', color: '#B45309', hover: '#92400E' },
-  { name: 'Rosa antigo', color: '#BE123C', hover: '#9F1239' },
-  { name: 'Íris', color: '#6D28D9', hover: '#5B21B6' },
-  { name: 'Musgo', color: '#15803D', hover: '#166534' },
-  { name: 'Turquesa', color: '#0F766E', hover: '#115E59' },
-  { name: 'Oceano', color: '#0369A1', hover: '#075985' },
+  { name: 'Carmim', color: '#B91C1C', hover: '#991B1B' },
+  { name: 'Rubi', color: '#DC2626', hover: '#B91C1C' },
   { name: 'Terracota', color: '#C2410C', hover: '#9A3412' },
+  { name: 'Laranja', color: '#EA580C', hover: '#C2410C' },
+  { name: 'Mel', color: '#B45309', hover: '#92400E' },
+  { name: 'Âmbar', color: '#D97706', hover: '#B45309' },
+  { name: 'Dourado', color: '#CA8A04', hover: '#A16207' },
+  { name: 'Oliva', color: '#65A30D', hover: '#4D7C0F' },
+  { name: 'Musgo', color: '#15803D', hover: '#166534' },
+  { name: 'Esmeralda', color: '#059669', hover: '#047857' },
+  { name: 'Turquesa', color: '#0F766E', hover: '#115E59' },
+  { name: 'Ciano', color: '#0891B2', hover: '#0E7490' },
+  { name: 'Oceano', color: '#0369A1', hover: '#075985' },
+  { name: 'Cobalto', color: '#1D4ED8', hover: '#1E40AF' },
+  { name: 'Índigo', color: '#4338CA', hover: '#3730A3' },
+  { name: 'Íris', color: '#6D28D9', hover: '#5B21B6' },
+  { name: 'Violeta', color: '#7C3AED', hover: '#6D28D9' },
   { name: 'Ameixa', color: '#86198F', hover: '#701A75' },
-  { name: 'Ardósia', color: '#334155', hover: '#1E293B' },
+  { name: 'Rosa antigo', color: '#BE123C', hover: '#9F1239' },
+  { name: 'Ardósia', color: '#475569', hover: '#334155' },
 ];
 
 export const DEFAULT_SECTION_LABELS: Record<ActiveSection, string> = {
@@ -530,11 +545,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
     brandSubtitle: '',
     brandIcon: 'compass',
     welcomeNote: '',
+    customDisplayName: '',
   },
   theme: {
     preset: 'ameixa',
     accentColor: '#A855F7',
     useCustomAccent: true,
+    accentMode: 'solid',
     fontPairing: 'editorial',
     baseFontSize: 15,
     cornerStyle: 'acolhedor',
@@ -564,7 +581,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
       genealogia: 'git-fork',
       diario: 'calendar',
       chat: 'message-circle',
-      configuracoes: 'sliders',
+      configuracoes: 'settings',
     },
     entities: {
       mundo: 'globe',
@@ -709,7 +726,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   cloud: {
     autoSyncMajorChanges: true,
-    autoSyncContinuous: false,
+    autoSyncContinuous: true,
     autoSyncDelaySec: 8,
     syncBinaryAssets: true,
     confirmBeforeSync: false,
@@ -724,22 +741,43 @@ export const DEFAULT_SETTINGS: AppSettings = {
   elementOrder: {},
 };
 
+const ALL_KNOWN_THEME_PRESETS: ThemePresetMeta[] = [...THEME_PRESETS, ...LEGACY_THEME_PRESETS];
+
 export function mergeSettings(partial?: Partial<AppSettings> | null): AppSettings {
   if (!partial || typeof partial !== 'object') {
     return structuredClone(DEFAULT_SETTINGS);
   }
   const rawPreset = partial.theme?.preset;
   const safePreset: ThemePresetId =
-    rawPreset && THEME_PRESETS.some((t) => t.id === rawPreset) ? rawPreset : 'noturna';
+    rawPreset && ALL_KNOWN_THEME_PRESETS.some((t) => t.id === rawPreset) ? rawPreset : 'noturna';
   const mergedIdentity = { ...DEFAULT_SETTINGS.identity, ...(partial.identity || {}) };
   if (mergedIdentity.brandName === 'Cosmógrafo' || mergedIdentity.brandName === "Tugu'ra O-Dirã") {
     mergedIdentity.brandName = 'O-Dirã';
+  }
+  const mergedSectionIcons = {
+    ...DEFAULT_SETTINGS.icons.sections,
+    ...(partial.icons?.sections || {}),
+  };
+  if (mergedSectionIcons.configuracoes === 'sliders') {
+    mergedSectionIcons.configuracoes = 'settings';
+  }
+  const mergedCloud = { ...DEFAULT_SETTINGS.cloud!, ...(partial.cloud || {}) };
+  try {
+    if (
+      typeof window !== 'undefined' &&
+      !window.localStorage.getItem('odira_autosync_default_on_v1')
+    ) {
+      mergedCloud.autoSyncContinuous = true;
+      window.localStorage.setItem('odira_autosync_default_on_v1', '1');
+    }
+  } catch {
+    // ignore storage errors
   }
   return {
     identity: mergedIdentity,
     theme: { ...DEFAULT_SETTINGS.theme, ...(partial.theme || {}), preset: safePreset },
     icons: {
-      sections: { ...DEFAULT_SETTINGS.icons.sections, ...(partial.icons?.sections || {}) },
+      sections: mergedSectionIcons,
       entities: { ...DEFAULT_SETTINGS.icons.entities, ...(partial.icons?.entities || {}) },
       entityColors: {
         ...DEFAULT_SETTINGS.icons.entityColors,
@@ -762,7 +800,7 @@ export function mergeSettings(partial?: Partial<AppSettings> | null): AppSetting
     genealogy: { ...DEFAULT_SETTINGS.genealogy, ...(partial.genealogy || {}) },
     whiteboard: { ...DEFAULT_SETTINGS.whiteboard, ...(partial.whiteboard || {}) },
     interaction: { ...DEFAULT_SETTINGS.interaction, ...(partial.interaction || {}) },
-    cloud: { ...DEFAULT_SETTINGS.cloud!, ...(partial.cloud || {}) },
+    cloud: mergedCloud,
     library: { ...DEFAULT_SETTINGS.library!, ...(partial.library || {}) },
     background: { ...DEFAULT_BACKGROUND_CONFIG, ...(partial.background || {}) },
     perWorkspaceBackgrounds: { ...(partial.perWorkspaceBackgrounds || {}) },
@@ -788,6 +826,7 @@ export function createEmptyVault(settings?: AppSettings): VaultDatabase {
     whiteboards: [],
     standaloneTasks: [],
     inboxItems: [],
+    quickNotes: [],
     visualData: {},
     musicData: {},
     casualData: {},
@@ -801,7 +840,7 @@ export function createEmptyVault(settings?: AppSettings): VaultDatabase {
 }
 
 export function getThemePreset(id: ThemePresetId): ThemePresetMeta {
-  return THEME_PRESETS.find((t) => t.id === id) || THEME_PRESETS[0];
+  return ALL_KNOWN_THEME_PRESETS.find((t) => t.id === id) || THEME_PRESETS[0];
 }
 
 function darkenHex(hex: string, amount = 0.16): string {
@@ -825,13 +864,31 @@ function hexToRgba(hex: string, alpha: number): string {
 }
 
 function getHexLuminance(hex: string): number {
-  const clean = hex.replace('#', '');
-  if (clean.length !== 6) return 0;
-  const num = parseInt(clean, 16);
-  const r = ((num >> 16) & 0xff) / 255;
-  const g = ((num >> 8) & 0xff) / 255;
-  const b = (num & 0xff) / 255;
+  const clean = hex.replace('#', '').trim();
+  const normalized =
+    clean.length === 3
+      ? `${clean[0]}${clean[0]}${clean[1]}${clean[1]}${clean[2]}${clean[2]}`
+      : clean;
+  if (!/^[0-9a-fA-F]{6}$/.test(normalized)) return 0;
+  const num = parseInt(normalized, 16);
+  const toLinear = (channel: number): number => {
+    const c = channel / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  };
+  const r = toLinear((num >> 16) & 0xff);
+  const g = toLinear((num >> 8) & 0xff);
+  const b = toLinear(num & 0xff);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/**
+ * Computes perceptually crisp foreground contrast color (#FFFFFF vs #0F172A)
+ * for any hex accent color: medium blues/indigos/reds receive crisp #FFFFFF
+ * while high-luminance yellows/ambers/cyans/limes switch to #0F172A.
+ */
+export function computeContrastColor(hex: string): '#FFFFFF' | '#0F172A' {
+  const lum = getHexLuminance(hex);
+  return lum > 0.36 ? '#0F172A' : '#FFFFFF';
 }
 
 export function applySettingsToDocument(settings: AppSettings): void {
@@ -844,13 +901,14 @@ export function applySettingsToDocument(settings: AppSettings): void {
     settings.background?.mode === 'solid' && settings.background.solidColor
       ? settings.background.solidColor.trim().toLowerCase()
       : '';
-  const isLightTheme = solidBg.startsWith('#') && getHexLuminance(solidBg) > 0.65;
+  const isLightTheme = solidBg.startsWith('#') && getHexLuminance(solidBg) > 0.48;
   const isWarmParchment = solidBg === '#f5efe2';
+  const isViscera = !isLightTheme && solidBg === '#130708';
   const isHighContrast =
     !isLightTheme &&
     preset.id === 'oled' &&
     settings.theme.useCustomAccent &&
-    accent.toLowerCase() === '#facc15';
+    (accent.toLowerCase() === '#f59e0b' || accent.toLowerCase() === '#facc15');
 
   const resolvedPalette = isLightTheme
     ? isWarmParchment
@@ -859,10 +917,10 @@ export function applySettingsToDocument(settings: AppSettings): void {
           bg: '#F5EFE2',
           sidebar: '#EDE4D1',
           surface: '#FBF8F1',
-          surfaceSoft: '#F0E8D8',
+          surfaceSoft: '#EFE7D6',
           border: '#DDD2BC',
           ink: '#2B2118',
-          inkMuted: '#6E5D4B',
+          inkMuted: '#635342',
         }
       : {
           dark: false,
@@ -870,48 +928,65 @@ export function applySettingsToDocument(settings: AppSettings): void {
           sidebar: '#EEF1F6',
           surface: '#FFFFFF',
           surfaceSoft: '#F3F5F9',
-          border: '#DCE1EA',
+          border: '#D8DEE8',
           ink: '#0F172A',
-          inkMuted: '#526075',
+          inkMuted: '#4E5C70',
         }
-    : isHighContrast
+    : isViscera
       ? {
           dark: true,
-          bg: '#000000',
-          sidebar: '#050505',
-          surface: '#0A0A0A',
-          surfaceSoft: '#141414',
-          border: '#3F3F46',
-          ink: '#FFFFFF',
-          inkMuted: '#D4D4D8',
+          bg: '#130708',
+          sidebar: '#1B0A0C',
+          surface: '#230D10',
+          surfaceSoft: '#2E1115',
+          border: '#471B20',
+          ink: '#FBECEE',
+          inkMuted: '#C59A9F',
         }
-      : {
-          dark: preset.dark,
-          bg: preset.bg,
-          sidebar: preset.sidebar,
-          surface: preset.surface,
-          surfaceSoft: preset.surfaceSoft,
-          border: preset.border,
-          ink: preset.ink,
-          inkMuted: preset.inkMuted,
-        };
+      : isHighContrast
+        ? {
+            dark: true,
+            bg: '#000000',
+            sidebar: '#050505',
+            surface: '#0A0A0A',
+            surfaceSoft: '#161618',
+            border: '#3F3F46',
+            ink: '#FFFFFF',
+            inkMuted: '#D4D4D8',
+          }
+        : {
+            dark: preset.dark,
+            bg: preset.bg,
+            sidebar: preset.sidebar,
+            surface: preset.surface,
+            surfaceSoft: preset.surfaceSoft,
+            border: preset.border,
+            ink: preset.ink,
+            inkMuted: preset.inkMuted,
+          };
 
   const accentHover = settings.theme.useCustomAccent
-    ? darkenHex(accent, 0.15)
+    ? darkenHex(accent, 0.14)
     : preset.accentHover;
   const accentSoft = settings.theme.useCustomAccent
-    ? hexToRgba(accent, resolvedPalette.dark ? 0.22 : 0.14)
+    ? hexToRgba(accent, resolvedPalette.dark ? 0.2 : 0.14)
     : preset.accentSoft;
+  const accentLum = getHexLuminance(accent);
   const accentText = settings.theme.useCustomAccent
     ? isHighContrast
-      ? '#FDE047'
-      : accent
+      ? '#FBBF24'
+      : !resolvedPalette.dark && accentLum > 0.35
+        ? darkenHex(accent, 0.35)
+        : accent
     : preset.accentText;
+  const isIridescentAccent = settings.theme.accentMode === 'iridescent';
+  const accentContrast = isIridescentAccent ? '#FFFFFF' : computeContrastColor(accent);
 
   root.classList.toggle('dark', resolvedPalette.dark);
   root.style.colorScheme = resolvedPalette.dark ? 'dark' : 'light';
   root.dataset.cgTheme = preset.id;
   root.dataset.cgCustomAccent = settings.theme.useCustomAccent ? '1' : '0';
+  root.dataset.cgIridescentAccent = isIridescentAccent ? '1' : '0';
   root.dataset.cgRadius = settings.theme.cornerStyle;
   root.dataset.cgDensity = settings.theme.density;
   root.dataset.cgPattern = settings.theme.canvasPattern;
@@ -970,10 +1045,40 @@ export function applySettingsToDocument(settings: AppSettings): void {
   root.style.setProperty('--cg-border', resolvedPalette.border);
   root.style.setProperty('--cg-ink', resolvedPalette.ink);
   root.style.setProperty('--cg-ink-muted', resolvedPalette.inkMuted);
-  root.style.setProperty('--cg-accent', accent);
-  root.style.setProperty('--cg-accent-hover', accentHover);
-  root.style.setProperty('--cg-accent-soft', accentSoft);
-  root.style.setProperty('--cg-accent-text', accentText);
+  if (isIridescentAccent) {
+    root.style.setProperty('--cg-accent', 'var(--odira-iridescent-accent)');
+    root.style.setProperty(
+      '--cg-accent-hover',
+      'color-mix(in srgb, var(--odira-iridescent-accent) 84%, #000000)'
+    );
+    root.style.setProperty(
+      '--cg-accent-soft',
+      `color-mix(in srgb, var(--odira-iridescent-accent) ${resolvedPalette.dark ? '20%' : '14%'}, transparent)`
+    );
+    root.style.setProperty('--cg-accent-text', 'var(--odira-iridescent-accent)');
+  } else {
+    root.style.setProperty('--cg-accent', accent);
+    root.style.setProperty('--cg-accent-hover', accentHover);
+    root.style.setProperty('--cg-accent-soft', accentSoft);
+    root.style.setProperty('--cg-accent-text', accentText);
+  }
+  root.style.setProperty('--accent-contrast', accentContrast);
+  root.style.setProperty(
+    '--surface-top-highlight',
+    resolvedPalette.dark
+      ? 'inset 0 1px 0 rgba(255, 255, 255, 0.04)'
+      : 'inset 0 1px 0 rgba(255, 255, 255, 0.75)'
+  );
+  root.style.setProperty(
+    '--shadow-elevated',
+    resolvedPalette.dark
+      ? '0 16px 36px -12px rgba(0, 0, 0, 0.6), 0 4px 12px -4px rgba(0, 0, 0, 0.4)'
+      : '0 16px 34px -12px rgba(15, 23, 42, 0.16), 0 4px 12px -4px rgba(15, 23, 42, 0.08)'
+  );
+  root.style.setProperty(
+    '--hover-tint',
+    resolvedPalette.dark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.055)'
+  );
   root.style.setProperty('--cg-base-size', `${settings.theme.baseFontSize}px`);
   root.style.fontSize = `${Math.round((settings.theme.baseFontSize / 15) * 16)}px`;
 }

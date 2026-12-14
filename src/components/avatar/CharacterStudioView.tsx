@@ -50,11 +50,16 @@ import {
   AVATAR_GLASSES,
   AVATAR_HAIR_AHOGE,
   AVATAR_HAIR_BACK,
+  AVATAR_HAIR_COLOR_MODES,
   AVATAR_HAIR_FRONT,
   AVATAR_HAIR_SIDE,
   AVATAR_HAIR_STREAKS,
   AVATAR_HAND_PROPS,
   AVATAR_HEADGEAR,
+  AVATAR_HYBRID_FANGS,
+  AVATAR_HYBRID_HORNS,
+  AVATAR_HYBRID_MARKS,
+  AVATAR_HYBRID_WINGS,
   AVATAR_LIGHT_DIRS,
   AVATAR_MAKEUP,
   AVATAR_MOUTHS,
@@ -81,8 +86,11 @@ import {
 } from '../../utils/avatarCatalog';
 import { generateId } from '../../utils/vaultLogic';
 import { triggerFileDownload } from '../../store/vaultDb';
+import { AccessibleTooltip } from '../ui';
 import { AvatarSvg } from './AvatarSvg';
 import { CharacterStudioStageModal } from './CharacterStudioStageModal';
+import { ColorWheelPicker } from './ColorWheelPicker';
+import { downloadImageAsWebp, svgElementToWebpBlob } from '../../utils/mediaConvert';
 
 interface CharacterStudioViewProps {
   universeId: string;
@@ -103,6 +111,7 @@ type StudioTab = AvatarCategoryKey | 'camadas' | 'presets';
 const TABS: Array<{ id: StudioTab; label: string }> = [
   { id: 'corpo', label: 'Corpo' },
   { id: 'cabelo', label: 'Cabelo' },
+  { id: 'hibrido', label: 'Híbrido & Fantasia' },
   { id: 'rosto', label: 'Rosto' },
   { id: 'detalhes', label: 'Detalhes' },
   { id: 'roupa', label: 'Roupas' },
@@ -121,6 +130,16 @@ const LAYER_TRANSFORM_TARGETS: Array<{ id: LayerTargetKey; label: string }> = [
   { id: 'chapeu', label: 'Chapéu' },
   { id: 'oculos', label: 'Óculos' },
   { id: 'boca', label: 'Boca' },
+];
+
+type CustomNeutralSlot = 'fundo' | 'corpo' | 'roupa' | 'rosto' | 'cabelo' | 'acessorios';
+const CUSTOM_NEUTRAL_SLOTS: Array<{ id: CustomNeutralSlot; label: string }> = [
+  { id: 'fundo', label: 'Fundo' },
+  { id: 'corpo', label: 'Corpo/Pele' },
+  { id: 'roupa', label: 'Roupas' },
+  { id: 'rosto', label: 'Rosto' },
+  { id: 'cabelo', label: 'Cabelo' },
+  { id: 'acessorios', label: 'Acessórios' },
 ];
 
 interface HarmonicPalette {
@@ -590,23 +609,47 @@ export function CharacterStudioView({
     return () => window.removeEventListener('keydown', onKey);
   }, [undo, redo]);
 
+  const [quickWheelTarget, setQuickWheelTarget] = useState<
+    null | 'pele' | 'cabelo' | 'olhos' | 'roupa1' | 'roupa2'
+  >(null);
+  const [customSlot, setCustomSlot] = useState<CustomNeutralSlot>('cabelo');
+
+  const handleUploadNeutralLayer = (slot: CustomNeutralSlot, file: File | null) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl) return;
+      const existing = config.customPicrewLayers?.[slot];
+      patch({
+        customPicrewLayers: {
+          ...(config.customPicrewLayers || {}),
+          [slot]: {
+            name: file.name,
+            dataUrl,
+            tintColor: existing?.tintColor || config.hairColor || '#94a3b8',
+            opacity: existing?.opacity ?? 1,
+            scale: existing?.scale ?? 1,
+            offsetY: existing?.offsetY ?? 0,
+          },
+        },
+      });
+      onNotify(`Camada neutra "${file.name}" carregada em ${slot}.`);
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleExportPng = async () => {
     if (!svgRef.current) return;
     try {
-      const dataUrl = await rasterizeSvgToPngDataUrl(svgRef.current, 1024);
-      if (!dataUrl) {
-        onNotify('Falha ao gerar PNG.');
-        return;
-      }
-      const a = document.createElement('a');
-      a.href = dataUrl;
-      a.download = `${(name.trim() || 'personagem').replace(/\s+/g, '-').toLowerCase()}.png`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      onNotify('PNG exportado (1024×1024).');
+      const webpBlob = await svgElementToWebpBlob(svgRef.current, 1024, 1024);
+      await downloadImageAsWebp(
+        (name.trim() || 'personagem').replace(/\s+/g, '-').toLowerCase(),
+        webpBlob
+      );
+      onNotify('WebP exportado (1024×1024).');
     } catch {
-      onNotify('Falha ao exportar PNG.');
+      onNotify('Falha ao exportar WebP.');
     }
   };
 
@@ -683,53 +726,58 @@ export function CharacterStudioView({
             aria-label="Nome do personagem"
             className="flex-1 min-w-0 px-2.5 py-1.5 text-sm font-medium rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
           />
-          <button
-            type="button"
-            onClick={undo}
-            disabled={histIdx <= 0}
-            title="Desfazer (Ctrl+Z)"
-            aria-label="Desfazer"
-            className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] disabled:opacity-30 transition-colors"
-          >
-            <Undo2 className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={redo}
-            disabled={histIdx >= history.length - 1}
-            title="Refazer (Ctrl+Y)"
-            aria-label="Refazer"
-            className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] disabled:opacity-30 transition-colors"
-          >
-            <Redo2 className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => commitConfig(randomizeAvatarConfig(config, locks))}
-            title="Aleatorizar (respeita travas)"
-            aria-label="Aleatorizar personagem"
-            className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors"
-          >
-            <Dices className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={randomizeSmart}
-            title="Aleatorizar Harmônico (cores coordenadas + travas)"
-            aria-label="Aleatorizar harmônico"
-            className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-accent-text)] hover:border-[var(--cg-accent)] transition-colors"
-          >
-            <Sparkles className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleSave()}
-            title="Salvar personagem (Ctrl+S)"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium transition-colors shrink-0"
-          >
-            <Save className="w-3.5 h-3.5" />
-            <span>Salvar</span>
-          </button>
+          <AccessibleTooltip content="Desfazer (Ctrl+Z)" side="bottom">
+            <button
+              type="button"
+              onClick={undo}
+              disabled={histIdx <= 0}
+              aria-label="Desfazer"
+              className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] disabled:opacity-30 transition-colors"
+            >
+              <Undo2 className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Refazer (Ctrl+Y)" side="bottom">
+            <button
+              type="button"
+              onClick={redo}
+              disabled={histIdx >= history.length - 1}
+              aria-label="Refazer"
+              className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] disabled:opacity-30 transition-colors"
+            >
+              <Redo2 className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Aleatorizar (respeita travas)" side="bottom">
+            <button
+              type="button"
+              onClick={() => commitConfig(randomizeAvatarConfig(config, locks))}
+              aria-label="Aleatorizar personagem"
+              className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors"
+            >
+              <Dices className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Gerar paleta harmônica" side="bottom">
+            <button
+              type="button"
+              onClick={randomizeSmart}
+              aria-label="Aleatorizar harmônico"
+              className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-accent-text)] hover:border-[var(--cg-accent)] transition-colors"
+            >
+              <Sparkles className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Salvar personagem (Ctrl+S)" side="bottom">
+            <button
+              type="button"
+              onClick={() => void handleSave()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium transition-colors shrink-0"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>Salvar</span>
+            </button>
+          </AccessibleTooltip>
           {onCloseStudio && (
             <button
               type="button"
@@ -774,32 +822,34 @@ export function CharacterStudioView({
 
             {/* Subtle floating quick-camera controls */}
             <div className="absolute top-2.5 right-2.5 flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => patch({ flipX: !config.flipX })}
-                title={config.flipX ? 'Desespelhar retrato' : 'Espelhar retrato'}
-                aria-label="Espelhar retrato"
-                className={`p-1.5 rounded-lg border backdrop-blur-sm transition-colors ${
-                  config.flipX
-                    ? 'bg-[var(--cg-accent)] border-[var(--cg-accent)] text-white'
-                    : 'bg-black/55 border-white/15 text-white/80 hover:text-white hover:bg-black/75'
-                }`}
-              >
-                <FlipHorizontal2 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={toggleCloseup}
-                title={isCloseup ? 'Voltar ao busto' : 'Close-up no rosto'}
-                aria-label={isCloseup ? 'Afastar câmera' : 'Aproximar rosto'}
-                className={`p-1.5 rounded-lg border backdrop-blur-sm transition-colors ${
-                  isCloseup
-                    ? 'bg-[var(--cg-accent)] border-[var(--cg-accent)] text-white'
-                    : 'bg-black/55 border-white/15 text-white/80 hover:text-white hover:bg-black/75'
-                }`}
-              >
-                {isCloseup ? <ZoomOut className="w-3.5 h-3.5" /> : <ZoomIn className="w-3.5 h-3.5" />}
-              </button>
+              <AccessibleTooltip content={config.flipX ? 'Desespelhar retrato' : 'Espelhar retrato'} side="bottom">
+                <button
+                  type="button"
+                  onClick={() => patch({ flipX: !config.flipX })}
+                  aria-label="Espelhar retrato"
+                  className={`p-1.5 rounded-lg border backdrop-blur-sm transition-colors ${
+                    config.flipX
+                      ? 'bg-[var(--cg-accent)] border-[var(--cg-accent)] text-white'
+                      : 'bg-black/55 border-white/15 text-white/80 hover:text-white hover:bg-black/75'
+                  }`}
+                >
+                  <FlipHorizontal2 className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+              <AccessibleTooltip content={isCloseup ? 'Voltar ao busto' : 'Close-up no rosto'} side="bottom">
+                <button
+                  type="button"
+                  onClick={toggleCloseup}
+                  aria-label={isCloseup ? 'Afastar câmera' : 'Aproximar rosto'}
+                  className={`p-1.5 rounded-lg border backdrop-blur-sm transition-colors ${
+                    isCloseup
+                      ? 'bg-[var(--cg-accent)] border-[var(--cg-accent)] text-white'
+                      : 'bg-black/55 border-white/15 text-white/80 hover:text-white hover:bg-black/75'
+                  }`}
+                >
+                  {isCloseup ? <ZoomOut className="w-3.5 h-3.5" /> : <ZoomIn className="w-3.5 h-3.5" />}
+                </button>
+              </AccessibleTooltip>
             </div>
           </div>
 
@@ -826,51 +876,56 @@ export function CharacterStudioView({
                 </select>
               </div>
             )}
-            <button
-              type="button"
-              onClick={() => void handleExportPng()}
-              title="Baixar PNG em alta resolução (1024×1024)"
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[11px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors shrink-0"
-            >
-              <ImageIcon className="w-3 h-3" />
-              <span>PNG</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleExportSvg}
-              title="Baixar vetor SVG"
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[11px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors shrink-0"
-            >
-              <FileCode2 className="w-3 h-3" />
-              <span>SVG</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleExportJson}
-              title="Exportar arquivo JSON"
-              aria-label="Exportar JSON"
-              className="p-1.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors shrink-0"
-            >
-              <Download className="w-3 h-3" />
-            </button>
-            <button
-              type="button"
-              onClick={() => importRef.current?.click()}
-              title="Importar JSON"
-              aria-label="Importar JSON"
-              className="p-1.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors shrink-0"
-            >
-              <Upload className="w-3 h-3" />
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleCopyCode()}
-              title="Copiar código JSON"
-              aria-label="Copiar código"
-              className="p-1.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors shrink-0"
-            >
-              <Copy className="w-3 h-3" />
-            </button>
+            <AccessibleTooltip content="Baixar WebP (1024×1024)" side="top">
+              <button
+                type="button"
+                onClick={() => void handleExportPng()}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[11px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors shrink-0"
+              >
+                <ImageIcon className="w-3 h-3" />
+                <span>WebP</span>
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Baixar vetor SVG" side="top">
+              <button
+                type="button"
+                onClick={handleExportSvg}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[11px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors shrink-0"
+              >
+                <FileCode2 className="w-3 h-3" />
+                <span>SVG</span>
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Exportar JSON" side="top">
+              <button
+                type="button"
+                onClick={handleExportJson}
+                aria-label="Exportar JSON"
+                className="p-1.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors shrink-0"
+              >
+                <Download className="w-3 h-3" />
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Importar JSON" side="top">
+              <button
+                type="button"
+                onClick={() => importRef.current?.click()}
+                aria-label="Importar JSON"
+                className="p-1.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors shrink-0"
+              >
+                <Upload className="w-3 h-3" />
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Copiar código JSON" side="top">
+              <button
+                type="button"
+                onClick={() => void handleCopyCode()}
+                aria-label="Copiar código"
+                className="p-1.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors shrink-0"
+              >
+                <Copy className="w-3 h-3" />
+              </button>
+            </AccessibleTooltip>
             <input
               ref={importRef}
               type="file"
@@ -975,8 +1030,8 @@ export function CharacterStudioView({
       {/* Right: Studio Controls */}
       <div className="flex-1 flex flex-col min-w-0 min-h-[420px] lg:min-h-0 lg:overflow-hidden">
         {/* Compact Category Tab Bar */}
-        <div className="px-3.5 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+        <div className="px-3.5 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-start justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1 min-w-0">
             {TABS.map((t) => {
               const active = tab === t.id;
               const isLocked = t.id !== 'presets' && t.id !== 'camadas' && Boolean(locks[t.id]);
@@ -985,7 +1040,7 @@ export function CharacterStudioView({
                   key={t.id}
                   type="button"
                   onClick={() => setTab(t.id)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap transition-colors ${
                     active
                       ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/40'
                       : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] border border-transparent'
@@ -997,107 +1052,156 @@ export function CharacterStudioView({
               );
             })}
           </div>
-          <span className="hidden xl:inline text-[11px] text-[var(--cg-ink-muted)] shrink-0 tabular-nums">
+          <span className="hidden xl:inline pt-1 text-[11px] text-[var(--cg-ink-muted)] shrink-0 tabular-nums">
             {totalOptions} peças
           </span>
         </div>
 
-        {/* Quick Color Strip (Skin, Hair, Eyes, Outfit Primary/Secondary) + Cohesive Randomizer */}
-        <div className="px-3.5 py-1.5 border-b border-[var(--cg-border)]/70 bg-[var(--cg-surface)]/55 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            {(
-              [
-                {
-                  label: 'Pele',
-                  value: config.skinColor,
-                  onChange: (v: string) => patch({ skinColor: v, skinShadeColor: '' }),
-                },
-                {
-                  label: 'Cabelo',
-                  value: config.hairColor,
-                  onChange: (v: string) =>
+        {/* Quick Color Strip (Skin, Hair, Eyes, Outfit Primary/Secondary) + Roda de Cor + Cohesive Randomizer */}
+        <div className="px-3.5 py-1.5 border-b border-[var(--cg-border)]/70 bg-[var(--cg-surface)]/55 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  {
+                    id: 'pele' as const,
+                    label: 'Pele',
+                    value: config.skinColor,
+                  },
+                  {
+                    id: 'cabelo' as const,
+                    label: 'Cabelo',
+                    value: config.hairColor,
+                  },
+                  {
+                    id: 'olhos' as const,
+                    label: 'Olhos',
+                    value: config.eyeColorLeft,
+                  },
+                  {
+                    id: 'roupa1' as const,
+                    label: 'Roupa 1',
+                    value: config.outfitColor,
+                  },
+                  {
+                    id: 'roupa2' as const,
+                    label: 'Roupa 2',
+                    value: config.outfitAccent,
+                  },
+                ]
+              ).map((swatch) => {
+                const wheelActive = quickWheelTarget === swatch.id;
+                return (
+                  <button
+                    key={swatch.id}
+                    type="button"
+                    onClick={() => setQuickWheelTarget((prev) => (prev === swatch.id ? null : swatch.id))}
+                    aria-pressed={wheelActive}
+                    className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[10px] transition-colors cursor-pointer ${
+                      wheelActive
+                        ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-semibold'
+                        : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                    }`}
+                    title={`Abrir Roda de Cor para ${swatch.label}`}
+                  >
+                    <span
+                      className="w-3.5 h-3.5 rounded-full border border-white/25 shrink-0"
+                      style={{ backgroundColor: swatch.value }}
+                    />
+                    <span>{swatch.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              {tab !== 'presets' && tab !== 'camadas' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => toggleLock(tab)}
+                    title={locks[tab] ? 'Destravar aba' : 'Travar aba ao sortear'}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] transition-colors ${
+                      locks[tab]
+                        ? 'border-[var(--cg-accent)]/50 bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                        : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                    }`}
+                  >
+                    {locks[tab] ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                    <span className="hidden sm:inline">{locks[tab] ? 'Travado' : 'Travar'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => commitConfig(randomizeAvatarConfig(config, {}, tab))}
+                    title="Sortear apenas esta aba"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[11px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors"
+                  >
+                    <Dices className="w-3 h-3" />
+                    <span className="hidden sm:inline">Aba</span>
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={randomizeSmart}
+                title="Gerar personagem aleatório esteticamente harmônico (respeita travas)"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-[11px] font-medium transition-colors"
+              >
+                <Sparkles className="w-3 h-3" />
+                <span>Harmônico</span>
+              </button>
+            </div>
+          </div>
+
+          {quickWheelTarget && (
+            <div className="pt-1">
+              <ColorWheelPicker
+                label={
+                  quickWheelTarget === 'pele'
+                    ? 'Roda de Cor — Pele'
+                    : quickWheelTarget === 'cabelo'
+                      ? 'Roda de Cor — Cabelo'
+                      : quickWheelTarget === 'olhos'
+                        ? 'Roda de Cor — Olhos'
+                        : quickWheelTarget === 'roupa1'
+                          ? 'Roda de Cor — Roupa 1'
+                          : 'Roda de Cor — Roupa 2'
+                }
+                value={
+                  quickWheelTarget === 'pele'
+                    ? config.skinColor
+                    : quickWheelTarget === 'cabelo'
+                      ? config.hairColor
+                      : quickWheelTarget === 'olhos'
+                        ? config.eyeColorLeft
+                        : quickWheelTarget === 'roupa1'
+                          ? config.outfitColor
+                          : config.outfitAccent
+                }
+                onChange={(v) => {
+                  if (quickWheelTarget === 'pele') {
+                    patch({ skinColor: v, skinShadeColor: '' });
+                  } else if (quickWheelTarget === 'cabelo') {
                     patch({
                       hairColor: v,
                       eyebrowColor: config.eyebrowColor === config.hairColor ? v : config.eyebrowColor,
                       facialHairColor:
                         config.facialHairColor === config.hairColor ? v : config.facialHairColor,
-                    }),
-                },
-                {
-                  label: 'Olhos',
-                  value: config.eyeColorLeft,
-                  onChange: (v: string) =>
+                    });
+                  } else if (quickWheelTarget === 'olhos') {
                     patch({
                       eyeColorLeft: v,
                       ...(config.heterochromia ? {} : { eyeColorRight: v }),
-                    }),
-                },
-                {
-                  label: 'Roupa 1',
-                  value: config.outfitColor,
-                  onChange: (v: string) => patch({ outfitColor: v }),
-                },
-                {
-                  label: 'Roupa 2',
-                  value: config.outfitAccent,
-                  onChange: (v: string) => patch({ outfitAccent: v }),
-                },
-              ] as const
-            ).map((swatch) => (
-              <label
-                key={swatch.label}
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[10px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer select-none"
-                title={`Cor rápida: ${swatch.label}`}
-              >
-                <input
-                  type="color"
-                  value={swatch.value}
-                  onChange={(e) => swatch.onChange(e.target.value)}
-                  aria-label={`Cor rápida ${swatch.label}`}
-                  className="w-4 h-4 rounded-sm border-0 bg-transparent cursor-pointer p-0"
-                />
-                <span>{swatch.label}</span>
-              </label>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            {tab !== 'presets' && tab !== 'camadas' && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => toggleLock(tab)}
-                  title={locks[tab] ? 'Destravar aba' : 'Travar aba ao sortear'}
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] transition-colors ${
-                    locks[tab]
-                      ? 'border-[var(--cg-accent)]/50 bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                      : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                  }`}
-                >
-                  {locks[tab] ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
-                  <span className="hidden sm:inline">{locks[tab] ? 'Travado' : 'Travar'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => commitConfig(randomizeAvatarConfig(config, {}, tab))}
-                  title="Sortear apenas esta aba"
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[11px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors"
-                >
-                  <Dices className="w-3 h-3" />
-                  <span className="hidden sm:inline">Aba</span>
-                </button>
-              </>
-            )}
-            <button
-              type="button"
-              onClick={randomizeSmart}
-              title="Gerar personagem aleatório esteticamente harmônico (respeita travas)"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-[11px] font-medium transition-colors"
-            >
-              <Sparkles className="w-3 h-3" />
-              <span>Harmônico</span>
-            </button>
-          </div>
+                    });
+                  } else if (quickWheelTarget === 'roupa1') {
+                    patch({ outfitColor: v });
+                  } else {
+                    patch({ outfitAccent: v });
+                  }
+                }}
+              />
+            </div>
+          )}
         </div>
 
         {/* Scrollable options area */}
@@ -1158,26 +1262,26 @@ export function CharacterStudioView({
                   {SKIN_PALETTE.map((tone) => {
                     const selected = config.skinColor.toLowerCase() === tone.skin.toLowerCase();
                     return (
-                      <button
-                        key={tone.skin}
-                        type="button"
-                        onClick={() => patch({ skinColor: tone.skin, skinShadeColor: tone.shade })}
-                        title={tone.skin}
-                        aria-label={`Tom de pele ${tone.skin}`}
-                        className={`relative aspect-square rounded-md border overflow-hidden transition-transform ${
-                          selected
-                            ? 'border-[var(--cg-accent)] scale-105 ring-2 ring-[var(--cg-accent)]/40'
-                            : 'border-[var(--cg-border)] hover:scale-105'
-                        }`}
-                      >
-                        <svg viewBox="0 0 24 24" className="w-full h-full block">
-                          <rect width="24" height="24" fill={tone.skin} />
-                          <polygon points="24,0 24,24 0,24" fill={tone.shade} opacity="0.55" />
-                        </svg>
-                        {selected && (
-                          <Check className="w-3 h-3 text-white drop-shadow absolute inset-0 m-auto" />
-                        )}
-                      </button>
+                      <AccessibleTooltip key={tone.skin} content={tone.label} side="top">
+                        <button
+                          type="button"
+                          onClick={() => patch({ skinColor: tone.skin, skinShadeColor: tone.shade })}
+                          aria-label={`Tom de pele ${tone.label}`}
+                          className={`relative aspect-square w-full rounded-md border overflow-hidden transition-transform ${
+                            selected
+                              ? 'border-[var(--cg-accent)] scale-105 ring-2 ring-[var(--cg-accent)]/40'
+                              : 'border-[var(--cg-border)] hover:scale-105'
+                          }`}
+                        >
+                          <svg viewBox="0 0 24 24" className="w-full h-full block">
+                            <rect width="24" height="24" fill={tone.skin} />
+                            <polygon points="24,0 24,24 0,24" fill={tone.shade} opacity="0.55" />
+                          </svg>
+                          {selected && (
+                            <Check className="w-3 h-3 text-white drop-shadow absolute inset-0 m-auto" />
+                          )}
+                        </button>
+                      </AccessibleTooltip>
                     );
                   })}
                 </div>
@@ -1256,7 +1360,7 @@ export function CharacterStudioView({
           {tab === 'cabelo' && (
             <>
               <ColorPaletteSection
-                title="Cor do cabelo"
+                title="Cor Base do Cabelo"
                 colors={HAIR_PALETTE}
                 value={config.hairColor}
                 onChange={(v) =>
@@ -1269,26 +1373,58 @@ export function CharacterStudioView({
                 }
               />
 
+              {/* Dual Hair Coloring Engine */}
               <section className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/50 p-3 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="inline-flex items-center gap-2 text-xs text-[var(--cg-ink)] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={config.hairUseGradient}
-                      onChange={(e) => patch({ hairUseGradient: e.target.checked })}
-                      className="accent-[var(--cg-accent)]"
-                    />
-                    <span>Degradê nas pontas (ombré)</span>
-                  </label>
-                  {config.hairUseGradient && (
-                    <ColorInline
-                      label="Pontas"
-                      value={config.hairTipColor}
-                      onChange={(v) => patch({ hairTipColor: v })}
-                    />
-                  )}
+                  <span className="text-xs font-medium text-[var(--cg-ink)]">
+                    Coloração Dupla &amp; Pintura
+                  </span>
+                  <ColorInline
+                    label="Cor Secundária"
+                    value={config.hairSecondaryColor || config.hairTipColor || '#5ca9d6'}
+                    onChange={(v) =>
+                      patch({
+                        hairSecondaryColor: v,
+                        hairTipColor: v,
+                        hairStreakColor: v,
+                        hairColorMode:
+                          (config.hairColorMode || 'solido') === 'solido'
+                            ? 'ombre'
+                            : config.hairColorMode,
+                        hairUseGradient:
+                          (config.hairColorMode || 'solido') === 'solido' ||
+                          config.hairColorMode === 'ombre',
+                      })
+                    }
+                  />
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                  {AVATAR_HAIR_COLOR_MODES.map((m) => {
+                    const active =
+                      (config.hairColorMode || (config.hairUseGradient ? 'ombre' : 'solido')) ===
+                      m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() =>
+                          patch({
+                            hairColorMode: m.id as CharacterAvatarConfig['hairColorMode'],
+                            hairUseGradient: m.id === 'ombre',
+                          })
+                        }
+                        className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium truncate transition-colors ${
+                          active
+                            ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                            : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-ink-muted)]'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                   <SliderField
                     label="Brilho do cabelo"
                     value={config.hairShine ?? 0.65}
@@ -1310,22 +1446,7 @@ export function CharacterStudioView({
               </section>
 
               <OptionSection
-                title="Mecha colorida / grisalho"
-                options={AVATAR_HAIR_STREAKS}
-                value={config.hairStreak || 'nenhum'}
-                onChange={(v) => patch({ hairStreak: v })}
-                rightSlot={
-                  config.hairStreak && config.hairStreak !== 'nenhum' ? (
-                    <ColorInline
-                      label="Cor"
-                      value={config.hairStreakColor || config.hairTipColor}
-                      onChange={(v) => patch({ hairStreakColor: v })}
-                    />
-                  ) : undefined
-                }
-              />
-              <OptionSection
-                title="Cabelo traseiro"
+                title="1. Traseiro (Volume & Comprimento)"
                 options={AVATAR_HAIR_BACK}
                 value={config.hairBack}
                 onChange={(v) => patch({ hairBack: v })}
@@ -1333,7 +1454,13 @@ export function CharacterStudioView({
                 previewColors={previewColors}
               />
               <OptionSection
-                title="Franja"
+                title="2. Mechas Laterais"
+                options={AVATAR_HAIR_SIDE}
+                value={config.hairSide}
+                onChange={(v) => patch({ hairSide: v })}
+              />
+              <OptionSection
+                title="3. Franja Frontal"
                 options={AVATAR_HAIR_FRONT}
                 value={config.hairFront}
                 onChange={(v) => patch({ hairFront: v })}
@@ -1341,17 +1468,132 @@ export function CharacterStudioView({
                 previewColors={previewColors}
               />
               <OptionSection
-                title="Mechas laterais"
-                options={AVATAR_HAIR_SIDE}
-                value={config.hairSide}
-                onChange={(v) => patch({ hairSide: v })}
+                title="4. Topo / Coques / Ahoge"
+                options={AVATAR_HAIR_AHOGE}
+                value={config.hairTop || config.hairAhoge}
+                onChange={(v) => patch({ hairTop: v, hairAhoge: v })}
               />
               <OptionSection
-                title="Fio no topo (ahoge)"
-                options={AVATAR_HAIR_AHOGE}
-                value={config.hairAhoge}
-                onChange={(v) => patch({ hairAhoge: v })}
+                title="Mecha extra / grisalho"
+                options={AVATAR_HAIR_STREAKS}
+                value={config.hairStreak || 'nenhum'}
+                onChange={(v) => patch({ hairStreak: v })}
+                rightSlot={
+                  config.hairStreak && config.hairStreak !== 'nenhum' ? (
+                    <ColorInline
+                      label="Cor"
+                      value={config.hairStreakColor || config.hairSecondaryColor || config.hairTipColor}
+                      onChange={(v) => patch({ hairStreakColor: v })}
+                    />
+                  ) : undefined
+                }
               />
+            </>
+          )}
+
+          {tab === 'hibrido' && (
+            <>
+              <OptionSection
+                title="Orelhas (Humanas, Elfo, Animais & Híbridas)"
+                options={AVATAR_EARS}
+                value={config.ears}
+                onChange={(v) => patch({ ears: v })}
+                thumbKind="ears"
+                previewColors={previewColors}
+              />
+              <OptionSection
+                title="Chifres, Galhadas, Auréola & Coroas"
+                options={AVATAR_HYBRID_HORNS}
+                value={config.hybridHorns || 'nenhum'}
+                onChange={(v) => patch({ hybridHorns: v })}
+                rightSlot={
+                  config.hybridHorns && config.hybridHorns !== 'nenhum' ? (
+                    <ColorInline
+                      label="Cor"
+                      value={config.hybridHornsColor || '#d4ad55'}
+                      onChange={(v) => patch({ hybridHornsColor: v })}
+                    />
+                  ) : undefined
+                }
+              />
+              <OptionSection
+                title="Asas & Plumas de Ombro (Busto)"
+                options={AVATAR_HYBRID_WINGS}
+                value={config.hybridWings || 'nenhum'}
+                onChange={(v) => patch({ hybridWings: v })}
+                rightSlot={
+                  config.hybridWings && config.hybridWings !== 'nenhum' ? (
+                    <ColorInline
+                      label="Cor"
+                      value={config.hybridWingsColor || '#f0ede6'}
+                      onChange={(v) => patch({ hybridWingsColor: v })}
+                    />
+                  ) : undefined
+                }
+              />
+              <OptionSection
+                title="Marcas Místicas & Olhos Extras"
+                options={AVATAR_HYBRID_MARKS}
+                value={config.hybridMark || 'nenhum'}
+                onChange={(v) => patch({ hybridMark: v })}
+                rightSlot={
+                  config.hybridMark && config.hybridMark !== 'nenhum' ? (
+                    <ColorInline
+                      label="Cor"
+                      value={config.hybridMarkColor || '#7dd3fc'}
+                      onChange={(v) => patch({ hybridMarkColor: v })}
+                    />
+                  ) : undefined
+                }
+              />
+              <OptionSection
+                title="Presas & Caninos"
+                options={AVATAR_HYBRID_FANGS}
+                value={config.hybridFangs || 'nenhum'}
+                onChange={(v) =>
+                  patch({ hybridFangs: v as CharacterAvatarConfig['hybridFangs'] })
+                }
+                columns={3}
+              />
+              <section className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-medium text-[var(--cg-ink-muted)]">
+                    Tons de Pele Fantásticos
+                  </h3>
+                  <ColorInline
+                    label="Personalizar"
+                    value={config.skinColor}
+                    onChange={(v) => patch({ skinColor: v, skinShadeColor: '' })}
+                  />
+                </div>
+                <div className="grid grid-cols-6 sm:grid-cols-12 gap-1.5">
+                  {SKIN_PALETTE.filter((t) => t.fantasy).map((tone) => {
+                    const selected = config.skinColor.toLowerCase() === tone.skin.toLowerCase();
+                    return (
+                      <AccessibleTooltip key={tone.skin} content={tone.label} side="top">
+                        <button
+                          type="button"
+                          onClick={() => patch({ skinColor: tone.skin, skinShadeColor: tone.shade })}
+                          aria-label={`Pele fantástica ${tone.label}`}
+                          className={`relative aspect-square w-full rounded-md border overflow-hidden transition-transform ${
+                            selected
+                              ? 'border-[var(--cg-accent)] scale-105 ring-2 ring-[var(--cg-accent)]/40'
+                              : 'border-[var(--cg-border)] hover:scale-105'
+                          }`}
+                        >
+                          <svg viewBox="0 0 24 24" className="w-full h-full block">
+                            <rect width="24" height="24" fill={tone.skin} />
+                            <polygon points="24,0 24,24 0,24" fill={tone.shade} opacity="0.55" />
+                          </svg>
+                          {selected && (
+                            <Check className="w-3 h-3 text-white drop-shadow absolute inset-0 m-auto" />
+                          )}
+                        </button>
+                      </AccessibleTooltip>
+                    );
+                  })}
+                </div>
+              </section>
             </>
           )}
 
@@ -1477,9 +1719,9 @@ export function CharacterStudioView({
                   />
                 }
               />
-              <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <SliderField
-                  label="Altura sobrancelhas"
+                  label="Posição Y sobrancelhas"
                   value={config.eyebrowOffsetY}
                   min={-10}
                   max={10}
@@ -1487,10 +1729,19 @@ export function CharacterStudioView({
                   onChange={(v) => patch({ eyebrowOffsetY: v })}
                 />
                 <SliderField
+                  label="Escala sobrancelhas"
+                  value={config.eyebrowScale ?? 1}
+                  min={0.75}
+                  max={1.28}
+                  step={0.02}
+                  format={(v) => `${Math.round(v * 100)}%`}
+                  onChange={(v) => patch({ eyebrowScale: v })}
+                />
+                <SliderField
                   label="Inclinação sobrancelhas"
                   value={config.eyebrowTilt ?? 0}
-                  min={-12}
-                  max={12}
+                  min={-14}
+                  max={14}
                   step={1}
                   format={(v) => `${v}°`}
                   onChange={(v) => patch({ eyebrowTilt: v })}
@@ -1539,18 +1790,17 @@ export function CharacterStudioView({
                 value={config.mouthColor}
                 onChange={(v) => patch({ mouthColor: v })}
               />
-              <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <SliderField
-                  label="Intensidade lábios"
-                  value={config.lipIntensity ?? 0.5}
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  format={(v) => `${Math.round(v * 100)}%`}
-                  onChange={(v) => patch({ lipIntensity: v })}
+                  label="Posição Y boca"
+                  value={config.mouthOffsetY}
+                  min={-8}
+                  max={10}
+                  step={1}
+                  onChange={(v) => patch({ mouthOffsetY: v })}
                 />
                 <SliderField
-                  label="Tamanho boca"
+                  label="Escala boca"
                   value={config.mouthScale ?? 1}
                   min={0.76}
                   max={1.3}
@@ -1559,12 +1809,22 @@ export function CharacterStudioView({
                   onChange={(v) => patch({ mouthScale: v })}
                 />
                 <SliderField
-                  label="Altura boca"
-                  value={config.mouthOffsetY}
-                  min={-8}
-                  max={10}
+                  label="Inclinação boca"
+                  value={config.mouthTilt ?? 0}
+                  min={-14}
+                  max={14}
                   step={1}
-                  onChange={(v) => patch({ mouthOffsetY: v })}
+                  format={(v) => `${v}°`}
+                  onChange={(v) => patch({ mouthTilt: v })}
+                />
+                <SliderField
+                  label="Intensidade lábios"
+                  value={config.lipIntensity ?? 0.5}
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  format={(v) => `${Math.round(v * 100)}%`}
+                  onChange={(v) => patch({ lipIntensity: v })}
                 />
               </section>
             </>
@@ -1716,6 +1976,55 @@ export function CharacterStudioView({
 
           {tab === 'acessorios' && (
             <>
+              <section className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/50 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-[var(--cg-ink)]">
+                    Ajuste Fino de Acessórios
+                  </span>
+                  {((config.accessoryOffsetY ?? 0) !== 0 ||
+                    (config.accessoryScale ?? 1) !== 1 ||
+                    (config.accessoryTilt ?? 0) !== 0) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        patch({ accessoryOffsetY: 0, accessoryScale: 1, accessoryTilt: 0 })
+                      }
+                      className="text-[11px] text-[var(--cg-accent-text)] hover:underline"
+                    >
+                      Zerar
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <SliderField
+                    label="Posição Y"
+                    value={config.accessoryOffsetY ?? 0}
+                    min={-16}
+                    max={16}
+                    step={1}
+                    onChange={(v) => patch({ accessoryOffsetY: v })}
+                  />
+                  <SliderField
+                    label="Escala"
+                    value={config.accessoryScale ?? 1}
+                    min={0.76}
+                    max={1.26}
+                    step={0.02}
+                    format={(v) => `${Math.round(v * 100)}%`}
+                    onChange={(v) => patch({ accessoryScale: v })}
+                  />
+                  <SliderField
+                    label="Inclinação"
+                    value={config.accessoryTilt ?? 0}
+                    min={-15}
+                    max={15}
+                    step={1}
+                    format={(v) => `${v}°`}
+                    onChange={(v) => patch({ accessoryTilt: v })}
+                  />
+                </div>
+              </section>
+
               <OptionSection
                 title="Óculos, visor ou máscara"
                 options={AVATAR_GLASSES}
@@ -2101,6 +2410,152 @@ export function CharacterStudioView({
                     />
                   </div>
                 </div>
+
+                {/* Neutral Asset Importer (Picrew-style grayscale PNG/WebP + Color Wheel) */}
+                {(() => {
+                  const activeCustom = config.customPicrewLayers?.[customSlot];
+                  return (
+                    <div className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/60 p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="text-xs font-semibold text-[var(--cg-ink)]">
+                            Camadas Neutras Personalizadas (Picrew / PNG)
+                          </h3>
+                          <p className="text-[11px] text-[var(--cg-ink-muted)]">
+                            Importe assets em tons neutros/cinza transparente para recolorir livremente na Roda de Cor.
+                          </p>
+                        </div>
+                        <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white text-[11px] font-medium cursor-pointer hover:brightness-110">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>Importar PNG/WebP</span>
+                          <input
+                            type="file"
+                            accept="image/png,image/webp,image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              handleUploadNeutralLayer(customSlot, e.target.files?.[0] || null);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      </div>
+
+                      <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                        {CUSTOM_NEUTRAL_SLOTS.map((slot) => {
+                          const hasAsset = Boolean(config.customPicrewLayers?.[slot.id]?.dataUrl);
+                          const isSelected = customSlot === slot.id;
+                          return (
+                            <button
+                              key={slot.id}
+                              type="button"
+                              onClick={() => setCustomSlot(slot.id)}
+                              className={`relative px-2 py-1.5 rounded-lg border text-[11px] font-medium transition-colors ${
+                                isSelected
+                                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                                  : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                              }`}
+                            >
+                              <span>{slot.label}</span>
+                              {hasAsset && (
+                                <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {activeCustom?.dataUrl ? (
+                        <div className="space-y-3 pt-1">
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="text-[var(--cg-ink)] font-medium truncate">
+                              {activeCustom.name || `Camada ${customSlot}`}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = { ...(config.customPicrewLayers || {}) };
+                                delete next[customSlot];
+                                patch({ customPicrewLayers: next });
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-rose-500/40 text-rose-400 hover:bg-rose-500/10"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Remover</span>
+                            </button>
+                          </div>
+
+                          <ColorWheelPicker
+                            label={`Recolorir (${CUSTOM_NEUTRAL_SLOTS.find((s) => s.id === customSlot)?.label})`}
+                            value={activeCustom.tintColor || '#94a3b8'}
+                            onChange={(hex) =>
+                              patch({
+                                customPicrewLayers: {
+                                  ...(config.customPicrewLayers || {}),
+                                  [customSlot]: { ...activeCustom, tintColor: hex },
+                                },
+                              })
+                            }
+                          />
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <SliderField
+                              label="Opacidade"
+                              value={activeCustom.opacity ?? 1}
+                              min={0.1}
+                              max={1}
+                              step={0.05}
+                              format={(v) => `${Math.round(v * 100)}%`}
+                              onChange={(v) =>
+                                patch({
+                                  customPicrewLayers: {
+                                    ...(config.customPicrewLayers || {}),
+                                    [customSlot]: { ...activeCustom, opacity: v },
+                                  },
+                                })
+                              }
+                            />
+                            <SliderField
+                              label="Escala"
+                              value={activeCustom.scale ?? 1}
+                              min={0.5}
+                              max={1.6}
+                              step={0.02}
+                              format={(v) => `${Math.round(v * 100)}%`}
+                              onChange={(v) =>
+                                patch({
+                                  customPicrewLayers: {
+                                    ...(config.customPicrewLayers || {}),
+                                    [customSlot]: { ...activeCustom, scale: v },
+                                  },
+                                })
+                              }
+                            />
+                            <SliderField
+                              label="Posição Y"
+                              value={activeCustom.offsetY ?? 0}
+                              min={-60}
+                              max={60}
+                              step={1}
+                              format={(v) => `${v}px`}
+                              onChange={(v) =>
+                                patch({
+                                  customPicrewLayers: {
+                                    ...(config.customPicrewLayers || {}),
+                                    [customSlot]: { ...activeCustom, offsetY: v },
+                                  },
+                                })
+                              }
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="text-[11px] text-[var(--cg-ink-muted)] py-2 border border-dashed border-[var(--cg-border)] rounded-lg text-center">
+                          Nenhuma camada neutra em &ldquo;{CUSTOM_NEUTRAL_SLOTS.find((s) => s.id === customSlot)?.label}&rdquo;. Envie um PNG/WebP transparente para recolorir aqui.
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </section>
             );
           })()}
@@ -2448,8 +2903,16 @@ function OptionThumbSvg({
             <path d="M20,16 L6,10 L14,30 Q18,34 22,30 Z M28,16 L42,10 L34,30 Q30,34 26,30 Z" />
           ) : id === 'gato' || id === 'lobo' || id === 'raposa' ? (
             <path d="M12,34 L16,10 L26,28 Z M36,34 L32,10 L22,28 Z" fill={hair} />
+          ) : id === 'lince' ? (
+            <path d="M11,34 L15,8 L18,16 L26,28 Z M37,34 L33,8 L30,16 L22,28 Z" fill={hair} />
           ) : id === 'coelho' ? (
             <path d="M17,34 C12,18 14,8 19,8 C23,8 23,20 21,34 Z M31,34 C36,18 34,8 29,8 C25,8 25,20 27,34 Z" fill={hair} />
+          ) : id === 'coelho_caido' ? (
+            <path d="M16,18 C10,20 9,34 14,38 C18,38 19,28 19,18 Z M32,18 C38,20 39,34 34,38 C30,38 29,28 29,18 Z" fill={hair} />
+          ) : id === 'aquatico' ? (
+            <path d="M18,16 L8,10 L12,20 L7,26 L13,32 L18,28 Z M30,16 L40,10 L36,20 L41,26 L35,32 L30,28 Z" fill="#38bdf8" />
+          ) : id === 'emplumado' ? (
+            <path d="M18,18 C10,12 6,16 10,22 C6,24 8,30 18,29 Z M30,18 C38,12 42,16 38,22 C42,24 40,30 30,29 Z" fill={accent} />
           ) : (
             <path d="M18,16 C11,16 11,32 18,32 Z M30,16 C37,16 37,32 30,32 Z" />
           )}
@@ -2640,12 +3103,26 @@ function ColorPaletteSection({
   onChange: (hex: string) => void;
   rightSlot?: React.ReactNode;
 }) {
+  const [wheelOpen, setWheelOpen] = useState(false);
+
   return (
     <section className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-xs font-medium text-[var(--cg-ink-muted)]">{title}</h3>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
           {rightSlot}
+          <button
+            type="button"
+            onClick={() => setWheelOpen((v) => !v)}
+            aria-expanded={wheelOpen}
+            className={`px-2 py-0.5 rounded-md border text-[10px] font-medium transition-colors cursor-pointer ${
+              wheelOpen
+                ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+            }`}
+          >
+            Roda de Cor
+          </button>
           <input
             type="color"
             value={value}
@@ -2655,6 +3132,9 @@ function ColorPaletteSection({
           />
         </div>
       </div>
+      {wheelOpen && (
+        <ColorWheelPicker label={title} value={value} onChange={onChange} size={124} />
+      )}
       <div className="flex flex-wrap gap-1.5">
         {colors.map((hex) => {
           const selected = value.toLowerCase() === hex.toLowerCase();

@@ -21,7 +21,7 @@ import {
   PenTool,
   Play,
   Search,
-  Sliders,
+  Settings,
   Sun,
   Volume2,
   X,
@@ -46,19 +46,22 @@ import { ART_MODULES } from '../data/workspaceFormats';
 import { fuzzySearchNotes, normalizeText } from '../utils/vaultLogic';
 import { playUiSound, toggleUiSound } from '../services/uiSoundService';
 import { useGlobalAudio } from '../contexts/GlobalAudioContext';
+import { AccessibleTooltip } from './ui';
 
 const ALL_CASUAL_GAMES: Array<{ id: CasualGameId; label: string; meta: string }> = [
-  { id: 'arkanyamon', label: 'Arkanyamon TCG', meta: 'Cartas, baralhos e Arena 2P' },
-  { id: 'pocket_monsters', label: 'Pocket Routes (Kanto 151)', meta: 'Rotas, capturas e evoluções' },
-  { id: 'fogo_agua', label: 'Fogo & Água', meta: 'Templo Elemental cooperativo' },
-  { id: 'vizinho', label: 'Portaria D.D.D.', meta: 'Inspeção de doppelgängers' },
+  { id: 'arkanyamon', label: 'Arkanyamon', meta: 'Cartas, baralhos e Arena 2P' },
+  { id: 'pocket_monsters', label: 'Poké Sabor', meta: 'Rotas, capturas e evoluções' },
+  { id: 'fogo_agua', label: 'SharkLava e BoyGirl', meta: 'Templo Elemental cooperativo' },
+  { id: 'vizinho', label: 'Três Batidinhas Na Porta', meta: 'Inspeção de doppelgängers' },
   { id: 'xadrez', label: 'Xadrez', meta: 'Partida clássica completa' },
-  { id: 'snake', label: 'Snake Game', meta: 'Arcade 60 FPS' },
-  { id: 'dino', label: 'Dino Run', meta: 'Corrida infinita com skins' },
-  { id: 'velha', label: 'Jogo da Velha', meta: 'Clássico & Infinito' },
-  { id: 'memoria', label: 'Jogo da Memória', meta: 'Pares cronometrado' },
-  { id: 'fnaf1', label: 'FNAF UCN & Pizzaria', meta: '12 animatrônicos + construtor' },
-  { id: 'campo_minado', label: 'Campo Minado', meta: 'Dedução lógica' },
+  { id: 'snake', label: 'Lúcia, A Cobra', meta: 'Arcade 60 FPS' },
+  { id: 'dino', label: 'Jurassir: Projeto Verão', meta: 'Corrida infinita com skins' },
+  { id: 'velha', label: 'Asilo', meta: 'Clássico & Infinito' },
+  { id: 'memoria', label: 'Alzheimer', meta: 'Pares cronometrado' },
+  { id: 'fnaf1', label: 'PHP Extreme', meta: '12 animatrônicos + construtor' },
+  { id: 'campo_minado', label: 'Menção Honrosa', meta: 'Dedução lógica' },
+  { id: 'fnf', label: 'Five Night Fucking Slá', meta: 'Ritmo 60 FPS e Chart Editor' },
+  { id: 'soul_battle', label: 'Conto de Baixo', meta: 'Turnos + bullet-hell' },
 ];
 
 interface CommandPaletteProps {
@@ -377,8 +380,8 @@ export function CommandPalette({
       {
         id: 'act_settings',
         group: 'Ações rápidas',
-        label: 'Abrir Configurações (8 abas)',
-        meta: 'Aparência, Ícones, Módulos, Editor, Estúdios, Nuvem e Cofre',
+        label: 'Abrir Configurações',
+        meta: 'Aparência, temas, nuvem e cautela',
         icon: 'action',
         onRun: () => {
           onNavigate('configuracoes');
@@ -388,8 +391,8 @@ export function CommandPalette({
       {
         id: 'act_export',
         group: 'Ações rápidas',
-        label: 'Exportar backup completo do cofre (.json)',
-        meta: 'Cópia local completa',
+        label: 'Exportar cofre (.json)',
+        meta: 'Cópia local dos espaços e configurações',
         icon: 'action',
         onRun: () => {
           onExportJson();
@@ -467,7 +470,7 @@ export function CommandPalette({
   const renderIcon = (entry: PaletteEntry) => {
     if (entry.id === 'act_new_note') return <FilePlus className="w-4 h-4" />;
     if (entry.id === 'act_focus') return <Maximize2 className="w-4 h-4" />;
-    if (entry.id === 'act_settings') return <Sliders className="w-4 h-4" />;
+    if (entry.id === 'act_settings') return <Settings className="w-4 h-4" />;
     if (entry.id === 'act_export') return <Download className="w-4 h-4" />;
     if (entry.id === 'act_audio') return audio.isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />;
     if (entry.id === 'act_theme') return <Sun className="w-4 h-4" />;
@@ -502,11 +505,11 @@ export function CommandPalette({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Paleta de comandos e busca global"
-        className="w-full max-w-xl bg-[var(--cg-surface)] border border-[var(--cg-border)] rounded-xl shadow-2xl overflow-hidden"
+        aria-label="Busca global e comandos rápidos"
+        className="w-full max-w-xl odira-surface-elevated odira-popover-enter border border-[var(--border-subtle)] rounded-2xl shadow-2xl overflow-hidden"
       >
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-[var(--cg-border)]">
-          <Search className="w-4 h-4 text-[var(--cg-ink-muted)] shrink-0" />
+        <div className="flex items-center gap-3 px-4 py-3 border-b border-[var(--border-subtle)]">
+          <Search className="w-4 h-4 text-[var(--text-secondary)] shrink-0" aria-hidden="true" />
           <input
             ref={inputRef}
             type="text"
@@ -529,52 +532,61 @@ export function CommandPalette({
                 entries[activeIndex].onRun();
               }
             }}
+            aria-label="Buscar módulos, documentos, jogos ou comandos"
             placeholder="Buscar módulos, documentos, jogos ou atalhos..."
-            className="w-full bg-transparent text-sm text-[var(--cg-ink)] placeholder:text-[var(--cg-ink-muted)] focus:outline-none"
+            className="w-full bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none"
           />
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fechar busca"
-            className="p-1 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] rounded"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <AccessibleTooltip content="Fechar busca" shortcut="Esc" side="left">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fechar busca"
+              className="p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] rounded-lg transition-colors cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
         </div>
 
         {/* Quick Controls Strip */}
-        <div className="px-4 py-1.5 border-b border-[var(--cg-border)] bg-[var(--cg-bg)]/40 flex flex-wrap items-center gap-1.5 text-[11px]">
-          <button
-            type="button"
-            onClick={() => {
-              playUiSound('click');
-              void audio.togglePlayPause();
-            }}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.05] hover:bg-white/[0.1] text-[var(--cg-ink)]"
-          >
-            {audio.isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-            <span>{audio.isPlaying ? 'Pausar Vitrola' : 'Tocar Vitrola'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => toggleUiSound()}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.05] hover:bg-white/[0.1] text-[var(--cg-ink)]"
-          >
-            <Volume2 className="w-3 h-3" />
-            <span>Sons UI</span>
-          </button>
-          {onToggleTheme && (
+        <div className="px-4 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/40 flex flex-wrap items-center gap-1.5 text-[11px]">
+          <AccessibleTooltip content="Alternar reprodução da Vitrola" side="bottom">
             <button
               type="button"
               onClick={() => {
-                playUiSound('toggle');
-                onToggleTheme();
+                playUiSound('click');
+                void audio.togglePlayPause();
               }}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.05] hover:bg-white/[0.1] text-[var(--cg-ink)]"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--hover-tint)] text-[var(--text-primary)] transition-colors cursor-pointer"
             >
-              <Sun className="w-3 h-3" />
-              <span>Alternar Tema</span>
+              {audio.isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+              <span>{audio.isPlaying ? 'Pausar Vitrola' : 'Tocar Vitrola'}</span>
             </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Ativar ou silenciar os efeitos sonoros da interface" side="bottom">
+            <button
+              type="button"
+              onClick={() => toggleUiSound()}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--hover-tint)] text-[var(--text-primary)] transition-colors cursor-pointer"
+            >
+              <Volume2 className="w-3 h-3" />
+              <span>Sons UI</span>
+            </button>
+          </AccessibleTooltip>
+          {onToggleTheme && (
+            <AccessibleTooltip content="Alternar entre tema claro e escuro" side="bottom">
+              <button
+                type="button"
+                onClick={() => {
+                  playUiSound('toggle');
+                  onToggleTheme();
+                }}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--hover-tint)] text-[var(--text-primary)] transition-colors cursor-pointer"
+              >
+                <Sun className="w-3 h-3" />
+                <span>Alternar Tema</span>
+              </button>
+            </AccessibleTooltip>
           )}
         </div>
 

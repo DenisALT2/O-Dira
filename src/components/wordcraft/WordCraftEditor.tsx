@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -11,6 +12,7 @@ import {
   AlignCenter,
   AlignLeft,
   AlignRight,
+  Baseline,
   Bold,
   BookOpen,
   Check,
@@ -35,10 +37,14 @@ import {
   Minus,
   Printer,
   Quote,
+  RemoveFormatting,
   Replace,
   Reply,
+  ScrollText,
   Search,
+  SeparatorHorizontal,
   Sparkles,
+  Strikethrough,
   Table2,
   Target,
   Trash2,
@@ -86,6 +92,7 @@ interface WordCraftEditorProps {
 
 type TextAlign = 'left' | 'center' | 'right';
 type PageWidth = 'a4' | 'largo' | 'estreito';
+type DocumentLayoutMode = 'continuo' | 'pagina';
 
 interface SlashCommandItem {
   type: BlockType;
@@ -108,9 +115,34 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
   { type: 'code', label: 'Código', keywords: 'codigo code mono', icon: Code },
   { type: 'table', label: 'Tabela', keywords: 'tabela table grade', icon: Table2 },
   { type: 'divider', label: 'Divisor', keywords: 'divisor linha hr', icon: Minus },
+  { type: 'page_break', label: 'Quebra de página', shortcut: 'Ctrl+Enter', keywords: 'quebra pagina page break', icon: SeparatorHorizontal },
+];
+
+const TEXT_COLOR_PRESETS: Array<{ label: string; value: string }> = [
+  { label: 'Cinza Claro', value: '#E2E8F0' },
+  { label: 'Grafite', value: '#475569' },
+  { label: 'Azul', value: '#3B82F6' },
+  { label: 'Ciano', value: '#06B6D4' },
+  { label: 'Esmeralda', value: '#10B981' },
+  { label: 'Âmbar', value: '#F59E0B' },
+  { label: 'Coral', value: '#EF4444' },
+  { label: 'Rosa', value: '#EC4899' },
+  { label: 'Violeta', value: '#8B5CF6' },
+];
+
+const HIGHLIGHT_COLOR_PRESETS: Array<{ label: string; value: string }> = [
+  { label: 'Âmbar', value: 'rgba(250, 204, 21, 0.35)' },
+  { label: 'Esmeralda', value: 'rgba(16, 185, 129, 0.28)' },
+  { label: 'Azul', value: 'rgba(59, 130, 246, 0.28)' },
+  { label: 'Rosa', value: 'rgba(236, 72, 153, 0.28)' },
+  { label: 'Violeta', value: 'rgba(139, 92, 246, 0.30)' },
 ];
 
 const WORD_GOAL_STORAGE_KEY = 'odira_wordcraft_daily_goal';
+const LAYOUT_MODE_STORAGE_KEY = 'odira_wordcraft_layout_mode';
+const PAGE_GAP_PX = 24;
+const PAGE_TOP_PAD = 42;
+const PAGE_BOTTOM_PAD = 56;
 
 function normalizeSearchStr(text: string): string {
   return text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -154,15 +186,31 @@ export function WordCraftEditor({
   const { openMenu } = useContextMenu();
   const editorSurfaceRef = useRef<HTMLDivElement | null>(null);
   const paperScrollRef = useRef<HTMLDivElement | null>(null);
+  const pageSheetContainerRef = useRef<HTMLDivElement | null>(null);
   const lastEmittedBlocksRef = useRef<NoteBlock[] | null>(null);
   const lastNoteIdRef = useRef<string>(noteId);
   const blocksRef = useRef<NoteBlock[]>(blocks);
   blocksRef.current = blocks;
 
   const [pageWidth, setPageWidth] = useState<PageWidth>('a4');
+  const [layoutMode, setLayoutMode] = useState<DocumentLayoutMode>(() => {
+    try {
+      return window.localStorage.getItem(LAYOUT_MODE_STORAGE_KEY) === 'pagina'
+        ? 'pagina'
+        : 'continuo';
+    } catch {
+      return 'continuo';
+    }
+  });
+  const [visualPageCount, setVisualPageCount] = useState(1);
   const [fontMode, setFontMode] = useState<'sans' | 'serif' | 'mono'>('serif');
   const [fontSizePx, setFontSizePx] = useState(16);
   const [focusMode, setFocusMode] = useState(false);
+
+  const [textColorMenuOpen, setTextColorMenuOpen] = useState(false);
+  const [activeTextColor, setActiveTextColor] = useState('#3B82F6');
+  const [highlightMenuOpen, setHighlightMenuOpen] = useState(false);
+  const [activeHighlightColor, setActiveHighlightColor] = useState('rgba(250, 204, 21, 0.35)');
 
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
@@ -257,6 +305,123 @@ export function WordCraftEditor({
   useEffect(() => {
     onFocusModeChange?.(focusMode);
   }, [focusMode, onFocusModeChange]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(LAYOUT_MODE_STORAGE_KEY, layoutMode);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [layoutMode]);
+
+  const pageHeightPx = pageWidth === 'estreito' ? 920 : pageWidth === 'a4' ? 1040 : 960;
+
+  const recomputePagination = useCallback(() => {
+    const surface = editorSurfaceRef.current;
+    const container = pageSheetContainerRef.current;
+    if (!surface) return;
+
+    const children = Array.from(surface.children) as HTMLElement[];
+    for (const child of children) {
+      if (child.hasAttribute('data-page-pushed')) {
+        child.style.marginTop = '';
+        child.removeAttribute('data-page-pushed');
+      }
+    }
+
+    if (layoutMode !== 'pagina' || !container) {
+      setVisualPageCount(1);
+      return;
+    }
+
+    const stride = pageHeightPx + PAGE_GAP_PX;
+    const containerRect = container.getBoundingClientRect();
+    const rects = children.map((child) => child.getBoundingClientRect());
+
+    let pageIdx = 0;
+    let extra = 0;
+    let forceNextPage = false;
+    let lastBreakPageIdx = 0;
+    let maxBottom = PAGE_TOP_PAD;
+
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i];
+      const top = rects[i].top - containerRect.top + extra;
+      const h = rects[i].height;
+      const isPageBreak = child.getAttribute('data-block-type') === 'page_break';
+
+      const naturalPage = Math.max(
+        pageIdx,
+        Math.floor(Math.max(0, top - PAGE_TOP_PAD) / stride)
+      );
+      const naturalPageBottom = naturalPage * stride + pageHeightPx - PAGE_BOTTOM_PAD;
+
+      if (isPageBreak) {
+        const breakPage = Math.max(
+          pageIdx,
+          Math.floor(Math.max(0, top) / stride)
+        );
+        lastBreakPageIdx = breakPage;
+        forceNextPage = true;
+        maxBottom = Math.max(maxBottom, top + h);
+        continue;
+      }
+
+      const singlePageContentLimit = pageHeightPx - PAGE_TOP_PAD - PAGE_BOTTOM_PAD;
+      const inGapOrTopMargin = top < naturalPage * stride + PAGE_TOP_PAD - 2;
+      const overflowsCurrentPage =
+        top + h > naturalPageBottom &&
+        top > naturalPage * stride + PAGE_TOP_PAD + 14 &&
+        h < singlePageContentLimit;
+
+      if (forceNextPage || inGapOrTopMargin || overflowsCurrentPage) {
+        const targetPage = forceNextPage
+          ? Math.max(lastBreakPageIdx + 1, naturalPage)
+          : inGapOrTopMargin
+          ? naturalPage
+          : naturalPage + 1;
+        const targetTop = targetPage * stride + PAGE_TOP_PAD;
+        const delta = Math.max(0, Math.round(targetTop - top));
+        if (delta > 0) {
+          child.style.marginTop = `${delta}px`;
+          child.setAttribute('data-page-pushed', 'true');
+          extra += delta;
+        }
+        pageIdx = targetPage;
+        forceNextPage = false;
+        maxBottom = Math.max(maxBottom, targetTop + h);
+      } else {
+        pageIdx = naturalPage;
+        maxBottom = Math.max(maxBottom, top + h);
+      }
+    }
+
+    const neededPages = Math.max(
+      1,
+      forceNextPage ? lastBreakPageIdx + 2 : pageIdx + 1,
+      Math.ceil((maxBottom + PAGE_BOTTOM_PAD) / stride)
+    );
+    setVisualPageCount(neededPages);
+  }, [layoutMode, pageHeightPx]);
+
+  useLayoutEffect(() => {
+    recomputePagination();
+  }, [recomputePagination, blocks, fontSizePx, fontMode, pageWidth, title, subtitle]);
+
+  useEffect(() => {
+    const surface = editorSurfaceRef.current;
+    if (!surface || layoutMode !== 'pagina' || typeof ResizeObserver === 'undefined') return;
+    let rafId = 0;
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => recomputePagination());
+    });
+    ro.observe(surface);
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
+  }, [layoutMode, recomputePagination]);
 
   const stats = useMemo(() => computeDocumentStats(title, blocks), [title, blocks]);
   const goalPct = useMemo(
@@ -408,11 +573,120 @@ export function WordCraftEditor({
   const applyFormatCommand = (command: string, value?: string) => {
     editorSurfaceRef.current?.focus();
     try {
+      if (command === 'foreColor' || command === 'hiliteColor') {
+        document.execCommand('styleWithCSS', false, 'true');
+      }
       document.execCommand(command, false, value);
     } catch {
       // Ignore unsupported execCommand in test headless DOM
     }
     emitBlocksFromDom();
+  };
+
+  const toggleInlineCode = () => {
+    const surface = editorSurfaceRef.current;
+    const sel = window.getSelection();
+    if (!surface || !sel || sel.rangeCount === 0) return;
+    surface.focus();
+    const range = sel.getRangeAt(0);
+    if (!surface.contains(range.commonAncestorContainer)) return;
+
+    const existingCode =
+      (range.startContainer.nodeType === 1
+        ? (range.startContainer as HTMLElement)
+        : range.startContainer.parentElement
+      )?.closest('code');
+    if (existingCode && surface.contains(existingCode)) {
+      const txt = document.createTextNode(existingCode.textContent || '');
+      existingCode.replaceWith(txt);
+      const r = document.createRange();
+      r.selectNodeContents(txt);
+      sel.removeAllRanges();
+      sel.addRange(r);
+      emitBlocksFromDom();
+      return;
+    }
+
+    if (range.collapsed) return;
+    const code = document.createElement('code');
+    code.className = 'wc-inline-code';
+    code.textContent = range.toString();
+    range.deleteContents();
+    range.insertNode(code);
+    const r = document.createRange();
+    r.selectNodeContents(code);
+    sel.removeAllRanges();
+    sel.addRange(r);
+    emitBlocksFromDom();
+  };
+
+  const applyClearFormatting = () => {
+    editorSurfaceRef.current?.focus();
+    try {
+      document.execCommand('removeFormat');
+    } catch {
+      // Ignore
+    }
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+      const parentCode = (
+        sel.getRangeAt(0).commonAncestorContainer.nodeType === 1
+          ? (sel.getRangeAt(0).commonAncestorContainer as HTMLElement)
+          : sel.getRangeAt(0).commonAncestorContainer.parentElement
+      )?.closest('code');
+      if (parentCode && editorSurfaceRef.current?.contains(parentCode)) {
+        parentCode.replaceWith(document.createTextNode(parentCode.textContent || ''));
+      }
+    }
+    emitBlocksFromDom();
+  };
+
+  const insertPageBreak = (replaceBlockEl?: HTMLElement | null) => {
+    const surface = editorSurfaceRef.current;
+    if (!surface) return;
+    surface.focus();
+    const sel = window.getSelection();
+    const targetEl =
+      replaceBlockEl ||
+      slashMenu?.blockEl ||
+      (sel && sel.rangeCount > 0 ? findAncestorBlockEl(sel.getRangeAt(0).startContainer, surface) : null);
+
+    const pb = document.createElement('div');
+    pb.setAttribute('data-block-id', generateId('blk'));
+    pb.setAttribute('data-block-type', 'page_break');
+    pb.setAttribute('contenteditable', 'false');
+    pb.className = 'wc-page-break';
+    pb.innerHTML =
+      '<span>Quebra de página · Ctrl+Enter</span><button type="button" data-action="remove-page-break" title="Remover quebra de página" aria-label="Remover quebra de página">×</button>';
+
+    const nextP = document.createElement('p');
+    nextP.setAttribute('data-block-id', generateId('blk'));
+    nextP.setAttribute('data-block-type', 'paragraph');
+    nextP.innerHTML = '<br>';
+
+    if (targetEl && targetEl.parentNode === surface) {
+      if (replaceBlockEl) {
+        targetEl.replaceWith(pb);
+        pb.after(nextP);
+      } else {
+        targetEl.after(pb);
+        pb.after(nextP);
+      }
+    } else {
+      surface.appendChild(pb);
+      surface.appendChild(nextP);
+    }
+
+    const r = document.createRange();
+    r.setStart(nextP, 0);
+    r.collapse(true);
+    sel?.removeAllRanges();
+    sel?.addRange(r);
+    setSlashMenu(null);
+    emitBlocksFromDom();
+    requestAnimationFrame(() => {
+      nextP.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
   };
 
   const convertActiveBlockType = (type: BlockType, clearSlash = false) => {
@@ -426,6 +700,11 @@ export function WordCraftEditor({
 
     if (clearSlash && targetEl) {
       targetEl.textContent = '';
+    }
+
+    if (type === 'page_break') {
+      insertPageBreak(clearSlash ? targetEl : null);
+      return;
     }
 
     if (type === 'divider') {
@@ -601,7 +880,13 @@ export function WordCraftEditor({
       }
     }
 
-    // 3. Keyboard formatting shortcuts (Ctrl+B / I / U / Z / Y)
+    // 3. Keyboard shortcuts (Ctrl+Enter page break, Ctrl+B / I / U)
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key === 'Enter') {
+      e.preventDefault();
+      insertPageBreak();
+      return;
+    }
+
     if ((e.ctrlKey || e.metaKey) && !e.altKey) {
       const k = e.key.toLowerCase();
       if (k === 'b') {
@@ -618,6 +903,30 @@ export function WordCraftEditor({
         e.preventDefault();
         applyFormatCommand('underline');
         return;
+      }
+    }
+
+    // Backspace at the start of a block right after a page break deletes the page break
+    if (e.key === 'Backspace') {
+      const surface = editorSurfaceRef.current;
+      const sel = window.getSelection();
+      if (surface && sel && sel.rangeCount > 0 && sel.isCollapsed) {
+        const range = sel.getRangeAt(0);
+        const blockEl = findAncestorBlockEl(range.startContainer, surface);
+        if (
+          blockEl &&
+          blockEl.previousElementSibling?.getAttribute('data-block-type') === 'page_break'
+        ) {
+          const preCaret = document.createRange();
+          preCaret.selectNodeContents(blockEl);
+          preCaret.setEnd(range.startContainer, range.startOffset);
+          if (preCaret.toString().length === 0) {
+            e.preventDefault();
+            blockEl.previousElementSibling.remove();
+            emitBlocksFromDom();
+            return;
+          }
+        }
       }
     }
 
@@ -685,6 +994,15 @@ export function WordCraftEditor({
 
   const handleSurfaceClick = (e: ReactMouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
+    const removeBreakBtn = target.closest('[data-action="remove-page-break"]') as HTMLElement | null;
+    if (removeBreakBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const breakEl = removeBreakBtn.closest('[data-block-type="page_break"]');
+      breakEl?.remove();
+      emitBlocksFromDom();
+      return;
+    }
     const taskEl = target.closest('.wc-task-line') as HTMLElement | null;
     if (taskEl) {
       const rect = taskEl.getBoundingClientRect();
@@ -797,6 +1115,7 @@ export function WordCraftEditor({
       else if (b.type === 'callout') lines.push(`> **Nota:** ${b.content}`);
       else if (b.type === 'code') lines.push('```', b.content, '```');
       else if (b.type === 'divider') lines.push('---');
+      else if (b.type === 'page_break') lines.push('\n<!-- page-break -->\n---');
       else lines.push(b.content);
       lines.push('');
     }
@@ -879,6 +1198,12 @@ export function WordCraftEditor({
         onSelect: () => convertActiveBlockType('callout'),
       },
       {
+        id: 'ctx_page_break',
+        label: 'Quebra de página (Ctrl+Enter)',
+        icon: <SeparatorHorizontal className="w-3.5 h-3.5" />,
+        onSelect: () => insertPageBreak(),
+      },
+      {
         id: 'ctx_wiki',
         label: 'Inserir [[Wiki-Link]]',
         icon: <Link2 className="w-3.5 h-3.5" />,
@@ -928,25 +1253,170 @@ export function WordCraftEditor({
           </AccessibleTooltip>
         </div>
 
-        <div className="flex items-center gap-0.5 pr-1.5 border-r border-[var(--cg-border)]">
+        <div className="flex items-center gap-0.5 pr-1.5 border-r border-[var(--cg-border)] relative">
           <AccessibleTooltip content="Negrito (Ctrl+B)" side="bottom">
-            <button type="button" onClick={() => applyFormatCommand('bold')} aria-label="Negrito" className="p-1.5 rounded hover:bg-white/[0.06] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]">
+            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => applyFormatCommand('bold')} aria-label="Negrito" className="p-1.5 rounded hover:bg-white/[0.06] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]">
               <Bold className="w-3.5 h-3.5" />
             </button>
           </AccessibleTooltip>
           <AccessibleTooltip content="Itálico (Ctrl+I)" side="bottom">
-            <button type="button" onClick={() => applyFormatCommand('italic')} aria-label="Itálico" className="p-1.5 rounded hover:bg-white/[0.06] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]">
+            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => applyFormatCommand('italic')} aria-label="Itálico" className="p-1.5 rounded hover:bg-white/[0.06] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]">
               <Italic className="w-3.5 h-3.5" />
             </button>
           </AccessibleTooltip>
           <AccessibleTooltip content="Sublinhado (Ctrl+U)" side="bottom">
-            <button type="button" onClick={() => applyFormatCommand('underline')} aria-label="Sublinhado" className="p-1.5 rounded hover:bg-white/[0.06] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]">
+            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => applyFormatCommand('underline')} aria-label="Sublinhado" className="p-1.5 rounded hover:bg-white/[0.06] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]">
               <Underline className="w-3.5 h-3.5" />
             </button>
           </AccessibleTooltip>
-          <AccessibleTooltip content="Destacar trecho" side="bottom">
-            <button type="button" onClick={() => applyFormatCommand('hiliteColor', 'rgba(250, 204, 21, 0.35)')} aria-label="Destacar" className="p-1.5 rounded hover:bg-white/[0.06] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]">
-              <Highlighter className="w-3.5 h-3.5" />
+          <AccessibleTooltip content="Tachado" side="bottom">
+            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => applyFormatCommand('strikeThrough')} aria-label="Tachado" className="p-1.5 rounded hover:bg-white/[0.06] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]">
+              <Strikethrough className="w-3.5 h-3.5" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Código inline" side="bottom">
+            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={toggleInlineCode} aria-label="Código inline" className="p-1.5 rounded hover:bg-white/[0.06] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]">
+              <Code className="w-3.5 h-3.5" />
+            </button>
+          </AccessibleTooltip>
+
+          {/* Text Color Popover */}
+          <div className="relative">
+            <AccessibleTooltip content="Cor do texto" side="bottom">
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setTextColorMenuOpen((v) => !v);
+                  setHighlightMenuOpen(false);
+                }}
+                aria-label="Cor do texto"
+                className={`p-1.5 rounded hover:bg-white/[0.06] flex flex-col items-center justify-center ${
+                  textColorMenuOpen ? 'bg-white/[0.08] text-[var(--cg-ink)]' : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                <Baseline className="w-3.5 h-3.5" />
+                <span className="w-3.5 h-0.5 rounded-full -mt-0.5" style={{ backgroundColor: activeTextColor }} />
+              </button>
+            </AccessibleTooltip>
+            {textColorMenuOpen && (
+              <div
+                onMouseDown={(e) => e.preventDefault()}
+                className="fixed md:absolute top-auto md:top-full left-4 md:left-0 mt-1.5 z-40 w-48 p-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] shadow-2xl space-y-2"
+              >
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                  Cor do texto
+                </div>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {TEXT_COLOR_PRESETS.map((c) => (
+                    <button
+                      key={c.value}
+                      type="button"
+                      title={c.label}
+                      aria-label={`Cor ${c.label}`}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setActiveTextColor(c.value);
+                        applyFormatCommand('foreColor', c.value);
+                        setTextColorMenuOpen(false);
+                      }}
+                      className="w-6 h-6 rounded-md border border-white/15 hover:scale-110 transition-transform"
+                      style={{ backgroundColor: c.value }}
+                    />
+                  ))}
+                  <label
+                    title="Cor personalizada"
+                    className="w-6 h-6 rounded-md border border-dashed border-[var(--cg-border)] flex items-center justify-center text-[10px] text-[var(--cg-ink-muted)] cursor-pointer hover:border-[var(--cg-accent)] overflow-hidden"
+                  >
+                    +
+                    <input
+                      type="color"
+                      value={activeTextColor}
+                      onChange={(e) => {
+                        setActiveTextColor(e.target.value);
+                        applyFormatCommand('foreColor', e.target.value);
+                      }}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    applyFormatCommand('removeFormat');
+                    setTextColorMenuOpen(false);
+                  }}
+                  className="w-full py-1 rounded text-[11px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.06]"
+                >
+                  Restaurar cor padrão
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Highlight Color Popover */}
+          <div className="relative">
+            <AccessibleTooltip content="Cor de destaque" side="bottom">
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setHighlightMenuOpen((v) => !v);
+                  setTextColorMenuOpen(false);
+                }}
+                aria-label="Destacar"
+                className={`p-1.5 rounded hover:bg-white/[0.06] ${
+                  highlightMenuOpen ? 'bg-white/[0.08] text-[var(--cg-ink)]' : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                <Highlighter className="w-3.5 h-3.5" />
+              </button>
+            </AccessibleTooltip>
+            {highlightMenuOpen && (
+              <div
+                onMouseDown={(e) => e.preventDefault()}
+                className="fixed md:absolute top-auto md:top-full left-4 md:left-0 mt-1.5 z-40 w-44 p-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] shadow-2xl space-y-2"
+              >
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                  Marca-texto
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {HIGHLIGHT_COLOR_PRESETS.map((h) => (
+                    <button
+                      key={h.label}
+                      type="button"
+                      title={h.label}
+                      aria-label={`Destaque ${h.label}`}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setActiveHighlightColor(h.value);
+                        applyFormatCommand('hiliteColor', h.value);
+                        setHighlightMenuOpen(false);
+                      }}
+                      className="w-6 h-6 rounded-md border border-white/15 hover:scale-110 transition-transform"
+                      style={{ backgroundColor: h.value }}
+                    />
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    applyFormatCommand('hiliteColor', 'transparent');
+                    setHighlightMenuOpen(false);
+                  }}
+                  className="w-full py-1 rounded text-[11px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.06]"
+                >
+                  Sem destaque
+                </button>
+              </div>
+            )}
+          </div>
+
+          <AccessibleTooltip content="Limpar formatação" side="bottom">
+            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={applyClearFormatting} aria-label="Limpar formatação" className="p-1.5 rounded hover:bg-white/[0.06] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]">
+              <RemoveFormatting className="w-3.5 h-3.5" />
             </button>
           </AccessibleTooltip>
         </div>
@@ -980,6 +1450,11 @@ export function WordCraftEditor({
               <ListOrdered className="w-3.5 h-3.5" />
             </button>
           </AccessibleTooltip>
+          <AccessibleTooltip content="Checklist" side="bottom">
+            <button type="button" onClick={() => convertActiveBlockType('task')} aria-label="Checklist" className="p-1.5 rounded hover:bg-white/[0.06] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]">
+              <CheckSquare className="w-3.5 h-3.5" />
+            </button>
+          </AccessibleTooltip>
           <AccessibleTooltip content="Citação" side="bottom">
             <button type="button" onClick={() => convertActiveBlockType('quote')} aria-label="Citação" className="p-1.5 rounded hover:bg-white/[0.06] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]">
               <Quote className="w-3.5 h-3.5" />
@@ -990,6 +1465,11 @@ export function WordCraftEditor({
               <Lightbulb className="w-3.5 h-3.5" />
             </button>
           </AccessibleTooltip>
+          <AccessibleTooltip content="Quebra de página (Ctrl+Enter)" side="bottom">
+            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insertPageBreak()} aria-label="Quebra de página" className="p-1.5 rounded hover:bg-white/[0.06] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]">
+              <SeparatorHorizontal className="w-3.5 h-3.5" />
+            </button>
+          </AccessibleTooltip>
           <AccessibleTooltip content="Inserir [[Wiki-link]]" side="bottom">
             <button type="button" onClick={insertWikiLinkTrigger} aria-label="Inserir Wiki-link" className="p-1.5 rounded hover:bg-white/[0.06] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]">
               <Link2 className="w-3.5 h-3.5" />
@@ -997,7 +1477,7 @@ export function WordCraftEditor({
           </AccessibleTooltip>
         </div>
 
-        {/* Typography & Width */}
+        {/* Typography, Width & Page Format */}
         <div className="flex items-center gap-1 pr-1.5 border-r border-[var(--cg-border)]">
           <select
             aria-label="Fonte"
@@ -1029,6 +1509,37 @@ export function WordCraftEditor({
             <option value="a4">A4</option>
             <option value="largo">Largo</option>
           </select>
+
+          <div
+            className="inline-flex items-center rounded-md border border-[var(--cg-border)] bg-[var(--cg-bg)] p-0.5"
+            role="group"
+            aria-label="Formato do documento"
+          >
+            <button
+              type="button"
+              onClick={() => setLayoutMode('continuo')}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
+                layoutMode === 'continuo'
+                  ? 'bg-[var(--cg-accent)] text-white'
+                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+              }`}
+            >
+              <ScrollText className="w-3 h-3" />
+              <span>Contínuo</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setLayoutMode('pagina')}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
+                layoutMode === 'pagina'
+                  ? 'bg-[var(--cg-accent)] text-white'
+                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+              }`}
+            >
+              <FileText className="w-3 h-3" />
+              <span>Página</span>
+            </button>
+          </div>
         </div>
 
         {/* Utility actions */}
@@ -1237,7 +1748,7 @@ export function WordCraftEditor({
                 type="button"
                 onMouseDown={(e) => {
                   e.preventDefault();
-                  applyFormatCommand('hiliteColor', 'rgba(250, 204, 21, 0.35)');
+                  applyFormatCommand('hiliteColor', activeHighlightColor);
                   setSelectionBar(null);
                 }}
                 aria-label="Destacar seleção"
@@ -1318,45 +1829,87 @@ export function WordCraftEditor({
             </div>
           )}
 
-          {/* Google Docs Paper Sheet */}
+          {/* Document Sheet Container (Continuous vs Fixed-Dimension Paginated Sheets) */}
           <div
-            className={`${pageMaxW} mx-auto rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] shadow-xl px-6 sm:px-14 py-10 min-h-[78vh]`}
+            ref={pageSheetContainerRef}
+            data-layout-mode={layoutMode}
+            style={
+              layoutMode === 'pagina'
+                ? {
+                    minHeight: `${
+                      visualPageCount * pageHeightPx +
+                      Math.max(0, visualPageCount - 1) * PAGE_GAP_PX
+                    }px`,
+                  }
+                : undefined
+            }
+            className={
+              layoutMode === 'pagina'
+                ? `${pageMaxW} mx-auto relative px-6 sm:px-14 pt-10 pb-14`
+                : `${pageMaxW} mx-auto rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] shadow-xl px-6 sm:px-14 py-10 min-h-[78vh]`
+            }
           >
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => onChangeTitle(e.target.value)}
-              placeholder="Título do documento..."
-              aria-label="Título do documento"
-              className={`w-full bg-transparent text-2xl sm:text-3xl font-bold text-[var(--cg-ink)] placeholder:text-[var(--cg-ink-muted)]/40 focus:outline-none mb-1 ${fontCls}`}
-            />
-            {subtitle && (
-              <div className="text-xs text-[var(--cg-ink-muted)] mb-5 pb-3 border-b border-[var(--cg-border)]/60">
-                {subtitle}
+            {layoutMode === 'pagina' && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-0 flex flex-col"
+                style={{ gap: `${PAGE_GAP_PX}px` }}
+              >
+                {Array.from({ length: visualPageCount }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    data-testid={`wordcraft-page-sheet-${idx + 1}`}
+                    style={{ height: `${pageHeightPx}px` }}
+                    className="w-full shrink-0 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] shadow-xl relative overflow-hidden"
+                  >
+                    <div className="absolute bottom-3.5 inset-x-8 sm:inset-x-14 flex items-center justify-between text-[10px] font-mono text-[var(--cg-ink-muted)]/60 border-t border-[var(--cg-border)]/40 pt-2">
+                      <span className="truncate max-w-[60%]">{title || 'Documento'}</span>
+                      <span>
+                        Página {idx + 1} de {visualPageCount}
+                      </span>
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
-            {!subtitle && <div className="mb-5 border-b border-[var(--cg-border)]/40" />}
 
-            {/* Unified Continuous Editable Prose Surface */}
-            <div
-              ref={editorSurfaceRef}
-              contentEditable
-              suppressContentEditableWarning
-              role="textbox"
-              aria-multiline="true"
-              aria-label="Corpo contínuo do documento"
-              data-testid="wordcraft-continuous-editor"
-              onInput={() => {
-                emitBlocksFromDom();
-                inspectCaretAndSelection();
-              }}
-              onKeyDown={handleSurfaceKeyDown}
-              onKeyUp={inspectCaretAndSelection}
-              onMouseUp={inspectCaretAndSelection}
-              onClick={handleSurfaceClick}
-              style={{ fontSize: `${fontSizePx}px`, lineHeight: 1.78 }}
-              className={`wc-continuous-surface outline-none min-h-[55vh] text-[var(--cg-ink)] ${fontCls} [&>p]:mb-3 [&>h1]:text-2xl [&>h1]:font-bold [&>h1]:mt-6 [&>h1]:mb-3 [&>h2]:text-xl [&>h2]:font-semibold [&>h2]:mt-5 [&>h2]:mb-2.5 [&>h3]:text-lg [&>h3]:font-semibold [&>h3]:mt-4 [&>h3]:mb-2 [&>blockquote]:border-l-2 [&>blockquote]:border-[var(--cg-accent)] [&>blockquote]:pl-4 [&>blockquote]:italic [&>blockquote]:text-[var(--cg-ink-muted)] [&>blockquote]:my-3 [&>ul]:list-disc [&>ul]:pl-6 [&>ul]:my-2.5 [&>ol]:list-decimal [&>ol]:pl-6 [&>ol]:my-2.5 [&_.wc-callout]:rounded-lg [&_.wc-callout]:border [&_.wc-callout]:border-[var(--cg-border)] [&_.wc-callout]:bg-[var(--cg-surface-soft)] [&_.wc-callout]:px-3.5 [&_.wc-callout]:py-2.5 [&_.wc-callout]:my-3 [&_.wc-code]:rounded-lg [&_.wc-code]:bg-black/30 [&_.wc-code]:p-3 [&_.wc-code]:font-mono [&_.wc-code]:text-sm [&_.wc-code]:my-3 [&_.wc-divider]:border-t [&_.wc-divider]:border-[var(--cg-border)] [&_.wc-divider]:my-5 [&_.wc-table]:w-full [&_.wc-table]:border-collapse [&_.wc-table]:my-3 [&_.wc-table_th]:border [&_.wc-table_th]:border-[var(--cg-border)] [&_.wc-table_th]:bg-[var(--cg-surface-soft)] [&_.wc-table_th]:px-2.5 [&_.wc-table_th]:py-1.5 [&_.wc-table_td]:border [&_.wc-table_td]:border-[var(--cg-border)] [&_.wc-table_td]:px-2.5 [&_.wc-table_td]:py-1.5 [&_.wc-wikilink]:text-[var(--cg-accent-text)] [&_.wc-wikilink]:font-medium [&_.wc-highlight]:bg-amber-400/30 [&_.wc-highlight]:px-0.5 [&_.wc-highlight]:rounded [&_.wc-task-line]:pl-6 [&_.wc-task-line]:relative [&_.wc-task-line]:my-1.5`}
-            />
+            <div className={layoutMode === 'pagina' ? 'relative z-10' : ''}>
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => onChangeTitle(e.target.value)}
+                placeholder="Título do documento..."
+                aria-label="Título do documento"
+                className={`w-full bg-transparent text-2xl sm:text-3xl font-bold text-[var(--cg-ink)] placeholder:text-[var(--cg-ink-muted)]/40 focus:outline-none mb-1 ${fontCls}`}
+              />
+              {subtitle && (
+                <div className="text-xs text-[var(--cg-ink-muted)] mb-5 pb-3 border-b border-[var(--cg-border)]/60">
+                  {subtitle}
+                </div>
+              )}
+              {!subtitle && <div className="mb-5 border-b border-[var(--cg-border)]/40" />}
+
+              {/* Unified Continuous Editable Prose Surface */}
+              <div
+                ref={editorSurfaceRef}
+                contentEditable
+                suppressContentEditableWarning
+                role="textbox"
+                aria-multiline="true"
+                aria-label="Corpo contínuo do documento"
+                data-testid="wordcraft-continuous-editor"
+                onInput={() => {
+                  emitBlocksFromDom();
+                  inspectCaretAndSelection();
+                }}
+                onKeyDown={handleSurfaceKeyDown}
+                onKeyUp={inspectCaretAndSelection}
+                onMouseUp={inspectCaretAndSelection}
+                onClick={handleSurfaceClick}
+                style={{ fontSize: `${fontSizePx}px`, lineHeight: 1.78 }}
+                className={`wc-continuous-surface outline-none min-h-[55vh] text-[var(--cg-ink)] ${fontCls} [&>p]:mb-3 [&>h1]:text-2xl [&>h1]:font-bold [&>h1]:mt-6 [&>h1]:mb-3 [&>h2]:text-xl [&>h2]:font-semibold [&>h2]:mt-5 [&>h2]:mb-2.5 [&>h3]:text-lg [&>h3]:font-semibold [&>h3]:mt-4 [&>h3]:mb-2 [&>blockquote]:border-l-2 [&>blockquote]:border-[var(--cg-accent)] [&>blockquote]:pl-4 [&>blockquote]:italic [&>blockquote]:text-[var(--cg-ink-muted)] [&>blockquote]:my-3 [&>ul]:list-disc [&>ul]:pl-6 [&>ul]:my-2.5 [&>ol]:list-decimal [&>ol]:pl-6 [&>ol]:my-2.5 [&_.wc-callout]:rounded-lg [&_.wc-callout]:border [&_.wc-callout]:border-[var(--cg-border)] [&_.wc-callout]:bg-[var(--cg-surface-soft)] [&_.wc-callout]:px-3.5 [&_.wc-callout]:py-2.5 [&_.wc-callout]:my-3 [&_.wc-code]:rounded-lg [&_.wc-code]:bg-black/30 [&_.wc-code]:p-3 [&_.wc-code]:font-mono [&_.wc-code]:text-sm [&_.wc-code]:my-3 [&_.wc-inline-code]:rounded [&_.wc-inline-code]:bg-white/10 [&_.wc-inline-code]:px-1.5 [&_.wc-inline-code]:py-0.5 [&_.wc-inline-code]:font-mono [&_.wc-inline-code]:text-[0.88em] [&_.wc-divider]:border-t [&_.wc-divider]:border-[var(--cg-border)] [&_.wc-divider]:my-5 [&_.wc-page-break]:my-4 [&_.wc-page-break]:py-1.5 [&_.wc-page-break]:px-3 [&_.wc-page-break]:rounded-md [&_.wc-page-break]:border [&_.wc-page-break]:border-dashed [&_.wc-page-break]:border-[var(--cg-accent)]/40 [&_.wc-page-break]:bg-[var(--cg-accent-soft)]/40 [&_.wc-page-break]:flex [&_.wc-page-break]:items-center [&_.wc-page-break]:justify-between [&_.wc-page-break]:text-[10px] [&_.wc-page-break]:font-mono [&_.wc-page-break]:uppercase [&_.wc-page-break]:tracking-wider [&_.wc-page-break]:text-[var(--cg-accent-text)] [&_.wc-page-break_button]:opacity-70 [&_.wc-page-break_button]:hover:opacity-100 [&_.wc-page-break_button]:px-1.5 [&_.wc-table]:w-full [&_.wc-table]:border-collapse [&_.wc-table]:my-3 [&_.wc-table_th]:border [&_.wc-table_th]:border-[var(--cg-border)] [&_.wc-table_th]:bg-[var(--cg-surface-soft)] [&_.wc-table_th]:px-2.5 [&_.wc-table_th]:py-1.5 [&_.wc-table_td]:border [&_.wc-table_td]:border-[var(--cg-border)] [&_.wc-table_td]:px-2.5 [&_.wc-table_td]:py-1.5 [&_.wc-wikilink]:text-[var(--cg-accent-text)] [&_.wc-wikilink]:font-medium [&_.wc-highlight]:bg-amber-400/30 [&_.wc-highlight]:px-0.5 [&_.wc-highlight]:rounded [&_.wc-task-line]:pl-6 [&_.wc-task-line]:relative [&_.wc-task-line]:my-1.5`}
+              />
+            </div>
           </div>
         </div>
 
@@ -1533,6 +2086,11 @@ export function WordCraftEditor({
           <span>{stats.words.toLocaleString('pt-BR')} palavras</span>
           <span>{stats.chars.toLocaleString('pt-BR')} car.</span>
           <span>~{stats.readingMinutes} min leitura</span>
+          {layoutMode === 'pagina' && (
+            <span className="text-[var(--cg-accent-text)]">
+              {visualPageCount} {visualPageCount === 1 ? 'página' : 'páginas'}
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-2">

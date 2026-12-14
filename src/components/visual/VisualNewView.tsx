@@ -48,7 +48,7 @@ import type {
 import { countTotalAvatarOptions } from '../../utils/avatarCatalog';
 import { createStudioProject, serializeVectorShapesToSvg } from '../../utils/craftLogic';
 import { generateId } from '../../utils/vaultLogic';
-import { triggerBlobDownload } from '../../store/blobDb';
+import { downloadImageAsWebp } from '../../utils/mediaConvert';
 import {
   computeArtboardFit,
   computePointerZoomPan,
@@ -1007,7 +1007,8 @@ export function VisualNewView({
     renderPixelCanvas(false);
     if (!blob) return;
     if (downloadToo) {
-      triggerBlobDownload(`${activeProj.name}.png`, blob);
+      await downloadImageAsWebp(activeProj.name, canvas);
+      onNotify('Imagem exportada em WebP!');
       return;
     }
     await onSaveImageToGallery({
@@ -1057,16 +1058,16 @@ export function VisualNewView({
       {/* Single Unified Mode & Project Bar */}
       <div className="px-3.5 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)]">
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)]">
             <button
               type="button"
               onClick={() => setMode('pixel')}
               title="Quadro em Pixel (Krita)"
               aria-label="Quadro em Pixel"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                 mode === 'pixel'
-                  ? 'bg-[var(--cg-accent)] text-white'
-                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  ? 'bg-[#EF4444]/18 text-[#EF4444] border border-[#EF4444]/40'
+                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-transparent'
               }`}
             >
               <Brush className="w-3.5 h-3.5" />
@@ -1077,10 +1078,10 @@ export function VisualNewView({
               onClick={() => setMode('vector')}
               title="Quadro em Vetor (SVG)"
               aria-label="Quadro em Vetor"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                 mode === 'vector'
-                  ? 'bg-[var(--cg-accent)] text-white'
-                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  ? 'bg-[#10B981]/18 text-[#10B981] border border-[#10B981]/40'
+                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-transparent'
               }`}
             >
               <PenTool className="w-3.5 h-3.5" />
@@ -1091,10 +1092,10 @@ export function VisualNewView({
               onClick={() => setMode('personagem')}
               title={`Criador de Personagem SVG (${totalAvatarOpts}+ opções)`}
               aria-label={`Personagem (${totalAvatarOpts}+ opções)`}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                 mode === 'personagem'
-                  ? 'bg-[var(--cg-accent)] text-white'
-                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  ? 'bg-[#F59E0B]/18 text-[#F59E0B] border border-[#F59E0B]/40'
+                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-transparent'
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
@@ -1381,18 +1382,18 @@ export function VisualNewView({
                 />
               </div>
 
-              {/* Compact Bottom-Center Artboard Zoom, Fit & Canvas Background Bar */}
-              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2 py-1 rounded-xl bg-[var(--cg-surface)]/95 border border-[var(--cg-border)] shadow-xl text-[11px] font-mono text-[var(--cg-ink-muted)] backdrop-blur-sm">
+              {/* Bottom-Center Zoom & Artboard Capsule */}
+              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 px-2 py-1 rounded-full bg-[var(--bg-surface-elevated)]/95 border border-[var(--border-subtle)] shadow-[var(--shadow-elevated)] text-[11px] font-mono text-[var(--text-secondary)] backdrop-blur-md">
                 <button
                   type="button"
                   onClick={() => setPixelZoom((z) => Math.max(0.2, +(z / 1.15).toFixed(2)))}
                   title="Diminuir zoom"
                   aria-label="Diminuir zoom"
-                  className="p-1 rounded hover:text-white hover:bg-white/[0.06]"
+                  className="w-6 h-6 flex items-center justify-center rounded-full hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] cursor-pointer"
                 >
                   <ZoomOut className="w-3.5 h-3.5" />
                 </button>
-                <span className="px-1 tabular-nums text-[var(--cg-ink)]">
+                <span className="px-1.5 tabular-nums font-medium text-[var(--text-primary)] min-w-[44px] text-center">
                   {Math.round(pixelFit.scale * pixelZoom * 100)}%
                 </span>
                 <button
@@ -1400,24 +1401,25 @@ export function VisualNewView({
                   onClick={() => setPixelZoom((z) => Math.min(6, +(z * 1.15).toFixed(2)))}
                   title="Aumentar zoom"
                   aria-label="Aumentar zoom"
-                  className="p-1 rounded hover:text-white hover:bg-white/[0.06]"
+                  className="w-6 h-6 flex items-center justify-center rounded-full hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] cursor-pointer"
                 >
                   <ZoomIn className="w-3.5 h-3.5" />
                 </button>
+                <div className="w-px h-3.5 bg-[var(--border-subtle)] mx-0.5" />
                 <button
                   type="button"
                   onClick={resetPixelViewport}
                   title="Ajustar à tela (Ctrl+0)"
                   aria-label="Ajustar à tela"
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[10px] font-sans text-[var(--cg-ink)]"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full hover:bg-[var(--hover-tint)] text-[11px] font-sans font-medium text-[var(--text-primary)] cursor-pointer"
                 >
                   <Maximize2 className="w-3 h-3" />
                   <span>Ajustar</span>
                 </button>
-                <span className="hidden sm:inline text-[10px] opacity-65 px-1">
+                <span className="hidden sm:inline text-[10px] tabular-nums opacity-70 px-1">
                   {activeProj.width}×{activeProj.height}
                 </span>
-                <div className="w-px h-3.5 bg-[var(--cg-border)]" />
+                <div className="w-px h-3.5 bg-[var(--border-subtle)]" />
                 <button
                   type="button"
                   onClick={() => {
@@ -1431,7 +1433,7 @@ export function VisualNewView({
                   }}
                   title="Alternar fundo da prancheta (Branco / Escuro / Transparente)"
                   aria-label="Alternar fundo da prancheta"
-                  className="px-1.5 py-0.5 rounded-md border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[10px] font-sans text-[var(--cg-ink)]"
+                  className="px-2 py-0.5 rounded-full hover:bg-[var(--hover-tint)] text-[11px] font-sans font-medium text-[var(--text-primary)] cursor-pointer"
                 >
                   {!activeProj.bgColor || activeProj.bgColor === 'transparent'
                     ? 'Transp.'
@@ -1587,17 +1589,14 @@ export function VisualNewView({
                           ctx.fillStyle = activeProj.bgColor || '#FFFFFF';
                           ctx.fillRect(0, 0, c.width, c.height);
                           drawLayerStack(ctx, animFrames[i], c.width, c.height, { applyWrap: wrapAround });
-                          const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/png'));
-                          if (blob) {
-                            triggerBlobDownload(`${activeProj.name}_frame_${String(i + 1).padStart(2, '0')}.png`, blob);
-                          }
+                          await downloadImageAsWebp(`${activeProj.name}_frame_${String(i + 1).padStart(2, '0')}`, c);
                         }
                         switchToFrame(prevIdx);
-                        onNotify(`Sequência PNG (${animFrames.length} quadros) exportada.`);
+                        onNotify(`Sequência WebP (${animFrames.length} quadros) exportada.`);
                       }}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[var(--cg-border)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
                     >
-                      <Download className="w-3 h-3" /> Sequência PNG
+                      <Download className="w-3 h-3" /> Sequência WebP
                     </button>
                   </div>
                 </div>
@@ -1731,14 +1730,16 @@ export function VisualNewView({
                   max={100}
                   value={brushFlow}
                   onChange={(e) => setBrushFlow(Number(e.target.value))}
-                  className="w-full accent-[var(--cg-accent)]"
+                  onDoubleClick={() => setBrushFlow(85)}
+                  style={{ ['--slider-progress' as string]: `${((brushFlow - 5) / 95) * 100}%` }}
+                  className="odira-range"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="flex justify-between text-[var(--cg-ink-muted)]">
+                <label className="flex justify-between text-[var(--text-secondary)]">
                   <span>Opacidade do Traço</span>
-                  <span className="font-mono">{Math.round(brushOpacity * 100)}%</span>
+                  <span className="font-mono tabular-nums text-[var(--text-primary)]">{Math.round(brushOpacity * 100)}%</span>
                 </label>
                 <input
                   type="range"
@@ -1746,14 +1747,16 @@ export function VisualNewView({
                   max={100}
                   value={Math.round(brushOpacity * 100)}
                   onChange={(e) => setBrushOpacity(Number(e.target.value) / 100)}
-                  className="w-full accent-[var(--cg-accent)]"
+                  onDoubleClick={() => setBrushOpacity(1)}
+                  style={{ ['--slider-progress' as string]: `${((Math.round(brushOpacity * 100) - 10) / 90) * 100}%` }}
+                  className="odira-range"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="flex justify-between text-[var(--cg-ink-muted)]">
+                <label className="flex justify-between text-[var(--text-secondary)]">
                   <span>Estabilizador Krita</span>
-                  <span className="font-mono">{stabilizerPercent}%</span>
+                  <span className="font-mono tabular-nums text-[var(--text-primary)]">{stabilizerPercent}%</span>
                 </label>
                 <input
                   type="range"
@@ -1761,54 +1764,60 @@ export function VisualNewView({
                   max={85}
                   value={stabilizerPercent}
                   onChange={(e) => setStabilizerPercent(Number(e.target.value))}
-                  className="w-full accent-[var(--cg-accent)]"
+                  onDoubleClick={() => setStabilizerPercent(30)}
+                  style={{ ['--slider-progress' as string]: `${(stabilizerPercent / 85) * 100}%` }}
+                  className="odira-range"
                 />
               </div>
 
-              <label className="flex items-center gap-2 cursor-pointer text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]">
+              <label className="flex items-center gap-2 cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
                 <input
                   type="checkbox"
                   checked={smoothingEnabled}
                   onChange={(e) => setSmoothingEnabled(e.target.checked)}
-                  className="rounded border-[var(--cg-border)] accent-[var(--cg-accent)]"
+                  className="rounded border-[var(--border-subtle)] accent-[var(--accent-primary)]"
                 />
                 <span>Suavização Inteligente (Chaikin / Bezier)</span>
               </label>
             </div>
 
-            {/* Color & Palette */}
-            <div className="space-y-2 pt-2 border-t border-[var(--cg-border)]">
-              <div className="font-semibold text-[var(--cg-ink)] flex items-center justify-between">
+            {/* Color & Palette — circular swatches with crisp selection ring */}
+            <div className="space-y-2.5 pt-2.5 border-t border-[var(--border-subtle)]">
+              <div className="font-semibold text-[var(--text-primary)] flex items-center justify-between">
                 <span>Cor & Paleta</span>
-                <span className="font-mono text-[10px] text-[var(--cg-ink-muted)] uppercase">{color}</span>
+                <span className="font-mono tabular-nums text-[10px] text-[var(--text-secondary)] uppercase">{color}</span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5">
                 <input
                   type="color"
                   value={color}
                   onChange={(e) => selectColorWithHistory(e.target.value)}
-                  className="w-9 h-8 rounded cursor-pointer border border-[var(--cg-border)]"
+                  className="w-9 h-9 rounded-full cursor-pointer border-2 border-[var(--border-subtle)] shrink-0 overflow-hidden"
                 />
-                <div className="grid grid-cols-6 gap-1 flex-1">
-                  {KRITA_PALETTE.map((hex) => (
-                    <button
-                      key={hex}
-                      type="button"
-                      onClick={() => selectColorWithHistory(hex)}
-                      className={`h-6 rounded-md border transition-transform ${
-                        color.toLowerCase() === hex.toLowerCase()
-                          ? 'border-white scale-110 shadow-sm'
-                          : 'border-white/20 hover:scale-105'
-                      }`}
-                      style={{ backgroundColor: hex }}
-                    />
-                  ))}
+                <div className="grid grid-cols-6 gap-1.5 flex-1">
+                  {KRITA_PALETTE.map((hex) => {
+                    const selected = color.toLowerCase() === hex.toLowerCase();
+                    return (
+                      <button
+                        key={hex}
+                        type="button"
+                        aria-label={`Cor ${hex}`}
+                        onClick={() => selectColorWithHistory(hex)}
+                        className={`w-6 h-6 rounded-full border transition-transform cursor-pointer ${
+                          selected
+                            ? 'ring-2 ring-[var(--accent-primary)] ring-offset-2 ring-offset-[var(--bg-surface)] scale-110 border-white/80'
+                            : 'border-black/20 dark:border-white/20 hover:scale-110'
+                        }`}
+                        style={{ backgroundColor: hex }}
+                      />
+                    );
+                  })}
                 </div>
               </div>
             </div>
 
-            <div className="space-y-1.5 pt-2 border-t border-[var(--cg-border)]">
-              <label className="flex items-center justify-between text-[var(--cg-ink-muted)]">
+            <div className="space-y-1.5 pt-2.5 border-t border-[var(--border-subtle)]">
+              <label className="flex items-center justify-between text-[var(--text-secondary)]">
                 <span>Fundo da tela</span>
                 <input
                   type="color"
@@ -1816,16 +1825,16 @@ export function VisualNewView({
                   onChange={(e) =>
                     onUpdatePaintProject(activeProj.id, (p) => ({ ...p, bgColor: e.target.value }))
                   }
-                  className="w-7 h-6 rounded cursor-pointer"
+                  className="w-7 h-6 rounded cursor-pointer border border-[var(--border-subtle)]"
                 />
               </label>
             </div>
 
-            {/* Layers Panel */}
-            <div className="pt-2 pb-24 border-t border-[var(--cg-border)] space-y-2">
+            {/* Layers Panel with mini preview thumbnails */}
+            <div className="pt-2.5 pb-6 border-t border-[var(--border-subtle)] space-y-2">
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-[var(--cg-ink)] inline-flex items-center gap-1.5">
-                  <Layers className="w-3.5 h-3.5" /> Camadas ({activeProj.layers.length})
+                <span className="font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-[var(--accent-primary)]" /> Camadas ({activeProj.layers.length})
                 </span>
                 <button
                   type="button"
@@ -1845,7 +1854,7 @@ export function VisualNewView({
                     setActiveLayerId(nl.id);
                   }}
                   title="Adicionar nova camada"
-                  className="p-1 rounded bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[var(--cg-ink)]"
+                  className="w-7 h-7 flex items-center justify-center rounded-lg bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] text-[var(--text-primary)] active:scale-[0.97] transition-all cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                 </button>
@@ -1858,16 +1867,31 @@ export function VisualNewView({
                     <div
                       key={layer.id}
                       onClick={() => setActiveLayerId(layer.id)}
-                      className={`p-2.5 rounded-lg border cursor-pointer space-y-2 transition-all ${
+                      className={`p-2.5 rounded-xl border cursor-pointer space-y-2 transition-all ${
                         isActive
-                          ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] shadow-sm'
-                          : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)]'
+                          ? 'border-[var(--accent-primary)] bg-[var(--cg-accent-soft)] shadow-sm'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/70 hover:border-[var(--accent-primary)]/40'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="truncate font-medium text-[var(--cg-ink)] text-[11px]">
-                          {layer.name}
-                        </span>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-7 h-7 rounded-md border border-[var(--border-subtle)] shrink-0 flex items-center justify-center text-[9px] font-mono tabular-nums text-[var(--text-secondary)]"
+                            style={CHECKERBOARD_STYLE}
+                            title={`${layer.strokes.length} traço(s)`}
+                          >
+                            {layer.strokes.length > 0 ? (
+                              <span className="px-1 rounded bg-black/60 text-white font-semibold">
+                                {layer.strokes.length}
+                              </span>
+                            ) : (
+                              <span className="opacity-45">—</span>
+                            )}
+                          </span>
+                          <span className="truncate font-medium text-[var(--text-primary)] text-[11px]">
+                            {layer.name}
+                          </span>
+                        </div>
                         <div className="flex items-center gap-1 shrink-0">
                           {/* Reorder Up */}
                           {idx > 0 && (

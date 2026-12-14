@@ -522,7 +522,7 @@ export function VfxMotionPanel({
   }, [activeEasing]);
 
   return (
-    <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0 overflow-hidden bg-transparent text-xs">
+    <div className="flex-1 flex flex-col overflow-y-auto pb-20 lg:pb-0 lg:grid lg:grid-cols-12 min-h-0 lg:overflow-hidden bg-transparent text-xs">
       {/* Inline SVG filter for live chromatic aberration preview in VFX stage */}
       <svg className="absolute w-0 h-0 pointer-events-none" aria-hidden="true">
         <defs>
@@ -554,18 +554,18 @@ export function VfxMotionPanel({
       </svg>
 
       {/* Left Preview Stage + Graph Editor + Keyframe Timeline */}
-      <div className="lg:col-span-7 flex flex-col border-r border-[var(--cg-border)] min-h-0 overflow-y-auto p-4 space-y-4">
+      <div className="lg:col-span-7 flex flex-col border-b lg:border-b-0 lg:border-r border-[var(--cg-border)] lg:min-h-0 lg:overflow-y-auto p-3 sm:p-4 space-y-3 sm:space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setPlaying((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white font-medium"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white font-medium shrink-0"
             >
               {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
               <span>{playing ? 'Pausar VFX' : 'Simular Keyframes'}</span>
             </button>
-            <span className="text-[var(--cg-ink-muted)] truncate max-w-[180px]">{clipName}</span>
+            <span className="text-[var(--cg-ink-muted)] truncate max-w-[140px] sm:max-w-[180px]">{clipName}</span>
           </div>
           <div className="flex items-center gap-1">
             {(['16:9', '9:16', '1:1', '21:9'] as const).map((r) => (
@@ -587,7 +587,7 @@ export function VfxMotionPanel({
 
         {/* 2.5D / VFX Live Preview Box */}
         <div
-          className="h-56 rounded-xl border border-[var(--cg-border)] bg-[#0B0F17] flex items-center justify-center overflow-hidden relative"
+          className="h-44 sm:h-56 shrink-0 rounded-xl border border-[var(--cg-border)] bg-[#0B0F17] flex items-center justify-center overflow-hidden relative"
           style={{ perspective: `${perspective}px` }}
         >
           <div
@@ -913,7 +913,7 @@ export function VfxMotionPanel({
       </div>
 
       {/* Right VFX Stack / LUTs / 2.5D / Expressions / Auto-Captions Inspector */}
-      <div className="lg:col-span-5 overflow-y-auto p-4 space-y-4 bg-[var(--cg-surface)]">
+      <div className="lg:col-span-5 lg:overflow-y-auto p-3 sm:p-4 pb-8 lg:pb-4 space-y-4 bg-[var(--cg-surface)]">
         {/* Real-Time VFX Filter Stack (Persisted on Clip & Exported to WebM) */}
         <section className="space-y-2.5">
           <div className="flex items-center justify-between">
@@ -1087,52 +1087,52 @@ export function VfxMotionPanel({
             <Camera className="w-3.5 h-3.5 text-[var(--cg-accent)]" /> Espaço 2.5D &amp; Câmera DOF
           </div>
           <label className="flex items-center justify-between gap-2 text-[var(--cg-ink-muted)]">
-            <span>Rotação X</span>
+            <span className="shrink-0">Rotação X</span>
             <input
               type="range"
               min={-55}
               max={55}
               value={rotX}
               onChange={(e) => setRotX(Number(e.target.value))}
-              className="w-36 accent-[var(--cg-accent)]"
+              className="flex-1 min-w-0 max-w-[170px] accent-[var(--cg-accent)]"
             />
-            <span className="font-mono tabular-nums w-9 text-right">{rotX}°</span>
+            <span className="font-mono tabular-nums w-9 text-right shrink-0">{rotX}°</span>
           </label>
           <label className="flex items-center justify-between gap-2 text-[var(--cg-ink-muted)]">
-            <span>Rotação Y</span>
+            <span className="shrink-0">Rotação Y</span>
             <input
               type="range"
               min={-55}
               max={55}
               value={rotY}
               onChange={(e) => setRotY(Number(e.target.value))}
-              className="w-36 accent-[var(--cg-accent)]"
+              className="flex-1 min-w-0 max-w-[170px] accent-[var(--cg-accent)]"
             />
-            <span className="font-mono tabular-nums w-9 text-right">{rotY}°</span>
+            <span className="font-mono tabular-nums w-9 text-right shrink-0">{rotY}°</span>
           </label>
           <label className="flex items-center justify-between gap-2 text-[var(--cg-ink-muted)]">
-            <span>Perspectiva</span>
+            <span className="shrink-0">Perspectiva</span>
             <input
               type="range"
               min={260}
               max={1400}
               value={perspective}
               onChange={(e) => setPerspective(Number(e.target.value))}
-              className="w-36 accent-[var(--cg-accent)]"
+              className="flex-1 min-w-0 max-w-[170px] accent-[var(--cg-accent)]"
             />
-            <span className="font-mono tabular-nums w-9 text-right">{perspective}</span>
+            <span className="font-mono tabular-nums w-9 text-right shrink-0">{perspective}</span>
           </label>
           <label className="flex items-center justify-between gap-2 text-[var(--cg-ink-muted)]">
-            <span>Desfoque DOF</span>
+            <span className="shrink-0">Desfoque DOF</span>
             <input
               type="range"
               min={0}
               max={10}
               value={dofBlur}
               onChange={(e) => setDofBlur(Number(e.target.value))}
-              className="w-36 accent-[var(--cg-accent)]"
+              className="flex-1 min-w-0 max-w-[170px] accent-[var(--cg-accent)]"
             />
-            <span className="font-mono tabular-nums w-9 text-right">{dofBlur}px</span>
+            <span className="font-mono tabular-nums w-9 text-right shrink-0">{dofBlur}px</span>
           </label>
 
           {/* Preserved Chroma Key & Glow */}
@@ -1154,16 +1154,16 @@ export function VfxMotionPanel({
             />
           </div>
           <label className="flex items-center justify-between gap-2 text-[var(--cg-ink-muted)]">
-            <span>Glow</span>
+            <span className="shrink-0">Glow</span>
             <input
               type="range"
               min={0}
               max={28}
               value={glowAmount}
               onChange={(e) => setGlowAmount(Number(e.target.value))}
-              className="w-36 accent-[var(--cg-accent)]"
+              className="flex-1 min-w-0 max-w-[170px] accent-[var(--cg-accent)]"
             />
-            <span className="font-mono tabular-nums w-9 text-right">{glowAmount}</span>
+            <span className="font-mono tabular-nums w-9 text-right shrink-0">{glowAmount}</span>
           </label>
         </section>
 

@@ -214,7 +214,7 @@ export function FilmCraftView({ onNotify }: FilmCraftViewProps) {
   }, [layers, camX, camY, camZoom, autoPan, vizMode, vizColor, audioActive]);
 
   return (
-    <div className="h-full flex flex-col bg-[var(--cg-bg)] text-[var(--cg-ink)] overflow-hidden">
+    <div className="h-full flex flex-col bg-transparent text-[var(--cg-ink)] overflow-hidden">
       <div className="h-11 sm:h-12 shrink-0 px-2.5 sm:px-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2.5 sm:gap-3 overflow-x-auto no-scrollbar text-[11px]">
         <div className="flex items-center gap-2">
           <Film className="w-4 h-4 text-[var(--cg-accent)]" />
@@ -233,8 +233,8 @@ export function FilmCraftView({ onNotify }: FilmCraftViewProps) {
         </div>
 
         <div className="flex items-center gap-2">
-          <AccessibleTooltip content="Carregar trilha de áudio para reatividade real (AnalyserNode)" side="bottom">
-            <label className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--cg-accent)] text-white font-semibold cursor-pointer">
+          <AccessibleTooltip content="Carregar trilha de áudio para reatividade em tempo real" side="bottom">
+            <label className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--cg-accent)] text-[var(--accent-contrast)] font-semibold cursor-pointer">
               <Upload className="w-3 h-3" /> Áudio
               <input
                 type="file"
@@ -259,17 +259,17 @@ export function FilmCraftView({ onNotify }: FilmCraftViewProps) {
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 flex overflow-hidden">
-        <div className="flex-1 min-w-0 flex items-center justify-center p-4 bg-black/40">
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
+        <div className="min-h-[220px] sm:min-h-[280px] flex-1 min-w-0 flex items-center justify-center p-2.5 sm:p-4 bg-black/40">
           <canvas
             ref={canvasRef}
             width={800}
             height={450}
-            className="max-w-full max-h-full rounded-xl border border-[var(--cg-border)] shadow-2xl"
+            className="max-w-full max-h-[240px] sm:max-h-full rounded-xl border border-[var(--cg-border)] shadow-2xl"
           />
         </div>
 
-        <aside className="w-64 shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] p-3 overflow-y-auto space-y-3 text-xs">
+        <aside className="w-full lg:w-64 shrink-0 border-t lg:border-t-0 lg:border-l border-[var(--cg-border)] bg-[var(--cg-surface)] p-3 lg:overflow-y-auto space-y-3 text-xs">
           <div className="space-y-1.5">
             <div className="flex items-center gap-1 text-[10px] font-bold uppercase text-[var(--cg-ink-muted)]">
               <Camera className="w-3 h-3" /> Câmera 2.5D

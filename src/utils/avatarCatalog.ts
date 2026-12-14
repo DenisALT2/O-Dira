@@ -78,83 +78,93 @@ export const AVATAR_FACE_SHAPES: AvatarOption[] = [
 ];
 
 export const AVATAR_EARS: AvatarOption[] = [
-  { id: 'humano', label: 'Humano' },
-  { id: 'elfo', label: 'Elfo' },
+  { id: 'humano', label: 'Humana' },
+  { id: 'elfo', label: 'Elfo Pontuda' },
   { id: 'elfo_longo', label: 'Alto Elfo' },
-  { id: 'caido', label: 'Elfo Caído' },
-  { id: 'gato', label: 'Gato' },
-  { id: 'lobo', label: 'Lobo' },
+  { id: 'caido', label: 'Elfo Longa Caída' },
+  { id: 'gato', label: 'Felina (Gato)' },
+  { id: 'lince', label: 'Felina (Lince)' },
+  { id: 'lobo', label: 'Canina (Lobo)' },
   { id: 'raposa', label: 'Raposa' },
-  { id: 'coelho', label: 'Coelho' },
+  { id: 'coelho', label: 'Coelho (Em Pé)' },
+  { id: 'coelho_caido', label: 'Coelho (Caída)' },
   { id: 'morcego', label: 'Morcego' },
-  { id: 'draconico', label: 'Dracônico' },
-  { id: 'cibernetico', label: 'Cibernético' },
-  { id: 'oculto', label: 'Oculto' },
+  { id: 'aquatico', label: 'Barbatanas / Sereia' },
+  { id: 'emplumado', label: 'Emplumadas' },
+  { id: 'draconico', label: 'Dracônica' },
+  { id: 'cibernetico', label: 'Cibernética' },
+  { id: 'oculto', label: 'Oculta' },
 ];
 
 export const AVATAR_HAIR_BACK: AvatarOption[] = [
   { id: 'nenhum', label: 'Careca' },
   { id: 'curto', label: 'Curto Clássico' },
   { id: 'undercut', label: 'Undercut' },
-  { id: 'bob', label: 'Bob' },
+  { id: 'bob', label: 'Chanel / Bob Reto' },
   { id: 'ondulado_curto', label: 'Ondulado Curto' },
   { id: 'medio', label: 'Médio' },
   { id: 'mullet', label: 'Mullet' },
-  { id: 'wolfcut', label: 'Wolf Cut' },
-  { id: 'longo_liso', label: 'Longo Liso' },
-  { id: 'longo_camadas', label: 'Em Camadas' },
-  { id: 'longo_ondulado', label: 'Ondulado Longo' },
-  { id: 'cachos', label: 'Cacheado' },
-  { id: 'afro', label: 'Afro Volumoso' },
+  { id: 'wolfcut', label: 'Repicado Wolf Cut' },
+  { id: 'longo_liso', label: 'Liso Longo' },
+  { id: 'longo_camadas', label: 'Longo em Camadas' },
+  { id: 'longo_ondulado', label: 'Ondulado Volumoso' },
+  { id: 'cachos', label: 'Cacheado Definido' },
+  { id: 'afro', label: 'Crespo / Afro Volumoso' },
+  { id: 'afro_puff', label: 'Crespo Afro Puff' },
   { id: 'dreads', label: 'Dreadlocks' },
   { id: 'trancas_box', label: 'Box Braids' },
   { id: 'rabo_alto', label: 'Rabo Alto' },
+  { id: 'rabo_lateral', label: 'Rabo Lateral' },
   { id: 'rabo_baixo', label: 'Rabo Baixo' },
   { id: 'rabo_trancado', label: 'Rabo Trançado' },
-  { id: 'maria_chiquinha', label: 'Duplo Alto' },
+  { id: 'maria_chiquinha', label: 'Maria-Chiquinha' },
   { id: 'coque_alto', label: 'Coque Alto' },
+  { id: 'coque_baguncado', label: 'Coque Bagunçado' },
   { id: 'coques_duplos', label: 'Coques Duplos' },
-  { id: 'tranca_longa', label: 'Trança Lateral' },
+  { id: 'tranca_longa', label: 'Tranças Longas' },
   { id: 'viking', label: 'Trança Viking' },
-  { id: 'espetado', label: 'Espetado' },
+  { id: 'espetado', label: 'Espetado / Rebelde' },
+  { id: 'assimetrico', label: 'Assimétrico' },
 ];
 
 export const AVATAR_HAIR_FRONT: AvatarOption[] = [
   { id: 'nenhum', label: 'Sem Franja' },
   { id: 'buzz', label: 'Raspado' },
   { id: 'penteado_tras', label: 'Para Trás' },
-  { id: 'reta', label: 'Reta' },
+  { id: 'reta', label: 'Reta Clássica' },
   { id: 'cortina', label: 'Cortina' },
   { id: 'lateral_esq', label: 'Lateral Esq.' },
   { id: 'lateral_dir', label: 'Lateral Dir.' },
-  { id: 'desfiada', label: 'Desfiada' },
+  { id: 'desfiada', label: 'Desfiada / Wolf' },
   { id: 'baguncada', label: 'Bagunçada' },
   { id: 'repartida', label: 'Repartida' },
   { id: 'mecha_central', label: 'Mecha Central' },
   { id: 'franja_pluma', label: 'Em Pluma' },
-  { id: 'espetada', label: 'Espetada' },
+  { id: 'espetada', label: 'Espetada Rebelde' },
   { id: 'emo', label: 'Cobrindo Olho' },
   { id: 'topete', label: 'Topete' },
-  { id: 'cachinhos', label: 'Cachinhos' },
+  { id: 'cachinhos', label: 'Cachinhos Definidos' },
   { id: 'dreads_frente', label: 'Dreads Frontais' },
   { id: 'hime', label: 'Hime Cut' },
   { id: 'curta_v', label: 'Em V' },
   { id: 'ondas', label: 'Ondas Suaves' },
   { id: 'arco', label: 'Arqueada' },
-  { id: 'mista', label: 'Assimétrica' },
+  { id: 'mista', label: 'Mechas Assimétricas' },
 ];
 
 export const AVATAR_HAIR_SIDE: AvatarOption[] = [
   { id: 'nenhum', label: 'Nenhum' },
+  { id: 'undercut_raspado', label: 'Undercut Raspado' },
   { id: 'fino', label: 'Mechas Finas' },
   { id: 'longo', label: 'Mechas Longas' },
-  { id: 'desfiado_lat', label: 'Desfiado' },
+  { id: 'desfiado_lat', label: 'Repicado Wolf' },
   { id: 'ondulado_lat', label: 'Ondas Laterais' },
   { id: 'enrolado', label: 'Cachos Laterais' },
+  { id: 'afro_lateral', label: 'Crespo Lateral' },
   { id: 'dreads_lat', label: 'Dreads Laterais' },
   { id: 'hime', label: 'Corte Hime' },
-  { id: 'trancas', label: 'Trancinhas' },
-  { id: 'curto_ponta', label: 'Pontas Curtas' },
+  { id: 'trancas', label: 'Tranças Longas' },
+  { id: 'curto_ponta', label: 'Chanel / Pontas' },
   { id: 'volumoso', label: 'Volumoso' },
   { id: 'aberto', label: 'Aberto' },
   { id: 'assimetrico', label: 'Assimétrico' },
@@ -165,13 +175,26 @@ export const AVATAR_HAIR_SIDE: AvatarOption[] = [
 
 export const AVATAR_HAIR_AHOGE: AvatarOption[] = [
   { id: 'nenhum', label: 'Nenhum' },
-  { id: 'curvo', label: 'Curvo' },
-  { id: 'duplo', label: 'Duplo' },
-  { id: 'coracao', label: 'Coração' },
-  { id: 'raio', label: 'Raio' },
+  { id: 'curvo', label: 'Ahoge Curvo' },
+  { id: 'duplo', label: 'Ahoge Duplo' },
+  { id: 'coracao', label: 'Ahoge Coração' },
+  { id: 'raio', label: 'Ahoge Raio' },
   { id: 'folha', label: 'Broto' },
-  { id: 'espiga', label: 'Espiga' },
+  { id: 'espiga', label: 'Espetado Topo' },
   { id: 'antena', label: 'Fio Solto' },
+  { id: 'coque_baguncado', label: 'Coque Bagunçado' },
+  { id: 'coques_duplos', label: 'Coques Duplos' },
+  { id: 'meio_coque', label: 'Meio-Coque' },
+  { id: 'afro_puff_duplo', label: 'Afro Puff Duplo' },
+  { id: 'tranca_coroa', label: 'Trança Coroa' },
+];
+
+export const AVATAR_HAIR_COLOR_MODES: AvatarOption[] = [
+  { id: 'solido', label: 'Cor Única' },
+  { id: 'mechas_frontais', label: 'Mechas Frontais' },
+  { id: 'ombre', label: 'Pontas Ombré' },
+  { id: 'meio_a_meio', label: 'Meio a Meio' },
+  { id: 'mechas_internas', label: 'Mechas Internas' },
 ];
 
 export const AVATAR_HAIR_STREAKS: AvatarOption[] = [
@@ -181,6 +204,46 @@ export const AVATAR_HAIR_STREAKS: AvatarOption[] = [
   { id: 'frontal_dupla', label: 'Frontal Dupla' },
   { id: 'bicolor', label: 'Meio a Meio' },
   { id: 'grisalho', label: 'Têmporas' },
+];
+
+export const AVATAR_HYBRID_HORNS: AvatarOption[] = [
+  { id: 'nenhum', label: 'Nenhum' },
+  { id: 'chifres_demo', label: 'Demônio Curvos' },
+  { id: 'chifres_oni', label: 'Chifres Retos / Oni' },
+  { id: 'galhada', label: 'Galhada de Cervo' },
+  { id: 'chifres_carneiro', label: 'Carneiro Espiralado' },
+  { id: 'chifres_cristal', label: 'Cristal / Obsidiana' },
+  { id: 'aureola_astral', label: 'Auréola Astral' },
+  { id: 'coroa_metal', label: 'Coroa Metálica' },
+  { id: 'coroa_espinhos', label: 'Coroa de Espinhos' },
+];
+
+export const AVATAR_HYBRID_WINGS: AvatarOption[] = [
+  { id: 'nenhum', label: 'Nenhum' },
+  { id: 'asas_anjo', label: 'Asas Ave / Anjo' },
+  { id: 'asas_corvo', label: 'Asas Negras / Corvo' },
+  { id: 'asas_morcego', label: 'Asas Morcego / Dragão' },
+  { id: 'asas_fada', label: 'Asas Fada Translúcida' },
+  { id: 'asas_inseto', label: 'Asas Inseto / Libélula' },
+  { id: 'gola_plumas', label: 'Gola de Plumas' },
+  { id: 'chamas_etereas', label: 'Chamas Etéreas' },
+];
+
+export const AVATAR_HYBRID_MARKS: AvatarOption[] = [
+  { id: 'nenhum', label: 'Nenhum' },
+  { id: 'terceiro_olho', label: 'Terceiro Olho' },
+  { id: 'olhos_bochecha', label: 'Olhos nas Bochechas' },
+  { id: 'runas_brilho', label: 'Runas Brilhantes' },
+  { id: 'tribal_brilho', label: 'Tribal Luminoso' },
+  { id: 'escamas_sutis', label: 'Escamas Faciais' },
+  { id: 'sardas_estelares', label: 'Sardas Estelares' },
+  { id: 'cicatriz_dupla', label: 'Cicatrizes Marcadas' },
+];
+
+export const AVATAR_HYBRID_FANGS: AvatarOption[] = [
+  { id: 'nenhum', label: 'Sem Presas' },
+  { id: 'presas', label: 'Presas Sutis' },
+  { id: 'caninos_longos', label: 'Caninos Salientes' },
 ];
 
 export const AVATAR_EYES: AvatarOption[] = [
@@ -662,37 +725,33 @@ export const EXPRESSION_PRESETS: Array<{
   },
 ];
 
-export const SKIN_PALETTE = [
+export const SKIN_PALETTE: Array<{ skin: string; shade: string; label?: string; fantasy?: boolean }> = [
   // Realistic undertones (porcelain -> olive -> warm brown -> deep espresso)
-  { skin: '#fcf0e8', shade: '#e2c2b2' },
-  { skin: '#f7dfd0', shade: '#d9b098' },
-  { skin: '#f2cfa9', shade: '#d19b70' },
-  { skin: '#e8bc96', shade: '#c48d65' },
-  { skin: '#dfb186', shade: '#b88255' },
-  { skin: '#d19e73', shade: '#a66f46' },
-  { skin: '#c0875c', shade: '#925b37' },
-  { skin: '#a96f47', shade: '#7b4829' },
-  { skin: '#8d5736', shade: '#63381f' },
-  { skin: '#724227', shade: '#4c2916' },
-  { skin: '#57311d', shade: '#371d10' },
-  { skin: '#3d2215', shade: '#24120a' },
-  // Fantasy & stylized skins
-  { skin: '#d6e3f5', shade: '#9db4d8' },
-  { skin: '#c9e8dc', shade: '#8ab8a8' },
-  { skin: '#dfd8f5', shade: '#a99dd1' },
-  { skin: '#f2d3e2', shade: '#c797b0' },
-  { skin: '#c4ccd6', shade: '#8d99a8' },
-  { skin: '#e08e88', shade: '#ad5855' },
-  { skin: '#4b5568', shade: '#2d3544' },
-  { skin: '#2a303c', shade: '#171b24' },
-  { skin: '#fde68a', shade: '#d4ad55' },
-  { skin: '#bae6fd', shade: '#7dd3fc' },
-  { skin: '#a7f3d0', shade: '#34d399' },
-  { skin: '#ddd6fe', shade: '#a78bfa' },
-  { skin: '#fecdd3', shade: '#fb7185' },
-  { skin: '#fed7aa', shade: '#f97316' },
-  { skin: '#94a3b8', shade: '#475569' },
-  { skin: '#1e293b', shade: '#0f172a' },
+  { skin: '#fcf0e8', shade: '#e2c2b2', label: 'Porcelana' },
+  { skin: '#f7dfd0', shade: '#d9b098', label: 'Marfim' },
+  { skin: '#f2cfa9', shade: '#d19b70', label: 'Pêssego' },
+  { skin: '#e8bc96', shade: '#c48d65', label: 'Mel Claro' },
+  { skin: '#dfb186', shade: '#b88255', label: 'Dourado' },
+  { skin: '#d19e73', shade: '#a66f46', label: 'Oliva Quente' },
+  { skin: '#c0875c', shade: '#925b37', label: 'Bronze' },
+  { skin: '#a96f47', shade: '#7b4829', label: 'Caramelo' },
+  { skin: '#8d5736', shade: '#63381f', label: 'Castanho' },
+  { skin: '#724227', shade: '#4c2916', label: 'Cacau' },
+  { skin: '#57311d', shade: '#371d10', label: 'Ébano Quente' },
+  { skin: '#3d2215', shade: '#24120a', label: 'Espresso' },
+  // Fantasy & mystical skins (Lunar, Azulado, Lilás, Esmeralda, Obsidiana, etc.)
+  { skin: '#edf2fa', shade: '#b8c7e0', label: 'Lunar', fantasy: true },
+  { skin: '#b9daf8', shade: '#78a9dc', label: 'Azulado', fantasy: true },
+  { skin: '#d8ccf6', shade: '#9f8cd6', label: 'Lilás', fantasy: true },
+  { skin: '#a7e8cc', shade: '#5cb892', label: 'Esmeralda', fantasy: true },
+  { skin: '#2a2e3d', shade: '#161926', label: 'Obsidiana', fantasy: true },
+  { skin: '#f2d3e2', shade: '#c797b0', label: 'Rosa Etéreo', fantasy: true },
+  { skin: '#e08e88', shade: '#ad5855', label: 'Carmesim', fantasy: true },
+  { skin: '#fde68a', shade: '#d4ad55', label: 'Solar', fantasy: true },
+  { skin: '#94a3b8', shade: '#475569', label: 'Gárgula', fantasy: true },
+  { skin: '#4b5568', shade: '#2d3544', label: 'Cinza Sombra', fantasy: true },
+  { skin: '#67e8f9', shade: '#0891b2', label: 'Ciano Abissal', fantasy: true },
+  { skin: '#1e293b', shade: '#0f172a', label: 'Noite Profunda', fantasy: true },
 ];
 
 export const HAIR_PALETTE = [
@@ -825,15 +884,41 @@ export function createDefaultAvatarConfig(): CharacterAvatarConfig {
     hairShine: 0.65,
     hairStreak: 'nenhum',
     hairStreakColor: '#93c5fd',
+    hairTop: 'curvo',
+    hairSecondaryColor: '#5ca9d6',
+    hairColorMode: 'ombre',
+    eyebrowScale: 1,
+    mouthTilt: 0,
+    accessoryOffsetY: 0,
+    accessoryScale: 1,
+    accessoryTilt: 0,
+    hybridHorns: 'nenhum',
+    hybridHornsColor: '#d4ad55',
+    hybridWings: 'nenhum',
+    hybridWingsColor: '#f0ede6',
+    hybridMark: 'nenhum',
+    hybridMarkColor: '#7dd3fc',
+    hybridFangs: 'nenhum',
     zoom: 1,
     offsetY: 0,
     flipX: false,
   };
 }
 
-/** Merge any legacy/partial avatar config safely with all current semi-realistic defaults */
+/** Merge any legacy/partial avatar config safely with all current cel-shaded bust defaults */
 export function normalizeAvatarConfig(raw: Partial<CharacterAvatarConfig>): CharacterAvatarConfig {
   const def = createDefaultAvatarConfig();
+  const legacyMode = raw.hairColorMode
+    ? raw.hairColorMode
+    : raw.hairStreak === 'bicolor'
+      ? 'meio_a_meio'
+      : raw.hairStreak === 'frontal_dupla'
+        ? 'mechas_frontais'
+        : raw.hairUseGradient
+          ? 'ombre'
+          : 'solido';
+  const secondary = raw.hairSecondaryColor || raw.hairTipColor || raw.hairStreakColor || def.hairSecondaryColor;
+  const topLayer = raw.hairTop ?? raw.hairAhoge ?? def.hairAhoge;
   return {
     ...def,
     ...raw,
@@ -848,9 +933,14 @@ export function normalizeAvatarConfig(raw: Partial<CharacterAvatarConfig>): Char
     rimLightIntensity: raw.rimLightIntensity ?? 0.5,
     eyeGaze: raw.eyeGaze || 'centro',
     eyebrowTilt: raw.eyebrowTilt ?? 0,
+    eyebrowScale: raw.eyebrowScale ?? 1,
     noseScale: raw.noseScale ?? 1,
     noseOffsetY: raw.noseOffsetY ?? 0,
     mouthScale: raw.mouthScale ?? 1,
+    mouthTilt: raw.mouthTilt ?? 0,
+    accessoryOffsetY: raw.accessoryOffsetY ?? 0,
+    accessoryScale: raw.accessoryScale ?? 1,
+    accessoryTilt: raw.accessoryTilt ?? 0,
     lipIntensity: raw.lipIntensity ?? 0.5,
     facialHair: raw.facialHair || 'nenhum',
     facialHairColor: raw.facialHairColor || raw.hairColor || def.hairColor,
@@ -858,6 +948,18 @@ export function normalizeAvatarConfig(raw: Partial<CharacterAvatarConfig>): Char
     makeupColor: raw.makeupColor || '#241b24',
     makeupIntensity: raw.makeupIntensity ?? 0.5,
     faceDetail: raw.faceDetail || 'nenhum',
+    hairTop: topLayer,
+    hairAhoge: topLayer,
+    hairSecondaryColor: secondary,
+    hairColorMode: legacyMode,
+    hairUseGradient: legacyMode === 'ombre',
+    hybridHorns: raw.hybridHorns || 'nenhum',
+    hybridHornsColor: raw.hybridHornsColor || '#d4ad55',
+    hybridWings: raw.hybridWings || 'nenhum',
+    hybridWingsColor: raw.hybridWingsColor || '#f0ede6',
+    hybridMark: raw.hybridMark || 'nenhum',
+    hybridMarkColor: raw.hybridMarkColor || '#7dd3fc',
+    hybridFangs: raw.hybridFangs || 'nenhum',
     faceDetailColor: raw.faceDetailColor || raw.skinShadeColor || def.skinShadeColor,
     hairShine: raw.hairShine ?? 0.65,
     hairStreak: raw.hairStreak || 'nenhum',
@@ -1468,11 +1570,175 @@ export const AVATAR_STYLE_PRESETS: Array<{
       frame: 'polaroid',
     },
   },
+  {
+    id: 'fada_astral',
+    label: 'Fada Astral',
+    patch: {
+      renderStyle: 'anime_nitido',
+      bodyType: 'esguio',
+      faceShape: 'coracao',
+      skinColor: '#d8ccf6',
+      skinShadeColor: '#9f8cd6',
+      blushColor: '#c084fc',
+      blushIntensity: 0.34,
+      ears: 'caido',
+      hairBack: 'longo_ondulado',
+      hairFront: 'cortina',
+      hairSide: 'ondulado_lat',
+      hairAhoge: 'coques_duplos',
+      hairTop: 'coques_duplos',
+      hairColor: '#4e2d7f',
+      hairSecondaryColor: '#7dd3fc',
+      hairTipColor: '#7dd3fc',
+      hairColorMode: 'ombre',
+      hairUseGradient: true,
+      eyes: 'gacha_estrela',
+      pupil: 'lua',
+      eyeColorLeft: '#22d3ee',
+      eyeColorRight: '#f472b6',
+      heterochromia: true,
+      eyebrows: 'suave',
+      eyebrowColor: '#3b1d68',
+      nose: 'gacha_min',
+      mouth: 'sorriso_suave',
+      mouthColor: '#a855f7',
+      hybridHorns: 'aureola_astral',
+      hybridHornsColor: '#fde68a',
+      hybridWings: 'asas_fada',
+      hybridWingsColor: '#7dd3fc',
+      hybridMark: 'sardas_estelares',
+      hybridMarkColor: '#fde68a',
+      hybridFangs: 'nenhum',
+      outfit: 'mago',
+      outfitColor: '#262b5c',
+      outfitAccent: '#fde68a',
+      collar: 'laco',
+      collarColor: '#7dd3fc',
+      headgear: 'nenhum',
+      backAccessory: 'nenhum',
+      backdrop: 'aurora',
+      backdropColorA: '#130d26',
+      backdropColorB: '#2d1d59',
+      rimLightColor: '#7dd3fc',
+      rimLightIntensity: 0.72,
+      effect: 'brilhos',
+      frame: 'circular',
+    },
+  },
+  {
+    id: 'demonio_obsidiana',
+    label: 'Oni Obsidiana',
+    patch: {
+      renderStyle: 'hq',
+      bodyType: 'atletico',
+      faceShape: 'felino_afiado',
+      skinColor: '#2a2e3d',
+      skinShadeColor: '#161926',
+      blushColor: '#f43f5e',
+      blushIntensity: 0.22,
+      ears: 'morcego',
+      hairBack: 'wolfcut',
+      hairFront: 'desfiada',
+      hairSide: 'desfiado_lat',
+      hairAhoge: 'espiga',
+      hairTop: 'espiga',
+      hairColor: '#efe8dc',
+      hairSecondaryColor: '#e11d48',
+      hairTipColor: '#e11d48',
+      hairColorMode: 'mechas_frontais',
+      eyes: 'felino',
+      pupil: 'fenda_dragao',
+      eyeColorLeft: '#f43f5e',
+      eyeColorRight: '#facc15',
+      heterochromia: true,
+      eyebrows: 'brava',
+      eyebrowColor: '#d5dbe3',
+      nose: 'fino',
+      mouth: 'ladino',
+      mouthColor: '#9f1239',
+      hybridHorns: 'chifres_cristal',
+      hybridHornsColor: '#e11d48',
+      hybridWings: 'chamas_etereas',
+      hybridWingsColor: '#f43f5e',
+      hybridMark: 'terceiro_olho',
+      hybridMarkColor: '#facc15',
+      hybridFangs: 'caninos_longos',
+      outfit: 'jaqueta',
+      outfitColor: '#12151e',
+      outfitAccent: '#e11d48',
+      collar: 'gola_alta',
+      collarColor: '#361217',
+      headgear: 'nenhum',
+      backAccessory: 'nenhum',
+      backdrop: 'lua_cheia',
+      backdropColorA: '#120810',
+      backdropColorB: '#4c1220',
+      rimLightColor: '#fb7185',
+      rimLightIntensity: 0.78,
+      effect: 'brasas',
+      frame: 'carta',
+    },
+  },
+  {
+    id: 'sereia_lunar',
+    label: 'Sereia Lunar',
+    patch: {
+      renderStyle: 'ilustrado',
+      bodyType: 'esguio',
+      faceShape: 'suave',
+      skinColor: '#b9daf8',
+      skinShadeColor: '#78a9dc',
+      blushColor: '#38bdf8',
+      blushIntensity: 0.28,
+      ears: 'aquatico',
+      hairBack: 'longo_liso',
+      hairFront: 'ondas',
+      hairSide: 'longo',
+      hairAhoge: 'tranca_coroa',
+      hairTop: 'tranca_coroa',
+      hairColor: '#14403c',
+      hairSecondaryColor: '#67e8f9',
+      hairTipColor: '#67e8f9',
+      hairColorMode: 'mechas_internas',
+      eyes: 'brilhante',
+      pupil: 'gota',
+      eyeColorLeft: '#22d3ee',
+      eyeColorRight: '#34d399',
+      heterochromia: true,
+      eyebrows: 'arqueada',
+      eyebrowColor: '#14403c',
+      nose: 'suave',
+      mouth: 'sereno_labios',
+      mouthColor: '#0284c7',
+      hybridHorns: 'coroa_metal',
+      hybridHornsColor: '#e2e8f0',
+      hybridWings: 'gola_plumas',
+      hybridWingsColor: '#67e8f9',
+      hybridMark: 'escamas_sutis',
+      hybridMarkColor: '#22d3ee',
+      hybridFangs: 'nenhum',
+      outfit: 'realeza',
+      outfitColor: '#1b496b',
+      outfitAccent: '#67e8f9',
+      collar: 'corrente_capa',
+      collarColor: '#e2e8f0',
+      headgear: 'nenhum',
+      backAccessory: 'nenhum',
+      backdrop: 'estrelas',
+      backdropColorA: '#091526',
+      backdropColorB: '#155e75',
+      rimLightColor: '#67e8f9',
+      rimLightIntensity: 0.68,
+      effect: 'bolhas',
+      frame: 'retrato_ouro',
+    },
+  },
 ];
 
 export type AvatarCategoryKey =
   | 'corpo'
   | 'cabelo'
+  | 'hibrido'
   | 'rosto'
   | 'detalhes'
   | 'roupa'
@@ -1512,11 +1778,10 @@ export function randomizeAvatarConfig(
   const palette = pick(HARMONIOUS_THEMES, rng);
 
   if (should('corpo')) {
-    const tone = pick(SKIN_PALETTE.slice(0, rng() < 0.82 ? 12 : SKIN_PALETTE.length), rng);
+    const tone = pick(SKIN_PALETTE.slice(0, rng() < 0.78 ? 12 : SKIN_PALETTE.length), rng);
     next.pose = pick(AVATAR_POSES, rng).id;
     next.bodyType = pick(AVATAR_BODY_TYPES, rng).id as CharacterAvatarConfig['bodyType'];
     next.faceShape = pick(AVATAR_FACE_SHAPES, rng).id;
-    next.ears = rng() < 0.52 ? 'humano' : pick(AVATAR_EARS.filter((e) => e.id !== 'oculto'), rng).id;
     next.skinColor = tone.skin;
     next.skinShadeColor = tone.shade;
     next.blushIntensity = Number((0.12 + rng() * 0.34).toFixed(2));
@@ -1527,27 +1792,61 @@ export function randomizeAvatarConfig(
 
   if (should('cabelo')) {
     const naturalPool = HAIR_PALETTE.slice(0, 14);
-    const hc = pick(rng() < 0.65 ? naturalPool : HAIR_PALETTE, rng);
+    const hc = pick(rng() < 0.6 ? naturalPool : HAIR_PALETTE, rng);
+    const sec = pick(HAIR_PALETTE, rng);
+    const mode = pick(AVATAR_HAIR_COLOR_MODES, rng).id as NonNullable<CharacterAvatarConfig['hairColorMode']>;
     next.hairBack = pick(AVATAR_HAIR_BACK, rng).id;
     next.hairFront = pick(AVATAR_HAIR_FRONT, rng).id;
-    next.hairSide = pickMaybeNone(AVATAR_HAIR_SIDE, 0.25, rng);
-    next.hairAhoge = pickMaybeNone(AVATAR_HAIR_AHOGE, 0.58, rng);
+    next.hairSide = pickMaybeNone(AVATAR_HAIR_SIDE, 0.22, rng);
+    const topPick = pickMaybeNone(AVATAR_HAIR_AHOGE, 0.45, rng);
+    next.hairAhoge = topPick;
+    next.hairTop = topPick;
     next.hairColor = hc;
-    next.hairTipColor = pick(HAIR_PALETTE, rng);
-    next.hairUseGradient = rng() < 0.45;
+    next.hairTipColor = sec;
+    next.hairSecondaryColor = sec;
+    next.hairColorMode = mode;
+    next.hairUseGradient = mode === 'ombre';
     next.hairStreak = pickMaybeNone(AVATAR_HAIR_STREAKS, 0.72, rng);
-    next.hairStreakColor = pick(HAIR_PALETTE.slice(8), rng);
+    next.hairStreakColor = sec;
     next.eyebrowColor = hc;
     next.facialHairColor = hc;
+  }
+
+  if (should('hibrido')) {
+    const isFantasyRoll = onlyCategory === 'hibrido' || rng() < 0.45;
+    if (isFantasyRoll) {
+      next.ears = pick(AVATAR_EARS.filter((e) => e.id !== 'oculto'), rng).id;
+      next.hybridHorns = pickMaybeNone(AVATAR_HYBRID_HORNS, onlyCategory === 'hibrido' ? 0.15 : 0.55, rng);
+      next.hybridHornsColor = pick(['#d4ad55', '#e2e8f0', '#e11d48', '#22d3ee', '#7246a8', '#3d2215'], rng);
+      next.hybridWings = pickMaybeNone(AVATAR_HYBRID_WINGS, onlyCategory === 'hibrido' ? 0.2 : 0.65, rng);
+      next.hybridWingsColor = pick(['#f0ede6', '#7dd3fc', '#c084fc', '#f43f5e', '#1e293b', '#fde68a'], rng);
+      next.hybridMark = pickMaybeNone(AVATAR_HYBRID_MARKS, onlyCategory === 'hibrido' ? 0.25 : 0.65, rng);
+      next.hybridMarkColor = pick(['#fde68a', '#22d3ee', '#f472b6', '#a855f7', '#34d399', '#e11d48'], rng);
+      next.hybridFangs = pick(AVATAR_HYBRID_FANGS, rng).id as NonNullable<CharacterAvatarConfig['hybridFangs']>;
+      if (onlyCategory === 'hibrido' && rng() < 0.55) {
+        const fantasySkins = SKIN_PALETTE.filter((s) => s.fantasy);
+        if (fantasySkins.length > 0) {
+          const ft = pick(fantasySkins, rng);
+          next.skinColor = ft.skin;
+          next.skinShadeColor = ft.shade;
+        }
+      }
+    } else {
+      next.ears = rng() < 0.65 ? 'humano' : pick(AVATAR_EARS.filter((e) => e.id !== 'oculto'), rng).id;
+      next.hybridHorns = 'nenhum';
+      next.hybridWings = 'nenhum';
+      next.hybridMark = 'nenhum';
+      next.hybridFangs = 'nenhum';
+    }
   }
 
   if (should('rosto')) {
     const realisticEyes = AVATAR_EYES.filter((e) => e.id !== 'redondo' && e.id !== 'fechado');
     next.eyes = pick(realisticEyes, rng).id;
-    next.pupil = rng() < 0.6 ? pick(['padrao', 'brilho'], rng) : pick(AVATAR_PUPILS, rng).id;
+    next.pupil = rng() < 0.52 ? pick(['padrao', 'brilho'], rng) : pick(AVATAR_PUPILS, rng).id;
     next.eyeColorLeft = pick(EYE_PALETTE, rng);
     next.eyeColorRight = pick(EYE_PALETTE, rng);
-    next.heterochromia = rng() < 0.16;
+    next.heterochromia = rng() < 0.22;
     next.eyeGaze = rng() < 0.72 ? 'centro' : (pick(AVATAR_EYE_GAZES, rng).id as CharacterAvatarConfig['eyeGaze']);
     next.eyebrows = pick(AVATAR_EYEBROWS.filter((b) => b.id !== 'nenhuma'), rng).id;
     next.nose = pick(AVATAR_NOSES.filter((n) => n.id !== 'nenhum'), rng).id;
@@ -1580,13 +1879,13 @@ export function randomizeAvatarConfig(
   if (should('acessorios')) {
     next.glasses = pickMaybeNone(AVATAR_GLASSES, 0.68, rng);
     next.glassesColor = pick(['#d4ad55', '#d8dfe8', '#1d2432', '#4f3222', '#7dd3fc'], rng);
-    next.headgear = pickMaybeNone(AVATAR_HEADGEAR, 0.48, rng);
+    next.headgear = pickMaybeNone(AVATAR_HEADGEAR, 0.58, rng);
     next.headgearColor = rng() < 0.55 ? palette.b : palette.a;
     next.earrings = pickMaybeNone(AVATAR_EARRINGS, 0.45, rng);
     next.earringsColor = pick(['#d4ad55', '#d8dfe8', '#d97b8a', '#7dd3fc'], rng);
     next.necklace = pickMaybeNone(AVATAR_NECKLACES, 0.5, rng);
     next.necklaceColor = next.earringsColor;
-    next.backAccessory = pickMaybeNone(AVATAR_BACK_ACCESSORIES, 0.52, rng);
+    next.backAccessory = pickMaybeNone(AVATAR_BACK_ACCESSORIES, 0.62, rng);
     next.backAccessoryColor = rng() < 0.5 ? palette.b : palette.a;
   }
 
@@ -1619,7 +1918,12 @@ export function countTotalAvatarOptions(): number {
     AVATAR_HAIR_FRONT.length +
     AVATAR_HAIR_SIDE.length +
     AVATAR_HAIR_AHOGE.length +
+    AVATAR_HAIR_COLOR_MODES.length +
     AVATAR_HAIR_STREAKS.length +
+    AVATAR_HYBRID_HORNS.length +
+    AVATAR_HYBRID_WINGS.length +
+    AVATAR_HYBRID_MARKS.length +
+    AVATAR_HYBRID_FANGS.length +
     AVATAR_EYES.length +
     AVATAR_PUPILS.length +
     AVATAR_EYEBROWS.length +

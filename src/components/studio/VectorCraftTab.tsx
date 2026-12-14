@@ -83,7 +83,7 @@ import {
 } from '../../utils/studioLogic';
 import { computeArtboardFit, computePointerZoomPan } from '../../utils/visualLogic';
 import { triggerFileDownload } from '../../store/vaultDb';
-import { triggerBlobDownload } from '../../store/blobDb';
+import { downloadImageAsWebp } from '../../utils/mediaConvert';
 import { generateId } from '../../utils/vaultLogic';
 import { useContextMenu, type ContextMenuEntry } from '../ContextMenu';
 
@@ -905,25 +905,24 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
     const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const img = new Image();
-    img.onload = () => {
-      const c = document.createElement('canvas');
-      c.width = project.width;
-      c.height = project.height;
-      const ctx = c.getContext('2d');
-      if (ctx) {
-        ctx.clearRect(0, 0, c.width, c.height);
-        ctx.drawImage(img, 0, 0);
-        c.toBlob((png) => {
-          if (png) {
-            triggerBlobDownload(
-              `${project.name || 'vetor'}${transparent ? '-transparente' : ''}.png`,
-              png
-            );
-          }
-        }, 'image/png');
+    img.onload = async () => {
+      try {
+        const c = document.createElement('canvas');
+        c.width = project.width;
+        c.height = project.height;
+        const ctx = c.getContext('2d');
+        if (ctx) {
+          ctx.clearRect(0, 0, c.width, c.height);
+          ctx.drawImage(img, 0, 0);
+          await downloadImageAsWebp(
+            `${project.name || 'vetor'}${transparent ? '-transparente' : ''}`,
+            c
+          );
+          onNotify(transparent ? 'WebP transparente exportado.' : 'WebP exportado.');
+        }
+      } finally {
+        URL.revokeObjectURL(url);
       }
-      URL.revokeObjectURL(url);
-      onNotify(transparent ? 'PNG transparente exportado.' : 'PNG exportado.');
     };
     img.onerror = () => URL.revokeObjectURL(url);
     img.src = url;
@@ -2177,21 +2176,21 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
           <button
             type="button"
             onClick={() => handleExportPng(true)}
-            title="Exportar PNG com fundo transparente"
+            title="Exportar WebP com fundo transparente"
             className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[#0E1116] border border-[var(--cg-accent)]/50 text-[var(--cg-accent-text)] hover:border-[var(--cg-accent)] font-medium"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>PNG Transp.</span>
+            <span>WebP Transp.</span>
           </button>
         </div>
         <button
           type="button"
           onClick={() => handleExportPng(false)}
-          title="Exportar PNG com cor de fundo"
+          title="Exportar WebP com cor de fundo"
           className="w-full inline-flex items-center justify-center gap-1 py-1 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[11px] text-[var(--cg-ink-muted)] hover:text-white"
         >
           <Download className="w-3 h-3" />
-          <span>PNG com fundo</span>
+          <span>WebP com fundo</span>
         </button>
       </div>
     </div>

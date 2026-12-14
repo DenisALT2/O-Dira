@@ -721,7 +721,7 @@ export function FnfGamePanel({ bestScore, onSaveBest, onNotify }: FnfGamePanelPr
         setGameResult('win');
         if (scoreRef.current > bestScore) {
           onSaveBest(scoreRef.current);
-          onNotify?.(`Novo recorde no O-DIRÃ Funkin': ${scoreRef.current} pts!`);
+          onNotify?.(`Novo recorde em Five Night Fucking Slá: ${scoreRef.current} pts!`);
         }
         return;
       }
@@ -872,7 +872,7 @@ export function FnfGamePanel({ bestScore, onSaveBest, onNotify }: FnfGamePanelPr
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]">
         <div className="flex items-center gap-2 flex-wrap">
           <Music className="w-4 h-4 text-pink-400" />
-          <span className="text-sm font-bold text-[var(--cg-ink)]">O-DIRÃ Funkin&apos;</span>
+          <span className="text-sm font-bold text-[var(--cg-ink)]">Five Night Fucking Slá</span>
           <select
             value={selectedTrackId}
             onChange={(e) => {

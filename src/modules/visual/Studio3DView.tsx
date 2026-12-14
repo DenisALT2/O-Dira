@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { AccessibleTooltip } from '../../components/ui';
 import { playUiSound } from '../../services/uiSoundService';
+import { canvasToWebpBlob, downloadImageAsWebp } from '../../utils/mediaConvert';
 
 export interface IkTargetVec3 {
   x: number;
@@ -450,20 +451,15 @@ export function Studio3DView({ onNotify, onExportSpriteSheet }: Studio3DViewProp
       ctx.drawImage(renderer.domElement, 0, 0, renderer.domElement.width, renderer.domElement.height, i * fw, 0, fw, fh);
     }
 
-    sheet.toBlob((blob) => {
-      if (!blob) return;
+    void (async () => {
       if (onExportSpriteSheet) {
-        onExportSpriteSheet(blob, `odira-spritesheet-${frames}f.png`);
+        const blob = await canvasToWebpBlob(sheet);
+        onExportSpriteSheet(blob, `odira-spritesheet-${frames}f.webp`);
       } else {
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `odira-spritesheet-${frames}f.png`;
-        a.click();
-        URL.revokeObjectURL(url);
+        await downloadImageAsWebp(`odira-spritesheet-${frames}f`, sheet);
       }
-      onNotify?.(`Sprite Sheet (${frames} quadros) exportado para rotoscopia!`);
-    }, 'image/png');
+      onNotify?.(`Sprite Sheet WebP (${frames} quadros) exportado para rotoscopia!`);
+    })();
   }, [cameraAngle, cameraHeight, keyframes.length, onExportSpriteSheet, onNotify]);
 
   const handleRecordWebm = useCallback(() => {
@@ -498,11 +494,11 @@ export function Studio3DView({ onNotify, onExportSpriteSheet }: Studio3DViewProp
   const activeVec = selectedMannequin ? selectedMannequin[activeLimb] : { x: 0, y: 1, z: 0 };
 
   return (
-    <div className="h-full flex flex-col bg-[var(--cg-bg)] text-[var(--cg-ink)] overflow-hidden">
+    <div className="h-full flex flex-col bg-transparent text-[var(--cg-ink)] overflow-hidden">
       {/* Top Toolbar */}
       <div className="h-10 shrink-0 px-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2 overflow-x-auto">
         <div className="flex items-center gap-1.5">
-          <AccessibleTooltip content="Adicionar outro Manequim IK na cena" side="bottom">
+          <AccessibleTooltip content="Adicionar outro manequim articulado na cena" side="bottom">
             <button
               type="button"
               onClick={() => {
@@ -510,7 +506,7 @@ export function Studio3DView({ onNotify, onExportSpriteSheet }: Studio3DViewProp
                 setMannequins((p) => [...p, next]);
                 setSelectedId(next.id);
               }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-[var(--cg-border)] text-[11px]"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bg-surface-elevated)] hover:bg-[var(--hover-tint)] border border-[var(--border-subtle)] text-[11px] transition-colors cursor-pointer"
             >
               <UserPlus className="w-3.5 h-3.5 text-[var(--cg-accent)]" /> +Manequim
             </button>

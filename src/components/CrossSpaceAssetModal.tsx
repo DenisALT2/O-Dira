@@ -59,7 +59,7 @@ export function CrossSpaceAssetModal({
   activeUniverseId,
   defaultCategory = 'visual',
   allowedCategories = ['visual', 'audio', 'text'],
-  title = 'Seletor Unificado do Cofre',
+  title = 'Ativos entre espaços',
   onSelect,
 }: CrossSpaceAssetModalProps) {
   const [category, setCategory] = useState<CrossSpaceAssetCategory>(defaultCategory);
@@ -251,55 +251,57 @@ export function CrossSpaceAssetModal({
       aria-label={title}
     >
       <div
-        className="w-full max-w-3xl max-h-[82vh] flex flex-col rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] shadow-2xl overflow-hidden"
+        className="w-full max-w-3xl max-h-[82vh] flex flex-col rounded-2xl border border-[var(--border-subtle)] odira-surface-elevated odira-popover-enter shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-4 py-3 border-b border-[var(--cg-border)] flex items-center justify-between gap-3">
+        <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
-            <Layers className="w-4 h-4 text-[var(--cg-accent)] shrink-0" />
-            <h2 className="text-sm font-semibold text-[var(--cg-ink)] truncate">{title}</h2>
+            <Layers className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+            <h2 className="text-sm font-semibold text-[var(--text-primary)] truncate">{title}</h2>
           </div>
 
           <div className="flex items-center gap-2">
             {/* Scope Toggle */}
-            <div className="inline-flex rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] p-0.5 text-[11px]">
+            <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] p-0.5 text-[11px]">
               <button
                 type="button"
+                aria-pressed={scope === 'current'}
                 onClick={() => {
                   playUiSound('click');
                   setScope('current');
                 }}
-                className={`px-2.5 py-1 rounded-md transition ${
+                className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
                   scope === 'current'
-                    ? 'bg-[var(--cg-accent)] text-black font-semibold'
-                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] font-semibold'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 Espaço Atual
               </button>
               <button
                 type="button"
+                aria-pressed={scope === 'all'}
                 onClick={() => {
                   playUiSound('click');
                   setScope('all');
                 }}
-                className={`px-2.5 py-1 rounded-md transition ${
+                className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
                   scope === 'all'
-                    ? 'bg-[var(--cg-accent)] text-black font-semibold'
-                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] font-semibold'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 Todos os Espaços
               </button>
             </div>
 
-            <AccessibleTooltip content="Fechar seletor">
+            <AccessibleTooltip content="Fechar seletor de ativos" side="left">
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="Fechar seletor"
-                className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.06]"
+                aria-label="Fechar seletor de ativos"
+                className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -308,7 +310,7 @@ export function CrossSpaceAssetModal({
         </div>
 
         {/* Tabs & Search */}
-        <div className="px-4 py-2.5 border-b border-[var(--cg-border)] flex flex-wrap items-center justify-between gap-2 bg-[var(--cg-bg)]/50">
+        <div className="px-4 py-2.5 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-surface-elevated)]/40">
           <div className="flex items-center gap-1.5">
             {tabs.map((t) => {
               const Icon = t.icon;
@@ -317,14 +319,15 @@ export function CrossSpaceAssetModal({
                 <button
                   key={t.id}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => {
                     playUiSound('click');
                     setCategory(t.id);
                   }}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
                     active
-                      ? 'bg-white/[0.1] text-[var(--cg-ink)] border border-[var(--cg-border)]'
-                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04]'
+                      ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--accent-primary)]/40'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] border border-transparent'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />
@@ -335,21 +338,22 @@ export function CrossSpaceAssetModal({
           </div>
 
           <div className="relative flex-1 min-w-[180px] max-w-xs">
-            <Search className="w-3.5 h-3.5 text-[var(--cg-ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-[var(--text-secondary)] absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filtrar ativos do cofre..."
-              className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-xs text-[var(--cg-ink)] placeholder:text-[var(--cg-ink-muted)] focus:outline-none focus:border-[var(--cg-accent)]"
+              aria-label="Filtrar ativos entre espaços"
+              placeholder="Filtrar ativos..."
+              className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-primary)]"
             />
           </div>
         </div>
 
         {/* Grid */}
-        <div className="flex-1 overflow-y-auto p-4">
+        <div className="flex-1 overflow-y-auto p-4 odira-scroll">
           {filtered.length === 0 ? (
-            <div className="h-44 flex flex-col items-center justify-center text-center text-xs text-[var(--cg-ink-muted)] gap-2">
+            <div className="h-44 flex flex-col items-center justify-center text-center text-xs text-[var(--text-secondary)] gap-2">
               <Sparkles className="w-5 h-5 opacity-60" />
               <span>Nenhum ativo encontrado nesta aba.</span>
             </div>
@@ -364,9 +368,9 @@ export function CrossSpaceAssetModal({
                     onSelect(asset);
                     onClose();
                   }}
-                  className="group text-left p-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-bg)]/70 hover:bg-white/[0.06] hover:border-[var(--cg-accent)]/60 transition flex items-center gap-2.5"
+                  className="group text-left p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/65 hover:bg-[var(--hover-tint)] hover:border-[var(--accent-primary)]/60 transition flex items-center gap-2.5 cursor-pointer"
                 >
-                  <div className="w-11 h-11 rounded-lg bg-white/[0.05] border border-[var(--cg-border)] shrink-0 overflow-hidden flex items-center justify-center">
+                  <div className="w-11 h-11 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] shrink-0 overflow-hidden flex items-center justify-center">
                     {asset.imageUrl ? (
                       <img
                         src={asset.imageUrl}

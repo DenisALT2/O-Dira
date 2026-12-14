@@ -39,7 +39,8 @@ import type {
 } from '../../types/vault';
 import { DEFAULT_PHOTO_ADJUST } from '../../utils/craftLogic';
 import { computeArtboardFit, computePointerZoomPan } from '../../utils/visualLogic';
-import { getBlob, saveBlob, triggerBlobDownload } from '../../store/blobDb';
+import { getBlob, saveBlob } from '../../store/blobDb';
+import { downloadImageAsWebp } from '../../utils/mediaConvert';
 import { generateId } from '../../utils/vaultLogic';
 import { useContextMenu } from '../ContextMenu';
 import { MediaImportModal } from '../MediaImportModal';
@@ -769,19 +770,11 @@ export function PhotoCraftTab({
   );
 
   const handleExport = useCallback(
-    (format: 'png' | 'jpeg') => {
+    async () => {
       const off = document.createElement('canvas');
       drawCanvas(off, project.width, project.height, { isExport: true });
-      off.toBlob(
-        (blob) => {
-          if (blob) {
-            triggerBlobDownload(`${project.name || 'photo'}.${format === 'jpeg' ? 'jpg' : 'png'}`, blob);
-            onNotify(`Exportado em .${format === 'jpeg' ? 'jpg' : 'png'}`);
-          }
-        },
-        format === 'jpeg' ? 'image/jpeg' : 'image/png',
-        0.92
-      );
+      await downloadImageAsWebp(project.name || 'photo', off);
+      onNotify('Exportado em .webp');
     },
     [drawCanvas, onNotify, project.height, project.name, project.width]
   );
@@ -1686,24 +1679,14 @@ export function PhotoCraftTab({
             className="w-7 h-5 bg-transparent border-0 cursor-pointer"
           />
         </label>
-        <div className="grid grid-cols-2 gap-1.5">
-          <button
-            type="button"
-            onClick={() => handleExport('png')}
-            className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white font-medium"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>PNG</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleExport('jpeg')}
-            className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] hover:border-[var(--cg-accent)]"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>JPG</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => void handleExport()}
+          className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white font-medium"
+        >
+          <Download className="w-3.5 h-3.5" />
+          <span>Baixar WebP</span>
+        </button>
       </div>
     </div>
   );
@@ -2099,16 +2082,10 @@ export function PhotoCraftTab({
                   },
                   { type: 'divider', id: 'd2' },
                   {
-                    id: 'png',
-                    label: 'Baixar PNG',
+                    id: 'webp',
+                    label: 'Baixar WebP',
                     icon: <Download className="w-3.5 h-3.5" />,
-                    onSelect: () => handleExport('png'),
-                  },
-                  {
-                    id: 'jpg',
-                    label: 'Baixar JPG',
-                    icon: <Download className="w-3.5 h-3.5" />,
-                    onSelect: () => handleExport('jpeg'),
+                    onSelect: () => void handleExport(),
                   },
                 ],
                 'PhotoCraft'

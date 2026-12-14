@@ -91,7 +91,7 @@ export function PdfEditorOverlay({
   const [fontSize, setFontSize] = useState(14);
   const [strokeWidth, setStrokeWidth] = useState(2.5);
   const [stampText, setStampText] = useState(STAMP_PRESETS[0]);
-  const [zoom, setZoom] = useState(1.1);
+  const [zoom, setZoom] = useState(1);
   const [pagesDrawer, setPagesDrawer] = useState(true);
   const [saving, setSaving] = useState(false);
 

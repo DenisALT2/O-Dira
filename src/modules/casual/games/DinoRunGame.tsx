@@ -617,21 +617,70 @@ export function DinoRunPanel({
         ctx.fill();
       }
 
-      // Parallax Layer 3A: Far Mountains
-      ctx.fillStyle = nightFactor > 0.5 ? 'rgba(15, 23, 42, 0.65)' : 'rgba(15, 23, 42, 0.24)';
-      for (let mx = -farMountainOffset; mx < W + 280; mx += 280) {
+      // Parallax Layer 3A: Biome-Specific Far Backdrop (Mountains / Neon Spires / Ringed Planet)
+      if (curBiome === 'espaco') {
+        // Distant ringed exoplanet in Space biome
+        ctx.save();
+        const px = 180;
+        const py = 74;
+        const pGrad = ctx.createRadialGradient(px - 8, py - 8, 4, px, py, 24);
+        pGrad.addColorStop(0, '#C4B5FD');
+        pGrad.addColorStop(0.6, '#6366F1');
+        pGrad.addColorStop(1, '#1E1B4B');
+        ctx.fillStyle = pGrad;
         ctx.beginPath();
-        ctx.moveTo(mx, GROUND_Y);
-        ctx.lineTo(mx + 85, 134);
-        ctx.lineTo(mx + 150, 168);
-        ctx.lineTo(mx + 210, 144);
-        ctx.lineTo(mx + 280, GROUND_Y);
-        ctx.closePath();
+        ctx.arc(px, py, 22, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = 'rgba(196, 181, 253, 0.55)';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.ellipse(px, py + 2, 38, 8, -0.22, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      } else if (curBiome === 'floresta_neon') {
+        // Glowing cyber-flora spires
+        for (let mx = -farMountainOffset; mx < W + 280; mx += 280) {
+          ctx.fillStyle = 'rgba(6, 78, 59, 0.55)';
+          ctx.beginPath();
+          ctx.moveTo(mx, GROUND_Y);
+          ctx.lineTo(mx + 60, 140);
+          ctx.lineTo(mx + 120, GROUND_Y);
+          ctx.lineTo(mx + 175, 118);
+          ctx.lineTo(mx + 235, GROUND_Y);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(52, 211, 153, 0.45)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(mx + 60, 140);
+          ctx.lineTo(mx + 60, GROUND_Y);
+          ctx.moveTo(mx + 175, 118);
+          ctx.lineTo(mx + 175, GROUND_Y);
+          ctx.stroke();
+        }
+      } else {
+        ctx.fillStyle = nightFactor > 0.5 ? 'rgba(15, 23, 42, 0.65)' : 'rgba(15, 23, 42, 0.24)';
+        for (let mx = -farMountainOffset; mx < W + 280; mx += 280) {
+          ctx.beginPath();
+          ctx.moveTo(mx, GROUND_Y);
+          ctx.lineTo(mx + 85, 134);
+          ctx.lineTo(mx + 150, 168);
+          ctx.lineTo(mx + 210, 144);
+          ctx.lineTo(mx + 280, GROUND_Y);
+          ctx.closePath();
+          ctx.fill();
+        }
       }
 
       // Parallax Layer 3B: Near Rolling Dunes / Mesas
-      ctx.fillStyle = nightFactor > 0.5 ? 'rgba(30, 41, 59, 0.72)' : 'rgba(30, 41, 59, 0.38)';
+      ctx.fillStyle =
+        curBiome === 'floresta_neon'
+          ? 'rgba(4, 47, 46, 0.68)'
+          : curBiome === 'espaco'
+            ? 'rgba(30, 27, 75, 0.58)'
+            : nightFactor > 0.5
+              ? 'rgba(30, 41, 59, 0.72)'
+              : 'rgba(30, 41, 59, 0.38)';
       for (let hx = -nearHillOffset; hx < W + 220; hx += 220) {
         ctx.beginPath();
         ctx.moveTo(hx, GROUND_Y);
@@ -641,18 +690,18 @@ export function DinoRunPanel({
         ctx.fill();
       }
 
-      // Parallax Layer 4: Desert Track
-      ctx.fillStyle = '#1E293B';
+      // Parallax Layer 4: Biome-Aware Track Surface
+      ctx.fillStyle = curBiome === 'floresta_neon' ? '#0C2522' : curBiome === 'espaco' ? '#1E1B3A' : '#1E293B';
       ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
-      ctx.fillStyle = '#64748B';
+      ctx.fillStyle = curBiome === 'floresta_neon' ? '#10B981' : curBiome === 'espaco' ? '#818CF8' : '#64748B';
       ctx.fillRect(0, GROUND_Y, W, 3);
-      ctx.fillStyle = '#334155';
+      ctx.fillStyle = curBiome === 'floresta_neon' ? '#115E59' : curBiome === 'espaco' ? '#312E81' : '#334155';
       for (let gx = -groundOffset; gx < W + 48; gx += 48) {
         ctx.fillRect(gx, GROUND_Y + 12, 18, 3);
         ctx.fillRect(gx + 24, GROUND_Y + 26, 9, 2.5);
       }
 
-      // Pickups (Golden Feather, Shield, Magnet)
+      // Pickups (Golden Star, Shield Crest, U-Magnet) drawn as crisp Canvas 2D vector emblems
       for (const pk of pickups) {
         ctx.save();
         ctx.translate(pk.x, pk.y + Math.sin(now / 150) * 4);
@@ -667,17 +716,51 @@ export function DinoRunPanel({
         ctx.arc(0, 0, 15, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.fillStyle =
-          pk.kind === 'shield' ? '#38BDF8' : pk.kind === 'magnet' ? '#F472B6' : '#FACC15';
+        const mainCol = pk.kind === 'shield' ? '#38BDF8' : pk.kind === 'magnet' ? '#F472B6' : '#FACC15';
+        ctx.fillStyle = '#0F172AE6';
+        ctx.strokeStyle = mainCol;
+        ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(0, 0, 10.5, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
 
-        ctx.fillStyle = '#0F172A';
-        ctx.font = 'bold 11px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(pk.kind === 'shield' ? 'S' : pk.kind === 'magnet' ? 'U' : '★', 0, 1);
+        if (pk.kind === 'shield') {
+          ctx.fillStyle = '#BAE6FD';
+          ctx.beginPath();
+          ctx.moveTo(0, -6);
+          ctx.lineTo(5, -3.5);
+          ctx.lineTo(4.2, 2);
+          ctx.lineTo(0, 6);
+          ctx.lineTo(-4.2, 2);
+          ctx.lineTo(-5, -3.5);
+          ctx.closePath();
+          ctx.fill();
+        } else if (pk.kind === 'magnet') {
+          ctx.strokeStyle = '#FBCFE8';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.arc(0, -0.5, 4.2, 0, Math.PI, false);
+          ctx.moveTo(-4.2, -0.5);
+          ctx.lineTo(-4.2, -4.5);
+          ctx.moveTo(4.2, -0.5);
+          ctx.lineTo(4.2, -4.5);
+          ctx.stroke();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(-5.4, -5.4, 2.4, 1.8);
+          ctx.fillRect(3.0, -5.4, 2.4, 1.8);
+        } else {
+          ctx.fillStyle = '#FEF08A';
+          ctx.beginPath();
+          for (let i = 0; i < 10; i++) {
+            const rad = i % 2 === 0 ? 6.2 : 2.8;
+            const ang = (i * Math.PI) / 5 - Math.PI / 2;
+            if (i === 0) ctx.moveTo(Math.cos(ang) * rad, Math.sin(ang) * rad);
+            else ctx.lineTo(Math.cos(ang) * rad, Math.sin(ang) * rad);
+          }
+          ctx.closePath();
+          ctx.fill();
+        }
         ctx.restore();
       }
 
@@ -1025,14 +1108,115 @@ export function DinoRunPanel({
 
       if (bossTimer > 0) {
         ctx.save();
-        const bxPos = W - 86;
-        const byPos = 84 + Math.sin(now * 0.005) * 10;
-        ctx.font = '48px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(bossType === 'mecha_rex' ? '🤖' : '☄️', bxPos, byPos);
+        const bxPos = W - 82;
+        const byPos = 86 + Math.sin(now * 0.005) * 9;
+        ctx.translate(bxPos, byPos);
+
+        if (bossType === 'mecha_rex') {
+          // Handcrafted Procedural Canvas 2D Armored Mecha-Rex Drone Boss
+          const hoverFlame = 12 + Math.sin(now * 0.025) * 4;
+          ctx.fillStyle = 'rgba(251, 146, 60, 0.78)';
+          ctx.beginPath();
+          ctx.moveTo(16, 4);
+          ctx.lineTo(28 + hoverFlame, 10);
+          ctx.lineTo(16, 16);
+          ctx.closePath();
+          ctx.fill();
+
+          const armorGrad = ctx.createLinearGradient(-26, -24, 22, 22);
+          armorGrad.addColorStop(0, '#94A3B8');
+          armorGrad.addColorStop(0.5, '#475569');
+          armorGrad.addColorStop(1, '#1E293B');
+          ctx.fillStyle = armorGrad;
+          ctx.strokeStyle = '#0F172A';
+          ctx.lineWidth = 2;
+          // Cranium + Snout
+          ctx.beginPath();
+          ctx.roundRect(-28, -20, 48, 26, [8, 10, 4, 6]);
+          ctx.fill();
+          ctx.stroke();
+          // Lower armored jaw
+          ctx.beginPath();
+          ctx.roundRect(-24, 6, 36, 11, [3, 4, 6, 6]);
+          ctx.fill();
+          ctx.stroke();
+          // Metallic fangs
+          ctx.fillStyle = '#E2E8F0';
+          for (let tx = -20; tx <= 2; tx += 7) {
+            ctx.beginPath();
+            ctx.moveTo(tx, 6);
+            ctx.lineTo(tx + 3, 12);
+            ctx.lineTo(tx + 6, 6);
+            ctx.closePath();
+            ctx.fill();
+          }
+          // Glowing crimson visor eye
+          ctx.fillStyle = '#F43F5E';
+          ctx.beginPath();
+          ctx.roundRect(-22, -13, 18, 7, 3);
+          ctx.fill();
+          ctx.fillStyle = '#FFE4E6';
+          ctx.fillRect(-19, -11, 8, 2.5);
+          // Sensor antenna
+          ctx.strokeStyle = '#CBD5E1';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(10, -20);
+          ctx.lineTo(16, -30);
+          ctx.stroke();
+          ctx.fillStyle = '#FB7185';
+          ctx.beginPath();
+          ctx.arc(16, -31, 3, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          // Handcrafted Procedural Canvas 2D Flaming Meteor Cluster Boss
+          const tailGrad = ctx.createLinearGradient(-24, 0, 46, -24);
+          tailGrad.addColorStop(0, 'rgba(253, 224, 71, 0.92)');
+          tailGrad.addColorStop(0.5, 'rgba(249, 115, 22, 0.65)');
+          tailGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+          ctx.fillStyle = tailGrad;
+          ctx.beginPath();
+          ctx.moveTo(-18, -14);
+          ctx.lineTo(48, -28);
+          ctx.lineTo(36, 4);
+          ctx.lineTo(-14, 18);
+          ctx.closePath();
+          ctx.fill();
+
+          const rockGrad = ctx.createRadialGradient(-8, -6, 3, 0, 0, 22);
+          rockGrad.addColorStop(0, '#FDE047');
+          rockGrad.addColorStop(0.45, '#EA580C');
+          rockGrad.addColorStop(1, '#451A03');
+          ctx.fillStyle = rockGrad;
+          ctx.strokeStyle = '#F97316';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(-22, -4);
+          ctx.lineTo(-14, -19);
+          ctx.lineTo(4, -21);
+          ctx.lineTo(19, -10);
+          ctx.lineTo(16, 12);
+          ctx.lineTo(-3, 20);
+          ctx.lineTo(-19, 13);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          // Glowing magma cracks
+          ctx.strokeStyle = '#FEF08A';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(-10, -8);
+          ctx.lineTo(2, 0);
+          ctx.lineTo(-4, 11);
+          ctx.moveTo(2, 0);
+          ctx.lineTo(11, -5);
+          ctx.stroke();
+        }
+
         ctx.font = 'bold 10px monospace';
         ctx.fillStyle = '#FB7185';
-        ctx.fillText(bossType === 'mecha_rex' ? 'MECHA-REX' : 'METEOROS', bxPos, byPos + 18);
+        ctx.textAlign = 'center';
+        ctx.fillText(bossType === 'mecha_rex' ? 'MECHA-REX' : 'METEOROS', 0, 34);
         ctx.restore();
       }
 
@@ -1048,7 +1232,7 @@ export function DinoRunPanel({
           ctx.font = 'bold 11px sans-serif';
           ctx.fillStyle = '#FFE4E6';
           ctx.textAlign = 'left';
-          ctx.fillText(ba.lane === 'high' ? '⚠️ ABAIXE! (↓)' : '⚠️ PULE! (↑)', 16, laneY + 15);
+          ctx.fillText(ba.lane === 'high' ? 'ABAIXE! (↓)' : 'PULE! (↑)', 16, laneY + 15);
         } else {
           ctx.fillStyle = 'rgba(244, 63, 94, 0.85)';
           ctx.fillRect(0, laneY + 3, W, 16);
@@ -1131,7 +1315,7 @@ export function DinoRunPanel({
           <div className="absolute inset-0 flex items-center justify-center bg-black/72 p-4">
             <div className="rounded-2xl bg-[#111827] border border-amber-400/35 px-7 py-5 text-center shadow-2xl">
               <h3 className="text-xl font-black text-white">
-                {phase === 'gameover' ? `FIM DA CORRIDA · ${score} PTS` : 'DINO RUN TURBO'}
+                {phase === 'gameover' ? `FIM DA CORRIDA · ${score} PTS` : 'JURASSIR: PROJETO VERÃO'}
               </h3>
               <p className="mt-1 text-xs text-zinc-300">
                 Paralaxe dia/noite com estrelas, pterodáctilos, Escudo Protetor e Ímã de Pontos!

@@ -161,7 +161,7 @@ export function VisualEditView({
   const [adjSepia, setAdjSepia] = useState(0);
   const [layerShadow, setLayerShadow] = useState(0);
   const [layerStroke, setLayerStroke] = useState(0);
-  const [exportFmt, setExportFmt] = useState<'png' | 'jpeg' | 'webp' | 'svg' | 'json' | 'pdf'>('png');
+  const [exportFmt, setExportFmt] = useState<'png' | 'jpeg' | 'webp' | 'svg' | 'json' | 'pdf'>('webp');
   const fileRef = useRef<HTMLInputElement>(null);
 
   const nonDestructiveFilterCss = useMemo(() => {
@@ -378,13 +378,13 @@ export function VisualEditView({
           <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[11px]">
             {formatMode === 'vector' ? (
               <>
-                <FileCode2 className="w-3.5 h-3.5 text-[#34D399]" />
-                <span className="text-[#34D399] font-medium">SVG / VetorCraft ativo</span>
+                <FileCode2 className="w-3.5 h-3.5 text-[#EF4444]" />
+                <span className="text-[#EF4444] font-medium">SVG / VetorCraft ativo</span>
               </>
             ) : (
               <>
-                <ImageIcon className="w-3.5 h-3.5 text-[#60A5FA]" />
-                <span className="text-[#60A5FA] font-medium">Imagem Raster (PhotoCraft)</span>
+                <ImageIcon className="w-3.5 h-3.5 text-[#F87171]" />
+                <span className="text-[#F87171] font-medium">Imagem Raster (PhotoCraft)</span>
                 <span className="inline-flex items-center gap-1 text-[var(--cg-ink-muted)] pl-1 border-l border-[var(--cg-border)]">
                   <Lock className="w-3 h-3" /> Vetor/SVG desabilitado
                 </span>

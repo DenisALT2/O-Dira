@@ -320,6 +320,9 @@ function migrateVaultIfNeeded(record: VaultDatabase): { vault: VaultDatabase; ch
     whiteboards: (record.whiteboards || []).filter((b) => keptIds.has(b.universeId)),
     standaloneTasks: (record.standaloneTasks || []).filter((t) => keptIds.has(t.universeId)),
     inboxItems: (record.inboxItems || []).filter((i) => keptIds.has(i.universeId)),
+    quickNotes: Array.isArray(record.quickNotes)
+      ? record.quickNotes.filter((q) => !q.universeId || keptIds.has(q.universeId))
+      : [],
     visualData: record.visualData || {},
     musicData: record.musicData || {},
     casualData: record.casualData || {},

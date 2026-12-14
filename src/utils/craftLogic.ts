@@ -170,7 +170,7 @@ export function createStudioProject(
     aspect,
     width: dim.width,
     height: dim.height,
-    activeTab: 'photo',
+    activeTab: 'inicio',
     bgColor: '#121720',
     photoAdjust: { ...DEFAULT_PHOTO_ADJUST },
     photoOverlays: [],
@@ -387,7 +387,9 @@ export function buildWordDocumentXml(title: string, blocks: NoteBlock[]): string
 
   for (const b of blocks) {
     const clean = (b.content || '').replace(/\*\*(.*?)\*\*/g, '$1').replace(/\*(.*?)\*/g, '$1');
-    if (b.type === 'divider') {
+    if (b.type === 'page_break') {
+      paras.push(`<w:p><w:r><w:br w:type="page"/></w:r></w:p>`);
+    } else if (b.type === 'divider') {
       paras.push(
         `<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="CCCCCC"/></w:pBdr></w:pPr></w:p>`
       );
@@ -503,6 +505,7 @@ export function buildWordDocumentHtml(title: string, blocks: NoteBlock[]): strin
       if (b.type === 'task') return `<p>${b.checked ? '☑' : '☐'} ${c}</p>`;
       if (b.type === 'code') return `<pre><code>${c}</code></pre>`;
       if (b.type === 'divider') return `<hr/>`;
+      if (b.type === 'page_break') return `<hr style="page-break-after:always;border:none;border-top:1px dashed #cbd5e1;margin:28px 0;"/>`;
       if (b.type === 'table' && b.tableData) {
         const rows = b.tableData
           .map((r, i) => `<tr>${r.map((cell) => (i === 0 ? `<th>${esc(cell)}</th>` : `<td>${esc(cell)}</td>`)).join('')}</tr>`)

@@ -1,5 +1,6 @@
 import { AlertTriangle, CloudDownload, GitMerge, HardDriveUpload, X } from 'lucide-react';
 import type { DriveVaultRevisionMeta } from '../services/driveService';
+import { AccessibleTooltip } from './ui';
 
 export interface DriveConflictModalProps {
   open: boolean;
@@ -40,30 +41,32 @@ export function DriveConflictModal({
       aria-labelledby="drive-conflict-title"
       className="fixed inset-0 z-[120] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
     >
-      <div className="w-full max-w-lg rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] shadow-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--cg-border)]">
+      <div className="w-full max-w-lg rounded-2xl odira-surface-elevated odira-popover-enter border border-[var(--border-subtle)] shadow-2xl overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--border-subtle)]">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-amber-300">
+            <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-amber-500 dark:text-amber-300">
               <AlertTriangle className="w-4.5 h-4.5" />
             </div>
             <div>
-              <h2 id="drive-conflict-title" className="text-sm font-semibold text-[var(--cg-ink)]">
+              <h2 id="drive-conflict-title" className="text-sm font-semibold text-[var(--text-primary)]">
                 Conflito detectado no Google Drive
               </h2>
-              <p className="text-[11px] text-[var(--cg-ink-muted)]">
-                A sobrescrita automática foi abortada para proteger seus dados.
+              <p className="text-[11px] text-[var(--text-secondary)]">
+                A sobrescrita automática foi pausada para proteger seus dados.
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={busy}
-            aria-label="Fechar"
-            className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.06]"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <AccessibleTooltip content="Fechar janela de conflito" side="left">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={busy}
+              aria-label="Fechar janela de conflito"
+              className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] transition-colors cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
         </div>
 
         <div className="p-5 space-y-4 text-xs text-[var(--cg-ink-muted)]">
@@ -94,7 +97,7 @@ export function DriveConflictModal({
               type="button"
               disabled={busy}
               onClick={onMerge}
-              className="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white font-medium transition disabled:opacity-50 text-left"
+              className="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--cg-accent-hover)] text-[var(--accent-contrast)] font-medium transition disabled:opacity-50 text-left cursor-pointer"
             >
               <GitMerge className="w-4 h-4 shrink-0" />
               <div>

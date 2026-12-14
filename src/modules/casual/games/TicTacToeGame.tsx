@@ -511,7 +511,7 @@ export function TicTacToePanel({ wins, onWin }: { wins: number; onWin: () => voi
       <div className="w-full max-w-md rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] p-4 shadow-xl">
         <div className="flex items-center justify-between gap-2 mb-2.5">
           <div>
-            <h3 className="text-base font-bold text-[var(--cg-ink)]">Jogo da Velha</h3>
+            <h3 className="text-base font-bold text-[var(--cg-ink)]">Asilo</h3>
             <p className="text-[11px] text-[var(--cg-ink-muted)]">
               {variant === 'ultimate'
                 ? 'Ultimate 9×9: jogue no sub-tabuleiro indicado pela última jogada'
@@ -529,7 +529,7 @@ export function TicTacToePanel({ wins, onWin }: { wins: number; onWin: () => voi
 
         {/* Variant & Grid Controls */}
         <div className="flex flex-wrap items-center gap-1.5 mb-2">
-          <AccessibleTooltip content="Jogo da Velha clássico 3×3 ou 4×4">
+          <AccessibleTooltip content="Asilo clássico 3×3 ou 4×4">
             <button
               type="button"
               onClick={() => {

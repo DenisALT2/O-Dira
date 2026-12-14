@@ -42,7 +42,6 @@ interface StudiesHubViewProps {
   onCreateStudyDocForProfessor: (prof: ProfessorProfile) => void;
   onOpenCalendar: () => void;
   externalCreateTrigger?: number;
-  onExportBlackboardToGallery?: (name: string, blob: Blob) => Promise<void>;
   onNotify?: (msg: string) => void;
 }
 
@@ -82,11 +81,11 @@ function loadSavedAiFlashcards(): GeneratedFlashcard[] {
   }
 }
 
-const SUBTABS: Array<{ id: StudySubTab; label: string; icon: typeof Clock }> = [
-  { id: 'horarios', label: 'Horários', icon: Clock },
-  { id: 'professores', label: 'Professores', icon: Users },
-  { id: 'materiais', label: 'Materiais', icon: BookOpen },
-  { id: 'lousa', label: 'Lousa', icon: Camera },
+const SUBTABS: Array<{ id: StudySubTab; label: string; accent: string; icon: typeof Clock }> = [
+  { id: 'horarios', label: 'Horários', accent: '#38BDF8', icon: Clock },
+  { id: 'professores', label: 'Professores', accent: '#7DD3FC', icon: Users },
+  { id: 'materiais', label: 'Materiais', accent: '#0EA5E9', icon: BookOpen },
+  { id: 'lousa', label: 'Lousa', accent: '#38BDF8', icon: Camera },
 ];
 
 function generateFlashcardsFromDocs(docs: StudyDocument[]): GeneratedFlashcard[] {
@@ -175,7 +174,6 @@ export function StudiesHubView({
   onCreateStudyDocForProfessor,
   onOpenCalendar,
   externalCreateTrigger,
-  onExportBlackboardToGallery,
   onNotify,
 }: StudiesHubViewProps) {
   const { available: aiAvailable } = useAiAvailability();
@@ -407,9 +405,9 @@ export function StudiesHubView({
 
   return (
     <div className="h-full flex flex-col bg-transparent">
-      {/* Clean top subtab bar */}
-      <div className="px-5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center gap-1 overflow-x-auto shrink-0">
-        {SUBTABS.map(({ id, label, icon: Icon }) => {
+      {/* Visual top subtab bar */}
+      <div className="px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+        {SUBTABS.map(({ id, label, accent, icon: Icon }) => {
           const active = !flashcardsMode && subTab === id;
           const count =
             id === 'professores'
@@ -423,20 +421,29 @@ export function StudiesHubView({
             <button
               key={id}
               type="button"
+              aria-current={active ? 'page' : undefined}
               onClick={() => {
                 setFlashcardsMode(false);
                 onSelectSubTab(id);
               }}
-              className={`inline-flex items-center gap-2 px-3.5 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap cursor-pointer ${
                 active
-                  ? 'border-[var(--cg-accent)] text-[var(--cg-text)]'
-                  : 'border-transparent text-[var(--cg-text-muted)] hover:text-[var(--cg-text)]'
+                  ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)]/55 text-[var(--cg-accent-text)]'
+                  : 'bg-transparent border-transparent text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
               }`}
             >
-              <Icon className="w-3.5 h-3.5" />
+              <span
+                className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0"
+                style={{
+                  backgroundColor: active ? `${accent}26` : `${accent}14`,
+                  color: accent,
+                }}
+              >
+                <Icon className="w-3.5 h-3.5" />
+              </span>
               <span>{label}</span>
               {count > 0 && (
-                <span className="font-mono text-[10px] tabular-nums opacity-65">{count}</span>
+                <span className="font-mono text-[10px] tabular-nums opacity-75">{count}</span>
               )}
             </button>
           );
@@ -445,22 +452,31 @@ export function StudiesHubView({
         {/* Quick Review Flashcards Mode Tab */}
         <button
           type="button"
+          aria-current={flashcardsMode ? 'page' : undefined}
           onClick={() => {
             setFlashcardsMode(true);
             setCardIndex(0);
             setFlipped(false);
             setShowHint(false);
           }}
-          className={`inline-flex items-center gap-2 px-3.5 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${
+          className={`inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap cursor-pointer ${
             flashcardsMode
-              ? 'border-[var(--cg-accent)] text-[var(--cg-text)]'
-              : 'border-transparent text-[var(--cg-text-muted)] hover:text-[var(--cg-text)]'
+              ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)]/55 text-[var(--cg-accent-text)]'
+              : 'bg-transparent border-transparent text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
           }`}
         >
-          <Layers className="w-3.5 h-3.5 text-[var(--cg-accent-text)]" />
+          <span
+            className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0"
+            style={{
+              backgroundColor: flashcardsMode ? 'rgba(56, 189, 248, 0.24)' : 'rgba(56, 189, 248, 0.14)',
+              color: '#38BDF8',
+            }}
+          >
+            <Layers className="w-3.5 h-3.5" />
+          </span>
           <span>Flashcards</span>
           {allFlashcards.length > 0 && (
-            <span className="font-mono text-[10px] tabular-nums opacity-65">
+            <span className="font-mono text-[10px] tabular-nums opacity-75">
               {allFlashcards.length}
             </span>
           )}
@@ -675,8 +691,8 @@ export function StudiesHubView({
                     }}
                     className={`w-full min-h-[250px] p-6 sm:p-8 rounded-2xl border text-left transition-all duration-200 flex flex-col justify-between shadow-xl cursor-pointer ${
                       flipped
-                        ? 'bg-[#111927] border-[var(--cg-accent)]/60'
-                        : 'bg-[var(--cg-surface)] border-[var(--cg-border)] hover:border-[var(--cg-accent)]/50'
+                        ? 'bg-[var(--cg-surface-soft)] border-[#38BDF8]/60'
+                        : 'bg-[var(--cg-surface)] border-[var(--cg-border)] hover:border-[#38BDF8]/50'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 text-[11px]">
@@ -1011,7 +1027,6 @@ export function StudiesHubView({
               <BlackboardGalleryView
                 data={data}
                 onUpdateData={onUpdateData}
-                onExportBlackboardToGallery={onExportBlackboardToGallery}
                 onNotify={onNotify}
               />
             )}

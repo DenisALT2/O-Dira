@@ -12,8 +12,10 @@ import {
   exportConlangToCsv,
   exportConlangToMarkdownTable,
   lookupDictionaryEntry,
+  paginateBlocksForPreview,
   parseCsvToConlangEntries,
   parseMarkdownTableToConlangEntries,
+  sanitizeInlineHtml,
 } from './literaryLogic';
 
 const sampleBlocks: NoteBlock[] = [
@@ -193,3 +195,63 @@ test('computeTravelTimes and buildMapBreadcrumbs calculate scale times and drill
   const crumbs = buildMapBreadcrumbs(maps, 'm_city');
   assert.deepEqual(crumbs.map((m) => m.id), ['m_world', 'm_city']);
 });
+
+test('sanitizeInlineHtml preserves safe inline color/highlight formatting and strips dangerous payloads', () => {
+  const colored = sanitizeInlineHtml('<span style="color:#3B82F6; background-color: rgb(254, 240, 138)">Texto</span>');
+  assert.ok(colored.includes('color:#3B82F6'));
+  assert.ok(colored.includes('background-color:rgb(254, 240, 138)'));
+
+  const legacyFont = sanitizeInlineHtml('<font color="#EF4444">Alerta</font>');
+  assert.equal(legacyFont, '<span style="color:#EF4444">Alerta</span>');
+
+  const malicious = sanitizeInlineHtml(
+    '<script>alert(1)</script><span onclick="hack()" style="color:#10B981; background:url(javascript:alert(1))">Seguro</span>'
+  );
+  assert.ok(!malicious.includes('<script'));
+  assert.ok(!malicious.includes('onclick'));
+  assert.ok(!malicious.includes('javascript:'));
+  assert.ok(malicious.includes('color:#10B981'));
+});
+
+test('page_break blocks serialize, paginate, and compile across Markdown, DOCX, and PDF', async () => {
+  const blocksWithBreak: NoteBlock[] = [
+    { id: 'p1', type: 'paragraph', content: 'Primeira página', indent: 0 },
+    { id: 'pb1', type: 'page_break', content: '', indent: 0 },
+    { id: 'p2', type: 'paragraph', content: 'Segunda página', indent: 0 },
+  ];
+
+  const html = blocksToEditorHtml(blocksWithBreak);
+  assert.ok(html.includes('data-block-type="page_break"'));
+  assert.ok(html.includes('data-action="remove-page-break"'));
+
+  const pages = paginateBlocksForPreview(blocksWithBreak, 40);
+  assert.equal(pages.length, 2);
+  assert.equal(pages[0][0].content, 'Primeira página');
+  assert.equal(pages[1][0].content, 'Segunda página');
+
+  const ch: VaultNote = {
+    id: 'n_pb',
+    universeId: 'u1',
+    title: 'Capítulo Quebrado',
+    aliases: [],
+    type: 'historia',
+    supertags: [],
+    summary: '',
+    editorMode: 'documento',
+    blocks: blocksWithBreak,
+    properties: { status: 'rascunho', custom: {} },
+    snapshots: [],
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  };
+
+  const md = compileChaptersToMarkdown({ bookTitle: 'Livro', author: 'Autor', includeToc: false, chapters: [ch] });
+  assert.ok(md.includes('<!-- page-break -->'));
+
+  const pdfRes = await compileChaptersToPdfBlob({ bookTitle: 'Livro', author: 'Autor', includeToc: false, chapters: [ch] });
+  assert.ok(pdfRes.pageCount >= 3); // Cover + 2 pages inside chapter
+
+  const docx = await compileChaptersToDocxBlob({ bookTitle: 'Livro', author: 'Autor', includeToc: false, chapters: [ch] });
+  assert.ok(docx.size > 400);
+});
+

@@ -53,6 +53,7 @@ import type {
 import { ART_MODULES } from '../../data/workspaceFormats';
 import { canRestore3DFromGalleryItem } from '../../utils/visualLogic';
 import { deleteBlob, getBlob, saveBlob, triggerBlobDownload } from '../../store/blobDb';
+import { downloadImageAsWebp } from '../../utils/mediaConvert';
 import {
   downloadVisualMediaFromDrive,
   hasDriveConnection,
@@ -1671,7 +1672,13 @@ function GalleryLightbox({
         mimeType: item.mimeType,
       });
     }
-    if (blob) triggerBlobDownload(item.name, blob);
+    if (blob) {
+      if (item.kind === 'image' && item.mimeType !== 'image/svg+xml' && !/\.svg$/i.test(item.name)) {
+        await downloadImageAsWebp(item.name, blob);
+      } else {
+        triggerBlobDownload(item.name, blob);
+      }
+    }
   };
 
   return (
@@ -1683,7 +1690,7 @@ function GalleryLightbox({
             <button
               type="button"
               onClick={onOpenIn3D}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[11px] font-medium"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EF4444] hover:bg-[#DC2626] text-white text-[11px] font-medium"
             >
               <Box className="w-3.5 h-3.5" />
               <span>Abrir em 3D</span>

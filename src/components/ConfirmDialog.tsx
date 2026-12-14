@@ -39,24 +39,24 @@ export function ConfirmDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="odira-confirm-title"
-        className="w-full max-w-md rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-5 space-y-4 shadow-2xl"
+        className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] odira-surface-elevated odira-popover-enter p-5 space-y-4 shadow-2xl"
       >
-        <h3 id="odira-confirm-title" className="text-base font-semibold text-[var(--cg-ink)]">
+        <h3 id="odira-confirm-title" className="text-base font-semibold text-[var(--text-primary)]">
           {title}
         </h3>
-        <p className="text-xs text-[var(--cg-ink-muted)] leading-relaxed">{message}</p>
-        <div className="flex justify-end gap-2 pt-2 border-t border-[var(--cg-border)]">
+        <p className="text-xs text-[var(--text-secondary)] leading-relaxed">{message}</p>
+        <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
           <button
             type="button"
             onClick={onCancel}
-            className="px-3.5 py-2 text-xs rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+            className="px-3.5 py-2 text-xs rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] transition-colors cursor-pointer"
           >
             Cancelar
           </button>
           <button
             type="button"
             onClick={onConfirm}
-            className="px-3.5 py-2 text-xs font-medium rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white"
+            className="px-3.5 py-2 text-xs font-medium rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--cg-accent-hover)] text-[var(--accent-contrast)] transition-colors cursor-pointer"
           >
             {confirmLabel}
           </button>

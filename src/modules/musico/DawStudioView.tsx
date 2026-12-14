@@ -575,7 +575,7 @@ export function DawStudioView({
           // ignore storage quota
         }
         onExportToFnf?.({ title, blob, duration, bpm });
-        onNotify?.(`"${title}" exportada para Friday Night Funkin' (FnfGame)!`);
+        onNotify?.(`"${title}" exportada para Five Night Fucking Slá!`);
       }
     } finally {
       setRendering(false);
@@ -591,53 +591,63 @@ export function DawStudioView({
   );
 
   return (
-    <div className="flex flex-col gap-2 rounded-xl border border-zinc-800 bg-zinc-950/90 p-3 text-zinc-100">
+    <div className="odira-surface-card mb-20 flex flex-col gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-[var(--cg-ink)]">
       {/* Contextual Voice FX only when a Mic track is armed */}
       {hasArmedMic && <MidiAndVoiceRack mode="voice" onNotify={onNotify} />}
 
       {/* Single-row Consolidated Transport Bar */}
-      <div className="relative flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2">
+      <div className="relative flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          <input
-            type="text"
-            value={projectTitle}
-            onChange={(e) => setProjectTitle(e.target.value)}
-            className="w-36 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs font-semibold text-zinc-100"
-            aria-label="Nome do projeto DAW"
-          />
-
-          <AccessibleTooltip content="Play / Pause (Space)" side="bottom">
-            <button
-              type="button"
-              onClick={togglePlayPause}
-              className={`rounded-lg p-1.5 ${
-                isPlaying ? 'bg-amber-500 text-zinc-950' : 'bg-emerald-600 text-white hover:bg-emerald-500'
-              }`}
-            >
-              {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-            </button>
+          <AccessibleTooltip content="Nome do projeto exibido nas exportações .WAV e Vinil" side="bottom">
+            <input
+              type="text"
+              value={projectTitle}
+              onChange={(e) => setProjectTitle(e.target.value)}
+              className="h-8 w-36 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2.5 text-xs font-semibold text-[var(--cg-ink)] focus:outline-none focus:border-[var(--accent-primary)]"
+              aria-label="Nome do projeto DAW"
+            />
           </AccessibleTooltip>
 
-          <AccessibleTooltip content="Parar e voltar ao início" side="bottom">
-            <button
-              type="button"
-              onClick={() => {
-                stopTransport();
-                setPlayheadBeat(0);
-              }}
-              className="rounded-lg border border-zinc-700 bg-zinc-900 p-1.5 text-zinc-300 hover:bg-zinc-800"
-            >
-              <Square className="h-4 w-4" />
-            </button>
-          </AccessibleTooltip>
+          <div className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] p-0.5">
+            <AccessibleTooltip content="Reproduzir ou pausar a timeline (Space)" side="bottom">
+              <button
+                type="button"
+                onClick={togglePlayPause}
+                aria-label={isPlaying ? 'Pausar' : 'Reproduzir'}
+                className={`h-7 w-8 inline-flex items-center justify-center rounded-md transition-transform active:scale-[0.96] cursor-pointer ${
+                  isPlaying
+                    ? 'bg-emerald-300 text-zinc-950 shadow-sm'
+                    : 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] hover:brightness-110'
+                }`}
+              >
+                {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+              </button>
+            </AccessibleTooltip>
 
-          <AccessibleTooltip content="Conectar controlador Web MIDI & FM Synth" side="bottom">
+            <AccessibleTooltip content="Parar reprodução e retornar a agulha para o início" side="bottom">
+              <button
+                type="button"
+                onClick={() => {
+                  stopTransport();
+                  setPlayheadBeat(0);
+                }}
+                aria-label="Parar"
+                className="h-7 w-7 inline-flex items-center justify-center rounded-md text-[var(--cg-ink-muted)] hover:bg-[var(--hover-tint)] hover:text-[var(--cg-ink)] transition-colors cursor-pointer"
+              >
+                <Square className="h-3.5 w-3.5" />
+              </button>
+            </AccessibleTooltip>
+          </div>
+
+          <AccessibleTooltip content="Abrir painel de controlador Web MIDI e sintetizador FM" side="bottom">
             <button
               type="button"
               onClick={() => setMidiPopoverOpen((v) => !v)}
+              aria-expanded={midiPopoverOpen}
+              aria-label="MIDI"
               className={`rounded-lg border px-2 py-1 text-[11px] font-mono font-semibold transition ${
                 midiPopoverOpen
-                  ? 'border-indigo-400 bg-indigo-500/25 text-indigo-200'
+                  ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200'
                   : 'border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
               }`}
             >
@@ -651,10 +661,12 @@ export function DawStudioView({
             </div>
           )}
 
-          <AccessibleTooltip content="Gravar Microfone com Count-in" side="bottom">
+          <AccessibleTooltip content="Gravar microfone em uma faixa armada após contagem regressiva (Count-in)" side="bottom">
             <button
               type="button"
               onClick={() => void startLiveMicRecord()}
+              aria-label="Rec"
+              aria-pressed={isRecording}
               className={`flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium ${
                 isRecording
                   ? 'animate-pulse bg-rose-600 text-white'
@@ -666,13 +678,15 @@ export function DawStudioView({
             </button>
           </AccessibleTooltip>
 
-          <AccessibleTooltip content="Metrônomo" side="bottom">
+          <AccessibleTooltip content="Ativar ou desativar o metrônomo rítmico durante reprodução e gravação" side="bottom">
             <button
               type="button"
               onClick={() => setMetronomeOn((v) => !v)}
+              aria-label="Click"
+              aria-pressed={metronomeOn}
               className={`rounded-lg border px-2 py-1 text-[11px] ${
                 metronomeOn
-                  ? 'border-amber-500/60 bg-amber-500/20 text-amber-200'
+                  ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-200'
                   : 'border-zinc-700 bg-zinc-900 text-zinc-400'
               }`}
             >
@@ -680,13 +694,15 @@ export function DawStudioView({
             </button>
           </AccessibleTooltip>
 
-          <AccessibleTooltip content="Ativar região de Loop" side="bottom">
+          <AccessibleTooltip content="Ativar repetição contínua (Loop) no intervalo selecionado de beats" side="bottom">
             <button
               type="button"
               onClick={() => setLoopEnabled((v) => !v)}
+              aria-label="Alternar Loop"
+              aria-pressed={loopEnabled}
               className={`rounded-lg border p-1.5 ${
                 loopEnabled
-                  ? 'border-indigo-500/60 bg-indigo-500/20 text-indigo-200'
+                  ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-200'
                   : 'border-zinc-700 bg-zinc-900 text-zinc-400'
               }`}
             >
@@ -694,48 +710,57 @@ export function DawStudioView({
             </button>
           </AccessibleTooltip>
 
-          <label className="flex items-center gap-1 text-[11px] text-zinc-400">
-            BPM
-            <input
-              type="number"
-              min={40}
-              max={240}
-              value={bpm}
-              onChange={(e) => setBpm(Math.max(40, Math.min(240, Number(e.target.value) || 120)))}
-              className="w-14 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-xs text-zinc-100"
-            />
-          </label>
+          <AccessibleTooltip content="Velocidade (batidas por minuto) do projeto DAW" side="bottom">
+            <label className="flex items-center gap-1 text-[11px] text-zinc-400">
+              BPM
+              <input
+                type="number"
+                min={40}
+                max={240}
+                value={bpm}
+                onChange={(e) => setBpm(Math.max(40, Math.min(240, Number(e.target.value) || 120)))}
+                aria-label="Andamento BPM da DAW"
+                className="w-14 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-xs text-zinc-100"
+              />
+            </label>
+          </AccessibleTooltip>
 
-          <select
-            value={timeSig}
-            onChange={(e) => setTimeSig(e.target.value as TimeSignature)}
-            className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-xs text-zinc-100"
-            aria-label="Fórmula de compasso"
-          >
-            <option value="4/4">4/4</option>
-            <option value="3/4">3/4</option>
-            <option value="6/8">6/8</option>
-          </select>
+          <AccessibleTooltip content="Fórmula de compasso exibida na régua de tempo (4/4, 3/4 ou 6/8)" side="bottom">
+            <select
+              value={timeSig}
+              onChange={(e) => setTimeSig(e.target.value as TimeSignature)}
+              className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-xs text-zinc-100"
+              aria-label="Fórmula de compasso"
+            >
+              <option value="4/4">4/4</option>
+              <option value="3/4">3/4</option>
+              <option value="6/8">6/8</option>
+            </select>
+          </AccessibleTooltip>
 
-          <select
-            value={snap}
-            onChange={(e) => setSnap(e.target.value as SnapDivision)}
-            className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-xs text-zinc-100"
-            aria-label="Snap-to-grid"
-          >
-            <option value="1/4">Snap 1/4</option>
-            <option value="1/8">Snap 1/8</option>
-            <option value="1/16">Snap 1/16</option>
-            <option value="tercina">Tercina</option>
-          </select>
+          <AccessibleTooltip content="Subdivisão da grade ao criar ou alinhar clipes" side="bottom">
+            <select
+              value={snap}
+              onChange={(e) => setSnap(e.target.value as SnapDivision)}
+              className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-xs text-zinc-100"
+              aria-label="Snap-to-grid"
+            >
+              <option value="1/4">Snap 1/4</option>
+              <option value="1/8">Snap 1/8</option>
+              <option value="1/16">Snap 1/16</option>
+              <option value="tercina">Tercina</option>
+            </select>
+          </AccessibleTooltip>
 
-          <AccessibleTooltip content="Ferramenta Blade / Cortar clipe (S)" side="bottom">
+          <AccessibleTooltip content="Ferramenta Blade / Cortar clipe ao clicar (S)" side="bottom">
             <button
               type="button"
               onClick={() => setBladeMode((v) => !v)}
+              aria-label="Ferramenta Blade"
+              aria-pressed={bladeMode}
               className={`rounded-lg border p-1.5 ${
                 bladeMode
-                  ? 'border-amber-400 bg-amber-500/25 text-amber-200'
+                  ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200'
                   : 'border-zinc-700 bg-zinc-900 text-zinc-300'
               }`}
             >
@@ -744,22 +769,26 @@ export function DawStudioView({
           </AccessibleTooltip>
 
           <div className="flex items-center gap-0.5">
-            <button
-              type="button"
-              onClick={() => setZoomX((z) => Math.max(20, z - 8))}
-              className="rounded border border-zinc-700 bg-zinc-900 p-1 text-zinc-300 hover:bg-zinc-800"
-              title="Zoom Out"
-            >
-              <ZoomOut className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoomX((z) => Math.min(80, z + 8))}
-              className="rounded border border-zinc-700 bg-zinc-900 p-1 text-zinc-300 hover:bg-zinc-800"
-              title="Zoom In"
-            >
-              <ZoomIn className="h-3.5 w-3.5" />
-            </button>
+            <AccessibleTooltip content="Diminuir o zoom horizontal da timeline" side="bottom">
+              <button
+                type="button"
+                onClick={() => setZoomX((z) => Math.max(20, z - 8))}
+                aria-label="Diminuir zoom"
+                className="rounded border border-zinc-700 bg-zinc-900 p-1 text-zinc-300 hover:bg-zinc-800"
+              >
+                <ZoomOut className="h-3.5 w-3.5" />
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Aumentar o zoom horizontal da timeline" side="bottom">
+              <button
+                type="button"
+                onClick={() => setZoomX((z) => Math.min(80, z + 8))}
+                aria-label="Aumentar zoom"
+                className="rounded border border-zinc-700 bg-zinc-900 p-1 text-zinc-300 hover:bg-zinc-800"
+              >
+                <ZoomIn className="h-3.5 w-3.5" />
+              </button>
+            </AccessibleTooltip>
           </div>
         </div>
 
@@ -782,7 +811,7 @@ export function DawStudioView({
               type="button"
               disabled={rendering}
               onClick={() => void handleAction('vinyl')}
-              className="flex items-center gap-1 rounded-lg bg-indigo-600 px-2 py-1.5 text-[11px] font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+              className="flex items-center gap-1 rounded-lg bg-[#34D399] px-2 py-1.5 text-[11px] font-semibold text-zinc-950 hover:brightness-105 disabled:opacity-50"
             >
               <Disc3 className="h-3.5 w-3.5" />
               Vinil
@@ -794,19 +823,19 @@ export function DawStudioView({
               type="button"
               disabled={rendering}
               onClick={() => void handleAction('sfx')}
-              className="flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 py-1.5 text-[11px] font-medium text-amber-200 hover:bg-amber-500/25 disabled:opacity-50"
+              className="flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1.5 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
             >
               <Sparkles className="h-3.5 w-3.5" />
               SFX
             </button>
           </AccessibleTooltip>
 
-          <AccessibleTooltip content="Exportar para Friday Night Funkin' (FnfGame)" side="bottom">
+          <AccessibleTooltip content="Exportar para Five Night Fucking Slá" side="bottom">
             <button
               type="button"
               disabled={rendering}
               onClick={() => void handleAction('fnf')}
-              className="flex items-center gap-1 rounded-lg border border-pink-500/40 bg-pink-500/15 px-2 py-1.5 text-[11px] font-medium text-pink-200 hover:bg-pink-500/25 disabled:opacity-50"
+              className="flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1.5 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
             >
               <Gamepad2 className="h-3.5 w-3.5" />
               FNF
@@ -816,81 +845,97 @@ export function DawStudioView({
       </div>
 
       {/* Multi-Track Timeline */}
-      <div className="overflow-auto rounded-lg border border-zinc-800 bg-zinc-950">
+      <div className="overflow-auto rounded-xl border border-[var(--border-subtle)] bg-[#0B0E14] text-zinc-100 shadow-inner">
         <div className="min-w-[820px]">
           {/* Measure Ruler + Loop Bar */}
-          <div className="flex border-b border-zinc-800 bg-zinc-900/70">
-            <div className="relative flex w-56 shrink-0 items-center justify-between border-r border-zinc-800 px-2 py-1 text-[10px] font-semibold text-zinc-400">
-              <span>FAIXAS ({tracks.length})</span>
+          <div className="flex border-b border-zinc-700/80 bg-[#121620]">
+            <div className="relative flex w-56 shrink-0 items-center justify-between border-r border-zinc-700/80 px-2.5 py-1.5 text-[10px] font-semibold tracking-wide text-zinc-300">
+              <span className="tabular-nums">FAIXAS ({tracks.length})</span>
               <div className="flex items-center gap-1.5">
-                <span className="font-mono text-emerald-400">
+                <span className="font-mono tabular-nums text-emerald-400 font-semibold">
                   B{(playheadBeat + 1).toFixed(1)}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setAddTrackMenuOpen((v) => !v)}
-                  className="inline-flex items-center gap-0.5 rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-bold text-indigo-200 hover:bg-indigo-500/35"
-                >
-                  <Plus className="h-3 w-3" /> Nova Faixa
-                </button>
+                <AccessibleTooltip content="Adicionar nova faixa (Synth, Bateria, Áudio ou Microfone)" side="bottom">
+                  <button
+                    type="button"
+                    onClick={() => setAddTrackMenuOpen((v) => !v)}
+                    aria-expanded={addTrackMenuOpen}
+                    aria-label="Abrir menu de adicionar faixa"
+                    className="inline-flex items-center gap-0.5 rounded-md bg-[var(--accent-primary)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-contrast)] hover:brightness-110 cursor-pointer transition-all"
+                  >
+                    <Plus className="h-3 w-3" /> Faixa
+                  </button>
+                </AccessibleTooltip>
               </div>
               {addTrackMenuOpen && (
-                <div className="absolute right-1 top-full z-40 mt-1 w-40 rounded-lg border border-zinc-700 bg-zinc-950 p-1 shadow-xl space-y-0.5 text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => { addTrack('synth'); setAddTrackMenuOpen(false); }}
-                    className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left hover:bg-zinc-800 text-zinc-200"
-                  >
-                    <Plus className="h-3 w-3 text-indigo-400" /> Synth / MIDI
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { addTrack('drum'); setAddTrackMenuOpen(false); }}
-                    className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left hover:bg-zinc-800 text-zinc-200"
-                  >
-                    <Plus className="h-3 w-3 text-emerald-400" /> Drum / Beat
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { addTrack('audio'); setAddTrackMenuOpen(false); }}
-                    className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left hover:bg-zinc-800 text-zinc-200"
-                  >
-                    <Plus className="h-3 w-3 text-amber-400" /> Audio / Sample
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { addTrack('mic'); setAddTrackMenuOpen(false); }}
-                    className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left hover:bg-zinc-800 text-zinc-200"
-                  >
-                    <Mic className="h-3 w-3 text-pink-400" /> Voz / Microfone
-                  </button>
-                  <div className="border-t border-zinc-800 pt-1 px-2 flex items-center justify-between text-[10px] text-zinc-400">
-                    <span>Altura</span>
-                    <input
-                      type="range"
-                      min={52}
-                      max={96}
-                      value={trackHeight}
-                      onChange={(e) => setTrackHeight(Number(e.target.value))}
-                      className="w-16 accent-indigo-500"
-                    />
-                  </div>
+                <div className="odira-popover-enter absolute right-1 top-full z-40 mt-1 w-44 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] p-1.5 shadow-[var(--shadow-elevated)] backdrop-blur-md space-y-0.5 text-[11px] text-[var(--cg-ink)]">
+                  <AccessibleTooltip content="Criar faixa de sintetizador/MIDI para melodias" side="right">
+                    <button
+                      type="button"
+                      onClick={() => { addTrack('synth'); setAddTrackMenuOpen(false); }}
+                      className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left hover:bg-[var(--hover-tint)]"
+                    >
+                      <Plus className="h-3 w-3 text-indigo-400" /> Synth / MIDI
+                    </button>
+                  </AccessibleTooltip>
+                  <AccessibleTooltip content="Criar faixa rítmica de bateria e batidas" side="right">
+                    <button
+                      type="button"
+                      onClick={() => { addTrack('drum'); setAddTrackMenuOpen(false); }}
+                      className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left hover:bg-[var(--hover-tint)]"
+                    >
+                      <Plus className="h-3 w-3 text-emerald-400" /> Drum / Beat
+                    </button>
+                  </AccessibleTooltip>
+                  <AccessibleTooltip content="Criar faixa para importar ou organizar samples de áudio" side="right">
+                    <button
+                      type="button"
+                      onClick={() => { addTrack('audio'); setAddTrackMenuOpen(false); }}
+                      className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left hover:bg-[var(--hover-tint)]"
+                    >
+                      <Plus className="h-3 w-3 text-amber-400" /> Audio / Sample
+                    </button>
+                  </AccessibleTooltip>
+                  <AccessibleTooltip content="Criar faixa de microfone para gravar voz ao vivo" side="right">
+                    <button
+                      type="button"
+                      onClick={() => { addTrack('mic'); setAddTrackMenuOpen(false); }}
+                      className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left hover:bg-[var(--hover-tint)]"
+                    >
+                      <Mic className="h-3 w-3 text-pink-400" /> Voz / Microfone
+                    </button>
+                  </AccessibleTooltip>
+                  <AccessibleTooltip content="Ajustar altura visual das faixas na timeline" side="right">
+                    <div className="border-t border-[var(--border-subtle)] pt-1.5 mt-1 px-2 flex items-center justify-between text-[10px] text-[var(--cg-ink-muted)]">
+                      <span>Altura</span>
+                      <input
+                        type="range"
+                        min={52}
+                        max={96}
+                        value={trackHeight}
+                        onChange={(e) => setTrackHeight(Number(e.target.value))}
+                        aria-label="Altura das faixas"
+                        className="w-16 accent-[var(--accent-primary)]"
+                      />
+                    </div>
+                  </AccessibleTooltip>
                 </div>
               )}
             </div>
-            <div
-              className="relative h-7 select-none"
-              style={{ width: `${timelineWidthPx}px` }}
-              onClick={(e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                const beat = Math.max(0, Math.min(totalBeats, (e.clientX - rect.left) / zoomX));
-                setPlayheadBeat(beat);
-              }}
-            >
+            <AccessibleTooltip content="Clique na régua de compassos para posicionar a agulha de reprodução" side="bottom">
+              <div
+                className="relative h-8 select-none cursor-ew-resize"
+                style={{ width: `${timelineWidthPx}px` }}
+                onClick={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const beat = Math.max(0, Math.min(totalBeats, (e.clientX - rect.left) / zoomX));
+                  setPlayheadBeat(beat);
+                }}
+              >
               {/* Loop Region */}
               {loopEnabled && (
                 <div
-                  className="absolute top-0 h-2 bg-indigo-500/60"
+                  className="absolute top-0 h-2 bg-[var(--accent-primary)]/75 rounded-b-sm"
                   style={{
                     left: `${loopStartBeat * zoomX}px`,
                     width: `${Math.max(zoomX, (loopEndBeat - loopStartBeat) * zoomX)}px`,
@@ -898,123 +943,156 @@ export function DawStudioView({
                   title={`Loop: Beat ${loopStartBeat + 1} – ${loopEndBeat}`}
                 />
               )}
-              {Array.from({ length: totalBeats }, (_, b) => (
-                <div
-                  key={b}
-                  className={`absolute top-2 bottom-0 border-l pl-1 text-[9px] font-mono ${
-                    b % beatsPerBar === 0
-                      ? 'border-zinc-600 text-zinc-300'
-                      : 'border-zinc-800/80 text-zinc-600'
-                  }`}
-                  style={{ left: `${b * zoomX}px` }}
-                >
-                  {b % beatsPerBar === 0 ? `${Math.floor(b / beatsPerBar) + 1}` : ''}
-                </div>
-              ))}
-              {/* Playhead */}
+              {Array.from({ length: totalBeats }, (_, b) => {
+                const isBar = b % beatsPerBar === 0;
+                return (
+                  <div
+                    key={b}
+                    className={`absolute bottom-0 border-l pl-1 font-mono tabular-nums ${
+                      isBar
+                        ? 'top-1.5 border-zinc-400/70 text-[10px] font-semibold text-zinc-100'
+                        : 'top-4 border-zinc-700/80 text-[8px] text-zinc-500'
+                    }`}
+                    style={{ left: `${b * zoomX}px` }}
+                  >
+                    {isBar ? `${Math.floor(b / beatsPerBar) + 1}` : ''}
+                  </div>
+                );
+              })}
+              {/* Playhead Cap & Line */}
               <div
-                className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-emerald-400"
+                className="pointer-events-none absolute top-0 bottom-0 z-20 w-[2px] bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)]"
                 style={{ left: `${playheadBeat * zoomX}px` }}
-              />
-            </div>
+              >
+                <div className="w-2.5 h-2.5 -ml-[4px] bg-emerald-400 rotate-45 -mt-0.5 rounded-[1px] shadow-sm" />
+              </div>
+              </div>
+            </AccessibleTooltip>
           </div>
 
           {/* Tracks */}
-          {tracks.map((track) => (
-            <div key={track.id} className="border-b border-zinc-800/80">
+          {tracks.map((track, trackIdx) => (
+            <div key={track.id} className="border-b border-zinc-800/90 last:border-b-0">
               <div className="flex" style={{ minHeight: `${trackHeight}px` }}>
                 {/* Track Header */}
-                <div className="flex w-56 shrink-0 flex-col justify-between gap-1 border-r border-zinc-800 bg-zinc-900/40 p-2">
+                <div
+                  className={`flex w-56 shrink-0 flex-col justify-between gap-1 border-r border-zinc-800 border-l-[3px] p-2 ${
+                    trackIdx % 2 === 1 ? 'bg-[#141923]' : 'bg-[#10141D]'
+                  }`}
+                  style={{ borderLeftColor: track.color }}
+                >
                   <div className="flex items-center gap-1.5">
-                    <input
-                      type="color"
-                      value={track.color}
-                      onChange={(e) =>
-                        setTracks((prev) =>
-                          prev.map((t) => (t.id === track.id ? { ...t, color: e.target.value } : t))
-                        )
-                      }
-                      className="h-4 w-4 cursor-pointer rounded border-0 bg-transparent"
-                      title="Cor da faixa"
-                    />
-                    <input
-                      type="text"
-                      value={track.name}
-                      onChange={(e) =>
-                        setTracks((prev) =>
-                          prev.map((t) => (t.id === track.id ? { ...t, name: e.target.value } : t))
-                        )
-                      }
-                      className="min-w-0 flex-1 rounded bg-transparent px-1 text-xs font-medium text-zinc-100 focus:bg-zinc-950"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setTracks((prev) => prev.filter((t) => t.id !== track.id))}
-                      className="text-zinc-500 hover:text-rose-400"
-                      title="Remover faixa"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
+                    <AccessibleTooltip content="Alterar cor de identificação desta faixa" side="top">
+                      <input
+                        type="color"
+                        value={track.color}
+                        onChange={(e) =>
+                          setTracks((prev) =>
+                            prev.map((t) => (t.id === track.id ? { ...t, color: e.target.value } : t))
+                          )
+                        }
+                        aria-label={`Cor da faixa ${track.name}`}
+                        className="h-4 w-4 cursor-pointer rounded border-0 bg-transparent"
+                      />
+                    </AccessibleTooltip>
+                    <AccessibleTooltip content="Editar nome desta faixa" side="top">
+                      <input
+                        type="text"
+                        value={track.name}
+                        onChange={(e) =>
+                          setTracks((prev) =>
+                            prev.map((t) => (t.id === track.id ? { ...t, name: e.target.value } : t))
+                          )
+                        }
+                        aria-label={`Nome da faixa ${track.name}`}
+                        className="min-w-0 flex-1 rounded bg-transparent px-1 text-xs font-medium text-zinc-100 focus:bg-zinc-950"
+                      />
+                    </AccessibleTooltip>
+                    <AccessibleTooltip content={`Excluir faixa ${track.name}`} side="top">
+                      <button
+                        type="button"
+                        onClick={() => setTracks((prev) => prev.filter((t) => t.id !== track.id))}
+                        aria-label={`Remover faixa ${track.name}`}
+                        className="text-zinc-500 hover:text-rose-400"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </AccessibleTooltip>
                   </div>
 
                   <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setTracks((prev) =>
-                          prev.map((t) => (t.id === track.id ? { ...t, muted: !t.muted } : t))
-                        )
-                      }
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                        track.muted ? 'bg-rose-600 text-white' : 'bg-zinc-800 text-zinc-400'
-                      }`}
-                    >
-                      M
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setTracks((prev) =>
-                          prev.map((t) => (t.id === track.id ? { ...t, solo: !t.solo } : t))
-                        )
-                      }
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                        track.solo ? 'bg-amber-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'
-                      }`}
-                    >
-                      S
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setTracks((prev) =>
-                          prev.map((t) => (t.id === track.id ? { ...t, armed: !t.armed } : t))
-                        )
-                      }
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                        track.armed ? 'bg-pink-600 text-white' : 'bg-zinc-800 text-zinc-400'
-                      }`}
-                    >
-                      R
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setTracks((prev) =>
-                          prev.map((t) =>
-                            t.id === track.id ? { ...t, showAutomation: !t.showAutomation } : t
+                    <AccessibleTooltip content={`Mutar (silenciar) a faixa ${track.name}`} side="top">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTracks((prev) =>
+                            prev.map((t) => (t.id === track.id ? { ...t, muted: !t.muted } : t))
                           )
-                        )
-                      }
-                      className={`rounded px-1.5 py-0.5 text-[10px] ${
-                        track.showAutomation
-                          ? 'bg-indigo-600 text-white'
-                          : 'bg-zinc-800 text-zinc-400'
-                      }`}
-                      title="Curvas de Automação (Volume / Pan)"
-                    >
-                      Auto
-                    </button>
+                        }
+                        aria-label={`Silenciar faixa ${track.name}`}
+                        aria-pressed={track.muted}
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                          track.muted ? 'bg-rose-600 text-white' : 'bg-zinc-800 text-zinc-400'
+                        }`}
+                      >
+                        M
+                      </button>
+                    </AccessibleTooltip>
+                    <AccessibleTooltip content={`Solo (ouvir isoladamente) a faixa ${track.name}`} side="top">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTracks((prev) =>
+                            prev.map((t) => (t.id === track.id ? { ...t, solo: !t.solo } : t))
+                          )
+                        }
+                        aria-label={`Solar faixa ${track.name}`}
+                        aria-pressed={track.solo}
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                          track.solo ? 'bg-amber-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'
+                        }`}
+                      >
+                        S
+                      </button>
+                    </AccessibleTooltip>
+                    <AccessibleTooltip content={`Armar a faixa ${track.name} para gravação`} side="top">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTracks((prev) =>
+                            prev.map((t) => (t.id === track.id ? { ...t, armed: !t.armed } : t))
+                          )
+                        }
+                        aria-label={`Armar gravação na faixa ${track.name}`}
+                        aria-pressed={track.armed}
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                          track.armed ? 'bg-pink-600 text-white' : 'bg-zinc-800 text-zinc-400'
+                        }`}
+                      >
+                        R
+                      </button>
+                    </AccessibleTooltip>
+                    <AccessibleTooltip content="Abrir curvas de automação de Volume e Pan desta faixa" side="top">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTracks((prev) =>
+                            prev.map((t) =>
+                              t.id === track.id ? { ...t, showAutomation: !t.showAutomation } : t
+                            )
+                          )
+                        }
+                        aria-label={`Automação da faixa ${track.name}`}
+                        aria-pressed={track.showAutomation}
+                        className={`rounded px-1.5 py-0.5 text-[10px] ${
+                          track.showAutomation
+                            ? 'bg-indigo-600 text-white'
+                            : 'bg-zinc-800 text-zinc-400'
+                        }`}
+                      >
+                        Auto
+                      </button>
+                    </AccessibleTooltip>
                     {/* Live level meter */}
                     <div className="ml-auto h-1.5 w-10 overflow-hidden rounded bg-zinc-950">
                       <div
@@ -1031,45 +1109,60 @@ export function DawStudioView({
                   {/* dB Fader & Pan */}
                   <div className="flex items-center gap-2 text-[9px] text-zinc-400">
                     <Volume2 className="h-3 w-3 shrink-0" />
-                    <input
-                      type="range"
-                      min={-48}
-                      max={6}
-                      step={1}
-                      value={track.volumeDb}
-                      onChange={(e) =>
-                        setTracks((prev) =>
-                          prev.map((t) =>
-                            t.id === track.id ? { ...t, volumeDb: Number(e.target.value) } : t
+                    <AccessibleTooltip content={`Volume da faixa ${track.name} (${track.volumeDb} dB)`} side="top">
+                      <input
+                        type="range"
+                        min={-48}
+                        max={6}
+                        step={1}
+                        value={track.volumeDb}
+                        onChange={(e) =>
+                          setTracks((prev) =>
+                            prev.map((t) =>
+                              t.id === track.id ? { ...t, volumeDb: Number(e.target.value) } : t
+                            )
                           )
-                        )
-                      }
-                      className="w-16 accent-emerald-500"
-                      title={`Volume: ${track.volumeDb} dB`}
-                    />
+                        }
+                        aria-label={`Volume da faixa ${track.name} em dB`}
+                        className="w-16 accent-emerald-500"
+                      />
+                    </AccessibleTooltip>
                     <span className="w-8 font-mono">{track.volumeDb}dB</span>
-                    <input
-                      type="range"
-                      min={-1}
-                      max={1}
-                      step={0.1}
-                      value={track.pan}
-                      onChange={(e) =>
-                        setTracks((prev) =>
-                          prev.map((t) =>
-                            t.id === track.id ? { ...t, pan: Number(e.target.value) } : t
+                    <AccessibleTooltip
+                      content={`Pan estéreo (esquerda/centro/direita): ${
+                        track.pan === 0
+                          ? 'Centro'
+                          : track.pan < 0
+                            ? `Esquerda ${Math.abs(Math.round(track.pan * 100))}%`
+                            : `Direita ${Math.round(track.pan * 100)}%`
+                      }`}
+                      side="top"
+                    >
+                      <input
+                        type="range"
+                        min={-1}
+                        max={1}
+                        step={0.1}
+                        value={track.pan}
+                        onChange={(e) =>
+                          setTracks((prev) =>
+                            prev.map((t) =>
+                              t.id === track.id ? { ...t, pan: Number(e.target.value) } : t
+                            )
                           )
-                        )
-                      }
-                      className="w-12 accent-indigo-500"
-                      title={`Pan: ${track.pan === 0 ? 'C' : track.pan < 0 ? `L${Math.abs(track.pan * 100)}` : `R${track.pan * 100}`}`}
-                    />
+                        }
+                        aria-label={`Pan estéreo da faixa ${track.name}`}
+                        className="w-12 accent-indigo-500"
+                      />
+                    </AccessibleTooltip>
                   </div>
                 </div>
 
                 {/* Track Clips Lane */}
                 <div
-                  className="relative flex-1 bg-zinc-950/80"
+                  className={`relative flex-1 ${
+                    trackIdx % 2 === 1 ? 'bg-[#0F131B]' : 'bg-[#0B0E14]'
+                  }`}
                   style={{ width: `${timelineWidthPx}px` }}
                   onDoubleClick={(e) => {
                     const rect = e.currentTarget.getBoundingClientRect();
@@ -1095,7 +1188,7 @@ export function DawStudioView({
                     <div
                       key={b}
                       className={`pointer-events-none absolute top-0 bottom-0 border-l ${
-                        b % beatsPerBar === 0 ? 'border-zinc-800' : 'border-zinc-900/70'
+                        b % beatsPerBar === 0 ? 'border-zinc-700/75' : 'border-zinc-800/55'
                       }`}
                       style={{ left: `${b * zoomX}px` }}
                     />
@@ -1125,43 +1218,47 @@ export function DawStudioView({
                       >
                         <span className="truncate">{clip.name}</span>
                         <div className="flex items-center gap-0.5">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const dup: DawClip = {
-                                ...clip,
-                                id: generateId('clp'),
-                                startBeat: Math.min(totalBeats - 1, clip.startBeat + clip.lengthBeats),
-                              };
-                              setTracks((prev) =>
-                                prev.map((t) =>
-                                  t.id === track.id ? { ...t, clips: [...t.clips, dup] } : t
-                                )
-                              );
-                            }}
-                            className="rounded bg-black/30 p-0.5 hover:bg-black/60"
-                            title="Duplicar clipe"
-                          >
-                            <Copy className="h-2.5 w-2.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setTracks((prev) =>
-                                prev.map((t) =>
-                                  t.id === track.id
-                                    ? { ...t, clips: t.clips.filter((c) => c.id !== clip.id) }
-                                    : t
-                                )
-                              );
-                            }}
-                            className="rounded bg-black/30 p-0.5 hover:bg-rose-600"
-                            title="Remover clipe"
-                          >
-                            <Trash2 className="h-2.5 w-2.5" />
-                          </button>
+                          <AccessibleTooltip content="Duplicar este clipe logo após o fim dele" side="top">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const dup: DawClip = {
+                                  ...clip,
+                                  id: generateId('clp'),
+                                  startBeat: Math.min(totalBeats - 1, clip.startBeat + clip.lengthBeats),
+                                };
+                                setTracks((prev) =>
+                                  prev.map((t) =>
+                                    t.id === track.id ? { ...t, clips: [...t.clips, dup] } : t
+                                  )
+                                );
+                              }}
+                              aria-label={`Duplicar clipe ${clip.name}`}
+                              className="rounded bg-black/30 p-0.5 hover:bg-black/60"
+                            >
+                              <Copy className="h-2.5 w-2.5" />
+                            </button>
+                          </AccessibleTooltip>
+                          <AccessibleTooltip content="Remover este clipe da faixa" side="top">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setTracks((prev) =>
+                                  prev.map((t) =>
+                                    t.id === track.id
+                                      ? { ...t, clips: t.clips.filter((c) => c.id !== clip.id) }
+                                      : t
+                                  )
+                                );
+                              }}
+                              aria-label={`Remover clipe ${clip.name}`}
+                              className="rounded bg-black/30 p-0.5 hover:bg-rose-600"
+                            >
+                              <Trash2 className="h-2.5 w-2.5" />
+                            </button>
+                          </AccessibleTooltip>
                         </div>
                       </div>
                     );
@@ -1169,7 +1266,7 @@ export function DawStudioView({
 
                   {/* Playhead */}
                   <div
-                    className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-emerald-400/90"
+                    className="pointer-events-none absolute top-0 bottom-0 z-10 w-[2px] bg-emerald-400/95 shadow-[0_0_6px_rgba(52,211,153,0.5)]"
                     style={{ left: `${playheadBeat * zoomX}px` }}
                   />
                 </div>
@@ -1180,65 +1277,70 @@ export function DawStudioView({
                 <div className="flex h-12 border-t border-zinc-800/60 bg-zinc-950">
                   <div className="flex w-56 shrink-0 items-center justify-between border-r border-zinc-800 px-2 text-[10px] text-zinc-400">
                     <span>Automação</span>
-                    <select
-                      value={track.automationLane}
-                      onChange={(e) =>
-                        setTracks((prev) =>
-                          prev.map((t) =>
-                            t.id === track.id
-                              ? { ...t, automationLane: e.target.value as 'volume' | 'pan' }
-                              : t
+                    <AccessibleTooltip content="Alternar entre curva de Volume e curva de Pan L/R" side="top">
+                      <select
+                        value={track.automationLane}
+                        onChange={(e) =>
+                          setTracks((prev) =>
+                            prev.map((t) =>
+                              t.id === track.id
+                                ? { ...t, automationLane: e.target.value as 'volume' | 'pan' }
+                                : t
+                            )
                           )
-                        )
-                      }
-                      className="rounded border border-zinc-700 bg-zinc-900 px-1 py-0.5 text-[10px]"
-                    >
-                      <option value="volume">Volume</option>
-                      <option value="pan">Pan (L/R)</option>
-                    </select>
+                        }
+                        aria-label={`Parâmetro de automação da faixa ${track.name}`}
+                        className="rounded border border-zinc-700 bg-zinc-900 px-1 py-0.5 text-[10px]"
+                      >
+                        <option value="volume">Volume</option>
+                        <option value="pan">Pan (L/R)</option>
+                      </select>
+                    </AccessibleTooltip>
                   </div>
-                  <svg
-                    width={timelineWidthPx}
-                    height={48}
-                    className="cursor-crosshair"
-                    onClick={(e) => {
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      const beat = Math.max(0, Math.min(totalBeats, (e.clientX - rect.left) / zoomX));
-                      const val = Math.max(0, Math.min(1, 1 - (e.clientY - rect.top) / rect.height));
-                      setTracks((prev) =>
-                        prev.map((t) => {
-                          if (t.id !== track.id) return t;
-                          const key = t.automationLane === 'volume' ? 'volumeAutomation' : 'panAutomation';
-                          const pts = [...t[key], { beat, value: val }].sort((a, b) => a.beat - b.beat);
-                          return { ...t, [key]: pts };
-                        })
-                      );
-                    }}
-                  >
-                    {(() => {
-                      const pts =
-                        track.automationLane === 'volume'
-                          ? track.volumeAutomation
-                          : track.panAutomation;
-                      const d = pts
-                        .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.beat * zoomX} ${(1 - p.value) * 44 + 2}`)
-                        .join(' ');
-                      return (
-                        <>
-                          <path d={d} fill="none" stroke={track.color} strokeWidth={1.8} />
-                          {pts.map((p, idx) => (
-                            <circle
-                              key={idx}
-                              cx={p.beat * zoomX}
-                              cy={(1 - p.value) * 44 + 2}
-                              r={3}
-                              fill="#f8fafc"
-                            />
-                          ))}
-                        </>
-                      );
-                    })()}
-                  </svg>
+                  <AccessibleTooltip content="Clique para adicionar pontos na curva de automação ao longo do tempo" side="top">
+                    <svg
+                      width={timelineWidthPx}
+                      height={48}
+                      className="cursor-crosshair"
+                      onClick={(e) => {
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const beat = Math.max(0, Math.min(totalBeats, (e.clientX - rect.left) / zoomX));
+                        const val = Math.max(0, Math.min(1, 1 - (e.clientY - rect.top) / rect.height));
+                        setTracks((prev) =>
+                          prev.map((t) => {
+                            if (t.id !== track.id) return t;
+                            const key = t.automationLane === 'volume' ? 'volumeAutomation' : 'panAutomation';
+                            const pts = [...t[key], { beat, value: val }].sort((a, b) => a.beat - b.beat);
+                            return { ...t, [key]: pts };
+                          })
+                        );
+                      }}
+                    >
+                      {(() => {
+                        const pts =
+                          track.automationLane === 'volume'
+                            ? track.volumeAutomation
+                            : track.panAutomation;
+                        const d = pts
+                          .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.beat * zoomX} ${(1 - p.value) * 44 + 2}`)
+                          .join(' ');
+                        return (
+                          <>
+                            <path d={d} fill="none" stroke={track.color} strokeWidth={1.8} />
+                            {pts.map((p, idx) => (
+                              <circle
+                                key={idx}
+                                cx={p.beat * zoomX}
+                                cy={(1 - p.value) * 44 + 2}
+                                r={3}
+                                fill="#f8fafc"
+                              />
+                            ))}
+                          </>
+                        );
+                      })()}
+                    </svg>
+                  </AccessibleTooltip>
                 </div>
               )}
             </div>
@@ -1255,23 +1357,29 @@ export function DawStudioView({
         </span>
         <div className="flex items-center gap-2">
           <span>Loop Beats:</span>
-          <input
-            type="number"
-            min={0}
-            max={loopEndBeat - 1}
-            value={loopStartBeat}
-            onChange={(e) => setLoopStartBeat(Math.max(0, Number(e.target.value) || 0))}
-            className="w-12 rounded border border-zinc-700 bg-zinc-900 px-1 py-0.5 text-zinc-200"
-          />
+          <AccessibleTooltip content="Beat onde começa o ciclo de Loop" side="top">
+            <input
+              type="number"
+              min={0}
+              max={loopEndBeat - 1}
+              value={loopStartBeat}
+              onChange={(e) => setLoopStartBeat(Math.max(0, Number(e.target.value) || 0))}
+              aria-label="Beat inicial do loop"
+              className="w-12 rounded border border-zinc-700 bg-zinc-900 px-1 py-0.5 text-zinc-200"
+            />
+          </AccessibleTooltip>
           <span>até</span>
-          <input
-            type="number"
-            min={loopStartBeat + 1}
-            max={totalBeats}
-            value={loopEndBeat}
-            onChange={(e) => setLoopEndBeat(Math.min(totalBeats, Number(e.target.value) || 16))}
-            className="w-12 rounded border border-zinc-700 bg-zinc-900 px-1 py-0.5 text-zinc-200"
-          />
+          <AccessibleTooltip content="Beat onde termina o ciclo de Loop" side="top">
+            <input
+              type="number"
+              min={loopStartBeat + 1}
+              max={totalBeats}
+              value={loopEndBeat}
+              onChange={(e) => setLoopEndBeat(Math.min(totalBeats, Number(e.target.value) || 16))}
+              aria-label="Beat final do loop"
+              className="w-12 rounded border border-zinc-700 bg-zinc-900 px-1 py-0.5 text-zinc-200"
+            />
+          </AccessibleTooltip>
         </div>
       </div>
     </div>

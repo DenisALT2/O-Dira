@@ -51,12 +51,17 @@ interface WorldBuildingViewProps {
   onNotify?: (msg: string) => void;
 }
 
-const SUBTABS: Array<{ id: WorldBuildingSubTab; label: string; icon: typeof Clock }> = [
-  { id: 'biblia', label: 'Bíblia', icon: BookOpen },
-  { id: 'dicionario', label: 'Dicionário', icon: Languages },
-  { id: 'mapas', label: 'Mapas', icon: MapIcon },
-  { id: 'locais', label: 'Locais', icon: MapPin },
-  { id: 'cronologia', label: 'Cronologia', icon: Clock },
+const SUBTABS: Array<{
+  id: WorldBuildingSubTab;
+  label: string;
+  accent: string;
+  icon: typeof Clock;
+}> = [
+  { id: 'biblia', label: 'Bíblia', accent: '#F59E0B', icon: BookOpen },
+  { id: 'dicionario', label: 'Dicionário', accent: '#FBBF24', icon: Languages },
+  { id: 'mapas', label: 'Mapas', accent: '#D97706', icon: MapIcon },
+  { id: 'locais', label: 'Locais', accent: '#F59E0B', icon: MapPin },
+  { id: 'cronologia', label: 'Cronologia', accent: '#FBBF24', icon: Clock },
 ];
 
 export function WorldBuildingView({
@@ -104,8 +109,8 @@ export function WorldBuildingView({
 
   return (
     <div className="flex flex-col h-full min-h-0 bg-transparent">
-      <div className="h-11 sm:h-12 px-3 sm:px-4 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center gap-1 overflow-x-auto no-scrollbar shrink-0">
-        {SUBTABS.map(({ id, label, icon: Icon }) => {
+      <div className="px-3 sm:px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+        {SUBTABS.map(({ id, label, accent, icon: Icon }) => {
           const active = activeSubTab === id;
           const count =
             id === 'biblia'
@@ -122,16 +127,33 @@ export function WorldBuildingView({
               key={id}
               type="button"
               onClick={() => onChangeSubTab(id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              style={
                 active
-                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/30'
-                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04] border border-transparent'
+                  ? {
+                      backgroundColor: `${accent}1c`,
+                      borderColor: `${accent}55`,
+                      color: accent,
+                    }
+                  : undefined
+              }
+              className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+                active
+                  ? ''
+                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] border-transparent'
               }`}
             >
-              <Icon className="w-3.5 h-3.5" />
+              <span
+                className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0"
+                style={{
+                  backgroundColor: active ? `${accent}26` : `${accent}14`,
+                  color: accent,
+                }}
+              >
+                <Icon className="w-3.5 h-3.5" />
+              </span>
               <span>{label}</span>
               {count > 0 && (
-                <span className="font-mono text-[10px] opacity-70 tabular-nums">{count}</span>
+                <span className="font-mono text-[10px] opacity-75 tabular-nums">{count}</span>
               )}
             </button>
           );

@@ -355,61 +355,72 @@ export function SequencerView({
           {/* Pattern A / B / C / D */}
           <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-900 p-0.5">
             {(['A', 'B', 'C', 'D'] as PatternSlot[]).map((slot) => (
-              <button
-                key={slot}
-                type="button"
-                onClick={() => setActiveSlot(slot)}
-                className={`rounded px-2 py-1 text-xs font-semibold transition ${
-                  activeSlot === slot
-                    ? 'bg-amber-500 text-zinc-950'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                {slot}
-              </button>
+              <AccessibleTooltip key={slot} content={`Selecionar ou alternar para o banco de batida Pattern ${slot}`} side="bottom">
+                <button
+                  type="button"
+                  onClick={() => setActiveSlot(slot)}
+                  aria-label={`Pattern ${slot}`}
+                  aria-pressed={activeSlot === slot}
+                  className={`rounded px-2 py-1 text-xs font-semibold transition ${
+                    activeSlot === slot
+                      ? 'bg-[#34D399] text-zinc-950'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  {slot}
+                </button>
+              </AccessibleTooltip>
             ))}
           </div>
 
-          <select
-            value={kit}
-            onChange={(e) => setKit(e.target.value as DrumKitId)}
-            className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100"
-            aria-label="Kit de bateria"
-          >
-            {DRUM_KITS.map((k) => (
-              <option key={k.id} value={k.id}>
-                Kit: {k.label}
-              </option>
-            ))}
-          </select>
+          <AccessibleTooltip content="Selecionar timbre do kit de bateria sintetizada" side="bottom">
+            <select
+              value={kit}
+              onChange={(e) => setKit(e.target.value as DrumKitId)}
+              className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100"
+              aria-label="Kit de bateria"
+            >
+              {DRUM_KITS.map((k) => (
+                <option key={k.id} value={k.id}>
+                  Kit: {k.label}
+                </option>
+              ))}
+            </select>
+          </AccessibleTooltip>
 
-          <label className="flex items-center gap-1 text-[11px] text-zinc-400">
-            BPM
-            <input
-              type="number"
-              min={40}
-              max={240}
-              value={bpm}
-              onChange={(e) => setBpm(Math.max(40, Math.min(240, Number(e.target.value) || 115)))}
-              className="w-14 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-xs text-zinc-100"
-            />
-          </label>
+          <AccessibleTooltip content="Velocidade (batidas por minuto) do sequenciador rítmico" side="bottom">
+            <label className="flex items-center gap-1 text-[11px] text-zinc-400">
+              BPM
+              <input
+                type="number"
+                min={40}
+                max={240}
+                value={bpm}
+                onChange={(e) => setBpm(Math.max(40, Math.min(240, Number(e.target.value) || 115)))}
+                aria-label="Andamento BPM do sequenciador"
+                className="w-14 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-xs text-zinc-100"
+              />
+            </label>
+          </AccessibleTooltip>
 
-          <label className="flex items-center gap-1.5 text-[11px] text-zinc-400">
-            Swing {swing}%
-            <input
-              type="range"
-              min={0}
-              max={60}
-              value={swing}
-              onChange={(e) => setSwing(Number(e.target.value))}
-              className="w-20 accent-amber-500"
-            />
-          </label>
+          <AccessibleTooltip content="Atrasa levemente os passos pares para dar balanço e groove humano" side="bottom">
+            <label className="flex items-center gap-1.5 text-[11px] text-zinc-400">
+              Swing {swing}%
+              <input
+                type="range"
+                min={0}
+                max={60}
+                value={swing}
+                onChange={(e) => setSwing(Number(e.target.value))}
+                aria-label="Quantidade de swing"
+                className="w-20 accent-emerald-400"
+              />
+            </label>
+          </AccessibleTooltip>
         </div>
 
         <div className="flex items-center gap-1.5">
-          <AccessibleTooltip content="Copiar Pattern atual para o próximo slot" side="bottom">
+          <AccessibleTooltip content="Copiar o Pattern atual para o próximo slot (A→B→C→D)" side="bottom">
             <button
               type="button"
               onClick={() => {
@@ -422,29 +433,32 @@ export function SequencerView({
                 setActiveSlot(nextSlot);
                 onNotify?.(`Pattern ${activeSlot} copiado para ${nextSlot}.`);
               }}
+              aria-label="Copiar Pattern atual para o próximo slot"
               className="rounded-lg border border-zinc-700 bg-zinc-900 p-1.5 text-zinc-300 hover:bg-zinc-800"
             >
               <Copy className="h-3.5 w-3.5" />
             </button>
           </AccessibleTooltip>
 
-          <AccessibleTooltip content="Limpar Pattern atual" side="bottom">
+          <AccessibleTooltip content="Apagar todos os passos marcados no Pattern atual" side="bottom">
             <button
               type="button"
               onClick={() =>
                 setPatterns((prev) => ({ ...prev, [activeSlot]: createEmptyGrid() }))
               }
+              aria-label="Limpar Pattern atual"
               className="rounded-lg border border-zinc-700 bg-zinc-900 p-1.5 text-zinc-300 hover:bg-zinc-800"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
           </AccessibleTooltip>
 
-          <AccessibleTooltip content="Exportar Pattern como .WAV" side="bottom">
+          <AccessibleTooltip content="Exportar o loop do Pattern atual como arquivo .WAV" side="bottom">
             <button
               type="button"
               disabled={rendering}
               onClick={() => void handleRenderPatternWav(false)}
+              aria-label="Exportar batida em WAV"
               className="flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-xs text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
             >
               <Download className="h-3.5 w-3.5" />
@@ -453,12 +467,13 @@ export function SequencerView({
           </AccessibleTooltip>
 
           {onExportWavToDaw && (
-            <AccessibleTooltip content="Enviar batida para a DAW" side="bottom">
+            <AccessibleTooltip content="Renderizar e inserir esta batida diretamente na timeline da DAW" side="bottom">
               <button
                 type="button"
                 disabled={rendering}
                 onClick={() => void handleRenderPatternWav(true)}
-                className="flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+                aria-label="Enviar batida para a DAW"
+                className="flex items-center gap-1 rounded-lg bg-[#34D399] px-2.5 py-1.5 text-xs font-semibold text-zinc-950 hover:brightness-105 disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5" />
                 DAW
@@ -477,20 +492,23 @@ export function SequencerView({
           >
             <div className="flex w-44 shrink-0 items-center justify-between gap-1">
               <div className="flex items-center gap-1.5 truncate">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPieces((prev) =>
-                      prev.map((p) => (p.id === piece.id ? { ...p, muted: !p.muted } : p))
-                    )
-                  }
-                  className={`rounded p-1 ${
-                    piece.muted ? 'bg-rose-500/20 text-rose-300' : 'text-zinc-400 hover:text-zinc-100'
-                  }`}
-                  title={piece.muted ? 'Desmutar' : 'Mutar'}
-                >
-                  {piece.muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-                </button>
+                <AccessibleTooltip content={piece.muted ? `Reativar som de ${piece.label}` : `Silenciar ${piece.label}`} side="top">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPieces((prev) =>
+                        prev.map((p) => (p.id === piece.id ? { ...p, muted: !p.muted } : p))
+                      )
+                    }
+                    aria-label={piece.muted ? `Desmutar ${piece.label}` : `Mutar ${piece.label}`}
+                    aria-pressed={piece.muted}
+                    className={`rounded p-1 ${
+                      piece.muted ? 'bg-rose-500/20 text-rose-300' : 'text-zinc-400 hover:text-zinc-100'
+                    }`}
+                  >
+                    {piece.muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                  </button>
+                </AccessibleTooltip>
                 <div className="truncate">
                   <div className="truncate text-xs font-medium text-zinc-200">{piece.label}</div>
                   {piece.customSampleName && (
@@ -500,74 +518,85 @@ export function SequencerView({
               </div>
 
               <div className="flex items-center gap-1">
-                <label className="cursor-pointer rounded border border-zinc-700 bg-zinc-950 p-1 text-zinc-400 hover:text-zinc-100" title="Carregar sample customizado (.wav/.mp3)">
-                  <Upload className="h-3 w-3" />
-                  <input
-                    type="file"
-                    accept="audio/*"
-                    className="hidden"
-                    onChange={(e) => void handleLoadCustomFile(piece.id, e)}
-                  />
-                </label>
+                <AccessibleTooltip content="Substituir o som desta peça por um arquivo de áudio (.wav/.mp3)" side="top">
+                  <label className="cursor-pointer rounded border border-zinc-700 bg-zinc-950 p-1 text-zinc-400 hover:text-zinc-100">
+                    <Upload className="h-3 w-3" />
+                    <input
+                      type="file"
+                      accept="audio/*"
+                      aria-label={`Carregar sample customizado para ${piece.label}`}
+                      className="hidden"
+                      onChange={(e) => void handleLoadCustomFile(piece.id, e)}
+                    />
+                  </label>
+                </AccessibleTooltip>
                 {sfxItems.length > 0 && (
-                  <select
-                    defaultValue=""
-                    onChange={(e) => {
-                      if (e.target.value) void handleLoadSfxItem(piece.id, e.target.value);
-                      e.target.value = '';
-                    }}
-                    className="w-12 rounded border border-zinc-700 bg-zinc-950 px-1 py-0.5 text-[10px] text-zinc-300"
-                    title="Carregar SFX da biblioteca"
-                  >
-                    <option value="">SFX</option>
-                    {sfxItems.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </select>
+                  <AccessibleTooltip content="Vincular um efeito salvo na sua biblioteca de SFX a esta peça" side="top">
+                    <select
+                      defaultValue=""
+                      onChange={(e) => {
+                        if (e.target.value) void handleLoadSfxItem(piece.id, e.target.value);
+                        e.target.value = '';
+                      }}
+                      aria-label={`Carregar SFX da biblioteca para ${piece.label}`}
+                      className="w-12 rounded border border-zinc-700 bg-zinc-950 px-1 py-0.5 text-[10px] text-zinc-300"
+                    >
+                      <option value="">SFX</option>
+                      {sfxItems.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </AccessibleTooltip>
                 )}
               </div>
             </div>
 
             {/* Pitch & Vol */}
             <div className="flex w-28 shrink-0 flex-col gap-0.5 text-[9px] text-zinc-400">
-              <label className="flex items-center justify-between gap-1">
-                <span>P {piece.pitchSemitones > 0 ? `+${piece.pitchSemitones}` : piece.pitchSemitones}</span>
-                <input
-                  type="range"
-                  min={-12}
-                  max={12}
-                  step={1}
-                  value={piece.pitchSemitones}
-                  onChange={(e) =>
-                    setPieces((prev) =>
-                      prev.map((p) =>
-                        p.id === piece.id ? { ...p, pitchSemitones: Number(e.target.value) } : p
+              <AccessibleTooltip content={`Afinação (em semitons) da peça ${piece.label}`} side="top">
+                <label className="flex items-center justify-between gap-1">
+                  <span>P {piece.pitchSemitones > 0 ? `+${piece.pitchSemitones}` : piece.pitchSemitones}</span>
+                  <input
+                    type="range"
+                    min={-12}
+                    max={12}
+                    step={1}
+                    value={piece.pitchSemitones}
+                    onChange={(e) =>
+                      setPieces((prev) =>
+                        prev.map((p) =>
+                          p.id === piece.id ? { ...p, pitchSemitones: Number(e.target.value) } : p
+                        )
                       )
-                    )
-                  }
-                  className="w-16 accent-indigo-500"
-                />
-              </label>
-              <label className="flex items-center justify-between gap-1">
-                <span>V {Math.round(piece.volume * 100)}</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={piece.volume}
-                  onChange={(e) =>
-                    setPieces((prev) =>
-                      prev.map((p) =>
-                        p.id === piece.id ? { ...p, volume: Number(e.target.value) } : p
+                    }
+                    aria-label={`Afinação em semitons de ${piece.label}`}
+                    className="w-16 accent-indigo-500"
+                  />
+                </label>
+              </AccessibleTooltip>
+              <AccessibleTooltip content={`Volume individual da peça ${piece.label}`} side="top">
+                <label className="flex items-center justify-between gap-1">
+                  <span>V {Math.round(piece.volume * 100)}</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={piece.volume}
+                    onChange={(e) =>
+                      setPieces((prev) =>
+                        prev.map((p) =>
+                          p.id === piece.id ? { ...p, volume: Number(e.target.value) } : p
+                        )
                       )
-                    )
-                  }
-                  className="w-16 accent-emerald-500"
-                />
-              </label>
+                    }
+                    aria-label={`Volume de ${piece.label}`}
+                    className="w-16 accent-emerald-500"
+                  />
+                </label>
+              </AccessibleTooltip>
             </div>
 
             {/* 16 Steps */}
@@ -584,11 +613,12 @@ export function SequencerView({
                       e.preventDefault();
                       toggleStep(rowIdx, stepIdx, true);
                     }}
+                    aria-label={`${piece.label} passo ${stepIdx + 1}: ${val === 2 ? 'acento' : val === 1 ? 'normal' : 'desligado'}`}
                     className={`h-8 rounded border text-[10px] font-bold transition ${
                       val === 2
-                        ? 'border-amber-400 bg-amber-500 text-zinc-950 shadow-sm shadow-amber-500/40'
+                        ? 'border-emerald-300 bg-[#34D399] text-zinc-950 shadow-sm shadow-emerald-400/40'
                         : val === 1
-                          ? 'border-indigo-400/70 bg-indigo-500/80 text-white'
+                          ? 'border-emerald-500/70 bg-emerald-600/75 text-white'
                           : isGroupAlt
                             ? 'border-zinc-800 bg-zinc-900/90 text-zinc-600 hover:bg-zinc-800'
                             : 'border-zinc-800 bg-zinc-950 text-zinc-600 hover:bg-zinc-900'

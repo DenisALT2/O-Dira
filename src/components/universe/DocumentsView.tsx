@@ -200,9 +200,9 @@ export function DocumentsView({
               className="flex items-center gap-1.5 flex-1 min-w-0 text-left"
             >
               {isOpen ? (
-                <FolderOpen className="w-3.5 h-3.5 shrink-0" style={{ color: folder.color || '#60A5FA' }} />
+                <FolderOpen className="w-3.5 h-3.5 shrink-0" style={{ color: folder.color || '#F59E0B' }} />
               ) : (
-                <Folder className="w-3.5 h-3.5 shrink-0" style={{ color: folder.color || '#60A5FA' }} />
+                <Folder className="w-3.5 h-3.5 shrink-0" style={{ color: folder.color || '#F59E0B' }} />
               )}
               <span className="truncate font-medium">{folder.name}</span>
               <span className="ml-auto font-mono text-[10px] opacity-60">{folderDocs.length}</span>

@@ -38,6 +38,7 @@ import {
 } from '../../utils/visualLogic';
 import { generateId } from '../../utils/vaultLogic';
 import { AccessibleTooltip } from '../ui';
+import { downloadImageAsWebp } from '../../utils/mediaConvert';
 
 interface Visual3DViewProps {
   sceneData: Scene3DData;
@@ -1998,12 +1999,8 @@ export function Visual3DView({
       if (!blob) return;
 
       if (downloadOnly) {
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = `${sceneData.name || 'referencia-3d'}_${exportKind}.png`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-        onNotify(`Exportação 3D (${exportKind.toUpperCase()}) concluída.`);
+        await downloadImageAsWebp(`${sceneData.name || 'referencia-3d'}_${exportKind}`, blob);
+        onNotify(`Exportação 3D (${exportKind.toUpperCase()} em WebP) concluída.`);
         return;
       }
 
@@ -2289,7 +2286,7 @@ export function Visual3DView({
             </span>
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
                 const renderer = rendererRef.current;
                 const scene = sceneRef.current;
                 const camera = cameraRef.current;
@@ -2306,15 +2303,12 @@ export function Visual3DView({
                   renderer.render(scene, camera);
                   sctx.drawImage(renderer.domElement, 0, 0, renderer.domElement.width, renderer.domElement.height, i * fw, 0, fw, fh);
                 }
-                const a = document.createElement('a');
-                a.href = sheet.toDataURL('image/png');
-                a.download = `odira-3d-spritesheet-${frames}f.png`;
-                a.click();
-                onNotify(`Sprite Sheet PNG (${frames} quadros) exportado!`);
+                await downloadImageAsWebp(`odira-3d-spritesheet-${frames}f`, sheet);
+                onNotify(`Sprite Sheet WebP (${frames} quadros) exportado!`);
               }}
               className="rounded-md border border-white/20 bg-white/10 px-2 py-0.5 text-[10px] font-semibold hover:bg-white/20"
             >
-              Sprite PNG
+              Sprite WebP
             </button>
             <button
               type="button"

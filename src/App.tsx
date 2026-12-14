@@ -1,10 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { Cloud, Menu } from 'lucide-react';
-import { CustomizationProvider } from './components/CustomizationProvider';
+import { ArrowLeftRight, Cloud, Menu, Move } from 'lucide-react';
+import { CustomizationProvider, useCustomization } from './components/CustomizationProvider';
+import { ReorderModeBanner } from './components/common/Reorderable';
 import { ContextMenuProvider } from './components/ContextMenu';
 import { Sidebar } from './components/Sidebar';
 import { DynamicIcon } from './components/IconRegistry';
-import { getArtModuleMeta, getUniverseModules } from './data/workspaceFormats';
+import { getArtModuleMeta, getModuleAccentCss, getUniverseModules } from './data/workspaceFormats';
 import { EmptyUniverseView } from './components/EmptyUniverseView';
 import { DriveVaultStatusCard, FirebaseCloudPanel } from './components/FirebaseCloudPanel';
 import { CommandPalette } from './components/CommandPalette';
@@ -15,6 +16,8 @@ import { ModuleErrorBoundary } from './components/ModuleErrorBoundary';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { DriveConflictModal } from './components/DriveConflictModal';
 import { ThematicBackground } from './components/ThematicBackground';
+import { AnimatedBackgroundLayer } from './components/AnimatedBackgroundLayer';
+import { CursorAmbientGlow, useCursorGlowTracker } from './components/CursorAmbientGlow';
 import { GlobalAudioProvider, GlobalMiniPlayer } from './contexts/GlobalAudioContext';
 import { useVaultApp } from './hooks/useVaultApp';
 import { DEFAULT_SETTINGS, mergeSettings } from './data/settingsDefaults';
@@ -27,10 +30,8 @@ import {
 import {
   BLOCKED_ASSET_URL_EVENT,
   LOCAL_FILE_URL_WARNING,
-  saveBlob,
   setStoredActiveSection,
 } from './services/storageService';
-import { generateId } from './utils/vaultLogic';
 
 const BaseHubView = lazy(() => import('./modules/base/BaseHubView'));
 const VisualModuleView = lazy(() => import('./modules/visual'));
@@ -71,10 +72,41 @@ export default function App() {
   );
 }
 
+function MobileReorderHeaderButton() {
+  const customization = useCustomization();
+  if (!customization) return null;
+  return (
+    <AccessibleTooltip
+      title={customization.reorderMode ? 'Concluir reorganização' : 'Modo Reorganização'}
+      content="Ativar ou desativar arrastar e mover blocos"
+      side="bottom"
+    >
+      <button
+        type="button"
+        onClick={() => {
+          playUiSound('toggle');
+          customization.toggleReorderMode();
+        }}
+        aria-label="Alternar modo de reorganização"
+        aria-pressed={customization.reorderMode}
+        className={`min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg transition cursor-pointer ${
+          customization.reorderMode
+            ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
+            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
+        }`}
+      >
+        <Move className="w-[16px] h-[16px]" strokeWidth={1.75} />
+      </button>
+    </AccessibleTooltip>
+  );
+}
+
 function ODirãShell() {
   const app = useVaultApp();
+  useCursorGlowTracker();
   const [uiSoundOn, setUiSoundOn] = useState<boolean>(() => isUiSoundEnabled());
   const [crossSpacePickerOpen, setCrossSpacePickerOpen] = useState(false);
+  const [showBaseHub, setShowBaseHub] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('odira_sidebar_collapsed') === '1';
@@ -82,6 +114,58 @@ function ODirãShell() {
       return false;
     }
   });
+
+  const handleGoHome = useCallback(() => {
+    if (app.activeUniverse) {
+      const mods = getUniverseModules(app.activeUniverse);
+      if (mods.includes('base')) {
+        setShowBaseHub(false);
+        app.setActiveArtModule('base');
+        app.setActiveSection('inicio');
+        return;
+      }
+    }
+    setShowBaseHub(true);
+    app.setActiveSection('inicio');
+  }, [app.activeUniverse, app.setActiveArtModule, app.setActiveSection]);
+
+  const isViewingBase =
+    app.showEmptyHome ||
+    (showBaseHub && app.activeSection !== 'chat' && app.activeSection !== 'configuracoes');
+
+  const activeSpaceModules = app.activeUniverse ? getUniverseModules(app.activeUniverse) : [];
+  const canCycleModules =
+    activeSpaceModules.length > 1 ||
+    (activeSpaceModules.length === 1 && (isViewingBase || app.activeSection !== 'inicio'));
+
+  const handleCycleModule = useCallback(() => {
+    if (!app.activeUniverse) return;
+    const mods = getUniverseModules(app.activeUniverse);
+    if (mods.length === 0) return;
+    playUiSound('click');
+    setShowBaseHub(false);
+    if (isViewingBase || app.activeSection !== 'inicio') {
+      const target = mods.includes(app.activeArtModule) ? app.activeArtModule : mods[0];
+      app.handleSelectArtModule(target);
+      return;
+    }
+    const idx = mods.indexOf(app.activeArtModule);
+    const nextMod = mods[(idx + 1) % mods.length];
+    app.handleSelectArtModule(nextMod);
+  }, [
+    app.activeUniverse,
+    app.activeArtModule,
+    app.activeSection,
+    app.handleSelectArtModule,
+    isViewingBase,
+  ]);
+
+  const isIridescentAccent = app.appSettings.theme.accentMode === 'iridescent';
+  const cursorGlowIridescent = isViewingBase || isIridescentAccent;
+  const cursorGlowColor =
+    !isViewingBase && app.activeUniverse && app.activeSection === 'inicio'
+      ? getModuleAccentCss(app.activeArtModule)
+      : 'var(--accent-primary)';
 
   useEffect(() => {
     try {
@@ -113,34 +197,6 @@ function ODirãShell() {
     return () => window.removeEventListener(BLOCKED_ASSET_URL_EVENT, onBlockedUrl);
   }, [app.showNotice]);
 
-  const handleExportBlackboardToGallery = async (name: string, blob: Blob) => {
-    const blobId = `gal_lousa_${generateId('lb')}`;
-    await saveBlob(blobId, blob, { name: `${name}.png`, type: blob.type || 'image/png' });
-    const now = new Date().toISOString();
-    app.handleUpdateGallery((prev) => ({
-      ...prev,
-      items: [
-        {
-          id: generateId('gal'),
-          folderId: null,
-          name,
-          relativePath: `estudo/${name}`,
-          kind: 'image',
-          blobId,
-          mimeType: blob.type || 'image/png',
-          size: blob.size,
-          tags: ['lousa', 'pontual'],
-          personIds: [],
-          favorite: false,
-          addedAt: now,
-        },
-        ...prev.items,
-      ],
-    }));
-    app.markMajorChange();
-    app.showNotice(`Lousa "${name}" salva na Galeria Visual!`);
-  };
-
   return (
     <CustomizationProvider
       settings={app.appSettings}
@@ -148,14 +204,24 @@ function ODirãShell() {
     >
       <GlobalAudioProvider musicData={app.activeMusicData} onNotify={app.showNotice}>
       <div
-        className="h-screen w-screen overflow-hidden flex bg-[var(--cg-bg)] text-[var(--cg-ink)] relative"
+        className="h-screen w-screen overflow-hidden flex bg-transparent text-[var(--cg-ink)] relative isolate"
         style={{
           flexDirection:
             app.appSettings.chrome.sidebarPosition === 'right' ? 'row-reverse' : 'row',
         }}
       >
+        {/* Layer 0: Fluid animated background (static for uploaded/downloaded images) */}
+        <AnimatedBackgroundLayer resolvedBg={app.resolvedBg} className="z-0" />
+
+        {/* Layer 1: Soft cursor-following glow strictly above the background and below EVERYTHING else */}
+        <CursorAmbientGlow
+          className="z-[1]"
+          color={cursorGlowColor}
+          iridescent={cursorGlowIridescent}
+        />
+
         <div
-          className="relative flex w-full h-full overflow-hidden"
+          className="relative z-10 flex w-full h-full overflow-hidden"
           style={{
             flexDirection:
               app.appSettings.chrome.sidebarPosition === 'right' ? 'row-reverse' : 'row',
@@ -166,22 +232,31 @@ function ODirãShell() {
             activeUniverse={app.activeUniverse}
             activeSection={app.activeSection}
             activeArtModule={app.activeArtModule}
+            showingBase={isViewingBase}
             mobileOpen={app.mobileOpen}
             collapsed={sidebarCollapsed}
             onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
             settings={app.appSettings}
             onCloseMobile={() => app.setMobileOpen(false)}
-            onSwitchUniverse={app.handleSwitchUniverse}
+            onGoHome={handleGoHome}
+            onSwitchUniverse={(id) => {
+              setShowBaseHub(false);
+              app.handleSwitchUniverse(id);
+            }}
             onOpenNewUniverse={() => app.setNewUniverseOpen(true)}
             onSelectArtModule={(modId) => {
-              app.setActiveArtModule(modId);
-              app.setActiveSection('inicio');
+              setShowBaseHub(false);
+              app.handleSelectArtModule(modId);
             }}
             onToggleSpaceModule={app.handleToggleSpaceModule}
-            onNavigate={app.setActiveSection}
+            onNavigate={(sec) => {
+              setShowBaseHub(false);
+              app.setActiveSection(sec);
+            }}
             onOpenSearch={() => app.setSearchOpen(true)}
             onExportJson={app.handleExportVaultJson}
             onOpenSettings={() => {
+              setShowBaseHub(false);
               app.setSettingsInitialTab('aparencia');
               app.setActiveSection('configuracoes');
             }}
@@ -203,6 +278,7 @@ function ODirãShell() {
               syncing: app.firebaseSyncing,
             }}
             onOpenDrive={() => {
+              setShowBaseHub(false);
               app.setSettingsInitialTab('drive');
               app.setActiveSection('configuracoes');
             }}
@@ -215,81 +291,167 @@ function ODirãShell() {
             uiSoundOn={uiSoundOn}
             onToggleUiSound={() => toggleUiSound()}
             visualTool={app.visualTool}
-            onSelectVisualTool={app.handleSelectVisualTool}
+            onSelectVisualTool={(tool) => {
+              setShowBaseHub(false);
+              app.handleSelectVisualTool(tool);
+            }}
             literaryTool={app.literaryTool}
-            onSelectLiteraryTool={app.setLiteraryTool}
+            onSelectLiteraryTool={(tool) => {
+              setShowBaseHub(false);
+              app.setLiteraryTool(tool);
+            }}
             libraryData={app.activeLibraryData}
             activeBookId={app.activeBookId}
             onSelectBook={app.setActiveBookId}
             musicTool={app.musicTool}
-            onSelectMusicTool={app.setMusicTool}
+            onSelectMusicTool={(tool) => {
+              setShowBaseHub(false);
+              app.setMusicTool(tool);
+            }}
             musicData={app.activeMusicData}
             studioData={app.activeStudioData}
+            onSelectCinematicTab={(tab) => {
+              setShowBaseHub(false);
+              app.handleUpdateStudio((prev) => {
+                const targetId = prev.activeProjectId || prev.projects[0]?.id;
+                if (!targetId) return prev;
+                return {
+                  ...prev,
+                  projects: prev.projects.map((p) =>
+                    p.id === targetId ? { ...p, activeTab: tab } : p
+                  ),
+                };
+              });
+            }}
             galleryData={app.activeGalleryData}
             activeCasualGame={app.activeCasualGame}
+            casualShowHub={app.casualShowHub}
+            onSelectCasualHub={() => {
+              setShowBaseHub(false);
+              app.setCasualShowHub(true);
+            }}
             onSelectCasualGame={(gid) => {
-              if (gid) app.setActiveCasualGame(gid);
+              setShowBaseHub(false);
+              if (gid) {
+                app.setActiveCasualGame(gid);
+                app.setCasualShowHub(false);
+              } else {
+                app.setCasualShowHub(true);
+              }
             }}
             calendarSection={app.calendarSection}
-            calendarData={app.activeCalendarData}
-            activeProfessorId={app.activeProfessorId}
-            activeStudyDocId={app.activeStudyDocId}
             onNavigateCalendar={(sec) => {
+              setShowBaseHub(false);
               app.setCalendarSection(sec);
               if (sec === 'cal_horarios') app.setStudySubTab('horarios');
               else if (sec === 'cal_professores') app.setStudySubTab('professores');
-            }}
-            onSelectProfessor={(pid) => {
-              app.setActiveProfessorId(pid);
-              app.setStudySubTab('professores');
-              app.setCalendarSection('cal_estudos');
-            }}
-            onSelectStudyDoc={(did) => {
-              app.setActiveStudyDocId(did);
-              app.setStudySubTab('materiais');
-              app.setCalendarSection('cal_estudos');
             }}
           />
 
           {/* Main Content Shell (100vh on desktop, compact drawer trigger on mobile) */}
           <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
-            <header className="md:hidden h-10 shrink-0 px-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
+            <header className="md:hidden h-12 shrink-0 px-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur-md flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
                 <AccessibleTooltip content="Abrir menu lateral" side="bottom">
                   <button
                     type="button"
                     onClick={() => app.setMobileOpen(true)}
                     aria-label="Abrir menu lateral"
-                    className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.06] shrink-0"
+                    className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] shrink-0"
                   >
                     <Menu className="w-[18px] h-[18px]" strokeWidth={1.75} />
                   </button>
                 </AccessibleTooltip>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <DynamicIcon
-                    name={app.appSettings.identity.brandIcon || 'compass'}
-                    className="w-[18px] h-[18px] text-[var(--accent-primary)]"
-                  />
-                  <span className="font-editorial text-xs font-semibold text-[var(--text-primary)] tracking-tight">
-                    {app.appSettings.identity.brandName || 'O-Dirã'}
-                  </span>
-                </div>
-                {app.activeUniverse && (
-                  <span className="text-[11px] font-semibold text-[var(--text-secondary)] truncate">
-                    <span className="opacity-40 mr-1">/</span>
-                    {app.activeUniverse.name}
-                  </span>
-                )}
+                <AccessibleTooltip
+                  content={
+                    app.activeUniverse && getUniverseModules(app.activeUniverse).includes('base')
+                      ? 'Ir para o Início'
+                      : 'Ir para a Base'
+                  }
+                  side="bottom"
+                >
+                  <button
+                    type="button"
+                    onClick={handleGoHome}
+                    aria-label={`${app.appSettings.identity.brandName || 'O-Dirã'} — Ir para Início ou Base`}
+                    className="flex items-center gap-1.5 shrink-0 px-1.5 py-1 rounded-lg hover:bg-[var(--hover-tint)] active:scale-[0.97] transition cursor-pointer"
+                  >
+                    <DynamicIcon
+                      name={app.appSettings.identity.brandIcon || 'compass'}
+                      className="w-[18px] h-[18px] odira-brand-icon-anim"
+                    />
+                    <span className="font-editorial text-xs font-semibold text-[var(--text-primary)] tracking-tight">
+                      {app.appSettings.identity.brandName || 'O-Dirã'}
+                    </span>
+                  </button>
+                </AccessibleTooltip>
+                {app.activeUniverse && !isViewingBase && (() => {
+                  const activeModMeta = getArtModuleMeta(app.activeArtModule);
+                  const activeModColor = getModuleAccentCss(app.activeArtModule);
+                  const ActiveModIcon = activeModMeta.icon;
+                  return (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--text-secondary)] truncate min-w-0">
+                      <span className="opacity-40">/</span>
+                      {app.activeSection === 'inicio' ? (
+                        <>
+                          <ActiveModIcon
+                            className="w-3.5 h-3.5 shrink-0"
+                            strokeWidth={1.85}
+                            style={{ color: activeModColor }}
+                          />
+                          <span className="truncate text-[var(--text-primary)]">
+                            {activeModMeta.label}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="truncate">{app.activeUniverse.name}</span>
+                      )}
+                    </span>
+                  );
+                })()}
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
+                {canCycleModules && (() => {
+                  const idx = activeSpaceModules.indexOf(app.activeArtModule);
+                  const nextModId =
+                    isViewingBase || app.activeSection !== 'inicio'
+                      ? activeSpaceModules.includes(app.activeArtModule)
+                        ? app.activeArtModule
+                        : activeSpaceModules[0]
+                      : activeSpaceModules[(idx + 1) % activeSpaceModules.length];
+                  const nextMeta = getArtModuleMeta(nextModId);
+                  const nextColor = getModuleAccentCss(nextModId);
+                  return (
+                    <AccessibleTooltip
+                      title="Alternar módulo"
+                      content={`Próximo: ${nextMeta.label}`}
+                      side="bottom"
+                    >
+                      <button
+                        type="button"
+                        onClick={handleCycleModule}
+                        aria-label={`Alternar módulo (próximo: ${nextMeta.label})`}
+                        className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.95] transition cursor-pointer"
+                      >
+                        <ArrowLeftRight
+                          className="w-[17px] h-[17px]"
+                          strokeWidth={1.85}
+                          style={{ color: nextColor }}
+                        />
+                      </button>
+                    </AccessibleTooltip>
+                  );
+                })()}
+                <MobileReorderHeaderButton />
                 <AccessibleTooltip
+                  title="Sincronizar na Nuvem"
                   content={
                     app.driveConnected
                       ? app.firebaseSyncing
-                        ? 'Sincronizando Cofre Drive...'
-                        : 'Cofre Google Drive conectado'
-                      : 'Status do Cofre Google Drive'
+                        ? 'Sincronizando alterações com o Google Drive...'
+                        : 'Conectado ao Google Drive'
+                      : 'Conectar conta Google para sincronizar na nuvem'
                   }
                   side="bottom"
                 >
@@ -299,62 +461,40 @@ function ODirãShell() {
                       app.setSettingsInitialTab('drive');
                       app.setActiveSection('configuracoes');
                     }}
-                    aria-label="Status do Cofre"
-                    className="relative p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.06] transition"
+                    aria-label="Sincronizar na nuvem"
+                    className="relative min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition"
                   >
                     <Cloud
-                      className={`w-[15px] h-[15px] ${
-                        app.driveConnected ? 'text-emerald-400' : 'text-[var(--text-secondary)]'
+                      className={`w-[16px] h-[16px] ${
+                        app.driveConnected
+                          ? 'text-emerald-500 dark:text-emerald-400'
+                          : 'text-[var(--text-secondary)]'
                       }`}
                       strokeWidth={1.75}
                     />
                     {app.firebasePending && (
-                      <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400" />
+                      <span className="absolute top-2 right-2 w-1.5 h-1.5 rounded-full bg-amber-400" />
                     )}
                   </button>
                 </AccessibleTooltip>
               </div>
             </header>
 
-            {/* Layer 0: Base theme color inside isolated workspace stacking context */}
-            <main className="flex-1 min-h-0 overflow-hidden relative isolate bg-[var(--cg-bg)] odira-bg-stage">
-              {/* Layer 1: Custom Space/Module Background (solid color, gradient, or image) */}
-              {app.resolvedBg.hasCustomLayer && (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 z-[1] overflow-hidden select-none"
-                >
-                  <div
-                    className="absolute inset-0 transition-all duration-300"
-                    style={{
-                      ...app.resolvedBg.layerStyle,
-                      filter:
-                        app.resolvedBg.blurPx > 0 ? `blur(${app.resolvedBg.blurPx}px)` : undefined,
-                      transform: app.resolvedBg.blurPx > 0 ? 'scale(1.04)' : undefined,
-                    }}
-                  />
-                  {app.resolvedBg.scrimOpacity > 0 && (
-                    <div
-                      className="absolute inset-0 bg-black"
-                      style={{ opacity: app.resolvedBg.scrimOpacity }}
-                    />
-                  )}
-                </div>
-              )}
-
-              {/* Layer 2: Discrete Pure SVG Thematic Background Pattern per Module/Context */}
-              {app.activeUniverse && app.activeSection === 'inicio' && (
+            {/* Transparent workspace stage over unified animated background + cursor glow */}
+            <main className="flex-1 min-h-0 overflow-hidden relative isolate bg-transparent odira-bg-stage">
+              {/* Discrete Pure SVG Thematic Background Pattern per Module/Context (Base & Início share the unified multi-module pattern) */}
+              {(isViewingBase || (app.activeUniverse && app.activeSection === 'inicio')) && (
                 <ThematicBackground
-                  context={app.thematicBgContext}
+                  context={isViewingBase ? 'base' : app.thematicBgContext}
                   enabled={app.appSettings.theme.canvasPattern !== 'liso'}
                   hasCustomBackground={app.resolvedBg.hasCustomLayer}
                 />
               )}
 
-              {/* Layer 3: Workspace Interactive Content */}
+              {/* Workspace Interactive Content */}
               <div className="relative z-10 h-full w-full overflow-hidden bg-transparent odira-workspace-content">
                 <Suspense fallback={<ODirãLoadingFallback />}>
-                  {app.showEmptyHome && (
+                  {isViewingBase && (
                     <EmptyUniverseView
                       settings={app.appSettings}
                       existingUniverses={app.vault.universes}
@@ -362,20 +502,21 @@ function ODirãShell() {
                       driveLoggingIn={app.firebaseLoggingIn}
                       driveUserEmail={app.firebaseUser?.email}
                       localFolderStatus={app.localFolderStatus}
+                      onGoHome={handleGoHome}
                       onConnectDrive={app.handleFirebaseSignIn}
                       onSignOutDrive={app.handleFirebaseSignOut}
                       onOpenDriveSettings={() => {
+                        setShowBaseHub(false);
                         app.setSettingsInitialTab('drive');
                         app.setActiveSection('configuracoes');
                       }}
                       onPickLocalFolder={app.handlePickLocalFolder}
                       onClearLocalFolder={app.handleClearLocalFolder}
-                      onCreateUniverse={app.handleCreateWorkspace}
-                      onImportVaultFile={app.handleImportVaultFile}
-                      onOpenSettings={() => {
-                        app.setSettingsInitialTab('aparencia');
-                        app.setActiveSection('configuracoes');
+                      onCreateUniverse={(data) => {
+                        setShowBaseHub(false);
+                        app.handleCreateWorkspace(data);
                       }}
+                      onImportVaultFile={app.handleImportVaultFile}
                     />
                   )}
 
@@ -385,6 +526,7 @@ function ODirãShell() {
                       universes={app.vault.universes}
                       activeUniverseId={app.activeSpaceId}
                       initialTab={app.settingsInitialTab}
+                      accountDisplayName={app.firebaseUser?.displayName || app.firebaseUser?.email || null}
                       drivePanel={
                         <FirebaseCloudPanel
                           connected={Boolean(app.firebaseUser)}
@@ -441,7 +583,10 @@ function ODirãShell() {
                     <GlobalChatView
                       onRequestGoogleSignIn={app.handleFirebaseSignIn}
                       onJoinGameInvite={(gameId) => {
-                        app.ensureModuleAndOpen('casual', () => app.setActiveCasualGame(gameId));
+                        app.ensureModuleAndOpen('casual', () => {
+                          app.setActiveCasualGame(gameId);
+                          app.setCasualShowHub(false);
+                        });
                         app.showNotice('Abrindo jogo do convite!');
                       }}
                       shareableGalleryItems={app.activeGalleryData.items}
@@ -452,29 +597,89 @@ function ODirãShell() {
                     />
                   )}
 
-                  {app.activeUniverse && app.activeSection === 'inicio' && (
-                    <>
+                  {app.activeUniverse && app.activeSection === 'inicio' && !isViewingBase && (
+                    <div
+                      className="h-full w-full flex flex-col min-h-0"
+                      data-odira-module={app.activeArtModule}
+                    >
                       {app.activeArtModule === 'base' && (
                         <BaseHubView
                           universe={app.activeUniverse}
+                          userDisplayName={app.effectiveDisplayName}
+                          customDisplayName={app.appSettings.identity.customDisplayName || ''}
+                          onUpdateCustomDisplayName={(name) =>
+                            app.handleUpdateSettings((prev) => ({
+                              ...prev,
+                              identity: {
+                                ...prev.identity,
+                                customDisplayName: name,
+                              },
+                            }))
+                          }
+                          quickNotes={app.vault.quickNotes || []}
+                          onAddQuickNote={app.handleAddQuickNote}
+                          onUpdateQuickNote={app.handleUpdateQuickNote}
+                          onDeleteQuickNote={app.handleDeleteQuickNote}
                           notes={app.spaceNotes}
                           avatars={app.spaceAvatars}
+                          events={app.spaceEvents}
+                          maps={app.spaceMaps}
+                          bibleEntries={app.spaceBibleEntries}
+                          visualData={app.activeVisualData}
                           galleryData={app.activeGalleryData}
+                          libraryData={app.activeLibraryData}
+                          musicData={app.activeMusicData}
+                          studioData={app.activeStudioData}
                           calendarData={app.activeCalendarData}
                           casualData={app.activeCasualData}
                           activeCasualGame={app.activeCasualGame}
-                          onJumpToModule={(mod) => app.ensureModuleAndOpen(mod)}
+                          onJumpToModule={(mod) => {
+                            setShowBaseHub(false);
+                            app.ensureModuleAndOpen(mod, () => app.resetModuleToHome(mod));
+                          }}
+                          onOpenVisualTool={(tool) => {
+                            setShowBaseHub(false);
+                            app.handleSelectVisualTool(tool);
+                            app.ensureModuleAndOpen('visual');
+                          }}
+                          onOpenLiteraryTool={(tool) => {
+                            setShowBaseHub(false);
+                            app.setLiteraryTool(tool);
+                            app.ensureModuleAndOpen('literario');
+                          }}
+                          onOpenBook={(bookId) => {
+                            setShowBaseHub(false);
+                            app.setActiveBookId(bookId);
+                            app.setLiteraryTool('biblioteca');
+                            app.ensureModuleAndOpen('literario');
+                          }}
                           onOpenNote={(noteId) => {
+                            setShowBaseHub(false);
                             app.setActiveNoteId(noteId);
                             app.setLiteraryTool('documentos');
                             app.ensureModuleAndOpen('literario');
                           }}
                           onCreateNewChapter={() => {
+                            setShowBaseHub(false);
                             app.ensureModuleAndOpen('literario');
                             app.setNewNoteOpen(true);
                           }}
+                          onOpenMusicTool={(tool) => {
+                            setShowBaseHub(false);
+                            app.setMusicTool(tool);
+                            app.ensureModuleAndOpen('musico');
+                          }}
                           onOpenCasualGame={(gid) => {
-                            app.ensureModuleAndOpen('casual', () => app.setActiveCasualGame(gid));
+                            setShowBaseHub(false);
+                            app.ensureModuleAndOpen('casual', () => {
+                              app.setActiveCasualGame(gid);
+                              app.setCasualShowHub(false);
+                            });
+                          }}
+                          onOpenCalendarSection={(sec) => {
+                            setShowBaseHub(false);
+                            app.setCalendarSection(sec);
+                            app.ensureModuleAndOpen('pontual');
                           }}
                           onToggleTodo={(todoId) => {
                             app.handleUpdateCalendar((prev) => ({
@@ -484,8 +689,6 @@ function ODirãShell() {
                               ),
                             }));
                           }}
-                          onOpenCrossSpacePicker={() => setCrossSpacePickerOpen(true)}
-                          onOpenCommandPalette={() => app.setSearchOpen(true)}
                         />
                       )}
 
@@ -501,7 +704,9 @@ function ODirãShell() {
                           onSaveAvatar={app.handleSaveAvatar}
                           onDeleteAvatar={app.handleDeleteAvatar}
                           onApplyToCharacterNote={app.handleApplyAvatarToNote}
-                          onJumpToModule={(mod) => app.ensureModuleAndOpen(mod)}
+                          onJumpToModule={(mod) =>
+                            app.ensureModuleAndOpen(mod, () => app.resetModuleToHome(mod))
+                          }
                           onNotify={app.showNotice}
                           onMajorChange={app.markMajorChange}
                         />
@@ -597,7 +802,12 @@ function ODirãShell() {
                           data={app.activeCasualData}
                           arkanyamonData={app.activeArkData}
                           activeGame={app.activeCasualGame}
-                          onSelectGame={app.setActiveCasualGame}
+                          showHub={app.casualShowHub}
+                          onShowHubChange={app.setCasualShowHub}
+                          onSelectGame={(gid) => {
+                            app.setActiveCasualGame(gid);
+                            app.setCasualShowHub(false);
+                          }}
                           onUpdateCasual={app.handleUpdateCasual}
                           onUpdateArkanyamon={app.handleUpdateArkanyamon}
                           onInviteFriend={() => {
@@ -624,60 +834,14 @@ function ODirãShell() {
                           onSelectProfessorId={app.setActiveProfessorId}
                           onSelectStudyDocId={app.setActiveStudyDocId}
                           onCreateStudyDocForSubject={app.handleCreateStudyDocForSubject}
-                          onExportBlackboardToGallery={handleExportBlackboardToGallery}
                           onNotify={app.showNotice}
                         />
                       )}
-                    </>
+                    </div>
                   )}
                 </Suspense>
               </div>
             </main>
-
-            {/* Mobile Bottom Navigation Bar (< 768px) */}
-            <nav
-              aria-label="Navegação Mobile"
-              className="md:hidden shrink-0 h-14 border-t border-[var(--cg-border)] bg-[#141820]/95 backdrop-blur-md flex items-center justify-around px-1 z-30"
-            >
-              {getUniverseModules(app.activeUniverse)
-                .slice(0, 4)
-                .map((modId) => {
-                  const meta = getArtModuleMeta(modId);
-                  const ModIcon = meta.icon;
-                  const isActive =
-                    app.activeSection === 'inicio' && app.activeArtModule === modId;
-                  return (
-                    <button
-                      key={modId}
-                      type="button"
-                      onClick={() => {
-                        app.setActiveArtModule(modId);
-                        app.setActiveSection('inicio');
-                      }}
-                      aria-label={meta.label}
-                      className={`flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-lg transition-colors ${
-                        isActive
-                          ? 'text-[var(--cg-accent-text)]'
-                          : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                      }`}
-                    >
-                      <ModIcon className="w-4 h-4 shrink-0" />
-                      <span className="text-[10px] font-medium truncate max-w-[64px]">
-                        {meta.label}
-                      </span>
-                    </button>
-                  );
-                })}
-              <button
-                type="button"
-                onClick={() => app.setMobileOpen(true)}
-                aria-label="Menu e Módulos"
-                className="flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] transition-colors"
-              >
-                <Menu className="w-4 h-4 shrink-0" />
-                <span className="text-[10px] font-medium truncate max-w-[64px]">Menu</span>
-              </button>
-            </nav>
           </div>
 
           {/* Global Modals & Overlays */}
@@ -695,22 +859,35 @@ function ODirãShell() {
             trees={app.spaceTrees}
             settings={app.appSettings}
             onToggleFocus={() => undefined}
-            onSwitchUniverse={app.handleSwitchUniverse}
-            onSelectModule={(mod) => app.ensureModuleAndOpen(mod)}
+            onSwitchUniverse={(id) => {
+              setShowBaseHub(false);
+              app.handleSwitchUniverse(id);
+            }}
+            onSelectModule={(mod) => {
+              setShowBaseHub(false);
+              app.ensureModuleAndOpen(mod, () => app.resetModuleToHome(mod));
+            }}
             onSelectGame={(gid) => {
-              app.ensureModuleAndOpen('casual', () => app.setActiveCasualGame(gid));
+              setShowBaseHub(false);
+              app.ensureModuleAndOpen('casual', () => {
+                app.setActiveCasualGame(gid);
+                app.setCasualShowHub(false);
+              });
             }}
             onSelectBook={(bookId) => {
+              setShowBaseHub(false);
               app.setActiveBookId(bookId);
               app.setLiteraryTool('biblioteca');
               app.ensureModuleAndOpen('literario');
             }}
             onSelectNote={(noteId) => {
+              setShowBaseHub(false);
               app.setActiveNoteId(noteId);
               app.setLiteraryTool('documentos');
               app.ensureModuleAndOpen('literario');
             }}
             onNavigate={(sec) => {
+              setShowBaseHub(false);
               if (sec === 'chat' || sec === 'configuracoes') {
                 app.setActiveSection(sec);
               } else if (sec === 'cronologia' || sec === 'mapas') {
@@ -735,6 +912,7 @@ function ODirãShell() {
             vault={app.vault}
             activeUniverseId={app.activeSpaceId}
             onSelect={(asset) => {
+              setShowBaseHub(false);
               if (asset.kind === 'note') {
                 app.setActiveNoteId(asset.id.replace(/^note:/, ''));
                 app.setLiteraryTool('documentos');
@@ -753,7 +931,10 @@ function ODirãShell() {
             existingUniverses={app.vault.universes}
             defaultModule={app.activeArtModule}
             onClose={() => app.setNewUniverseOpen(false)}
-            onCreate={app.handleCreateWorkspace}
+            onCreate={(data) => {
+              setShowBaseHub(false);
+              app.handleCreateWorkspace(data);
+            }}
           />
 
           <NewNoteModal
@@ -783,6 +964,7 @@ function ODirãShell() {
 
           <GlobalMiniPlayer
             onOpenTurntable={() => {
+              setShowBaseHub(false);
               app.ensureModuleAndOpen('musico');
               app.setMusicTool('albuns');
             }}
@@ -815,11 +997,12 @@ function ODirãShell() {
             <div
               role="status"
               aria-live="polite"
-              className="fixed bottom-16 right-4 z-50 px-3.5 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] text-xs font-medium text-[var(--cg-ink)] shadow-2xl"
+              className="fixed bottom-[72px] md:bottom-16 right-4 z-50 px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/95 backdrop-blur-md text-xs font-medium text-[var(--text-primary)] shadow-[var(--shadow-elevated)] odira-popover-enter"
             >
               {app.notice}
             </div>
           )}
+          <ReorderModeBanner />
         </div>
       </div>
       </GlobalAudioProvider>

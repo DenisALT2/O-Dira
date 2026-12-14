@@ -24,6 +24,7 @@ export type BlockType =
   | 'callout'
   | 'code'
   | 'divider'
+  | 'page_break'
   | 'table';
 
 export interface NoteBlock {
@@ -122,6 +123,8 @@ export interface CharacterRelationItem {
   kind: string;
   affinity: number; // -100..100
   notes: string;
+  boardX?: number;
+  boardY?: number;
 }
 
 export interface CharacterVisualLink {
@@ -170,6 +173,9 @@ export interface CharacterProfileData {
   internalArc?: string;
   externalArc?: string;
   voiceTone?: string;
+  mbti?: string;
+  zodiac?: string;
+  zodiacBibleEntryId?: string;
   powerSource?: string;
   combatStyle?: string;
   weaknesses?: string;
@@ -495,13 +501,13 @@ export type StudySubTab = 'horarios' | 'professores' | 'materiais' | 'lousa';
 
 export type VisualSubTool = 'inicio' | 'galeria' | 'moodboard' | 'novo' | 'edicao' | '3d';
 export type LiterarySubTool =
+  | 'inicio'
   | 'biblioteca'
   | 'documentos'
-  | 'worldbuilding'
-  | 'personagens'
   | 'mapa_mental'
-  | 'historia_arg';
-export type MusicSubTool = 'estudio' | 'banco_sfx' | 'albuns' | 'sfx_pasta';
+  | 'worldbuilding'
+  | 'personagens';
+export type MusicSubTool = 'inicio' | 'estudio' | 'banco_sfx' | 'albuns' | 'sfx_pasta';
 export type CasualGameId =
   | 'arkanyamon'
   | 'fogo_agua'
@@ -539,6 +545,7 @@ export interface MoodCard {
   linkedModule?: ArtModuleId;
   linkedTargetId?: string;
   order?: number;
+  collapsed?: boolean;
 }
 
 export interface MoodConnector {
@@ -548,6 +555,9 @@ export interface MoodConnector {
   label?: string;
   color?: string;
   dashed?: boolean;
+  curve?: 'curved' | 'straight';
+  arrowEnd?: boolean;
+  arrowBoth?: boolean;
 }
 
 export interface MoodBoardSection {
@@ -939,7 +949,7 @@ export interface LibraryWorkspaceData {
 
 // --- Estúdio (PhotoCraft + VectorCraft + SoundCraft + FilmCraft + EffectCraft + AniCraft) ---
 
-export type StudioTab = 'photo' | 'vector' | 'sound' | 'film';
+export type StudioTab = 'inicio' | 'photo' | 'vector' | 'sound' | 'film';
 export type StudioAspectPreset = '1:1' | '9:16' | '16:9' | '4:5' | 'A4';
 
 export interface StudioPhotoAdjustments {
@@ -1411,6 +1421,32 @@ export interface CharacterAvatarConfig {
   zoom?: number;
   offsetY?: number;
   flipX?: boolean;
+  hairTop?: string;
+  hairColorMode?: 'solido' | 'mechas_frontais' | 'ombre' | 'meio_a_meio' | 'mechas_internas';
+  hairSecondaryColor?: string;
+  hybridHorns?: string;
+  hybridHornsColor?: string;
+  hybridWings?: string;
+  hybridWingsColor?: string;
+  hybridMark?: string;
+  hybridMarkColor?: string;
+  hybridFangs?: 'nenhum' | 'presas' | 'caninos_longos';
+  eyebrowScale?: number;
+  mouthTilt?: number;
+  accessoryOffsetY?: number;
+  accessoryScale?: number;
+  accessoryTilt?: number;
+  customPicrewLayers?: Record<
+    string,
+    {
+      dataUrl: string;
+      tintColor: string;
+      opacity?: number;
+      scale?: number;
+      offsetY?: number;
+      name?: string;
+    }
+  >;
   layerTransforms?: Record<
     string,
     { dx?: number; dy?: number; scale?: number; rotate?: number; skewX?: number; mirror?: boolean }
@@ -1686,11 +1722,13 @@ export interface AppSettings {
     brandSubtitle: string;
     brandIcon: string;
     welcomeNote: string;
+    customDisplayName?: string;
   };
   theme: {
     preset: ThemePresetId;
     accentColor: string;
     useCustomAccent: boolean;
+    accentMode?: 'solid' | 'iridescent';
     fontPairing: FontPairingId;
     baseFontSize: number;
     cornerStyle: CornerStyleId;
@@ -1828,7 +1866,7 @@ export interface AppSettings {
     autoUploadBooksToDrive: boolean;
   };
   background?: {
-    mode: 'preset' | 'solid' | 'gradient' | 'image';
+    mode: 'preset' | 'solid' | 'gradient' | 'image' | 'iridescent';
     solidColor?: string;
     gradientType?: 'linear' | 'radial';
     gradientAngle?: number;
@@ -1842,7 +1880,7 @@ export interface AppSettings {
   perWorkspaceBackgrounds?: Record<
     string,
     {
-      mode: 'preset' | 'solid' | 'gradient' | 'image';
+      mode: 'preset' | 'solid' | 'gradient' | 'image' | 'iridescent';
       solidColor?: string;
       gradientType?: 'linear' | 'radial';
       gradientAngle?: number;
@@ -1891,6 +1929,17 @@ export interface CrossModuleLink {
   createdAt: string;
 }
 
+export interface QuickNoteItem {
+  id: string;
+  universeId?: string;
+  text: string;
+  color?: string;
+  moduleTag?: ArtModuleId;
+  pinned?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface VaultDatabase {
   version: number;
   schemaVersion?: number;
@@ -1913,6 +1962,7 @@ export interface VaultDatabase {
     text: string;
     createdAt: string;
   }>;
+  quickNotes?: QuickNoteItem[];
   crossLinks?: CrossModuleLink[];
   visualData?: Record<string, VisualWorkspaceData>;
   musicData?: Record<string, MusicWorkspaceData>;
@@ -2036,6 +2086,7 @@ export const LIBRARY_STATUS_LABELS: Record<LibraryReadStatus, string> = {
 };
 
 export const STUDIO_TAB_LABELS: Record<StudioTab, string> = {
+  inicio: 'Início',
   photo: 'Photo',
   vector: 'Vetor',
   sound: 'Áudio',

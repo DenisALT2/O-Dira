@@ -90,7 +90,7 @@ export function computeTooltipCoords(
 function isFocusVisibleTarget(el: EventTarget | null): boolean {
   if (!(el instanceof HTMLElement)) return false;
   try {
-    return el.matches(':focus-visible');
+    return el.matches(':focus-visible') || Boolean(el.querySelector(':focus-visible'));
   } catch {
     return false;
   }
@@ -101,7 +101,7 @@ export function AccessibleTooltip({
   title,
   shortcut,
   side = 'top',
-  delayMs = 250,
+  delayMs = 200,
   disabled = false,
   children,
 }: AccessibleTooltipProps) {
@@ -148,7 +148,19 @@ export function AccessibleTooltip({
   }, [open, content, title, shortcut, updatePosition]);
 
   useEffect(() => {
+    const onOtherTooltipOpen = (event: Event) => {
+      const otherId = (event as CustomEvent<string>).detail;
+      if (otherId !== tooltipId) {
+        closeTooltip();
+      }
+    };
+    window.addEventListener('odira-tooltip-open', onOtherTooltipOpen);
+    return () => window.removeEventListener('odira-tooltip-open', onOtherTooltipOpen);
+  }, [tooltipId, closeTooltip]);
+
+  useEffect(() => {
     if (!open) return;
+    window.dispatchEvent(new CustomEvent('odira-tooltip-open', { detail: tooltipId }));
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closeTooltip();
     };
@@ -161,7 +173,7 @@ export function AccessibleTooltip({
       window.removeEventListener('scroll', onViewportChange, true);
       window.removeEventListener('resize', onViewportChange);
     };
-  }, [open, closeTooltip]);
+  }, [open, tooltipId, closeTooltip]);
 
   useEffect(() => () => clearHoverTimer(), [clearHoverTimer]);
 
@@ -219,23 +231,23 @@ export function AccessibleTooltip({
             id={tooltipId}
             role="tooltip"
             style={{ top: `${coords.top}px`, left: `${coords.left}px` }}
-            className="fixed z-[240] pointer-events-none max-w-[280px] rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/95 backdrop-blur-md px-2.5 py-2 text-[11px] leading-snug text-[var(--cg-ink)] shadow-2xl"
+            className="fixed z-[240] pointer-events-none max-w-[280px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/95 backdrop-blur-md px-2.5 py-2 text-[11px] leading-snug text-[var(--text-primary)] shadow-[var(--shadow-elevated)] odira-popover-enter"
           >
             {(title || shortcut) && (
               <div className="flex items-center justify-between gap-2 mb-0.5">
                 {title ? (
-                  <span className="font-semibold text-[var(--cg-ink)]">{title}</span>
+                  <span className="font-semibold text-[var(--text-primary)]">{title}</span>
                 ) : (
                   <span />
                 )}
                 {shortcut && (
-                  <kbd className="px-1.5 py-0.5 rounded bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] font-mono text-[10px] text-[var(--cg-ink-muted)] shrink-0">
+                  <kbd className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-mono text-[10px] text-[var(--text-secondary)] shrink-0">
                     {shortcut}
                   </kbd>
                 )}
               </div>
             )}
-            {content && <div className="text-[var(--cg-ink-muted)]">{content}</div>}
+            {content && <div className="text-[var(--text-secondary)]">{content}</div>}
           </div>,
           document.body
         )}

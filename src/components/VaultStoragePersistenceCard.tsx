@@ -5,6 +5,7 @@ import {
   requestPersistentStorage,
   type StorageEstimateInfo,
 } from '../services/storageService';
+import { AccessibleTooltip } from './ui';
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -66,8 +67,8 @@ export function VaultStoragePersistenceCard() {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs">
-          <HardDrive className="w-4 h-4 text-[var(--cg-accent)]" />
-          <span className="font-medium text-[var(--cg-ink)]">
+          <HardDrive className="w-4 h-4 text-[var(--accent-primary)]" />
+          <span className="font-medium text-[var(--text-primary)]">
             Uso estimado:{' '}
             {loading
               ? 'Calculando...'
@@ -82,48 +83,72 @@ export function VaultStoragePersistenceCard() {
             type="button"
             onClick={() => void refreshEstimate()}
             disabled={loading}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/60 text-[var(--text-primary)] hover:border-[var(--accent-primary)]/60 hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-all cursor-pointer disabled:opacity-45"
           >
             <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
             Atualizar
           </button>
 
-          <button
-            type="button"
-            onClick={() => void handleRequestPersist()}
-            disabled={requesting || !info.supported || info.persisted}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold transition ${
+          <AccessibleTooltip
+            title={
               info.persisted
-                ? 'bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 cursor-default'
-                : 'bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white disabled:opacity-50'
-            }`}
+                ? 'Armazenamento persistente ativo'
+                : 'Ativar armazenamento persistente'
+            }
+            content={
+              info.persisted
+                ? 'O navegador protege seus dados locais e não apaga seu cofre automaticamente quando o espaço em disco diminuir.'
+                : 'Pede ao navegador para proteger seus dados locais contra limpeza automática quando o espaço em disco diminuir.'
+            }
+            side="top"
           >
-            {info.persisted ? (
-              <>
-                <ShieldCheck className="w-3.5 h-3.5" />
-                Armazenamento Persistente Ativo
-              </>
-            ) : (
-              <>
-                <Database className="w-3.5 h-3.5" />
-                {requesting ? 'Solicitando...' : 'Solicitar Armazenamento Persistente'}
-              </>
-            )}
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (requesting || !info.supported || info.persisted) return;
+                void handleRequestPersist();
+              }}
+              aria-disabled={requesting || !info.supported || info.persisted}
+              aria-label={
+                info.persisted
+                  ? 'Armazenamento persistente ativo'
+                  : 'Proteger dados locais contra limpeza automática do navegador'
+              }
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-all ${
+                info.persisted
+                  ? 'bg-emerald-500/15 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 cursor-default'
+                  : requesting || !info.supported
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] opacity-50 cursor-not-allowed'
+                    : 'bg-[var(--accent-primary)] hover:bg-[var(--cg-accent-hover)] text-[var(--accent-contrast)] shadow-sm active:scale-[0.97] cursor-pointer'
+              }`}
+            >
+              {info.persisted ? (
+                <>
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Protegido
+                </>
+              ) : (
+                <>
+                  <Database className="w-3.5 h-3.5" />
+                  {requesting ? 'Solicitando...' : 'Proteger dados'}
+                </>
+              )}
+            </button>
+          </AccessibleTooltip>
         </div>
       </div>
 
       {info.supported && info.quota > 0 && (
-        <div className="w-full h-2 rounded-full bg-[var(--cg-bg)] border border-[var(--cg-border)] overflow-hidden">
+        <div className="w-full h-2 rounded-full bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] overflow-hidden">
           <div
-            className="h-full bg-[var(--cg-accent)] transition-all"
+            className="h-full bg-[var(--accent-primary)] transition-all"
             style={{ width: `${Math.max(1, Math.min(100, pct))}%` }}
           />
         </div>
       )}
 
       {feedback && (
-        <p className="text-[11px] text-[var(--cg-ink-muted)]">{feedback}</p>
+        <p className="text-[11px] text-[var(--text-secondary)]">{feedback}</p>
       )}
     </div>
   );

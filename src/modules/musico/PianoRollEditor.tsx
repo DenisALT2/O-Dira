@@ -310,96 +310,112 @@ export function PianoRollEditor({
             </button>
           </AccessibleTooltip>
 
-          <select
-            value={synthParams.presetId}
-            onChange={(e) => handlePresetChange(e.target.value as SynthPresetId)}
-            className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100"
-            aria-label="Preset do sintetizador"
-          >
-            {SYNTH_PRESET_LIST.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={rootPitchClass}
-            onChange={(e) => setRootPitchClass(Number(e.target.value))}
-            className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100"
-            aria-label="Tônica da escala"
-          >
-            {ROOT_NOTES.map((r, idx) => (
-              <option key={r} value={idx}>
-                Tom: {r}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={scaleId}
-            onChange={(e) => setScaleId(e.target.value as ScaleId)}
-            className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100"
-            aria-label="Escala musical"
-          >
-            {(Object.keys(SCALES) as ScaleId[]).map((id) => (
-              <option key={id} value={id}>
-                {SCALES[id].label}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={chordStamp}
-            onChange={(e) => setChordStamp(e.target.value as ChordStampId)}
-            className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100"
-            aria-label="Carimbo de acorde"
-          >
-            {(Object.keys(CHORD_STAMPS) as ChordStampId[]).map((id) => (
-              <option key={id} value={id}>
-                Acorde: {CHORD_STAMPS[id].label}
-              </option>
-            ))}
-          </select>
-
-          <label className="flex items-center gap-1 text-[11px] text-zinc-400">
-            BPM
-            <input
-              type="number"
-              min={40}
-              max={240}
-              value={bpm}
-              onChange={(e) => setBpm(Math.max(40, Math.min(240, Number(e.target.value) || 120)))}
-              className="w-14 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-xs text-zinc-100"
-            />
-          </label>
-
-          <label className="flex items-center gap-1 text-[11px] text-zinc-400">
-            Dur
+          <AccessibleTooltip content="Escolhe o timbre base do sintetizador polifônico" side="bottom">
             <select
-              value={noteLengthSteps}
-              onChange={(e) => setNoteLengthSteps(Number(e.target.value))}
-              className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-xs text-zinc-100"
+              value={synthParams.presetId}
+              onChange={(e) => handlePresetChange(e.target.value as SynthPresetId)}
+              className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100"
+              aria-label="Preset do sintetizador"
             >
-              <option value={1}>1/16</option>
-              <option value={2}>1/8</option>
-              <option value={4}>1/4</option>
-              <option value={8}>1/2</option>
+              {SYNTH_PRESET_LIST.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
             </select>
-          </label>
+          </AccessibleTooltip>
+
+          <AccessibleTooltip content="Nota fundamental (tônica) para destacar as notas dentro da escala na grade" side="bottom">
+            <select
+              value={rootPitchClass}
+              onChange={(e) => setRootPitchClass(Number(e.target.value))}
+              className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100"
+              aria-label="Tônica da escala"
+            >
+              {ROOT_NOTES.map((r, idx) => (
+                <option key={r} value={idx}>
+                  Tom: {r}
+                </option>
+              ))}
+            </select>
+          </AccessibleTooltip>
+
+          <AccessibleTooltip content="Escala musical destacada na grade para facilitar a composição" side="bottom">
+            <select
+              value={scaleId}
+              onChange={(e) => setScaleId(e.target.value as ScaleId)}
+              className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100"
+              aria-label="Escala musical"
+            >
+              {(Object.keys(SCALES) as ScaleId[]).map((id) => (
+                <option key={id} value={id}>
+                  {SCALES[id].label}
+                </option>
+              ))}
+            </select>
+          </AccessibleTooltip>
+
+          <AccessibleTooltip content="Carimba nota única ou acorde completo com um clique na grade" side="bottom">
+            <select
+              value={chordStamp}
+              onChange={(e) => setChordStamp(e.target.value as ChordStampId)}
+              className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100"
+              aria-label="Carimbo de acorde"
+            >
+              {(Object.keys(CHORD_STAMPS) as ChordStampId[]).map((id) => (
+                <option key={id} value={id}>
+                  Acorde: {CHORD_STAMPS[id].label}
+                </option>
+              ))}
+            </select>
+          </AccessibleTooltip>
+
+          <AccessibleTooltip content="Velocidade (batidas por minuto) da reprodução do Piano-Roll" side="bottom">
+            <label className="flex items-center gap-1 text-[11px] text-zinc-400">
+              BPM
+              <input
+                type="number"
+                min={40}
+                max={240}
+                value={bpm}
+                onChange={(e) => setBpm(Math.max(40, Math.min(240, Number(e.target.value) || 120)))}
+                aria-label="Andamento BPM do Piano-Roll"
+                className="w-14 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-xs text-zinc-100"
+              />
+            </label>
+          </AccessibleTooltip>
+
+          <AccessibleTooltip content="Duração padrão das novas notas inseridas na grade" side="bottom">
+            <label className="flex items-center gap-1 text-[11px] text-zinc-400">
+              Dur
+              <select
+                value={noteLengthSteps}
+                onChange={(e) => setNoteLengthSteps(Number(e.target.value))}
+                aria-label="Duração das notas"
+                className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-xs text-zinc-100"
+              >
+                <option value={1}>1/16</option>
+                <option value={2}>1/8</option>
+                <option value={4}>1/4</option>
+                <option value={8}>1/2</option>
+              </select>
+            </label>
+          </AccessibleTooltip>
         </div>
 
         <div className="flex items-center gap-1.5">
           <AccessibleTooltip
-            content="Teclado PC (Z–M = C4–B4, Q–P = C5–E6)"
+            content="Ativa o teclado do computador para tocar notas ao vivo (Z–M = C4–B4, Q–P = C5–E6)"
             side="bottom"
           >
             <button
               type="button"
               onClick={() => setKeyboardEnabled((v) => !v)}
+              aria-label="Alternar teclado do computador"
+              aria-pressed={keyboardEnabled}
               className={`flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs ${
                 keyboardEnabled
-                  ? 'border-indigo-500/60 bg-indigo-500/20 text-indigo-200'
+                  ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-200'
                   : 'border-zinc-700 bg-zinc-900 text-zinc-400'
               }`}
             >
@@ -408,21 +424,23 @@ export function PianoRollEditor({
             </button>
           </AccessibleTooltip>
 
-          <AccessibleTooltip content="Limpar todas as notas" side="bottom">
+          <AccessibleTooltip content="Remover todas as notas da grade atual" side="bottom">
             <button
               type="button"
               onClick={() => setNotes([])}
+              aria-label="Limpar todas as notas"
               className="rounded-lg border border-zinc-700 bg-zinc-900 p-1.5 text-zinc-300 hover:bg-zinc-800"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
           </AccessibleTooltip>
 
-          <AccessibleTooltip content="Renderizar .WAV 16-bit" side="bottom">
+          <AccessibleTooltip content="Exportar sequência do Piano-Roll como áudio .WAV 16-bit" side="bottom">
             <button
               type="button"
               disabled={rendering}
               onClick={() => void handleRenderWav(false)}
+              aria-label="Exportar Piano-Roll em WAV"
               className="flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-xs text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
             >
               <Download className="h-3.5 w-3.5" />
@@ -431,12 +449,13 @@ export function PianoRollEditor({
           </AccessibleTooltip>
 
           {onExportWavToDaw && (
-            <AccessibleTooltip content="Enviar render para a DAW" side="bottom">
+            <AccessibleTooltip content="Renderizar e inserir automaticamente como clipe na DAW multipista" side="bottom">
               <button
                 type="button"
                 disabled={rendering}
                 onClick={() => void handleRenderWav(true)}
-                className="flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+                aria-label="Enviar melodia para a DAW"
+                className="flex items-center gap-1 rounded-lg bg-[#34D399] px-2.5 py-1.5 text-xs font-semibold text-zinc-950 hover:brightness-105 disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5" />
                 DAW
@@ -448,116 +467,140 @@ export function PianoRollEditor({
 
       {/* Synth ADSR + Filter + Vibrato Strip */}
       <div className="grid grid-cols-2 gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 p-2 text-[11px] sm:grid-cols-4 lg:grid-cols-8">
-        <label className="flex flex-col gap-0.5">
-          <span className="text-zinc-400">Attack {synthParams.attack.toFixed(2)}s</span>
-          <input
-            type="range"
-            min={0.005}
-            max={1.5}
-            step={0.005}
-            value={synthParams.attack}
-            onChange={(e) => setSynthParams((p) => ({ ...p, attack: Number(e.target.value) }))}
-            className="accent-indigo-500"
-          />
-        </label>
-        <label className="flex flex-col gap-0.5">
-          <span className="text-zinc-400">Decay {synthParams.decay.toFixed(2)}s</span>
-          <input
-            type="range"
-            min={0.02}
-            max={1.5}
-            step={0.01}
-            value={synthParams.decay}
-            onChange={(e) => setSynthParams((p) => ({ ...p, decay: Number(e.target.value) }))}
-            className="accent-indigo-500"
-          />
-        </label>
-        <label className="flex flex-col gap-0.5">
-          <span className="text-zinc-400">Sustain {Math.round(synthParams.sustain * 100)}%</span>
-          <input
-            type="range"
-            min={0.05}
-            max={1}
-            step={0.02}
-            value={synthParams.sustain}
-            onChange={(e) => setSynthParams((p) => ({ ...p, sustain: Number(e.target.value) }))}
-            className="accent-indigo-500"
-          />
-        </label>
-        <label className="flex flex-col gap-0.5">
-          <span className="text-zinc-400">Release {synthParams.release.toFixed(2)}s</span>
-          <input
-            type="range"
-            min={0.02}
-            max={2.5}
-            step={0.02}
-            value={synthParams.release}
-            onChange={(e) => setSynthParams((p) => ({ ...p, release: Number(e.target.value) }))}
-            className="accent-indigo-500"
-          />
-        </label>
-        <label className="flex flex-col gap-0.5">
-          <span className="text-zinc-400">Filtro</span>
-          <select
-            value={synthParams.filterType}
-            onChange={(e) =>
-              setSynthParams((p) => ({
-                ...p,
-                filterType: e.target.value as 'lowpass' | 'highpass',
-              }))
-            }
-            className="rounded border border-zinc-700 bg-zinc-950 px-1 py-0.5 text-[11px]"
-          >
-            <option value="lowpass">Lowpass</option>
-            <option value="highpass">Highpass</option>
-          </select>
-        </label>
-        <label className="flex flex-col gap-0.5">
-          <span className="text-zinc-400">Cutoff {Math.round(synthParams.filterFreq)}Hz</span>
-          <input
-            type="range"
-            min={120}
-            max={12000}
-            step={20}
-            value={synthParams.filterFreq}
-            onChange={(e) => setSynthParams((p) => ({ ...p, filterFreq: Number(e.target.value) }))}
-            className="accent-amber-500"
-          />
-        </label>
-        <label className="flex flex-col gap-0.5">
-          <span className="text-zinc-400">Res Q {synthParams.filterQ.toFixed(1)}</span>
-          <input
-            type="range"
-            min={0.5}
-            max={14}
-            step={0.1}
-            value={synthParams.filterQ}
-            onChange={(e) => setSynthParams((p) => ({ ...p, filterQ: Number(e.target.value) }))}
-            className="accent-amber-500"
-          />
-        </label>
-        <label className="flex flex-col gap-0.5">
-          <span className="text-zinc-400">Vibrato {Math.round(synthParams.vibratoDepth)}c</span>
-          <input
-            type="range"
-            min={0}
-            max={60}
-            step={1}
-            value={synthParams.vibratoDepth}
-            onChange={(e) =>
-              setSynthParams((p) => ({
-                ...p,
-                vibratoDepth: Number(e.target.value),
-                vibratoRate: p.vibratoRate || 5,
-              }))
-            }
-            className="accent-pink-500"
-          />
-        </label>
+        <AccessibleTooltip content="Tempo de ataque até a nota atingir o volume máximo após ser tocada" side="bottom">
+          <label className="flex flex-col gap-0.5">
+            <span className="text-zinc-400">Attack {synthParams.attack.toFixed(2)}s</span>
+            <input
+              type="range"
+              min={0.005}
+              max={1.5}
+              step={0.005}
+              value={synthParams.attack}
+              onChange={(e) => setSynthParams((p) => ({ ...p, attack: Number(e.target.value) }))}
+              aria-label="Attack do sintetizador"
+              className="accent-emerald-400"
+            />
+          </label>
+        </AccessibleTooltip>
+        <AccessibleTooltip content="Tempo que o som leva para cair do pico inicial até o nível de sustentação" side="bottom">
+          <label className="flex flex-col gap-0.5">
+            <span className="text-zinc-400">Decay {synthParams.decay.toFixed(2)}s</span>
+            <input
+              type="range"
+              min={0.02}
+              max={1.5}
+              step={0.01}
+              value={synthParams.decay}
+              onChange={(e) => setSynthParams((p) => ({ ...p, decay: Number(e.target.value) }))}
+              aria-label="Decay do sintetizador"
+              className="accent-emerald-400"
+            />
+          </label>
+        </AccessibleTooltip>
+        <AccessibleTooltip content="Volume contínuo mantido enquanto a nota permanece pressionada" side="bottom">
+          <label className="flex flex-col gap-0.5">
+            <span className="text-zinc-400">Sustain {Math.round(synthParams.sustain * 100)}%</span>
+            <input
+              type="range"
+              min={0.05}
+              max={1}
+              step={0.02}
+              value={synthParams.sustain}
+              onChange={(e) => setSynthParams((p) => ({ ...p, sustain: Number(e.target.value) }))}
+              aria-label="Sustain do sintetizador"
+              className="accent-emerald-400"
+            />
+          </label>
+        </AccessibleTooltip>
+        <AccessibleTooltip content="Cauda sonora depois que a nota é solta" side="bottom">
+          <label className="flex flex-col gap-0.5">
+            <span className="text-zinc-400">Release {synthParams.release.toFixed(2)}s</span>
+            <input
+              type="range"
+              min={0.02}
+              max={2.5}
+              step={0.02}
+              value={synthParams.release}
+              onChange={(e) => setSynthParams((p) => ({ ...p, release: Number(e.target.value) }))}
+              aria-label="Release do sintetizador"
+              className="accent-emerald-400"
+            />
+          </label>
+        </AccessibleTooltip>
+        <AccessibleTooltip content="Modo do filtro: Lowpass corta agudos; Highpass corta graves" side="bottom">
+          <label className="flex flex-col gap-0.5">
+            <span className="text-zinc-400">Filtro</span>
+            <select
+              value={synthParams.filterType}
+              onChange={(e) =>
+                setSynthParams((p) => ({
+                  ...p,
+                  filterType: e.target.value as 'lowpass' | 'highpass',
+                }))
+              }
+              aria-label="Tipo de filtro do sintetizador"
+              className="rounded border border-zinc-700 bg-zinc-950 px-1 py-0.5 text-[11px]"
+            >
+              <option value="lowpass">Lowpass</option>
+              <option value="highpass">Highpass</option>
+            </select>
+          </label>
+        </AccessibleTooltip>
+        <AccessibleTooltip content="Frequência de corte do filtro para abrir ou fechar o brilho do som" side="bottom">
+          <label className="flex flex-col gap-0.5">
+            <span className="text-zinc-400">Cutoff {Math.round(synthParams.filterFreq)}Hz</span>
+            <input
+              type="range"
+              min={120}
+              max={12000}
+              step={20}
+              value={synthParams.filterFreq}
+              onChange={(e) => setSynthParams((p) => ({ ...p, filterFreq: Number(e.target.value) }))}
+              aria-label="Frequência de corte do filtro"
+              className="accent-emerald-400"
+            />
+          </label>
+        </AccessibleTooltip>
+        <AccessibleTooltip content="Ressonância (ênfase) aplicada exatamente na frequência de corte do filtro" side="bottom">
+          <label className="flex flex-col gap-0.5">
+            <span className="text-zinc-400">Res Q {synthParams.filterQ.toFixed(1)}</span>
+            <input
+              type="range"
+              min={0.5}
+              max={14}
+              step={0.1}
+              value={synthParams.filterQ}
+              onChange={(e) => setSynthParams((p) => ({ ...p, filterQ: Number(e.target.value) }))}
+              aria-label="Ressonância Q do filtro"
+              className="accent-emerald-400"
+            />
+          </label>
+        </AccessibleTooltip>
+        <AccessibleTooltip content="Oscilação expressiva de afinação (em cents) ao sustentar notas" side="bottom">
+          <label className="flex flex-col gap-0.5">
+            <span className="text-zinc-400">Vibrato {Math.round(synthParams.vibratoDepth)}c</span>
+            <input
+              type="range"
+              min={0}
+              max={60}
+              step={1}
+              value={synthParams.vibratoDepth}
+              onChange={(e) =>
+                setSynthParams((p) => ({
+                  ...p,
+                  vibratoDepth: Number(e.target.value),
+                  vibratoRate: p.vibratoRate || 5,
+                }))
+              }
+              aria-label="Profundidade do vibrato"
+              className="accent-emerald-400"
+            />
+          </label>
+        </AccessibleTooltip>
       </div>
 
-      {/* Piano Roll Grid */}
-      <div className="max-h-[340px] overflow-auto rounded-lg border border-zinc-800 bg-zinc-950">
+      {/* Piano Roll Grid (sem scroll vertical — todas as teclas sempre visíveis) */}
+      <div className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-950">
         <div className="min-w-[720px]">
           {PITCHES.map((midi) => {
             const pc = ((midi % 12) + 12) % 12;
@@ -569,22 +612,25 @@ export function PianoRollEditor({
             return (
               <div key={midi} className="flex h-5 border-b border-zinc-900/80">
                 {/* Piano key */}
-                <button
-                  type="button"
-                  onMouseDown={() => getSynth().noteOn(midi, 0.85, synthParams)}
-                  onMouseUp={() => getSynth().noteOff(midi)}
-                  onMouseLeave={() => getSynth().noteOff(midi)}
-                  className={`flex w-14 shrink-0 items-center justify-between border-r border-zinc-800 px-1.5 text-[10px] font-mono ${
-                    isKeyActive
-                      ? 'bg-indigo-500 text-white'
-                      : isBlack
-                        ? 'bg-zinc-900 text-zinc-400'
-                        : 'bg-zinc-800/80 text-zinc-200'
-                  }`}
-                >
-                  <span>{midiToName(midi)}</span>
-                  {isRoot && <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />}
-                </button>
+                <AccessibleTooltip content={`Ouvir nota ${midiToName(midi)}`} side="right">
+                  <button
+                    type="button"
+                    onMouseDown={() => getSynth().noteOn(midi, 0.85, synthParams)}
+                    onMouseUp={() => getSynth().noteOff(midi)}
+                    onMouseLeave={() => getSynth().noteOff(midi)}
+                    aria-label={`Tecla ${midiToName(midi)}`}
+                    className={`flex w-14 shrink-0 items-center justify-between border-r border-zinc-800 px-1.5 text-[10px] font-mono ${
+                      isKeyActive
+                        ? 'bg-[#34D399] text-zinc-950 font-semibold'
+                        : isBlack
+                          ? 'bg-zinc-900 text-zinc-400'
+                          : 'bg-zinc-800/80 text-zinc-200'
+                    }`}
+                  >
+                    <span>{midiToName(midi)}</span>
+                    {isRoot && <span className="h-1.5 w-1.5 rounded-full bg-[#34D399]" />}
+                  </button>
+                </AccessibleTooltip>
 
                 {/* Step cells */}
                 <div className="relative grid flex-1 grid-cols-32">
@@ -604,13 +650,18 @@ export function PianoRollEditor({
                         key={step}
                         type="button"
                         onClick={() => handleCellClick(midi, step)}
+                        aria-label={
+                          noteAtCell
+                            ? `Remover ${midiToName(midi)} no passo ${step + 1}`
+                            : `Inserir ${midiToName(midi)} no passo ${step + 1}`
+                        }
                         className={`h-full border-r transition-colors ${
                           isBeat ? 'border-zinc-700/80' : 'border-zinc-900/60'
                         } ${
                           noteAtCell
                             ? isStart
-                              ? 'bg-indigo-500 hover:bg-indigo-400'
-                              : 'bg-indigo-500/75 hover:bg-indigo-400'
+                              ? 'bg-[#34D399] hover:bg-emerald-300'
+                              : 'bg-emerald-500/75 hover:bg-emerald-400'
                             : isPlayhead
                               ? 'bg-emerald-500/20'
                               : inScale
@@ -632,7 +683,7 @@ export function PianoRollEditor({
       <div className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-2">
         <div className="mb-1 flex items-center justify-between text-[10px] text-zinc-400">
           <span className="flex items-center gap-1">
-            <Wand2 className="h-3 w-3 text-indigo-400" />
+            <Wand2 className="h-3 w-3 text-[#34D399]" />
             Velocity por Step (clique nas barras para ajustar intensidade)
           </span>
           <span>{notes.length} notas</span>
@@ -658,7 +709,7 @@ export function PianoRollEditor({
               >
                 <div
                   className={`w-full rounded-t transition-all ${
-                    playheadStep === step ? 'bg-emerald-400' : 'bg-indigo-500/80'
+                    playheadStep === step ? 'bg-emerald-300' : 'bg-[#34D399]/75'
                   }`}
                   style={{ height: `${Math.round(avgVel * 100)}%` }}
                 />

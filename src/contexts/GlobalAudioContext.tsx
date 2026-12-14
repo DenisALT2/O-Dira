@@ -451,7 +451,7 @@ export function GlobalMiniPlayer({ onOpenTurntable }: GlobalMiniPlayerProps) {
 
   return (
     <div
-      className="fixed bottom-[62px] left-2 right-2 md:bottom-4 md:left-auto md:right-4 z-40 flex flex-col gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 px-2.5 py-2 text-[var(--text-primary)] shadow-2xl backdrop-blur-md transition-all max-w-[calc(100vw-1rem)] md:max-w-[340px]"
+      className="fixed bottom-[64px] left-2 right-2 md:bottom-4 md:left-auto md:right-4 z-40 flex flex-col gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/95 px-2.5 py-2 text-[var(--text-primary)] shadow-[var(--shadow-elevated)] backdrop-blur-md transition-[transform,opacity] duration-150 max-w-[calc(100vw-1rem)] md:max-w-[340px] odira-popover-enter"
       role="region"
       aria-label="Mini-Player Global O-DIRÃ"
     >

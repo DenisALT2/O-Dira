@@ -46,7 +46,7 @@ select,
   --cg-font-display: "Fraunces", Georgia, Cambria, serif;
   --cg-font-body: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 
-  /* Canonical semantic tokens synchronized with theme engine */
+  /* Canonical semantic tokens synchronized with theme engine (3-level elevation) */
   --bg-app: var(--cg-bg);
   --bg-surface: var(--cg-surface);
   --bg-surface-elevated: var(--cg-surface-soft);
@@ -55,15 +55,47 @@ select,
   --text-secondary: var(--cg-ink-muted);
   --accent-primary: var(--cg-accent);
   --accent-contrast: #FFFFFF;
+  --surface-top-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-elevated: 0 16px 36px -12px rgba(0, 0, 0, 0.6), 0 4px 12px -4px rgba(0, 0, 0, 0.4);
+  --hover-tint: rgba(255, 255, 255, 0.06);
 
-  /* Global density tokens */
-  --odira-pad: 1.125rem;
-  --odira-gap: 0.75rem;
+  /* Global density & spacing tokens */
+  --odira-base-pad: 1.125rem;
+  --odira-base-gap: 0.75rem;
+  --cg-spacing-scale: 1;
+  --odira-pad: calc(var(--odira-base-pad) * var(--cg-spacing-scale));
+  --odira-gap: calc(var(--odira-base-gap) * var(--cg-spacing-scale));
+
+  /* Ambient cursor glow defaults */
+  --cursor-x: 50vw;
+  --cursor-y: 50vh;
+  --cursor-glow-opacity: 0;
+
+  /* Contrast-safe Início module color (pure white on dark, slate on light) */
+  --odira-mod-base-color: #FFFFFF;
 
   /* Scrollbar tokens */
   --scrollbar-thumb: color-mix(in srgb, var(--text-secondary) 36%, transparent);
   --scrollbar-thumb-hover: color-mix(in srgb, var(--text-secondary) 56%, transparent);
   --scrollbar-track: transparent;
+}
+
+:root:not(.dark) {
+  --odira-mod-base-color: #1E293B;
+}
+
+/* Visual density scaling controlled from Settings */
+:root[data-cg-density="compacto"] {
+  --odira-base-pad: 0.85rem;
+  --odira-base-gap: 0.55rem;
+}
+:root[data-cg-density="equilibrado"] {
+  --odira-base-pad: 1.125rem;
+  --odira-base-gap: 0.75rem;
+}
+:root[data-cg-density="arejado"] {
+  --odira-base-pad: 1.4rem;
+  --odira-base-gap: 1rem;
 }
 
 /* Font pairings controlled seamlessly from Settings */
@@ -81,46 +113,78 @@ select,
 }
 
 /* Corner radius styles */
+:root[data-cg-radius="nitido"] {
+  --cg-radius-card: 0.375rem;
+  --cg-radius-control: 0.2rem;
+}
 :root[data-cg-radius="nitido"] .rounded-xl { border-radius: 0.25rem; }
 :root[data-cg-radius="nitido"] .rounded-2xl { border-radius: 0.375rem; }
 :root[data-cg-radius="nitido"] .rounded-lg { border-radius: 0.2rem; }
+:root[data-cg-radius="nitido"] .rounded-md { border-radius: 0.15rem; }
+:root[data-cg-radius="suave"] {
+  --cg-radius-card: 0.65rem;
+  --cg-radius-control: 0.375rem;
+}
 :root[data-cg-radius="suave"] .rounded-xl { border-radius: 0.5rem; }
 :root[data-cg-radius="suave"] .rounded-2xl { border-radius: 0.75rem; }
 :root[data-cg-radius="suave"] .rounded-lg { border-radius: 0.375rem; }
+:root[data-cg-radius="suave"] .rounded-md { border-radius: 0.25rem; }
+:root[data-cg-radius="acolhedor"] {
+  --cg-radius-card: 1.35rem;
+  --cg-radius-control: 0.75rem;
+}
 :root[data-cg-radius="acolhedor"] .rounded-xl { border-radius: 1.15rem; }
 :root[data-cg-radius="acolhedor"] .rounded-2xl { border-radius: 1.45rem; }
 :root[data-cg-radius="acolhedor"] .rounded-lg { border-radius: 0.75rem; }
+:root[data-cg-radius="acolhedor"] .rounded-md { border-radius: 0.55rem; }
 
-/* Live theme & accent harmonization across all views */
+/* Live theme & accent harmonization across all views (bare & dark: legacy classes) */
 :root[data-cg-theme] .bg-\[\#F6F7F8\],
+:root[data-cg-theme] .bg-\[\#0E1116\],
 :root[data-cg-theme].dark .dark\:bg-\[\#0E1116\] {
   background-color: var(--cg-bg);
 }
 :root[data-cg-theme] .bg-\[\#F1F2F4\],
+:root[data-cg-theme] .bg-\[\#141820\],
 :root[data-cg-theme].dark .dark\:bg-\[\#141820\] {
   background-color: var(--cg-sidebar);
 }
 :root[data-cg-theme] .bg-white,
+:root[data-cg-theme] .bg-\[\#161B22\],
 :root[data-cg-theme].dark .dark\:bg-\[\#161B22\] {
   background-color: var(--cg-surface);
 }
+:root[data-cg-theme] .bg-\[\#161B22\]\/90,
+:root[data-cg-theme] .bg-\[\#161B22\]\/92 {
+  background-color: color-mix(in srgb, var(--cg-surface) 92%, transparent);
+}
 :root[data-cg-theme] .bg-\[\#F8F9FA\],
+:root[data-cg-theme] .bg-\[\#1B202A\],
+:root[data-cg-theme] .bg-\[\#1B212C\],
+:root[data-cg-theme] .bg-\[\#1C222D\],
 :root[data-cg-theme].dark .dark\:bg-\[\#1B202A\] {
   background-color: var(--cg-surface-soft);
 }
 :root[data-cg-theme] .border-\[\#E2E5EA\],
 :root[data-cg-theme] .border-\[\#DDE1E7\],
+:root[data-cg-theme] .border-\[\#242A35\],
+:root[data-cg-theme] .border-\[\#2A313D\],
+:root[data-cg-theme] .border-\[\#2F3746\],
 :root[data-cg-theme].dark .dark\:border-\[\#242A35\],
 :root[data-cg-theme].dark .dark\:border-\[\#2A313D\] {
   border-color: var(--cg-border);
 }
 :root[data-cg-theme] .text-\[\#111827\],
+:root[data-cg-theme] .text-\[\#EDF2F7\],
+:root[data-cg-theme] .text-\[\#F8FAFC\],
+:root[data-cg-theme] .text-\[\#F1F5F9\],
 :root[data-cg-theme].dark .dark\:text-\[\#EDF2F7\],
 :root[data-cg-theme].dark .dark\:text-\[\#F8FAFC\],
 :root[data-cg-theme].dark .dark\:text-\[\#F1F5F9\] {
   color: var(--cg-ink);
 }
 :root[data-cg-theme] .text-\[\#525B6B\],
+:root[data-cg-theme] .text-\[\#94A3B8\],
 :root[data-cg-theme].dark .dark\:text-\[\#94A3B8\] {
   color: var(--cg-ink-muted);
 }
@@ -128,9 +192,14 @@ select,
 /* Primary accent color synchronization */
 :root[data-cg-theme] .bg-\[\#1D4ED8\] {
   background-color: var(--cg-accent);
+  color: var(--accent-contrast);
 }
 :root[data-cg-theme] .hover\:bg-\[\#1E40AF\]:hover {
   background-color: var(--cg-accent-hover);
+}
+:root[data-cg-theme] .bg-\[var\(--cg-accent\)\].text-white,
+:root[data-cg-theme] .bg-\[var\(--cg-accent\)\].text-black {
+  color: var(--accent-contrast);
 }
 :root[data-cg-theme] .text-\[\#1D4ED8\],
 :root[data-cg-theme].dark .dark\:text-\[\#60A5FA\],
@@ -175,6 +244,12 @@ select,
 
   button, a, input, select, textarea {
     outline-color: var(--cg-accent);
+  }
+
+  input[type="range"],
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--accent-primary);
   }
 }
 
@@ -367,34 +442,568 @@ input[type="range"].odira-range:focus-visible {
   display: none !important;
 }
 
-/* Workspace content transparency & glass harmonization so thematic SVGs and custom wallpapers/gradients show through */
+/* 3-level elevation helpers */
+.odira-surface-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--surface-top-highlight), 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+.odira-surface-elevated {
+  background-color: color-mix(in srgb, var(--bg-surface-elevated) 94%, transparent);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--surface-top-highlight), var(--shadow-elevated);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+/* ==========================================================================
+   Furta-Cor (Iridescent Multi-Module Accent & Swatch System)
+   ========================================================================== */
+@property --odira-iridescent-accent {
+  syntax: '<color>';
+  initial-value: #A855F7;
+  inherits: true;
+}
+
+@keyframes odira-iridescent-cycle {
+  0%, 100% { --odira-iridescent-accent: #EF4444; }
+  16.6%    { --odira-iridescent-accent: #F59E0B; }
+  33.3%    { --odira-iridescent-accent: #34D399; }
+  50%      { --odira-iridescent-accent: #38BDF8; }
+  66.6%    { --odira-iridescent-accent: #A78BFA; }
+  83.3%    { --odira-iridescent-accent: #F472B6; }
+}
+
+@keyframes odira-iridescent-cycle-light {
+  0%, 100% { --odira-iridescent-accent: #DC2626; }
+  16.6%    { --odira-iridescent-accent: #D97706; }
+  33.3%    { --odira-iridescent-accent: #059669; }
+  50%      { --odira-iridescent-accent: #0284C7; }
+  66.6%    { --odira-iridescent-accent: #7C3AED; }
+  83.3%    { --odira-iridescent-accent: #DB2777; }
+}
+
+:root[data-cg-iridescent-accent="1"] {
+  animation: odira-iridescent-cycle 10s linear infinite;
+}
+
+:root:not(.dark)[data-cg-iridescent-accent="1"] {
+  animation: odira-iridescent-cycle-light 10s linear infinite;
+}
+
+:root[data-cg-motion="off"][data-cg-iridescent-accent="1"],
+html.odira-reduced-motion[data-cg-iridescent-accent="1"] {
+  animation: none !important;
+}
+
+.odira-iridescent-swatch {
+  background-image: linear-gradient(
+    125deg,
+    #EF4444 0%,
+    #F59E0B 20%,
+    #34D399 40%,
+    #38BDF8 60%,
+    #A78BFA 80%,
+    #F472B6 100%
+  );
+  background-size: 240% 240%;
+  animation: odira-brand-flow 6s linear infinite;
+}
+
+/* Subtle ambient cursor glow strictly above the background and below all UI chrome */
+.odira-cursor-glow {
+  position: fixed;
+  inset: 0;
+  opacity: var(--cursor-glow-opacity, 0);
+  transition: opacity 280ms ease;
+  background: radial-gradient(
+    280px circle at var(--cursor-x, 50vw) var(--cursor-y, 50vh),
+    color-mix(in srgb, var(--cursor-glow-color, var(--accent-primary)) 9.5%, transparent) 0%,
+    color-mix(in srgb, var(--cursor-glow-color, var(--accent-primary)) 3%, transparent) 44%,
+    transparent 74%
+  );
+  will-change: opacity;
+}
+.odira-cursor-glow[data-iridescent="true"] {
+  animation: odira-iridescent-cycle 9s linear infinite;
+  background: radial-gradient(
+    300px circle at var(--cursor-x, 50vw) var(--cursor-y, 50vh),
+    color-mix(in srgb, var(--odira-iridescent-accent) 11%, transparent) 0%,
+    color-mix(in srgb, var(--odira-iridescent-accent) 3.8%, transparent) 46%,
+    transparent 75%
+  );
+}
+:root:not(.dark) .odira-cursor-glow[data-iridescent="true"] {
+  animation: odira-iridescent-cycle-light 9s linear infinite;
+}
+:root[data-cg-motion="off"] .odira-cursor-glow,
+html.odira-reduced-motion .odira-cursor-glow {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .odira-cursor-glow {
+    display: none;
+  }
+}
+
+/* ==========================================================================
+   Fluid Subtle Animated Backgrounds (Linear angle, Radial drift, Solid blooms)
+   ========================================================================== */
+@property --odira-bg-angle-offset {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@property --odira-radial-x {
+  syntax: '<percentage>';
+  initial-value: 28%;
+  inherits: false;
+}
+
+@property --odira-radial-y {
+  syntax: '<percentage>';
+  initial-value: 22%;
+  inherits: false;
+}
+
+@keyframes odira-bg-angle-spin {
+  from {
+    --odira-bg-angle-offset: 0deg;
+  }
+  to {
+    --odira-bg-angle-offset: 360deg;
+  }
+}
+
+@keyframes odira-bg-radial-drift {
+  0% {
+    --odira-radial-x: 24%;
+    --odira-radial-y: 22%;
+  }
+  33% {
+    --odira-radial-x: 72%;
+    --odira-radial-y: 30%;
+  }
+  66% {
+    --odira-radial-x: 64%;
+    --odira-radial-y: 74%;
+  }
+  100% {
+    --odira-radial-x: 26%;
+    --odira-radial-y: 62%;
+  }
+}
+
+@keyframes odira-solid-bloom-pulse {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.76);
+  }
+  28% {
+    opacity: 0.9;
+    transform: translate(-48%, -52%) scale(1.04);
+  }
+  68% {
+    opacity: 0.72;
+    transform: translate(-52%, -48%) scale(1.12);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.84);
+  }
+}
+
+.odira-bg-gradient-linear {
+  animation: odira-bg-angle-spin 54s linear infinite;
+}
+
+.odira-bg-gradient-radial {
+  animation: odira-bg-radial-drift 42s ease-in-out infinite alternate;
+}
+
+/* Furta-Cor animated atmospheric background (dark & light calibrated) */
+@keyframes odira-iridescent-bg-flow {
+  0%   { background-position: 0% 50%; }
+  50%  { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+.odira-bg-iridescent {
+  background-color: var(--cg-bg);
+  background-image:
+    radial-gradient(circle at 18% 22%, rgba(239, 68, 68, 0.24) 0%, transparent 48%),
+    radial-gradient(circle at 82% 24%, rgba(56, 189, 248, 0.22) 0%, transparent 50%),
+    radial-gradient(circle at 74% 80%, rgba(167, 139, 250, 0.24) 0%, transparent 52%),
+    radial-gradient(circle at 24% 82%, rgba(52, 211, 153, 0.2) 0%, transparent 48%),
+    linear-gradient(
+      calc(125deg + var(--odira-bg-angle-offset, 0deg)),
+      #220B12 0%,
+      #211408 18%,
+      #091D19 36%,
+      #0B1A2B 54%,
+      #1A112E 74%,
+      #250E22 90%,
+      #220B12 100%
+    );
+  background-size: 200% 200%, 200% 200%, 200% 200%, 200% 200%, 260% 260%;
+  animation:
+    odira-bg-angle-spin 48s linear infinite,
+    odira-iridescent-bg-flow 26s ease-in-out infinite;
+}
+
+:root:not(.dark) .odira-bg-iridescent {
+  background-image:
+    radial-gradient(circle at 18% 22%, rgba(239, 68, 68, 0.14) 0%, transparent 48%),
+    radial-gradient(circle at 82% 24%, rgba(56, 189, 248, 0.15) 0%, transparent 50%),
+    radial-gradient(circle at 74% 80%, rgba(167, 139, 250, 0.15) 0%, transparent 52%),
+    radial-gradient(circle at 24% 82%, rgba(52, 211, 153, 0.13) 0%, transparent 48%),
+    linear-gradient(
+      calc(125deg + var(--odira-bg-angle-offset, 0deg)),
+      #FCE7EC 0%,
+      #FEF3E2 18%,
+      #E4F8F0 36%,
+      #E6F4FE 54%,
+      #F1EBFE 74%,
+      #FDE8F3 90%,
+      #FCE7EC 100%
+    );
+}
+
+.odira-solid-bloom {
+  transform: translate(-50%, -50%);
+  animation-name: odira-solid-bloom-pulse;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+:root[data-cg-motion="off"] .odira-bg-gradient-linear,
+:root[data-cg-motion="off"] .odira-bg-gradient-radial,
+:root[data-cg-motion="off"] .odira-bg-iridescent,
+:root[data-cg-motion="off"] .odira-solid-blooms,
+html.odira-reduced-motion .odira-bg-gradient-linear,
+html.odira-reduced-motion .odira-bg-gradient-radial,
+html.odira-reduced-motion .odira-bg-iridescent,
+html.odira-reduced-motion .odira-solid-blooms {
+  animation: none !important;
+}
+:root[data-cg-motion="off"] .odira-solid-blooms,
+html.odira-reduced-motion .odira-solid-blooms {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .odira-bg-gradient-linear,
+  .odira-bg-gradient-radial,
+  .odira-bg-iridescent {
+    animation: none !important;
+  }
+  .odira-solid-blooms {
+    display: none;
+  }
+}
+
+/* ==========================================================================
+   Multi-Module Chromatic Brand Shimmer (Base "O-DIRÃ" & Início User Name)
+   ========================================================================== */
+@keyframes odira-brand-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+@keyframes odira-brand-halo {
+  0%, 100% {
+    filter: drop-shadow(0 0 12px rgba(239, 68, 68, 0.28)) drop-shadow(0 0 24px rgba(56, 189, 248, 0.16));
+  }
+  33% {
+    filter: drop-shadow(0 0 14px rgba(245, 158, 11, 0.3)) drop-shadow(0 0 24px rgba(52, 211, 153, 0.18));
+  }
+  66% {
+    filter: drop-shadow(0 0 14px rgba(167, 139, 250, 0.3)) drop-shadow(0 0 24px rgba(244, 114, 182, 0.18));
+  }
+}
+
+.odira-brand-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    var(--odira-mod-base-color, #FFFFFF) 0%,
+    #EF4444 16%,
+    #F59E0B 32%,
+    #34D399 48%,
+    #38BDF8 64%,
+    #A78BFA 80%,
+    #F472B6 92%,
+    var(--odira-mod-base-color, #FFFFFF) 100%
+  );
+  background-size: 200% auto;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation:
+    odira-brand-flow 9s linear infinite,
+    odira-brand-halo 9s ease-in-out infinite;
+}
+
+:root:not(.dark) .odira-brand-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    #1E293B 0%,
+    #DC2626 16%,
+    #D97706 32%,
+    #059669 48%,
+    #0284C7 64%,
+    #7C3AED 80%,
+    #DB2777 92%,
+    #1E293B 100%
+  );
+  filter: none;
+  animation: odira-brand-flow 9s linear infinite;
+}
+
+/* ==========================================================================
+   Base Module Cards: Full-Width Animated Module Color on Hover & Selected
+   ========================================================================== */
+@keyframes odira-mod-sweep {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes odira-icon-float {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-2.5px) scale(1.07); }
+}
+
+@keyframes odira-icon-tilt {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  25% { transform: rotate(-10deg) scale(1.08); }
+  75% { transform: rotate(8deg) scale(1.06); }
+}
+
+@keyframes odira-icon-bounce-note {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  35% { transform: translateY(-3px) rotate(-7deg) scale(1.08); }
+  70% { transform: translateY(1px) rotate(5deg) scale(1.03); }
+}
+
+@keyframes odira-icon-pulse-soft {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.12); }
+}
+
+.odira-mod-card {
+  position: relative;
+  overflow: hidden;
+  transition:
+    border-color 220ms ease,
+    box-shadow 260ms ease,
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 220ms ease;
+}
+
+.odira-mod-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background-image: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--mod-color, var(--accent-primary)) 12%, transparent) 0%,
+    color-mix(in srgb, var(--mod-color, var(--accent-primary)) 28%, transparent) 28%,
+    color-mix(in srgb, var(--mod-color, var(--accent-primary)) 13%, transparent) 52%,
+    color-mix(in srgb, var(--mod-color, var(--accent-primary)) 26%, transparent) 78%,
+    color-mix(in srgb, var(--mod-color, var(--accent-primary)) 12%, transparent) 100%
+  );
+  background-size: 260% 100%;
+  background-position: 0% 50%;
+  transition: opacity 240ms ease;
+}
+
+.odira-mod-card:hover,
+.odira-mod-card[data-selected="true"] {
+  border-color: color-mix(in srgb, var(--mod-color, var(--accent-primary)) 78%, var(--border-subtle));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--mod-color, var(--accent-primary)) 26%, transparent),
+    0 8px 24px -10px color-mix(in srgb, var(--mod-color, var(--accent-primary)) 45%, transparent);
+}
+
+.odira-mod-card:hover {
+  transform: translateY(-1.5px);
+}
+
+.odira-mod-card:hover::before,
+.odira-mod-card[data-selected="true"]::before {
+  opacity: 1;
+  animation: odira-mod-sweep 5.8s ease-in-out infinite;
+}
+
+.odira-mod-card .odira-mod-icon-badge {
+  transition:
+    background-color 220ms ease,
+    box-shadow 240ms ease,
+    transform 220ms ease;
+}
+
+.odira-mod-card:hover .odira-mod-icon-badge,
+.odira-mod-card[data-selected="true"] .odira-mod-icon-badge {
+  box-shadow: 0 0 14px -2px color-mix(in srgb, var(--mod-color, var(--accent-primary)) 55%, transparent);
+}
+
+.odira-mod-card:hover .odira-mod-icon,
+.odira-mod-card[data-selected="true"] .odira-mod-icon {
+  will-change: transform;
+}
+
+.odira-mod-card[data-mod="base"]:hover .odira-mod-icon,
+.odira-mod-card[data-mod="base"][data-selected="true"] .odira-mod-icon {
+  animation: odira-icon-float 1.8s ease-in-out infinite;
+}
+.odira-mod-card[data-mod="visual"]:hover .odira-mod-icon,
+.odira-mod-card[data-mod="visual"][data-selected="true"] .odira-mod-icon {
+  animation: odira-icon-tilt 1.7s ease-in-out infinite;
+}
+.odira-mod-card[data-mod="literario"]:hover .odira-mod-icon,
+.odira-mod-card[data-mod="literario"][data-selected="true"] .odira-mod-icon {
+  animation: odira-icon-float 2s ease-in-out infinite;
+}
+.odira-mod-card[data-mod="musico"]:hover .odira-mod-icon,
+.odira-mod-card[data-mod="musico"][data-selected="true"] .odira-mod-icon {
+  animation: odira-icon-bounce-note 1.45s ease-in-out infinite;
+}
+.odira-mod-card[data-mod="cinematico"]:hover .odira-mod-icon,
+.odira-mod-card[data-mod="cinematico"][data-selected="true"] .odira-mod-icon {
+  animation: odira-icon-pulse-soft 1.75s ease-in-out infinite;
+}
+.odira-mod-card[data-mod="casual"]:hover .odira-mod-icon,
+.odira-mod-card[data-mod="casual"][data-selected="true"] .odira-mod-icon {
+  animation: odira-icon-tilt 1.35s ease-in-out infinite;
+}
+.odira-mod-card[data-mod="pontual"]:hover .odira-mod-icon,
+.odira-mod-card[data-mod="pontual"][data-selected="true"] .odira-mod-icon {
+  animation: odira-icon-pulse-soft 1.9s ease-in-out infinite;
+}
+
+/* Compact nav variant for sidebar & bottom-nav module buttons (full-width sweep, no vertical jump) */
+.odira-mod-card-nav:hover {
+  transform: none;
+}
+.odira-mod-card-nav:hover,
+.odira-mod-card-nav[data-selected="true"] {
+  border-color: color-mix(in srgb, var(--mod-color, var(--accent-primary)) 62%, var(--border-subtle));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--mod-color, var(--accent-primary)) 18%, transparent);
+}
+.odira-mod-card-nav::before {
+  background-image: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--mod-color, var(--accent-primary)) 10%, transparent) 0%,
+    color-mix(in srgb, var(--mod-color, var(--accent-primary)) 24%, transparent) 30%,
+    color-mix(in srgb, var(--mod-color, var(--accent-primary)) 11%, transparent) 55%,
+    color-mix(in srgb, var(--mod-color, var(--accent-primary)) 22%, transparent) 80%,
+    color-mix(in srgb, var(--mod-color, var(--accent-primary)) 10%, transparent) 100%
+  );
+}
+
+/* Animated O-Dirã brand icon in sidebar & header */
+@keyframes odira-brand-icon-sway {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  25%      { transform: rotate(16deg) scale(1.07); }
+  50%      { transform: rotate(-12deg) scale(1); }
+  75%      { transform: rotate(9deg) scale(1.05); }
+}
+
+.odira-brand-icon-anim {
+  color: var(--odira-iridescent-accent);
+  animation:
+    odira-brand-icon-sway 5.2s ease-in-out infinite,
+    odira-iridescent-cycle 9s linear infinite;
+  will-change: transform;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--odira-iridescent-accent) 42%, transparent));
+}
+
+:root:not(.dark) .odira-brand-icon-anim {
+  animation:
+    odira-brand-icon-sway 5.2s ease-in-out infinite,
+    odira-iridescent-cycle-light 9s linear infinite;
+  filter: none;
+}
+
+.group:hover .odira-brand-icon-anim {
+  animation-duration: 2.2s, 4.5s;
+}
+
+:root[data-cg-motion="off"] .odira-brand-icon-anim,
+html.odira-reduced-motion .odira-brand-icon-anim {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .odira-brand-icon-anim {
+    animation: none !important;
+  }
+}
+
+/* Workspace content transparency & glass harmonization so ambient glow, thematic SVGs and custom wallpapers show through */
 .odira-workspace-content,
 .odira-workspace-content > div {
   background-color: transparent;
+}
+:root:not([data-reduced-transparency="true"]) header:not(.odira-plain-header),
+:root:not([data-reduced-transparency="true"]) aside,
+:root:not([data-reduced-transparency="true"]) nav.odira-glass-nav {
+  background-color: color-mix(in srgb, var(--cg-sidebar) var(--cg-surface-alpha, 88%), transparent);
+  backdrop-filter: blur(var(--cg-surface-blur, 8px));
+  -webkit-backdrop-filter: blur(var(--cg-surface-blur, 8px));
+}
+:root:not([data-reduced-transparency="true"]) .odira-surface-card {
+  background-color: color-mix(in srgb, var(--bg-surface) var(--cg-surface-alpha, 88%), transparent);
+  backdrop-filter: blur(var(--cg-surface-blur, 8px));
+  -webkit-backdrop-filter: blur(var(--cg-surface-blur, 8px));
 }
 :root[data-cg-has-custom-bg="1"] .odira-workspace-content,
 :root[data-cg-has-custom-bg="1"] .odira-workspace-content > div {
   background-color: transparent !important;
 }
-:root[data-cg-has-custom-bg="1"] header,
-:root[data-cg-has-custom-bg="1"] aside {
+:root[data-cg-has-custom-bg="1"]:not([data-reduced-transparency="true"]) header:not(.odira-plain-header),
+:root[data-cg-has-custom-bg="1"]:not([data-reduced-transparency="true"]) aside,
+:root[data-cg-has-custom-bg="1"]:not([data-reduced-transparency="true"]) nav {
   background-color: color-mix(in srgb, var(--bg-surface) var(--cg-surface-alpha, 82%), transparent) !important;
-  backdrop-filter: blur(var(--cg-surface-blur, 8px));
-  -webkit-backdrop-filter: blur(var(--cg-surface-blur, 8px));
+  backdrop-filter: blur(var(--cg-surface-blur, 10px));
+  -webkit-backdrop-filter: blur(var(--cg-surface-blur, 10px));
 }
-:root[data-cg-has-custom-bg="1"] .bg-white,
-:root[data-cg-has-custom-bg="1"] .dark\:bg-\[\#161B22\],
-:root[data-cg-has-custom-bg="1"] .bg-\[var\(--cg-surface\)\],
-:root[data-cg-has-custom-bg="1"] .bg-\[var\(--bg-surface\)\] {
+.odira-plain-header {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+:root[data-cg-has-custom-bg="1"]:not([data-reduced-transparency="true"]) .odira-surface-card,
+:root[data-cg-has-custom-bg="1"]:not([data-reduced-transparency="true"]) .bg-white,
+:root[data-cg-has-custom-bg="1"]:not([data-reduced-transparency="true"]) .dark\:bg-\[\#161B22\],
+:root[data-cg-has-custom-bg="1"]:not([data-reduced-transparency="true"]) .bg-\[var\(--cg-surface\)\],
+:root[data-cg-has-custom-bg="1"]:not([data-reduced-transparency="true"]) .bg-\[var\(--bg-surface\)\] {
   background-color: color-mix(in srgb, var(--bg-surface) var(--cg-surface-alpha, 84%), transparent);
-  backdrop-filter: blur(var(--cg-surface-blur, 8px));
-  -webkit-backdrop-filter: blur(var(--cg-surface-blur, 8px));
+  backdrop-filter: blur(var(--cg-surface-blur, 10px));
+  -webkit-backdrop-filter: blur(var(--cg-surface-blur, 10px));
 }
-:root[data-cg-has-custom-bg="1"] .bg-\[\#F8F9FA\],
-:root[data-cg-has-custom-bg="1"] .dark\:bg-\[\#1B202A\],
-:root[data-cg-has-custom-bg="1"] .bg-\[var\(--cg-surface-soft\)\],
-:root[data-cg-has-custom-bg="1"] .bg-\[var\(--bg-surface-elevated\)\] {
+:root[data-cg-has-custom-bg="1"]:not([data-reduced-transparency="true"]) .odira-surface-elevated,
+:root[data-cg-has-custom-bg="1"]:not([data-reduced-transparency="true"]) .bg-\[\#F8F9FA\],
+:root[data-cg-has-custom-bg="1"]:not([data-reduced-transparency="true"]) .dark\:bg-\[\#1B202A\],
+:root[data-cg-has-custom-bg="1"]:not([data-reduced-transparency="true"]) .bg-\[var\(--cg-surface-soft\)\],
+:root[data-cg-has-custom-bg="1"]:not([data-reduced-transparency="true"]) .bg-\[var\(--bg-surface-elevated\)\] {
   background-color: color-mix(in srgb, var(--bg-surface-elevated) var(--cg-surface-alpha, 80%), transparent);
+  backdrop-filter: blur(var(--cg-surface-blur, 10px));
+  -webkit-backdrop-filter: blur(var(--cg-surface-blur, 10px));
 }
 
 /* ==========================================================================
@@ -414,11 +1023,31 @@ input[type="range"].odira-range:focus-visible {
 @keyframes odira-popover-in {
   from {
     opacity: 0;
-    transform: scale(0.96);
+    transform: scale(0.96) translateY(2px);
   }
   to {
     opacity: 1;
-    transform: scale(1);
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes odira-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes odira-spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
   }
 }
 
@@ -435,8 +1064,21 @@ input[type="range"].odira-range:focus-visible {
   animation: odira-enter-fade 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.odira-tab-enter {
+  animation: odira-enter-fade 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .odira-popover-enter {
-  animation: odira-popover-in 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: odira-popover-in 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.odira-sheet-enter {
+  animation: odira-sheet-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.odira-vinyl-spin {
+  animation: odira-spin-slow 14s linear infinite;
+  will-change: transform;
 }
 
 .odira-card-interactive {
@@ -449,7 +1091,7 @@ input[type="range"].odira-range:focus-visible {
 }
 
 .odira-card-interactive:active {
-  transform: scale(0.97);
+  transform: scale(0.975);
 }
 
 .odira-eq-bar {
@@ -459,7 +1101,10 @@ input[type="range"].odira-range:focus-visible {
 
 @media (prefers-reduced-motion: reduce) {
   .odira-view-enter,
+  .odira-tab-enter,
   .odira-popover-enter,
+  .odira-sheet-enter,
+  .odira-vinyl-spin,
   .odira-card-interactive,
   .odira-eq-bar {
     animation-duration: 0.01ms !important;
@@ -476,3 +1121,111 @@ html.odira-reduced-motion *::after {
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
 }
+
+/* ==========================================================================
+   Official Per-Module Accent Color Schemes (dark + light, respects iridescent)
+   Visual: #EF4444 | Literário: #F59E0B | Músico: #34D399
+   Cinemático: #F472B6 | Casual: #A78BFA | Pontual: #38BDF8
+   ========================================================================== */
+:root:not([data-cg-iridescent-accent="1"]) [data-odira-module="visual"] {
+  --cg-accent: #EF4444;
+  --cg-accent-hover: #DC2626;
+  --cg-accent-soft: rgba(239, 68, 68, 0.14);
+  --cg-accent-text: #FCA5A5;
+  --accent-primary: #EF4444;
+  --accent-contrast: #FFFFFF;
+}
+:root:not(.dark):not([data-cg-iridescent-accent="1"]) [data-odira-module="visual"] {
+  --cg-accent: #DC2626;
+  --cg-accent-hover: #B91C1C;
+  --cg-accent-soft: rgba(220, 38, 38, 0.12);
+  --cg-accent-text: #B91C1C;
+  --accent-primary: #DC2626;
+  --accent-contrast: #FFFFFF;
+}
+
+:root:not([data-cg-iridescent-accent="1"]) [data-odira-module="literario"] {
+  --cg-accent: #F59E0B;
+  --cg-accent-hover: #D97706;
+  --cg-accent-soft: rgba(245, 158, 11, 0.14);
+  --cg-accent-text: #FCD34D;
+  --accent-primary: #F59E0B;
+  --accent-contrast: #09090B;
+}
+:root:not(.dark):not([data-cg-iridescent-accent="1"]) [data-odira-module="literario"] {
+  --cg-accent: #D97706;
+  --cg-accent-hover: #B45309;
+  --cg-accent-soft: rgba(217, 119, 6, 0.12);
+  --cg-accent-text: #B45309;
+  --accent-primary: #D97706;
+  --accent-contrast: #FFFFFF;
+}
+
+:root:not([data-cg-iridescent-accent="1"]) [data-odira-module="musico"] {
+  --cg-accent: #34D399;
+  --cg-accent-hover: #10B981;
+  --cg-accent-soft: rgba(52, 211, 153, 0.14);
+  --cg-accent-text: #6EE7B7;
+  --accent-primary: #34D399;
+  --accent-contrast: #09090B;
+}
+:root:not(.dark):not([data-cg-iridescent-accent="1"]) [data-odira-module="musico"] {
+  --cg-accent: #059669;
+  --cg-accent-hover: #047857;
+  --cg-accent-soft: rgba(5, 150, 105, 0.12);
+  --cg-accent-text: #047857;
+  --accent-primary: #059669;
+  --accent-contrast: #FFFFFF;
+}
+
+:root:not([data-cg-iridescent-accent="1"]) [data-odira-module="cinematico"] {
+  --cg-accent: #F472B6;
+  --cg-accent-hover: #EC4899;
+  --cg-accent-soft: rgba(244, 114, 182, 0.14);
+  --cg-accent-text: #F9A8D4;
+  --accent-primary: #F472B6;
+  --accent-contrast: #09090B;
+}
+:root:not(.dark):not([data-cg-iridescent-accent="1"]) [data-odira-module="cinematico"] {
+  --cg-accent: #DB2777;
+  --cg-accent-hover: #BE185D;
+  --cg-accent-soft: rgba(219, 39, 119, 0.12);
+  --cg-accent-text: #BE185D;
+  --accent-primary: #DB2777;
+  --accent-contrast: #FFFFFF;
+}
+
+:root:not([data-cg-iridescent-accent="1"]) [data-odira-module="casual"] {
+  --cg-accent: #A78BFA;
+  --cg-accent-hover: #8B5CF6;
+  --cg-accent-soft: rgba(167, 139, 250, 0.14);
+  --cg-accent-text: #DDD6FE;
+  --accent-primary: #A78BFA;
+  --accent-contrast: #09090B;
+}
+:root:not(.dark):not([data-cg-iridescent-accent="1"]) [data-odira-module="casual"] {
+  --cg-accent: #7C3AED;
+  --cg-accent-hover: #6D28D9;
+  --cg-accent-soft: rgba(124, 58, 237, 0.12);
+  --cg-accent-text: #6D28D9;
+  --accent-primary: #7C3AED;
+  --accent-contrast: #FFFFFF;
+}
+
+:root:not([data-cg-iridescent-accent="1"]) [data-odira-module="pontual"] {
+  --cg-accent: #38BDF8;
+  --cg-accent-hover: #0EA5E9;
+  --cg-accent-soft: rgba(56, 189, 248, 0.14);
+  --cg-accent-text: #7DD3FC;
+  --accent-primary: #38BDF8;
+  --accent-contrast: #09090B;
+}
+:root:not(.dark):not([data-cg-iridescent-accent="1"]) [data-odira-module="pontual"] {
+  --cg-accent: #0284C7;
+  --cg-accent-hover: #0369A1;
+  --cg-accent-soft: rgba(2, 132, 199, 0.12);
+  --cg-accent-text: #0369A1;
+  --accent-primary: #0284C7;
+  --accent-contrast: #FFFFFF;
+}
+

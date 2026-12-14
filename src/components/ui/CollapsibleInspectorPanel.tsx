@@ -24,6 +24,8 @@ export interface CollapsibleInspectorPanelProps {
   className?: string;
   /** Optional icon for the mobile floating button */
   mobileIcon?: ReactNode;
+  /** Hide the mobile floating trigger button when parent view already exposes an inline trigger */
+  hideMobileTrigger?: boolean;
   children: ReactNode;
 }
 
@@ -42,6 +44,7 @@ export function CollapsibleInspectorPanel({
   defaultCollapsed = false,
   className = '',
   mobileIcon,
+  hideMobileTrigger = false,
   children,
 }: CollapsibleInspectorPanelProps) {
   const [collapsed, setCollapsed] = useState<boolean>(() => {
@@ -85,7 +88,7 @@ export function CollapsibleInspectorPanel({
       {/* Desktop / Tablet Collapsible Side Panel (md+) */}
       {collapsed ? (
         <div
-          className={`hidden md:flex flex-col items-center py-2 px-1 shrink-0 bg-[var(--bg-surface)] transition-all duration-200 ${borderClass} ${className}`}
+          className={`hidden md:flex flex-col items-center py-2.5 px-1.5 shrink-0 bg-[var(--bg-surface)] shadow-[var(--surface-top-highlight)] transition-colors duration-150 ${borderClass} ${className}`}
         >
           <AccessibleTooltip
             content={`Expandir ${title}`}
@@ -95,18 +98,18 @@ export function CollapsibleInspectorPanel({
               type="button"
               onClick={toggleCollapsed}
               aria-label={`Expandir ${title}`}
-              className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.06] transition-colors"
+              className="w-8 h-8 flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-all cursor-pointer"
             >
-              <ExpandIcon className="w-[18px] h-[18px]" strokeWidth={1.75} />
+              <ExpandIcon className="w-[17px] h-[17px]" strokeWidth={1.75} />
             </button>
           </AccessibleTooltip>
         </div>
       ) : (
         <aside
           aria-label={title}
-          className={`hidden md:flex flex-col shrink-0 min-h-0 bg-[var(--bg-surface)] transition-all duration-200 ${widthClass} ${borderClass} ${className}`}
+          className={`hidden md:flex flex-col shrink-0 min-h-0 bg-[var(--bg-surface)] shadow-[var(--surface-top-highlight)] transition-colors duration-150 ${widthClass} ${borderClass} ${className}`}
         >
-          <div className="h-10 flex items-center justify-between gap-2 px-3 border-b border-[var(--border-subtle)] shrink-0">
+          <div className="h-11 flex items-center justify-between gap-2 px-3 border-b border-[var(--border-subtle)] shrink-0">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)] truncate">
               {title}
             </span>
@@ -118,30 +121,38 @@ export function CollapsibleInspectorPanel({
                 type="button"
                 onClick={toggleCollapsed}
                 aria-label={`Recolher ${title}`}
-                className="p-1 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.06] transition-colors"
+                className="w-7 h-7 flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-all cursor-pointer"
               >
                 <CollapseIcon className="w-[15px] h-[15px]" strokeWidth={1.75} />
               </button>
             </AccessibleTooltip>
           </div>
-          <div className="flex-1 min-h-0 overflow-y-auto odira-scroll">{children}</div>
+          <div
+            className={`flex-1 min-h-0 overflow-y-auto odira-scroll ${
+              side === 'right' ? 'pb-24' : 'pb-6'
+            }`}
+          >
+            {children}
+          </div>
         </aside>
       )}
 
       {/* Mobile Floating Trigger Button (< 768px) */}
-      <button
-        type="button"
-        onClick={() => setMobileSheetOpen(true)}
-        aria-label={`Abrir ${title}`}
-        className={`md:hidden fixed bottom-[68px] ${
-          side === 'right' ? 'right-3' : 'left-3'
-        } z-30 inline-flex items-center gap-1.5 px-3 py-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 text-[var(--text-primary)] shadow-xl backdrop-blur-md text-xs font-medium active:scale-95 transition-transform`}
-      >
-        {mobileIcon ?? (
-          <SlidersHorizontal className="w-[15px] h-[15px] text-[var(--accent-primary)]" strokeWidth={1.75} />
-        )}
-        <span>{title}</span>
-      </button>
+      {!hideMobileTrigger && (
+        <button
+          type="button"
+          onClick={() => setMobileSheetOpen(true)}
+          aria-label={`Abrir ${title}`}
+          className={`md:hidden fixed bottom-3.5 ${
+            side === 'right' ? 'right-3' : 'left-3'
+          } z-30 inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/95 text-[var(--text-primary)] shadow-[var(--shadow-elevated)] backdrop-blur-md text-xs font-medium active:scale-[0.97] transition-transform`}
+        >
+          {mobileIcon ?? (
+            <SlidersHorizontal className="w-[15px] h-[15px] text-[var(--accent-primary)]" strokeWidth={1.75} />
+          )}
+          <span>{title}</span>
+        </button>
+      )}
 
       {/* Mobile Retractable Bottom Sheet (< 768px) */}
       {mobileSheetOpen && (
@@ -154,11 +165,11 @@ export function CollapsibleInspectorPanel({
           <div
             role="dialog"
             aria-label={title}
-            className="w-full max-h-[78vh] flex flex-col rounded-t-2xl border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl overflow-hidden"
+            className="w-full max-h-[80vh] flex flex-col rounded-t-2xl border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-[var(--shadow-elevated)] overflow-hidden odira-sheet-enter"
           >
             {/* Drag handle + header */}
-            <div className="flex flex-col items-center pt-2 pb-1.5 px-3 border-b border-[var(--border-subtle)] shrink-0">
-              <div className="w-10 h-1 rounded-full bg-white/20 mb-2" />
+            <div className="flex flex-col items-center pt-2 pb-2 px-3.5 border-b border-[var(--border-subtle)] shrink-0">
+              <div className="w-10 h-1 rounded-full bg-[var(--text-secondary)]/30 mb-2" />
               <div className="w-full flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
                   {title}
@@ -168,14 +179,14 @@ export function CollapsibleInspectorPanel({
                     type="button"
                     onClick={() => setMobileSheetOpen(false)}
                     aria-label={`Fechar ${title}`}
-                    className="p-1 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.06]"
+                    className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97]"
                   >
-                    <X className="w-[15px] h-[15px]" strokeWidth={1.75} />
+                    <X className="w-[17px] h-[17px]" strokeWidth={1.75} />
                   </button>
                 </AccessibleTooltip>
               </div>
             </div>
-            <div className="flex-1 min-h-0 overflow-y-auto pb-4 odira-scroll">{children}</div>
+            <div className="flex-1 min-h-0 overflow-y-auto pb-8 odira-scroll">{children}</div>
           </div>
         </div>
       )}

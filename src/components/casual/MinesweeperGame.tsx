@@ -624,7 +624,7 @@ export function MinesweeperGame({ records, onNewRecord }: MinesweeperGameProps) 
         <button
           type="button"
           onClick={() => startPreset(preset)}
-          aria-label="Reiniciar Campo Minado"
+          aria-label="Reiniciar Menção Honrosa"
           title="Nova partida"
           className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[var(--cg-surface-soft)] hover:bg-[var(--cg-border)] border border-[var(--cg-border)] text-xs font-semibold transition-colors shadow-xs cursor-pointer"
         >
@@ -682,7 +682,7 @@ export function MinesweeperGame({ records, onNewRecord }: MinesweeperGameProps) 
       <div className="max-w-full overflow-x-auto pb-2">
         <div
           role="grid"
-          aria-label="Tabuleiro de Campo Minado"
+          aria-label="Tabuleiro de Menção Honrosa"
           className="inline-grid gap-1 p-3 rounded-2xl bg-[#0D1119] border border-[#242C3D] shadow-xl select-none"
           style={{
             gridTemplateColumns: `repeat(${board.cols}, minmax(0, 1fr))`,

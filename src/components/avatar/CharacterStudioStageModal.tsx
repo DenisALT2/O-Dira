@@ -15,6 +15,7 @@ import {
 import type { CharacterAvatar, CharacterAvatarConfig } from '../../types/vault';
 import { generateId } from '../../utils/vaultLogic';
 import { AvatarSvg } from './AvatarSvg';
+import { downloadImageAsWebp } from '../../utils/mediaConvert';
 
 interface StageActor {
   id: string;
@@ -270,15 +271,9 @@ export function CharacterStudioStageModal({
       ctx.restore();
     }
 
-    canvas.toBlob((blob) => {
-      if (!blob) return;
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `cena-estudio-${Date.now()}.png`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-      onNotify('Cena do Modo Estúdio exportada em PNG!');
-    }, 'image/png');
+    void downloadImageAsWebp(`cena-estudio-${Date.now()}`, canvas).then(() => {
+      onNotify('Cena do Modo Estúdio exportada em WebP!');
+    });
   };
 
   const handleImportCodeClick = () => {

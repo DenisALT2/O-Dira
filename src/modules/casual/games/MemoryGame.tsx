@@ -407,7 +407,7 @@ export function MemoryGamePanel({
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
           <div className="flex items-center gap-2">
             <Trophy className="w-4 h-4 text-amber-400" />
-            <h3 className="text-base font-bold text-[var(--cg-ink)]">Jogo da Memória</h3>
+            <h3 className="text-base font-bold text-[var(--cg-ink)]">Alzheimer</h3>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {MEMORY_PRESETS.map((p) => (

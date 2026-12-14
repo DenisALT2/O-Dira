@@ -1,45 +1,38 @@
-import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties, type ReactNode } from 'react';
 import {
-  BookOpen,
+  AlignLeft,
   Check,
   Cloud,
-  Copy,
   Database,
   Download,
-  Heart,
+  Grid2x2,
+  Heading,
   Image as ImageIcon,
-  Layers,
+  Maximize2,
   Palette,
-  Plus,
   RotateCcw,
+  Rows3,
   Search,
-  Sliders,
-  Sparkles,
+  Settings,
+  Square,
   Trash2,
+  Type,
   Upload,
+  User,
+  X,
 } from 'lucide-react';
 import { VaultStoragePersistenceCard } from './VaultStoragePersistenceCard';
+import { GoogleDriveIcon } from './FirebaseCloudPanel';
 import type {
   ActiveSection,
   AppSettings,
   CanvasPatternId,
   CornerStyleId,
   DensityId,
-  EditorialStatus,
   EditorWidthId,
-  EntityType,
   FontPairingId,
-  LibraryPdfViewMode,
-  LineHeightId,
   Universe,
-  WorkspaceKind,
 } from '../types/vault';
-import {
-  ENTITY_TYPE_LABELS,
-  ENTITY_TYPE_PLURALS,
-  STATUS_LABELS,
-} from '../types/vault';
-import { WORKSPACE_FORMATS } from '../data/workspaceFormats';
 import {
   ACCENT_SWATCHES,
   CURATED_THEMES,
@@ -49,11 +42,9 @@ import {
   applyCuratedTheme,
   mergeSettings,
 } from '../data/settingsDefaults';
-import { generateId } from '../utils/vaultLogic';
 import { triggerFileDownload } from '../store/vaultDb';
 import { getBlobStorageStats, saveBlob } from '../store/blobDb';
 import { formatBytesPt } from '../utils/formatters';
-import { DynamicIcon, IconPickerButton } from './IconRegistry';
 import {
   BACKGROUND_GRADIENT_PRESETS,
   DEFAULT_BACKGROUND_CONFIG,
@@ -64,21 +55,24 @@ import {
 } from '../utils/customizationLogic';
 import { AccessibleTooltip } from './ui';
 
-export type SettingsTab =
-  | 'aparencia'
-  | 'icones'
-  | 'modulos'
-  | 'editor'
-  | 'estudios'
-  | 'modelos'
-  | 'drive'
-  | 'cofre';
+export type SettingsTab = 'aparencia' | 'drive' | 'cofre';
+
+const VALID_SETTINGS_TABS: ReadonlySet<SettingsTab> = new Set<SettingsTab>([
+  'aparencia',
+  'drive',
+  'cofre',
+]);
+
+function normalizeSettingsTab(tab?: SettingsTab): SettingsTab {
+  return tab && VALID_SETTINGS_TABS.has(tab) ? tab : 'aparencia';
+}
 
 interface SettingsViewProps {
   settings: AppSettings;
   universes: Universe[];
   activeUniverseId: string;
   initialTab?: SettingsTab;
+  accountDisplayName?: string | null;
   drivePanel?: ReactNode;
   driveStatusCard?: ReactNode;
   onUpdateSettings: (updater: (prev: AppSettings) => AppSettings) => void;
@@ -95,17 +89,6 @@ interface SettingsViewProps {
   onNotify: (msg: string) => void;
 }
 
-const ENTITY_TYPES: EntityType[] = [
-  'mundo',
-  'personagem',
-  'historia',
-  'lugar',
-  'faccao',
-  'artefato',
-  'diario',
-  'nota',
-];
-
 const ALL_SECTIONS: Array<Exclude<ActiveSection, 'configuracoes'>> = [
   'inicio',
   'notas',
@@ -119,7 +102,115 @@ const ALL_SECTIONS: Array<Exclude<ActiveSection, 'configuracoes'>> = [
   'chat',
 ];
 
-const STATUS_KEYS: EditorialStatus[] = ['rascunho', 'revisao', 'canonico', 'arquivado'];
+const FIELD_CLS =
+  'w-full px-3 py-1.5 text-xs rounded-lg bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--accent-primary)] transition-colors';
+
+const BTN_PRIMARY_CLS =
+  'inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg bg-[var(--accent-primary)] text-[var(--accent-contrast)] hover:bg-[var(--cg-accent-hover)] shadow-sm active:scale-[0.97] transition-all cursor-pointer disabled:opacity-45 disabled:pointer-events-none';
+
+const BTN_SECONDARY_CLS =
+  'inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg bg-[var(--bg-surface-elevated)]/60 border border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-[var(--accent-primary)]/60 hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-all cursor-pointer disabled:opacity-45 disabled:pointer-events-none';
+
+const FONT_PAIRING_CARDS: Array<{
+  id: FontPairingId;
+  label: string;
+  sampleCaption: string;
+  headingFamily: string;
+  bodyFamily: string;
+}> = [
+  {
+    id: 'editorial',
+    label: 'Editorial',
+    sampleCaption: 'Fraunces + Sans',
+    headingFamily: "'Fraunces', Georgia, serif",
+    bodyFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
+  },
+  {
+    id: 'literario',
+    label: 'Literário',
+    sampleCaption: 'Serif + Serif',
+    headingFamily: "'Fraunces', Georgia, serif",
+    bodyFamily: "Georgia, 'Times New Roman', serif",
+  },
+  {
+    id: 'moderno',
+    label: 'Moderno',
+    sampleCaption: 'Sans limpa',
+    headingFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
+    bodyFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
+  },
+  {
+    id: 'tecnico',
+    label: 'Técnico',
+    sampleCaption: 'Mono + Sans',
+    headingFamily: "'JetBrains Mono', ui-monospace, monospace",
+    bodyFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
+  },
+];
+
+const CORNER_STYLE_CARDS: Array<{
+  id: CornerStyleId;
+  label: string;
+  previewRadius: string;
+}> = [
+  { id: 'nitido', label: 'Nítido', previewRadius: '2px' },
+  { id: 'suave', label: 'Suave', previewRadius: '6px' },
+  { id: 'arredondado', label: 'Arredondado', previewRadius: '11px' },
+  { id: 'acolhedor', label: 'Acolhedor', previewRadius: '16px' },
+];
+
+const CANVAS_PATTERN_CARDS: Array<{
+  id: CanvasPatternId;
+  label: string;
+  previewStyle: CSSProperties;
+}> = [
+  {
+    id: 'pontos',
+    label: 'Pontilhado',
+    previewStyle: {
+      backgroundImage: 'radial-gradient(var(--text-secondary) 1px, transparent 1px)',
+      backgroundSize: '8px 8px',
+    },
+  },
+  {
+    id: 'grade',
+    label: 'Quadriculado',
+    previewStyle: {
+      backgroundImage:
+        'linear-gradient(to right, var(--border-subtle) 1px, transparent 1px), linear-gradient(to bottom, var(--border-subtle) 1px, transparent 1px)',
+      backgroundSize: '9px 9px',
+    },
+  },
+  {
+    id: 'linhas',
+    label: 'Pautado',
+    previewStyle: {
+      backgroundImage: 'linear-gradient(to bottom, var(--border-subtle) 1px, transparent 1px)',
+      backgroundSize: '100% 7px',
+    },
+  },
+  {
+    id: 'liso',
+    label: 'Liso',
+    previewStyle: {},
+  },
+];
+
+const EDITOR_WIDTH_CARDS: Array<{
+  id: EditorWidthId;
+  label: string;
+  barWidthClass: string;
+}> = [
+  { id: 'estreita', label: 'Estreita', barWidthClass: 'w-[46%]' },
+  { id: 'media', label: 'Média', barWidthClass: 'w-[66%]' },
+  { id: 'larga', label: 'Larga', barWidthClass: 'w-[84%]' },
+  { id: 'cheia', label: 'Total', barWidthClass: 'w-full' },
+];
+
+function rangeProgressStyle(value: number, min: number, max: number): CSSProperties {
+  const pct = max > min ? Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100)) : 0;
+  return { ['--slider-progress' as string]: `${pct}%` };
+}
 
 function SweetToggle({
   label,
@@ -135,8 +226,8 @@ function SweetToggle({
   disabled?: boolean;
 }) {
   const row = (
-    <div className="flex items-center justify-between gap-4 py-2 border-b border-[#E2E5EA]/70 dark:border-[#242A35] last:border-b-0">
-      <div className="min-w-0 text-xs sm:text-sm font-medium text-[#111827] dark:text-[#F1F5F9] truncate">
+    <div className="flex items-center justify-between gap-4 py-2 border-b border-[var(--border-subtle)]/70 last:border-b-0">
+      <div className="min-w-0 text-xs sm:text-sm font-medium text-[var(--text-primary)] truncate">
         {label}
       </div>
       <button
@@ -146,8 +237,8 @@ function SweetToggle({
         aria-label={label}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-[var(--cg-accent)] focus:ring-offset-1 disabled:opacity-40 ${
-          checked ? 'bg-[var(--cg-accent)]' : 'bg-[#CBD5E1] dark:bg-[#334155]'
+        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-1 disabled:opacity-40 ${
+          checked ? 'bg-[var(--accent-primary)]' : 'bg-[var(--border-subtle)]'
         }`}
       >
         <span
@@ -173,23 +264,26 @@ function SectionCard({
   subtitle,
   children,
 }: {
-  title: string;
+  title: ReactNode;
   subtitle?: string;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   return (
-    <section className="p-4 bg-white dark:bg-[#161B22] border border-[#E2E5EA] dark:border-[#242A35] rounded-2xl space-y-2.5">
+    <section
+      style={{ padding: 'var(--odira-pad, 1rem)' }}
+      className="odira-surface-card bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl space-y-2.5"
+    >
       {subtitle ? (
         <AccessibleTooltip content={subtitle} side="right">
           <h3
             tabIndex={0}
-            className="font-editorial text-sm sm:text-base font-semibold text-[#111827] dark:text-[#F8FAFC] inline-block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cg-accent)] rounded"
+            className="font-editorial text-sm sm:text-base font-semibold text-[var(--text-primary)] inline-flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded"
           >
             {title}
           </h3>
         </AccessibleTooltip>
       ) : (
-        <h3 className="font-editorial text-sm sm:text-base font-semibold text-[#111827] dark:text-[#F8FAFC]">
+        <h3 className="font-editorial text-sm sm:text-base font-semibold text-[var(--text-primary)] flex items-center gap-2">
           {title}
         </h3>
       )}
@@ -201,27 +295,22 @@ function SectionCard({
 export function SettingsView({
   settings,
   universes,
-  activeUniverseId,
   initialTab,
+  accountDisplayName,
   drivePanel,
-  driveStatusCard,
   onUpdateSettings,
   onResetSettings,
-  onOpenNewUniverse,
-  onSwitchUniverse,
-  onRenameUniverse,
-  onDuplicateUniverse,
-  onDeleteUniverse,
   onExportVaultJson,
   onImportVaultJson,
   onClearEntireVault,
   onPruneOrphanBlobs,
   onNotify,
 }: SettingsViewProps) {
-  const [tab, setTab] = useState<SettingsTab>(initialTab || 'aparencia');
+  const [tab, setTab] = useState<SettingsTab>(() => normalizeSettingsTab(initialTab));
   useEffect(() => {
-    if (initialTab) setTab(initialTab);
+    if (initialTab) setTab(normalizeSettingsTab(initialTab));
   }, [initialTab]);
+
   const [blobStats, setBlobStats] = useState<{ count: number; totalBytes: number } | null>(null);
   const [pruningBlobs, setPruningBlobs] = useState(false);
   useEffect(() => {
@@ -234,11 +323,10 @@ export function SettingsView({
       alive = false;
     };
   }, [tab]);
+
   const [search, setSearch] = useState('');
   const [confirmResetPrefs, setConfirmResetPrefs] = useState(false);
   const [confirmClearVault, setConfirmClearVault] = useState(false);
-  const [confirmDeleteUnivId, setConfirmDeleteUnivId] = useState<string | null>(null);
-  const [renamingUniv, setRenamingUniv] = useState<{ id: string; name: string } | null>(null);
 
   const importPrefsRef = useRef<HTMLInputElement>(null);
   const importThemeRef = useRef<HTMLInputElement>(null);
@@ -300,9 +388,6 @@ export function SettingsView({
     onNotify('Esta área voltou a seguir o plano de fundo global.');
   };
 
-  const customizedCount = Object.keys(settings.customElements || {}).length;
-  const reorderedGroupCount = Object.keys(settings.elementOrder || {}).length;
-
   const handleUploadBgImage = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -319,14 +404,9 @@ export function SettingsView({
   };
 
   const navTabs: Array<{ id: SettingsTab; label: string; desc: string; icon: typeof Palette }> = [
-    { id: 'aparencia', label: 'Aparência & Temas', desc: 'Cores, fontes e clima', icon: Palette },
-    { id: 'icones', label: 'Ícones & Identidade', desc: 'Nome, símbolos e cores', icon: Sparkles },
-    { id: 'modulos', label: 'Seções & Barra Lateral', desc: 'Ligar ou ocultar áreas', icon: Layers },
-    { id: 'editor', label: 'Escrita & Editor', desc: 'Modo, links e inspetor', icon: BookOpen },
-    { id: 'estudios', label: 'Estúdios & Canvas', desc: 'Mapas, quadro e atalhos', icon: Sliders },
-    { id: 'modelos', label: 'Rótulos & Tipos', desc: 'Tipos de ficha e nomes próprios', icon: Heart },
-    { id: 'drive', label: 'Nuvem & Drive', desc: 'Google Drive (O-DIRÃ Vault) e conta', icon: Cloud },
-    { id: 'cofre', label: 'Cofre & Backup', desc: 'Universos, Drive e cópias locais', icon: Database },
+    { id: 'aparencia', label: 'Aparência & Temas', desc: 'Cores, fontes e plano de fundo', icon: Palette },
+    { id: 'drive', label: 'Nuvem & Drive', desc: 'Conta Google e sincronização automática', icon: Cloud },
+    { id: 'cofre', label: 'Cautela', desc: 'Armazenamento, backups e restauração', icon: Database },
   ];
 
   const handleExportPrefs = () => {
@@ -509,16 +589,34 @@ export function SettingsView({
     },
     {
       key: 'cloud_major',
-      label: 'Salvar mudanças automaticamente no Google Drive',
+      label: 'Salvar mudanças grandes automaticamente',
       group: 'Nuvem & Drive',
-      hint: 'Envia odira-vault.json automaticamente para a pasta O-DIRÃ Vault após 8s sem alterações.',
+      hint: 'Sincroniza automaticamente na nuvem ao criar ou excluir espaços, notas, livros e mídias.',
       checked: settings.cloud?.autoSyncMajorChanges !== false,
       toggle: (v) =>
         onUpdateSettings((p) => ({
           ...p,
           cloud: {
             autoSyncMajorChanges: v,
-            autoSyncContinuous: p.cloud?.autoSyncContinuous ?? false,
+            autoSyncContinuous: p.cloud?.autoSyncContinuous ?? true,
+            autoSyncDelaySec: p.cloud?.autoSyncDelaySec ?? 8,
+            syncBinaryAssets: p.cloud?.syncBinaryAssets ?? true,
+            confirmBeforeSync: p.cloud?.confirmBeforeSync ?? false,
+          },
+        })),
+    },
+    {
+      key: 'cloud_auto',
+      label: 'Salvamento automático',
+      group: 'Nuvem & Drive',
+      hint: 'Envia suas edições automaticamente para a nuvem após o atraso de save.',
+      checked: settings.cloud?.autoSyncContinuous !== false,
+      toggle: (v) =>
+        onUpdateSettings((p) => ({
+          ...p,
+          cloud: {
+            autoSyncMajorChanges: p.cloud?.autoSyncMajorChanges ?? true,
+            autoSyncContinuous: v,
             autoSyncDelaySec: p.cloud?.autoSyncDelaySec ?? 8,
             syncBinaryAssets: p.cloud?.syncBinaryAssets ?? true,
             confirmBeforeSync: p.cloud?.confirmBeforeSync ?? false,
@@ -527,16 +625,16 @@ export function SettingsView({
     },
     {
       key: 'cloud_confirm',
-      label: 'Pedir confirmação antes de sincronizar com o Drive',
+      label: 'Pedir confirmação antes da sincronização manual',
       group: 'Nuvem & Drive',
-      hint: 'Ações destrutivas (excluir/restaurar) sempre pedem confirmação.',
+      hint: 'Exibe um aviso antes de iniciar uma sincronização manual; restaurações sempre pedem confirmação.',
       checked: Boolean(settings.cloud?.confirmBeforeSync),
       toggle: (v) =>
         onUpdateSettings((p) => ({
           ...p,
           cloud: {
             autoSyncMajorChanges: p.cloud?.autoSyncMajorChanges ?? true,
-            autoSyncContinuous: p.cloud?.autoSyncContinuous ?? false,
+            autoSyncContinuous: p.cloud?.autoSyncContinuous ?? true,
             autoSyncDelaySec: p.cloud?.autoSyncDelaySec ?? 8,
             syncBinaryAssets: p.cloud?.syncBinaryAssets ?? true,
             confirmBeforeSync: v,
@@ -586,26 +684,47 @@ export function SettingsView({
       )
     : [];
 
-  return (
-    <div className="h-full overflow-y-auto bg-transparent">
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-5 space-y-4">
-        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-[#E2E5EA] dark:border-[#242A35]">
-          <h1 className="font-editorial text-xl font-semibold text-[#111827] dark:text-[#F8FAFC] tracking-tight">
-            Configurações
-          </h1>
+  const compactNav = Boolean(settings.chrome.compactSidebar);
+  const showNavLegends = settings.chrome.showElementLegends !== false;
+  const isRightNav = settings.chrome.sidebarPosition === 'right';
+  const currentOpacity = settings.chrome.surfaceOpacity ?? 88;
+  const currentBlur = settings.theme.glassBlurPx ?? settings.chrome.backdropBlurPx ?? 8;
 
-          <div className="relative w-full sm:w-64 shrink-0">
-            <Search className="w-3.5 h-3.5 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+  return (
+    <div className="h-full overflow-y-auto bg-transparent odira-scroll">
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-[var(--border-subtle)]">
+          <div className="flex items-center gap-2.5">
+            <Settings className="w-5 h-5 text-[var(--accent-primary)] shrink-0" aria-hidden="true" />
+            <h1 className="font-editorial text-xl font-semibold text-[var(--text-primary)] tracking-tight">
+              Configurações
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-2 w-full sm:w-64 h-[34px] px-3 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-[var(--surface-top-highlight)] hover:border-[var(--accent-primary)]/50 focus-within:border-[var(--accent-primary)] transition-colors shrink-0">
+            <Search className="w-4 h-4 text-[var(--text-secondary)] shrink-0" aria-hidden="true" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar..."
               aria-label="Buscar configuração"
-              className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg bg-white dark:bg-[#161B22] border border-[#DDE1E7] dark:border-[#2A313D] text-[#111827] dark:text-[#F1F5F9] placeholder:text-[#6B7280]"
+              className="flex-1 min-w-0 bg-transparent border-0 outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
             />
+            {search && (
+              <AccessibleTooltip content="Limpar busca" side="bottom">
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  aria-label="Limpar busca"
+                  className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+            )}
           </div>
-        </header>
+        </div>
 
         {/* Instant Search Results */}
         {q && (
@@ -629,33 +748,70 @@ export function SettingsView({
           </SectionCard>
         )}
 
-        {/* Two-Column Friendly Layout */}
-        <div className="grid lg:grid-cols-[216px_1fr] gap-4 items-start">
-          {/* Sub-navigation */}
+        {/* Two-Column Friendly Layout mirroring app Sidebar */}
+        <div
+          className={`grid gap-4 items-start ${
+            isRightNav
+              ? showNavLegends
+                ? 'lg:grid-cols-[1fr_224px]'
+                : 'lg:grid-cols-[1fr_56px]'
+              : showNavLegends
+                ? 'lg:grid-cols-[224px_1fr]'
+                : 'lg:grid-cols-[56px_1fr]'
+          }`}
+        >
+          {/* Sub-navigation matching app Sidebar */}
           <nav
             aria-label="Categorias de configurações"
-            className="flex lg:flex-col gap-1 overflow-x-auto pb-1 lg:pb-0 lg:sticky lg:top-4"
+            className={`odira-glass-nav flex lg:flex-col gap-1 overflow-x-auto p-1.5 rounded-2xl bg-[var(--cg-sidebar)] border border-[var(--border-subtle)] shadow-[var(--surface-top-highlight)] lg:sticky lg:top-4 select-none odira-scroll ${
+              isRightNav ? 'lg:order-2' : ''
+            }`}
           >
             {navTabs.map((item) => {
               const Icon = item.icon;
               const active = tab === item.id;
               return (
-                <AccessibleTooltip key={item.id} content={item.desc} side="right">
+                <AccessibleTooltip
+                  key={item.id}
+                  title={showNavLegends ? undefined : item.label}
+                  content={item.desc}
+                  side={isRightNav ? 'left' : 'right'}
+                >
                   <button
                     type="button"
+                    aria-label={item.label}
+                    aria-current={active ? 'page' : undefined}
                     onClick={() => setTab(item.id)}
-                    className={`flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-left transition-colors shrink-0 lg:w-full border ${
+                    className={`relative flex items-center ${
+                      showNavLegends ? 'gap-2.5 px-2.5' : 'justify-center px-2'
+                    } ${
+                      compactNav ? 'py-1 min-h-[30px]' : 'py-1.5 min-h-[34px]'
+                    } rounded-lg text-left transition-colors shrink-0 lg:w-full border cursor-pointer active:scale-[0.98] ${
                       active
-                        ? 'bg-white dark:bg-[#161B22] border-[#E2E5EA] dark:border-[#2A313D] text-[#111827] dark:text-[#F8FAFC] shadow-xs'
-                        : 'border-transparent text-[#525B6B] dark:text-[#94A3B8] hover:bg-black/[0.035] dark:hover:bg-white/[0.04]'
+                        ? 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-primary)] font-semibold shadow-[var(--surface-top-highlight)]'
+                        : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
                     }`}
                   >
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="hidden lg:block absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-4 rounded-r-full bg-[var(--accent-primary)]"
+                      />
+                    )}
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="lg:hidden absolute bottom-0 left-1/2 -translate-x-1/2 h-[2.5px] w-6 rounded-full bg-[var(--accent-primary)]"
+                      />
+                    )}
                     <Icon
                       className={`w-4 h-4 shrink-0 ${
-                        active ? 'text-[var(--cg-accent-text)]' : 'opacity-70'
+                        active ? 'text-[var(--accent-primary)]' : 'opacity-80'
                       }`}
                     />
-                    <span className="text-xs font-medium whitespace-nowrap truncate">{item.label}</span>
+                    <span className="cg-legend text-[13px] whitespace-nowrap truncate">
+                      {item.label}
+                    </span>
                   </button>
                 </AccessibleTooltip>
               );
@@ -663,16 +819,69 @@ export function SettingsView({
           </nav>
 
           {/* Active Category Panel */}
-          <div className="space-y-4 min-w-0">
+          <div key={tab} className={`space-y-4 min-w-0 odira-tab-enter ${isRightNav ? 'lg:order-1' : ''}`}>
             {tab === 'aparencia' && (
               <>
+                {/* Box 0: Perfil & Nome de exibição */}
                 <SectionCard
-                  title="Temas Prontos Curados"
-                  subtitle="Aplique paletas completas com fundo, tipografia e efeito de vidro em 1 clique."
+                  title="Nome de exibição"
+                  subtitle="Defina como você prefere ser chamado no Início e no perfil (substitui o nome da conta Google)."
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                    <div className="relative flex-1 min-w-0">
+                      <User className="w-3.5 h-3.5 text-[var(--text-secondary)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={settings.identity.customDisplayName || ''}
+                        onChange={(e) =>
+                          onUpdateSettings((prev) => ({
+                            ...prev,
+                            identity: {
+                              ...prev.identity,
+                              customDisplayName: e.target.value,
+                            },
+                          }))
+                        }
+                        placeholder={
+                          accountDisplayName
+                            ? `Padrão da conta: ${accountDisplayName}`
+                            : 'Digite seu nome ou apelido...'
+                        }
+                        aria-label="Nome de exibição personalizado"
+                        className={`${FIELD_CLS} pl-8`}
+                      />
+                    </div>
+                    {Boolean(settings.identity.customDisplayName?.trim()) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateSettings((prev) => ({
+                            ...prev,
+                            identity: {
+                              ...prev.identity,
+                              customDisplayName: '',
+                            },
+                          }));
+                          onNotify('Nome restaurado para o padrão da conta.');
+                        }}
+                        className={`${BTN_SECONDARY_CLS} whitespace-nowrap shrink-0`}
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Usar nome da conta
+                      </button>
+                    )}
+                  </div>
+                </SectionCard>
+
+                {/* Box 1: Temas Prontos */}
+                <SectionCard
+                  title="Temas Prontos"
+                  subtitle="Aplique paletas completas com fundo, tipografia e transparência em 1 clique."
                 >
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                     {CURATED_THEMES.map((curated) => {
                       const isMatch =
+                        settings.theme.accentMode !== 'iridescent' &&
                         settings.theme.preset === curated.themePatch.preset &&
                         settings.theme.accentColor.toLowerCase() ===
                           (curated.themePatch.accentColor || '').toLowerCase() &&
@@ -690,10 +899,10 @@ export function SettingsView({
                               onUpdateSettings((prev) => applyCuratedTheme(prev, curated.id));
                               onNotify(`Tema "${curated.name}" aplicado!`);
                             }}
-                            className={`group text-left p-2 rounded-xl border transition-all flex flex-col gap-1.5 ${
+                            className={`group text-left p-2 rounded-xl border transition-all flex flex-col gap-1.5 cursor-pointer ${
                               isMatch
-                                ? 'border-[var(--cg-accent)] ring-1 ring-[var(--cg-accent)] bg-[var(--cg-accent-soft)]/35'
-                                : 'border-[#E2E5EA] dark:border-[#242A35] hover:border-[var(--cg-accent)]/70'
+                                ? 'border-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)] bg-[var(--cg-accent-soft)]/35'
+                                : 'border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/40 hover:border-[var(--accent-primary)]/60 hover:bg-[var(--hover-tint)]'
                             }`}
                           >
                             <div
@@ -737,15 +946,15 @@ export function SettingsView({
 
                             <div className="min-w-0">
                               <div className="flex items-center justify-between gap-1.5">
-                                <span className="text-xs font-semibold text-[#111827] dark:text-[#F8FAFC] truncate">
+                                <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
                                   {curated.name}
                                 </span>
-                                <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-black/5 dark:bg-white/10 text-[var(--cg-ink-muted)] shrink-0">
+                                <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-[var(--hover-tint)] text-[var(--text-secondary)] shrink-0">
                                   {curated.badge}
                                 </span>
                               </div>
                               {settings.chrome.showCardDescriptions && (
-                                <p className="text-[11px] text-[var(--cg-ink-muted)] line-clamp-2 leading-snug mt-0.5">
+                                <p className="text-[11px] text-[var(--text-secondary)] line-clamp-2 leading-snug mt-0.5">
                                   {curated.description}
                                 </p>
                               )}
@@ -757,8 +966,146 @@ export function SettingsView({
                   </div>
                 </SectionCard>
 
+                {/* Box 2: Cor de destaque (paleta unificada em ordem cromática + Furta-Cor + cor livre proporcional) */}
+                <SectionCard
+                  title="Cor de destaque"
+                  subtitle="Pinte botões, links, abas ativas e pequenos detalhes com a sua cor favorita ou em furta-cor animado."
+                >
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/55 p-3 flex flex-col sm:flex-row sm:items-stretch gap-3">
+                    <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5 flex-1">
+                      {ACCENT_SWATCHES.map((sw) => {
+                        const active =
+                          settings.theme.accentMode !== 'iridescent' &&
+                          settings.theme.useCustomAccent &&
+                          settings.theme.accentColor.toLowerCase() === sw.color.toLowerCase();
+                        return (
+                          <AccessibleTooltip key={sw.color} content={sw.name} side="top">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateSettings((prev) => ({
+                                  ...prev,
+                                  theme: {
+                                    ...prev.theme,
+                                    useCustomAccent: true,
+                                    accentMode: 'solid',
+                                    accentColor: sw.color,
+                                  },
+                                }))
+                              }
+                              aria-label={`Cor de destaque ${sw.name}`}
+                              aria-pressed={active}
+                              style={{ backgroundColor: sw.color }}
+                              className={`h-7 w-full rounded-lg transition-transform cursor-pointer flex items-center justify-center border border-black/15 ${
+                                active
+                                  ? 'ring-2 ring-offset-2 ring-offset-[var(--bg-surface)] ring-[var(--text-primary)] scale-[1.06]'
+                                  : 'hover:scale-105'
+                              }`}
+                            >
+                              {active && (
+                                <Check className="w-3.5 h-3.5 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]" />
+                              )}
+                            </button>
+                          </AccessibleTooltip>
+                        );
+                      })}
+                    </div>
+
+                    <div
+                      aria-hidden="true"
+                      className="h-px w-full sm:h-auto sm:w-px bg-[var(--border-subtle)]/80 shrink-0"
+                    />
+
+                    <div className="flex flex-row sm:flex-col gap-2 shrink-0 sm:min-w-[144px]">
+                      <AccessibleTooltip
+                        title="Furta-Cor"
+                        content="Anima botões, links e destaques continuamente nas cores dos módulos."
+                        side="top"
+                      >
+                        <button
+                          type="button"
+                          aria-label="Cor de destaque Furta-Cor animada"
+                          aria-pressed={settings.theme.accentMode === 'iridescent'}
+                          onClick={() =>
+                            onUpdateSettings((prev) => ({
+                              ...prev,
+                              theme: {
+                                ...prev.theme,
+                                useCustomAccent: true,
+                                accentMode: 'iridescent',
+                              },
+                            }))
+                          }
+                          className={`flex-1 flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg border text-left transition-all cursor-pointer ${
+                            settings.theme.accentMode === 'iridescent'
+                              ? 'border-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)] bg-[var(--cg-accent-soft)]/50'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 hover:border-[var(--accent-primary)] hover:bg-[var(--hover-tint)]'
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="w-6 h-6 rounded-md border border-white/25 shrink-0 flex items-center justify-center odira-iridescent-swatch"
+                          >
+                            {settings.theme.accentMode === 'iridescent' && (
+                              <Check className="w-3.5 h-3.5 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]" />
+                            )}
+                          </span>
+                          <div className="min-w-0 leading-tight">
+                            <div className="text-xs font-medium text-[var(--text-primary)] truncate">
+                              Furta-Cor
+                            </div>
+                            <div className="text-[10px] text-[var(--text-secondary)] truncate">
+                              Animado
+                            </div>
+                          </div>
+                        </button>
+                      </AccessibleTooltip>
+
+                      <AccessibleTooltip
+                        title="Cor livre"
+                        content="Escolha qualquer cor personalizada no seletor do sistema."
+                        side="top"
+                      >
+                        <label className="flex-1 relative flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 hover:border-[var(--accent-primary)] hover:bg-[var(--hover-tint)] transition-colors cursor-pointer">
+                          <span
+                            aria-hidden="true"
+                            style={{ backgroundColor: settings.theme.accentColor }}
+                            className="w-6 h-6 rounded-md border border-white/20 shadow-xs shrink-0"
+                          />
+                          <div className="min-w-0 leading-tight">
+                            <div className="text-xs font-medium text-[var(--text-primary)] truncate">
+                              Cor livre
+                            </div>
+                            <div className="text-[10px] font-mono uppercase text-[var(--text-secondary)] truncate">
+                              {settings.theme.accentColor}
+                            </div>
+                          </div>
+                          <input
+                            type="color"
+                            aria-label="Escolher cor de destaque personalizada"
+                            value={settings.theme.accentColor}
+                            onChange={(e) =>
+                              onUpdateSettings((prev) => ({
+                                ...prev,
+                                theme: {
+                                  ...prev.theme,
+                                  useCustomAccent: true,
+                                  accentMode: 'solid',
+                                  accentColor: e.target.value,
+                                },
+                              }))
+                            }
+                            className="sr-only"
+                          />
+                        </label>
+                      </AccessibleTooltip>
+                    </div>
+                  </div>
+                </SectionCard>
+
+                {/* Box 3: Temas (9 opções organizadas por cor) */}
                 <SectionCard title="Temas">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                     {THEME_PRESETS.map((preset) => {
                       const active = settings.theme.preset === preset.id;
                       return (
@@ -772,126 +1119,69 @@ export function SettingsView({
                                   ...prev.theme,
                                   preset: preset.id,
                                   useCustomAccent: false,
+                                  accentMode: 'solid',
                                   accentColor: preset.accent,
                                 },
                               }))
                             }
-                            className={`group text-left p-2 rounded-xl border transition-all flex items-center gap-2.5 ${
+                            className={`group text-left p-2 rounded-xl border transition-all flex items-center gap-2.5 cursor-pointer ${
                               active
-                                ? 'border-[var(--cg-accent)] ring-1 ring-[var(--cg-accent)] bg-[var(--cg-accent-soft)]/35'
-                                : 'border-[#E2E5EA] dark:border-[#242A35] hover:border-[#94A3B8] dark:hover:border-[#475569]'
-                          }`}
-                        >
-                          <div
-                            style={{ backgroundColor: preset.bg, borderColor: preset.border }}
-                            className="w-11 h-8 rounded-md border shrink-0 overflow-hidden flex shadow-2xs"
+                                ? 'border-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)] bg-[var(--cg-accent-soft)]/35'
+                                : 'border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/40 hover:border-[var(--accent-primary)]/50 hover:bg-[var(--hover-tint)]'
+                            }`}
                           >
                             <div
-                              style={{ backgroundColor: preset.sidebar, borderColor: preset.border }}
-                              className="w-3 h-full border-r p-0.5 flex flex-col gap-0.5"
+                              style={{ backgroundColor: preset.bg, borderColor: preset.border }}
+                              className="w-11 h-8 rounded-md border shrink-0 overflow-hidden flex shadow-2xs"
                             >
-                              <span
-                                style={{ backgroundColor: preset.accent }}
-                                className="w-1.5 h-1 rounded-full block"
-                              />
+                              <div
+                                style={{ backgroundColor: preset.sidebar, borderColor: preset.border }}
+                                className="w-3 h-full border-r p-0.5 flex flex-col gap-0.5"
+                              >
+                                <span
+                                  style={{ backgroundColor: preset.accent }}
+                                  className="w-1.5 h-1 rounded-full block"
+                                />
+                              </div>
+                              <div className="flex-1 p-1 flex items-end justify-end">
+                                <span
+                                  style={{ backgroundColor: preset.accent }}
+                                  className="w-2 h-2 rounded-full block"
+                                />
+                              </div>
                             </div>
-                            <div className="flex-1 p-1 flex items-end justify-end">
-                              <span
-                                style={{ backgroundColor: preset.accent }}
-                                className="w-2 h-2 rounded-full block"
-                              />
-                            </div>
-                          </div>
 
-                          <div className="min-w-0 flex-1 flex items-center justify-between gap-2">
-                            <span className="text-xs font-medium text-[#111827] dark:text-[#F8FAFC] truncate">
-                              {preset.name}
-                            </span>
-                            {active && (
-                              <Check className="w-3.5 h-3.5 text-[var(--cg-accent-text)] shrink-0" />
-                            )}
-                          </div>
-                        </button>
+                            <div className="min-w-0 flex-1 flex items-center justify-between gap-2">
+                              <span className="text-xs font-medium text-[var(--text-primary)] truncate">
+                                {preset.name}
+                              </span>
+                              {active && (
+                                <Check className="w-3.5 h-3.5 text-[var(--cg-accent-text)] shrink-0" />
+                              )}
+                            </div>
+                          </button>
                         </AccessibleTooltip>
                       );
                     })}
                   </div>
                 </SectionCard>
 
+                {/* Box 4: Plano de fundo */}
                 <SectionCard
-                  title="Cor de destaque"
-                  subtitle="Pinte botões, links, abas ativas e pequenos detalhes com a sua cor favorita."
+                  title="Plano de fundo"
+                  subtitle="Defina um fundo global ou personalize cada área com imagem, gradiente, furta-cor ou cor sólida."
                 >
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    {ACCENT_SWATCHES.map((sw) => {
-                      const active =
-                        settings.theme.useCustomAccent &&
-                        settings.theme.accentColor.toLowerCase() === sw.color.toLowerCase();
-                      return (
-                        <button
-                          key={sw.color}
-                          type="button"
-                          onClick={() =>
-                            onUpdateSettings((prev) => ({
-                              ...prev,
-                              theme: {
-                                ...prev.theme,
-                                useCustomAccent: true,
-                                accentColor: sw.color,
-                              },
-                            }))
-                          }
-                          title={sw.name}
-                          aria-label={sw.name}
-                          className={`inline-flex items-center justify-center p-1.5 rounded-lg border transition-colors ${
-                            active
-                              ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] ring-1 ring-[var(--cg-accent)]'
-                              : 'border-[#E2E5EA] dark:border-[#242A35] hover:bg-[#F3F4F6] dark:hover:bg-[#1E242E]'
-                          }`}
-                        >
-                          <span
-                            style={{ backgroundColor: sw.color }}
-                            className="w-4 h-4 rounded-full shrink-0"
-                          />
-                        </button>
-                      );
-                    })}
-
-                    <label className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-dashed border-[#94A3B8] text-xs cursor-pointer hover:border-[var(--cg-accent)]">
-                      <input
-                        type="color"
-                        value={settings.theme.accentColor}
-                        onChange={(e) =>
-                          onUpdateSettings((prev) => ({
-                            ...prev,
-                            theme: {
-                              ...prev.theme,
-                              useCustomAccent: true,
-                              accentColor: e.target.value,
-                            },
-                          }))
-                        }
-                        className="w-4 h-4 rounded cursor-pointer border-0 bg-transparent p-0"
-                      />
-                      <span>Cor livre</span>
-                    </label>
-                  </div>
-                </SectionCard>
-
-                <SectionCard
-                  title="Planos de fundo por área e transparência"
-                  subtitle="Defina um fundo global ou personalize cada espaço e módulo individualmente com imagem, gradiente ou cor sólida."
-                >
-                  <div className="space-y-4">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label className="text-xs font-medium text-[var(--cg-ink-muted)]" htmlFor="bg-workspace-target">
+                  <div className="space-y-6">
+                    {/* Part 1: Área de trabalho */}
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <label className="text-xs font-medium text-[var(--text-secondary)]" htmlFor="bg-workspace-target">
                         Área de trabalho:
                       </label>
                       <select
                         id="bg-workspace-target"
                         value={bgTargetId}
                         onChange={(e) => setBgTargetId(e.target.value)}
-                        className="flex-1 min-w-[210px] px-3 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D] text-[var(--cg-ink)]"
+                        className={`flex-1 min-w-[210px] ${FIELD_CLS}`}
                       >
                         {workspaceBgOptions.map((opt) => {
                           const hasCustom =
@@ -904,308 +1194,358 @@ export function SettingsView({
                         })}
                       </select>
                       {hasPerTargetOverride && (
-                        <button
-                          type="button"
-                          onClick={clearTargetBgOverride}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                        <AccessibleTooltip
+                          title="Herdar plano de fundo global"
+                          content="Remove o fundo exclusivo desta área e volta a usar o plano de fundo global."
+                          side="top"
                         >
-                          <RotateCcw className="w-3 h-3" />
-                          <span>Herdar global</span>
-                        </button>
+                          <button
+                            type="button"
+                            aria-label="Herdar plano de fundo global"
+                            onClick={clearTargetBgOverride}
+                            className={`${BTN_SECONDARY_CLS} px-2.5 py-1.5`}
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Herdar global</span>
+                          </button>
+                        </AccessibleTooltip>
                       )}
                     </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {(
-                        [
-                          { id: 'preset', label: 'Tema padrão' },
-                          { id: 'solid', label: 'Cor sólida' },
-                          { id: 'gradient', label: 'Gradiente' },
-                          { id: 'image', label: 'Imagem' },
-                        ] as const
-                      ).map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => updateTargetBg((cur) => ({ ...cur, mode: opt.id }))}
-                          className={`px-3 py-2 rounded-xl border text-xs font-medium transition-colors ${
-                            bgConfig.mode === opt.id
-                              ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                              : 'border-[#E2E5EA] dark:border-[#242A35] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    {bgConfig.mode === 'solid' && (
-                      <div className="flex items-center gap-3 pt-1">
-                        <input
-                          type="color"
-                          aria-label="Cor sólida de fundo"
-                          value={bgConfig.solidColor || '#0E1116'}
-                          onChange={(e) =>
-                            updateTargetBg((cur) => ({
-                              ...cur,
-                              mode: 'solid',
-                              solidColor: e.target.value,
-                            }))
-                          }
-                          className="w-10 h-9 rounded-lg border border-[var(--cg-border)] bg-transparent cursor-pointer"
-                        />
-                        <span className="text-xs font-mono text-[var(--cg-ink-muted)]">
-                          {bgConfig.solidColor || '#0E1116'}
-                        </span>
-                      </div>
-                    )}
-
-                    {bgConfig.mode === 'gradient' && (
-                      <div className="space-y-3 pt-1">
-                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                          {BACKGROUND_GRADIENT_PRESETS.map((gp) => (
-                            <button
-                              key={gp.id}
-                              type="button"
-                              onClick={() =>
-                                updateTargetBg((cur) => ({
-                                  ...cur,
-                                  mode: 'gradient',
-                                  gradientType: gp.type,
-                                  gradientAngle: gp.angle,
-                                  gradientStops: [...gp.stops],
-                                }))
-                              }
-                              className="p-2 rounded-xl border border-[#E2E5EA] dark:border-[#242A35] hover:border-[var(--cg-accent)] text-left space-y-1.5"
-                            >
-                              <div
-                                className="h-6 rounded-md w-full"
-                                style={{
-                                  backgroundImage:
-                                    gp.type === 'radial'
-                                      ? `radial-gradient(circle at 28% 22%, ${gp.stops.join(', ')})`
-                                      : `linear-gradient(${gp.angle}deg, ${gp.stops.join(', ')})`,
-                                }}
-                              />
-                              <div className="text-[11px] font-medium truncate">{gp.name}</div>
-                            </button>
-                          ))}
-                        </div>
-
-                        <div className="grid sm:grid-cols-4 gap-3 pt-1 items-end">
-                          <div className="space-y-1">
-                            <span className="block text-[11px] text-[var(--cg-ink-muted)]">Tipo</span>
-                            <select
-                              value={bgConfig.gradientType || 'linear'}
-                              onChange={(e) =>
-                                updateTargetBg((cur) => ({
-                                  ...cur,
-                                  mode: 'gradient',
-                                  gradientType: e.target.value as 'linear' | 'radial',
-                                }))
-                              }
-                              className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                            >
-                              <option value="linear">Linear</option>
-                              <option value="radial">Radial</option>
-                            </select>
-                          </div>
-
-                          <div className="space-y-1">
-                            <span className="flex justify-between text-[11px] text-[var(--cg-ink-muted)]">
-                              <span>Ângulo</span>
-                              <span className="tabular-nums">{bgConfig.gradientAngle ?? 135}°</span>
-                            </span>
-                            <input
-                              type="range"
-                              min={0}
-                              max={360}
-                              value={bgConfig.gradientAngle ?? 135}
-                              onChange={(e) =>
-                                updateTargetBg((cur) => ({
-                                  ...cur,
-                                  mode: 'gradient',
-                                  gradientAngle: Number(e.target.value),
-                                }))
-                              }
-                              className="w-full accent-[#1D4ED8]"
-                            />
-                          </div>
-
-                          <div className="space-y-1">
-                            <span className="block text-[11px] text-[var(--cg-ink-muted)]">Cor inicial</span>
-                            <input
-                              type="color"
-                              aria-label="Cor inicial do gradiente"
-                              value={bgConfig.gradientStops?.[0] || '#0F172A'}
-                              onChange={(e) =>
-                                updateTargetBg((cur) => {
-                                  const prevStops = [...(cur.gradientStops || ['#0F172A', '#311042'])];
-                                  prevStops[0] = e.target.value;
-                                  return { ...cur, mode: 'gradient', gradientStops: prevStops };
-                                })
-                              }
-                              className="w-full h-8 rounded border border-[var(--cg-border)] bg-transparent cursor-pointer"
-                            />
-                          </div>
-
-                          <div className="space-y-1">
-                            <span className="block text-[11px] text-[var(--cg-ink-muted)]">Cor final</span>
-                            <input
-                              type="color"
-                              aria-label="Cor final do gradiente"
-                              value={bgConfig.gradientStops?.[bgConfig.gradientStops.length - 1] || '#311042'}
-                              onChange={(e) =>
-                                updateTargetBg((cur) => {
-                                  const prevStops = [...(cur.gradientStops || ['#0F172A', '#311042'])];
-                                  prevStops[prevStops.length - 1] = e.target.value;
-                                  return { ...cur, mode: 'gradient', gradientStops: prevStops };
-                                })
-                              }
-                              className="w-full h-8 rounded border border-[var(--cg-border)] bg-transparent cursor-pointer"
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {bgConfig.mode === 'image' && (
-                      <div className="space-y-3 pt-1">
-                        <div className="flex flex-wrap items-center gap-2">
+                    {/* Part 2: Tipo de fundo e configurações */}
+                    <div className="pt-5 border-t border-[var(--border-subtle)]/70 space-y-4">
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                        {(
+                          [
+                            { id: 'preset', label: 'Tema padrão' },
+                            { id: 'solid', label: 'Cor sólida' },
+                            { id: 'gradient', label: 'Gradiente' },
+                            { id: 'iridescent', label: 'Furta-Cor' },
+                            { id: 'image', label: 'Imagem' },
+                          ] as const
+                        ).map((opt) => (
                           <button
+                            key={opt.id}
                             type="button"
-                            onClick={() => bgFileInputRef.current?.click()}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)]"
+                            onClick={() => updateTargetBg((cur) => ({ ...cur, mode: opt.id }))}
+                            className={`px-3 py-2 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
+                              bgConfig.mode === opt.id
+                                ? 'border-[var(--accent-primary)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                                : 'border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/50 text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
+                            }`}
                           >
-                            <ImageIcon className="w-3.5 h-3.5" />
-                            <span>Escolher imagem do PC</span>
+                            {opt.label}
                           </button>
-                          <input
-                            ref={bgFileInputRef}
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            onChange={handleUploadBgImage}
-                          />
-                          <input
-                            type="url"
-                            value={bgConfig.imageUrl || ''}
-                            onChange={(e) =>
-                              updateTargetBg((cur) => ({
-                                ...cur,
-                                mode: 'image',
-                                imageBlobId: undefined,
-                                imageUrl: e.target.value,
-                              }))
-                            }
-                            placeholder="Ou cole uma URL de imagem (https://...)"
-                            aria-label="URL da imagem de fundo"
-                            className="flex-1 min-w-[200px] px-3 py-2 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                          />
-                        </div>
+                        ))}
+                      </div>
 
-                        <div className="grid sm:grid-cols-3 gap-3">
-                          <div className="space-y-1">
-                            <span className="block text-[11px] text-[var(--cg-ink-muted)]">Enquadramento</span>
-                            <select
-                              value={bgConfig.sizeMode || 'cover'}
-                              onChange={(e) =>
-                                updateTargetBg((cur) => ({
-                                  ...cur,
-                                  mode: 'image',
-                                  sizeMode: e.target.value as 'cover' | 'contain' | 'repeat',
-                                }))
-                              }
-                              className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                            >
-                              <option value="cover">Preencher tela (Cover)</option>
-                              <option value="contain">Ajustar inteira (Contain)</option>
-                              <option value="repeat">Ladrilho (Repetir)</option>
-                            </select>
+                      {bgConfig.mode === 'iridescent' && (
+                        <div className="space-y-3 pt-1">
+                          <div className="h-10 w-full rounded-xl border border-[var(--border-subtle)] overflow-hidden relative">
+                            <div className="absolute inset-0 odira-bg-iridescent" />
+                            {(bgConfig.dimPercent ?? 20) > 0 && (
+                              <div
+                                className="absolute inset-0 bg-black"
+                                style={{ opacity: (bgConfig.dimPercent ?? 20) / 100 }}
+                              />
+                            )}
                           </div>
-
                           <div className="space-y-1">
-                            <span className="flex justify-between text-[11px] text-[var(--cg-ink-muted)]">
-                              <span>Desfoque</span>
-                              <span className="tabular-nums">{bgConfig.blurPx ?? 0}px</span>
-                            </span>
-                            <input
-                              type="range"
-                              min={0}
-                              max={24}
-                              value={bgConfig.blurPx ?? 0}
-                              onChange={(e) =>
-                                updateTargetBg((cur) => ({
-                                  ...cur,
-                                  mode: 'image',
-                                  blurPx: Number(e.target.value),
-                                }))
-                              }
-                              className="w-full accent-[#1D4ED8]"
-                            />
-                          </div>
-
-                          <div className="space-y-1">
-                            <span className="flex justify-between text-[11px] text-[var(--cg-ink-muted)]">
+                            <span className="flex justify-between text-[11px] text-[var(--text-secondary)]">
                               <span>Escurecimento</span>
-                              <span className="tabular-nums">{bgConfig.dimPercent ?? 35}%</span>
+                              <span className="tabular-nums">{bgConfig.dimPercent ?? 20}%</span>
                             </span>
                             <input
                               type="range"
                               min={0}
                               max={85}
-                              value={bgConfig.dimPercent ?? 35}
+                              aria-label="Escurecimento do fundo furta-cor"
+                              value={bgConfig.dimPercent ?? 20}
+                              onChange={(e) =>
+                                updateTargetBg((cur) => ({
+                                  ...cur,
+                                  mode: 'iridescent',
+                                  dimPercent: Number(e.target.value),
+                                }))
+                              }
+                              style={rangeProgressStyle(bgConfig.dimPercent ?? 20, 0, 85)}
+                              className="odira-range"
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      {bgConfig.mode === 'solid' && (
+                        <div className="flex items-center gap-3 pt-1">
+                          <input
+                            type="color"
+                            aria-label="Cor sólida de fundo"
+                            value={bgConfig.solidColor || '#0E1116'}
+                            onChange={(e) =>
+                              updateTargetBg((cur) => ({
+                                ...cur,
+                                mode: 'solid',
+                                solidColor: e.target.value,
+                              }))
+                            }
+                            className="w-10 h-9 rounded-lg border border-[var(--border-subtle)] bg-transparent cursor-pointer"
+                          />
+                          <span className="text-xs font-mono text-[var(--text-secondary)]">
+                            {bgConfig.solidColor || '#0E1116'}
+                          </span>
+                        </div>
+                      )}
+
+                      {bgConfig.mode === 'gradient' && (
+                        <div className="space-y-3 pt-1">
+                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                            {BACKGROUND_GRADIENT_PRESETS.map((gp) => (
+                              <button
+                                key={gp.id}
+                                type="button"
+                                onClick={() =>
+                                  updateTargetBg((cur) => ({
+                                    ...cur,
+                                    mode: 'gradient',
+                                    gradientType: gp.type,
+                                    gradientAngle: gp.angle,
+                                    gradientStops: [...gp.stops],
+                                  }))
+                                }
+                                className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/40 hover:border-[var(--accent-primary)] hover:bg-[var(--hover-tint)] text-left space-y-1.5 transition-colors cursor-pointer"
+                              >
+                                <div
+                                  className="h-6 rounded-md w-full"
+                                  style={{
+                                    backgroundImage:
+                                      gp.type === 'radial'
+                                        ? `radial-gradient(circle at 28% 22%, ${gp.stops.join(', ')})`
+                                        : `linear-gradient(${gp.angle}deg, ${gp.stops.join(', ')})`,
+                                  }}
+                                />
+                                <div className="text-[11px] font-medium text-[var(--text-primary)] truncate">{gp.name}</div>
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="grid sm:grid-cols-4 gap-3 pt-1 items-end">
+                            <div className="space-y-1">
+                              <span className="block text-[11px] text-[var(--text-secondary)]">Tipo</span>
+                              <select
+                                value={bgConfig.gradientType || 'linear'}
+                                onChange={(e) =>
+                                  updateTargetBg((cur) => ({
+                                    ...cur,
+                                    mode: 'gradient',
+                                    gradientType: e.target.value as 'linear' | 'radial',
+                                  }))
+                                }
+                                className={FIELD_CLS}
+                              >
+                                <option value="linear">Linear</option>
+                                <option value="radial">Radial</option>
+                              </select>
+                            </div>
+
+                            <div className="space-y-1">
+                              <span className="flex justify-between text-[11px] text-[var(--text-secondary)]">
+                                <span>Ângulo</span>
+                                <span className="tabular-nums">{bgConfig.gradientAngle ?? 135}°</span>
+                              </span>
+                              <input
+                                type="range"
+                                min={0}
+                                max={360}
+                                value={bgConfig.gradientAngle ?? 135}
+                                onChange={(e) =>
+                                  updateTargetBg((cur) => ({
+                                    ...cur,
+                                    mode: 'gradient',
+                                    gradientAngle: Number(e.target.value),
+                                  }))
+                                }
+                                style={rangeProgressStyle(bgConfig.gradientAngle ?? 135, 0, 360)}
+                                className="odira-range"
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <span className="block text-[11px] text-[var(--text-secondary)]">Cor inicial</span>
+                              <input
+                                type="color"
+                                aria-label="Cor inicial do gradiente"
+                                value={bgConfig.gradientStops?.[0] || '#0F172A'}
+                                onChange={(e) =>
+                                  updateTargetBg((cur) => {
+                                    const prevStops = [...(cur.gradientStops || ['#0F172A', '#311042'])];
+                                    prevStops[0] = e.target.value;
+                                    return { ...cur, mode: 'gradient', gradientStops: prevStops };
+                                  })
+                                }
+                                className="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-transparent cursor-pointer"
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <span className="block text-[11px] text-[var(--text-secondary)]">Cor final</span>
+                              <input
+                                type="color"
+                                aria-label="Cor final do gradiente"
+                                value={bgConfig.gradientStops?.[bgConfig.gradientStops.length - 1] || '#311042'}
+                                onChange={(e) =>
+                                  updateTargetBg((cur) => {
+                                    const prevStops = [...(cur.gradientStops || ['#0F172A', '#311042'])];
+                                    prevStops[prevStops.length - 1] = e.target.value;
+                                    return { ...cur, mode: 'gradient', gradientStops: prevStops };
+                                  })
+                                }
+                                className="w-full h-8 rounded-lg border border-[var(--border-subtle)] bg-transparent cursor-pointer"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {bgConfig.mode === 'image' && (
+                        <div className="space-y-3 pt-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => bgFileInputRef.current?.click()}
+                              className={BTN_PRIMARY_CLS}
+                            >
+                              <ImageIcon className="w-3.5 h-3.5" />
+                              <span>Escolher imagem do PC</span>
+                            </button>
+                            <input
+                              ref={bgFileInputRef}
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={handleUploadBgImage}
+                            />
+                            <input
+                              type="url"
+                              value={bgConfig.imageUrl || ''}
                               onChange={(e) =>
                                 updateTargetBg((cur) => ({
                                   ...cur,
                                   mode: 'image',
-                                  dimPercent: Number(e.target.value),
+                                  imageBlobId: undefined,
+                                  imageUrl: e.target.value,
                                 }))
                               }
-                              className="w-full accent-[#1D4ED8]"
+                              placeholder="Ou cole uma URL de imagem (https://...)"
+                              aria-label="URL da imagem de fundo"
+                              className={`flex-1 min-w-[200px] ${FIELD_CLS} py-2`}
                             />
                           </div>
-                        </div>
-                      </div>
-                    )}
 
-                    {/* Global Surface Opacity & Frosted Glass Controls */}
-                    <div className="pt-3 border-t border-[var(--cg-border)] grid sm:grid-cols-2 gap-4">
-                      <div className="space-y-1">
-                        <span className="flex justify-between text-xs text-[var(--cg-ink-muted)]">
-                          <span>Opacidade dos painéis</span>
-                          <span className="tabular-nums font-mono">
-                            {settings.chrome.surfaceOpacity ?? 88}%
-                          </span>
-                        </span>
+                          <div className="grid sm:grid-cols-3 gap-3">
+                            <div className="space-y-1">
+                              <span className="block text-[11px] text-[var(--text-secondary)]">Enquadramento</span>
+                              <select
+                                value={bgConfig.sizeMode || 'cover'}
+                                onChange={(e) =>
+                                  updateTargetBg((cur) => ({
+                                    ...cur,
+                                    mode: 'image',
+                                    sizeMode: e.target.value as 'cover' | 'contain' | 'repeat',
+                                  }))
+                                }
+                                className={FIELD_CLS}
+                              >
+                                <option value="cover">Preencher tela (Cover)</option>
+                                <option value="contain">Ajustar inteira (Contain)</option>
+                                <option value="repeat">Ladrilho (Repetir)</option>
+                              </select>
+                            </div>
+
+                            <div className="space-y-1">
+                              <span className="flex justify-between text-[11px] text-[var(--text-secondary)]">
+                                <span>Desfoque</span>
+                                <span className="tabular-nums">{bgConfig.blurPx ?? 0}px</span>
+                              </span>
+                              <input
+                                type="range"
+                                min={0}
+                                max={24}
+                                value={bgConfig.blurPx ?? 0}
+                                onChange={(e) =>
+                                  updateTargetBg((cur) => ({
+                                    ...cur,
+                                    mode: 'image',
+                                    blurPx: Number(e.target.value),
+                                  }))
+                                }
+                                style={rangeProgressStyle(bgConfig.blurPx ?? 0, 0, 24)}
+                                className="odira-range"
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <span className="flex justify-between text-[11px] text-[var(--text-secondary)]">
+                                <span>Escurecimento</span>
+                                <span className="tabular-nums">{bgConfig.dimPercent ?? 35}%</span>
+                              </span>
+                              <input
+                                type="range"
+                                min={0}
+                                max={85}
+                                value={bgConfig.dimPercent ?? 35}
+                                onChange={(e) =>
+                                  updateTargetBg((cur) => ({
+                                    ...cur,
+                                    mode: 'image',
+                                    dimPercent: Number(e.target.value),
+                                  }))
+                                }
+                                style={rangeProgressStyle(bgConfig.dimPercent ?? 35, 0, 85)}
+                                className="odira-range"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Part 3: Opacidade do painel & Desfoque do painel (divididos na horizontal) */}
+                    <div className="pt-5 border-t border-[var(--border-subtle)]/70 divide-y divide-[var(--border-subtle)]/60">
+                      <div className="pb-4 grid sm:grid-cols-[150px_1fr_48px] items-center gap-2 sm:gap-4">
+                        <label htmlFor="panel-opacity" className="text-xs font-medium text-[var(--text-primary)]">
+                          Opacidade do painel
+                        </label>
                         <input
+                          id="panel-opacity"
                           type="range"
                           min={20}
                           max={100}
-                          value={settings.chrome.surfaceOpacity ?? 88}
+                          value={currentOpacity}
                           onChange={(e) =>
                             onUpdateSettings((p) => ({
                               ...p,
                               chrome: { ...p.chrome, surfaceOpacity: Number(e.target.value) },
                             }))
                           }
-                          aria-label="Opacidade dos painéis da interface"
-                          className="w-full accent-[#1D4ED8]"
+                          aria-label="Opacidade do painel"
+                          style={rangeProgressStyle(currentOpacity, 20, 100)}
+                          className="odira-range"
                         />
+                        <span className="tabular-nums font-mono text-xs text-[var(--text-secondary)] sm:text-right">
+                          {currentOpacity}%
+                        </span>
                       </div>
 
-                      <div className="space-y-1">
-                        <span className="flex justify-between text-xs text-[var(--cg-ink-muted)]">
-                          <span>Desfoque de vidro (Glassmorphism)</span>
-                          <span className="tabular-nums font-mono">
-                            {settings.theme.glassBlurPx ?? settings.chrome.backdropBlurPx ?? 8}px
-                          </span>
-                        </span>
+                      <div className="pt-4 grid sm:grid-cols-[150px_1fr_48px] items-center gap-2 sm:gap-4">
+                        <label htmlFor="panel-blur" className="text-xs font-medium text-[var(--text-primary)]">
+                          Desfoque do painel
+                        </label>
                         <input
+                          id="panel-blur"
                           type="range"
                           min={0}
                           max={24}
-                          value={settings.theme.glassBlurPx ?? settings.chrome.backdropBlurPx ?? 8}
+                          value={currentBlur}
                           onChange={(e) => {
                             const blur = Number(e.target.value);
                             onUpdateSettings((p) => ({
@@ -1214,312 +1554,478 @@ export function SettingsView({
                               chrome: { ...p.chrome, backdropBlurPx: blur },
                             }));
                           }}
-                          aria-label="Intensidade do desfoque de vidro"
-                          className="w-full accent-[#1D4ED8]"
+                          aria-label="Desfoque do painel"
+                          style={rangeProgressStyle(currentBlur, 0, 24)}
+                          className="odira-range"
                         />
+                        <span className="tabular-nums font-mono text-xs text-[var(--text-secondary)] sm:text-right">
+                          {currentBlur}px
+                        </span>
                       </div>
                     </div>
                   </div>
                 </SectionCard>
 
+                {/* Box 5: Tipografia, cantos e textura (reajuste visual com ícones e exemplos) */}
                 <SectionCard
                   title="Tipografia, cantos e textura"
-                  subtitle="Ajuste a leitura, fontes separadas, escala de espaçamento e o papel de fundo dos quadros."
+                  subtitle="Ajuste fontes, cantos, textura do papel e ritmo visual com pré-visualização imediata."
                 >
-                  <div className="grid sm:grid-cols-2 gap-4">
-                    <div className="space-y-1.5">
-                      <label htmlFor="set-font" className="block text-xs font-medium">
-                        Combinação de fontes
-                      </label>
-                      <select
-                        id="set-font"
-                        value={settings.theme.fontPairing}
-                        onChange={(e) =>
-                          onUpdateSettings((p) => ({
-                            ...p,
-                            theme: {
-                              ...p.theme,
-                              fontPairing: e.target.value as FontPairingId,
-                              headingFont: '',
-                              bodyFont: '',
-                            },
-                          }))
-                        }
-                        className="w-full px-3 py-2 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                      >
-                        <option value="editorial">Editorial (Fraunces + Plus Jakarta)</option>
-                        <option value="literario">Clássico Literário (Fraunces + Serif)</option>
-                        <option value="moderno">Moderno Limpo (Sans em tudo)</option>
-                        <option value="tecnico">Caderno Técnico (Mono + Sans)</option>
-                      </select>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label htmlFor="set-fsize" className="flex items-center justify-between text-xs font-medium">
-                        <span>Tamanho do texto</span>
-                        <span className="font-mono tabular-nums opacity-75">
-                          {settings.theme.baseFontSize}px
-                        </span>
-                      </label>
-                      <input
-                        id="set-fsize"
-                        type="range"
-                        min={13}
-                        max={18}
-                        step={1}
-                        value={settings.theme.baseFontSize}
-                        onChange={(e) =>
-                          onUpdateSettings((p) => ({
-                            ...p,
-                            theme: { ...p.theme, baseFontSize: Number(e.target.value) },
-                          }))
-                        }
-                        className="w-full accent-[#1D4ED8] mt-2"
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label htmlFor="set-heading-font" className="block text-xs font-medium">
-                        Fonte para Títulos
-                      </label>
-                      <select
-                        id="set-heading-font"
-                        value={settings.theme.headingFont || ''}
-                        onChange={(e) =>
-                          onUpdateSettings((p) => ({
-                            ...p,
-                            theme: { ...p.theme, headingFont: e.target.value },
-                          }))
-                        }
-                        className="w-full px-3 py-2 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                      >
-                        {FONT_FAMILY_OPTIONS.map((opt) => (
-                          <option key={`h-${opt.id || 'default'}`} value={opt.id}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label htmlFor="set-body-font" className="block text-xs font-medium">
-                        Fonte para Interface / Texto
-                      </label>
-                      <select
-                        id="set-body-font"
-                        value={settings.theme.bodyFont || ''}
-                        onChange={(e) =>
-                          onUpdateSettings((p) => ({
-                            ...p,
-                            theme: { ...p.theme, bodyFont: e.target.value },
-                          }))
-                        }
-                        className="w-full px-3 py-2 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                      >
-                        {FONT_FAMILY_OPTIONS.map((opt) => (
-                          <option key={`b-${opt.id || 'default'}`} value={opt.id}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <label className="flex items-center justify-between gap-3 rounded-lg border border-[#DDE1E7] dark:border-[#2A313D] bg-[#F8F9FA] dark:bg-[#0E1116] px-3 py-2 text-xs cursor-pointer">
-                      <div>
-                        <div className="font-medium">Reduzir Animações</div>
-                        <div className="text-[11px] opacity-70">
-                          Sincronizado com prefers-reduced-motion (troca movimentos por fades instantâneos).
-                        </div>
+                  <div className="space-y-6">
+                    {/* Combinação de fontes — cartões com amostra Aa */}
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
+                        <Type className="w-3.5 h-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
+                        <span>Combinação de fontes</span>
                       </div>
-                      <input
-                        type="checkbox"
-                        defaultChecked={
-                          typeof document !== 'undefined' &&
-                          (document.documentElement.classList.contains('odira-reduced-motion') ||
-                            window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-                        }
-                        onChange={(e) => {
-                          document.documentElement.classList.toggle(
-                            'odira-reduced-motion',
-                            e.target.checked
-                          );
-                          try {
-                            localStorage.setItem('odira_reduced_motion', e.target.checked ? '1' : '0');
-                          } catch {
-                            // ignore storage quota
-                          }
-                        }}
-                        className="h-4 w-4 accent-[var(--cg-accent)]"
-                      />
-                    </label>
-
-                    <div className="space-y-1.5">
-                      <span className="block text-xs font-medium">Escala global de espaçamento</span>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {(
-                          [
-                            { id: 'compact', label: 'Compacto' },
-                            { id: 'normal', label: 'Padrão' },
-                            { id: 'comfortable', label: 'Confortável' },
-                          ] as const
-                        ).map((opt) => {
-                          const currentScale = settings.theme.spacingScale || 'normal';
-                          const active = currentScale === opt.id;
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {FONT_PAIRING_CARDS.map((card) => {
+                          const active =
+                            settings.theme.fontPairing === card.id &&
+                            !settings.theme.headingFont &&
+                            !settings.theme.bodyFont;
                           return (
                             <button
-                              key={opt.id}
+                              key={card.id}
                               type="button"
                               onClick={() =>
                                 onUpdateSettings((p) => ({
                                   ...p,
-                                  theme: { ...p.theme, spacingScale: opt.id },
+                                  theme: {
+                                    ...p.theme,
+                                    fontPairing: card.id,
+                                    headingFont: '',
+                                    bodyFont: '',
+                                  },
                                 }))
                               }
-                              className={`px-2 py-2 rounded-lg border text-xs font-medium transition-colors ${
+                              className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex flex-col gap-1 ${
                                 active
-                                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                                  : 'border-[#DDE1E7] dark:border-[#2A313D] bg-[#F8F9FA] dark:bg-[#0E1116] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                                  ? 'border-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)] bg-[var(--cg-accent-soft)]/35'
+                                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/40 hover:border-[var(--accent-primary)]/50 hover:bg-[var(--hover-tint)]'
                               }`}
                             >
-                              {opt.label}
+                              <div className="flex items-baseline justify-between gap-2">
+                                <span
+                                  style={{ fontFamily: card.headingFamily }}
+                                  className="text-xl font-semibold text-[var(--text-primary)] leading-none"
+                                >
+                                  Aa
+                                </span>
+                                {active && (
+                                  <Check className="w-3.5 h-3.5 text-[var(--cg-accent-text)] shrink-0" />
+                                )}
+                              </div>
+                              <span className="text-xs font-medium text-[var(--text-primary)]">
+                                {card.label}
+                              </span>
+                              <span
+                                style={{ fontFamily: card.bodyFamily }}
+                                className="text-[10px] text-[var(--text-secondary)] truncate"
+                              >
+                                {card.sampleCaption}
+                              </span>
                             </button>
                           );
                         })}
                       </div>
                     </div>
 
-                    <div className="space-y-1.5">
-                      <label htmlFor="set-corner" className="block text-xs font-medium">
-                        Formato dos cantos
-                      </label>
-                      <select
-                        id="set-corner"
-                        value={settings.theme.cornerStyle}
-                        onChange={(e) =>
-                          onUpdateSettings((p) => ({
-                            ...p,
-                            theme: { ...p.theme, cornerStyle: e.target.value as CornerStyleId },
-                          }))
-                        }
-                        className="w-full px-3 py-2 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                      >
-                        <option value="nitido">Nítido (quase reto)</option>
-                        <option value="suave">Suave</option>
-                        <option value="arredondado">Arredondado (padrão)</option>
-                        <option value="acolhedor">Acolhedor (bem macio)</option>
-                      </select>
+                    {/* Tamanho do texto + amostra viva & fontes separadas */}
+                    <div className="pt-5 border-t border-[var(--border-subtle)]/70 space-y-4">
+                      <div className="space-y-2">
+                        <label
+                          htmlFor="set-fsize"
+                          className="flex items-center justify-between text-xs font-medium text-[var(--text-primary)]"
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <Type className="w-3.5 h-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
+                            Tamanho do texto
+                          </span>
+                          <span className="font-mono tabular-nums text-[var(--text-secondary)]">
+                            {settings.theme.baseFontSize}px
+                          </span>
+                        </label>
+                        <input
+                          id="set-fsize"
+                          type="range"
+                          min={13}
+                          max={18}
+                          step={1}
+                          value={settings.theme.baseFontSize}
+                          onChange={(e) =>
+                            onUpdateSettings((p) => ({
+                              ...p,
+                              theme: { ...p.theme, baseFontSize: Number(e.target.value) },
+                            }))
+                          }
+                          style={rangeProgressStyle(settings.theme.baseFontSize, 13, 18)}
+                          className="odira-range"
+                        />
+                        <div
+                          style={{ fontSize: `${settings.theme.baseFontSize}px` }}
+                          className="px-3 py-2 rounded-lg border border-[var(--border-subtle)]/80 bg-[var(--bg-surface-elevated)]/40 text-[var(--text-secondary)] truncate"
+                        >
+                          A escrita ganha ritmo quando o espaço respira.
+                        </div>
+                      </div>
+
+                      <div className="grid sm:grid-cols-2 gap-3">
+                        <div className="space-y-1.5">
+                          <label
+                            htmlFor="set-heading-font"
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]"
+                          >
+                            <Heading className="w-3.5 h-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
+                            Fonte para títulos
+                          </label>
+                          <select
+                            id="set-heading-font"
+                            value={settings.theme.headingFont || ''}
+                            onChange={(e) =>
+                              onUpdateSettings((p) => ({
+                                ...p,
+                                theme: { ...p.theme, headingFont: e.target.value },
+                              }))
+                            }
+                            className={`${FIELD_CLS} py-2`}
+                          >
+                            {FONT_FAMILY_OPTIONS.map((opt) => (
+                              <option key={`h-${opt.id || 'default'}`} value={opt.id}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label
+                            htmlFor="set-body-font"
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]"
+                          >
+                            <AlignLeft className="w-3.5 h-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
+                            Fonte para texto
+                          </label>
+                          <select
+                            id="set-body-font"
+                            value={settings.theme.bodyFont || ''}
+                            onChange={(e) =>
+                              onUpdateSettings((p) => ({
+                                ...p,
+                                theme: { ...p.theme, bodyFont: e.target.value },
+                              }))
+                            }
+                            className={`${FIELD_CLS} py-2`}
+                          >
+                            {FONT_FAMILY_OPTIONS.map((opt) => (
+                              <option key={`b-${opt.id || 'default'}`} value={opt.id}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
                     </div>
 
-                    <div className="space-y-1.5">
-                      <label htmlFor="set-pattern" className="block text-xs font-medium">
-                        Papel do quadro e genealogia
-                      </label>
-                      <select
-                        id="set-pattern"
-                        value={settings.theme.canvasPattern}
-                        onChange={(e) =>
-                          onUpdateSettings((p) => ({
-                            ...p,
-                            theme: { ...p.theme, canvasPattern: e.target.value as CanvasPatternId },
-                          }))
-                        }
-                        className="w-full px-3 py-2 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                      >
-                        <option value="pontos">Pontilhado (bullet journal)</option>
-                        <option value="grade">Quadriculado</option>
-                        <option value="linhas">Pautado (linhas horizontais)</option>
-                        <option value="liso">Liso (sem textura)</option>
-                      </select>
+                    {/* Formato dos cantos & Papel do quadro */}
+                    <div className="pt-5 border-t border-[var(--border-subtle)]/70 grid md:grid-cols-2 gap-5">
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
+                          <Square className="w-3.5 h-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
+                          <span>Formato dos cantos</span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-2 gap-2">
+                          {CORNER_STYLE_CARDS.map((card) => {
+                            const active = settings.theme.cornerStyle === card.id;
+                            return (
+                              <button
+                                key={card.id}
+                                type="button"
+                                onClick={() =>
+                                  onUpdateSettings((p) => ({
+                                    ...p,
+                                    theme: { ...p.theme, cornerStyle: card.id },
+                                  }))
+                                }
+                                className={`p-2 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2.5 ${
+                                  active
+                                    ? 'border-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)] bg-[var(--cg-accent-soft)]/35'
+                                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/40 hover:border-[var(--accent-primary)]/50 hover:bg-[var(--hover-tint)]'
+                                }`}
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  style={{ borderRadius: card.previewRadius }}
+                                  className="w-7 h-7 shrink-0 border-2 border-[var(--accent-primary)]/75 bg-[var(--bg-surface)]"
+                                />
+                                <span className="text-xs font-medium text-[var(--text-primary)] truncate">
+                                  {card.label}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
+                          <Grid2x2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
+                          <span>Papel do quadro e genealogia</span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-2 gap-2">
+                          {CANVAS_PATTERN_CARDS.map((card) => {
+                            const active = settings.theme.canvasPattern === card.id;
+                            return (
+                              <button
+                                key={card.id}
+                                type="button"
+                                onClick={() =>
+                                  onUpdateSettings((p) => ({
+                                    ...p,
+                                    theme: { ...p.theme, canvasPattern: card.id },
+                                  }))
+                                }
+                                className={`p-2 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2.5 ${
+                                  active
+                                    ? 'border-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)] bg-[var(--cg-accent-soft)]/35'
+                                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/40 hover:border-[var(--accent-primary)]/50 hover:bg-[var(--hover-tint)]'
+                                }`}
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  style={card.previewStyle}
+                                  className="w-7 h-7 shrink-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+                                />
+                                <span className="text-xs font-medium text-[var(--text-primary)] truncate">
+                                  {card.label}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                     </div>
 
-                    <div className="space-y-1.5">
-                      <label htmlFor="set-edwidth" className="block text-xs font-medium">
-                        Largura da folha de escrita
-                      </label>
-                      <select
-                        id="set-edwidth"
-                        value={settings.theme.editorWidth}
-                        onChange={(e) =>
-                          onUpdateSettings((p) => ({
-                            ...p,
-                            theme: { ...p.theme, editorWidth: e.target.value as EditorWidthId },
-                          }))
-                        }
-                        className="w-full px-3 py-2 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                      >
-                        <option value="estreita">Estreita (foco em livro)</option>
-                        <option value="media">Média (equilibrada)</option>
-                        <option value="larga">Larga</option>
-                        <option value="cheia">Largura total</option>
-                      </select>
+                    {/* Largura da folha de escrita */}
+                    <div className="pt-5 border-t border-[var(--border-subtle)]/70 space-y-2">
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
+                        <Maximize2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
+                        <span>Largura da folha de escrita</span>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {EDITOR_WIDTH_CARDS.map((card) => {
+                          const active = settings.theme.editorWidth === card.id;
+                          return (
+                            <button
+                              key={card.id}
+                              type="button"
+                              onClick={() =>
+                                onUpdateSettings((p) => ({
+                                  ...p,
+                                  theme: { ...p.theme, editorWidth: card.id },
+                                }))
+                              }
+                              className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer space-y-2 ${
+                                active
+                                  ? 'border-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)] bg-[var(--cg-accent-soft)]/35'
+                                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/40 hover:border-[var(--accent-primary)]/50 hover:bg-[var(--hover-tint)]'
+                              }`}
+                            >
+                              <div className="w-full h-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 flex flex-col items-center justify-center gap-1">
+                                <span className={`h-1 rounded-full bg-[var(--accent-primary)]/75 ${card.barWidthClass}`} />
+                                <span className={`h-1 rounded-full bg-[var(--text-secondary)]/45 ${card.barWidthClass}`} />
+                              </div>
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-xs font-medium text-[var(--text-primary)]">
+                                  {card.label}
+                                </span>
+                                {active && (
+                                  <Check className="w-3 h-3 text-[var(--cg-accent-text)] shrink-0" />
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
 
-                    <div className="space-y-1.5">
-                      <label htmlFor="set-density" className="block text-xs font-medium">
-                        Espaçamento visual
+                    {/* Escala de espaçamento & Densidade visual */}
+                    <div className="pt-5 border-t border-[var(--border-subtle)]/70 grid sm:grid-cols-2 gap-4">
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
+                          <Rows3 className="w-3.5 h-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
+                          <span>Escala de espaçamento</span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {(
+                            [
+                              { id: 'compact', label: 'Compacto', gapClass: 'gap-0.5' },
+                              { id: 'normal', label: 'Padrão', gapClass: 'gap-1' },
+                              { id: 'comfortable', label: 'Confortável', gapClass: 'gap-1.5' },
+                            ] as const
+                          ).map((opt) => {
+                            const active = (settings.theme.spacingScale || 'normal') === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() =>
+                                  onUpdateSettings((p) => ({
+                                    ...p,
+                                    theme: { ...p.theme, spacingScale: opt.id },
+                                  }))
+                                }
+                                className={`p-2 rounded-xl border text-center transition-colors cursor-pointer flex flex-col items-center gap-1.5 ${
+                                  active
+                                    ? 'border-[var(--accent-primary)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/50 text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
+                                }`}
+                              >
+                                <span aria-hidden="true" className={`w-6 h-5 flex flex-col justify-center ${opt.gapClass}`}>
+                                  <span className="h-[2px] w-full rounded-full bg-current opacity-80" />
+                                  <span className="h-[2px] w-full rounded-full bg-current opacity-55" />
+                                  <span className="h-[2px] w-4 rounded-full bg-current opacity-55" />
+                                </span>
+                                <span className="text-[11px] font-medium">{opt.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
+                          <Rows3 className="w-3.5 h-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
+                          <span>Respiro visual</span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {(
+                            [
+                              { id: 'compacto' as DensityId, label: 'Compacto', padClass: 'p-0.5' },
+                              { id: 'equilibrado' as DensityId, label: 'Equilibrado', padClass: 'p-1' },
+                              { id: 'arejado' as DensityId, label: 'Arejado', padClass: 'p-1.5' },
+                            ] as const
+                          ).map((opt) => {
+                            const active = settings.theme.density === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() =>
+                                  onUpdateSettings((p) => ({
+                                    ...p,
+                                    theme: { ...p.theme, density: opt.id },
+                                  }))
+                                }
+                                className={`p-2 rounded-xl border text-center transition-colors cursor-pointer flex flex-col items-center gap-1.5 ${
+                                  active
+                                    ? 'border-[var(--accent-primary)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/50 text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
+                                }`}
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  className={`w-7 h-5 rounded border border-current/45 flex items-center justify-center ${opt.padClass}`}
+                                >
+                                  <span className="w-full h-full rounded-[2px] bg-current/35" />
+                                </span>
+                                <span className="text-[11px] font-medium">{opt.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Movimento e números */}
+                    <div className="pt-4 border-t border-[var(--border-subtle)]/70">
+                      <label className="flex items-center justify-between gap-3 py-2 border-b border-[var(--border-subtle)]/70 text-xs sm:text-sm cursor-pointer">
+                        <div className="min-w-0">
+                          <div className="font-medium text-[var(--text-primary)]">Reduzir animações</div>
+                          <div className="text-[11px] text-[var(--text-secondary)]">
+                            Troca movimentos por transições instantâneas.
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          defaultChecked={
+                            typeof document !== 'undefined' &&
+                            (document.documentElement.classList.contains('odira-reduced-motion') ||
+                              window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+                          }
+                          onChange={(e) => {
+                            document.documentElement.classList.toggle(
+                              'odira-reduced-motion',
+                              e.target.checked
+                            );
+                            try {
+                              localStorage.setItem('odira_reduced_motion', e.target.checked ? '1' : '0');
+                            } catch {
+                              // ignore storage quota
+                            }
+                          }}
+                          className="h-4 w-4 accent-[var(--accent-primary)] shrink-0"
+                        />
                       </label>
-                      <select
-                        id="set-density"
-                        value={settings.theme.density}
-                        onChange={(e) =>
+                      <SweetToggle
+                        label="Animações e transições suaves"
+                        hint="Desative se preferir tudo instantâneo e silencioso."
+                        checked={settings.theme.animations}
+                        onChange={(v) =>
+                          onUpdateSettings((p) => ({ ...p, theme: { ...p.theme, animations: v } }))
+                        }
+                      />
+                      <SweetToggle
+                        label="Números alinhados em coluna (tabular)"
+                        hint="Mantém datas, contagens e tabelas bem alinhadas."
+                        checked={settings.theme.tabularNumbers}
+                        onChange={(v) =>
                           onUpdateSettings((p) => ({
                             ...p,
-                            theme: { ...p.theme, density: e.target.value as DensityId },
+                            theme: { ...p.theme, tabularNumbers: v },
                           }))
                         }
-                        className="w-full px-3 py-2 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                      >
-                        <option value="compacto">Compacto (mais coisa na tela)</option>
-                        <option value="equilibrado">Equilibrado</option>
-                        <option value="arejado">Arejado (mais respiro)</option>
-                      </select>
+                      />
                     </div>
-                  </div>
-
-                  <div className="mt-4 pt-2 border-t border-[#E2E5EA]/70 dark:border-[#242A35]">
-                    <SweetToggle
-                      label="Animações e transições suaves"
-                      hint="Desative se preferir tudo instantâneo e silencioso."
-                      checked={settings.theme.animations}
-                      onChange={(v) =>
-                        onUpdateSettings((p) => ({ ...p, theme: { ...p.theme, animations: v } }))
-                      }
-                    />
-                    <SweetToggle
-                      label="Números alinhados em coluna (tabular)"
-                      hint="Mantém datas, contagens e tabelas bem alinhadinhas."
-                      checked={settings.theme.tabularNumbers}
-                      onChange={(v) =>
-                        onUpdateSettings((p) => ({
-                          ...p,
-                          theme: { ...p.theme, tabularNumbers: v },
-                        }))
-                      }
-                    />
                   </div>
                 </SectionCard>
 
+                {/* Box 6: Compartilhar e Salvar Tema */}
                 <SectionCard
                   title="Compartilhar e Salvar Tema"
-                  subtitle="Exporte ou importe seu tema completo (.json) incluindo paleta, fundos, vidro e elementos personalizados."
+                  subtitle="Salve ou carregue seu tema em JSON com paleta, fundo, transparência e estilo visual."
                 >
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={handleExportThemeJson}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-xl bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)] transition-colors"
+                    <AccessibleTooltip
+                      title="Exportar tema (.json)"
+                      content="Baixa um arquivo JSON com seu tema atual, cor de destaque, plano de fundo e estilo visual."
+                      side="top"
                     >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Exportar Tema .json</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => importThemeRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-xl border border-[#DDE1E7] dark:border-[#2A313D] bg-[#F8F9FA] dark:bg-[#0E1116] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors"
+                      <button
+                        type="button"
+                        aria-label="Exportar tema atual em arquivo JSON"
+                        onClick={handleExportThemeJson}
+                        className={BTN_PRIMARY_CLS}
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Tema (.json)</span>
+                      </button>
+                    </AccessibleTooltip>
+                    <AccessibleTooltip
+                      title="Importar tema (.json)"
+                      content="Carrega e aplica um tema salvo anteriormente em arquivo JSON sem alterar seus dados."
+                      side="top"
                     >
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>Importar Tema .json</span>
-                    </button>
+                      <button
+                        type="button"
+                        aria-label="Importar tema a partir de arquivo JSON"
+                        onClick={() => importThemeRef.current?.click()}
+                        className={BTN_SECONDARY_CLS}
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Tema (.json)</span>
+                      </button>
+                    </AccessibleTooltip>
                     <input
                       ref={importThemeRef}
                       type="file"
@@ -1532,1184 +2038,66 @@ export function SettingsView({
               </>
             )}
 
-            {tab === 'icones' && (
-              <>
-                <SectionCard
-                  title="Identidade do seu estúdio"
-                  subtitle="Dê o nome, o ícone e a frase de boas-vindas que você quiser ao seu espaço pessoal."
-                >
-                  <div className="flex flex-wrap items-start gap-3">
-                    <div>
-                      <span className="block text-[11px] text-[#525B6B] dark:text-[#94A3B8] mb-1">
-                        Ícone
-                      </span>
-                      <IconPickerButton
-                        value={settings.identity.brandIcon}
-                        label="marca do estúdio"
-                        onChange={(icon) =>
-                          onUpdateSettings((p) => ({
-                            ...p,
-                            identity: { ...p.identity, brandIcon: icon },
-                          }))
-                        }
-                      />
-                    </div>
-                    <div className="flex-1 min-w-[180px]">
-                      <label htmlFor="id-name" className="block text-[11px] text-[#525B6B] dark:text-[#94A3B8] mb-1">
-                        Nome exibido no menu
-                      </label>
-                      <input
-                        id="id-name"
-                        type="text"
-                        value={settings.identity.brandName}
-                        onChange={(e) =>
-                          onUpdateSettings((p) => ({
-                            ...p,
-                            identity: { ...p.identity, brandName: e.target.value },
-                          }))
-                        }
-                        placeholder="O-Dirã"
-                        className="w-full px-3 py-2 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                      />
-                    </div>
-                    <div className="flex-1 min-w-[180px]">
-                      <label htmlFor="id-sub" className="block text-[11px] text-[#525B6B] dark:text-[#94A3B8] mb-1">
-                        Subtítulo opcional
-                      </label>
-                      <input
-                        id="id-sub"
-                        type="text"
-                        value={settings.identity.brandSubtitle}
-                        onChange={(e) =>
-                          onUpdateSettings((p) => ({
-                            ...p,
-                            identity: { ...p.identity, brandSubtitle: e.target.value },
-                          }))
-                        }
-                        placeholder="Ex.: Ateliê particular"
-                        className="w-full px-3 py-2 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                      />
-                    </div>
-                  </div>
-                  <div className="mt-3">
-                    <label htmlFor="id-welcome" className="block text-[11px] text-[#525B6B] dark:text-[#94A3B8] mb-1">
-                      Recadinho na tela inicial vazia
-                    </label>
-                    <input
-                      id="id-welcome"
-                      type="text"
-                      value={settings.identity.welcomeNote}
-                      onChange={(e) =>
-                        onUpdateSettings((p) => ({
-                          ...p,
-                          identity: { ...p.identity, welcomeNote: e.target.value },
-                        }))
-                      }
-                      className="w-full px-3 py-2 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                    />
-                  </div>
-                </SectionCard>
-
-                <SectionCard
-                  title="Ícones e cores de cada tipo de ficha"
-                  subtitle="Personalize os símbolos da árvore de arquivos, grafos e cartões."
-                >
-                  <div className="grid sm:grid-cols-2 gap-3">
-                    {ENTITY_TYPES.map((type) => (
-                      <div
-                        key={type}
-                        className="flex items-center justify-between gap-3 p-2.5 rounded-xl border border-[#E2E5EA] dark:border-[#242A35] bg-[#F8F9FA]/60 dark:bg-[#0E1116]/60"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <IconPickerButton
-                            value={settings.icons.entities[type]}
-                            color={settings.icons.entityColors[type]}
-                            label={ENTITY_TYPE_LABELS[type]}
-                            onChange={(icon) =>
-                              onUpdateSettings((p) => ({
-                                ...p,
-                                icons: {
-                                  ...p.icons,
-                                  entities: { ...p.icons.entities, [type]: icon },
-                                },
-                              }))
-                            }
-                          />
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold truncate">
-                              {settings.labels.entitiesSingular[type] || ENTITY_TYPE_LABELS[type]}
-                            </div>
-                            <div className="text-[11px] text-[#6B7280] dark:text-[#94A3B8] truncate">
-                              {settings.labels.entitiesPlural[type] || ENTITY_TYPE_PLURALS[type]}
-                            </div>
-                          </div>
-                        </div>
-                        <input
-                          type="color"
-                          aria-label={`Cor de ${ENTITY_TYPE_LABELS[type]}`}
-                          value={settings.icons.entityColors[type]}
-                          onChange={(e) =>
-                            onUpdateSettings((p) => ({
-                              ...p,
-                              icons: {
-                                ...p.icons,
-                                entityColors: { ...p.icons.entityColors, [type]: e.target.value },
-                              },
-                            }))
-                          }
-                          className="w-7 h-7 rounded cursor-pointer border border-[#DDE1E7] dark:border-[#2A313D] bg-transparent p-0.5 shrink-0"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </SectionCard>
-
-                <SectionCard
-                  title="Ícones e nomes das seções do menu"
-                  subtitle="Troque tanto o símbolo quanto o rótulo exibido na barra lateral."
-                >
-                  <div className="grid sm:grid-cols-2 gap-2.5">
-                    {([...ALL_SECTIONS, 'configuracoes'] as ActiveSection[]).map((sec) => (
-                      <div
-                        key={sec}
-                        className="flex items-center gap-2.5 p-2 rounded-xl border border-[#E2E5EA] dark:border-[#242A35]"
-                      >
-                        <IconPickerButton
-                          value={settings.icons.sections[sec]}
-                          label={DEFAULT_SECTION_LABELS[sec]}
-                          onChange={(icon) =>
-                            onUpdateSettings((p) => ({
-                              ...p,
-                              icons: {
-                                ...p.icons,
-                                sections: { ...p.icons.sections, [sec]: icon },
-                              },
-                            }))
-                          }
-                        />
-                        <input
-                          type="text"
-                          value={settings.labels.sections[sec] ?? ''}
-                          placeholder={DEFAULT_SECTION_LABELS[sec]}
-                          aria-label={`Nome personalizado da seção ${DEFAULT_SECTION_LABELS[sec]}`}
-                          onChange={(e) =>
-                            onUpdateSettings((p) => ({
-                              ...p,
-                              labels: {
-                                ...p.labels,
-                                sections: { ...p.labels.sections, [sec]: e.target.value },
-                              },
-                            }))
-                          }
-                          className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </SectionCard>
-              </>
-            )}
-
-            {tab === 'modulos' && (
-              <>
-                <SectionCard
-                  title="Quais módulos ficam visíveis?"
-                  subtitle="Oculte o que você não usa agora — seus dados nunca são apagados quando você desliga uma seção."
-                >
-                  {ALL_SECTIONS.map((sec) => {
-                    const iconName = settings.icons.sections[sec];
-                    return (
-                      <div key={sec} className="flex items-center gap-3">
-                        <DynamicIcon
-                          name={iconName}
-                          className="w-4 h-4 text-[#6B7280] dark:text-[#94A3B8] shrink-0"
-                        />
-                        <div className="flex-1">
-                          <SweetToggle
-                            label={settings.labels.sections[sec] || DEFAULT_SECTION_LABELS[sec]}
-                            checked={settings.modules[sec]}
-                            onChange={(v) =>
-                              onUpdateSettings((p) => ({
-                                ...p,
-                                modules: { ...p.modules, [sec]: v },
-                              }))
-                            }
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </SectionCard>
-
-                <SectionCard
-                  title="Barra lateral e cabeçalho"
-                  subtitle="Controle a largura e cada botãozinho da moldura principal."
-                >
-                  <div className="pb-3 mb-1 border-b border-[#E2E5EA]/70 dark:border-[#242A35]">
-                    <label
-                      htmlFor="set-sbw"
-                      className="flex items-center justify-between text-xs font-medium mb-1.5"
-                    >
-                      <span>Largura da barra lateral</span>
-                      <span className="font-mono tabular-nums opacity-75">
-                        {settings.chrome.sidebarWidth}px
-                      </span>
-                    </label>
-                    <input
-                      id="set-sbw"
-                      type="range"
-                      min={220}
-                      max={320}
-                      step={4}
-                      value={settings.chrome.sidebarWidth}
-                      onChange={(e) =>
-                        onUpdateSettings((p) => ({
-                          ...p,
-                          chrome: { ...p.chrome, sidebarWidth: Number(e.target.value) },
-                        }))
-                      }
-                      className="w-full accent-[#1D4ED8]"
-                    />
-                  </div>
-                  <div className="grid sm:grid-cols-2 gap-3 py-3 border-b border-[#E2E5EA]/70 dark:border-[#242A35]">
-                    <div className="space-y-1">
-                      <label htmlFor="set-sbpos" className="block text-xs font-medium">
-                        Posição da barra lateral
-                      </label>
-                      <select
-                        id="set-sbpos"
-                        value={settings.chrome.sidebarPosition || 'left'}
-                        onChange={(e) =>
-                          onUpdateSettings((p) => ({
-                            ...p,
-                            chrome: {
-                              ...p.chrome,
-                              sidebarPosition: e.target.value as 'left' | 'right',
-                            },
-                          }))
-                        }
-                        className="w-full px-3 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                      >
-                        <option value="left">Esquerda (padrão)</option>
-                        <option value="right">Direita</option>
-                      </select>
-                    </div>
-                    <div className="space-y-1">
-                      <label htmlFor="set-defkind" className="block text-xs font-medium">
-                        Formato padrão de novo espaço
-                      </label>
-                      <select
-                        id="set-defkind"
-                        value={settings.chrome.defaultWorkspaceKind || 'universo'}
-                        onChange={(e) =>
-                          onUpdateSettings((p) => ({
-                            ...p,
-                            chrome: {
-                              ...p.chrome,
-                              defaultWorkspaceKind: e.target.value as WorkspaceKind,
-                            },
-                          }))
-                        }
-                        className="w-full px-3 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                      >
-                        {WORKSPACE_FORMATS.map((f) => (
-                          <option key={f.kind} value={f.kind}>
-                            {f.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                  <SweetToggle
-                    label="Barra lateral compacta"
-                    hint="Reduz o espaçamento vertical dos itens e pastas."
-                    checked={Boolean(settings.chrome.compactSidebar)}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({ ...p, chrome: { ...p.chrome, compactSidebar: v } }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Exibir legendas dos elementos"
-                    hint="Desative para manter só os ícones na barra superior e menu; descrições continuam visíveis ao passar o mouse."
-                    checked={settings.chrome.showElementLegends !== false}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        chrome: { ...p.chrome, showElementLegends: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Exibir descrições detalhadas nos cartões"
-                    hint="Força a exibição inline de subtítulos e descrições que por padrão aparecem apenas ao passar o mouse."
-                    checked={Boolean(settings.chrome.showCardDescriptions)}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        chrome: { ...p.chrome, showCardDescriptions: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Reduzir transparências e desfoque"
-                    hint="Usa fundos totalmente sólidos em painéis e janelas."
-                    checked={Boolean(settings.chrome.reducedTransparency)}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        chrome: { ...p.chrome, reducedTransparency: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Mostrar árvore de arquivos do universo"
-                    hint="Grupos expansíveis com suas fichas logo abaixo do menu."
-                    checked={settings.chrome.showArchiveTree}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({ ...p, chrome: { ...p.chrome, showArchiveTree: v } }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Mostrar ícones personalizados na árvore"
-                    checked={settings.chrome.showEntityIconsInTree}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        chrome: { ...p.chrome, showEntityIconsInTree: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Mostrar contagem de fichas em cada categoria"
-                    checked={settings.chrome.showEntityCounts}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        chrome: { ...p.chrome, showEntityCounts: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Botão de busca rápida no menu"
-                    checked={settings.chrome.showSearchButton}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        chrome: { ...p.chrome, showSearchButton: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Botão de captura rápida (caixa de entrada)"
-                    checked={settings.chrome.showQuickCapture}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        chrome: { ...p.chrome, showQuickCapture: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Atalho de Backup JSON no rodapé do menu"
-                    checked={settings.chrome.showBackupButton}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        chrome: { ...p.chrome, showBackupButton: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Mostrar caminho (breadcrumb) no topo"
-                    checked={settings.chrome.showBreadcrumb}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({ ...p, chrome: { ...p.chrome, showBreadcrumb: v } }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Mostrar botão “Nova nota” no topo"
-                    checked={settings.chrome.showHeaderNewNote}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        chrome: { ...p.chrome, showHeaderNewNote: v },
-                      }))
-                    }
-                  />
-                </SectionCard>
-
-                <SectionCard
-                  title="Reordenação de Listas e Módulos"
-                  subtitle="Arraste módulos e espaços na barra lateral para personalizar a ordem de navegação."
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="text-xs text-[var(--cg-ink-muted)]">
-                      {customizedCount} elemento(s) editado(s) · {reorderedGroupCount} lista(s) reordenada(s)
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        disabled={customizedCount === 0}
-                        onClick={() => {
-                          onUpdateSettings((p) => ({ ...p, customElements: {} }));
-                          onNotify('Estilos personalizados de elementos restaurados.');
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-[var(--cg-border)] hover:border-[var(--cg-accent)] disabled:opacity-40"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>Limpar edições (Alt+Clique)</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={reorderedGroupCount === 0}
-                        onClick={() => {
-                          onUpdateSettings((p) => ({ ...p, elementOrder: {} }));
-                          onNotify('Ordem padrão dos elementos restaurada.');
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-[var(--cg-border)] hover:border-[var(--cg-accent)] disabled:opacity-40"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>Restaurar ordem</span>
-                      </button>
-                    </div>
-                  </div>
-                </SectionCard>
-              </>
-            )}
-
-            {tab === 'editor' && (
-              <>
-                <SectionCard
-                  title="Preferências de escrita"
-                  subtitle="Escolha como novas notas abrem e quão minimalista fica a sua folha."
-                >
-                  <div className="grid sm:grid-cols-2 gap-4 pb-3 mb-1 border-b border-[#E2E5EA]/70 dark:border-[#242A35]">
-                    <div className="space-y-1">
-                      <label htmlFor="ed-mode" className="block text-xs font-medium">
-                        Modo padrão para novas notas
-                      </label>
-                      <select
-                        id="ed-mode"
-                        value={settings.editor.defaultMode}
-                        onChange={(e) =>
-                          onUpdateSettings((p) => ({
-                            ...p,
-                            editor: {
-                              ...p.editor,
-                              defaultMode: e.target.value as 'documento' | 'outliner',
-                            },
-                          }))
-                        }
-                        className="w-full px-3 py-2 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                      >
-                        <option value="documento">Documento (prosa contínua)</option>
-                        <option value="outliner">Outliner (tópicos com guias)</option>
-                      </select>
-                    </div>
-                    <div className="space-y-1">
-                      <label htmlFor="ed-lh" className="block text-xs font-medium">
-                        Altura das linhas
-                      </label>
-                      <select
-                        id="ed-lh"
-                        value={settings.theme.lineHeight}
-                        onChange={(e) =>
-                          onUpdateSettings((p) => ({
-                            ...p,
-                            theme: { ...p.theme, lineHeight: e.target.value as LineHeightId },
-                          }))
-                        }
-                        className="w-full px-3 py-2 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                      >
-                        <option value="compacto">Compacta</option>
-                        <option value="confortavel">Confortável (padrão)</option>
-                        <option value="amplo">Ampla (respiro poético)</option>
-                      </select>
-                    </div>
-                  </div>
-                  <SweetToggle
-                    label="Barra de múltiplas abas"
-                    checked={settings.editor.showTabs}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({ ...p, editor: { ...p.editor, showTabs: v } }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Painel de propriedades da ficha"
-                    checked={settings.editor.showProperties}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({ ...p, editor: { ...p.editor, showProperties: v } }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Apelidos (aliases) nas propriedades"
-                    checked={settings.editor.showAliases}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({ ...p, editor: { ...p.editor, showAliases: v } }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Supertags / etiquetas nas propriedades"
-                    checked={settings.editor.showSupertags}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({ ...p, editor: { ...p.editor, showSupertags: v } }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Contagem de palavras e retroligações"
-                    checked={settings.editor.showWordCount}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({ ...p, editor: { ...p.editor, showWordCount: v } }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Botão de imagem de capa"
-                    checked={settings.editor.showCoverButton}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        editor: { ...p.editor, showCoverButton: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Botão de tela dividida (referência ao lado)"
-                    checked={settings.editor.showSplitButton}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        editor: { ...p.editor, showSplitButton: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Botão de modo foco"
-                    checked={settings.editor.showFocusButton}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        editor: { ...p.editor, showFocusButton: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Botão de exportar nota em Markdown (.md)"
-                    checked={settings.editor.showExportButton}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        editor: { ...p.editor, showExportButton: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Corretor ortográfico do navegador"
-                    checked={settings.editor.spellCheck}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({ ...p, editor: { ...p.editor, spellCheck: v } }))
-                    }
-                  />
-                </SectionCard>
-
-                <SectionCard
-                  title="Links internos, comandos e inspetor lateral"
-                  subtitle="Controle cada recurso inteligente da folha de escrita."
-                >
-                  <SweetToggle
-                    label="Abrir painel lateral de conexões por padrão"
-                    checked={settings.editor.defaultInspectorOpen}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        editor: { ...p.editor, defaultInspectorOpen: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Retroligações (backlinks)"
-                    checked={settings.editor.showBacklinks}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({ ...p, editor: { ...p.editor, showBacklinks: v } }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Menções não ligadas com botão Vincular"
-                    checked={settings.editor.showUnlinkedMentions}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        editor: { ...p.editor, showUnlinkedMentions: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Aba Sumário no inspetor"
-                    checked={settings.editor.showOutlineTab}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        editor: { ...p.editor, showOutlineTab: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Aba Histórico de versões (instantâneos)"
-                    checked={settings.editor.showHistoryTab}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        editor: { ...p.editor, showHistoryTab: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Menu de comandos com barra (/)"
-                    checked={settings.editor.enableSlashCommands}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        editor: { ...p.editor, enableSlashCommands: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Sugestões ao digitar [[wikilink]]"
-                    checked={settings.editor.enableWikilinkAutocomplete}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        editor: { ...p.editor, enableWikilinkAutocomplete: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Pré-visualização ao passar o mouse num link"
-                    checked={settings.editor.enableHoverPreview}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        editor: { ...p.editor, enableHoverPreview: v },
-                      }))
-                    }
-                  />
-                </SectionCard>
-              </>
-            )}
-
-            {tab === 'estudios' && (
-              <>
-                <SectionCard
-                  title="Interação e menus rápidos"
-                  subtitle="Controles gerais que valem em todo o aplicativo."
-                >
-                  <SweetToggle
-                    label="Menus de botão direito personalizados"
-                    hint="Cada lugar do app abre opções rápidas sob medida ao clicar com o botão direito."
-                    checked={settings.interaction.enableContextMenus}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        interaction: { ...p.interaction, enableContextMenus: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Atalhos de teclado globais"
-                    hint="Ctrl/Cmd+K para buscar e Ctrl/Cmd+Shift+N para captura rápida."
-                    checked={settings.interaction.enableKeyboardShortcuts}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        interaction: { ...p.interaction, enableKeyboardShortcuts: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Mostrar avisos suaves no canto inferior"
-                    checked={settings.interaction.showToasts}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        interaction: { ...p.interaction, showToasts: v },
-                      }))
-                    }
-                  />
-                  <div className="pt-3">
-                    <label htmlFor="def-cal" className="block text-xs font-medium mb-1">
-                      Calendário padrão ao criar novos universos
-                    </label>
-                    <input
-                      id="def-cal"
-                      type="text"
-                      value={settings.interaction.defaultCalendarName}
-                      onChange={(e) =>
-                        onUpdateSettings((p) => ({
-                          ...p,
-                          interaction: { ...p.interaction, defaultCalendarName: e.target.value },
-                        }))
-                      }
-                      className="w-full sm:w-72 px-3 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                    />
-                  </div>
-                  <div className="grid sm:grid-cols-2 gap-4 pt-3 mt-3 border-t border-[#E2E5EA]/70 dark:border-[#242A35]">
-                    <div className="space-y-1">
-                      <label htmlFor="set-autosave" className="flex items-center justify-between text-xs font-medium">
-                        <span>Atraso do salvamento local</span>
-                        <span className="font-mono tabular-nums opacity-75">
-                          {settings.interaction.autoSaveMs ?? 150}ms
-                        </span>
-                      </label>
-                      <input
-                        id="set-autosave"
-                        type="range"
-                        min={100}
-                        max={2000}
-                        step={50}
-                        value={settings.interaction.autoSaveMs ?? 150}
-                        onChange={(e) =>
-                          onUpdateSettings((p) => ({
-                            ...p,
-                            interaction: { ...p.interaction, autoSaveMs: Number(e.target.value) },
-                          }))
-                        }
-                        className="w-full accent-[#1D4ED8]"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label htmlFor="set-focusdim" className="flex items-center justify-between text-xs font-medium">
-                        <span>Opacidade no modo foco</span>
-                        <span className="font-mono tabular-nums opacity-75">
-                          {Math.round((settings.interaction.focusDimOpacity ?? 0.45) * 100)}%
-                        </span>
-                      </label>
-                      <input
-                        id="set-focusdim"
-                        type="range"
-                        min={20}
-                        max={100}
-                        step={5}
-                        value={Math.round((settings.interaction.focusDimOpacity ?? 0.45) * 100)}
-                        onChange={(e) =>
-                          onUpdateSettings((p) => ({
-                            ...p,
-                            interaction: {
-                              ...p.interaction,
-                              focusDimOpacity: Number(e.target.value) / 100,
-                            },
-                          }))
-                        }
-                        className="w-full accent-[#1D4ED8]"
-                      />
-                    </div>
-                  </div>
-                </SectionCard>
-
-                <SectionCard
-                  title="Atlas & Mapas"
-                  subtitle="Camadas padrão e criador visual de mapas."
-                >
-                  <SweetToggle
-                    label="Habilitar criador visual de mapas (sem imagem)"
-                    hint="Permite desenhar terrenos, rios, carimbos e nomes de regiões direto no atlas."
-                    checked={settings.maps.enableVisualCreator}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        maps: { ...p.maps, enableVisualCreator: v },
-                      }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Mostrar grade cartográfica por padrão"
-                    checked={settings.maps.defaultShowGrid}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({ ...p, maps: { ...p.maps, defaultShowGrid: v } }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Mostrar rosa dos ventos"
-                    checked={settings.maps.showCompass}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({ ...p, maps: { ...p.maps, showCompass: v } }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Mostrar barra de escala"
-                    checked={settings.maps.showScaleBar}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({ ...p, maps: { ...p.maps, showScaleBar: v } }))
-                    }
-                  />
-                  <SweetToggle
-                    label="Mostrar coordenadas no inspetor do pino"
-                    checked={settings.maps.showCoordinates}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({ ...p, maps: { ...p.maps, showCoordinates: v } }))
-                    }
-                  />
-                  <div className="pt-3">
-                    <label htmlFor="def-unit" className="block text-xs font-medium mb-1">
-                      Unidade de distância padrão
-                    </label>
-                    <input
-                      id="def-unit"
-                      type="text"
-                      value={settings.maps.defaultScaleUnit}
-                      onChange={(e) =>
-                        onUpdateSettings((p) => ({
-                          ...p,
-                          maps: { ...p.maps, defaultScaleUnit: e.target.value },
-                        }))
-                      }
-                      placeholder="léguas, km, milhas..."
-                      className="w-full sm:w-56 px-3 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                    />
-                  </div>
-                </SectionCard>
-
-                <SectionCard title="Cronologia">
-                  <div className="pt-1">
-                    <label htmlFor="tl-def" className="block text-xs font-medium mb-1">
-                      Cronologia: modo inicial
-                    </label>
-                    <select
-                      id="tl-def"
-                      value={settings.timeline.defaultView}
-                      onChange={(e) =>
-                        onUpdateSettings((p) => ({
-                          ...p,
-                          timeline: {
-                            ...p.timeline,
-                            defaultView: e.target.value as 'trilhas' | 'cronica',
-                          },
-                        }))
-                      }
-                      className="w-full sm:w-56 px-3 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                    >
-                      <option value="trilhas">Trilhas horizontais por era</option>
-                      <option value="cronica">Crônica vertical</option>
-                    </select>
-                  </div>
-                </SectionCard>
-
-                <SectionCard
-                  title="Biblioteca & Leitor PDF"
-                  subtitle="Modo de visualização inicial e backup automático de livros."
-                >
-                  <div className="pb-3 border-b border-[#E2E5EA]/70 dark:border-[#242A35]">
-                    <label htmlFor="pdf-def" className="block text-xs font-medium mb-1">
-                      Visualização padrão de PDF
-                    </label>
-                    <select
-                      id="pdf-def"
-                      value={settings.library?.defaultPdfViewMode || 'single'}
-                      onChange={(e) =>
-                        onUpdateSettings((p) => ({
-                          ...p,
-                          library: {
-                            defaultPdfViewMode: e.target.value as LibraryPdfViewMode,
-                            autoUploadBooksToDrive: p.library?.autoUploadBooksToDrive ?? true,
-                          },
-                        }))
-                      }
-                      className="w-full sm:w-56 px-3 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                    >
-                      <option value="single">Página única</option>
-                      <option value="scroll">Rolagem contínua</option>
-                      <option value="spread">Duas páginas (livro aberto)</option>
-                    </select>
-                  </div>
-                  <SweetToggle
-                    label="Enviar livros importados automaticamente para o Drive"
-                    hint="Quando conectado, salva uma cópia em Arquivos/ no Google Drive."
-                    checked={settings.library?.autoUploadBooksToDrive !== false}
-                    onChange={(v) =>
-                      onUpdateSettings((p) => ({
-                        ...p,
-                        library: {
-                          defaultPdfViewMode: p.library?.defaultPdfViewMode || 'single',
-                          autoUploadBooksToDrive: v,
-                        },
-                      }))
-                    }
-                  />
-                </SectionCard>
-
-                <SectionCard
-                  title="Atalhos de teclado"
-                  subtitle="Referência rápida dos principais comandos."
-                >
-                  <div className="grid sm:grid-cols-2 gap-2 text-xs">
-                    {[
-                      ['Ctrl / Cmd + K', 'Busca rápida'],
-                      ['Ctrl / Cmd + Shift + N', 'Captura rápida'],
-                      ['Esc', 'Sair do modo foco / fechar janela'],
-                      ['Ctrl / Cmd + F', 'Buscar no leitor da Biblioteca'],
-                      ['Ctrl / Cmd + Z / Y', 'Desfazer / refazer nos editores'],
-                      ['Ctrl + K', 'Abrir Paleta de Comandos e busca rápida'],
-                      ['Delete / Backspace', 'Apagar seleção em Vetor / MoodBoard / PDF'],
-                      ['Setas / Espaço', 'Mover seleção ou navegar páginas'],
-                      ['Botão direito', 'Paleta rápida no desenho e menu contextual'],
-                    ].map(([keys, desc]) => (
-                      <div
-                        key={keys}
-                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#0E1116] border border-[#242A35]"
-                      >
-                        <span className="text-[#94A3B8] truncate">{desc}</span>
-                        <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#161B22] border border-[#2D3545] text-[#E2E8F0] shrink-0">
-                          {keys}
-                        </kbd>
-                      </div>
-                    ))}
-                  </div>
-                </SectionCard>
-              </>
-            )}
-
-            {tab === 'modelos' && (
-              <>
-                <SectionCard
-                  title="Renomear tipos de ficha"
-                  subtitle="Prefere chamar “Facção” de “Guilda”, ou “Artefato” de “Magia”? Mude aqui à vontade."
-                >
-                  <div className="space-y-2.5">
-                    {ENTITY_TYPES.map((type) => (
-                      <div key={type} className="grid grid-cols-1 sm:grid-cols-[120px_1fr_1fr] gap-2 items-center">
-                        <span className="text-xs font-medium text-[#525B6B] dark:text-[#94A3B8]">
-                          {ENTITY_TYPE_LABELS[type]}
-                        </span>
-                        <input
-                          type="text"
-                          value={settings.labels.entitiesSingular[type] ?? ''}
-                          placeholder={`Singular (${ENTITY_TYPE_LABELS[type]})`}
-                          onChange={(e) =>
-                            onUpdateSettings((p) => ({
-                              ...p,
-                              labels: {
-                                ...p.labels,
-                                entitiesSingular: {
-                                  ...p.labels.entitiesSingular,
-                                  [type]: e.target.value,
-                                },
-                              },
-                            }))
-                          }
-                          className="px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                        />
-                        <input
-                          type="text"
-                          value={settings.labels.entitiesPlural[type] ?? ''}
-                          placeholder={`Plural (${ENTITY_TYPE_PLURALS[type]})`}
-                          onChange={(e) =>
-                            onUpdateSettings((p) => ({
-                              ...p,
-                              labels: {
-                                ...p.labels,
-                                entitiesPlural: {
-                                  ...p.labels.entitiesPlural,
-                                  [type]: e.target.value,
-                                },
-                              },
-                            }))
-                          }
-                          className="px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </SectionCard>
-
-                <SectionCard
-                  title="Rótulos de status editorial"
-                  subtitle="Adapte os estágios do seu processo criativo (Kanban e propriedades)."
-                >
-                  <div className="grid sm:grid-cols-2 gap-3">
-                    {STATUS_KEYS.map((st) => (
-                      <div key={st} className="space-y-1">
-                        <label htmlFor={`st-${st}`} className="block text-[11px] text-[#525B6B] dark:text-[#94A3B8]">
-                          Padrão: {STATUS_LABELS[st]}
-                        </label>
-                        <input
-                          id={`st-${st}`}
-                          type="text"
-                          value={settings.labels.statuses[st] ?? ''}
-                          placeholder={STATUS_LABELS[st]}
-                          onChange={(e) =>
-                            onUpdateSettings((p) => ({
-                              ...p,
-                              labels: {
-                                ...p.labels,
-                                statuses: { ...p.labels.statuses, [st]: e.target.value },
-                              },
-                            }))
-                          }
-                          className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </SectionCard>
-              </>
-            )}
-
             {tab === 'cofre' && (
               <>
-                {driveStatusCard && (
-                  <SectionCard
-                    title="Nuvem (Google Drive)"
-                    subtitle="Status da pasta O-DIRÃ Vault e envio manual do cofre."
-                  >
-                    {driveStatusCard}
-                  </SectionCard>
-                )}
-
                 <SectionCard
                   title="Armazenamento Local & Persistência"
                   subtitle="Proteja seu cofre contra limpeza automática do navegador e acompanhe a cota estimada."
                 >
-                  <VaultStoragePersistenceCard />
-                </SectionCard>
+                  <div className="space-y-3">
+                    <VaultStoragePersistenceCard />
 
-                <SectionCard
-                  title="Seus universos"
-                  subtitle="Crie quantos universos quiser, renomeie, duplique ou remova com segurança."
-                >
-                  <div className="space-y-2.5">
-                    {universes.length === 0 ? (
-                      <div className="py-6 px-4 text-center text-xs text-[#525B6B] dark:text-[#94A3B8] border border-dashed border-[#DDE1E7] dark:border-[#2A313D] rounded-xl">
-                        Seu cofre está limpinho e pronto para o primeiro universo.
-                      </div>
-                    ) : (
-                      universes.map((u) => {
-                        const isActive = u.id === activeUniverseId;
-                        const isRenaming = renamingUniv?.id === u.id;
-                        const isConfirmDel = confirmDeleteUnivId === u.id;
-                        return (
-                          <div
-                            key={u.id}
-                            className="p-3 rounded-xl border border-[#E2E5EA] dark:border-[#242A35] bg-[#F8F9FA]/60 dark:bg-[#0E1116]/60 flex flex-wrap items-center justify-between gap-2"
-                          >
-                            {isRenaming ? (
-                              <form
-                                onSubmit={(e) => {
-                                  e.preventDefault();
-                                  if (renamingUniv.name.trim()) {
-                                    onRenameUniverse(u.id, renamingUniv.name.trim());
-                                  }
-                                  setRenamingUniv(null);
-                                }}
-                                className="flex items-center gap-2 flex-1"
-                              >
-                                <input
-                                  type="text"
-                                  autoFocus
-                                  value={renamingUniv.name}
-                                  onChange={(e) =>
-                                    setRenamingUniv({ ...renamingUniv, name: e.target.value })
-                                  }
-                                  className="flex-1 px-2.5 py-1 text-xs rounded-md bg-white dark:bg-[#161B22] border border-[#DDE1E7] dark:border-[#2A313D]"
-                                />
-                                <button
-                                  type="submit"
-                                  className="px-2.5 py-1 text-xs font-medium text-white bg-[#1D4ED8] rounded-md"
-                                >
-                                  Salvar
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setRenamingUniv(null)}
-                                  className="px-2 py-1 text-xs text-[#6B7280]"
-                                >
-                                  Cancelar
-                                </button>
-                              </form>
-                            ) : (
-                              <>
-                                <div className="min-w-0">
-                                  <div className="text-sm font-semibold text-[#111827] dark:text-[#F8FAFC] truncate">
-                                    {u.name}
-                                    {isActive && (
-                                      <span className="ml-2 text-[11px] font-medium text-[var(--cg-accent-text)]">
-                                        · ativo
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div className="text-[11px] text-[#525B6B] dark:text-[#94A3B8] truncate">
-                                    {u.genre || 'Ficção'} · {u.calendarName}
-                                  </div>
-                                </div>
-                                <div className="flex items-center gap-1.5">
-                                  {!isActive && (
-                                    <button
-                                      type="button"
-                                      onClick={() => onSwitchUniverse(u.id)}
-                                      className="px-2.5 py-1 text-xs rounded-md border border-[#DDE1E7] dark:border-[#2A313D] hover:bg-white dark:hover:bg-[#161B22]"
-                                    >
-                                      Abrir
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() => setRenamingUniv({ id: u.id, name: u.name })}
-                                    className="px-2.5 py-1 text-xs rounded-md border border-[#DDE1E7] dark:border-[#2A313D] hover:bg-white dark:hover:bg-[#161B22]"
-                                  >
-                                    Renomear
-                                  </button>
-                                  <button
-                                    type="button"
-                                    title="Duplicar universo"
-                                    aria-label={`Duplicar ${u.name}`}
-                                    onClick={() => onDuplicateUniverse(u.id)}
-                                    className="p-1.5 rounded-md border border-[#DDE1E7] dark:border-[#2A313D] text-[#525B6B] hover:text-[#111827] dark:hover:text-white"
-                                  >
-                                    <Copy className="w-3.5 h-3.5" />
-                                  </button>
-                                  {isConfirmDel ? (
-                                    <div className="flex items-center gap-1">
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          onDeleteUniverse(u.id);
-                                          setConfirmDeleteUnivId(null);
-                                        }}
-                                        className="px-2 py-1 text-[11px] font-medium text-white bg-[#B91C1C] rounded-md"
-                                      >
-                                        Confirmar
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setConfirmDeleteUnivId(null)}
-                                        className="px-1.5 py-1 text-[11px] text-[#6B7280]"
-                                      >
-                                        Não
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      aria-label={`Excluir ${u.name}`}
-                                      onClick={() => setConfirmDeleteUnivId(u.id)}
-                                      className="p-1.5 rounded-md border border-[#DDE1E7] dark:border-[#2A313D] text-[#6B7280] hover:text-[#B91C1C]"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  )}
-                                </div>
-                              </>
-                            )}
-                          </div>
-                        );
-                      })
-                    )}
-                    <div className="pt-2">
-                      <button
-                        type="button"
-                        onClick={onOpenNewUniverse}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg"
+                    <div className="pt-3 border-t border-[var(--border-subtle)]/70 space-y-1.5">
+                      <AccessibleTooltip
+                        content="Livros, fotos, vídeos e áudios guardados no banco interno do navegador."
+                        side="right"
                       >
-                        <Plus className="w-3.5 h-3.5" />
-                        Criar novo universo
-                      </button>
+                        <h4
+                          tabIndex={0}
+                          className="text-xs font-semibold text-[var(--text-primary)] inline-block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded"
+                        >
+                          Arquivos no banco interno
+                        </h4>
+                      </AccessibleTooltip>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="text-xs text-[var(--text-secondary)] font-mono tabular-nums">
+                          {blobStats
+                            ? `${blobStats.count} arquivo(s) · ${blobStats.totalBytes > 0 ? formatBytesPt(blobStats.totalBytes) : '0 B'}`
+                            : 'Calculando...'}
+                        </div>
+                        {onPruneOrphanBlobs && (
+                          <AccessibleTooltip
+                            title="Limpar arquivos órfãos"
+                            content="Remove arquivos locais antigos que não pertencem mais a nenhum espaço ou livro."
+                            side="top"
+                          >
+                            <button
+                              type="button"
+                              disabled={pruningBlobs}
+                              aria-label="Limpar arquivos órfãos do armazenamento local"
+                              onClick={async () => {
+                                setPruningBlobs(true);
+                                try {
+                                  const res = await onPruneOrphanBlobs();
+                                  const nextStats = await getBlobStorageStats();
+                                  setBlobStats(nextStats);
+                                  onNotify(
+                                    res.removed > 0
+                                      ? `${res.removed} arquivo(s) órfão(s) removido(s) (${formatBytesPt(res.freedBytes)}).`
+                                      : 'Nenhum arquivo órfão encontrado.'
+                                  );
+                                } finally {
+                                  setPruningBlobs(false);
+                                }
+                              }}
+                              className={`${BTN_SECONDARY_CLS} px-3 py-1.5`}
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              {pruningBlobs ? 'Limpando...' : 'Limpar arquivos órfãos'}
+                            </button>
+                          </AccessibleTooltip>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </SectionCard>
@@ -2719,22 +2107,36 @@ export function SettingsView({
                   subtitle="Seus dados ficam 100% locais no seu dispositivo. Exporte quando quiser guardar uma cópia."
                 >
                   <div className="flex flex-wrap gap-2.5">
-                    <button
-                      type="button"
-                      onClick={onExportVaultJson}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-[#DDE1E7] dark:border-[#2A313D] hover:bg-[#F3F4F6] dark:hover:bg-[#1E242E]"
+                    <AccessibleTooltip
+                      title="Exportar cofre (.json)"
+                      content="Baixa uma cópia completa de todos os seus espaços, dados e configurações em JSON."
+                      side="top"
                     >
-                      <Download className="w-3.5 h-3.5" />
-                      Exportar cofre completo (.json)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => importVaultRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-[#DDE1E7] dark:border-[#2A313D] hover:bg-[#F3F4F6] dark:hover:bg-[#1E242E]"
+                      <button
+                        type="button"
+                        aria-label="Exportar cofre completo em JSON"
+                        onClick={onExportVaultJson}
+                        className={BTN_SECONDARY_CLS}
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        Cofre (.json)
+                      </button>
+                    </AccessibleTooltip>
+                    <AccessibleTooltip
+                      title="Importar cofre (.json)"
+                      content="Restaura seus espaços, dados e configurações a partir de um arquivo de backup JSON."
+                      side="top"
                     >
-                      <Upload className="w-3.5 h-3.5" />
-                      Importar cofre (.json)
-                    </button>
+                      <button
+                        type="button"
+                        aria-label="Importar cofre a partir de arquivo JSON"
+                        onClick={() => importVaultRef.current?.click()}
+                        className={BTN_SECONDARY_CLS}
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        Cofre (.json)
+                      </button>
+                    </AccessibleTooltip>
                     <input
                       ref={importVaultRef}
                       type="file"
@@ -2746,22 +2148,36 @@ export function SettingsView({
                         e.target.value = '';
                       }}
                     />
-                    <button
-                      type="button"
-                      onClick={handleExportPrefs}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-[#DDE1E7] dark:border-[#2A313D] hover:bg-[#F3F4F6] dark:hover:bg-[#1E242E]"
+                    <AccessibleTooltip
+                      title="Exportar preferências"
+                      content="Salva apenas suas configurações de aparência, temas e módulos em JSON."
+                      side="top"
                     >
-                      <Download className="w-3.5 h-3.5" />
-                      Exportar só preferências
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => importPrefsRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-[#DDE1E7] dark:border-[#2A313D] hover:bg-[#F3F4F6] dark:hover:bg-[#1E242E]"
+                      <button
+                        type="button"
+                        aria-label="Exportar somente as preferências em JSON"
+                        onClick={handleExportPrefs}
+                        className={BTN_SECONDARY_CLS}
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        Preferências
+                      </button>
+                    </AccessibleTooltip>
+                    <AccessibleTooltip
+                      title="Importar preferências"
+                      content="Aplica configurações de aparência, temas e módulos de um JSON sem alterar seus espaços."
+                      side="top"
                     >
-                      <Upload className="w-3.5 h-3.5" />
-                      Importar preferências
-                    </button>
+                      <button
+                        type="button"
+                        aria-label="Importar preferências a partir de arquivo JSON"
+                        onClick={() => importPrefsRef.current?.click()}
+                        className={BTN_SECONDARY_CLS}
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        Preferências
+                      </button>
+                    </AccessibleTooltip>
                     <input
                       ref={importPrefsRef}
                       type="file"
@@ -2773,59 +2189,28 @@ export function SettingsView({
                 </SectionCard>
 
                 <SectionCard
-                  title="Armazenamento local"
-                  subtitle="Livros, fotos, vídeos e áudios guardados no banco interno do navegador."
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="text-xs text-[var(--cg-ink-muted)] font-mono tabular-nums">
-                      {blobStats
-                        ? `${blobStats.count} arquivo(s) · ${blobStats.totalBytes > 0 ? formatBytesPt(blobStats.totalBytes) : '0 B'}`
-                        : 'Calculando...'}
-                    </div>
-                    {onPruneOrphanBlobs && (
-                      <button
-                        type="button"
-                        disabled={pruningBlobs}
-                        onClick={async () => {
-                          setPruningBlobs(true);
-                          try {
-                            const res = await onPruneOrphanBlobs();
-                            const nextStats = await getBlobStorageStats();
-                            setBlobStats(nextStats);
-                            onNotify(
-                              res.removed > 0
-                                ? `${res.removed} arquivo(s) órfão(s) removido(s) (${formatBytesPt(res.freedBytes)}).`
-                                : 'Nenhum arquivo órfão encontrado.'
-                            );
-                          } finally {
-                            setPruningBlobs(false);
-                          }
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--cg-border)] hover:bg-[var(--cg-surface-soft)] disabled:opacity-50"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        {pruningBlobs ? 'Limpando...' : 'Limpar arquivos órfãos'}
-                      </button>
-                    )}
-                  </div>
-                </SectionCard>
-
-                <SectionCard
                   title="Recomeçar com calma"
                   subtitle="Restaure apenas as aparências/ajustes ou zere todo o cofre local."
                 >
                   <div className="flex flex-wrap items-center gap-3">
                     {!confirmResetPrefs ? (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmResetPrefs(true)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-[#DDE1E7] dark:border-[#2A313D] hover:bg-[#F3F4F6] dark:hover:bg-[#1E242E]"
+                      <AccessibleTooltip
+                        title="Restaurar preferências padrão"
+                        content="Volta temas, fontes e ajustes visuais ao padrão inicial sem apagar seus espaços."
+                        side="top"
                       >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        Restaurar preferências padrão
-                      </button>
+                        <button
+                          type="button"
+                          aria-label="Restaurar preferências padrão"
+                          onClick={() => setConfirmResetPrefs(true)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-amber-700 dark:text-amber-300 rounded-lg border border-amber-400/70 dark:border-amber-600/60 hover:bg-amber-500/10 transition-colors cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          Restaurar preferências padrão
+                        </button>
+                      </AccessibleTooltip>
                     ) : (
-                      <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#FEF3C7] dark:bg-[#352616] text-xs">
+                      <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-amber-500/35 bg-amber-500/12 text-amber-800 dark:text-amber-200 text-xs">
                         <span>Voltar tudo ao padrão?</span>
                         <button
                           type="button"
@@ -2833,14 +2218,14 @@ export function SettingsView({
                             onResetSettings();
                             setConfirmResetPrefs(false);
                           }}
-                          className="font-semibold underline"
+                          className="font-semibold underline cursor-pointer"
                         >
                           Sim, restaurar
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmResetPrefs(false)}
-                          className="opacity-75"
+                          className="opacity-75 hover:opacity-100 cursor-pointer"
                         >
                           Cancelar
                         </button>
@@ -2848,16 +2233,23 @@ export function SettingsView({
                     )}
 
                     {!confirmClearVault ? (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmClearVault(true)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#B91C1C] dark:text-[#FCA5A5] rounded-lg border border-[#FECACA] dark:border-[#5C2327] hover:bg-[#FEE2E2]/50 dark:hover:bg-[#3B181C]"
+                      <AccessibleTooltip
+                        title="Apagar todos os espaços"
+                        content="Remove permanentemente todos os espaços e dados locais deste navegador."
+                        side="top"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        Apagar todos os universos
-                      </button>
+                        <button
+                          type="button"
+                          aria-label="Apagar todos os espaços locais"
+                          onClick={() => setConfirmClearVault(true)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-rose-700 dark:text-rose-300 rounded-lg border border-rose-400/70 dark:border-rose-600/60 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Apagar todos os espaços
+                        </button>
+                      </AccessibleTooltip>
                     ) : (
-                      <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#FEE2E2] dark:bg-[#3F1D21] text-[#991B1B] dark:text-[#FECACA] text-xs">
+                      <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-rose-500/35 bg-rose-500/12 text-rose-800 dark:text-rose-200 text-xs">
                         <span>Apagar tudo mesmo?</span>
                         <button
                           type="button"
@@ -2865,14 +2257,14 @@ export function SettingsView({
                             onClearEntireVault();
                             setConfirmClearVault(false);
                           }}
-                          className="font-semibold underline"
+                          className="font-semibold underline cursor-pointer"
                         >
                           Sim, limpar cofre
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmClearVault(false)}
-                          className="opacity-80"
+                          className="opacity-80 hover:opacity-100 cursor-pointer"
                         >
                           Cancelar
                         </button>
@@ -2887,19 +2279,24 @@ export function SettingsView({
               <div className="space-y-5">
                 {drivePanel}
                 <SectionCard
-                  title="Preferências de sincronização (Google Drive)"
-                  subtitle="Envio automático de odira-vault.json com verificação de alterações (hash/diff)."
+                  title={
+                    <span className="inline-flex items-center gap-2">
+                      <span>Preferências de sincronização</span>
+                      <GoogleDriveIcon className="w-4 h-4 shrink-0" />
+                    </span>
+                  }
+                  subtitle="Controla quando suas alterações são enviadas automaticamente para a nuvem no Google Drive."
                 >
                   <SweetToggle
-                    label="Salvar mudanças grandes automaticamente no Drive"
-                    hint="Sincroniza ao criar/excluir espaços, notas, livros, mídias e álbuns."
+                    label="Salvar mudanças grandes automaticamente"
+                    hint="Envia automaticamente quando você cria ou exclui espaços, notas, livros, mídias e álbuns."
                     checked={settings.cloud?.autoSyncMajorChanges !== false}
                     onChange={(v) =>
                       onUpdateSettings((p) => ({
                         ...p,
                         cloud: {
                           autoSyncMajorChanges: v,
-                          autoSyncContinuous: p.cloud?.autoSyncContinuous ?? false,
+                          autoSyncContinuous: p.cloud?.autoSyncContinuous ?? true,
                           autoSyncDelaySec: p.cloud?.autoSyncDelaySec ?? 8,
                           syncBinaryAssets: p.cloud?.syncBinaryAssets ?? true,
                           confirmBeforeSync: p.cloud?.confirmBeforeSync ?? false,
@@ -2908,9 +2305,9 @@ export function SettingsView({
                     }
                   />
                   <SweetToggle
-                    label="Sincronização contínua após edições"
-                    hint="Envia automaticamente para o Google Drive quando houver mudança real."
-                    checked={Boolean(settings.cloud?.autoSyncContinuous)}
+                    label="Salvamento automático"
+                    hint="Mantém suas edições sincronizadas automaticamente na nuvem sempre que houver mudança real."
+                    checked={settings.cloud?.autoSyncContinuous !== false}
                     onChange={(v) =>
                       onUpdateSettings((p) => ({
                         ...p,
@@ -2926,14 +2323,14 @@ export function SettingsView({
                   />
                   <SweetToggle
                     label="Pedir confirmação antes da sincronização manual"
-                    hint="Exclusões e restaurações continuam pedindo confirmação."
+                    hint="Solicita confirmação ao clicar em Sincronizar; exclusões e restaurações sempre pedem confirmação."
                     checked={Boolean(settings.cloud?.confirmBeforeSync)}
                     onChange={(v) =>
                       onUpdateSettings((p) => ({
                         ...p,
                         cloud: {
                           autoSyncMajorChanges: p.cloud?.autoSyncMajorChanges ?? true,
-                          autoSyncContinuous: p.cloud?.autoSyncContinuous ?? false,
+                          autoSyncContinuous: p.cloud?.autoSyncContinuous ?? true,
                           autoSyncDelaySec: p.cloud?.autoSyncDelaySec ?? 8,
                           syncBinaryAssets: p.cloud?.syncBinaryAssets ?? true,
                           confirmBeforeSync: v,
@@ -2942,33 +2339,46 @@ export function SettingsView({
                     }
                   />
                   <div className="pt-3">
-                    <label htmlFor="cloud-delay" className="flex items-center justify-between text-xs font-medium mb-1">
-                      <span>Debounce do envio automático</span>
-                      <span className="font-mono tabular-nums opacity-75">
-                        {settings.cloud?.autoSyncDelaySec ?? 8}s
-                      </span>
-                    </label>
-                    <input
-                      id="cloud-delay"
-                      type="range"
-                      min={3}
-                      max={20}
-                      step={1}
-                      value={settings.cloud?.autoSyncDelaySec ?? 8}
-                      onChange={(e) =>
-                        onUpdateSettings((p) => ({
-                          ...p,
-                          cloud: {
-                            autoSyncMajorChanges: p.cloud?.autoSyncMajorChanges ?? true,
-                            autoSyncContinuous: p.cloud?.autoSyncContinuous ?? false,
-                            autoSyncDelaySec: Number(e.target.value),
-                            syncBinaryAssets: p.cloud?.syncBinaryAssets ?? true,
-                            confirmBeforeSync: p.cloud?.confirmBeforeSync ?? false,
-                          },
-                        }))
-                      }
-                      className="w-full sm:w-64 accent-[#1D4ED8]"
-                    />
+                    <AccessibleTooltip
+                      title="Atraso de save"
+                      content="Tempo de espera após a última edição antes de enviar suas mudanças automaticamente para a nuvem."
+                      side="top"
+                    >
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="cloud-delay"
+                          className="flex items-center justify-between text-xs font-medium text-[var(--text-primary)]"
+                        >
+                          <span>Atraso de save</span>
+                          <span className="font-mono tabular-nums text-[var(--text-secondary)]">
+                            {settings.cloud?.autoSyncDelaySec ?? 8}s
+                          </span>
+                        </label>
+                        <input
+                          id="cloud-delay"
+                          type="range"
+                          min={3}
+                          max={20}
+                          step={1}
+                          aria-label="Atraso de save em segundos"
+                          value={settings.cloud?.autoSyncDelaySec ?? 8}
+                          onChange={(e) =>
+                            onUpdateSettings((p) => ({
+                              ...p,
+                              cloud: {
+                                autoSyncMajorChanges: p.cloud?.autoSyncMajorChanges ?? true,
+                                autoSyncContinuous: p.cloud?.autoSyncContinuous ?? true,
+                                autoSyncDelaySec: Number(e.target.value),
+                                syncBinaryAssets: p.cloud?.syncBinaryAssets ?? true,
+                                confirmBeforeSync: p.cloud?.confirmBeforeSync ?? false,
+                              },
+                            }))
+                          }
+                          style={rangeProgressStyle(settings.cloud?.autoSyncDelaySec ?? 8, 3, 20)}
+                          className="odira-range sm:max-w-64"
+                        />
+                      </div>
+                    </AccessibleTooltip>
                   </div>
                 </SectionCard>
               </div>

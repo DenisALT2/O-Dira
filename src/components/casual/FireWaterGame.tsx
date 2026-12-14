@@ -539,6 +539,23 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
         }
       }
 
+      // Atmospheric carved stone temple archways & pilasters in background
+      ctx.save();
+      ctx.fillStyle = 'rgba(10, 8, 14, 0.36)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
+      ctx.lineWidth = 2;
+      for (const ax of [160, 460, 760]) {
+        ctx.beginPath();
+        ctx.moveTo(ax - 72, FW_HEIGHT);
+        ctx.lineTo(ax - 72, 148);
+        ctx.arc(ax, 148, 72, Math.PI, 0, false);
+        ctx.lineTo(ax + 72, FW_HEIGHT);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+
       // Ambient flickering temple wall torches
       const torchSpots: Array<[number, number]> = [
         [140, 120],
@@ -549,20 +566,29 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
       ];
       for (const [tx, ty] of torchSpots) {
         const flick = 0.85 + Math.sin(time * 9 + tx) * 0.15;
-        const rad = ctx.createRadialGradient(tx, ty, 3, tx, ty, 82 * flick);
-        rad.addColorStop(0, 'rgba(251, 146, 60, 0.24)');
+        const rad = ctx.createRadialGradient(tx, ty, 3, tx, ty, 88 * flick);
+        rad.addColorStop(0, 'rgba(251, 146, 60, 0.28)');
+        rad.addColorStop(0.5, 'rgba(234, 88, 12, 0.1)');
         rad.addColorStop(1, 'rgba(251, 146, 60, 0)');
         ctx.fillStyle = rad;
         ctx.beginPath();
-        ctx.arc(tx, ty, 82 * flick, 0, Math.PI * 2);
+        ctx.arc(tx, ty, 88 * flick, 0, Math.PI * 2);
         ctx.fill();
 
-        // Sconce bracket & flame
-        ctx.fillStyle = '#57534E';
-        ctx.fillRect(tx - 3, ty, 6, 14);
-        ctx.fillStyle = '#FDE047';
+        // Ornate iron sconce & dual-tone flame
+        ctx.fillStyle = '#44403C';
+        ctx.fillRect(tx - 3, ty, 6, 15);
+        ctx.fillStyle = '#78716C';
+        ctx.fillRect(tx - 6, ty - 1, 12, 3);
+        ctx.fillStyle = '#F97316';
         ctx.beginPath();
-        ctx.arc(tx, ty - 2, 4 * flick, 0, Math.PI * 2);
+        ctx.moveTo(tx - 4.5, ty - 1);
+        ctx.quadraticCurveTo(tx, ty - 13 * flick, tx + 4.5, ty - 1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#FEF08A';
+        ctx.beginPath();
+        ctx.arc(tx, ty - 3.5, 2.8 * flick, 0, Math.PI * 2);
         ctx.fill();
       }
 
@@ -590,18 +616,31 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
       }
       ctx.restore();
 
-      // 3. Temple Walls & Carved Stone Ledges
+      // 3. Temple Walls & Carved Stone Ledges with Ashlar Block Seams
       for (const w of st.walls) {
         const stoneGrad = ctx.createLinearGradient(w.x, w.y, w.x, w.y + w.h);
-        stoneGrad.addColorStop(0, '#57534E');
-        stoneGrad.addColorStop(0.25, '#44403C');
-        stoneGrad.addColorStop(1, '#292524');
+        stoneGrad.addColorStop(0, '#5E5852');
+        stoneGrad.addColorStop(0.22, '#44403C');
+        stoneGrad.addColorStop(1, '#262321');
         ctx.fillStyle = stoneGrad;
         ctx.fillRect(w.x, w.y, w.w, w.h);
-        // Top highlight bevel
-        ctx.fillStyle = 'rgba(255,255,255,0.12)';
+        // Subtle ashlar stone joints along horizontal ledges
+        if (w.w >= 48) {
+          ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+          ctx.lineWidth = 1;
+          for (let sx = w.x + 28; sx < w.x + w.w - 10; sx += 28) {
+            ctx.beginPath();
+            ctx.moveTo(sx, w.y + 3);
+            ctx.lineTo(sx, w.y + w.h - 1);
+            ctx.stroke();
+          }
+        }
+        // Top highlight bevel + bottom shadow lip
+        ctx.fillStyle = 'rgba(255,255,255,0.16)';
         ctx.fillRect(w.x, w.y, w.w, 3);
-        ctx.strokeStyle = '#1C1917';
+        ctx.fillStyle = 'rgba(0,0,0,0.28)';
+        ctx.fillRect(w.x, w.y + w.h - 2, w.w, 2);
+        ctx.strokeStyle = '#181513';
         ctx.lineWidth = 1.5;
         ctx.strokeRect(w.x, w.y, w.w, w.h);
       }
@@ -758,10 +797,15 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
         ctx.restore();
       }
 
-      // 7. Pushable Wooden Crates
+      // 7. Iron-Bound Pushable Wooden Crates
       for (const c of st.crates) {
-        ctx.fillStyle = '#92400E';
-        ctx.fillRect(c.x, c.y, c.w, c.h);
+        const crateGrad = ctx.createLinearGradient(c.x, c.y, c.x, c.y + c.h);
+        crateGrad.addColorStop(0, '#B45309');
+        crateGrad.addColorStop(1, '#78350F');
+        ctx.fillStyle = crateGrad;
+        ctx.beginPath();
+        ctx.roundRect(c.x, c.y, c.w, c.h, 3);
+        ctx.fill();
         ctx.strokeStyle = '#F59E0B';
         ctx.lineWidth = 2;
         ctx.strokeRect(c.x + 2, c.y + 2, c.w - 4, c.h - 4);
@@ -771,38 +815,73 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
         ctx.moveTo(c.x + c.w - 3, c.y + 3);
         ctx.lineTo(c.x + 3, c.y + c.h - 3);
         ctx.stroke();
+        // Corner iron rivets
+        ctx.fillStyle = '#FDE68A';
+        for (const [rx, ry] of [
+          [c.x + 5, c.y + 5],
+          [c.x + c.w - 5, c.y + 5],
+          [c.x + 5, c.y + c.h - 5],
+          [c.x + c.w - 5, c.y + c.h - 5],
+        ]) {
+          ctx.beginPath();
+          ctx.arc(rx, ry, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
-      // 8. Ornate Elemental Exit Doors
+      // 8. Ornate Carved Elemental Shrine Exit Doors
       for (const door of st.doors) {
         const isFire = door.kind === 'fire';
         const lit = isFire ? st.fire.inDoor : st.water.inDoor;
+        const dcx = door.x + door.w / 2;
         ctx.save();
+        // Stone outer frame shadow
+        ctx.fillStyle = '#1C1917';
+        ctx.beginPath();
+        ctx.roundRect(door.x - 3, door.y - 3, door.w + 6, door.h + 3, [20, 20, 2, 2]);
+        ctx.fill();
+
+        // Carved archway body
         ctx.fillStyle = '#292524';
         ctx.beginPath();
         ctx.roundRect(door.x, door.y, door.w, door.h, [18, 18, 2, 2]);
         ctx.fill();
         ctx.strokeStyle = isFire ? '#F97316' : '#38BDF8';
-        ctx.lineWidth = lit ? 3.5 : 2;
+        ctx.lineWidth = lit ? 3.5 : 2.2;
         ctx.stroke();
 
-        // Inner portal glow
-        ctx.fillStyle = lit
-          ? isFire
-            ? 'rgba(251,146,60,0.65)'
-            : 'rgba(56,189,248,0.65)'
-          : isFire
-          ? 'rgba(154,52,18,0.38)'
-          : 'rgba(12,74,110,0.38)';
+        // Inner portal luminescence
+        const portalGrad = ctx.createLinearGradient(door.x, door.y + 6, door.x, door.y + door.h);
+        if (lit) {
+          portalGrad.addColorStop(0, isFire ? 'rgba(253,224,71,0.82)' : 'rgba(186,230,253,0.82)');
+          portalGrad.addColorStop(1, isFire ? 'rgba(234,88,12,0.55)' : 'rgba(2,132,199,0.55)');
+        } else {
+          portalGrad.addColorStop(0, isFire ? 'rgba(154,52,18,0.48)' : 'rgba(12,74,110,0.48)');
+          portalGrad.addColorStop(1, 'rgba(15,12,20,0.72)');
+        }
+        ctx.fillStyle = portalGrad;
         ctx.beginPath();
         ctx.roundRect(door.x + 5, door.y + 6, door.w - 10, door.h - 6, [14, 14, 0, 0]);
         ctx.fill();
 
-        // Emblem icon inside door
+        // Carved Flame or Water Droplet Rune Emblem
         ctx.fillStyle = isFire ? '#FDE047' : '#BAE6FD';
-        ctx.beginPath();
-        ctx.arc(door.x + door.w / 2, door.y + 22, 6, 0, Math.PI * 2);
-        ctx.fill();
+        if (isFire) {
+          ctx.beginPath();
+          ctx.moveTo(dcx, door.y + 13);
+          ctx.quadraticCurveTo(dcx + 7, door.y + 21, dcx + 4, door.y + 28);
+          ctx.quadraticCurveTo(dcx, door.y + 31, dcx - 4, door.y + 28);
+          ctx.quadraticCurveTo(dcx - 7, door.y + 21, dcx, door.y + 13);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.moveTo(dcx, door.y + 14);
+          ctx.bezierCurveTo(dcx + 7, door.y + 22, dcx + 6, door.y + 30, dcx, door.y + 30);
+          ctx.bezierCurveTo(dcx - 6, door.y + 30, dcx - 7, door.y + 22, dcx, door.y + 14);
+          ctx.closePath();
+          ctx.fill();
+        }
         ctx.restore();
       }
 
@@ -1164,55 +1243,63 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5">
-          <button
-            onClick={() => startRandomLevel()}
-            title="Gerar uma nova fase de templo aleatória"
-            className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border bg-emerald-500/15 text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/25 flex items-center gap-1.5 cursor-pointer"
-          >
-            <Shuffle className="w-3.5 h-3.5" />
-            Fase Aleatória
-          </button>
-
-          <button
-            onClick={() => {
-              setSoloMode((s) => !s);
-              casualSfx.click();
-            }}
-            title="Alternar entre 2 Jogadores (Setas + WASD) ou 1 Jogador (Tab alterna herói)"
-            className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer ${
-              soloMode
-                ? 'bg-violet-600 text-white border-violet-400'
-                : 'bg-zinc-900 text-zinc-300 border-white/10 hover:bg-zinc-800'
-            }`}
-          >
-            {soloMode ? <User className="w-3.5 h-3.5" /> : <Users className="w-3.5 h-3.5" />}
-            {soloMode ? `1P (${activeSoloHero === 'fire' ? 'Fogo' : 'Água'} · Tab)` : '2P Co-op'}
-          </button>
-
-          <button
-            onClick={restartCurrentLevel}
-            title="Reiniciar Fase (R)"
-            className="p-1.5 rounded-lg bg-zinc-900 text-zinc-300 border border-white/10 hover:bg-zinc-800 cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            onClick={handleToggleMute}
-            title={muted ? 'Ativar Som' : 'Silenciar'}
-            className="p-1.5 rounded-lg bg-zinc-900 text-zinc-300 border border-white/10 hover:bg-zinc-800 cursor-pointer"
-          >
-            {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-          </button>
-
-          {uiPhase !== 'title' && (
+          <AccessibleTooltip content="Gerar uma nova fase de templo aleatória">
             <button
-              onClick={() => setUiPhase((p) => (p === 'paused' ? 'playing' : 'paused'))}
-              title="Pausar (P)"
+              onClick={() => startRandomLevel()}
+              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border bg-emerald-500/15 text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/25 flex items-center gap-1.5 cursor-pointer"
+            >
+              <Shuffle className="w-3.5 h-3.5" />
+              Fase Aleatória
+            </button>
+          </AccessibleTooltip>
+
+          <AccessibleTooltip content="Alternar entre 2 Jogadores (Setas + WASD) ou 1 Jogador (Tab alterna herói)">
+            <button
+              onClick={() => {
+                setSoloMode((s) => !s);
+                casualSfx.click();
+              }}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer ${
+                soloMode
+                  ? 'bg-violet-600 text-white border-violet-400'
+                  : 'bg-zinc-900 text-zinc-300 border-white/10 hover:bg-zinc-800'
+              }`}
+            >
+              {soloMode ? <User className="w-3.5 h-3.5" /> : <Users className="w-3.5 h-3.5" />}
+              {soloMode ? `1P (${activeSoloHero === 'fire' ? 'Fogo' : 'Água'} · Tab)` : '2P Co-op'}
+            </button>
+          </AccessibleTooltip>
+
+          <AccessibleTooltip content="Reiniciar Fase (R)">
+            <button
+              onClick={restartCurrentLevel}
+              aria-label="Reiniciar Fase"
               className="p-1.5 rounded-lg bg-zinc-900 text-zinc-300 border border-white/10 hover:bg-zinc-800 cursor-pointer"
             >
-              {uiPhase === 'paused' ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+              <RotateCcw className="w-3.5 h-3.5" />
             </button>
+          </AccessibleTooltip>
+
+          <AccessibleTooltip content={muted ? 'Ativar Som' : 'Silenciar'}>
+            <button
+              onClick={handleToggleMute}
+              aria-label={muted ? 'Ativar Som' : 'Silenciar'}
+              className="p-1.5 rounded-lg bg-zinc-900 text-zinc-300 border border-white/10 hover:bg-zinc-800 cursor-pointer"
+            >
+              {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+            </button>
+          </AccessibleTooltip>
+
+          {uiPhase !== 'title' && (
+            <AccessibleTooltip content="Pausar / Continuar (P)">
+              <button
+                onClick={() => setUiPhase((p) => (p === 'paused' ? 'playing' : 'paused'))}
+                aria-label="Pausar ou continuar"
+                className="p-1.5 rounded-lg bg-zinc-900 text-zinc-300 border border-white/10 hover:bg-zinc-800 cursor-pointer"
+              >
+                {uiPhase === 'paused' ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+              </button>
+            </AccessibleTooltip>
           )}
         </div>
       </div>
@@ -1239,7 +1326,7 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
                 </div>
               </div>
               <h2 className="text-2xl font-black tracking-tight text-white">
-                O JOGO DO FOGO E DA ÁGUA
+                SHARKLAVA E BOYGIRL
               </h2>
               <p className="mt-1 text-xs text-zinc-300">
                 Templo Elemental · 8 fases cooperativas com lava, água, ácido, portais, botões temporizados e elevadores.

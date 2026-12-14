@@ -1652,7 +1652,7 @@ export function PocketRoutesGame({
             <p className="text-xs font-mono tracking-widest text-emerald-400">
               REGIÃO DE KANTO · POKÉDEX COMPLETA 151 POKÉMON · 8 ROTAS
             </p>
-            <h2 className="text-3xl font-bold text-white tracking-tight">Pocket Routes · Kanto 151</h2>
+            <h2 className="text-3xl font-bold text-white tracking-tight">Poké Sabor</h2>
             <p className="text-sm text-emerald-100/80 max-w-xl mx-auto">
               Escolha seu inicial com o Prof. Carvalho para explorar de Vila Pallet até a Caverna
               Cerulean, evoluir sua equipe e capturar todos os 151 Pokémon originais.

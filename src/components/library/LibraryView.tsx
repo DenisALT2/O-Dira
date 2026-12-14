@@ -242,7 +242,7 @@ export function LibraryView({
   const syncBookToCloud = useCallback(
     async (book: LibraryBook, explicitBlob?: Blob, silent = false) => {
       if (!firebaseUid || !hasDriveConnection()) {
-        if (!silent) onNotify('Conecte o Google Drive (O-DIRÃ Vault) para sincronizar livros.');
+        if (!silent) onNotify('Conecte sua conta do Google Drive para sincronizar livros.');
         return;
       }
       let blob: Blob | null = explicitBlob ?? null;
@@ -276,7 +276,7 @@ export function LibraryView({
           }));
           onMajorChange?.();
           if (!silent) {
-            onNotify(`"${book.title}" salvo no Google Drive (O-DIRÃ Vault/books).`);
+            onNotify(`"${book.title}" salvo no Google Drive.`);
           }
         } else if (!silent) {
           onNotify('Conecte sua conta Google com acesso ao Drive para enviar livros.');
@@ -986,7 +986,7 @@ export function LibraryView({
                         title={
                           syncing
                             ? 'Enviando para o Google Drive...'
-                            : 'Salvo no Google Drive (O-DIRÃ Vault/books)'
+                            : 'Salvo no Google Drive'
                         }
                         className="absolute top-2 left-2 z-10 px-1.5 py-0.5 rounded-md bg-[#0E1116]/80 border border-white/15 text-[10px] font-mono text-emerald-300 inline-flex items-center gap-1"
                       >
@@ -1080,7 +1080,7 @@ export function LibraryView({
                 <div
                   key={book.id}
                   onClick={() => onSelectBook(book.id)}
-                  className="flex items-center gap-3 px-4 py-2.5 hover:bg-white/[0.03] cursor-pointer"
+                  className="flex items-center gap-3 px-4 py-2.5 hover:bg-[var(--hover-tint)] cursor-pointer transition-colors"
                 >
                   <div
                     className="w-8 h-11 rounded overflow-hidden shrink-0 border border-[var(--cg-border)]"
@@ -1101,7 +1101,8 @@ export function LibraryView({
                       </span>
                       {isSynced && (
                         <span
-                          title="Salvo no Google Drive (O-DIRÃ Vault/books)"
+                          title="Salvo no Google Drive"
+                          aria-label="Salvo no Google Drive"
                           className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 text-[10px] font-mono shrink-0"
                         >
                           <CloudCheck className="w-3 h-3" />
@@ -1643,7 +1644,7 @@ function BookReaderView({
   const [loading, setLoading] = useState(true);
   const [downloadingFromCloud, setDownloadingFromCloud] = useState(false);
   const [missingBlob, setMissingBlob] = useState(false);
-  const [zoom, setZoom] = useState(1.2);
+  const [zoom, setZoom] = useState(1);
   const [rotation, setRotation] = useState(0);
   const [leftOpen, setLeftOpen] = useState(false);
   const [rightOpen, setRightOpen] = useState(false);
@@ -2051,17 +2052,6 @@ function BookReaderView({
     setQuoteText('');
   };
 
-  const pdfFilterClass =
-    readerTheme === 'oled'
-      ? 'invert-[0.98] hue-rotate-180 contrast-[1.06]'
-      : readerTheme === 'invertido'
-        ? 'invert-[0.88] hue-rotate-180 contrast-[0.94]'
-        : readerTheme === 'escuro'
-          ? 'brightness-[0.78] contrast-[0.96]'
-          : readerTheme === 'sepia'
-            ? 'sepia-[0.55] brightness-[0.82]'
-            : '';
-
   const textSurfaceClass =
     readerTheme === 'oled'
       ? 'bg-[#000000] text-[#E5E7EB] border-white/10'
@@ -2098,7 +2088,11 @@ function BookReaderView({
   return (
     <div
       className={`h-full flex flex-col overflow-hidden ${
-        readerTheme === 'oled' ? 'bg-black' : 'bg-[#0B0E13]'
+        book.format === 'pdf'
+          ? 'bg-[#0B0E13]'
+          : readerTheme === 'oled'
+            ? 'bg-black'
+            : 'bg-[#0B0E13]'
       }`}
     >
       {/* Reader Toolbar */}
@@ -2335,15 +2329,17 @@ function BookReaderView({
             <Search className="w-3.5 h-3.5" />
           </button>
 
-          <button
-            type="button"
-            onClick={cycleTheme}
-            title={`Filtro visual: ${READER_THEMES.find((t) => t.id === readerTheme)?.label || 'Noite'}`}
-            aria-label="Trocar filtro visual"
-            className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-          >
-            <Moon className="w-3.5 h-3.5" />
-          </button>
+          {book.format !== 'pdf' && (
+            <button
+              type="button"
+              onClick={cycleTheme}
+              title={`Filtro visual: ${READER_THEMES.find((t) => t.id === readerTheme)?.label || 'Noite'}`}
+              aria-label="Trocar filtro visual"
+              className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+            >
+              <Moon className="w-3.5 h-3.5" />
+            </button>
+          )}
 
           {firebaseUid && onSyncToCloud && (
             <button
@@ -2831,7 +2827,7 @@ function BookReaderView({
                     pageNumber={p}
                     zoom={zoom}
                     rotation={rotation}
-                    filterClass={pdfFilterClass}
+                    filterClass=""
                     onVisible={(pg) => {
                       if (pg !== currentUnit) goToUnit(pg, false);
                     }}
@@ -2845,7 +2841,7 @@ function BookReaderView({
                   pageNumber={currentUnit}
                   zoom={zoom}
                   rotation={rotation}
-                  filterClass={pdfFilterClass}
+                  filterClass=""
                 />
                 {currentUnit + 1 <= pdfDoc.numPages && (
                   <PdfCanvasPage
@@ -2853,7 +2849,7 @@ function BookReaderView({
                     pageNumber={currentUnit + 1}
                     zoom={zoom}
                     rotation={rotation}
-                    filterClass={pdfFilterClass}
+                    filterClass=""
                   />
                 )}
               </div>
@@ -2864,7 +2860,7 @@ function BookReaderView({
                   pageNumber={currentUnit}
                   zoom={zoom}
                   rotation={rotation}
-                  filterClass={pdfFilterClass}
+                  filterClass=""
                 />
               </div>
             )

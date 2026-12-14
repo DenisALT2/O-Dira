@@ -1,78 +1,79 @@
 /**
- * Pure color math utilities for semi-realistic stylized character rendering.
- * Derives hue-shifted shadows, subsurface scattering warmth, highlights,
- * colored ink outlines, and directional light vectors from any base hex color.
+ * Color-theory & cel-shading ramp engine for O-DIRÃ Vector Character Creator.
+ * Generates crisp cel-shaded highlight/shadow tones and harmonious colored line-art
+ * derived from each surface's own hue (never flat harsh black).
  */
 
-export interface RGB {
+export interface Rgb {
   r: number;
   g: number;
   b: number;
 }
 
-export interface HSL {
-  h: number; // 0..360
-  s: number; // 0..100
-  l: number; // 0..100
+export interface Hsl {
+  h: number;
+  s: number;
+  l: number;
 }
-
-export type AvatarLightDir = 'esquerda' | 'direita' | 'topo' | 'baixo' | 'frontal';
 
 export function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
 
-export function hexToRgb(hex: string, fallback: RGB = { r: 220, g: 185, b: 155 }): RGB {
-  if (!hex || typeof hex !== 'string') return fallback;
-  let clean = hex.trim().replace(/^#/, '');
-  if (clean.length === 3) {
-    clean = clean
-      .split('')
-      .map((ch) => ch + ch)
-      .join('');
-  }
-  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return fallback;
+export function parseHex(hex: string, fallback = '#888888'): Rgb {
+  const cleaned = (hex || fallback).trim().replace('#', '');
+  const full =
+    cleaned.length === 3
+      ? cleaned
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : cleaned.length === 6
+        ? cleaned
+        : fallback.replace('#', '');
+  const num = parseInt(full, 16);
+  if (Number.isNaN(num)) return parseHex(fallback, '#888888');
   return {
-    r: parseInt(clean.slice(0, 2), 16),
-    g: parseInt(clean.slice(2, 4), 16),
-    b: parseInt(clean.slice(4, 6), 16),
+    r: (num >> 16) & 255,
+    g: (num >> 8) & 255,
+    b: num & 255,
   };
 }
 
-export function rgbToHex({ r, g, b }: RGB): string {
+export function rgbToHex({ r, g, b }: Rgb): string {
   const toHex = (n: number) => clamp(Math.round(n), 0, 255).toString(16).padStart(2, '0');
   return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
 }
 
-export function rgbToHsl({ r, g, b }: RGB): HSL {
+export function rgbToHsl({ r, g, b }: Rgb): Hsl {
   const rn = r / 255;
   const gn = g / 255;
   const bn = b / 255;
   const max = Math.max(rn, gn, bn);
   const min = Math.min(rn, gn, bn);
-  const l = (max + min) / 2;
+  const d = max - min;
   let h = 0;
-  let s = 0;
-  if (max !== min) {
-    const d = max - min;
-    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  const l = (max + min) / 2;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  if (d !== 0) {
     switch (max) {
       case rn:
-        h = (gn - bn) / d + (gn < bn ? 6 : 0);
+        h = ((gn - bn) / d) % 6;
         break;
       case gn:
         h = (bn - rn) / d + 2;
         break;
-      case bn:
+      default:
         h = (rn - gn) / d + 4;
         break;
     }
     h *= 60;
+    if (h < 0) h += 360;
   }
   return { h, s: s * 100, l: l * 100 };
 }
 
-export function hslToRgb({ h, s, l }: HSL): RGB {
+export function hslToRgb({ h, s, l }: Hsl): Rgb {
   const hn = ((h % 360) + 360) % 360;
   const sn = clamp(s, 0, 100) / 100;
   const ln = clamp(l, 0, 100) / 100;
@@ -102,15 +103,15 @@ export function hslToRgb({ h, s, l }: HSL): RGB {
     b1 = x;
   }
   return {
-    r: Math.round((r1 + m) * 255),
-    g: Math.round((g1 + m) * 255),
-    b: Math.round((b1 + m) * 255),
+    r: (r1 + m) * 255,
+    g: (g1 + m) * 255,
+    b: (b1 + m) * 255,
   };
 }
 
 export function mixHex(hexA: string, hexB: string, t: number): string {
-  const a = hexToRgb(hexA);
-  const b = hexToRgb(hexB);
+  const a = parseHex(hexA);
+  const b = parseHex(hexB);
   const k = clamp(t, 0, 1);
   return rgbToHex({
     r: a.r + (b.r - a.r) * k,
@@ -119,168 +120,358 @@ export function mixHex(hexA: string, hexB: string, t: number): string {
   });
 }
 
-/** Shift hue, saturation, and lightness for painterly color-temperature shading */
-export function shiftColor(hex: string, dh: number, ds: number, dl: number): string {
-  const hsl = rgbToHsl(hexToRgb(hex));
+export function shiftColor(hex: string, dHue: number, dSat: number, dLight: number): string {
+  const hsl = rgbToHsl(parseHex(hex));
   return rgbToHex(
     hslToRgb({
-      h: hsl.h + dh,
-      s: clamp(hsl.s + ds, 0, 100),
-      l: clamp(hsl.l + dl, 3, 98),
+      h: hsl.h + dHue,
+      s: clamp(hsl.s + dSat, 0, 100),
+      l: clamp(hsl.l + dLight, 4, 97),
     })
   );
 }
 
 /**
- * Derive a complete semi-realistic skin tone ramp (highlight, base, warm SSS,
- * mid-shadow, deep ambient occlusion, inner ear, natural lip, and warm ink line).
+ * Computes a harmonious colored line-art stroke derived directly from the surface color.
+ * Preserves chromatic richness (warms skin/warm hues slightly toward burgundy/sienna,
+ * cools blues/purples toward indigo) and gently blends with a subtle user tint if custom.
  */
-export function deriveSkinRamp(skinHex: string, customShade?: string, outlineBase?: string) {
-  const hsl = rgbToHsl(hexToRgb(skinHex));
-  const isWarmSkin = hsl.h <= 55 || hsl.h >= 325;
-  const highlight = shiftColor(skinHex, isWarmSkin ? 4 : -4, -6, hsl.l > 86 ? 5 : 10);
-  const midShade = customShade
-    ? mixHex(customShade, shiftColor(skinHex, isWarmSkin ? -8 : 12, 8, -14), 0.35)
-    : shiftColor(skinHex, isWarmSkin ? -8 : 12, 8, -13);
-  const deepAO = shiftColor(midShade, isWarmSkin ? -12 : 14, 10, -18);
-  const sss = isWarmSkin
-    ? mixHex(midShade, '#d9483b', hsl.l < 35 ? 0.24 : 0.32)
-    : mixHex(midShade, '#8b5cf6', 0.25);
-  const innerEar = mixHex(midShade, sss, 0.55);
-  const naturalLip = isWarmSkin
-    ? mixHex(skinHex, hsl.l < 36 ? '#4a1d1f' : '#a84a4c', 0.48)
-    : mixHex(skinHex, '#4c3f6e', 0.42);
-  const tintedInk = shiftColor(skinHex, isWarmSkin ? -10 : 12, 6, -Math.min(hsl.l - 10, 48));
-  const ink = outlineBase ? mixHex(tintedInk, outlineBase, 0.48) : tintedInk;
+export function deriveColoredLineArt(
+  baseHex: string,
+  outlineTint = '#2b1e28',
+  opts?: { darkness?: number; satBoost?: number; tintMix?: number }
+): string {
+  const hsl = rgbToHsl(parseHex(baseHex));
+  const darkness = opts?.darkness ?? 34;
+  const satBoost = opts?.satBoost ?? 14;
+  const tintMix = opts?.tintMix ?? 0.14;
+
+  // Hue shift for painterly colored ink (warm hues lean slightly red/plum, cool lean slightly violet/navy)
+  const hueShift =
+    hsl.s < 8
+      ? 0
+      : hsl.h >= 15 && hsl.h <= 65
+        ? -12
+        : hsl.h > 65 && hsl.h <= 170
+          ? 12
+          : hsl.h > 170 && hsl.h <= 265
+            ? 8
+            : -6;
+
+  // For very dark surfaces (obsidian, black hair), keep line-art subtly lifted or ultra-deep chromatic
+  const targetL =
+    hsl.l <= 16
+      ? Math.max(5, hsl.l - 5)
+      : clamp(hsl.l - darkness, 12, 42);
+
+  const chromaticInk = rgbToHex(
+    hslToRgb({
+      h: hsl.h + hueShift,
+      s: hsl.s < 6 ? clamp(hsl.s + 4, 0, 18) : clamp(hsl.s + satBoost, 22, 72),
+      l: targetL,
+    })
+  );
+
+  // Only let outlineTint nudge slightly so colored line-art stays true to the surface
+  return mixHex(chromaticInk, outlineTint, tintMix);
+}
+
+export interface SkinRamp {
+  base: string;
+  highlight: string;
+  midShade: string;
+  deepShade: string;
+  occlusion: string;
+  deepAO: string;
+  subsurface: string;
+  sss: string;
+  innerEar: string;
+  lipNatural: string;
+  naturalLip: string;
+  lipShadow: string;
+  ink: string;
+}
+
+export function deriveSkinRamp(
+  skinHex: string,
+  explicitShade?: string,
+  outlineBase = '#2b1e28'
+): SkinRamp {
+  const hsl = rgbToHsl(parseHex(skinHex));
+  const isWarmSkin = hsl.h < 65 || hsl.h > 315;
+  const isFantasyCool = !isWarmSkin && hsl.s > 10;
+
+  // Crisp cel-shaded highlight: warm bounce for natural skins, crisp pale lift for fantasy skins
+  const highlight = shiftColor(skinHex, isWarmSkin ? 4 : -4, -6, hsl.l > 82 ? 7 : 11);
+
+  // Crisp cel-shaded primary shadow (under chin, under bangs, neck, ears)
+  const autoMid = isWarmSkin
+    ? shiftColor(skinHex, -9, 14, hsl.l < 30 ? -9 : -13)
+    : isFantasyCool
+      ? shiftColor(skinHex, 10, 12, hsl.l < 30 ? -9 : -13)
+      : shiftColor(skinHex, -4, 6, -12);
+
+  const midShade =
+    explicitShade && explicitShade.startsWith('#') && explicitShade.length >= 4
+      ? mixHex(explicitShade, autoMid, 0.35)
+      : autoMid;
+
+  // Deep cel-shadow (neck hollow, ear cavity, deepest chin shadow)
+  const deepShade = isWarmSkin
+    ? shiftColor(midShade, -10, 12, hsl.l < 28 ? -10 : -14)
+    : shiftColor(midShade, 12, 10, hsl.l < 28 ? -10 : -14);
+
+  // Ambient occlusion crease (nostril, lash root, inner ear)
+  const occlusion = shiftColor(deepShade, isWarmSkin ? -8 : 8, 8, -12);
+
+  // Subtle blush/terminator subsurface tint
+  const subsurface = isWarmSkin
+    ? mixHex(skinHex, '#d96b6b', hsl.l < 42 ? 0.24 : 0.2)
+    : mixHex(skinHex, '#9d6be0', 0.2);
+
+  const innerEar = mixHex(subsurface, midShade, 0.45);
+
+  const lipNatural = isWarmSkin
+    ? mixHex(skinHex, '#c75d68', hsl.l < 42 ? 0.38 : 0.32)
+    : mixHex(skinHex, '#7e63ad', 0.35);
+  const lipShadow = shiftColor(lipNatural, -6, 10, -18);
+
+  // Colored line-art derived from skin tone (rich sienna/terracotta/plum/slate — never flat black)
+  const ink = deriveColoredLineArt(skinHex, outlineBase, {
+    darkness: hsl.l > 72 ? 42 : hsl.l > 45 ? 34 : 24,
+    satBoost: isWarmSkin ? 18 : 14,
+    tintMix: 0.12,
+  });
 
   return {
     base: skinHex,
     highlight,
     midShade,
-    deepAO,
-    sss,
+    deepShade,
+    occlusion,
+    deepAO: occlusion,
+    subsurface,
+    sss: subsurface,
     innerEar,
-    naturalLip,
+    lipNatural,
+    naturalLip: lipNatural,
+    lipShadow,
     ink,
   };
 }
 
-/** Derive root shadow, midtone, bright highlight, and colored ink for hair */
-export function deriveHairRamp(hairHex: string, tipHex?: string, outlineBase?: string) {
-  const hsl = rgbToHsl(hexToRgb(hairHex));
-  const root = shiftColor(hairHex, hsl.h < 180 ? -8 : 10, 6, -Math.min(hsl.l * 0.42, 18));
-  const deep = shiftColor(hairHex, hsl.h < 180 ? -12 : 12, 8, -Math.min(hsl.l * 0.62, 28));
-  const shine = shiftColor(hairHex, hsl.h < 180 ? 8 : -8, hsl.s < 12 ? 0 : -10, hsl.l > 80 ? 12 : 28);
-  const brightSpec = mixHex(shine, '#ffffff', hsl.l > 78 ? 0.65 : 0.42);
-  const strandLight = shiftColor(hairHex, 5, -4, hsl.l > 80 ? 6 : 12);
-  const tip = tipHex || hairHex;
-  const tipShade = shiftColor(tip, -6, 6, -15);
-  const tintedInk = shiftColor(hairHex, -6, 6, -Math.min(hsl.l - 6, 36));
-  const ink = outlineBase ? mixHex(tintedInk, outlineBase, 0.52) : tintedInk;
+export interface HairRamp {
+  base: string;
+  tip: string;
+  tipShade: string;
+  root: string;
+  highlight: string;
+  shine: string;
+  strandLight: string;
+  specular: string;
+  brightSpec: string;
+  midShade: string;
+  deepShade: string;
+  deep: string;
+  ink: string;
+}
+
+export function deriveHairRamp(
+  hairHex: string,
+  tipHex?: string,
+  outlineBase = '#1d1626'
+): HairRamp {
+  const hsl = rgbToHsl(parseHex(hairHex));
+  const isVeryDark = hsl.l < 22;
+  const isVeryLight = hsl.l > 78;
+
+  const highlight = shiftColor(hairHex, 7, isVeryDark ? 10 : -6, isVeryDark ? 20 : isVeryLight ? 9 : 16);
+  const specular = shiftColor(hairHex, 10, isVeryDark ? 6 : -14, isVeryDark ? 34 : isVeryLight ? 14 : 28);
+  const midShade = shiftColor(hairHex, -9, isVeryDark ? 6 : 12, isVeryDark ? -6 : -15);
+  const deepShade = shiftColor(hairHex, -14, isVeryDark ? 6 : 14, isVeryDark ? -11 : -26);
+
+  // Harmonic colored line-art derived from hair color
+  const ink = deriveColoredLineArt(hairHex, outlineBase, {
+    darkness: isVeryLight ? 44 : isVeryDark ? 12 : 32,
+    satBoost: 16,
+    tintMix: 0.14,
+  });
+
+  const tip = tipHex && tipHex.startsWith('#') ? tipHex : shiftColor(hairHex, 12, 10, 12);
+  const tipShade = shiftColor(tip, -10, 10, -18);
 
   return {
     base: hairHex,
-    root,
-    deep,
-    shine,
-    brightSpec,
-    strandLight,
     tip,
     tipShade,
+    root: midShade,
+    highlight,
+    shine: highlight,
+    strandLight: highlight,
+    specular,
+    brightSpec: specular,
+    midShade,
+    deepShade,
+    deep: deepShade,
     ink,
   };
 }
 
-/** Derive fabric/armor highlight, shadow, deep fold, and tinted ink */
-export function deriveMaterialRamp(hex: string, outlineBase?: string) {
-  const hsl = rgbToHsl(hexToRgb(hex));
-  const highlight = shiftColor(hex, 6, -4, hsl.l > 80 ? 8 : 16);
-  const shade = shiftColor(hex, -8, 6, -Math.min(hsl.l * 0.35, 16));
-  const deep = shiftColor(hex, -12, 8, -Math.min(hsl.l * 0.58, 28));
-  const tintedInk = shiftColor(hex, -8, 4, -Math.min(hsl.l - 5, 34));
-  const ink = outlineBase ? mixHex(tintedInk, outlineBase, 0.55) : tintedInk;
+export interface MaterialRamp {
+  base: string;
+  highlight: string;
+  shade: string;
+  deep: string;
+  ink: string;
+}
+
+export function deriveMaterialRamp(hex: string, outlineBase = '#1a1824'): MaterialRamp {
+  const hsl = rgbToHsl(parseHex(hex));
+  const isVeryDark = hsl.l < 20;
+  const isVeryLight = hsl.l > 80;
+
+  const highlight = shiftColor(hex, 5, -4, isVeryDark ? 16 : isVeryLight ? 8 : 14);
+  const shade = shiftColor(hex, -7, 10, isVeryDark ? -6 : -14);
+  const deep = shiftColor(hex, -12, 12, isVeryDark ? -11 : -24);
+  const ink = deriveColoredLineArt(hex, outlineBase, {
+    darkness: isVeryLight ? 44 : isVeryDark ? 10 : 34,
+    satBoost: 14,
+    tintMix: 0.14,
+  });
+
   return { base: hex, highlight, shade, deep, ink };
 }
 
-/** Derive iris limbal ring, rich midtone, and luminous bottom caustic color */
-export function deriveIrisRamp(irisHex: string) {
-  const hsl = rgbToHsl(hexToRgb(irisHex));
-  const limbal = shiftColor(irisHex, -10, 12, -Math.min(hsl.l * 0.65, 34));
-  const upperShadow = shiftColor(irisHex, -8, 10, -Math.min(hsl.l * 0.4, 22));
-  const caustic = shiftColor(irisHex, 14, 14, hsl.l > 75 ? 12 : 26);
-  const causticCore = mixHex(caustic, '#ffffff', 0.48);
+export interface IrisRamp {
+  base: string;
+  upperDark: string;
+  upperShadow: string;
+  lowerGlow: string;
+  caustic: string;
+  causticCore: string;
+  limbalRing: string;
+  limbal: string;
+  pupil: string;
+}
+
+export function deriveIrisRamp(eyeHex: string): IrisRamp {
+  const hsl = rgbToHsl(parseHex(eyeHex));
+  const upperDark = shiftColor(eyeHex, -12, 16, -24);
+  const lowerGlow = shiftColor(eyeHex, 14, 18, hsl.l > 68 ? 14 : 24);
+  const limbalRing = shiftColor(eyeHex, -14, 14, -36);
+  const causticCore = mixHex(lowerGlow, '#ffffff', 0.45);
+
   return {
-    base: irisHex,
-    limbal,
-    upperShadow,
-    caustic,
+    base: eyeHex,
+    upperDark,
+    upperShadow: upperDark,
+    lowerGlow,
+    caustic: lowerGlow,
     causticCore,
+    limbalRing,
+    limbal: limbalRing,
+    pupil: shiftColor(eyeHex, -12, 22, -48),
   };
 }
 
-/** Directional lighting coordinates for SVG gradients, shadows, and catchlights */
-export function getLightVector(dir: AvatarLightDir = 'esquerda') {
+export interface LightVector {
+  dx: number;
+  dy: number;
+  x: number;
+  y: number;
+  rimSide: number;
+  catchX: number;
+  catchY: number;
+  noseShadowSide: number;
+  highlightX: number;
+  highlightY: number;
+  shadowX: number;
+  shadowY: number;
+  grad: { x1: string; y1: string; x2: string; y2: string };
+}
+
+export function getLightVector(dir?: string): LightVector {
   switch (dir) {
     case 'direita':
       return {
+        dx: 1,
+        dy: -0.35,
         x: 1,
-        y: -0.6,
-        grad: { x1: '0.88', y1: '0.12', x2: '0.15', y2: '0.92' },
-        noseShadowSide: -1,
+        y: -0.35,
         rimSide: -1,
         catchX: 0.34,
         catchY: -0.36,
-        highlightCx: '62%',
-        highlightCy: '32%',
+        noseShadowSide: -1,
+        highlightX: 0.72,
+        highlightY: 0.24,
+        shadowX: -6,
+        shadowY: 4,
+        grad: { x1: '0.88', y1: '0.1', x2: '0.12', y2: '0.92' },
       };
     case 'topo':
       return {
+        dx: 0,
+        dy: -1,
         x: 0,
         y: -1,
-        grad: { x1: '0.5', y1: '0.04', x2: '0.5', y2: '0.98' },
-        noseShadowSide: 0,
         rimSide: 0,
-        catchX: -0.18,
-        catchY: -0.44,
-        highlightCx: '50%',
-        highlightCy: '24%',
+        catchX: -0.22,
+        catchY: -0.42,
+        noseShadowSide: 1,
+        highlightX: 0.5,
+        highlightY: 0.14,
+        shadowX: 0,
+        shadowY: 7,
+        grad: { x1: '0.5', y1: '0', x2: '0.5', y2: '1' },
       };
     case 'baixo':
       return {
+        dx: 0,
+        dy: 0.9,
         x: 0,
-        y: 1,
-        grad: { x1: '0.5', y1: '0.98', x2: '0.5', y2: '0.06' },
-        noseShadowSide: 0,
+        y: 0.9,
         rimSide: 0,
-        catchX: 0.22,
-        catchY: 0.3,
-        highlightCx: '50%',
-        highlightCy: '74%',
+        catchX: -0.22,
+        catchY: 0.28,
+        noseShadowSide: 1,
+        highlightX: 0.5,
+        highlightY: 0.82,
+        shadowX: 0,
+        shadowY: -4,
+        grad: { x1: '0.5', y1: '1', x2: '0.5', y2: '0' },
       };
     case 'frontal':
       return {
+        dx: 0,
+        dy: -0.15,
         x: 0,
-        y: -0.25,
-        grad: { x1: '0.5', y1: '0.2', x2: '0.5', y2: '0.98' },
-        noseShadowSide: 0,
+        y: -0.15,
         rimSide: 0,
-        catchX: -0.28,
+        catchX: -0.26,
         catchY: -0.34,
-        highlightCx: '50%',
-        highlightCy: '40%',
+        noseShadowSide: 1,
+        highlightX: 0.5,
+        highlightY: 0.32,
+        shadowX: 0,
+        shadowY: 3,
+        grad: { x1: '0.35', y1: '0.08', x2: '0.65', y2: '0.96' },
       };
     case 'esquerda':
     default:
       return {
+        dx: -1,
+        dy: -0.35,
         x: -1,
-        y: -0.6,
-        grad: { x1: '0.12', y1: '0.12', x2: '0.85', y2: '0.92' },
-        noseShadowSide: 1,
+        y: -0.35,
         rimSide: 1,
         catchX: -0.34,
         catchY: -0.36,
-        highlightCx: '38%',
-        highlightCy: '32%',
+        noseShadowSide: 1,
+        highlightX: 0.28,
+        highlightY: 0.24,
+        shadowX: 6,
+        shadowY: 4,
+        grad: { x1: '0.12', y1: '0.1', x2: '0.88', y2: '0.92' },
       };
   }
 }

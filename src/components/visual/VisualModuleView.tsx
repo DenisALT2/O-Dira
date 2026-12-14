@@ -30,6 +30,8 @@ import { VisualEditView } from './VisualEditView';
 import { Visual3DView } from './Visual3DView';
 import { DynamicIcon } from '../IconRegistry';
 import { useCustomization } from '../CustomizationProvider';
+import { ReorderableItem } from '../common/Reorderable';
+import { ModuleFormatConverterButton } from '../common/ModuleFormatConverter';
 import { AccessibleTooltip } from '../ui';
 
 interface VisualModuleViewProps {
@@ -59,35 +61,35 @@ const TOOL_CARDS: Array<{
     id: 'galeria',
     label: 'Galeria',
     desc: 'Pastas, referências do Pinterest, autoria, categorias e integração modular.',
-    accent: '#3B82F6',
+    accent: '#EF4444',
     icon: ImageIcon,
   },
   {
     id: 'moodboard',
     label: 'MoodBoard',
     desc: 'Quadro infinito inspirado em Milanote, Miro, Canva, Notion e Obsidian.',
-    accent: '#8B5CF6',
+    accent: '#F87171',
     icon: LayoutGrid,
   },
   {
     id: 'novo',
     label: 'Novo',
     desc: 'Desenho em Pixel ou Vetor SVG + Criador de Personagem SVG (600+ opções).',
-    accent: '#10B981',
+    accent: '#DC2626',
     icon: PenTool,
   },
   {
     id: 'edicao',
     label: 'Edição',
     desc: 'Editor inteligente por formato: PhotoCraft para raster e VectorCraft para SVG.',
-    accent: '#F59E0B',
+    accent: '#EF4444',
     icon: SlidersHorizontal,
   },
   {
     id: '3d',
     label: '3D',
     desc: 'Manequim articulado, massa corporal, dedos individuais, objetos e exportação reversível.',
-    accent: '#EC4899',
+    accent: '#F87171',
     icon: Box,
   },
 ];
@@ -247,16 +249,16 @@ export function VisualModuleView({
   return (
     <div className="h-full flex flex-col overflow-hidden bg-transparent">
       {/* Mobile-only Sub-Navigation (Desktop uses Sidebar to prevent duplication) */}
-      <div className="lg:hidden h-11 px-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2 overflow-x-auto no-scrollbar shrink-0">
-        <div className="flex items-center gap-1">
+      <div className="lg:hidden h-12 px-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2 overflow-x-auto no-scrollbar shrink-0">
+        <div className="flex items-center gap-1.5">
           <AccessibleTooltip content="Início do Estúdio Visual" side="bottom">
             <button
               type="button"
               onClick={() => setActiveTool('inicio')}
               aria-label="Início do módulo Visual"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 activeTool === 'inicio'
-                  ? 'bg-[var(--cg-accent)] text-white'
+                  ? 'bg-[#EF4444]/18 text-[#EF4444] border border-[#EF4444]/40'
                   : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
               }`}
             >
@@ -272,9 +274,9 @@ export function VisualModuleView({
                   type="button"
                   onClick={() => setActiveTool(card.id)}
                   aria-label={card.label}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                     activeTool === card.id
-                      ? 'bg-[var(--cg-accent)] text-white'
+                      ? 'bg-[#EF4444]/18 text-[#EF4444] border border-[#EF4444]/40'
                       : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
                   }`}
                 >
@@ -284,20 +286,41 @@ export function VisualModuleView({
               </AccessibleTooltip>
             );
           })}
+          <ModuleFormatConverterButton domain="image" accentHex="#EF4444" onNotify={onNotify} compact />
         </div>
       </div>
 
       {/* Sub-Tool Viewport */}
       <div className="flex-1 min-h-0 overflow-hidden">
         {activeTool === 'inicio' && (
-          <div className="h-full overflow-y-auto p-4 sm:p-5">
-            <div className="max-w-5xl mx-auto space-y-5">
-              <h2 className="font-editorial text-xl font-semibold text-[var(--cg-ink)]">
-                Estúdio Visual
-              </h2>
+          <div className="h-full overflow-y-auto px-5 py-6 md:px-8 md:py-8">
+            <div className="max-w-6xl mx-auto space-y-7 odira-view-enter">
+              {/* Transparent Editorial Header */}
+              <header className="odira-plain-header flex flex-wrap items-end justify-between gap-4 bg-transparent">
+                <div className="space-y-1">
+                  <h1 className="font-editorial text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-[var(--cg-ink)]">
+                    Estúdio <span className="text-[#EF4444]">Visual</span>
+                  </h1>
+                  <p className="text-xs sm:text-sm text-[var(--cg-ink-muted)] font-mono tabular-nums">
+                    {galleryData.items.length} imagens · {visualData.moodboards.length} moodboards · {visualData.scenes3d.length} cenas 3D
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap shrink-0">
+                  <ModuleFormatConverterButton domain="image" accentHex="#EF4444" onNotify={onNotify} />
+                  <button
+                    type="button"
+                    onClick={() => setActiveTool('novo')}
+                    aria-label="Criar novo desenho ou personagem"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-[#EF4444] text-white hover:brightness-110 active:scale-[0.98] transition cursor-pointer shrink-0"
+                  >
+                    <PenTool className="w-4 h-4" />
+                    <span>Novo desenho</span>
+                  </button>
+                </div>
+              </header>
 
-              {/* 5 Essential Visual Tools Grid */}
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {/* 5 Visual Tools Grid with Bespoke Previews */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 {orderedToolCards.map((card) => {
                   const cMeta = customization?.getElementMeta(`visual_card:${card.id}`, {
                     label: card.label,
@@ -305,16 +328,38 @@ export function VisualModuleView({
                   });
                   if (cMeta?.hidden) return null;
                   const Icon = card.icon;
+                  const countLabel =
+                    card.id === 'galeria'
+                      ? `${galleryData.items.length}`
+                      : card.id === 'moodboard'
+                        ? `${visualData.moodboards.length}`
+                        : card.id === 'novo'
+                          ? `${visualData.paintProjects.length}`
+                          : card.id === '3d'
+                            ? `${visualData.scenes3d.length}`
+                            : null;
+
+                  const galleryThumbs = galleryData.items
+                    .filter((it) => Boolean(it.thumbDataUrl))
+                    .slice(0, 3);
+
                   return (
-                    <AccessibleTooltip
+                    <ReorderableItem
                       key={card.id}
-                      title={cMeta?.label || card.label}
-                      content={card.desc}
-                      side="top"
+                      groupKey="visual_home_cards"
+                      itemId={card.id}
+                      orderedIds={orderedToolCards.map((c) => c.id)}
+                      label={cMeta?.label || card.label}
+                      className="h-full"
                     >
-                      <button
-                        type="button"
-                        draggable
+                      <AccessibleTooltip
+                        title={cMeta?.label || card.label}
+                        content={card.desc}
+                        side="top"
+                      >
+                        <button
+                          type="button"
+                          draggable
                         onDragStart={(e) => {
                           setDragCardId(card.id);
                           e.dataTransfer.setData('text/plain', card.id);
@@ -346,32 +391,112 @@ export function VisualModuleView({
                         data-custom-label={card.label}
                         data-custom-icon="palette"
                         style={cMeta?.style}
-                        className={`text-left rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[var(--cg-accent)] p-3.5 transition-all group flex items-center gap-3 ${
-                          dropCardId === card.id && dragCardId !== card.id ? 'ring-2 ring-[var(--cg-accent)]' : ''
+                        className={`odira-surface-card text-left rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#EF4444]/60 overflow-hidden transition-all group flex flex-col cursor-pointer ${
+                          dropCardId === card.id && dragCardId !== card.id ? 'ring-2 ring-[#EF4444]' : ''
                         }`}
                       >
-                        <div
-                          className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                          style={{ backgroundColor: `${card.accent}22`, color: card.accent }}
-                        >
-                          {cMeta?.override?.icon ? (
-                            <DynamicIcon name={cMeta.override.icon} className="w-4 h-4" />
-                          ) : (
-                            <Icon className="w-4 h-4" />
+                        {/* Visual Preview Header */}
+                        <div className="h-28 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-3 flex items-center justify-center overflow-hidden">
+                          {card.id === 'galeria' &&
+                            (galleryThumbs.length > 0 ? (
+                              <div className="grid grid-cols-3 gap-2 w-full h-full">
+                                {galleryThumbs.map((it) => (
+                                  <div
+                                    key={it.id}
+                                    className="rounded-lg overflow-hidden border border-[var(--cg-border)] bg-[var(--cg-surface)]"
+                                  >
+                                    <img
+                                      src={it.thumbDataUrl}
+                                      alt={it.name}
+                                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                    />
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <svg viewBox="0 0 210 86" className="w-full h-full text-[#EF4444]" fill="none" aria-hidden="true">
+                                <rect x="16" y="12" width="54" height="62" rx="7" fill="currentColor" opacity="0.16" stroke="currentColor" strokeWidth="1.3" />
+                                <rect x="78" y="8" width="54" height="40" rx="7" fill="currentColor" opacity="0.24" stroke="currentColor" strokeWidth="1.3" />
+                                <rect x="78" y="54" width="54" height="22" rx="6" fill="currentColor" opacity="0.12" stroke="currentColor" strokeWidth="1.2" />
+                                <rect x="140" y="14" width="54" height="60" rx="7" fill="currentColor" opacity="0.18" stroke="currentColor" strokeWidth="1.3" />
+                              </svg>
+                            ))}
+
+                          {card.id === 'moodboard' && (
+                            <svg viewBox="0 0 220 88" className="w-full h-full text-[#EF4444]" fill="none" aria-hidden="true">
+                              <path d="M58 32 C84 32 88 52 112 52" stroke="currentColor" strokeWidth="1.5" strokeDasharray="3 3" opacity="0.7" />
+                              <path d="M150 48 C166 48 168 28 182 28" stroke="currentColor" strokeWidth="1.5" opacity="0.55" />
+                              <rect x="14" y="14" width="46" height="36" rx="6" fill="currentColor" opacity="0.2" stroke="currentColor" strokeWidth="1.3" />
+                              <rect x="108" y="34" width="46" height="38" rx="6" fill="currentColor" opacity="0.26" stroke="currentColor" strokeWidth="1.3" />
+                              <circle cx="190" cy="28" r="14" fill="#F87171" opacity="0.28" stroke="#F87171" strokeWidth="1.2" />
+                              <rect x="26" y="60" width="52" height="14" rx="4" fill="#FCA5A5" opacity="0.24" />
+                            </svg>
+                          )}
+
+                          {card.id === 'novo' && (
+                            <svg viewBox="0 0 220 88" className="w-full h-full text-[#EF4444]" fill="none" aria-hidden="true">
+                              <path d="M24 64 C56 16, 102 74, 146 26 C164 10, 184 22, 196 42" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
+                              <circle cx="56" cy="36" r="4" fill="currentColor" />
+                              <circle cx="146" cy="26" r="4" fill="#FCA5A5" />
+                              <line x1="36" y1="54" x2="76" y2="18" stroke="currentColor" strokeWidth="1" strokeDasharray="3 2" opacity="0.5" />
+                              <rect x="158" y="54" width="38" height="18" rx="5" fill="currentColor" opacity="0.18" stroke="currentColor" strokeWidth="1.2" />
+                            </svg>
+                          )}
+
+                          {card.id === 'edicao' && (
+                            <svg viewBox="0 0 220 88" className="w-full h-full text-[#EF4444]" fill="none" aria-hidden="true">
+                              <path d="M18 72 Q54 70 78 44 T144 26 T202 18 L202 72 Z" fill="currentColor" opacity="0.16" />
+                              <path d="M18 72 Q54 70 78 44 T144 26 T202 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                              <line x1="22" y1="22" x2="90" y2="22" stroke="currentColor" strokeWidth="1.5" opacity="0.4" />
+                              <circle cx="62" cy="22" r="4.5" fill="currentColor" />
+                              <line x1="22" y1="36" x2="90" y2="36" stroke="#F87171" strokeWidth="1.5" opacity="0.5" />
+                              <circle cx="44" cy="36" r="4.5" fill="#F87171" />
+                            </svg>
+                          )}
+
+                          {card.id === '3d' && (
+                            <svg viewBox="0 0 220 88" className="w-full h-full text-[#EF4444]" fill="none" aria-hidden="true">
+                              <polygon points="110,12 152,32 110,52 68,32" fill="currentColor" opacity="0.24" stroke="currentColor" strokeWidth="1.5" />
+                              <polygon points="68,32 110,52 110,80 68,60" fill="currentColor" opacity="0.14" stroke="currentColor" strokeWidth="1.5" />
+                              <polygon points="152,32 110,52 110,80 152,60" fill="currentColor" opacity="0.09" stroke="currentColor" strokeWidth="1.5" />
+                              <line x1="28" y1="74" x2="192" y2="74" stroke="currentColor" strokeWidth="1" strokeDasharray="4 4" opacity="0.4" />
+                            </svg>
                           )}
                         </div>
-                        <div className="min-w-0">
-                          <div className="text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[var(--cg-accent-text)] truncate">
-                            {cMeta?.label || card.label}
+
+                        {/* Card Footer */}
+                        <div className="p-3.5 flex items-center justify-between gap-2.5">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div
+                              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                              style={{ backgroundColor: `${card.accent}20`, color: card.accent }}
+                            >
+                              {cMeta?.override?.icon ? (
+                                <DynamicIcon name={cMeta.override.icon} className="w-4 h-4" />
+                              ) : (
+                                <Icon className="w-4 h-4" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#EF4444] transition-colors truncate">
+                                {cMeta?.label || card.label}
+                              </div>
+                              {customization?.settings.chrome.showCardDescriptions && (
+                                <p className="text-[11px] text-[var(--cg-ink-muted)] mt-0.5 line-clamp-1">
+                                  {card.desc}
+                                </p>
+                              )}
+                            </div>
                           </div>
-                          {customization?.settings.chrome.showCardDescriptions && (
-                            <p className="text-[11px] text-[var(--cg-ink-muted)] mt-0.5 line-clamp-2 leading-snug">
-                              {card.desc}
-                            </p>
+                          {countLabel !== null && (
+                            <span className="text-xs font-mono tabular-nums text-[var(--cg-ink-muted)] shrink-0">
+                              {countLabel}
+                            </span>
                           )}
                         </div>
                       </button>
                     </AccessibleTooltip>
+                    </ReorderableItem>
                   );
                 })}
               </div>
@@ -379,16 +504,16 @@ export function VisualModuleView({
               {/* Recent Files Section */}
               <section className="space-y-3">
                 <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                  <Clock className="w-3.5 h-3.5" />
+                  <Clock className="w-3.5 h-3.5 text-[#EF4444]" />
                   <span>Abertos recentemente</span>
                 </div>
 
                 {visualData.recentFiles.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-[var(--cg-border)] p-6 text-center text-xs text-[var(--cg-ink-muted)]">
+                  <div className="rounded-2xl border border-dashed border-[var(--cg-border)] bg-[var(--cg-surface)]/50 p-6 text-center text-xs text-[var(--cg-ink-muted)]">
                     Nenhum arquivo aberto recentemente ainda. Crie ou importe uma imagem para vê-la aqui.
                   </div>
                 ) : (
-                  <div className="grid sm:grid-cols-2 md:grid-cols-4 gap-3">
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                     {visualData.recentFiles.map((rf) => (
                       <button
                         key={rf.id}
@@ -408,20 +533,24 @@ export function VisualModuleView({
                             setActiveTool(rf.tool);
                           }
                         }}
-                        className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[var(--cg-accent)] overflow-hidden text-left transition-colors"
+                        className="odira-surface-card group rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#EF4444]/60 overflow-hidden text-left transition-all cursor-pointer"
                       >
                         <div className="aspect-video bg-[var(--cg-surface-soft)] flex items-center justify-center overflow-hidden">
                           {rf.thumbUrl ? (
-                            <img src={rf.thumbUrl} alt={rf.title} className="w-full h-full object-cover" />
+                            <img
+                              src={rf.thumbUrl}
+                              alt={rf.title}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            />
                           ) : (
                             <ImageIcon className="w-6 h-6 text-[var(--cg-ink-muted)] opacity-40" />
                           )}
                         </div>
                         <div className="p-2.5">
-                          <div className="text-xs font-medium text-[var(--cg-ink)] truncate">
+                          <div className="text-xs font-semibold text-[var(--cg-ink)] truncate">
                             {rf.title}
                           </div>
-                          <div className="text-[10px] text-[var(--cg-ink-muted)] uppercase">
+                          <div className="text-[10px] text-[var(--cg-ink-muted)] uppercase font-mono">
                             {rf.tool}
                           </div>
                         </div>

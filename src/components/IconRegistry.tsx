@@ -183,13 +183,13 @@ export function IconPickerButton({ value, onChange, color, label }: IconPickerBu
         title={label ? `Escolher ícone de ${label}` : 'Escolher ícone'}
         aria-label={label ? `Escolher ícone de ${label}` : 'Escolher ícone'}
         aria-expanded={open}
-        className="w-9 h-9 rounded-lg border border-[#DDE1E7] dark:border-[#2A313D] bg-[#F8F9FA] dark:bg-[#0E1116] hover:border-[var(--cg-accent)] flex items-center justify-center transition-colors shrink-0"
+        className="w-9 h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] text-[var(--text-primary)] hover:border-[var(--accent-primary)] hover:bg-[var(--hover-tint)] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
       >
         <DynamicIcon name={value} className="w-4 h-4" style={color ? { color } : undefined} />
       </button>
 
       {open && (
-        <div className="absolute left-0 mt-1.5 z-50 w-64 p-2.5 bg-white dark:bg-[#161B22] border border-[#DDE1E7] dark:border-[#2A313D] rounded-xl shadow-2xl space-y-2">
+        <div className="odira-surface-card absolute left-0 mt-1.5 z-50 w-64 p-2.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl shadow-[var(--shadow-elevated)] space-y-2">
           <div className="flex items-center justify-between gap-2">
             <input
               type="text"
@@ -197,10 +197,10 @@ export function IconPickerButton({ value, onChange, color, label }: IconPickerBu
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
               placeholder={`Buscar ícone (${currentMeta?.label || ''})...`}
-              className="w-full px-2.5 py-1 text-xs rounded-md bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D] focus:outline-none"
+              className="w-full px-2.5 py-1 text-xs rounded-lg bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors"
             />
           </div>
-          <div className="grid grid-cols-6 gap-1 max-h-48 overflow-y-auto pr-0.5">
+          <div className="odira-scroll grid grid-cols-6 gap-1 max-h-48 overflow-y-auto pr-0.5">
             {filtered.map((entry) => {
               const Icon = entry.icon;
               const selected = entry.id === value;
@@ -214,10 +214,10 @@ export function IconPickerButton({ value, onChange, color, label }: IconPickerBu
                     onChange(entry.id);
                     setOpen(false);
                   }}
-                  className={`p-2 rounded-lg flex items-center justify-center transition-colors ${
+                  className={`p-2 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
                     selected
-                      ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] ring-1 ring-[var(--cg-accent)]'
-                      : 'text-[#374151] dark:text-[#CBD5E1] hover:bg-[#F3F4F6] dark:hover:bg-[#1E242E]'
+                      ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] ring-1 ring-[var(--accent-primary)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
                   }`}
                 >
                   <Icon className="w-4 h-4" />
@@ -225,7 +225,7 @@ export function IconPickerButton({ value, onChange, color, label }: IconPickerBu
               );
             })}
             {filtered.length === 0 && (
-              <div className="col-span-6 py-4 text-center text-[11px] text-[#6B7280]">
+              <div className="col-span-6 py-4 text-center text-[11px] text-[var(--text-secondary)]">
                 Nenhum ícone encontrado.
               </div>
             )}

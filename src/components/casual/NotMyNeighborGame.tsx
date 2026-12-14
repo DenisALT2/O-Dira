@@ -555,7 +555,7 @@ export function NotMyNeighborGame({
             <p className="text-xs font-mono tracking-widest text-amber-400">
               DEPARTAMENTO DE DETECÇÃO DE DOPPELGÄNGERS · 1955
             </p>
-            <h2 className="text-3xl font-bold tracking-tight text-stone-50">Portaria D.D.D.</h2>
+            <h2 className="text-3xl font-bold tracking-tight text-stone-50">Três Batidinhas Na Porta</h2>
             <p className="text-sm text-stone-300 leading-relaxed">
               Você é o porteiro do edifício. Confira o rosto na janela, a identidade, o selo D.D.D.
               e a Lista de Hoje antes de destrancar a porta. Se algo estiver errado, ligue para o

@@ -56,44 +56,88 @@ export function buildGradientCss(bg?: Partial<BackgroundConfig>): string {
   return `linear-gradient(${angle}deg, ${stops.join(', ')})`;
 }
 
-export function resolveBackgroundStyles(
-  bg?: Partial<BackgroundConfig> | null,
-  resolvedBlobUrl?: string | null
-): {
+export interface ResolvedBackgroundResult {
+  mode: 'preset' | 'solid' | 'gradient' | 'image' | 'iridescent';
   hasCustomLayer: boolean;
   layerStyle: CSSProperties;
   scrimOpacity: number;
   blurPx: number;
-} {
+  solidColor?: string;
+  gradientType?: 'linear' | 'radial';
+  gradientAngle?: number;
+  gradientStops?: string[];
+}
+
+export function resolveBackgroundStyles(
+  bg?: Partial<BackgroundConfig> | null,
+  resolvedBlobUrl?: string | null
+): ResolvedBackgroundResult {
   if (!bg || bg.mode === 'preset') {
-    return { hasCustomLayer: false, layerStyle: {}, scrimOpacity: 0, blurPx: 0 };
+    return {
+      mode: 'preset',
+      hasCustomLayer: false,
+      layerStyle: {},
+      scrimOpacity: 0,
+      blurPx: 0,
+    };
   }
 
   const dimPercent = Math.min(90, Math.max(0, Number(bg.dimPercent ?? 35)));
   const blurPx = Math.min(28, Math.max(0, Number(bg.blurPx ?? 0)));
 
   if (bg.mode === 'solid') {
+    const solidColor = sanitizeHexColor(bg.solidColor, '#0E1116');
     return {
+      mode: 'solid',
       hasCustomLayer: true,
-      layerStyle: { backgroundColor: sanitizeHexColor(bg.solidColor, '#0E1116') },
+      layerStyle: { backgroundColor: solidColor },
       scrimOpacity: 0,
       blurPx: 0,
+      solidColor,
     };
   }
 
   if (bg.mode === 'gradient') {
+    const stops =
+      Array.isArray(bg.gradientStops) && bg.gradientStops.length >= 2
+        ? bg.gradientStops.map((c) => sanitizeHexColor(c, '#0E1116'))
+        : DEFAULT_BACKGROUND_CONFIG.gradientStops!;
+    const gradientType = bg.gradientType === 'radial' ? 'radial' : 'linear';
+    const gradientAngle = Number.isFinite(bg.gradientAngle)
+      ? Math.round(Number(bg.gradientAngle))
+      : 135;
     return {
+      mode: 'gradient',
       hasCustomLayer: true,
       layerStyle: { backgroundImage: buildGradientCss(bg) },
+      scrimOpacity: dimPercent / 100,
+      blurPx: 0,
+      gradientType,
+      gradientAngle,
+      gradientStops: stops,
+    };
+  }
+
+  if (bg.mode === 'iridescent') {
+    return {
+      mode: 'iridescent',
+      hasCustomLayer: true,
+      layerStyle: {},
       scrimOpacity: dimPercent / 100,
       blurPx: 0,
     };
   }
 
-  // Image mode
+  // Image mode — kept intentionally static (never animated)
   const src = sanitizeAssetUrl(resolvedBlobUrl || (bg.imageUrl ? bg.imageUrl.trim() : ''));
   if (!src) {
-    return { hasCustomLayer: false, layerStyle: {}, scrimOpacity: 0, blurPx: 0 };
+    return {
+      mode: 'preset',
+      hasCustomLayer: false,
+      layerStyle: {},
+      scrimOpacity: 0,
+      blurPx: 0,
+    };
   }
 
   const sizeMode = bg.sizeMode || 'cover';
@@ -106,6 +150,7 @@ export function resolveBackgroundStyles(
   };
 
   return {
+    mode: 'image',
     hasCustomLayer: true,
     layerStyle,
     scrimOpacity: dimPercent / 100,
@@ -322,15 +367,14 @@ export interface WorkspaceBackgroundTarget {
 }
 
 export const KNOWN_WORKSPACE_TARGETS: WorkspaceBackgroundTarget[] = [
-  { id: 'global', label: 'Padrão Global (Todos os Espaços)', category: 'global' },
-  { id: 'home', label: 'Área Inicial (Sem Espaços)', category: 'modulo' },
-  { id: 'base', label: 'Módulo Base / Início', category: 'modulo' },
-  { id: 'visual', label: 'Módulo Visual', category: 'modulo' },
-  { id: 'literario', label: 'Módulo Literário', category: 'modulo' },
-  { id: 'musico', label: 'Módulo Músico', category: 'modulo' },
-  { id: 'cinematico', label: 'Módulo Cinemático', category: 'modulo' },
-  { id: 'casual', label: 'Módulo Casual (Jogos)', category: 'modulo' },
-  { id: 'pontual', label: 'Módulo Pontual', category: 'modulo' },
+  { id: 'global', label: 'Global', category: 'global' },
+  { id: 'base', label: 'Base / Início', category: 'modulo' },
+  { id: 'visual', label: 'Visual', category: 'modulo' },
+  { id: 'literario', label: 'Literário', category: 'modulo' },
+  { id: 'musico', label: 'Músico', category: 'modulo' },
+  { id: 'cinematico', label: 'Cinemático', category: 'modulo' },
+  { id: 'casual', label: 'Casual (Jogos)', category: 'modulo' },
+  { id: 'pontual', label: 'Pontual', category: 'modulo' },
   { id: 'chat', label: 'Chat Global', category: 'modulo' },
   { id: 'configuracoes', label: 'Configurações', category: 'modulo' },
 ];
@@ -349,8 +393,11 @@ export function resolveWorkspaceBackground(
     if (activeSection && perWorkspace[activeSection]) {
       return perWorkspace[activeSection];
     }
-    if (!activeWorkspaceId && perWorkspace['home']) {
+    if (activeSection === 'base' && perWorkspace['home']) {
       return perWorkspace['home'];
+    }
+    if ((!activeWorkspaceId || activeSection === 'home') && (perWorkspace['home'] || perWorkspace['base'])) {
+      return perWorkspace['home'] || perWorkspace['base'];
     }
   }
   return settings.background || DEFAULT_BACKGROUND_CONFIG;

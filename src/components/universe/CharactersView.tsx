@@ -6,7 +6,6 @@ import {
   ChevronDown,
   ChevronRight,
   Folder,
-  Heart,
   Image as ImageIcon,
   LayoutGrid,
   Link2,
@@ -49,6 +48,12 @@ import { generateId } from '../../utils/vaultLogic';
 import { AvatarSvg } from '../avatar/AvatarSvg';
 import { CharacterStudioView } from '../avatar/CharacterStudioView';
 import { CharacterDossierView } from './DossierReaderOverlay';
+import {
+  MbtiVisualSelector,
+  StatusImportanceVisualControls,
+  ZodiacVisualSelector,
+} from './CharacterVisualPickers';
+import { CharacterRelationsBoard } from './CharacterRelationsBoard';
 import { useContextMenu } from '../ContextMenu';
 import { AccessibleTooltip } from '../ui';
 
@@ -69,6 +74,7 @@ interface CharactersViewProps {
   onSaveAvatar: (avatar: CharacterAvatar, isNew: boolean) => void;
   onDeleteAvatar: (id: string) => void;
   onApplyAvatarToNote: (noteId: string, previewDataUrl: string, avatarId?: string) => void;
+  onSaveBibleEntry?: (entry: WorldBibleEntry) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -83,7 +89,6 @@ const SHEET_TABS: Array<{ id: CharacterSheetTab; label: string; icon: typeof Use
 ];
 
 const TOPIC_COLORS = ['#3B82F6', '#8B5CF6', '#10B981', '#F59E0B', '#EC4899', '#06B6D4'];
-const RELATION_KINDS = ['Aliado', 'Rival', 'Família', 'Mentor', 'Romance', 'Inimigo', 'Colega'];
 
 export function createDefaultCharacterTopics(): CharacterTopic[] {
   return [
@@ -102,7 +107,7 @@ export function CharactersView({
   universeId,
   notes,
   avatars,
-  locations = [],
+  locations: _locations = [],
   bibleEntries = [],
   galleryItems = [],
   moodboards = [],
@@ -115,6 +120,7 @@ export function CharactersView({
   onSaveAvatar,
   onDeleteAvatar,
   onApplyAvatarToNote,
+  onSaveBibleEntry,
   onNotify,
 }: CharactersViewProps) {
   const { openMenu } = useContextMenu();
@@ -285,8 +291,10 @@ export function CharactersView({
   };
 
   // Relations CRUD
-  const addRelation = () => {
-    const candidate = characters.find((c) => c.id !== active?.id);
+  const addRelation = (): CharacterRelationItem | void => {
+    const others = characters.filter((c) => c.id !== active?.id);
+    const existingTargets = new Set((profile.relations || []).map((r) => r.targetNoteId));
+    const candidate = others.find((c) => !existingTargets.has(c.id)) || others[0];
     const rel: CharacterRelationItem = {
       id: generateId('rel'),
       targetNoteId: candidate?.id || '',
@@ -296,6 +304,7 @@ export function CharactersView({
       notes: '',
     };
     patchProfile({ relations: [...(profile.relations || []), rel] });
+    return rel;
   };
 
   const updateRelation = (id: string, patch: Partial<CharacterRelationItem>) => {
@@ -308,6 +317,42 @@ export function CharactersView({
     patchProfile({
       relations: (profile.relations || []).filter((r) => r.id !== id),
     });
+  };
+
+  const syncReciprocalRelation = (rel: CharacterRelationItem) => {
+    if (!active || !rel.targetNoteId) return;
+    const target = characters.find((c) => c.id === rel.targetNoteId);
+    if (!target) return;
+    const targetProfile = target.characterProfile || {};
+    const targetRels = targetProfile.relations || [];
+    const existingIdx = targetRels.findIndex((r) => r.targetNoteId === active.id);
+    const inverseKind =
+      rel.kind === 'Mentor' ? 'Aprendiz' : rel.kind;
+    const updatedTargetRels =
+      existingIdx >= 0
+        ? targetRels.map((r, i) =>
+            i === existingIdx
+              ? { ...r, kind: inverseKind, affinity: rel.affinity, targetName: active.title }
+              : r
+          )
+        : [
+            ...targetRels,
+            {
+              id: generateId('rel'),
+              targetNoteId: active.id,
+              targetName: active.title,
+              kind: inverseKind,
+              affinity: rel.affinity,
+              notes: rel.notes,
+            },
+          ];
+    onUpdateNote(target.id, {
+      characterProfile: {
+        ...targetProfile,
+        relations: updatedTargetRels,
+      },
+    });
+    onNotify(`Vínculo espelhado na ficha de ${target.title}.`);
   };
 
   // Visual Gallery CRUD
@@ -626,6 +671,11 @@ export function CharactersView({
           <CharacterDossierView
             character={active}
             avatarUrl={active.customAvatarUrl || linkedAvatar?.previewDataUrl || active.coverImage}
+            linkedAvatar={linkedAvatar}
+            allCharacters={characters}
+            avatars={avatars}
+            backlinks={characterBacklinks}
+            onSelectNote={onSelectNote}
             onExitDossier={() => setDossierMode(false)}
           />
         ) : (
@@ -828,16 +878,27 @@ export function CharactersView({
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-[11px] text-[var(--cg-ink-muted)]">Ocupação & Status</span>
+                      <span className="text-[11px] text-[var(--cg-ink-muted)]">Ocupação</span>
                       <input
                         type="text"
                         value={profile.occupation || ''}
                         onChange={(e) => patchProfile({ occupation: e.target.value })}
-                        placeholder="Ex.: Cartógrafa · Viva"
+                        placeholder="Ex.: Cartógrafa, Capitã..."
                         className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
                       />
                     </label>
                   </div>
+
+                  <StatusImportanceVisualControls
+                    status={profile.status}
+                    importance={active.properties.importancia ?? 3}
+                    onChangeStatus={(val) => patchProfile({ status: val })}
+                    onChangeImportance={(val) =>
+                      onUpdateNote(active.id, {
+                        properties: { ...active.properties, importancia: val },
+                      })
+                    }
+                  />
 
                   <label className="block space-y-1">
                     <span className="text-[11px] text-[var(--cg-ink-muted)]">Aparência & Vestimenta</span>
@@ -897,6 +958,27 @@ export function CharactersView({
                           className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
                         />
                       </label>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                      <MbtiVisualSelector
+                        value={profile.mbti}
+                        onChange={(nextMbti) => patchProfile({ mbti: nextMbti })}
+                      />
+                      <ZodiacVisualSelector
+                        universeId={universeId}
+                        value={profile.zodiac}
+                        bibleEntryId={profile.zodiacBibleEntryId}
+                        bibleEntries={bibleEntries}
+                        onChange={(zodiacName, linkedBibleId) =>
+                          patchProfile({
+                            zodiac: zodiacName,
+                            zodiacBibleEntryId: linkedBibleId,
+                          })
+                        }
+                        onSaveBibleEntry={onSaveBibleEntry}
+                        onNotify={onNotify}
+                      />
                     </div>
 
                     <label className="block space-y-1">
@@ -1133,138 +1215,18 @@ export function CharactersView({
                 </div>
               )}
 
-              {/* TAB 4: RELAÇÕES */}
+              {/* TAB 4: RELAÇÕES (Quadro Visual + Lista) */}
               {activeTab === 'relacoes' && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-[var(--cg-ink)]">
-                      Vínculos & Afinidade ({(profile.relations || []).length})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={addRelation}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--cg-accent)] text-white text-xs font-medium whitespace-nowrap shrink-0"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Relação</span>
-                    </button>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    {(profile.relations || []).map((rel) => {
-                      const targetChar = characters.find((c) => c.id === rel.targetNoteId);
-                      const affColor =
-                        rel.affinity >= 30
-                          ? '#10B981'
-                          : rel.affinity <= -30
-                          ? '#EF4444'
-                          : '#F59E0B';
-                      return (
-                        <div
-                          key={rel.id}
-                          className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-3 space-y-2.5"
-                        >
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Heart className="w-3.5 h-3.5 shrink-0" style={{ color: affColor }} />
-                            <select
-                              aria-label="Personagem relacionado"
-                              value={rel.targetNoteId}
-                              onChange={(e) => {
-                                const picked = characters.find((c) => c.id === e.target.value);
-                                updateRelation(rel.id, {
-                                  targetNoteId: e.target.value,
-                                  targetName: picked?.title || rel.targetName,
-                                });
-                              }}
-                              className="flex-1 min-w-[160px] px-2 py-1 text-xs font-medium rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-                            >
-                              <option value="">Personalizado...</option>
-                              {characters
-                                .filter((c) => c.id !== active.id)
-                                .map((c) => (
-                                  <option key={c.id} value={c.id}>
-                                    {c.title}
-                                  </option>
-                                ))}
-                            </select>
-
-                            {!rel.targetNoteId && (
-                              <input
-                                type="text"
-                                value={rel.targetName}
-                                onChange={(e) => updateRelation(rel.id, { targetName: e.target.value })}
-                                placeholder="Nome..."
-                                className="w-36 px-2 py-1 text-xs rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-                              />
-                            )}
-
-                            <select
-                              value={rel.kind}
-                              onChange={(e) => updateRelation(rel.id, { kind: e.target.value })}
-                              className="px-2 py-1 text-xs rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-                            >
-                              {RELATION_KINDS.map((k) => (
-                                <option key={k} value={k}>
-                                  {k}
-                                </option>
-                              ))}
-                            </select>
-
-                            {targetChar && (
-                              <button
-                                type="button"
-                                onClick={() => setSelectedId(targetChar.id)}
-                                title="Abrir ficha relacionada"
-                                className="p-1 text-[var(--cg-accent-text)] hover:bg-white/[0.06] rounded"
-                              >
-                                <ArrowUpRight className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-
-                            <button
-                              type="button"
-                              onClick={() => removeRelation(rel.id)}
-                              aria-label="Remover relação"
-                              className="p-1 text-[var(--cg-ink-muted)] hover:text-rose-400"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-
-                          <div className="flex items-center gap-3">
-                            <span className="text-[11px] text-[var(--cg-ink-muted)] shrink-0">
-                              Afinidade:
-                            </span>
-                            <input
-                              type="range"
-                              min={-100}
-                              max={100}
-                              value={rel.affinity}
-                              onChange={(e) =>
-                                updateRelation(rel.id, { affinity: Number(e.target.value) })
-                              }
-                              className="flex-1 accent-[var(--cg-accent)]"
-                            />
-                            <span
-                              className="w-10 text-right font-mono text-[11px] tabular-nums font-semibold"
-                              style={{ color: affColor }}
-                            >
-                              {rel.affinity > 0 ? `+${rel.affinity}` : rel.affinity}
-                            </span>
-                          </div>
-
-                          <input
-                            type="text"
-                            value={rel.notes}
-                            onChange={(e) => updateRelation(rel.id, { notes: e.target.value })}
-                            placeholder="Histórico, tensões, acordos..."
-                            className="w-full px-2.5 py-1.5 text-xs rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
+                <CharacterRelationsBoard
+                  active={active}
+                  characters={characters}
+                  avatars={avatars}
+                  onAddRelation={addRelation}
+                  onUpdateRelation={updateRelation}
+                  onRemoveRelation={removeRelation}
+                  onSyncReciprocal={syncReciprocalRelation}
+                  onSelectCharacter={(charId) => setSelectedId(charId)}
+                />
               )}
 
               {/* TAB 5: GALERIA VISUAL */}

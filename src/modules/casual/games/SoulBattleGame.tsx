@@ -542,7 +542,7 @@ export function SoulBattleGamePanel({ wins, onWin, onNotify }: SoulBattleGamePan
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]">
         <div className="flex items-center gap-2 flex-wrap">
           <Heart className="w-4 h-4 text-rose-500" />
-          <span className="text-sm font-bold text-[var(--cg-ink)]">Batalha de Alma</span>
+          <span className="text-sm font-bold text-[var(--cg-ink)]">Conto de Baixo</span>
           <select
             value={bossId}
             onChange={(e) => handleSelectBoss(e.target.value)}

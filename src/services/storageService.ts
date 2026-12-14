@@ -95,7 +95,7 @@ export {
 } from '../utils/assetUrlSanitizer';
 
 export function createWorkspaceStudioData(
-  defaultTab: 'photo' | 'film' = 'film'
+  defaultTab: 'inicio' | 'photo' | 'film' | 'sound' | 'vector' = 'inicio'
 ): StudioWorkspaceData {
   const base = createDefaultStudioData();
   return {
@@ -190,6 +190,7 @@ export function normalizeLoadedVault(rawInput: VaultDatabase): VaultDatabase {
     whiteboards: Array.isArray(raw.whiteboards) ? raw.whiteboards : [],
     standaloneTasks: Array.isArray(raw.standaloneTasks) ? raw.standaloneTasks : [],
     inboxItems: Array.isArray(raw.inboxItems) ? raw.inboxItems : [],
+    quickNotes: Array.isArray(raw.quickNotes) ? raw.quickNotes : [],
     crossLinks: Array.isArray(raw.crossLinks) ? raw.crossLinks : [],
     visualData: nextVisual,
     musicData: nextMusic,

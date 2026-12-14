@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useState,
   type CSSProperties,
   type ReactNode,
 } from 'react';
@@ -14,11 +15,15 @@ import {
   resolveElementMeta,
   type CustomElementOverride,
 } from '../utils/customizationLogic';
+import { mergeDefaultOrder, moveItemByStep } from '../utils/reorderLogic';
 import { resolveFontStack } from '../data/settingsDefaults';
 
 interface CustomizationContextValue {
   settings: AppSettings;
   showLegends: boolean;
+  reorderMode: boolean;
+  setReorderMode: (active: boolean) => void;
+  toggleReorderMode: () => void;
   getElementMeta: (
     id: string,
     defaults: { label: string; icon?: string; description?: string }
@@ -32,6 +37,13 @@ interface CustomizationContextValue {
   };
   orderItems: <T>(groupKey: string, items: T[], getId: (item: T) => string) => T[];
   reorderGroup: (groupKey: string, defaultIds: string[], srcId: string, targetId: string) => void;
+  moveItemInGroup: (
+    groupKey: string,
+    defaultIds: string[],
+    id: string,
+    direction: 'prev' | 'next'
+  ) => void;
+  resetGroupOrder: (groupKey: string) => void;
 }
 
 const CustomizationContext = createContext<CustomizationContextValue | null>(null);
@@ -49,6 +61,12 @@ export function CustomizationProvider({
   onUpdateSettings: (updater: (prev: AppSettings) => AppSettings) => void;
   children: ReactNode;
 }) {
+  const [reorderMode, setReorderMode] = useState(false);
+
+  const toggleReorderMode = useCallback(() => {
+    setReorderMode((v) => !v);
+  }, []);
+
   // Sync typography, spacing scale, density, and glass blur variables on :root
   useEffect(() => {
     const root = document.documentElement;
@@ -118,11 +136,7 @@ export function CustomizationProvider({
   const reorderGroup = useCallback(
     (groupKey: string, defaultIds: string[], srcId: string, targetId: string) => {
       onUpdateSettings((prev) => {
-        const current = prev.elementOrder?.[groupKey] ?? defaultIds;
-        const merged = [
-          ...current.filter((id) => defaultIds.includes(id)),
-          ...defaultIds.filter((id) => !current.includes(id)),
-        ];
+        const merged = mergeDefaultOrder(prev.elementOrder?.[groupKey], defaultIds);
         const nextOrder = reorderIdList(merged, srcId, targetId);
         return {
           ...prev,
@@ -136,15 +150,61 @@ export function CustomizationProvider({
     [onUpdateSettings]
   );
 
+  const moveItemInGroup = useCallback(
+    (groupKey: string, defaultIds: string[], id: string, direction: 'prev' | 'next') => {
+      onUpdateSettings((prev) => {
+        const merged = mergeDefaultOrder(prev.elementOrder?.[groupKey], defaultIds);
+        const nextOrder = moveItemByStep(merged, id, direction);
+        return {
+          ...prev,
+          elementOrder: {
+            ...(prev.elementOrder || {}),
+            [groupKey]: nextOrder,
+          },
+        };
+      });
+    },
+    [onUpdateSettings]
+  );
+
+  const resetGroupOrder = useCallback(
+    (groupKey: string) => {
+      onUpdateSettings((prev) => {
+        const nextMap = { ...(prev.elementOrder || {}) };
+        delete nextMap[groupKey];
+        return {
+          ...prev,
+          elementOrder: nextMap,
+        };
+      });
+    },
+    [onUpdateSettings]
+  );
+
   const value = useMemo<CustomizationContextValue>(
     () => ({
       settings,
       showLegends,
+      reorderMode,
+      setReorderMode,
+      toggleReorderMode,
       getElementMeta,
       orderItems,
       reorderGroup,
+      moveItemInGroup,
+      resetGroupOrder,
     }),
-    [settings, showLegends, getElementMeta, orderItems, reorderGroup]
+    [
+      settings,
+      showLegends,
+      reorderMode,
+      toggleReorderMode,
+      getElementMeta,
+      orderItems,
+      reorderGroup,
+      moveItemInGroup,
+      resetGroupOrder,
+    ]
   );
 
   return (

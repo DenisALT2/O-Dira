@@ -7,7 +7,6 @@ export type ThematicBackgroundContext =
   | 'worldbuilding'
   | 'personagens'
   | 'mapa_mental'
-  | 'historia_arg'
   | 'visual'
   | 'musico'
   | 'cinematico'
@@ -46,6 +45,61 @@ export const ThematicBackground = memo(function ThematicBackground({
     >
       <svg className="w-full h-full text-[var(--cg-ink)]" xmlns="http://www.w3.org/2000/svg">
         <defs>
+          {context === 'base' && (
+            /* Base & Início: tapeçaria unificada com os 6 módulos (Visual, Literário, Músico, Cinemático, Casual, Pontual) */
+            <pattern id={patternId} width="240" height="240" patternUnits="userSpaceOnUse">
+              {/* Visual: curva bezier + nós de âncora */}
+              <path d="M18 58 C34 18 66 18 82 58" fill="none" stroke="currentColor" strokeWidth="1" strokeDasharray="3 3" />
+              <circle cx="18" cy="58" r="2.2" fill="currentColor" />
+              <circle cx="82" cy="58" r="2.2" fill="currentColor" />
+              <path d="M46 34 H54 M50 30 V38" stroke="currentColor" strokeWidth="1.05" strokeLinecap="round" />
+
+              {/* Literário: livro aberto com pautas */}
+              <path d="M126 30 Q144 24 156 32 Q168 24 186 30 V66 Q168 60 156 68 Q144 60 126 66 Z" fill="none" stroke="currentColor" strokeWidth="1" strokeLinejoin="round" />
+              <line x1="156" y1="32" x2="156" y2="68" stroke="currentColor" strokeWidth="0.85" />
+              <path d="M133 42 H149 M133 50 H147 M163 42 H179 M163 50 H177" stroke="currentColor" strokeWidth="0.7" strokeLinecap="round" />
+
+              {/* Músico: colcheia dupla e disco de vinil */}
+              <circle cx="206" cy="116" r="18" fill="none" stroke="currentColor" strokeWidth="1" />
+              <circle cx="206" cy="116" r="11" fill="none" stroke="currentColor" strokeWidth="0.6" />
+              <circle cx="206" cy="116" r="3.5" fill="none" stroke="currentColor" strokeWidth="0.9" />
+              <circle cx="152" cy="126" r="3.2" fill="currentColor" />
+              <path d="M155.2 126 V106 L170 109.5 V122" fill="none" stroke="currentColor" strokeWidth="1.05" />
+              <circle cx="166.8" cy="122" r="3.2" fill="currentColor" />
+
+              {/* Cinemático: fotograma de película com perfurações */}
+              <rect x="22" y="102" width="66" height="44" rx="3.5" fill="none" stroke="currentColor" strokeWidth="1" />
+              <rect x="34" y="108" width="42" height="32" rx="1.5" fill="none" stroke="currentColor" strokeWidth="0.75" />
+              <rect x="25.5" y="108" width="5" height="6" rx="1" fill="none" stroke="currentColor" strokeWidth="0.75" />
+              <rect x="25.5" y="121" width="5" height="6" rx="1" fill="none" stroke="currentColor" strokeWidth="0.75" />
+              <rect x="25.5" y="134" width="5" height="6" rx="1" fill="none" stroke="currentColor" strokeWidth="0.75" />
+              <rect x="79.5" y="108" width="5" height="6" rx="1" fill="none" stroke="currentColor" strokeWidth="0.75" />
+              <rect x="79.5" y="121" width="5" height="6" rx="1" fill="none" stroke="currentColor" strokeWidth="0.75" />
+              <rect x="79.5" y="134" width="5" height="6" rx="1" fill="none" stroke="currentColor" strokeWidth="0.75" />
+
+              {/* Casual: controle arcade D-pad e dado */}
+              <rect x="36" y="180" width="46" height="24" rx="11" fill="none" stroke="currentColor" strokeWidth="1" />
+              <path d="M45 192 H55 M50 187 V197" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+              <circle cx="68" cy="189" r="1.8" fill="currentColor" />
+              <circle cx="73" cy="194" r="1.8" fill="currentColor" />
+              <rect x="108" y="178" width="22" height="22" rx="5" fill="none" stroke="currentColor" strokeWidth="0.95" />
+              <circle cx="114.5" cy="184.5" r="1.5" fill="currentColor" />
+              <circle cx="119" cy="189" r="1.5" fill="currentColor" />
+              <circle cx="123.5" cy="193.5" r="1.5" fill="currentColor" />
+
+              {/* Pontual: relógio minimalista com ponteiros */}
+              <circle cx="186" cy="188" r="20" fill="none" stroke="currentColor" strokeWidth="1" />
+              <path d="M186 176 V188 L195 193" fill="none" stroke="currentColor" strokeWidth="1.15" strokeLinecap="round" />
+              <circle cx="186" cy="188" r="1.6" fill="currentColor" />
+
+              {/* Pontos sutis de constelação conectando os motivos */}
+              <circle cx="106" cy="48" r="1.3" fill="currentColor" />
+              <circle cx="116" cy="116" r="1.3" fill="currentColor" />
+              <circle cx="212" cy="48" r="1.3" fill="currentColor" />
+              <circle cx="152" cy="188" r="1.3" fill="currentColor" />
+            </pattern>
+          )}
+
           {context === 'biblioteca' && (
             /* Biblioteca: estante com arcos */
             <pattern id={patternId} width="120" height="120" patternUnits="userSpaceOnUse">
@@ -82,21 +136,25 @@ export const ThematicBackground = memo(function ThematicBackground({
           )}
 
           {context === 'personagens' && (
-            /* Personagens: molduras */
-            <pattern id={patternId} width="136" height="156" patternUnits="userSpaceOnUse">
-              <rect x="18" y="16" width="100" height="124" rx="12" fill="none" stroke="currentColor" strokeWidth="1.1" />
-              <rect x="26" y="24" width="84" height="108" rx="8" fill="none" stroke="currentColor" strokeWidth="0.7" strokeDasharray="5 4" />
-              <circle cx="68" cy="64" r="14" fill="none" stroke="currentColor" strokeWidth="1" />
-              <path d="M44 108 C44 92 92 92 92 108" fill="none" stroke="currentColor" strokeWidth="1" />
+            /* Personagens: molduras de retrato com ornamentos de canto */
+            <pattern id={patternId} width="144" height="164" patternUnits="userSpaceOnUse">
+              <rect x="20" y="16" width="104" height="132" rx="14" fill="none" stroke="currentColor" strokeWidth="1.1" />
+              <rect x="28" y="24" width="88" height="116" rx="9" fill="none" stroke="currentColor" strokeWidth="0.65" strokeDasharray="5 4" />
+              <circle cx="72" cy="64" r="15" fill="none" stroke="currentColor" strokeWidth="1" />
+              <path d="M46 112 C46 92 98 92 98 112" fill="none" stroke="currentColor" strokeWidth="1" />
+              <path d="M72 34 L75 40 L72 46 L69 40 Z" fill="none" stroke="currentColor" strokeWidth="0.8" />
             </pattern>
           )}
 
           {context === 'visual' && (
-            /* Visual: grade de projeto */
-            <pattern id={patternId} width="96" height="96" patternUnits="userSpaceOnUse">
-              <path d="M96 0 H0 V96" fill="none" stroke="currentColor" strokeWidth="1" />
-              <path d="M24 0 V96 M48 0 V96 M72 0 V96 M0 24 H96 M0 48 H96 M0 72 H96" fill="none" stroke="currentColor" strokeWidth="0.45" />
-              <path d="M44 48 H52 M48 44 V52" stroke="currentColor" strokeWidth="1.2" />
+            /* Visual: grade vetorial de ateliê com curvas bezier e retículas */
+            <pattern id={patternId} width="120" height="120" patternUnits="userSpaceOnUse">
+              <path d="M120 0 H0 V120" fill="none" stroke="currentColor" strokeWidth="0.9" />
+              <path d="M30 0 V120 M60 0 V120 M90 0 V120 M0 30 H120 M0 60 H120 M0 90 H120" fill="none" stroke="currentColor" strokeWidth="0.4" />
+              <path d="M24 88 C42 36 78 36 96 88" fill="none" stroke="currentColor" strokeWidth="0.85" strokeDasharray="3 3" />
+              <circle cx="24" cy="88" r="2.2" fill="currentColor" />
+              <circle cx="96" cy="88" r="2.2" fill="currentColor" />
+              <path d="M56 60 H64 M60 56 V64" stroke="currentColor" strokeWidth="1.2" />
             </pattern>
           )}
 
@@ -133,29 +191,21 @@ export const ThematicBackground = memo(function ThematicBackground({
           )}
 
           {context === 'casual' && (
-            /* Casual: ícones arcade/tabuleiro */
-            <pattern id={patternId} width="144" height="144" patternUnits="userSpaceOnUse">
-              <path d="M28 42 H48 M38 32 V52" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-              <circle cx="62" cy="38" r="3" fill="currentColor" />
-              <circle cx="70" cy="46" r="3" fill="currentColor" />
-              <rect x="92" y="24" width="28" height="28" rx="6" fill="none" stroke="currentColor" strokeWidth="1.1" />
-              <circle cx="100" cy="32" r="2" fill="currentColor" />
-              <circle cx="112" cy="44" r="2" fill="currentColor" />
-              <circle cx="106" cy="38" r="2" fill="currentColor" />
-              <path d="M36 108 L46 88 L56 108 Z M94 94 H118 V118 H94 Z" fill="none" stroke="currentColor" strokeWidth="1" />
+            /* Casual: ícones arcade/tabuleiro estilizados */
+            <pattern id={patternId} width="152" height="152" patternUnits="userSpaceOnUse">
+              <rect x="20" y="28" width="58" height="32" rx="14" fill="none" stroke="currentColor" strokeWidth="1.05" />
+              <path d="M31 44 H43 M37 38 V50" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              <circle cx="59" cy="40" r="2.4" fill="currentColor" />
+              <circle cx="66" cy="46" r="2.4" fill="currentColor" />
+              <rect x="98" y="24" width="30" height="30" rx="7" fill="none" stroke="currentColor" strokeWidth="1.1" />
+              <circle cx="107" cy="33" r="2" fill="currentColor" />
+              <circle cx="119" cy="45" r="2" fill="currentColor" />
+              <circle cx="113" cy="39" r="2" fill="currentColor" />
+              <path d="M34 114 L46 92 L58 114 Z" fill="none" stroke="currentColor" strokeWidth="1.05" />
+              <polygon points="112,92 117,103 129,104 120,112 122,124 112,118 102,124 104,112 95,104 107,103" fill="none" stroke="currentColor" strokeWidth="0.95" />
             </pattern>
           )}
 
-          {context === 'base' && (
-            /* Base / Início: grade Bento & bússola */
-            <pattern id={patternId} width="144" height="144" patternUnits="userSpaceOnUse">
-              <rect x="14" y="14" width="52" height="52" rx="10" fill="none" stroke="currentColor" strokeWidth="1" />
-              <rect x="78" y="14" width="52" height="24" rx="7" fill="none" stroke="currentColor" strokeWidth="0.9" />
-              <rect x="78" y="46" width="52" height="20" rx="7" fill="none" stroke="currentColor" strokeWidth="0.9" />
-              <rect x="14" y="78" width="116" height="52" rx="10" fill="none" stroke="currentColor" strokeWidth="0.9" strokeDasharray="4 4" />
-              <circle cx="40" cy="40" r="8" fill="none" stroke="currentColor" strokeWidth="1" />
-            </pattern>
-          )}
 
           {context === 'mapa_mental' && (
             /* Mapa Mental: nós conectados em constelação */

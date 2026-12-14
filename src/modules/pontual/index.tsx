@@ -39,7 +39,6 @@ export interface PontualModuleViewProps {
   onSelectProfessorId: (id: string | null) => void;
   onSelectStudyDocId: (id: string | null) => void;
   onCreateStudyDocForSubject: (subject: string, profId?: string) => void;
-  onExportBlackboardToGallery?: (name: string, blob: Blob) => Promise<void>;
   onNotify?: (msg: string) => void;
 }
 
@@ -56,7 +55,6 @@ export function PontualModuleView({
   onSelectProfessorId,
   onSelectStudyDocId,
   onCreateStudyDocForSubject,
-  onExportBlackboardToGallery,
   onNotify,
 }: PontualModuleViewProps) {
   return (
@@ -125,7 +123,6 @@ export function PontualModuleView({
             onCreateStudyDocForSubject(prof.subject || prof.name, prof.id)
           }
           onOpenCalendar={() => onChangeCalendarSection('cal_agenda')}
-          onExportBlackboardToGallery={onExportBlackboardToGallery}
           onNotify={onNotify}
         />
       )}

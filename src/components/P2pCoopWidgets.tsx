@@ -255,13 +255,18 @@ export function ListenPartyBar({ displayName }: { displayName: string }) {
 
   return (
     <div className="inline-flex items-center gap-1.5">
-      <AccessibleTooltip content="Listen Party P2P: Ouvir Juntos em tempo real" side="bottom">
+      <AccessibleTooltip
+        content="Sincronize a Vitrola em tempo real com amigos via P2P para ouvir os mesmos vinis juntos"
+        side="bottom"
+      >
         <button
           type="button"
           onClick={() => {
             playUiSound('click');
             setOpen((v) => !v);
           }}
+          aria-expanded={open}
+          aria-label="Abrir ou fechar Listen Party Ouvir Juntos"
           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
             activeCode
               ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
@@ -278,32 +283,44 @@ export function ListenPartyBar({ displayName }: { displayName: string }) {
           {activeCode ? (
             <>
               <span className="font-mono text-[10px] text-emerald-400">{activeCode}</span>
-              <button
-                type="button"
-                onClick={leave}
-                className="text-[10px] text-rose-400 hover:underline ml-1"
-              >
-                Sair
-              </button>
+              <AccessibleTooltip content="Desconectar desta sessão de escuta compartilhada" side="bottom">
+                <button
+                  type="button"
+                  onClick={leave}
+                  aria-label="Sair da sala Ouvir Juntos"
+                  className="text-[10px] text-rose-400 hover:underline ml-1"
+                >
+                  Sair
+                </button>
+              </AccessibleTooltip>
             </>
           ) : (
             <>
-              <input
-                type="text"
-                value={codeInput}
-                onChange={(e) => setCodeInput(e.target.value)}
-                placeholder="LISTEN-..."
-                className="w-24 px-1.5 py-0.5 rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[10px] font-mono"
-              />
-              <button
-                type="button"
-                onClick={() =>
-                  void join(codeInput || createP2pRoomCode('listen'), !codeInput.trim())
-                }
-                className="px-2 py-0.5 rounded bg-[var(--cg-accent)] text-white text-[10px] font-semibold"
+              <AccessibleTooltip content="Cole o código de uma sala existente ou deixe vazio para gerar um código novo" side="bottom">
+                <input
+                  type="text"
+                  value={codeInput}
+                  onChange={(e) => setCodeInput(e.target.value)}
+                  placeholder="LISTEN-..."
+                  aria-label="Código da sala Ouvir Juntos"
+                  className="w-24 px-1.5 py-0.5 rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[10px] font-mono"
+                />
+              </AccessibleTooltip>
+              <AccessibleTooltip
+                content={codeInput.trim() ? 'Entrar na sala usando o código digitado' : 'Criar nova sala P2P e gerar código de convite'}
+                side="bottom"
               >
-                {codeInput.trim() ? 'Entrar' : 'Criar'}
-              </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void join(codeInput || createP2pRoomCode('listen'), !codeInput.trim())
+                  }
+                  aria-label={codeInput.trim() ? 'Entrar na sala Ouvir Juntos' : 'Criar sala Ouvir Juntos'}
+                  className="px-2 py-0.5 rounded bg-[var(--cg-accent)] text-white text-[10px] font-semibold"
+                >
+                  {codeInput.trim() ? 'Entrar' : 'Criar'}
+                </button>
+              </AccessibleTooltip>
             </>
           )}
         </div>

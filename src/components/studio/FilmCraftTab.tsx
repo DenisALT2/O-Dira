@@ -2550,13 +2550,15 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
       {/* Main Column: Preview + Transport + Multi-row Timeline */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
         {/* Clean Mode Switch: Edição Ágil | Motion & VFX */}
-        <div className="px-3 py-1.5 border-b border-[var(--cg-border)] bg-[#0E1219] flex items-center justify-between gap-2 shrink-0 text-xs">
-          <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#161C27] border border-[var(--cg-border)]">
+        <div className="px-2.5 sm:px-3 py-1.5 min-h-11 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0 text-xs">
+          <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--border-subtle)] max-w-full overflow-x-auto no-scrollbar">
             <button
               type="button"
               onClick={() => setVfxMode(false)}
-              className={`px-2.5 py-1 rounded-md font-medium ${
-                !vfxMode ? 'bg-[var(--cg-accent)] text-white' : 'text-[var(--cg-ink-muted)] hover:text-white'
+              className={`px-2.5 py-1.5 rounded-md font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                !vfxMode
+                  ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] shadow-xs'
+                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--hover-tint)]'
               }`}
             >
               Edição &amp; Timeline
@@ -2564,14 +2566,16 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
             <button
               type="button"
               onClick={() => setVfxMode(true)}
-              className={`px-2.5 py-1 rounded-md font-medium ${
-                vfxMode ? 'bg-[var(--cg-accent)] text-white' : 'text-[var(--cg-ink-muted)] hover:text-white'
+              className={`px-2.5 py-1.5 rounded-md font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                vfxMode
+                  ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] shadow-xs'
+                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--hover-tint)]'
               }`}
             >
-              Motion &amp; VFX (2.5D / Keyframes)
+              Motion &amp; VFX<span className="hidden sm:inline"> (2.5D / Keyframes)</span>
             </button>
           </div>
-          <span className="font-mono text-[10px] text-[var(--cg-ink-muted)] tabular-nums">
+          <span className="hidden sm:inline font-mono text-[11px] text-[var(--cg-ink-muted)] tabular-nums">
             {project.width}×{project.height}
           </span>
         </div>
@@ -2625,7 +2629,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
           onContextMenu={(e) => {
             if (previewClip) openClipContextMenu(e, previewClip);
           }}
-          className="flex-1 flex items-center justify-center p-3 sm:p-4 min-h-0 overflow-hidden relative"
+          className="flex-1 min-h-[160px] flex items-center justify-center p-2.5 sm:p-4 overflow-hidden relative"
         >
           {/* Inline SVG filter for live chromatic aberration on preview stage */}
           <svg className="absolute w-0 h-0 pointer-events-none" aria-hidden="true">
@@ -2659,11 +2663,12 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
 
           <div
             ref={previewStageRef}
-            className="relative max-w-full max-h-full rounded-xl overflow-hidden border border-white/12 shadow-2xl flex items-center justify-center bg-black"
+            className="relative max-w-full max-h-[210px] sm:max-h-[360px] lg:max-h-[420px] rounded-xl overflow-hidden border border-white/12 shadow-2xl flex items-center justify-center bg-black"
             style={{
               aspectRatio: `${project.width} / ${project.height}`,
-              height: '100%',
-              maxHeight: '420px',
+              ...(project.height >= project.width
+                ? { height: '100%', width: 'auto' }
+                : { width: 'min(100%, 740px)', height: 'auto' }),
             }}
           >
             {!previewClip ? (
@@ -2917,14 +2922,14 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
         </div>
 
         {/* Transport & Quick Edit Bar */}
-        <div className="px-3 py-2 border-t border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-1">
+        <div className="px-2 sm:px-3 py-1.5 border-t border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar max-w-full py-0.5">
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
               title="Adicionar vídeo ou imagem"
               aria-label="Adicionar mídia"
-              className="p-2 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] hover:border-[var(--cg-accent)]"
+              className="p-2 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] shrink-0"
             >
               <ImagePlus className="w-4 h-4" />
             </button>
@@ -2933,11 +2938,11 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
               onClick={addTitleCard}
               title="Cartão de título"
               aria-label="Cartão de título"
-              className="p-2 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] hover:border-[var(--cg-accent)]"
+              className="p-2 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] shrink-0"
             >
               <Type className="w-4 h-4" />
             </button>
-            <div className="w-px h-5 bg-[var(--cg-border)] mx-0.5" />
+            <div className="w-px h-5 bg-[var(--cg-border)] mx-0.5 shrink-0" />
 
             {/* Razor / Blade Mode Toggle (Shortcut B) */}
             <button
@@ -2952,7 +2957,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
               title="Ferramenta Lâmina — clique no clipe para cortar (B)"
               aria-label="Ferramenta Lâmina"
               aria-pressed={razorMode}
-              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border text-[11px] font-medium transition-colors ${
+              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border text-[11px] font-medium transition-colors shrink-0 ${
                 razorMode
                   ? 'border-[#F43F5E] bg-[#F43F5E]/20 text-[#FDA4AF]'
                   : 'border-[var(--cg-border)] bg-[#0E1116] text-[var(--cg-ink-muted)] hover:text-white'
@@ -2970,7 +2975,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
               title={snapEnabled ? 'Ímã Magnético ativo (Snapping)' : 'Ímã Magnético desativado'}
               aria-label="Ímã Magnético"
               aria-pressed={snapEnabled}
-              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border text-[11px] font-medium transition-colors ${
+              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border text-[11px] font-medium transition-colors shrink-0 ${
                 snapEnabled
                   ? 'border-[#F59E0B]/70 bg-[#F59E0B]/15 text-[#FCD34D]'
                   : 'border-[var(--cg-border)] bg-[#0E1116] text-[var(--cg-ink-muted)] hover:text-white'
@@ -2987,7 +2992,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
               title="Mostrar/ocultar controles transformáveis no canvas"
               aria-label="Controles no canvas"
               aria-pressed={showTransformOverlay}
-              className={`p-2 rounded-lg border transition-colors ${
+              className={`p-2 rounded-lg border transition-colors shrink-0 ${
                 showTransformOverlay
                   ? 'border-[#38BDF8]/60 bg-[#38BDF8]/15 text-[#7DD3FC]'
                   : 'border-transparent text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.05]'
@@ -3002,9 +3007,9 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
               onClick={() => splitAtPlayheadOrMid(selectedClip)}
               title="Dividir no cursor (S)"
               aria-label="Dividir clipe no cursor"
-              className="hidden sm:inline-flex px-2 py-1.5 rounded-lg text-[11px] font-mono text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.05] disabled:opacity-30"
+              className="inline-flex px-2 py-1.5 rounded-lg text-[11px] font-mono text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.05] disabled:opacity-30 whitespace-nowrap shrink-0"
             >
-              Cortar (S)
+              Cortar<span className="hidden sm:inline">&nbsp;(S)</span>
             </button>
             <button
               type="button"
@@ -3012,7 +3017,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
               onClick={() => selectedClip && duplicateClip(selectedClip)}
               title="Duplicar (Ctrl+D)"
               aria-label="Duplicar clipe"
-              className="hidden md:inline-flex p-2 rounded-lg text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.05] disabled:opacity-30"
+              className="inline-flex p-2 rounded-lg text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.05] disabled:opacity-30 shrink-0"
             >
               <Copy className="w-3.5 h-3.5" />
             </button>
@@ -3022,18 +3027,18 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
               onClick={() => selectedClip && void removeClip(selectedClip)}
               title="Remover (Del)"
               aria-label="Remover clipe"
-              className="p-2 rounded-lg text-[var(--cg-ink-muted)] hover:text-[#FCA5A5] disabled:opacity-30"
+              className="p-2 rounded-lg text-[var(--cg-ink-muted)] hover:text-[#FCA5A5] disabled:opacity-30 shrink-0"
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
-            <div className="hidden sm:block w-px h-5 bg-[var(--cg-border)] mx-0.5" />
+            <div className="w-px h-5 bg-[var(--cg-border)] mx-0.5 shrink-0" />
             <button
               type="button"
               disabled={history.length === 0}
               onClick={undo}
               title="Desfazer (Ctrl+Z)"
               aria-label="Desfazer"
-              className="hidden sm:inline-flex p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-white disabled:opacity-30"
+              className="inline-flex p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-white disabled:opacity-30 shrink-0"
             >
               <Undo2 className="w-3.5 h-3.5" />
             </button>
@@ -3043,7 +3048,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
               onClick={redo}
               title="Refazer (Ctrl+Shift+Z)"
               aria-label="Refazer"
-              className="hidden sm:inline-flex p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-white disabled:opacity-30"
+              className="inline-flex p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-white disabled:opacity-30 shrink-0"
             >
               <Redo2 className="w-3.5 h-3.5" />
             </button>
@@ -3060,7 +3065,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
               }}
               title="Início (Home)"
               aria-label="Ir ao início"
-              className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-white disabled:opacity-30"
+              className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--hover-tint)] disabled:opacity-30 cursor-pointer transition-colors"
             >
               <SkipBack className="w-3.5 h-3.5" />
             </button>
@@ -3070,7 +3075,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
               onClick={() => setPlaying((v) => !v)}
               title={playing ? 'Pausar (Espaço)' : 'Reproduzir (Espaço)'}
               aria-label={playing ? 'Pausar' : 'Reproduzir'}
-              className="w-9 h-9 rounded-xl bg-[var(--cg-accent)] text-white flex items-center justify-center disabled:opacity-40"
+              className="w-9 h-9 rounded-xl bg-[var(--accent-primary)] text-[var(--accent-contrast)] flex items-center justify-center shadow-sm hover:brightness-110 active:scale-[0.96] transition-all cursor-pointer disabled:opacity-40"
             >
               {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
             </button>
@@ -3083,11 +3088,11 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
               }}
               title="Fim (End)"
               aria-label="Ir ao fim"
-              className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-white disabled:opacity-30"
+              className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--hover-tint)] disabled:opacity-30 cursor-pointer transition-colors"
             >
               <SkipForward className="w-3.5 h-3.5" />
             </button>
-            <span className="ml-1 text-[11px] font-mono tabular-nums text-[var(--cg-ink)]">
+            <span className="ml-1.5 px-2 py-0.5 rounded-md bg-[var(--cg-surface-soft)] border border-[var(--border-subtle)] text-[11px] font-mono tabular-nums text-[var(--cg-ink)]">
               {formatTimecode(playhead)}
               <span className="text-[var(--cg-ink-muted)]"> / {formatTimecode(totalDuration)}</span>
             </span>
@@ -3140,7 +3145,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
               aria-label="Legenda fixa"
               className="hidden xl:block w-32 px-2 py-1 text-xs rounded-lg bg-[#0E1116] border border-[var(--cg-border)]"
             />
-            <div className="hidden md:flex items-center gap-0.5 px-1 py-0.5 rounded-lg bg-[#0E1116] border border-[var(--cg-border)]">
+            <div className="flex items-center gap-0.5 px-1 py-0.5 rounded-lg bg-[#0E1116] border border-[var(--cg-border)]">
               <button
                 type="button"
                 onClick={() => setPxPerSec((z) => Math.max(24, z - 12))}
@@ -3192,14 +3197,14 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
               setPxPerSec((z) => Math.max(24, Math.min(140, Math.round(z - e.deltaY * 0.15))));
             }
           }}
-          className="h-40 border-t border-[var(--cg-border)] bg-[#0D1016] overflow-x-auto overflow-y-hidden relative shrink-0"
+          className="h-36 sm:h-40 border-t border-[var(--cg-border)] bg-[#0D1016] overflow-x-auto overflow-y-hidden touch-pan-x relative shrink-0"
         >
           <div className="relative h-full px-4" style={{ width: `${rulerWidth + 32}px` }}>
             {/* Time Ruler (click/drag to scrub) */}
             <div
               onPointerDown={handleRulerPointerDown}
               onPointerMove={handleRulerPointerMove}
-              className="h-7 border-b border-[var(--cg-border)] relative cursor-ew-resize"
+              className="h-7 border-b border-zinc-700/80 bg-[#121620] -mx-4 px-4 relative cursor-ew-resize touch-none"
               role="slider"
               aria-label="Linha do tempo"
               aria-valuemin={0}
@@ -3212,16 +3217,16 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
                 return (
                   <div
                     key={t}
-                    style={{ left: `${t * pxPerSec}px` }}
+                    style={{ left: `${16 + t * pxPerSec}px` }}
                     className="absolute bottom-0 flex flex-col items-start pointer-events-none"
                   >
                     {isMajor && (
-                      <span className="text-[9px] font-mono text-[#64748B] pl-1 leading-none mb-0.5 tabular-nums">
+                      <span className="text-[9.5px] font-mono font-semibold text-zinc-300 pl-1 leading-none mb-0.5 tabular-nums">
                         {t}s
                       </span>
                     )}
                     <div
-                      className={`w-px ${isMajor ? 'h-2.5 bg-[#475569]' : 'h-1.5 bg-[#2A3342]'}`}
+                      className={`w-px ${isMajor ? 'h-3 bg-zinc-400/80' : 'h-1.5 bg-zinc-700'}`}
                     />
                   </div>
                 );
@@ -3229,7 +3234,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
             </div>
 
             {/* Video / Media Track */}
-            <div className="relative h-16 mt-2.5 flex items-center">
+            <div className="relative h-16 mt-2.5 flex items-center rounded-lg bg-[#11151E] border border-zinc-800/70 px-0.5">
               {spans.map(({ clip: c, start, effectiveDuration }) => {
                 const widthPx = Math.max(44, effectiveDuration * pxPerSec);
                 const active = selectedClip?.id === c.id;
@@ -3455,9 +3460,9 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
             {/* Vertical Playhead Line bounded cleanly across Ruler & Tracks */}
             <div
               style={{ left: `${16 + playhead * pxPerSec}px` }}
-              className="absolute top-0 h-[138px] w-0.5 bg-[#60A5FA] z-20 pointer-events-none rounded-b"
+              className="absolute top-0 h-[142px] w-[2px] bg-[var(--accent-primary)] shadow-[0_0_8px_rgba(96,165,250,0.8)] z-20 pointer-events-none rounded-b"
             >
-              <div className="w-2.5 h-2.5 -ml-[4px] bg-[#60A5FA] rotate-45 mt-0.5 rounded-[1px]" />
+              <div className="w-3 h-3 -ml-[5px] bg-[var(--accent-primary)] rotate-45 -mt-0.5 rounded-[1.5px] ring-1 ring-white/50 shadow" />
             </div>
           </div>
         </div>
@@ -3466,22 +3471,33 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
       </div>
 
       {/* Desktop Clip Inspector */}
-      <CollapsibleInspectorPanel title="Inspetor de Vídeo" side="right" widthClass="w-64" storageKey="odira_panel_film"><div className="p-3.5">
-        {inspectorBody}
-      </div></CollapsibleInspectorPanel>
+      <CollapsibleInspectorPanel
+        title="Inspetor de Vídeo"
+        side="right"
+        widthClass="w-64"
+        storageKey="odira_panel_film"
+        hideMobileTrigger={!vfxMode}
+      >
+        <div className="p-3.5">{inspectorBody}</div>
+      </CollapsibleInspectorPanel>
 
       {/* Mobile / Tablet Slide-up Clip Inspector */}
       {inspectorOpen && (
         <div
-          className="lg:hidden fixed inset-0 z-40 bg-black/50 flex items-end"
+          className="lg:hidden fixed inset-0 z-40 bg-black/55 backdrop-blur-xs flex items-end"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setInspectorOpen(false);
           }}
         >
-          <div className="w-full max-h-[75vh] overflow-y-auto bg-[var(--cg-surface)] border-t border-[var(--cg-border)] rounded-t-2xl p-4 space-y-3">
+          <div className="odira-sheet-enter w-full max-h-[78vh] overflow-y-auto bg-[var(--bg-surface-elevated)] border-t border-[var(--border-subtle)] rounded-t-2xl p-4 pb-24 space-y-3 shadow-[var(--shadow-elevated)]">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold">Clipe</span>
-              <button type="button" onClick={() => setInspectorOpen(false)} aria-label="Fechar">
+              <span className="text-xs font-semibold text-[var(--cg-ink)]">Ajustes do Clipe</span>
+              <button
+                type="button"
+                onClick={() => setInspectorOpen(false)}
+                aria-label="Fechar"
+                className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl text-[var(--cg-ink-muted)] hover:bg-[var(--hover-tint)] hover:text-[var(--cg-ink)]"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>

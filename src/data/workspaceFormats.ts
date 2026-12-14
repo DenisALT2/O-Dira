@@ -1,12 +1,12 @@
 import {
   BookOpen,
-  CalendarDays,
-  Clapperboard,
+  Calendar,
   Compass,
-  Gamepad2,
+  Film,
+  Gamepad,
   Home,
   Layers,
-  Music2,
+  Music,
   Palette,
   Sparkles,
   type LucideIcon,
@@ -27,29 +27,29 @@ export const ART_MODULES: ArtModuleMeta[] = [
   {
     id: 'base',
     label: 'Início',
-    subtitle: 'Painel Bento · Vitrola · Atalhos · Visão Geral',
+    subtitle: 'Painel Modular · Widgets · Visão Geral',
     description:
-      'Tela inicial modular estilo Bento conectada a todos os módulos do seu Espaço.',
+      'Tela inicial modular conectada aos módulos ativos do seu espaço.',
     icon: Home,
     iconName: 'home',
-    accentColor: '#F59E0B',
+    accentColor: '#FFFFFF',
   },
   {
     id: 'visual',
     label: 'Visual',
     subtitle: 'Galeria · MoodBoard · Novo · Edição · 3D',
     description:
-      'Quadro branco estilo Milanote, pintura em pixel ou vetor, criador de personagens e estúdio 3D com manequim articulado.',
+      'Quadro branco, pintura em pixel ou vetor, criador de personagens e estúdio 3D com manequim articulado.',
     icon: Palette,
     iconName: 'palette',
-    accentColor: '#60A5FA',
+    accentColor: '#EF4444',
   },
   {
     id: 'literario',
     label: 'Literário',
     subtitle: 'Biblioteca · Documentos · Worldbuilding · Personagens · Mapa Mental',
     description:
-      'Estante de livros com conversor automático para PDF, editor em prosa para livros, construção de mundo, fichas de personagens e mapa mental.',
+      'Estante de livros com leitura em PDF, editor em prosa para livros, construção de mundo, fichas de personagens e mapa mental.',
     icon: BookOpen,
     iconName: 'book-open',
     accentColor: '#F59E0B',
@@ -60,7 +60,7 @@ export const ART_MODULES: ArtModuleMeta[] = [
     subtitle: 'Estúdio · SFX · Álbuns Vinil',
     description:
       'Estúdio de áudio (DAW, Piano-Roll e Sequenciador), banco de SFX em pastas com ícones e vitrola de álbuns em disco de vinil.',
-    icon: Music2,
+    icon: Music,
     iconName: 'music',
     accentColor: '#34D399',
   },
@@ -70,17 +70,17 @@ export const ART_MODULES: ArtModuleMeta[] = [
     subtitle: 'Timeline · Efeitos · Keyframes · WebM',
     description:
       'Editor integrado de vídeo, animações por keyframes, efeitos visuais, legendas, transições e mixagem de áudio.',
-    icon: Clapperboard,
+    icon: Film,
     iconName: 'film',
     accentColor: '#F472B6',
   },
   {
     id: 'casual',
     label: 'Casual',
-    subtitle: 'Arkanyamon · Pocket Routes · Portaria D.D.D.',
+    subtitle: 'Arkanyamon · Poké Sabor · Três Batidinhas Na Porta',
     description:
-      'Jogos completos com UI limpa para pausas criativas ou desafios pelo Chat: Portaria D.D.D., Pocket Routes, Fogo & Água, Arkanyamon, Xadrez, Snake, Dino Run, Jogo da Velha, Memória, FNAF, Campo Minado, O-DIRÃ Funkin\' e Batalha de Alma.',
-    icon: Gamepad2,
+      'Jogos completos com UI limpa para pausas criativas ou desafios pelo Chat.',
+    icon: Gamepad,
     iconName: 'gamepad-2',
     accentColor: '#A78BFA',
   },
@@ -90,7 +90,7 @@ export const ART_MODULES: ArtModuleMeta[] = [
     subtitle: 'Hoje · Calendário · Afazeres · Estudos',
     description:
       'Rotina diária, agenda, tarefas e hub de estudos completo com horários, professores, materiais e lousa.',
-    icon: CalendarDays,
+    icon: Calendar,
     iconName: 'calendar',
     accentColor: '#38BDF8',
   },
@@ -104,6 +104,15 @@ export function getArtModuleMeta(id: ArtModuleId): ArtModuleMeta {
   return ART_MODULE_MAP[id] || ART_MODULES[0];
 }
 
+/**
+ * Contrast-safe CSS color value for a module.
+ * Início uses pure white on dark themes and deep slate on light themes via CSS token.
+ */
+export function getModuleAccentCss(id: ArtModuleId): string {
+  if (id === 'base') return 'var(--odira-mod-base-color, #FFFFFF)';
+  return getArtModuleMeta(id).accentColor;
+}
+
 export function resolveAutoSpaceIcon(modules: ArtModuleId[]): string {
   if (modules.length === 0) return 'compass';
   if (modules.length === 1) return getArtModuleMeta(modules[0]).iconName;
@@ -113,43 +122,45 @@ export function resolveAutoSpaceIcon(modules: ArtModuleId[]): string {
 }
 
 export function getUniverseModules(u?: Pick<Universe, 'kind' | 'modules'> | null): ArtModuleId[] {
-  let list: ArtModuleId[] = [];
   if (u?.modules && Array.isArray(u.modules) && u.modules.length > 0) {
     const valid = u.modules.filter((m): m is ArtModuleId => m in ART_MODULE_MAP);
-    if (valid.length > 0) list = valid;
+    if (valid.length > 0) return valid;
   }
-  if (list.length === 0) {
-    switch (u?.kind) {
-      case 'visual':
-        list = ['visual'];
-        break;
-      case 'literario':
-      case 'universo':
-        list = ['literario'];
-        break;
-      case 'musico':
-        list = ['musico'];
-        break;
-      case 'cinematico':
-        list = ['cinematico'];
-        break;
-      case 'casual':
-        list = ['casual'];
-        break;
-      case 'pontual':
-      case 'calendario':
-        list = ['pontual'];
-        break;
-      case 'arquivo':
-        list = ['visual', 'literario'];
-        break;
-      case 'arte':
-        list = ['visual', 'musico', 'cinematico'];
-        break;
-      default:
-        list = ['visual'];
-        break;
-    }
+
+  let list: ArtModuleId[] = [];
+  switch (u?.kind) {
+    case 'base':
+      list = ['base'];
+      break;
+    case 'visual':
+      list = ['visual'];
+      break;
+    case 'literario':
+    case 'universo':
+      list = ['literario'];
+      break;
+    case 'musico':
+      list = ['musico'];
+      break;
+    case 'cinematico':
+      list = ['cinematico'];
+      break;
+    case 'casual':
+      list = ['casual'];
+      break;
+    case 'pontual':
+    case 'calendario':
+      list = ['pontual'];
+      break;
+    case 'arquivo':
+      list = ['visual', 'literario'];
+      break;
+    case 'arte':
+      list = ['visual', 'musico', 'cinematico'];
+      break;
+    default:
+      list = ['visual'];
+      break;
   }
   return list.includes('base') ? list : ['base', ...list];
 }
@@ -198,7 +209,7 @@ export const WORKSPACE_FORMATS: WorkspaceFormatMeta[] = [
     label: 'Pontual',
     title: 'Calendário e Estudos',
     placeholder: 'Período (opcional)',
-    icon: CalendarDays,
+    icon: Calendar,
   },
   {
     kind: 'arte',

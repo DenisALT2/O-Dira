@@ -825,37 +825,116 @@ export function SnakeGamePanel({
         ctx.restore();
       }
 
-      // Draw Special Power-up (Ghost / Magnet / Laser)
+      // Draw Special Power-up (Ghost / Magnet / Laser) with crisp Canvas 2D vector icons
       if (powerup) {
         const px = powerup.x * CELL + CELL / 2;
         const py = powerup.y * CELL + CELL / 2;
         const pColor = powerup.kind === 'ghost' ? '#38BDF8' : powerup.kind === 'magnet' ? '#E879F9' : '#FB923C';
-        const pIcon = powerup.kind === 'ghost' ? '👻' : powerup.kind === 'magnet' ? '🧲' : '⚡';
+        const pPulse = 1 + Math.sin(now / 140) * 0.08;
         ctx.save();
-        ctx.fillStyle = `${pColor}33`;
+        ctx.translate(px, py);
+        ctx.scale(pPulse, pPulse);
+
+        // Glowing badge disc
+        const badgeGrad = ctx.createRadialGradient(-2, -2, 1, 0, 0, 11);
+        badgeGrad.addColorStop(0, `${pColor}55`);
+        badgeGrad.addColorStop(1, '#0F172ACC');
+        ctx.fillStyle = badgeGrad;
         ctx.strokeStyle = pColor;
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(px, py, 10, 0, Math.PI * 2);
+        ctx.arc(0, 0, 10.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        ctx.font = '12px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(pIcon, px, py + 1);
+
+        if (powerup.kind === 'ghost') {
+          // Spectral ghost silhouette
+          ctx.fillStyle = '#E0F2FE';
+          ctx.beginPath();
+          ctx.arc(0, -1.5, 5, Math.PI, 0, false);
+          ctx.lineTo(5, 5.5);
+          ctx.lineTo(2.5, 3.5);
+          ctx.lineTo(0, 5.5);
+          ctx.lineTo(-2.5, 3.5);
+          ctx.lineTo(-5, 5.5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#0F172A';
+          ctx.beginPath();
+          ctx.arc(-1.8, -1.2, 1.1, 0, Math.PI * 2);
+          ctx.arc(1.8, -1.2, 1.1, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (powerup.kind === 'magnet') {
+          // U-shaped horseshoe magnet
+          ctx.strokeStyle = '#F0ABFC';
+          ctx.lineWidth = 2.6;
+          ctx.lineCap = 'butt';
+          ctx.beginPath();
+          ctx.arc(0, -0.5, 4.4, 0, Math.PI, false);
+          ctx.moveTo(-4.4, -0.5);
+          ctx.lineTo(-4.4, -4.5);
+          ctx.moveTo(4.4, -0.5);
+          ctx.lineTo(4.4, -4.5);
+          ctx.stroke();
+          ctx.fillStyle = '#F8FAFC';
+          ctx.fillRect(-5.7, -5.6, 2.6, 2);
+          ctx.fillRect(3.1, -5.6, 2.6, 2);
+        } else {
+          // Crisp lightning bolt
+          ctx.fillStyle = '#FEF08A';
+          ctx.strokeStyle = '#EA580C';
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          ctx.moveTo(1.5, -6.5);
+          ctx.lineTo(-4.2, 0.5);
+          ctx.lineTo(-0.2, 0.5);
+          ctx.lineTo(-1.8, 6.5);
+          ctx.lineTo(4.4, -0.8);
+          ctx.lineTo(0.4, -0.8);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
         ctx.restore();
       }
 
-      // Draw Arena Rival Snakes
+      // Draw Arena Rival Snakes as articulated shaded serpents with directional eyes
       for (const r of rivals) {
         if (r.segments.length === 0) continue;
         ctx.save();
-        r.segments.forEach((seg, idx) => {
-          ctx.fillStyle = idx === 0 ? '#FFFFFF' : r.color;
+        for (let idx = r.segments.length - 1; idx >= 0; idx--) {
+          const seg = r.segments[idx];
+          const cx = seg.x * CELL + CELL / 2;
+          const cy = seg.y * CELL + CELL / 2;
+          const rad = idx === 0 ? 10 : Math.max(5.5, 8.8 - (idx / Math.max(1, r.segments.length)) * 2.8);
+          ctx.fillStyle = 'rgba(0,0,0,0.35)';
           ctx.beginPath();
-          ctx.roundRect(seg.x * CELL + 3, seg.y * CELL + 3, CELL - 6, CELL - 6, 5);
+          ctx.arc(cx + 1.5, cy + 2, rad, 0, Math.PI * 2);
           ctx.fill();
-        });
+
+          ctx.fillStyle = r.color;
+          ctx.strokeStyle = '#090D16';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          if (idx === 0) {
+            const px = -r.dir.y * 3.8;
+            const py = r.dir.x * 3.8;
+            ctx.fillStyle = '#FEF08A';
+            ctx.beginPath();
+            ctx.arc(cx + r.dir.x * 2.5 + px, cy + r.dir.y * 2.5 + py, 2.4, 0, Math.PI * 2);
+            ctx.arc(cx + r.dir.x * 2.5 - px, cy + r.dir.y * 2.5 - py, 2.4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#090D16';
+            ctx.beginPath();
+            ctx.arc(cx + r.dir.x * 3.4 + px, cy + r.dir.y * 3.4 + py, 1.1, 0, Math.PI * 2);
+            ctx.arc(cx + r.dir.x * 3.4 - px, cy + r.dir.y * 3.4 - py, 1.1, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
         ctx.restore();
       }
 
@@ -907,6 +986,13 @@ export function SnakeGamePanel({
         ctx.fillText(pp.text, pp.x, pp.y);
       }
       ctx.globalAlpha = 1;
+
+      // Subtle arena depth vignette
+      const vig = ctx.createRadialGradient(240, 240, 150, 240, 240, 330);
+      vig.addColorStop(0, 'rgba(0,0,0,0)');
+      vig.addColorStop(1, 'rgba(2,6,23,0.42)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, 480, 480);
       ctx.restore();
 
       rafId = requestAnimationFrame(tick);
@@ -958,27 +1044,31 @@ export function SnakeGamePanel({
           )}
         </div>
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              const next = !muted;
-              setCasualAudioMuted(next);
-              setMuted(next);
-            }}
-            aria-label={muted ? 'Ativar som' : 'Silenciar'}
-            className="p-1.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] cursor-pointer"
-          >
-            {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-          </button>
-          {phase === 'playing' || phase === 'paused' ? (
+          <AccessibleTooltip content={muted ? 'Ativar som' : 'Silenciar'}>
             <button
               type="button"
-              onClick={() => setPhase((p) => (p === 'paused' ? 'playing' : 'paused'))}
-              aria-label={phase === 'paused' ? 'Continuar' : 'Pausar'}
-              className="p-1.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)] cursor-pointer"
+              onClick={() => {
+                const next = !muted;
+                setCasualAudioMuted(next);
+                setMuted(next);
+              }}
+              aria-label={muted ? 'Ativar som' : 'Silenciar'}
+              className="p-1.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] cursor-pointer"
             >
-              {phase === 'paused' ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+              {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
             </button>
+          </AccessibleTooltip>
+          {phase === 'playing' || phase === 'paused' ? (
+            <AccessibleTooltip content={phase === 'paused' ? 'Continuar (P)' : 'Pausar (P)'}>
+              <button
+                type="button"
+                onClick={() => setPhase((p) => (p === 'paused' ? 'playing' : 'paused'))}
+                aria-label={phase === 'paused' ? 'Continuar' : 'Pausar'}
+                className="p-1.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)] cursor-pointer"
+              >
+                {phase === 'paused' ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+              </button>
+            </AccessibleTooltip>
           ) : null}
         </div>
       </div>
@@ -989,7 +1079,7 @@ export function SnakeGamePanel({
         {phase === 'title' && (
           <div className="absolute inset-0 flex items-center justify-center bg-[#090d16]/88 p-5">
             <div className="w-full max-w-xs rounded-2xl bg-[#111827] border border-emerald-400/30 p-6 text-center shadow-2xl">
-              <h3 className="text-2xl font-black text-emerald-400">SNAKE NÉON</h3>
+              <h3 className="text-2xl font-black text-emerald-400">LÚCIA, A COBRA</h3>
               <p className="mt-1 text-xs text-zinc-300">
                 Cobra articulada, rastro brilhante e Fruta Dourada cronometrada (+30 pts)!
               </p>

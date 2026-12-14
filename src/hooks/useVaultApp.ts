@@ -16,6 +16,7 @@ import type {
   LiterarySubTool,
   MusicSubTool,
   MusicWorkspaceData,
+  QuickNoteItem,
   StudioWorkspaceData,
   StudySubTab,
   TimelineEra,
@@ -108,6 +109,8 @@ import {
 } from '../services/driveService';
 import { resolveBackgroundStyles, resolveWorkspaceBackground } from '../utils/customizationLogic';
 import { generateId, serializeNoteToMarkdown, todayIsoDate } from '../utils/vaultLogic';
+import { resolveEffectiveDisplayName } from '../utils/mediaConvert';
+import { createQuickNoteItem } from '../utils/reorderLogic';
 import {
   STUDY_COVER_COLORS,
   createDefaultCalendarData,
@@ -158,13 +161,14 @@ export function useVaultApp() {
 
   // Per-module navigation states
   const [visualTool, setVisualTool] = useState<VisualSubTool>('inicio');
-  const [literaryTool, setLiteraryTool] = useState<LiterarySubTool>('biblioteca');
+  const [literaryTool, setLiteraryTool] = useState<LiterarySubTool>('inicio');
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
   const [pendingDocFolderId, setPendingDocFolderId] = useState<string | null>(null);
   const [worldSubTab, setWorldSubTab] = useState<WorldBuildingSubTab>('biblia');
-  const [musicTool, setMusicTool] = useState<MusicSubTool>('estudio');
+  const [musicTool, setMusicTool] = useState<MusicSubTool>('inicio');
   const [activeCasualGame, setActiveCasualGame] = useState<CasualGameId>('arkanyamon');
+  const [casualShowHub, setCasualShowHub] = useState<boolean>(true);
   const [calendarSection, setCalendarSection] = useState<CalendarSection>('cal_inicio');
   const [studySubTab, setStudySubTab] = useState<StudySubTab>('horarios');
   const [activeProfessorId, setActiveProfessorId] = useState<string | null>(null);
@@ -665,7 +669,7 @@ export function useVaultApp() {
   useEffect(() => {
     if (!hydrated || !firebaseUser || !driveConnected || !firebasePending) return;
     const autoEnabled =
-      appSettings.cloud?.autoSyncContinuous || appSettings.cloud?.autoSyncMajorChanges;
+      appSettings.cloud?.autoSyncContinuous !== false || appSettings.cloud?.autoSyncMajorChanges;
     if (!autoEnabled) return;
     driveSaverRef.current?.schedule(vault);
   }, [
@@ -690,7 +694,7 @@ export function useVaultApp() {
       setVault((prev) => (typeof updater === 'function' ? updater(prev) : updater));
       if (major && firebaseUser) {
         setFirebasePending(true);
-      } else if (firebaseUser && vaultRef.current.settings?.cloud?.autoSyncContinuous) {
+      } else if (firebaseUser && vaultRef.current.settings?.cloud?.autoSyncContinuous !== false) {
         setFirebasePending(true);
       }
     },
@@ -970,18 +974,102 @@ export function useVaultApp() {
     }
   }, [activeUniverse, activeArtModule]);
 
+  const resetModuleToHome = useCallback(
+    (modId: ArtModuleId, overrideSpaceId?: string) => {
+      const sid =
+        overrideSpaceId ||
+        vaultRef.current.activeUniverseId ||
+        vaultRef.current.universes[0]?.id ||
+        '';
+      switch (modId) {
+        case 'visual': {
+          setVisualTool('inicio');
+          if (sid) {
+            const cur = normalizeVisualData(vaultRef.current.visualData?.[sid]);
+            if (cur.activeTool !== 'inicio') {
+              updateVault((prev) => ({
+                ...prev,
+                visualData: {
+                  ...(prev.visualData || {}),
+                  [sid]: {
+                    ...normalizeVisualData(prev.visualData?.[sid]),
+                    activeTool: 'inicio',
+                  },
+                },
+              }));
+            }
+          }
+          break;
+        }
+        case 'literario':
+          setLiteraryTool('inicio');
+          break;
+        case 'musico':
+          setMusicTool('inicio');
+          break;
+        case 'cinematico': {
+          if (sid) {
+            const cur = normalizeStudioData(vaultRef.current.studioData?.[sid]);
+            const targetId = cur.activeProjectId || cur.projects[0]?.id;
+            const targetProj = cur.projects.find((p) => p.id === targetId);
+            if (targetId && (!vaultRef.current.studioData?.[sid] || targetProj?.activeTab !== 'inicio')) {
+              updateVault((prev) => {
+                const studio = normalizeStudioData(prev.studioData?.[sid]);
+                const projId = studio.activeProjectId || studio.projects[0]?.id;
+                if (!projId) return prev;
+                return {
+                  ...prev,
+                  studioData: {
+                    ...(prev.studioData || {}),
+                    [sid]: {
+                      ...studio,
+                      projects: studio.projects.map((p) =>
+                        p.id === projId ? { ...p, activeTab: 'inicio' } : p
+                      ),
+                    },
+                  },
+                };
+              });
+            }
+          }
+          break;
+        }
+        case 'casual':
+          setCasualShowHub(true);
+          break;
+        case 'pontual':
+          setCalendarSection('cal_inicio');
+          break;
+        case 'base':
+        default:
+          break;
+      }
+    },
+    [updateVault]
+  );
+
+  const handleSelectArtModule = useCallback(
+    (modId: ArtModuleId) => {
+      resetModuleToHome(modId);
+      setActiveArtModule(modId);
+      setActiveSection('inicio');
+    },
+    [resetModuleToHome]
+  );
+
   const handleSwitchUniverse = useCallback(
     (id: string) => {
       const target = vaultRef.current.universes.find((u) => u.id === id);
       if (!target) return;
       updateVault((prev) => ({ ...prev, activeUniverseId: id }));
       const mods = getUniverseModules(target);
+      resetModuleToHome(mods[0], id);
       setActiveArtModule(mods[0]);
       setActiveSection('inicio');
       setActiveNoteId(null);
       setActiveBookId(null);
     },
-    [updateVault]
+    [updateVault, resetModuleToHome]
   );
 
   const handleCreateWorkspace = useCallback(
@@ -1020,7 +1108,7 @@ export function useVaultApp() {
           libraryData: { ...(prev.libraryData || {}), [spaceId]: createDefaultLibraryData() },
           studioData: {
             ...(prev.studioData || {}),
-            [spaceId]: createWorkspaceStudioData('film'),
+            [spaceId]: createWorkspaceStudioData('inicio'),
           },
           galleryData: { ...(prev.galleryData || {}), [spaceId]: createDefaultGalleryData() },
           arkanyamonData: {
@@ -1034,9 +1122,10 @@ export function useVaultApp() {
       setActiveArtModule(safeModules[0]);
       setActiveSection('inicio');
       setVisualTool('inicio');
-      setLiteraryTool('biblioteca');
-      setMusicTool('estudio');
+      setLiteraryTool('inicio');
+      setMusicTool('inicio');
       setActiveCasualGame('arkanyamon');
+      setCasualShowHub(true);
       setCalendarSection('cal_inicio');
       setActiveNoteId(null);
       setActiveBookId(null);
@@ -1078,13 +1167,16 @@ export function useVaultApp() {
         true
       );
       if (!next.includes(activeArtModule)) {
+        resetModuleToHome(next[0]);
         setActiveArtModule(next[0]);
+        setActiveSection('inicio');
       } else if (!current.includes(modId)) {
+        resetModuleToHome(modId);
         setActiveArtModule(modId);
         setActiveSection('inicio');
       }
     },
-    [activeUniverse, activeArtModule, updateVault, showNotice]
+    [activeUniverse, activeArtModule, updateVault, showNotice, resetModuleToHome]
   );
 
   const ensureModuleAndOpen = useCallback(
@@ -1998,20 +2090,84 @@ export function useVaultApp() {
     [activeUniverse, handleUpdateCalendar, showNotice]
   );
 
-  // Resolve active per-workspace or global background
+  const effectiveDisplayName = useMemo(
+    () =>
+      resolveEffectiveDisplayName(
+        appSettings.identity.customDisplayName,
+        firebaseUser?.displayName,
+        firebaseUser?.email
+      ),
+    [appSettings.identity.customDisplayName, firebaseUser?.displayName, firebaseUser?.email]
+  );
+
+  const handleAddQuickNote = useCallback(
+    (text: string, options?: { moduleTag?: ArtModuleId; color?: string }) => {
+      const clean = text.trim();
+      if (!clean) return;
+      const item: QuickNoteItem = createQuickNoteItem(clean, {
+        universeId: activeUniverse?.id,
+        moduleTag: options?.moduleTag,
+        color: options?.color,
+      });
+      updateVault((prev) => ({
+        ...prev,
+        quickNotes: [item, ...(prev.quickNotes || [])],
+      }));
+      showNotice('Nota rápida salva!');
+    },
+    [activeUniverse?.id, updateVault, showNotice]
+  );
+
+  const handleUpdateQuickNote = useCallback(
+    (id: string, patch: Partial<Pick<QuickNoteItem, 'text' | 'moduleTag' | 'color' | 'pinned'>>) => {
+      updateVault((prev) => ({
+        ...prev,
+        quickNotes: (prev.quickNotes || []).map((n) =>
+          n.id === id
+            ? {
+                ...n,
+                ...patch,
+                updatedAt: new Date().toISOString(),
+              }
+            : n
+        ),
+      }));
+    },
+    [updateVault]
+  );
+
+  const handleDeleteQuickNote = useCallback(
+    (id: string) => {
+      updateVault((prev) => ({
+        ...prev,
+        quickNotes: (prev.quickNotes || []).filter((n) => n.id !== id),
+      }));
+    },
+    [updateVault]
+  );
+
+  // Resolve active per-workspace or global background (Início always shares Base's background)
+  const isOnBaseOrInicio =
+    (!activeUniverse && activeSection !== 'chat' && activeSection !== 'configuracoes') ||
+    (Boolean(activeUniverse) && activeSection === 'inicio' && activeArtModule === 'base');
+
   const activeBgSectionKey =
     activeSection === 'chat'
       ? 'chat'
-      : activeUniverse && activeSection === 'inicio'
-        ? activeArtModule
-        : !activeUniverse && activeSection !== 'configuracoes'
-          ? 'home'
+      : isOnBaseOrInicio
+        ? 'base'
+        : activeUniverse && activeSection === 'inicio'
+          ? activeArtModule
           : activeSection;
 
   const activeBgConfig = useMemo(
     () =>
-      resolveWorkspaceBackground(appSettings, activeUniverse?.id || null, activeBgSectionKey),
-    [appSettings, activeUniverse?.id, activeBgSectionKey]
+      resolveWorkspaceBackground(
+        appSettings,
+        isOnBaseOrInicio ? null : activeUniverse?.id || null,
+        activeBgSectionKey
+      ),
+    [appSettings, activeUniverse?.id, activeBgSectionKey, isOnBaseOrInicio]
   );
 
   useEffect(() => {
@@ -2048,7 +2204,9 @@ export function useVaultApp() {
   );
 
   const thematicBgContext: ThematicBackgroundContext = useMemo(() => {
-    if (activeArtModule === 'literario') return literaryTool;
+    if (activeArtModule === 'literario') {
+      return literaryTool === 'inicio' ? 'biblioteca' : literaryTool;
+    }
     return activeArtModule;
   }, [activeArtModule, literaryTool]);
 
@@ -2070,6 +2228,8 @@ export function useVaultApp() {
     setActiveSection,
     activeArtModule,
     setActiveArtModule,
+    handleSelectArtModule,
+    resetModuleToHome,
     settingsInitialTab,
     setSettingsInitialTab,
     mobileOpen,
@@ -2091,6 +2251,8 @@ export function useVaultApp() {
     setMusicTool,
     activeCasualGame,
     setActiveCasualGame,
+    casualShowHub,
+    setCasualShowHub,
     calendarSection,
     setCalendarSection,
     studySubTab,
@@ -2211,5 +2373,9 @@ export function useVaultApp() {
     handleCreateStudyDocForSubject,
     handleCaptureInbox,
     handleCaptureJournal,
+    effectiveDisplayName,
+    handleAddQuickNote,
+    handleUpdateQuickNote,
+    handleDeleteQuickNote,
   };
 }

@@ -612,7 +612,7 @@ export const FnafGame: React.FC<FnafGameProps> = ({
               <Camera className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-black tracking-tight text-white">FNAF</h2>
+              <h2 className="text-lg font-black tracking-tight text-white">PHP Extreme</h2>
               <p className="text-xs text-zinc-400">
                 Ultimate Custom Night • 12 Animatrônicos &amp; Criador de Pizzaria
               </p>

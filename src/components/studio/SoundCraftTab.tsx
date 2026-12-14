@@ -349,7 +349,7 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
       if (inRange && fadeOutStartX < endX && x > fadeOutStartX) {
         fadeFactor *= Math.max(0.05, (endX - x) / (endX - fadeOutStartX));
       }
-      ctx.fillStyle = inRange ? '#60A5FA' : 'rgba(100,116,139,0.28)';
+      ctx.fillStyle = inRange ? '#F472B6' : 'rgba(100,116,139,0.28)';
       const ampScale = Math.min(1.25, track.gain) * fadeFactor;
       const yTop = mid - max * mid * 0.88 * ampScale;
       const yBot = mid - min * mid * 0.88 * ampScale;
@@ -357,13 +357,13 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
     }
 
     // Active trimmed region highlight
-    ctx.fillStyle = 'rgba(59,130,246,0.11)';
+    ctx.fillStyle = 'rgba(244,114,182,0.12)';
     ctx.fillRect(startX, 0, Math.max(0, endX - startX), h);
 
     // Shaded triangular Fade-In overlay + curve line
     if (fadeInEndX > startX + 1) {
       ctx.save();
-      ctx.fillStyle = 'rgba(245,158,11,0.20)';
+      ctx.fillStyle = 'rgba(249,168,212,0.18)';
       ctx.beginPath();
       ctx.moveTo(startX, 0);
       ctx.lineTo(fadeInEndX, 0);
@@ -371,7 +371,7 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
       ctx.closePath();
       ctx.fill();
 
-      ctx.strokeStyle = '#F59E0B';
+      ctx.strokeStyle = '#F9A8D4';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(startX, h);
@@ -383,7 +383,7 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
     // Shaded triangular Fade-Out overlay + curve line
     if (fadeOutStartX < endX - 1) {
       ctx.save();
-      ctx.fillStyle = 'rgba(245,158,11,0.20)';
+      ctx.fillStyle = 'rgba(249,168,212,0.18)';
       ctx.beginPath();
       ctx.moveTo(fadeOutStartX, 0);
       ctx.lineTo(endX, 0);
@@ -391,7 +391,7 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
       ctx.closePath();
       ctx.fill();
 
-      ctx.strokeStyle = '#F59E0B';
+      ctx.strokeStyle = '#F9A8D4';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(fadeOutStartX, 0);
@@ -401,11 +401,11 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
     }
 
     // Trim markers + bottom grab tabs
-    ctx.fillStyle = '#3B82F6';
+    ctx.fillStyle = '#EC4899';
     ctx.fillRect(startX, 0, 2.5, h);
     ctx.fillRect(Math.max(0, endX - 2.5), 0, 2.5, h);
 
-    ctx.fillStyle = '#60A5FA';
+    ctx.fillStyle = '#F472B6';
     ctx.fillRect(startX, h - 16, 11, 16);
     ctx.fillRect(Math.max(0, endX - 11), h - 16, 11, 16);
 
@@ -415,7 +415,7 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
 
     const drawFadeHandle = (hx: number, active: boolean, label: string) => {
       ctx.save();
-      ctx.fillStyle = active ? '#FBBF24' : '#F59E0B';
+      ctx.fillStyle = active ? '#FBCFE8' : '#F472B6';
       ctx.strokeStyle = '#0E1116';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
@@ -426,7 +426,7 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#FEF3C7';
+      ctx.fillStyle = '#FCE7F3';
       ctx.font = '600 9px ui-monospace, SFMono-Regular, monospace';
       ctx.textAlign = 'center';
       ctx.fillText(label, hx, 29);
@@ -979,7 +979,7 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
                   aria-label="Normalizar Ganho"
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[11px] font-medium text-[var(--cg-ink)] hover:border-[var(--cg-accent)] hover:text-[var(--cg-accent-text)] cursor-pointer"
                 >
-                  <Activity className="w-3.5 h-3.5 text-amber-400" />
+                  <Activity className="w-3.5 h-3.5 text-[#F472B6]" />
                   <span className="hidden sm:inline">Normalizar Ganho</span>
                 </button>
                 <button
@@ -1119,7 +1119,7 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[var(--cg-ink-muted)] px-1">
                 <span>
-                  Arraste as barras azuis para cortar (Início/Fim) e os losangos âmbar no topo (FI / FO) para ajustar Fade-In e Fade-Out.
+                  Arraste as barras rosas para cortar (Início/Fim) e os losangos no topo (FI / FO) para ajustar Fade-In e Fade-Out.
                 </span>
                 <span className="font-mono tabular-nums">
                   Trecho: {formatDuration(track.trimStart)} – {formatDuration(track.trimEnd)}
@@ -1158,9 +1158,9 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
                 onClick={normalizePeak}
                 title="Analisar pico e normalizar para -1 dBFS sem clipping"
                 aria-label="Normalizar Ganho"
-                className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-border)] hover:border-amber-400 text-xs font-medium text-[var(--cg-ink)] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-border)] hover:border-[#F472B6] text-xs font-medium text-[var(--cg-ink)] cursor-pointer"
               >
-                <Activity className="w-4 h-4 text-amber-400" />
+                <Activity className="w-4 h-4 text-[#F472B6]" />
                 <span>Normalizar -1 dB</span>
               </button>
               <button

@@ -8,9 +8,7 @@ import type {
   LibraryWorkspaceData,
   LiterarySubTool,
   MoodBoard,
-  MusicAlbum,
   Scene3DData,
-  SfxAudioItem,
   TimelineEra,
   TimelineEvent,
   Universe,
@@ -22,6 +20,7 @@ import type {
   WorldMap,
 } from '../../types/vault';
 import { generateId } from '../../utils/vaultLogic';
+import { LiteraryHomeView } from './LiteraryHomeView';
 
 const LibraryView = lazy(() =>
   import('../../components/library/LibraryView').then((m) => ({ default: m.LibraryView }))
@@ -36,9 +35,6 @@ const WorldBuildingView = lazy(() =>
 );
 const CharactersView = lazy(() =>
   import('../../components/universe/CharactersView').then((m) => ({ default: m.CharactersView }))
-);
-const StoryEngineView = lazy(() =>
-  import('./StoryEngineView').then((m) => ({ default: m.StoryEngineView }))
 );
 const MoodBoardView = lazy(() =>
   import('../../components/visual/MoodBoardView').then((m) => ({ default: m.MoodBoardView }))
@@ -64,8 +60,8 @@ export interface LiteraryModuleViewProps {
   galleryItems: GalleryMediaItem[];
   moodboards: MoodBoard[];
   scenes3d: Scene3DData[];
-  albums: MusicAlbum[];
-  sfxItems: SfxAudioItem[];
+  albums?: unknown[];
+  sfxItems?: unknown[];
   crossLinks: CrossModuleLink[];
   firebaseUid?: string | null;
   onChangeLiteraryTool: (tool: LiterarySubTool) => void;
@@ -130,8 +126,6 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
     galleryItems,
     moodboards,
     scenes3d,
-    albums,
-    sfxItems,
     crossLinks,
     firebaseUid,
     onChangeLiteraryTool,
@@ -176,6 +170,32 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
         </div>
       }
     >
+      {literaryTool === 'inicio' && (
+        <LiteraryHomeView
+          universe={universe}
+          notes={notes}
+          avatars={avatars}
+          events={events}
+          maps={maps}
+          bibleEntries={bibleEntries}
+          conlangDictionaries={conlangDictionaries}
+          libraryData={libraryData}
+          onSelectTool={onChangeLiteraryTool}
+          onOpenBook={(bookId) => {
+            onSelectBook(bookId);
+            onChangeLiteraryTool('biblioteca');
+          }}
+          onOpenNote={(noteId) => {
+            onSelectNote(noteId);
+            onChangeLiteraryTool('documentos');
+          }}
+          onCreateDocument={() => {
+            onCreateDocument();
+            onChangeLiteraryTool('documentos');
+          }}
+        />
+      )}
+
       {literaryTool === 'biblioteca' && (
         <LibraryView
           data={libraryData}
@@ -194,7 +214,7 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
             if (noteId) {
               onSelectNote(noteId);
               onChangeLiteraryTool('documentos');
-              onNotify('Trecho enviado para nota no WordCraft!');
+              onNotify('Trecho enviado para Documentos!');
             }
           }}
         />
@@ -302,6 +322,7 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
           onSaveAvatar={onSaveAvatar}
           onDeleteAvatar={onDeleteAvatar}
           onApplyAvatarToNote={onApplyAvatarToNote}
+          onSaveBibleEntry={onSaveBibleEntry}
           onNotify={onNotify}
         />
       )}
@@ -355,18 +376,6 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
               };
             })
           }
-          onNotify={onNotify}
-        />
-      )}
-
-      {literaryTool === 'historia_arg' && (
-        <StoryEngineView
-          universeId={universe.id}
-          universeName={universe.name}
-          avatars={avatars}
-          galleryItems={galleryItems}
-          albums={albums}
-          sfxItems={sfxItems}
           onNotify={onNotify}
         />
       )}
