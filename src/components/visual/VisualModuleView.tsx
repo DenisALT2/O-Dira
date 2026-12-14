@@ -60,35 +60,35 @@ const TOOL_CARDS: Array<{
   {
     id: 'galeria',
     label: 'Galeria',
-    desc: 'Pastas, referências do Pinterest, autoria, categorias e integração modular.',
+    desc: 'Pastas visuais, importação do Pinterest e Google Photos, pessoas e árvore genealógica.',
     accent: '#EF4444',
     icon: ImageIcon,
   },
   {
     id: 'moodboard',
     label: 'MoodBoard',
-    desc: 'Quadro infinito inspirado em Milanote, Miro, Canva, Notion e Obsidian.',
+    desc: 'Quadro infinito com notas, conexões diretas, tabelas coladas e grupos.',
     accent: '#F87171',
     icon: LayoutGrid,
   },
   {
     id: 'novo',
     label: 'Novo',
-    desc: 'Desenho em Pixel ou Vetor SVG + Criador de Personagem SVG (600+ opções).',
+    desc: 'Pintura Pixel com triângulo cromático, Vetor SVG e escultura 2D de Personagem.',
     accent: '#DC2626',
     icon: PenTool,
   },
   {
     id: 'edicao',
     label: 'Edição',
-    desc: 'Editor inteligente por formato: PhotoCraft para raster e VectorCraft para SVG.',
+    desc: 'Editor limpo para imagens raster e edição completa de vetores SVG.',
     accent: '#EF4444',
     icon: SlidersHorizontal,
   },
   {
     id: '3d',
     label: '3D',
-    desc: 'Manequim articulado, massa corporal, dedos individuais, objetos e exportação reversível.',
+    desc: 'Manequim anatômico, referência de luz e estúdio dedicado de animação 3D.',
     accent: '#F87171',
     icon: Box,
   },
@@ -319,8 +319,8 @@ export function VisualModuleView({
                 </div>
               </header>
 
-              {/* 5 Visual Tools Grid with Bespoke Previews */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {/* 5 Visual Tools Grid with Uniform Balanced Widget Sizes */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 items-stretch">
                 {orderedToolCards.map((card) => {
                   const cMeta = customization?.getElementMeta(`visual_card:${card.id}`, {
                     label: card.label,
@@ -350,7 +350,7 @@ export function VisualModuleView({
                       itemId={card.id}
                       orderedIds={orderedToolCards.map((c) => c.id)}
                       label={cMeta?.label || card.label}
-                      className="h-full"
+                      className="h-full w-full flex"
                     >
                       <AccessibleTooltip
                         title={cMeta?.label || card.label}
@@ -391,12 +391,12 @@ export function VisualModuleView({
                         data-custom-label={card.label}
                         data-custom-icon="palette"
                         style={cMeta?.style}
-                        className={`odira-surface-card text-left rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#EF4444]/60 overflow-hidden transition-all group flex flex-col cursor-pointer ${
+                        className={`odira-surface-card w-full h-full min-h-[192px] text-left rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#EF4444]/60 overflow-hidden transition-all group flex flex-col cursor-pointer ${
                           dropCardId === card.id && dragCardId !== card.id ? 'ring-2 ring-[#EF4444]' : ''
                         }`}
                       >
                         {/* Visual Preview Header */}
-                        <div className="h-28 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-3 flex items-center justify-center overflow-hidden">
+                        <div className="h-28 w-full shrink-0 bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-3 flex items-center justify-center overflow-hidden">
                           {card.id === 'galeria' &&
                             (galleryThumbs.length > 0 ? (
                               <div className="grid grid-cols-3 gap-2 w-full h-full">
@@ -465,7 +465,7 @@ export function VisualModuleView({
                         </div>
 
                         {/* Card Footer */}
-                        <div className="p-3.5 flex items-center justify-between gap-2.5">
+                        <div className="p-3.5 flex-1 w-full flex items-center justify-between gap-2.5">
                           <div className="flex items-center gap-2.5 min-w-0">
                             <div
                               className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
@@ -636,6 +636,7 @@ export function VisualModuleView({
             activePaintProjectId={visualData.activePaintProjectId}
             avatars={avatars}
             characterNotes={characterNotes}
+            galleryItems={galleryData.items}
             onUpdatePaintProject={(id, updater) =>
               onUpdateVisual((prev) => ({
                 ...prev,

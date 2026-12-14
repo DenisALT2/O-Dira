@@ -1,8 +1,79 @@
 import type { CharacterAvatarConfig } from '../types/vault';
 
+export type HairTypeCategory =
+  | 'crespo'
+  | 'trancas'
+  | 'cacheado'
+  | 'ondulado'
+  | 'liso'
+  | 'preso';
+
+export type HairLengthCategory = 'curto' | 'medio' | 'longo';
+
 export interface AvatarOption {
   id: string;
   label: string;
+  hairType?: HairTypeCategory;
+  hairLength?: HairLengthCategory;
+}
+
+export const HAIR_TYPE_FILTERS: Array<{ id: 'todos' | HairTypeCategory; label: string }> = [
+  { id: 'todos', label: 'Todos' },
+  { id: 'crespo', label: 'Crespo / Afro' },
+  { id: 'trancas', label: 'Tranças & Locs' },
+  { id: 'cacheado', label: 'Cacheado' },
+  { id: 'ondulado', label: 'Ondulado' },
+  { id: 'liso', label: 'Liso' },
+  { id: 'preso', label: 'Preso' },
+];
+
+export const HAIR_LENGTH_FILTERS: Array<{ id: 'todos' | HairLengthCategory; label: string }> = [
+  { id: 'todos', label: 'Todos' },
+  { id: 'curto', label: 'Curto' },
+  { id: 'medio', label: 'Médio' },
+  { id: 'longo', label: 'Longo' },
+];
+
+const HAIR_LENGTH_ORDER: Record<HairLengthCategory, number> = {
+  curto: 0,
+  medio: 1,
+  longo: 2,
+};
+
+export interface GroupedHairSection {
+  typeId: HairTypeCategory;
+  label: string;
+  options: AvatarOption[];
+}
+
+export function filterAndGroupHairOptions(
+  options: AvatarOption[],
+  typeFilter: 'todos' | HairTypeCategory,
+  lengthFilter: 'todos' | HairLengthCategory
+): { noneOption: AvatarOption | null; groups: GroupedHairSection[] } {
+  const noneOption = options.find((o) => o.id === 'nenhum') || null;
+  const filtered = options.filter((o) => {
+    if (o.id === 'nenhum') return false;
+    if (typeFilter !== 'todos' && o.hairType !== typeFilter) return false;
+    if (lengthFilter !== 'todos' && o.hairLength !== lengthFilter) return false;
+    return true;
+  });
+
+  const groups: GroupedHairSection[] = [];
+  for (const tf of HAIR_TYPE_FILTERS) {
+    if (tf.id === 'todos') continue;
+    const bucket = filtered
+      .filter((o) => o.hairType === tf.id)
+      .sort(
+        (a, b) =>
+          (a.hairLength ? HAIR_LENGTH_ORDER[a.hairLength] : 9) -
+          (b.hairLength ? HAIR_LENGTH_ORDER[b.hairLength] : 9)
+      );
+    if (bucket.length > 0) {
+      groups.push({ typeId: tf.id, label: tf.label, options: bucket });
+    }
+  }
+  return { noneOption, groups };
 }
 
 export const AVATAR_RENDER_STYLES: AvatarOption[] = [
@@ -98,95 +169,149 @@ export const AVATAR_EARS: AvatarOption[] = [
 
 export const AVATAR_HAIR_BACK: AvatarOption[] = [
   { id: 'nenhum', label: 'Careca' },
-  { id: 'curto', label: 'Curto Clássico' },
-  { id: 'undercut', label: 'Undercut' },
-  { id: 'bob', label: 'Chanel / Bob Reto' },
-  { id: 'ondulado_curto', label: 'Ondulado Curto' },
-  { id: 'medio', label: 'Médio' },
-  { id: 'mullet', label: 'Mullet' },
-  { id: 'wolfcut', label: 'Repicado Wolf Cut' },
-  { id: 'longo_liso', label: 'Liso Longo' },
-  { id: 'longo_camadas', label: 'Longo em Camadas' },
-  { id: 'longo_ondulado', label: 'Ondulado Volumoso' },
-  { id: 'cachos', label: 'Cacheado Definido' },
-  { id: 'afro', label: 'Crespo / Afro Volumoso' },
-  { id: 'afro_puff', label: 'Crespo Afro Puff' },
-  { id: 'dreads', label: 'Dreadlocks' },
-  { id: 'trancas_box', label: 'Box Braids' },
-  { id: 'rabo_alto', label: 'Rabo Alto' },
-  { id: 'rabo_lateral', label: 'Rabo Lateral' },
-  { id: 'rabo_baixo', label: 'Rabo Baixo' },
-  { id: 'rabo_trancado', label: 'Rabo Trançado' },
-  { id: 'maria_chiquinha', label: 'Maria-Chiquinha' },
-  { id: 'coque_alto', label: 'Coque Alto' },
-  { id: 'coque_baguncado', label: 'Coque Bagunçado' },
-  { id: 'coques_duplos', label: 'Coques Duplos' },
-  { id: 'tranca_longa', label: 'Tranças Longas' },
-  { id: 'viking', label: 'Trança Viking' },
-  { id: 'espetado', label: 'Espetado / Rebelde' },
-  { id: 'assimetrico', label: 'Assimétrico' },
+  // Crespo / Afro (Curto -> Médio -> Longo)
+  { id: 'taper_fade', label: 'Degradê / Taper', hairType: 'crespo', hairLength: 'curto' },
+  { id: 'waves_360', label: 'Waves 360°', hairType: 'crespo', hairLength: 'curto' },
+  { id: 'high_top_fade', label: 'High Top Fade', hairType: 'crespo', hairLength: 'curto' },
+  { id: 'sponge_twists', label: 'Nudred / Esponja', hairType: 'crespo', hairLength: 'curto' },
+  { id: 'afro_curto', label: 'Afro Curto (TWA)', hairType: 'crespo', hairLength: 'curto' },
+  { id: 'afro_puff', label: 'Afro Puff Alto', hairType: 'crespo', hairLength: 'medio' },
+  { id: 'afro', label: 'Black Power', hairType: 'crespo', hairLength: 'medio' },
+  { id: 'afro_grande', label: 'Black Power Coroa', hairType: 'crespo', hairLength: 'longo' },
+  // Tranças, Twists & Locs (Curto -> Médio -> Longo)
+  { id: 'nago_trancas', label: 'Tranças Nagô', hairType: 'trancas', hairLength: 'curto' },
+  { id: 'bantu_knots', label: 'Bantu Knots', hairType: 'trancas', hairLength: 'curto' },
+  { id: 'box_braids_curtas', label: 'Box Braids Curtas', hairType: 'trancas', hairLength: 'curto' },
+  { id: 'dreads_curtos', label: 'Locs Curtos', hairType: 'trancas', hairLength: 'curto' },
+  { id: 'fulani_braids', label: 'Fulani c/ Contas', hairType: 'trancas', hairLength: 'medio' },
+  { id: 'twists_senegaleses', label: 'Twists Médios', hairType: 'trancas', hairLength: 'medio' },
+  { id: 'dreads', label: 'Dreadlocks Médios', hairType: 'trancas', hairLength: 'medio' },
+  { id: 'freeform_locs', label: 'Locs Freeform', hairType: 'trancas', hairLength: 'medio' },
+  { id: 'trancas_box', label: 'Box Braids Longas', hairType: 'trancas', hairLength: 'longo' },
+  { id: 'dreads_longos', label: 'Dreadlocks Longos', hairType: 'trancas', hairLength: 'longo' },
+  { id: 'tranca_longa', label: 'Trança Lateral', hairType: 'trancas', hairLength: 'longo' },
+  { id: 'viking', label: 'Tranças Viking', hairType: 'trancas', hairLength: 'longo' },
+  // Cacheado (Curto -> Médio -> Longo)
+  { id: 'cacheado_curto', label: 'Cacheado Curto', hairType: 'cacheado', hairLength: 'curto' },
+  { id: 'cachos', label: 'Cacheado Médio', hairType: 'cacheado', hairLength: 'medio' },
+  { id: 'cacheado_volumoso', label: 'Cacheado Volumoso', hairType: 'cacheado', hairLength: 'longo' },
+  // Ondulado (Curto -> Médio -> Longo)
+  { id: 'ondulado_curto', label: 'Ondulado Curto', hairType: 'ondulado', hairLength: 'curto' },
+  { id: 'mullet', label: 'Mullet', hairType: 'ondulado', hairLength: 'medio' },
+  { id: 'wolfcut', label: 'Wolf Cut', hairType: 'ondulado', hairLength: 'medio' },
+  { id: 'longo_ondulado', label: 'Ondulado Longo', hairType: 'ondulado', hairLength: 'longo' },
+  // Liso (Curto -> Médio -> Longo)
+  { id: 'curto', label: 'Curto Clássico', hairType: 'liso', hairLength: 'curto' },
+  { id: 'undercut', label: 'Undercut', hairType: 'liso', hairLength: 'curto' },
+  { id: 'espetado', label: 'Espetado', hairType: 'liso', hairLength: 'curto' },
+  { id: 'bob', label: 'Chanel / Bob', hairType: 'liso', hairLength: 'curto' },
+  { id: 'medio', label: 'Médio Reto', hairType: 'liso', hairLength: 'medio' },
+  { id: 'assimetrico', label: 'Assimétrico', hairType: 'liso', hairLength: 'medio' },
+  { id: 'longo_liso', label: 'Liso Longo', hairType: 'liso', hairLength: 'longo' },
+  { id: 'longo_camadas', label: 'Longo Camadas', hairType: 'liso', hairLength: 'longo' },
+  // Preso (Curto -> Médio -> Longo)
+  { id: 'coque_alto', label: 'Coque Alto', hairType: 'preso', hairLength: 'curto' },
+  { id: 'coque_baguncado', label: 'Coque Bagunçado', hairType: 'preso', hairLength: 'curto' },
+  { id: 'coques_duplos', label: 'Coques Duplos', hairType: 'preso', hairLength: 'curto' },
+  { id: 'rabo_alto', label: 'Rabo Alto', hairType: 'preso', hairLength: 'medio' },
+  { id: 'rabo_lateral', label: 'Rabo Lateral', hairType: 'preso', hairLength: 'medio' },
+  { id: 'rabo_baixo', label: 'Rabo Baixo', hairType: 'preso', hairLength: 'longo' },
+  { id: 'rabo_trancado', label: 'Rabo Trançado', hairType: 'preso', hairLength: 'longo' },
+  { id: 'maria_chiquinha', label: 'Maria-Chiquinha', hairType: 'preso', hairLength: 'longo' },
 ];
 
 export const AVATAR_HAIR_FRONT: AvatarOption[] = [
   { id: 'nenhum', label: 'Sem Franja' },
-  { id: 'buzz', label: 'Raspado' },
-  { id: 'penteado_tras', label: 'Para Trás' },
-  { id: 'reta', label: 'Reta Clássica' },
-  { id: 'cortina', label: 'Cortina' },
-  { id: 'lateral_esq', label: 'Lateral Esq.' },
-  { id: 'lateral_dir', label: 'Lateral Dir.' },
-  { id: 'desfiada', label: 'Desfiada / Wolf' },
-  { id: 'baguncada', label: 'Bagunçada' },
-  { id: 'repartida', label: 'Repartida' },
-  { id: 'mecha_central', label: 'Mecha Central' },
-  { id: 'franja_pluma', label: 'Em Pluma' },
-  { id: 'espetada', label: 'Espetada Rebelde' },
-  { id: 'emo', label: 'Cobrindo Olho' },
-  { id: 'topete', label: 'Topete' },
-  { id: 'cachinhos', label: 'Cachinhos Definidos' },
-  { id: 'dreads_frente', label: 'Dreads Frontais' },
-  { id: 'hime', label: 'Hime Cut' },
-  { id: 'curta_v', label: 'Em V' },
-  { id: 'ondas', label: 'Ondas Suaves' },
-  { id: 'arco', label: 'Arqueada' },
-  { id: 'mista', label: 'Mechas Assimétricas' },
+  // Crespo / Afro
+  { id: 'buzz', label: 'Raspado / Fade', hairType: 'crespo', hairLength: 'curto' },
+  { id: 'afro_linha', label: 'Linha Afro / Taper', hairType: 'crespo', hairLength: 'curto' },
+  { id: 'baby_hair', label: 'Baby Hair / Edges', hairType: 'crespo', hairLength: 'curto' },
+  { id: 'sponge_frente', label: 'Nudred / Esponja', hairType: 'crespo', hairLength: 'curto' },
+  { id: 'afro_franja', label: 'Franja Crespa 4C', hairType: 'crespo', hairLength: 'medio' },
+  // Tranças, Twists & Locs
+  { id: 'nago_frontal', label: 'Raiz Nagô', hairType: 'trancas', hairLength: 'curto' },
+  { id: 'fulani_frontal', label: 'Fulani c/ Contas', hairType: 'trancas', hairLength: 'medio' },
+  { id: 'twists_frente', label: 'Franja Twists', hairType: 'trancas', hairLength: 'medio' },
+  { id: 'box_braids_frente', label: 'Franja Box Braids', hairType: 'trancas', hairLength: 'longo' },
+  { id: 'dreads_frente', label: 'Franja de Locs', hairType: 'trancas', hairLength: 'longo' },
+  // Cacheado
+  { id: 'cachinhos', label: 'Cachinhos Curtos', hairType: 'cacheado', hairLength: 'curto' },
+  { id: 'cachos_franja', label: 'Cachos Volumosos', hairType: 'cacheado', hairLength: 'medio' },
+  { id: 'cachos_cortina', label: 'Cachos Cortina', hairType: 'cacheado', hairLength: 'longo' },
+  // Ondulado
+  { id: 'ondas', label: 'Ondas Suaves', hairType: 'ondulado', hairLength: 'curto' },
+  { id: 'cortina', label: 'Cortina Fluida', hairType: 'ondulado', hairLength: 'medio' },
+  { id: 'franja_pluma', label: 'Em Pluma', hairType: 'ondulado', hairLength: 'medio' },
+  { id: 'baguncada', label: 'Despojada', hairType: 'ondulado', hairLength: 'medio' },
+  // Liso
+  { id: 'penteado_tras', label: 'Para Trás', hairType: 'liso', hairLength: 'curto' },
+  { id: 'topete', label: 'Topete', hairType: 'liso', hairLength: 'curto' },
+  { id: 'curta_v', label: 'Curta em V', hairType: 'liso', hairLength: 'curto' },
+  { id: 'arco', label: 'Micro Arqueada', hairType: 'liso', hairLength: 'curto' },
+  { id: 'reta', label: 'Reta Clássica', hairType: 'liso', hairLength: 'medio' },
+  { id: 'repartida', label: 'Repartida', hairType: 'liso', hairLength: 'medio' },
+  { id: 'desfiada', label: 'Desfiada / Wolf', hairType: 'liso', hairLength: 'medio' },
+  { id: 'espetada', label: 'Espetada', hairType: 'liso', hairLength: 'medio' },
+  { id: 'mecha_central', label: 'Mecha Central', hairType: 'liso', hairLength: 'medio' },
+  { id: 'lateral_esq', label: 'Lateral Esq.', hairType: 'liso', hairLength: 'longo' },
+  { id: 'lateral_dir', label: 'Lateral Dir.', hairType: 'liso', hairLength: 'longo' },
+  { id: 'hime', label: 'Hime Cut', hairType: 'liso', hairLength: 'longo' },
+  { id: 'emo', label: 'Longa sobre Olho', hairType: 'liso', hairLength: 'longo' },
+  { id: 'mista', label: 'Assimétrica Longa', hairType: 'liso', hairLength: 'longo' },
 ];
 
 export const AVATAR_HAIR_SIDE: AvatarOption[] = [
   { id: 'nenhum', label: 'Nenhum' },
-  { id: 'undercut_raspado', label: 'Undercut Raspado' },
-  { id: 'fino', label: 'Mechas Finas' },
-  { id: 'longo', label: 'Mechas Longas' },
-  { id: 'desfiado_lat', label: 'Repicado Wolf' },
-  { id: 'ondulado_lat', label: 'Ondas Laterais' },
-  { id: 'enrolado', label: 'Cachos Laterais' },
-  { id: 'afro_lateral', label: 'Crespo Lateral' },
-  { id: 'dreads_lat', label: 'Dreads Laterais' },
-  { id: 'hime', label: 'Corte Hime' },
-  { id: 'trancas', label: 'Tranças Longas' },
-  { id: 'curto_ponta', label: 'Chanel / Pontas' },
-  { id: 'volumoso', label: 'Volumoso' },
-  { id: 'aberto', label: 'Aberto' },
-  { id: 'assimetrico', label: 'Assimétrico' },
-  { id: 'mecha_unica', label: 'Mecha Única' },
-  { id: 'presilhas', label: 'Com Fitas' },
-  { id: 'pluma', label: 'Em Pluma' },
+  // Crespo / Afro
+  { id: 'undercut_raspado', label: 'Fade / Raspado', hairType: 'crespo', hairLength: 'curto' },
+  { id: 'baby_hair_lat', label: 'Edges Laterais', hairType: 'crespo', hairLength: 'curto' },
+  { id: 'afro_lateral', label: 'Volume Afro', hairType: 'crespo', hairLength: 'curto' },
+  // Tranças, Twists & Locs
+  { id: 'twists_lat', label: 'Twists Laterais', hairType: 'trancas', hairLength: 'medio' },
+  { id: 'fulani_lat', label: 'Fulani c/ Contas', hairType: 'trancas', hairLength: 'medio' },
+  { id: 'dreads_lat', label: 'Locs Laterais', hairType: 'trancas', hairLength: 'longo' },
+  { id: 'trancas', label: 'Box Braids', hairType: 'trancas', hairLength: 'longo' },
+  // Cacheado
+  { id: 'enrolado', label: 'Cachos Médios', hairType: 'cacheado', hairLength: 'medio' },
+  { id: 'cachos_longos_lat', label: 'Cachos Longos', hairType: 'cacheado', hairLength: 'longo' },
+  // Ondulado
+  { id: 'pluma', label: 'Em Pluma', hairType: 'ondulado', hairLength: 'curto' },
+  { id: 'desfiado_lat', label: 'Repicado Wolf', hairType: 'ondulado', hairLength: 'medio' },
+  { id: 'ondulado_lat', label: 'Ondas Longas', hairType: 'ondulado', hairLength: 'longo' },
+  // Liso
+  { id: 'curto_ponta', label: 'Chanel / Pontas', hairType: 'liso', hairLength: 'curto' },
+  { id: 'fino', label: 'Mechas Finas', hairType: 'liso', hairLength: 'medio' },
+  { id: 'hime', label: 'Corte Hime', hairType: 'liso', hairLength: 'medio' },
+  { id: 'mecha_unica', label: 'Mecha Única', hairType: 'liso', hairLength: 'medio' },
+  { id: 'aberto', label: 'Aberto', hairType: 'liso', hairLength: 'medio' },
+  { id: 'volumoso', label: 'Volumoso', hairType: 'liso', hairLength: 'medio' },
+  { id: 'assimetrico', label: 'Assimétrico', hairType: 'liso', hairLength: 'longo' },
+  { id: 'longo', label: 'Mechas Longas', hairType: 'liso', hairLength: 'longo' },
+  // Preso
+  { id: 'presilhas', label: 'Com Fitas', hairType: 'preso', hairLength: 'medio' },
 ];
 
 export const AVATAR_HAIR_AHOGE: AvatarOption[] = [
   { id: 'nenhum', label: 'Nenhum' },
-  { id: 'curvo', label: 'Ahoge Curvo' },
-  { id: 'duplo', label: 'Ahoge Duplo' },
-  { id: 'coracao', label: 'Ahoge Coração' },
-  { id: 'raio', label: 'Ahoge Raio' },
-  { id: 'folha', label: 'Broto' },
-  { id: 'espiga', label: 'Espetado Topo' },
-  { id: 'antena', label: 'Fio Solto' },
-  { id: 'coque_baguncado', label: 'Coque Bagunçado' },
-  { id: 'coques_duplos', label: 'Coques Duplos' },
-  { id: 'meio_coque', label: 'Meio-Coque' },
-  { id: 'afro_puff_duplo', label: 'Afro Puff Duplo' },
-  { id: 'tranca_coroa', label: 'Trança Coroa' },
+  // Crespo / Afro
+  { id: 'afro_puff_topo', label: 'Afro Puff Topo', hairType: 'crespo', hairLength: 'medio' },
+  { id: 'afro_puff_duplo', label: 'Afro Puffs Duplos', hairType: 'crespo', hairLength: 'medio' },
+  // Tranças, Twists & Locs
+  { id: 'bantu_topo', label: 'Bantu Knots Topo', hairType: 'trancas', hairLength: 'curto' },
+  { id: 'tranca_coroa', label: 'Coroa de Trança', hairType: 'trancas', hairLength: 'curto' },
+  { id: 'locs_pineapple', label: 'Locs Pineapple', hairType: 'trancas', hairLength: 'medio' },
+  // Liso
+  { id: 'curvo', label: 'Ahoge Curvo', hairType: 'liso', hairLength: 'curto' },
+  { id: 'duplo', label: 'Ahoge Duplo', hairType: 'liso', hairLength: 'curto' },
+  { id: 'coracao', label: 'Ahoge Coração', hairType: 'liso', hairLength: 'curto' },
+  { id: 'raio', label: 'Ahoge Raio', hairType: 'liso', hairLength: 'curto' },
+  { id: 'folha', label: 'Broto', hairType: 'liso', hairLength: 'curto' },
+  { id: 'espiga', label: 'Espetado Topo', hairType: 'liso', hairLength: 'curto' },
+  { id: 'antena', label: 'Fio Solto', hairType: 'liso', hairLength: 'curto' },
+  // Preso
+  { id: 'meio_coque', label: 'Meio-Coque', hairType: 'preso', hairLength: 'curto' },
+  { id: 'coque_baguncado', label: 'Coque Bagunçado', hairType: 'preso', hairLength: 'medio' },
+  { id: 'coques_duplos', label: 'Coques Duplos', hairType: 'preso', hairLength: 'medio' },
 ];
 
 export const AVATAR_HAIR_COLOR_MODES: AvatarOption[] = [
@@ -463,6 +588,7 @@ export const AVATAR_FACE_DETAILS: AvatarOption[] = [
 ];
 
 export const AVATAR_OUTFITS: AvatarOption[] = [
+  { id: 'nenhum', label: 'Sem roupa (Manequim)' },
   { id: 'camiseta', label: 'Camiseta' },
   { id: 'camisa_aberta', label: 'Camisa Social' },
   { id: 'gola_alta', label: 'Gola Alta' },
@@ -800,93 +926,94 @@ export function createDefaultAvatarConfig(): CharacterAvatarConfig {
     pose: 'neutro',
     bodyScale: 1,
     headScale: 1,
-    skinColor: '#e8bc96',
-    skinShadeColor: '#c48d65',
+    skinColor: '#D8DCE3',
+    skinShadeColor: '#B4BAC6',
     blushColor: '#d96b6b',
-    blushIntensity: 0.28,
-    faceShape: 'suave',
-    ears: 'elfo',
-    hairBack: 'longo_ondulado',
-    hairFront: 'cortina',
-    hairSide: 'ondulado_lat',
-    hairAhoge: 'curvo',
-    hairColor: '#262b5c',
-    hairTipColor: '#5ca9d6',
-    hairHighlightColor: '#a8d1f0',
-    hairUseGradient: true,
+    blushIntensity: 0,
+    faceShape: 'oval',
+    ears: 'humano',
+    hairBack: 'nenhum',
+    hairFront: 'nenhum',
+    hairSide: 'nenhum',
+    hairAhoge: 'nenhum',
+    hairColor: '#525866',
+    hairTipColor: '#525866',
+    hairHighlightColor: '#94A3B8',
+    hairUseGradient: false,
     hairOffsetY: 0,
-    eyes: 'realista',
-    pupil: 'brilho',
-    eyeColorLeft: '#469ad4',
-    eyeColorRight: '#9c68d4',
+    eyes: 'suave',
+    pupil: 'padrao',
+    eyeColorLeft: '#64748B',
+    eyeColorRight: '#64748B',
     heterochromia: false,
     eyeOffsetY: 0,
     eyeSpacing: 0,
     eyeScale: 1,
     eyeTilt: 0,
-    eyebrows: 'realista',
-    eyebrowColor: '#1d2247',
+    eyebrows: 'reta',
+    eyebrowColor: '#4B5563',
     eyebrowOffsetY: 0,
-    nose: 'classico',
-    mouth: 'meio_sorriso',
+    nose: 'traco',
+    mouth: 'neutro',
     mouthOffsetY: 0,
-    mouthColor: '#a65352',
+    mouthColor: '#9CA3AF',
     faceMark: 'nenhum',
-    faceMarkColor: '#e8c78b',
-    outfit: 'mago',
-    outfitColor: '#1d2432',
-    outfitAccent: '#d4ad55',
-    collar: 'corrente_capa',
-    collarColor: '#262b5c',
-    handProp: 'orbe',
-    handPropColor: '#5ca9d6',
+    faceMarkColor: '#94A3B8',
+    outfit: 'nenhum',
+    outfitColor: '#334155',
+    outfitAccent: '#94A3B8',
+    collar: 'nenhum',
+    collarColor: '#334155',
+    handProp: 'nenhum',
+    handPropColor: '#94A3B8',
     glasses: 'nenhum',
-    glassesColor: '#d4ad55',
-    headgear: 'tiara',
-    headgearColor: '#d4ad55',
-    earrings: 'gota',
-    earringsColor: '#d4ad55',
-    necklace: 'pingente',
-    necklaceColor: '#d4ad55',
-    backAccessory: 'circulo_magico',
-    backAccessoryColor: '#7dd3fc',
-    backdrop: 'catedral',
-    backdropColorA: '#0f1422',
-    backdropColorB: '#263459',
-    effect: 'poeira_luz',
-    frame: 'retrato_ouro',
+    glassesColor: '#94A3B8',
+    headgear: 'nenhum',
+    headgearColor: '#94A3B8',
+    earrings: 'nenhum',
+    earringsColor: '#94A3B8',
+    necklace: 'nenhum',
+    necklaceColor: '#94A3B8',
+    backAccessory: 'nenhum',
+    backAccessoryColor: '#94A3B8',
+    backdrop: 'solido',
+    backdropColorA: '#131720',
+    backdropColorB: '#131720',
+    effect: 'nenhum',
+    frame: 'nenhum',
     speechBubble: '',
     nameplate: false,
-    outlineColor: '#16141f',
+    outlineColor: '#222631',
     outlineWidth: 1.6,
+    shadowIntensity: 0.45,
     renderStyle: 'semi_realista',
     bodyType: 'padrao',
     jawWidth: 0,
     faceLength: 0,
-    ageDetail: 'jovem',
+    ageDetail: 'nenhum',
     lightDir: 'esquerda',
-    rimLight: true,
-    rimLightColor: '#7dd3fc',
-    rimLightIntensity: 0.58,
+    rimLight: false,
+    rimLightColor: '#94A3B8',
+    rimLightIntensity: 0,
     eyeGaze: 'centro',
     eyebrowTilt: 0,
     noseScale: 1,
     noseOffsetY: 0,
     mouthScale: 1,
-    lipIntensity: 0.55,
+    lipIntensity: 0,
     facialHair: 'nenhum',
-    facialHairColor: '#262b5c',
-    makeup: 'delineado',
+    facialHairColor: '#525866',
+    makeup: 'nenhum',
     makeupColor: '#1d2432',
-    makeupIntensity: 0.45,
+    makeupIntensity: 0,
     faceDetail: 'nenhum',
     faceDetailColor: '#8d5531',
-    hairShine: 0.65,
+    hairShine: 0.35,
     hairStreak: 'nenhum',
-    hairStreakColor: '#93c5fd',
-    hairTop: 'curvo',
-    hairSecondaryColor: '#5ca9d6',
-    hairColorMode: 'ombre',
+    hairStreakColor: '#94A3B8',
+    hairTop: 'nenhum',
+    hairSecondaryColor: '#525866',
+    hairColorMode: 'solido',
     eyebrowScale: 1,
     mouthTilt: 0,
     accessoryOffsetY: 0,
@@ -922,15 +1049,17 @@ export function normalizeAvatarConfig(raw: Partial<CharacterAvatarConfig>): Char
   return {
     ...def,
     ...raw,
+    outlineWidth: raw.outlineWidth ?? def.outlineWidth,
+    shadowIntensity: raw.shadowIntensity ?? def.shadowIntensity,
     renderStyle: raw.renderStyle || def.renderStyle,
     bodyType: raw.bodyType || def.bodyType,
     jawWidth: raw.jawWidth ?? 0,
     faceLength: raw.faceLength ?? 0,
-    ageDetail: raw.ageDetail || 'jovem',
+    ageDetail: raw.ageDetail || def.ageDetail,
     lightDir: raw.lightDir || 'esquerda',
-    rimLight: raw.rimLight ?? true,
+    rimLight: raw.rimLight ?? def.rimLight,
     rimLightColor: raw.rimLightColor || def.rimLightColor,
-    rimLightIntensity: raw.rimLightIntensity ?? 0.5,
+    rimLightIntensity: raw.rimLightIntensity ?? def.rimLightIntensity,
     eyeGaze: raw.eyeGaze || 'centro',
     eyebrowTilt: raw.eyebrowTilt ?? 0,
     eyebrowScale: raw.eyebrowScale ?? 1,
@@ -941,12 +1070,12 @@ export function normalizeAvatarConfig(raw: Partial<CharacterAvatarConfig>): Char
     accessoryOffsetY: raw.accessoryOffsetY ?? 0,
     accessoryScale: raw.accessoryScale ?? 1,
     accessoryTilt: raw.accessoryTilt ?? 0,
-    lipIntensity: raw.lipIntensity ?? 0.5,
+    lipIntensity: raw.lipIntensity ?? def.lipIntensity,
     facialHair: raw.facialHair || 'nenhum',
     facialHairColor: raw.facialHairColor || raw.hairColor || def.hairColor,
     makeup: raw.makeup || 'nenhum',
     makeupColor: raw.makeupColor || '#241b24',
-    makeupIntensity: raw.makeupIntensity ?? 0.5,
+    makeupIntensity: raw.makeupIntensity ?? def.makeupIntensity,
     faceDetail: raw.faceDetail || 'nenhum',
     hairTop: topLayer,
     hairAhoge: topLayer,
@@ -1779,7 +1908,7 @@ export function randomizeAvatarConfig(
 
   if (should('corpo')) {
     const tone = pick(SKIN_PALETTE.slice(0, rng() < 0.78 ? 12 : SKIN_PALETTE.length), rng);
-    next.pose = pick(AVATAR_POSES, rng).id;
+    next.pose = 'neutro';
     next.bodyType = pick(AVATAR_BODY_TYPES, rng).id as CharacterAvatarConfig['bodyType'];
     next.faceShape = pick(AVATAR_FACE_SHAPES, rng).id;
     next.skinColor = tone.skin;
@@ -1867,7 +1996,8 @@ export function randomizeAvatarConfig(
   }
 
   if (should('roupa')) {
-    next.outfit = pick(AVATAR_OUTFITS, rng).id;
+    const clothedOutfits = AVATAR_OUTFITS.filter((o) => o.id !== 'nenhum');
+    next.outfit = pick(clothedOutfits, rng).id;
     next.outfitColor = palette.a;
     next.outfitAccent = palette.b;
     next.collar = pickMaybeNone(AVATAR_COLLARS, 0.35, rng);

@@ -1,12 +1,10 @@
-import { CollapsibleInspectorPanel } from '../ui';
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from 'react';
+import { AccessibleTooltip, CollapsibleInspectorPanel } from '../ui';
+import { useCallback, useEffect, useMemo, useRef, useState, type WheelEvent } from 'react';
 import {
   AlignCenter,
-  Brush,
   Cloud,
   Copy,
   Download,
-  Eraser,
   Eye,
   EyeOff,
   FlipHorizontal2,
@@ -15,10 +13,7 @@ import {
   ImagePlus,
   Layers,
   Maximize2,
-  PaintBucket,
   Pencil,
-  Pipette,
-  Plus,
   Redo2,
   RotateCcw,
   RotateCw,
@@ -34,7 +29,6 @@ import {
 import type {
   StudioPhotoAdjustments,
   StudioPhotoOverlay,
-  StudioPhotoStroke,
   StudioProject,
 } from '../../types/vault';
 import { DEFAULT_PHOTO_ADJUST } from '../../utils/craftLogic';
@@ -46,41 +40,10 @@ import { useContextMenu } from '../ContextMenu';
 import { MediaImportModal } from '../MediaImportModal';
 
 type PhotoBlendMode = 'source-over' | 'multiply' | 'screen' | 'overlay';
-type PaintToolId = 'brush' | 'eraser' | 'bucket' | 'eyedropper';
-type SymmetryMode = 'none' | 'h' | 'v' | 'both';
-
-type PaintLayerOp =
-  | {
-      kind: 'stroke';
-      id: string;
-      tool: 'brush' | 'eraser';
-      color: string;
-      width: number;
-      points: Array<{ x: number; y: number }>;
-      symmetry: SymmetryMode;
-    }
-  | {
-      kind: 'fill';
-      id: string;
-      color: string;
-      normX: number;
-      normY: number;
-    };
-
-interface PhotoPaintLayer {
-  id: string;
-  name: string;
-  visible: boolean;
-  opacity: number;
-  blendMode: PhotoBlendMode;
-  ops: PaintLayerOp[];
-}
 
 interface PhotoSnapshot {
   photoAdjust: StudioPhotoAdjustments;
-  photoStrokes: StudioPhotoStroke[];
   photoOverlays: StudioPhotoOverlay[];
-  paintLayers: PhotoPaintLayer[];
 }
 
 interface PhotoCraftTabProps {
@@ -105,117 +68,6 @@ const BLEND_MODES: Array<{ id: PhotoBlendMode; label: string }> = [
   { id: 'overlay', label: 'Overlay' },
 ];
 
-function hexToRgba(hex: string): [number, number, number, number] {
-  const clean = hex.replace('#', '');
-  const full =
-    clean.length === 3
-      ? clean
-          .split('')
-          .map((ch) => ch + ch)
-          .join('')
-      : clean.padEnd(6, '0').slice(0, 6);
-  const n = parseInt(full, 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 255];
-}
-
-function rgbToHex(r: number, g: number, b: number): string {
-  const toHex = (v: number) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
-  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
-}
-
-function getSymmetryPointSets(
-  points: Array<{ x: number; y: number }>,
-  symmetry: SymmetryMode
-): Array<Array<{ x: number; y: number }>> {
-  if (symmetry === 'none') return [points];
-  if (symmetry === 'h') return [points, points.map((p) => ({ x: 1 - p.x, y: p.y }))];
-  if (symmetry === 'v') return [points, points.map((p) => ({ x: p.x, y: 1 - p.y }))];
-  return [
-    points,
-    points.map((p) => ({ x: 1 - p.x, y: p.y })),
-    points.map((p) => ({ x: p.x, y: 1 - p.y })),
-    points.map((p) => ({ x: 1 - p.x, y: 1 - p.y })),
-  ];
-}
-
-function floodFillCanvas(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  startX: number,
-  startY: number,
-  hexColor: string,
-  tolerance = 36
-) {
-  const sx = Math.max(0, Math.min(w - 1, Math.floor(startX)));
-  const sy = Math.max(0, Math.min(h - 1, Math.floor(startY)));
-  const img = ctx.getImageData(0, 0, w, h);
-  const data = img.data;
-  const startIdx = (sy * w + sx) * 4;
-  const sr = data[startIdx];
-  const sg = data[startIdx + 1];
-  const sb = data[startIdx + 2];
-  const sa = data[startIdx + 3];
-  const [fr, fg, fb, fa] = hexToRgba(hexColor);
-
-  if (
-    Math.abs(sr - fr) <= 2 &&
-    Math.abs(sg - fg) <= 2 &&
-    Math.abs(sb - fb) <= 2 &&
-    Math.abs(sa - fa) <= 2
-  ) {
-    return;
-  }
-
-  const visited = new Uint8Array(w * h);
-  const stack: number[] = [sy * w + sx];
-
-  const matches = (pixelPos: number) => {
-    const i = pixelPos * 4;
-    return (
-      Math.abs(data[i] - sr) <= tolerance &&
-      Math.abs(data[i + 1] - sg) <= tolerance &&
-      Math.abs(data[i + 2] - sb) <= tolerance &&
-      Math.abs(data[i + 3] - sa) <= tolerance
-    );
-  };
-
-  while (stack.length > 0) {
-    const pos = stack.pop()!;
-    if (visited[pos]) continue;
-    visited[pos] = 1;
-    if (!matches(pos)) continue;
-
-    const i = pos * 4;
-    data[i] = fr;
-    data[i + 1] = fg;
-    data[i + 2] = fb;
-    data[i + 3] = fa;
-
-    const x = pos % w;
-    const y = (pos - x) / w;
-    if (x > 0 && !visited[pos - 1]) stack.push(pos - 1);
-    if (x < w - 1 && !visited[pos + 1]) stack.push(pos + 1);
-    if (y > 0 && !visited[pos - w]) stack.push(pos - w);
-    if (y < h - 1 && !visited[pos + w]) stack.push(pos + w);
-  }
-
-  ctx.putImageData(img, 0, 0);
-}
-
-function createInitialPaintLayers(): PhotoPaintLayer[] {
-  return [
-    {
-      id: 'paint_1',
-      name: 'Camada de Pintura 1',
-      visible: true,
-      opacity: 1,
-      blendMode: 'source-over',
-      ops: [],
-    },
-  ];
-}
-
 export function PhotoCraftTab({
   project,
   onUpdate,
@@ -224,23 +76,15 @@ export function PhotoCraftTab({
   const { openMenu } = useContextMenu();
   const [imageEl, setImageEl] = useState<HTMLImageElement | null>(null);
   const [mediaOpen, setMediaOpen] = useState(false);
-  const [mode, setMode] = useState<'adjust' | 'brush' | 'text' | 'layers'>('adjust');
-  const [paintTool, setPaintTool] = useState<PaintToolId>('brush');
-  const [brushColor, setBrushColor] = useState('#60A5FA');
-  const [brushWidth, setBrushWidth] = useState(8);
-  const [stabilizer, setStabilizer] = useState(25); // 0..90% lazy mouse exponential smoothing
-  const [symmetry, setSymmetry] = useState<SymmetryMode>('none');
+  const [mode, setMode] = useState<'adjust' | 'layers' | 'text'>('adjust');
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [activeStroke, setActiveStroke] = useState<Array<{ x: number; y: number }> | null>(null);
   const [textDraft, setTextDraft] = useState('');
   const [textColor, setTextColor] = useState('#FFFFFF');
   const [selectedOverlayId, setSelectedOverlayId] = useState<string | null>(null);
   const [editingOverlayId, setEditingOverlayId] = useState<string | null>(null);
   const [compareOriginal, setCompareOriginal] = useState(false);
 
-  // Layer stack & non-destructive adjustment layers
-  const [paintLayers, setPaintLayers] = useState<PhotoPaintLayer[]>(createInitialPaintLayers);
-  const [activeLayerId, setActiveLayerId] = useState<string>('paint_1');
+  // Non-destructive adjustment & layer metadata
   const [photoLayerMeta, setPhotoLayerMeta] = useState<{
     visible: boolean;
     opacity: number;
@@ -256,6 +100,7 @@ export function PhotoCraftTab({
 
   const [history, setHistory] = useState<PhotoSnapshot[]>([]);
   const [future, setFuture] = useState<PhotoSnapshot[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageHostRef = useRef<HTMLDivElement>(null);
@@ -301,10 +146,7 @@ export function PhotoCraftTab({
     [hostSize.w, hostSize.h, project.width, project.height]
   );
 
-  // Reset local paint layers and viewport cleanly if switching to a different project ID
   useEffect(() => {
-    setPaintLayers(createInitialPaintLayers());
-    setActiveLayerId('paint_1');
     setHistory([]);
     setFuture([]);
     setViewZoom(1);
@@ -321,13 +163,11 @@ export function PhotoCraftTab({
       ...h.slice(-29),
       {
         photoAdjust: { ...project.photoAdjust },
-        photoStrokes: project.photoStrokes,
         photoOverlays: project.photoOverlays,
-        paintLayers: paintLayers.map((l) => ({ ...l, ops: [...l.ops] })),
       },
     ]);
     setFuture([]);
-  }, [paintLayers, project.photoAdjust, project.photoOverlays, project.photoStrokes]);
+  }, [project.photoAdjust, project.photoOverlays]);
 
   const undo = useCallback(() => {
     if (history.length === 0) return;
@@ -336,19 +176,15 @@ export function PhotoCraftTab({
     setFuture((f) => [
       {
         photoAdjust: { ...project.photoAdjust },
-        photoStrokes: project.photoStrokes,
         photoOverlays: project.photoOverlays,
-        paintLayers: paintLayers.map((l) => ({ ...l, ops: [...l.ops] })),
       },
       ...f.slice(0, 29),
     ]);
-    setPaintLayers(prev.paintLayers);
     onUpdate({
       photoAdjust: prev.photoAdjust,
-      photoStrokes: prev.photoStrokes,
       photoOverlays: prev.photoOverlays,
     });
-  }, [history, onUpdate, paintLayers, project.photoAdjust, project.photoOverlays, project.photoStrokes]);
+  }, [history, onUpdate, project.photoAdjust, project.photoOverlays]);
 
   const redo = useCallback(() => {
     if (future.length === 0) return;
@@ -358,51 +194,33 @@ export function PhotoCraftTab({
       ...h.slice(-29),
       {
         photoAdjust: { ...project.photoAdjust },
-        photoStrokes: project.photoStrokes,
         photoOverlays: project.photoOverlays,
-        paintLayers: paintLayers.map((l) => ({ ...l, ops: [...l.ops] })),
       },
     ]);
-    setPaintLayers(next.paintLayers);
     onUpdate({
       photoAdjust: next.photoAdjust,
-      photoStrokes: next.photoStrokes,
       photoOverlays: next.photoOverlays,
     });
-  }, [future, onUpdate, paintLayers, project.photoAdjust, project.photoOverlays, project.photoStrokes]);
-
-  const [historyOpen, setHistoryOpen] = useState(false);
+  }, [future, onUpdate, project.photoAdjust, project.photoOverlays]);
 
   const jumpHistoryStep = useCallback(
     (targetStepIndex: number) => {
       const currentSnapshot: PhotoSnapshot = {
         photoAdjust: { ...project.photoAdjust },
-        photoStrokes: project.photoStrokes,
         photoOverlays: project.photoOverlays,
-        paintLayers: paintLayers.map((l) => ({ ...l, ops: [...l.ops] })),
       };
       const timeline = [...history, currentSnapshot, ...future];
       if (targetStepIndex < 0 || targetStepIndex >= timeline.length) return;
       const target = timeline[targetStepIndex];
       setHistory(timeline.slice(0, targetStepIndex));
       setFuture(timeline.slice(targetStepIndex + 1));
-      setPaintLayers(target.paintLayers);
       onUpdate({
         photoAdjust: target.photoAdjust,
-        photoStrokes: target.photoStrokes,
         photoOverlays: target.photoOverlays,
       });
     },
-    [future, history, onUpdate, paintLayers, project.photoAdjust, project.photoOverlays, project.photoStrokes]
+    [future, history, onUpdate, project.photoAdjust, project.photoOverlays]
   );
-
-  const clearActivePaintLayer = useCallback(() => {
-    pushSnapshot();
-    setPaintLayers((prev) =>
-      prev.map((l) => (l.id === activeLayerId ? { ...l, ops: [] } : l))
-    );
-    onNotify('Camada ativa limpa.');
-  }, [activeLayerId, onNotify, pushSnapshot]);
 
   const handleCanvasWheel = useCallback(
     (e: WheelEvent<HTMLCanvasElement>) => {
@@ -481,7 +299,7 @@ export function PhotoCraftTab({
       const raw = Boolean(opts?.raw);
       const isExport = Boolean(opts?.isExport);
 
-      // 1. Photo Base Layer (with non-destructive adjustment layer toggles & blend mode)
+      // 1. Photo Base Layer (non-destructive adjustments & blend mode)
       if (photoLayerMeta.visible || raw) {
         ctx.save();
         if (!raw) {
@@ -526,93 +344,7 @@ export function PhotoCraftTab({
         ctx.fillRect(0, 0, w, h);
       }
 
-      // 3. Paint Layers with real Canvas2D blend modes, per-layer opacity, eraser & flood-fill
-      const drawStrokeSet = (
-        lctx: CanvasRenderingContext2D,
-        points: Array<{ x: number; y: number }>,
-        color: string,
-        width: number,
-        isEraser: boolean,
-        sym: SymmetryMode
-      ) => {
-        if (points.length < 2) return;
-        const sets = getSymmetryPointSets(points, sym);
-        lctx.save();
-        lctx.globalCompositeOperation = isEraser ? 'destination-out' : 'source-over';
-        lctx.strokeStyle = isEraser ? '#000000' : color;
-        lctx.lineWidth = Math.max(1, (width / 800) * w);
-        lctx.lineCap = 'round';
-        lctx.lineJoin = 'round';
-        for (const pts of sets) {
-          lctx.beginPath();
-          pts.forEach((p, idx) => {
-            if (idx === 0) lctx.moveTo(p.x * w, p.y * h);
-            else lctx.lineTo(p.x * w, p.y * h);
-          });
-          lctx.stroke();
-        }
-        lctx.restore();
-      };
-
-      const layerCanvas = document.createElement('canvas');
-      layerCanvas.width = w;
-      layerCanvas.height = h;
-      const lctx = layerCanvas.getContext('2d');
-
-      if (lctx) {
-        for (let li = 0; li < paintLayers.length; li++) {
-          const layer = paintLayers[li];
-          if (!layer.visible || layer.opacity <= 0) continue;
-          lctx.clearRect(0, 0, w, h);
-
-          // Render legacy/project strokes on base paint layer
-          if (li === 0) {
-            for (const st of project.photoStrokes) {
-              drawStrokeSet(lctx, st.points, st.color, st.width, false, 'none');
-            }
-          }
-
-          for (const op of layer.ops) {
-            if (op.kind === 'stroke') {
-              drawStrokeSet(
-                lctx,
-                op.points,
-                op.color,
-                op.width,
-                op.tool === 'eraser',
-                op.symmetry
-              );
-            } else if (op.kind === 'fill') {
-              floodFillCanvas(lctx, w, h, op.normX * w, op.normY * h, op.color);
-            }
-          }
-
-          // Live stroke preview on the active paint layer
-          if (
-            activeStroke &&
-            activeStroke.length >= 2 &&
-            layer.id === activeLayerId &&
-            (paintTool === 'brush' || paintTool === 'eraser')
-          ) {
-            drawStrokeSet(
-              lctx,
-              activeStroke,
-              brushColor,
-              brushWidth,
-              paintTool === 'eraser',
-              symmetry
-            );
-          }
-
-          ctx.save();
-          ctx.globalAlpha = layer.opacity;
-          ctx.globalCompositeOperation = layer.blendMode;
-          ctx.drawImage(layerCanvas, 0, 0);
-          ctx.restore();
-        }
-      }
-
-      // 4. Text overlays layer
+      // 3. Text overlays layer
       if (textLayerMeta.visible && textLayerMeta.opacity > 0) {
         ctx.save();
         ctx.globalAlpha = textLayerMeta.opacity;
@@ -657,47 +389,17 @@ export function PhotoCraftTab({
         }
         ctx.restore();
       }
-
-      // 5. Symmetry mirror guide overlay (editor preview only)
-      if (!isExport && mode === 'brush' && symmetry !== 'none') {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
-        ctx.lineWidth = 1.25;
-        ctx.setLineDash([6, 4]);
-        if (symmetry === 'h' || symmetry === 'both') {
-          ctx.beginPath();
-          ctx.moveTo(w / 2, 0);
-          ctx.lineTo(w / 2, h);
-          ctx.stroke();
-        }
-        if (symmetry === 'v' || symmetry === 'both') {
-          ctx.beginPath();
-          ctx.moveTo(0, h / 2);
-          ctx.lineTo(w, h / 2);
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
     },
     [
-      activeLayerId,
-      activeStroke,
       adj,
       adjBrightnessContrastEnabled,
       adjHueSatEnabled,
-      brushColor,
-      brushWidth,
       editingOverlayId,
       imageEl,
-      mode,
-      paintLayers,
-      paintTool,
       photoLayerMeta,
       project.bgColor,
       project.photoOverlays,
-      project.photoStrokes,
       selectedOverlayId,
-      symmetry,
       textLayerMeta,
     ]
   );
@@ -769,15 +471,12 @@ export function PhotoCraftTab({
     [project.photoOverlays]
   );
 
-  const handleExport = useCallback(
-    async () => {
-      const off = document.createElement('canvas');
-      drawCanvas(off, project.width, project.height, { isExport: true });
-      await downloadImageAsWebp(project.name || 'photo', off);
-      onNotify('Exportado em .webp');
-    },
-    [drawCanvas, onNotify, project.height, project.name, project.width]
-  );
+  const handleExport = useCallback(async () => {
+    const off = document.createElement('canvas');
+    drawCanvas(off, project.width, project.height, { isExport: true });
+    await downloadImageAsWebp(project.name || 'photo', off);
+    onNotify('Exportado em .webp');
+  }, [drawCanvas, onNotify, project.height, project.name, project.width]);
 
   const addTextOverlay = useCallback(
     (xPct = 50, yPct = 50, text?: string) => {
@@ -825,37 +524,7 @@ export function PhotoCraftTab({
     [editingOverlayId, onUpdate, project.photoOverlays, pushSnapshot, selectedOverlayId]
   );
 
-  const addPaintLayer = () => {
-    pushSnapshot();
-    const next: PhotoPaintLayer = {
-      id: generateId('play'),
-      name: `Camada ${paintLayers.length + 1}`,
-      visible: true,
-      opacity: 1,
-      blendMode: 'source-over',
-      ops: [],
-    };
-    setPaintLayers((prev) => [...prev, next]);
-    setActiveLayerId(next.id);
-  };
-
-  const updatePaintLayer = (id: string, patch: Partial<PhotoPaintLayer>) => {
-    setPaintLayers((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l)));
-  };
-
-  const removePaintLayer = (id: string) => {
-    if (paintLayers.length <= 1) return;
-    pushSnapshot();
-    setPaintLayers((prev) => {
-      const filtered = prev.filter((l) => l.id !== id);
-      if (activeLayerId === id && filtered[0]) {
-        setActiveLayerId(filtered[0].id);
-      }
-      return filtered;
-    });
-  };
-
-  // Standard Krita/Photoshop keyboard shortcuts (strictly guarded against inputs/textareas)
+  // Keyboard shortcuts (photo editing & overlays only — no painting shortcuts)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
@@ -894,18 +563,6 @@ export function PhotoCraftTab({
       }
       if (!mod && lower === 'a') {
         setMode('adjust');
-      } else if (!mod && lower === 'b') {
-        setMode('brush');
-        setPaintTool('brush');
-      } else if (!mod && lower === 'e') {
-        setMode('brush');
-        setPaintTool('eraser');
-      } else if (!mod && lower === 'g') {
-        setMode('brush');
-        setPaintTool('bucket');
-      } else if (!mod && lower === 'i') {
-        setMode('brush');
-        setPaintTool('eyedropper');
       } else if (!mod && lower === 't') {
         setMode('text');
       } else if (!mod && lower === 'l') {
@@ -916,10 +573,6 @@ export function PhotoCraftTab({
         setAdj({ flipH: !adj.flipH }, true);
       } else if (!mod && lower === 'v') {
         setAdj({ flipV: !adj.flipV }, true);
-      } else if (e.key === '[') {
-        setBrushWidth((w) => Math.max(2, w - 2));
-      } else if (e.key === ']') {
-        setBrushWidth((w) => Math.min(48, w + 2));
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedOverlayId) {
         e.preventDefault();
         removeOverlay(selectedOverlayId);
@@ -973,35 +626,32 @@ export function PhotoCraftTab({
     undo,
   ]);
 
-  const totalPaintOps =
-    project.photoStrokes.length + paintLayers.reduce((acc, l) => acc + l.ops.length, 0);
-
   const controlsPanel = (
     <div className="space-y-4 text-xs">
-      {/* Mode switcher */}
-      <div className="grid grid-cols-4 gap-1 p-1 rounded-lg bg-[#0E1116] border border-[var(--cg-border)]">
+      {/* Mode switcher (3 clean tabs: Ajustes, Camadas, Texto) */}
+      <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#0E1116] border border-[var(--cg-border)]">
         {(
           [
             ['adjust', SlidersHorizontal, 'Ajustes'],
-            ['brush', Brush, 'Pintura'],
             ['layers', Layers, 'Camadas'],
             ['text', Type, 'Texto'],
           ] as const
         ).map(([id, Icon, lbl]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setMode(id)}
-            title={lbl}
-            className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-md text-[10px] font-medium ${
-              mode === id
-                ? 'bg-[var(--cg-surface)] text-[var(--cg-ink)] border border-[var(--cg-border)]'
-                : 'text-[var(--cg-ink-muted)] hover:text-white'
-            }`}
-          >
-            <Icon className="w-3.5 h-3.5" />
-            <span>{lbl}</span>
-          </button>
+          <AccessibleTooltip key={id} content={lbl} side="bottom">
+            <button
+              type="button"
+              onClick={() => setMode(id)}
+              aria-label={lbl}
+              className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-md text-[10px] font-medium transition-colors ${
+                mode === id
+                  ? 'bg-[var(--cg-surface)] text-[var(--cg-ink)] border border-[var(--cg-border)]'
+                  : 'text-[var(--cg-ink-muted)] hover:text-white'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span>{lbl}</span>
+            </button>
+          </AccessibleTooltip>
         ))}
       </div>
 
@@ -1014,7 +664,7 @@ export function PhotoCraftTab({
                 key={pr.label}
                 type="button"
                 onClick={() => setAdj(pr.patch, true)}
-                className="py-1.5 px-2 text-[11px] rounded-lg bg-[#0E1116] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[#CBD5E1]"
+                className="py-1.5 px-2 text-[11px] rounded-lg bg-[#0E1116] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[#CBD5E1] transition-colors"
               >
                 {pr.label}
               </button>
@@ -1023,45 +673,49 @@ export function PhotoCraftTab({
 
           {/* Transform quick actions */}
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setAdj({ rotate: (adj.rotate + 90) % 360 }, true)}
-              title="Girar 90° (R)"
-              aria-label="Girar 90 graus"
-              className="flex-1 py-1.5 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] flex justify-center"
-            >
-              <RotateCw className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setAdj({ flipH: !adj.flipH }, true)}
-              title="Espelhar horizontal (H)"
-              aria-label="Espelhar horizontal"
-              className="flex-1 py-1.5 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] flex justify-center"
-            >
-              <FlipHorizontal2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setAdj({ flipV: !adj.flipV }, true)}
-              title="Espelhar vertical (V)"
-              aria-label="Espelhar vertical"
-              className="flex-1 py-1.5 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] flex justify-center"
-            >
-              <FlipVertical2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                pushSnapshot();
-                onUpdate({ photoAdjust: { ...DEFAULT_PHOTO_ADJUST, zoom: 100, panX: 0, panY: 0 } });
-              }}
-              title="Resetar ajustes"
-              aria-label="Resetar ajustes"
-              className="flex-1 py-1.5 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] hover:text-[#FCA5A5] flex justify-center"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
+            <AccessibleTooltip content="Girar 90° (R)" side="top">
+              <button
+                type="button"
+                onClick={() => setAdj({ rotate: (adj.rotate + 90) % 360 }, true)}
+                aria-label="Girar 90 graus"
+                className="flex-1 py-1.5 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] flex justify-center"
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Espelhar horizontal (H)" side="top">
+              <button
+                type="button"
+                onClick={() => setAdj({ flipH: !adj.flipH }, true)}
+                aria-label="Espelhar horizontal"
+                className="flex-1 py-1.5 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] flex justify-center"
+              >
+                <FlipHorizontal2 className="w-3.5 h-3.5" />
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Espelhar vertical (V)" side="top">
+              <button
+                type="button"
+                onClick={() => setAdj({ flipV: !adj.flipV }, true)}
+                aria-label="Espelhar vertical"
+                className="flex-1 py-1.5 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] flex justify-center"
+              >
+                <FlipVertical2 className="w-3.5 h-3.5" />
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Resetar ajustes" side="top">
+              <button
+                type="button"
+                onClick={() => {
+                  pushSnapshot();
+                  onUpdate({ photoAdjust: { ...DEFAULT_PHOTO_ADJUST, zoom: 100, panX: 0, panY: 0 } });
+                }}
+                aria-label="Resetar ajustes"
+                className="flex-1 py-1.5 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] hover:text-[#FCA5A5] flex justify-center"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+            </AccessibleTooltip>
           </div>
 
           {/* Crop zoom & pan */}
@@ -1154,152 +808,12 @@ export function PhotoCraftTab({
         </>
       )}
 
-      {mode === 'brush' && (
-        <div className="space-y-3.5">
-          {/* Paint Tool Selector (B, E, G, I) */}
-          <div className="grid grid-cols-4 gap-1 p-1 rounded-lg bg-[#0E1116] border border-[var(--cg-border)]">
-            {(
-              [
-                ['brush', Brush, 'Pincel (B)'],
-                ['eraser', Eraser, 'Borracha (E)'],
-                ['bucket', PaintBucket, 'Balde (G)'],
-                ['eyedropper', Pipette, 'Conta-gotas (I)'],
-              ] as const
-            ).map(([id, Icon, title]) => (
-              <button
-                key={id}
-                type="button"
-                title={title}
-                aria-label={title}
-                onClick={() => setPaintTool(id)}
-                className={`flex flex-col items-center justify-center py-1.5 rounded-md transition-colors ${
-                  paintTool === id
-                    ? 'bg-[var(--cg-accent)] text-white'
-                    : 'text-[var(--cg-ink-muted)] hover:text-white'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                <span className="text-[9px] mt-0.5 font-mono">
-                  {id === 'brush' ? 'B' : id === 'eraser' ? 'E' : id === 'bucket' ? 'G' : 'I'}
-                </span>
-              </button>
-            ))}
-          </div>
-
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] text-[var(--cg-ink-muted)]">Cor ativa</span>
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-[10px] text-[var(--cg-ink-muted)] uppercase">
-                {brushColor}
-              </span>
-              <input
-                type="color"
-                value={brushColor}
-                onChange={(e) => setBrushColor(e.target.value)}
-                className="w-8 h-6 bg-transparent border-0 cursor-pointer"
-              />
-            </div>
-          </div>
-
-          <label className="block space-y-1">
-            <div className="flex justify-between text-[11px]">
-              <span className="text-[var(--cg-ink-muted)]">Espessura ([ / ])</span>
-              <span className="font-mono">{brushWidth}px</span>
-            </div>
-            <input
-              type="range"
-              min={2}
-              max={48}
-              value={brushWidth}
-              onChange={(e) => setBrushWidth(Number(e.target.value))}
-              className="w-full accent-[var(--cg-accent)]"
-            />
-          </label>
-
-          {/* Brush Stroke Stabilizer (Lazy Mouse 0-90%) */}
-          <label className="block space-y-1">
-            <div className="flex justify-between text-[11px]">
-              <span className="text-[var(--cg-ink-muted)]">Estabilizador (Lazy Mouse)</span>
-              <span className="font-mono">{stabilizer}%</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={90}
-              step={5}
-              value={stabilizer}
-              onChange={(e) => setStabilizer(Number(e.target.value))}
-              className="w-full accent-[var(--cg-accent)]"
-            />
-          </label>
-
-          {/* Real-time Symmetry Mirror Toggle */}
-          <div className="space-y-1.5">
-            <div className="text-[11px] text-[var(--cg-ink-muted)]">Simetria em tempo real</div>
-            <div className="grid grid-cols-4 gap-1">
-              {(
-                [
-                  ['none', 'Off'],
-                  ['h', 'Horiz.'],
-                  ['v', 'Vert.'],
-                  ['both', '4×'],
-                ] as const
-              ).map(([symId, lbl]) => (
-                <button
-                  key={symId}
-                  type="button"
-                  onClick={() => setSymmetry(symId)}
-                  className={`py-1 rounded-md border text-[10px] font-medium transition-colors ${
-                    symmetry === symId
-                      ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                      : 'border-[var(--cg-border)] bg-[#0E1116] text-[var(--cg-ink-muted)] hover:text-white'
-                  }`}
-                >
-                  {lbl}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex gap-1.5 pt-1">
-            <button
-              type="button"
-              disabled={history.length === 0 && project.photoStrokes.length === 0}
-              onClick={() => {
-                if (history.length > 0) undo();
-                else if (project.photoStrokes.length > 0) {
-                  onUpdate({ photoStrokes: project.photoStrokes.slice(0, -1) });
-                }
-              }}
-              className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] disabled:opacity-40"
-            >
-              <Undo2 className="w-3.5 h-3.5" />
-              <span>Desfazer</span>
-            </button>
-            <button
-              type="button"
-              disabled={totalPaintOps === 0}
-              onClick={() => {
-                pushSnapshot();
-                onUpdate({ photoStrokes: [] });
-                setPaintLayers((prev) => prev.map((l) => ({ ...l, ops: [] })));
-              }}
-              className="py-1.5 px-2.5 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] hover:text-[#FCA5A5] disabled:opacity-40"
-              aria-label="Limpar traços"
-              title="Limpar pintura de todas as camadas"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
-
       {mode === 'layers' && (
         <div className="space-y-3">
           {/* Non-Destructive Adjustment Layers */}
           <div className="space-y-1.5">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-              Camadas de Ajuste (Não-Destrutivas)
+              Camadas de Ajuste
             </div>
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-[#0E1116] border border-[var(--cg-border)]">
@@ -1311,20 +825,25 @@ export function PhotoCraftTab({
                   <Sparkles className="w-3.5 h-3.5 text-[#FBBF24] shrink-0" />
                   <span className="truncate text-[11px] font-medium">Brilho / Contraste</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setAdjBrightnessContrastEnabled((v) => !v)}
-                  title={adjBrightnessContrastEnabled ? 'Desativar ajuste' : 'Ativar ajuste'}
-                  className={`p-1 rounded ${
-                    adjBrightnessContrastEnabled ? 'text-[var(--cg-accent-text)]' : 'text-white/30'
-                  }`}
+                <AccessibleTooltip
+                  content={adjBrightnessContrastEnabled ? 'Ocultar ajuste' : 'Exibir ajuste'}
+                  side="left"
                 >
-                  {adjBrightnessContrastEnabled ? (
-                    <Eye className="w-3.5 h-3.5" />
-                  ) : (
-                    <EyeOff className="w-3.5 h-3.5" />
-                  )}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setAdjBrightnessContrastEnabled((v) => !v)}
+                    aria-label="Alternar Brilho e Contraste"
+                    className={`p-1 rounded ${
+                      adjBrightnessContrastEnabled ? 'text-[var(--cg-accent-text)]' : 'text-white/30'
+                    }`}
+                  >
+                    {adjBrightnessContrastEnabled ? (
+                      <Eye className="w-3.5 h-3.5" />
+                    ) : (
+                      <EyeOff className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </AccessibleTooltip>
               </div>
               <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-[#0E1116] border border-[var(--cg-border)]">
                 <button
@@ -1335,53 +854,54 @@ export function PhotoCraftTab({
                   <Sparkles className="w-3.5 h-3.5 text-[#C084FC] shrink-0" />
                   <span className="truncate text-[11px] font-medium">Matiz / Saturação</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setAdjHueSatEnabled((v) => !v)}
-                  title={adjHueSatEnabled ? 'Desativar ajuste' : 'Ativar ajuste'}
-                  className={`p-1 rounded ${
-                    adjHueSatEnabled ? 'text-[var(--cg-accent-text)]' : 'text-white/30'
-                  }`}
+                <AccessibleTooltip
+                  content={adjHueSatEnabled ? 'Ocultar ajuste' : 'Exibir ajuste'}
+                  side="left"
                 >
-                  {adjHueSatEnabled ? (
-                    <Eye className="w-3.5 h-3.5" />
-                  ) : (
-                    <EyeOff className="w-3.5 h-3.5" />
-                  )}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setAdjHueSatEnabled((v) => !v)}
+                    aria-label="Alternar Matiz e Saturação"
+                    className={`p-1 rounded ${
+                      adjHueSatEnabled ? 'text-[var(--cg-accent-text)]' : 'text-white/30'
+                    }`}
+                  >
+                    {adjHueSatEnabled ? (
+                      <Eye className="w-3.5 h-3.5" />
+                    ) : (
+                      <EyeOff className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </AccessibleTooltip>
               </div>
             </div>
           </div>
 
-          {/* Paint Layers Stack */}
+          {/* Composition Layers */}
           <div className="space-y-1.5 pt-2 border-t border-[var(--cg-border)]">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                Pilha de Camadas
-              </span>
-              <button
-                type="button"
-                onClick={addPaintLayer}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--cg-accent)] text-white text-[10px] font-medium"
-              >
-                <Plus className="w-3 h-3" /> Nova
-              </button>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+              Composição
             </div>
 
             {/* Text Layer Card */}
             <div className="p-2 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] space-y-1.5">
               <div className="flex items-center justify-between gap-1.5">
                 <span className="text-[11px] font-medium text-white/90 truncate">
-                  Textos ({project.photoOverlays.length})
+                  Textos · {project.photoOverlays.length}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setTextLayerMeta((m) => ({ ...m, visible: !m.visible }))}
-                  className={textLayerMeta.visible ? 'text-[var(--cg-accent-text)]' : 'text-white/30'}
-                  aria-label="Visibilidade da camada de texto"
+                <AccessibleTooltip
+                  content={textLayerMeta.visible ? 'Ocultar textos' : 'Exibir textos'}
+                  side="left"
                 >
-                  {textLayerMeta.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setTextLayerMeta((m) => ({ ...m, visible: !m.visible }))}
+                    className={textLayerMeta.visible ? 'text-[var(--cg-accent-text)]' : 'text-white/30'}
+                    aria-label="Visibilidade da camada de texto"
+                  >
+                    {textLayerMeta.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                  </button>
+                </AccessibleTooltip>
               </div>
               <div className="flex items-center gap-1.5">
                 <select
@@ -1414,99 +934,23 @@ export function PhotoCraftTab({
               </div>
             </div>
 
-            {/* Editable Paint Layers (top-down order) */}
-            {[...paintLayers].reverse().map((layer) => {
-              const isActive = layer.id === activeLayerId;
-              return (
-                <div
-                  key={layer.id}
-                  onClick={() => setActiveLayerId(layer.id)}
-                  className={`p-2 rounded-lg border space-y-1.5 cursor-pointer ${
-                    isActive
-                      ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)]'
-                      : 'bg-[#0E1116] border-[var(--cg-border)]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1.5">
-                    <input
-                      type="text"
-                      value={layer.name}
-                      onChange={(e) => updatePaintLayer(layer.id, { name: e.target.value })}
-                      onClick={(e) => e.stopPropagation()}
-                      className="flex-1 min-w-0 bg-transparent text-[11px] font-medium text-white outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        updatePaintLayer(layer.id, { visible: !layer.visible });
-                      }}
-                      className={layer.visible ? 'text-[var(--cg-accent-text)]' : 'text-white/30'}
-                      aria-label="Alternar visibilidade da camada"
-                    >
-                      {layer.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                    </button>
-                    {paintLayers.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          removePaintLayer(layer.id);
-                        }}
-                        className="text-white/40 hover:text-[#FCA5A5]"
-                        aria-label="Excluir camada"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-                    <select
-                      value={layer.blendMode}
-                      onChange={(e) =>
-                        updatePaintLayer(layer.id, {
-                          blendMode: e.target.value as PhotoBlendMode,
-                        })
-                      }
-                      aria-label="Modo de mesclagem"
-                      className="px-1.5 py-0.5 rounded bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[10px]"
-                    >
-                      {BLEND_MODES.map((bm) => (
-                        <option key={bm.id} value={bm.id}>
-                          {bm.label}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={Math.round(layer.opacity * 100)}
-                      onChange={(e) =>
-                        updatePaintLayer(layer.id, { opacity: Number(e.target.value) / 100 })
-                      }
-                      className="flex-1 accent-[var(--cg-accent)]"
-                    />
-                    <span className="w-7 text-right font-mono text-[10px] text-[var(--cg-ink-muted)]">
-                      {Math.round(layer.opacity * 100)}%
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-
             {/* Photo Base Layer Card */}
             <div className="p-2 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] space-y-1.5">
               <div className="flex items-center justify-between gap-1.5">
-                <span className="text-[11px] font-medium text-white/90 truncate">Foto Base</span>
-                <button
-                  type="button"
-                  onClick={() => setPhotoLayerMeta((m) => ({ ...m, visible: !m.visible }))}
-                  className={photoLayerMeta.visible ? 'text-[var(--cg-accent-text)]' : 'text-white/30'}
-                  aria-label="Visibilidade da foto base"
+                <span className="text-[11px] font-medium text-white/90 truncate">Imagem Base</span>
+                <AccessibleTooltip
+                  content={photoLayerMeta.visible ? 'Ocultar imagem base' : 'Exibir imagem base'}
+                  side="left"
                 >
-                  {photoLayerMeta.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setPhotoLayerMeta((m) => ({ ...m, visible: !m.visible }))}
+                    className={photoLayerMeta.visible ? 'text-[var(--cg-accent-text)]' : 'text-white/30'}
+                    aria-label="Visibilidade da imagem base"
+                  >
+                    {photoLayerMeta.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                  </button>
+                </AccessibleTooltip>
               </div>
               <div className="flex items-center gap-1.5">
                 <select
@@ -1552,19 +996,22 @@ export function PhotoCraftTab({
               placeholder="Adicionar texto"
               className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#0E1116] border border-[var(--cg-border)]"
             />
-            <input
-              type="color"
-              value={textColor}
-              onChange={(e) => setTextColor(e.target.value)}
-              className="w-8 h-8 bg-transparent border-0 cursor-pointer"
-            />
+            <AccessibleTooltip content="Cor do texto" side="top">
+              <input
+                type="color"
+                aria-label="Cor do texto"
+                value={textColor}
+                onChange={(e) => setTextColor(e.target.value)}
+                className="w-8 h-8 bg-transparent border-0 cursor-pointer"
+              />
+            </AccessibleTooltip>
           </div>
           <button
             type="button"
             onClick={() => addTextOverlay()}
             className="w-full py-1.5 rounded-lg bg-[var(--cg-accent)] text-white font-medium"
           >
-            Inserir
+            Inserir texto
           </button>
           <div className="space-y-2 max-h-56 overflow-y-auto">
             {project.photoOverlays.map((ov) => (
@@ -1603,17 +1050,19 @@ export function PhotoCraftTab({
                     aria-label="Cor do texto"
                     className="w-5 h-5 bg-transparent border-0 cursor-pointer shrink-0"
                   />
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      removeOverlay(ov.id);
-                    }}
-                    aria-label="Remover texto"
-                    className="text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
+                  <AccessibleTooltip content="Remover texto" side="top">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        removeOverlay(ov.id);
+                      }}
+                      aria-label="Remover texto"
+                      className="text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </AccessibleTooltip>
                 </div>
                 <div className="grid grid-cols-3 gap-1">
                   <input
@@ -1730,39 +1179,6 @@ export function PhotoCraftTab({
         }}
         className="flex-1 flex flex-col items-center justify-center overflow-hidden bg-[#090C10] relative select-none"
       >
-        {/* Floating Left Paint Quick-Tool Dock */}
-        <div className="absolute top-3 left-3 z-10 flex items-center gap-1 p-1 rounded-xl bg-[#161B22]/92 border border-[var(--cg-border)] shadow-lg">
-          {(
-            [
-              ['brush', Brush, 'Pincel (B)'],
-              ['eraser', Eraser, 'Borracha (E)'],
-              ['bucket', PaintBucket, 'Balde (G)'],
-              ['eyedropper', Pipette, 'Conta-gotas (I)'],
-            ] as const
-          ).map(([id, Icon, label]) => {
-            const active = mode === 'brush' && paintTool === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                title={label}
-                aria-label={label}
-                onClick={() => {
-                  setMode('brush');
-                  setPaintTool(id);
-                }}
-                className={`p-1.5 rounded-lg transition-colors ${
-                  active
-                    ? 'bg-[var(--cg-accent)] text-white'
-                    : 'text-[#CBD5E1] hover:text-white hover:bg-white/10'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-              </button>
-            );
-          })}
-        </div>
-
         <div
           style={{
             width: `${artFit.width}px`,
@@ -1785,6 +1201,7 @@ export function PhotoCraftTab({
         >
           <canvas
             ref={canvasRef}
+            data-photocraft-canvas="1"
             onPointerDown={(e) => {
               if (e.button === 2) return;
               if (spaceDown || e.button === 1) {
@@ -1799,43 +1216,6 @@ export function PhotoCraftTab({
                 return;
               }
               const norm = getNormPoint(e.clientX, e.clientY, e.currentTarget);
-
-              if (mode === 'brush') {
-                if (paintTool === 'eyedropper') {
-                  const ctx = e.currentTarget.getContext('2d');
-                  if (ctx) {
-                    const px = Math.max(0, Math.min(e.currentTarget.width - 1, Math.floor(norm.x * e.currentTarget.width)));
-                    const py = Math.max(0, Math.min(e.currentTarget.height - 1, Math.floor(norm.y * e.currentTarget.height)));
-                    const data = ctx.getImageData(px, py, 1, 1).data;
-                    const hex = rgbToHex(data[0], data[1], data[2]);
-                    setBrushColor(hex);
-                    onNotify(`Cor capturada: ${hex.toUpperCase()}`);
-                  }
-                  return;
-                }
-
-                if (paintTool === 'bucket') {
-                  pushSnapshot();
-                  const fillOp: PaintLayerOp = {
-                    kind: 'fill',
-                    id: generateId('fill'),
-                    color: brushColor,
-                    normX: norm.x,
-                    normY: norm.y,
-                  };
-                  setPaintLayers((prev) =>
-                    prev.map((l) =>
-                      l.id === activeLayerId ? { ...l, ops: [...l.ops, fillOp] } : l
-                    )
-                  );
-                  return;
-                }
-
-                e.currentTarget.setPointerCapture(e.pointerId);
-                pushSnapshot();
-                setActiveStroke([norm]);
-                return;
-              }
 
               const hit = hitTestOverlay(norm.x, norm.y);
               if (hit) {
@@ -1868,23 +1248,6 @@ export function PhotoCraftTab({
               }
             }}
             onPointerMove={(e) => {
-              if (mode === 'brush' && activeStroke) {
-                const rawPt = getNormPoint(e.clientX, e.clientY, e.currentTarget);
-                const alpha = Math.max(0, Math.min(0.9, stabilizer / 100));
-                setActiveStroke((prev) => {
-                  if (!prev || prev.length === 0) return [rawPt];
-                  const last = prev[prev.length - 1];
-                  const nextPt =
-                    alpha > 0
-                      ? {
-                          x: last.x * alpha + rawPt.x * (1 - alpha),
-                          y: last.y * alpha + rawPt.y * (1 - alpha),
-                        }
-                      : rawPt;
-                  return [...prev, nextPt];
-                });
-                return;
-              }
               const drag = dragRef.current;
               if (!drag) return;
               const rect = e.currentTarget.getBoundingClientRect();
@@ -1917,29 +1280,9 @@ export function PhotoCraftTab({
               }
             }}
             onPointerUp={() => {
-              if (mode === 'brush' && activeStroke) {
-                if (activeStroke.length > 1 && (paintTool === 'brush' || paintTool === 'eraser')) {
-                  const strokeOp: PaintLayerOp = {
-                    kind: 'stroke',
-                    id: generateId('stk'),
-                    tool: paintTool,
-                    color: brushColor,
-                    width: brushWidth,
-                    points: activeStroke,
-                    symmetry,
-                  };
-                  setPaintLayers((prev) =>
-                    prev.map((l) =>
-                      l.id === activeLayerId ? { ...l, ops: [...l.ops, strokeOp] } : l
-                    )
-                  );
-                }
-                setActiveStroke(null);
-              }
               dragRef.current = null;
             }}
             onDoubleClick={(e) => {
-              if (mode === 'brush') return;
               const norm = getNormPoint(e.clientX, e.clientY, e.currentTarget);
               const hit = hitTestOverlay(norm.x, norm.y);
               if (hit) {
@@ -2050,26 +1393,6 @@ export function PhotoCraftTab({
                     onSelect: () => undo(),
                   },
                   {
-                    id: 'clr_layer',
-                    label: 'Limpar Camada',
-                    icon: <Eraser className="w-3.5 h-3.5" />,
-                    onSelect: () => clearActivePaintLayer(),
-                  },
-                  ...(totalPaintOps > 0
-                    ? [
-                        {
-                          id: 'clr_stk',
-                          label: 'Limpar toda a pintura',
-                          icon: <Trash2 className="w-3.5 h-3.5" />,
-                          onSelect: () => {
-                            pushSnapshot();
-                            onUpdate({ photoStrokes: [] });
-                            setPaintLayers((prev) => prev.map((l) => ({ ...l, ops: [] })));
-                          },
-                        },
-                      ]
-                    : []),
-                  {
                     id: 'rst',
                     label: 'Resetar ajustes',
                     icon: <RotateCcw className="w-3.5 h-3.5" />,
@@ -2088,7 +1411,7 @@ export function PhotoCraftTab({
                     onSelect: () => void handleExport(),
                   },
                 ],
-                'PhotoCraft'
+                'Edição de Imagem'
               );
             }}
             onWheel={(e) => {
@@ -2098,11 +1421,7 @@ export function PhotoCraftTab({
             }}
             style={{ width: '100%', height: '100%' }}
             className={`block touch-none ${
-              spaceDown
-                ? 'cursor-grab active:cursor-grabbing'
-                : mode === 'brush'
-                ? 'cursor-crosshair'
-                : zoomPct > 100
+              spaceDown || zoomPct > 100
                 ? 'cursor-grab active:cursor-grabbing'
                 : 'cursor-default'
             }`}
@@ -2145,7 +1464,7 @@ export function PhotoCraftTab({
             </div>
           )}
 
-          {!imageEl && totalPaintOps === 0 && project.photoOverlays.length === 0 && (
+          {!imageEl && project.photoOverlays.length === 0 && (
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
@@ -2159,40 +1478,43 @@ export function PhotoCraftTab({
 
         {/* Bottom Artboard Viewport Zoom & Fit Bar */}
         <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 px-2 py-1 rounded-xl bg-[var(--cg-surface)]/95 border border-[var(--cg-border)] shadow-xl text-[11px] font-mono text-[var(--cg-ink-muted)]">
-          <button
-            type="button"
-            onClick={() => setViewZoom((z) => Math.max(0.25, +(z / 1.15).toFixed(2)))}
-            title="Diminuir zoom"
-            aria-label="Diminuir zoom"
-            className="p-1 rounded hover:text-white hover:bg-white/[0.06]"
-          >
-            <ZoomOut className="w-3.5 h-3.5" />
-          </button>
+          <AccessibleTooltip content="Diminuir zoom" side="top">
+            <button
+              type="button"
+              onClick={() => setViewZoom((z) => Math.max(0.25, +(z / 1.15).toFixed(2)))}
+              aria-label="Diminuir zoom"
+              className="p-1 rounded hover:text-white hover:bg-white/[0.06]"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+          </AccessibleTooltip>
           <span className="px-1.5 tabular-nums text-[var(--cg-ink)]">
             {Math.round(artFit.scale * viewZoom * 100)}%
           </span>
-          <button
-            type="button"
-            onClick={() => setViewZoom((z) => Math.min(5, +(z * 1.15).toFixed(2)))}
-            title="Aumentar zoom"
-            aria-label="Aumentar zoom"
-            className="p-1 rounded hover:text-white hover:bg-white/[0.06]"
-          >
-            <ZoomIn className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setViewZoom(1);
-              setViewPan({ x: 0, y: 0 });
-            }}
-            title="Ajustar à tela (Ctrl+0)"
-            aria-label="Ajustar à tela"
-            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[10px] font-sans text-[var(--cg-ink)]"
-          >
-            <Maximize2 className="w-3 h-3" />
-            <span>Ajustar</span>
-          </button>
+          <AccessibleTooltip content="Aumentar zoom" side="top">
+            <button
+              type="button"
+              onClick={() => setViewZoom((z) => Math.min(5, +(z * 1.15).toFixed(2)))}
+              aria-label="Aumentar zoom"
+              className="p-1 rounded hover:text-white hover:bg-white/[0.06]"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Ajustar à tela (Ctrl+0)" side="top">
+            <button
+              type="button"
+              onClick={() => {
+                setViewZoom(1);
+                setViewPan({ x: 0, y: 0 });
+              }}
+              aria-label="Ajustar à tela"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[10px] font-sans text-[var(--cg-ink)]"
+            >
+              <Maximize2 className="w-3 h-3" />
+              <span>Ajustar</span>
+            </button>
+          </AccessibleTooltip>
           <span className="hidden sm:inline text-[10px] opacity-65 px-1">
             {project.width}×{project.height}
           </span>
@@ -2201,41 +1523,45 @@ export function PhotoCraftTab({
         {/* Floating quick actions */}
         <div className="absolute top-3 right-3 flex items-center gap-1.5">
           <div className="relative hidden sm:flex items-center gap-1 bg-[#161B22]/90 border border-[var(--cg-border)] rounded-lg p-0.5">
-            <button
-              type="button"
-              disabled={history.length === 0}
-              onClick={undo}
-              title="Desfazer (Ctrl+Z)"
-              aria-label="Desfazer"
-              className="p-1.5 rounded-md text-[#EDF2F7] hover:bg-white/10 disabled:opacity-35"
-            >
-              <Undo2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              disabled={future.length === 0}
-              onClick={redo}
-              title="Refazer (Ctrl+Y / Ctrl+Shift+Z)"
-              aria-label="Refazer"
-              className="p-1.5 rounded-md text-[#EDF2F7] hover:bg-white/10 disabled:opacity-35"
-            >
-              <Redo2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setHistoryOpen((v) => !v)}
-              title="Histórico visual de ações"
-              className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-md text-[10px] font-mono tabular-nums transition-colors ${
-                historyOpen
-                  ? 'bg-[var(--cg-accent)] text-white'
-                  : 'text-[#CBD5E1] hover:bg-white/10'
-              }`}
-            >
-              <History className="w-3 h-3" />
-              <span>
-                {history.length + 1}/{history.length + future.length + 1}
-              </span>
-            </button>
+            <AccessibleTooltip content="Desfazer (Ctrl+Z)" side="bottom">
+              <button
+                type="button"
+                disabled={history.length === 0}
+                onClick={undo}
+                aria-label="Desfazer"
+                className="p-1.5 rounded-md text-[#EDF2F7] hover:bg-white/10 disabled:opacity-35"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Refazer (Ctrl+Y)" side="bottom">
+              <button
+                type="button"
+                disabled={future.length === 0}
+                onClick={redo}
+                aria-label="Refazer"
+                className="p-1.5 rounded-md text-[#EDF2F7] hover:bg-white/10 disabled:opacity-35"
+              >
+                <Redo2 className="w-3.5 h-3.5" />
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Histórico de edições" side="bottom">
+              <button
+                type="button"
+                onClick={() => setHistoryOpen((v) => !v)}
+                aria-label="Histórico de edições"
+                className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-md text-[10px] font-mono tabular-nums transition-colors ${
+                  historyOpen
+                    ? 'bg-[var(--cg-accent)] text-white'
+                    : 'text-[#CBD5E1] hover:bg-white/10'
+                }`}
+              >
+                <History className="w-3 h-3" />
+                <span>
+                  {history.length + 1}/{history.length + future.length + 1}
+                </span>
+              </button>
+            </AccessibleTooltip>
             {historyOpen && (
               <div className="absolute right-0 top-full mt-1.5 z-40 w-48 max-h-60 overflow-y-auto rounded-xl border border-[var(--cg-border)] bg-[#0F172A]/95 backdrop-blur-md shadow-2xl p-1.5 space-y-0.5">
                 <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8] flex items-center justify-between">
@@ -2251,7 +1577,7 @@ export function PhotoCraftTab({
                     idx === 0
                       ? 'Estado inicial'
                       : isCurrent
-                      ? `Passo ${idx} (atual)`
+                      ? `Passo ${idx} · atual`
                       : `Ação #${idx}`;
                   return (
                     <button
@@ -2283,54 +1609,58 @@ export function PhotoCraftTab({
             )}
           </div>
           {imageEl && (
+            <AccessibleTooltip content="Comparar antes e depois (\)" side="bottom">
+              <button
+                type="button"
+                onClick={() => setCompareOriginal((v) => !v)}
+                aria-label="Comparar antes e depois"
+                className={`p-2 rounded-lg border ${
+                  compareOriginal
+                    ? 'bg-[var(--cg-accent)] border-[var(--cg-accent)] text-white'
+                    : 'bg-[#161B22]/90 border-[var(--cg-border)] text-[#EDF2F7] hover:border-[var(--cg-accent)]'
+                }`}
+              >
+                <Eye className="w-4 h-4" />
+              </button>
+            </AccessibleTooltip>
+          )}
+          <AccessibleTooltip content="Trocar imagem" side="bottom">
             <button
               type="button"
-              onClick={() => setCompareOriginal((v) => !v)}
-              title="Comparar original (\)"
-              aria-label="Comparar antes e depois"
-              className={`p-2 rounded-lg border ${
-                compareOriginal
-                  ? 'bg-[var(--cg-accent)] border-[var(--cg-accent)] text-white'
-                  : 'bg-[#161B22]/90 border-[var(--cg-border)] text-[#EDF2F7] hover:border-[var(--cg-accent)]'
-              }`}
+              onClick={() => fileRef.current?.click()}
+              aria-label="Enviar imagem"
+              className="p-2 rounded-lg bg-[#161B22]/90 border border-[var(--cg-border)] text-[#EDF2F7] hover:border-[var(--cg-accent)]"
             >
-              <Eye className="w-4 h-4" />
+              <ImagePlus className="w-4 h-4" />
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            title="Trocar imagem"
-            aria-label="Enviar imagem"
-            className="p-2 rounded-lg bg-[#161B22]/90 border border-[var(--cg-border)] text-[#EDF2F7] hover:border-[var(--cg-accent)]"
-          >
-            <ImagePlus className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setMediaOpen(true)}
-            title="Importar via Pinterest / URL"
-            aria-label="Importar via Pinterest / URL"
-            className="p-2 rounded-lg bg-[#161B22]/90 border border-[var(--cg-border)] text-[#EDF2F7] hover:border-[var(--cg-accent)]"
-          >
-            <Cloud className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setDrawerOpen((v) => !v)}
-            title="Ajustes"
-            aria-label="Abrir ajustes"
-            className="md:hidden p-2 rounded-lg bg-[var(--cg-accent)] text-white shadow-lg"
-          >
-            <SlidersHorizontal className="w-4 h-4" />
-          </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Importar via URL / Google Photos / Pinterest" side="bottom">
+            <button
+              type="button"
+              onClick={() => setMediaOpen(true)}
+              aria-label="Importar via URL ou nuvem"
+              className="p-2 rounded-lg bg-[#161B22]/90 border border-[var(--cg-border)] text-[#EDF2F7] hover:border-[var(--cg-accent)]"
+            >
+              <Cloud className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Abrir ajustes" side="bottom">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen((v) => !v)}
+              aria-label="Abrir ajustes"
+              className="md:hidden p-2 rounded-lg bg-[var(--cg-accent)] text-white shadow-lg"
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
         </div>
       </div>
 
       {/* Desktop Right Inspector */}
-      <CollapsibleInspectorPanel title="Ajustes & Camadas" side="right" widthClass="w-72" storageKey="odira_panel_photo"><div className="p-3.5">
-        {controlsPanel}
-      </div></CollapsibleInspectorPanel>
+      <CollapsibleInspectorPanel title="Ajustes & Camadas" side="right" widthClass="w-72" storageKey="odira_panel_photo">
+        <div className="p-3.5">{controlsPanel}</div>
+      </CollapsibleInspectorPanel>
 
       {/* Mobile Slide-Up Sheet */}
       {drawerOpen && (
@@ -2342,7 +1672,7 @@ export function PhotoCraftTab({
         >
           <div className="w-full max-h-[72vh] overflow-y-auto bg-[var(--cg-surface)] border-t border-[var(--cg-border)] rounded-t-2xl p-4 space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold">PhotoCraft</span>
+              <span className="text-xs font-semibold">Edição de Imagem</span>
               <button
                 type="button"
                 onClick={() => setDrawerOpen(false)}
@@ -2356,10 +1686,11 @@ export function PhotoCraftTab({
           </div>
         </div>
       )}
+
       <MediaImportModal
         open={mediaOpen}
         onClose={() => setMediaOpen(false)}
-        title="PhotoCraft — Pinterest / URL / Arquivo"
+        title="Importar imagem para Edição"
         onImport={async (items) => {
           const first = items[0];
           if (!first) return;
@@ -2376,4 +1707,3 @@ export function PhotoCraftTab({
     </div>
   );
 }
-

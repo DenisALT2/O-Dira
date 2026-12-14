@@ -140,7 +140,7 @@ export function createDefaultMoodboard(name = 'Quadro Principal'): MoodBoard {
         y: 60,
         width: 260,
         title: 'Direção de Arte',
-        content: 'Arraste imagens da Galeria, crie colunas, listas ou quadros aninhados.',
+        content: 'Arraste imagens da Galeria, cole tabelas ou conecte notas pelas bolinhas laterais.',
         color: '#16231D',
       },
     ],
@@ -195,7 +195,7 @@ export function createDefaultScene3D(name = 'Estudo de Pose 01'): Scene3DData {
         position: [0, 0, 0],
         rotation: [0, 0, 0],
         scale: [1, 1, 1],
-        color: '#D8C7B6',
+        color: '#5B0000',
         mass: {
           torso: 1,
           shoulders: 1,

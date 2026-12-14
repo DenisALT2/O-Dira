@@ -546,12 +546,17 @@ export interface MoodCard {
   linkedTargetId?: string;
   order?: number;
   collapsed?: boolean;
+  tableData?: { headers: string[]; rows: string[][] };
 }
+
+export type MoodCardSide = 'top' | 'right' | 'bottom' | 'left';
 
 export interface MoodConnector {
   id: string;
   fromId: string;
   toId: string;
+  fromSide?: MoodCardSide;
+  toSide?: MoodCardSide;
   label?: string;
   color?: string;
   dashed?: boolean;
@@ -599,6 +604,12 @@ export type KritaBrushPresetId =
   | 'pencil_grain'
   | 'marker_flat'
   | 'watercolor_wet'
+  | 'oil_impasto'
+  | 'charcoal_rough'
+  | 'pastel_chalk'
+  | 'calligraphy_nib'
+  | 'pixel_crisp'
+  | 'scatter_stars'
   | 'glow_fx'
   | 'smudge';
 
@@ -609,6 +620,9 @@ export interface VisualPaintLayer {
   locked?: boolean;
   opacity: number;
   blendMode?: GlobalCompositeOperation;
+  isGroup?: boolean;
+  groupId?: string | null;
+  collapsed?: boolean;
   rasterDataUrl?: string;
   strokes: Array<{
     id: string;
@@ -647,6 +661,21 @@ export interface MannequinFingerCurl {
   minimo: number;
 }
 
+export interface MannequinDeform {
+  height: number;
+  headWidth: number;
+  headHeight: number;
+  shoulders: number;
+  torsoWidth: number;
+  torsoLength: number;
+  waist: number;
+  armsThickness: number;
+  armsLength: number;
+  hips: number;
+  legsThickness: number;
+  legsLength: number;
+}
+
 export interface Scene3DModelInstance {
   id: string;
   name: string;
@@ -663,6 +692,8 @@ export interface Scene3DModelInstance {
     hips: number;
     head: number;
   };
+  deform?: MannequinDeform;
+  showFacePoints?: boolean;
   joints?: Record<string, [number, number, number]>; // Euler XYZ radians for neck, spine, shoulders, elbows, wrists, hips, knees, ankles
   leftFingers?: MannequinFingerCurl;
   rightFingers?: MannequinFingerCurl;
@@ -1392,6 +1423,7 @@ export interface CharacterAvatarConfig {
   nameplate?: boolean;
   outlineColor: string;
   outlineWidth: number;
+  shadowIntensity?: number;
   renderStyle?: 'semi_realista' | 'ilustrado' | 'suave' | 'hq' | 'chibi_gacha' | 'sketch_traco' | 'anime_nitido';
   bodyType?: 'esguio' | 'padrao' | 'atletico' | 'robusto';
   jawWidth?: number;
@@ -1451,6 +1483,11 @@ export interface CharacterAvatarConfig {
     string,
     { dx?: number; dy?: number; scale?: number; rotate?: number; skewX?: number; mirror?: boolean }
   >;
+  sculptOffsets?: Record<
+    string,
+    { dx?: number; dy?: number; sx?: number; sy?: number; rot?: number }
+  >;
+  hiddenParts?: Record<string, boolean>;
 }
 
 export interface CharacterAvatar {

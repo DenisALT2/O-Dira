@@ -440,7 +440,9 @@ export async function svgElementToWebpBlob(
   height = 1024,
   quality = 0.92
 ): Promise<Blob> {
-  const xml = new XMLSerializer().serializeToString(svgEl);
+  const clone = svgEl.cloneNode(true) as SVGSVGElement;
+  clone.querySelectorAll('[data-sculpt-ui="true"]').forEach((node) => node.remove());
+  const xml = new XMLSerializer().serializeToString(clone);
   const svgBlob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
   const canvas = document.createElement('canvas');
   canvas.width = width;

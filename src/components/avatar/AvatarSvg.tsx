@@ -24,6 +24,7 @@ import {
   renderBackAccessory,
   renderBodyAndOutfit,
   renderHandProp,
+  getBodyContourPaths,
   type OutfitRenderCtx,
 } from './avatarOutfit';
 import {
@@ -43,6 +44,22 @@ import {
   renderHybridShoulderWings,
   type HybridRenderCtx,
 } from './avatarHybrid';
+import {
+  computeLineStrokeWidth,
+  computeShadowScale,
+  type SculptPartId,
+  type SculptToolMode,
+} from '../../utils/avatarSculpt';
+
+export interface AvatarSculptInteractive {
+  enabled: boolean;
+  toolMode: SculptToolMode;
+  activePart: SculptPartId | null;
+  hoveredPart: SculptPartId | null;
+  soloHairLayer?: 'hair_back' | 'hair_side' | 'hair_front' | 'hair_top' | null;
+  onHoverPart: (part: SculptPartId | null) => void;
+  onLineartPointerDown: (part: SculptPartId, e: React.PointerEvent<SVGElement>) => void;
+}
 
 interface AvatarSvgProps {
   config: CharacterAvatarConfig;
@@ -50,6 +67,7 @@ interface AvatarSvgProps {
   transparent?: boolean;
   className?: string;
   svgRef?: React.Ref<SVGSVGElement>;
+  sculptInteractive?: AvatarSculptInteractive;
 }
 
 /**
@@ -81,10 +99,22 @@ const AVATAR_ANCHORS = {
 /** Maps legacy 200-centered cranium/face space (temples 136..264, eyeY=180, crown=94, chin=256) onto 160-centered 320×640 space */
 const HEAD_SUBMODULE_XF = 'translate(160,104) scale(0.55,0.625) translate(-200,-180)';
 
-/** Build anatomical face silhouette matching AVATAR_ANCHORS (temples x=125..195, crown y=48, chin y=150) */
-function buildFacePath(shape: string, jawDelta: number, lengthDelta: number): string {
-  const jw = clamp(jawDelta, -12, 12) * 0.55;
-  const fl = clamp(lengthDelta, -10, 12) * 0.62;
+interface FaceLineOffsets {
+  top?: { dx?: number; dy?: number };
+  left?: { dx?: number; dy?: number };
+  right?: { dx?: number; dy?: number };
+  chin?: { dx?: number; dy?: number };
+}
+
+/** Build anatomical face silhouette & individual draggable contour segments with unlimited per-line displacement */
+function buildFaceGeometry(
+  shape: string,
+  jawDelta: number,
+  lengthDelta: number,
+  lines?: FaceLineOffsets
+) {
+  const jw = jawDelta * 0.55;
+  const fl = lengthDelta * 0.62;
 
   let templeW = 35;
   let cheekW = 35;
@@ -217,27 +247,73 @@ function buildFacePath(shape: string, jawDelta: number, lengthDelta: number): st
   }
 
   const cx = AVATAR_ANCHORS.cx;
-  const lxT = cx - templeW;
-  const rxT = cx + templeW;
-  const lxC = cx - cheekW;
-  const rxC = cx + cheekW;
-  const lxJ = cx - jawW;
-  const rxJ = cx + jawW;
-  const lxCh = cx - chinW;
-  const rxCh = cx + chinW;
+  const topDx = lines?.top?.dx ?? 0;
+  const topDy = lines?.top?.dy ?? 0;
+  const leftDx = lines?.left?.dx ?? 0;
+  const leftDy = lines?.left?.dy ?? 0;
+  const rightDx = lines?.right?.dx ?? 0;
+  const rightDy = lines?.right?.dy ?? 0;
+  const chinDx = lines?.chin?.dx ?? 0;
+  const chinDy = lines?.chin?.dy ?? 0;
 
-  return [
-    `M ${lxT},92`,
-    `C ${lxT},60 ${cx - templeW * 0.56},48 ${cx},48`,
-    `C ${cx + templeW * 0.56},48 ${rxT},60 ${rxT},92`,
-    `C ${rxT},101 ${rxC},${cheekY - 5} ${rxC},${cheekY}`,
-    `C ${rxC},${cheekY + 8} ${rxJ + 2.5},${jawY - 5.5} ${rxJ},${jawY}`,
-    `C ${rxJ - 2.8},${jawY + 8} ${rxCh + 6.2},${chinY - 1.2} ${rxCh},${chinY - 0.6}`,
-    `C ${cx + chinW * 0.45},${chinY + 1} ${cx - chinW * 0.45},${chinY + 1} ${lxCh},${chinY - 0.6}`,
-    `C ${lxCh - 6.2},${chinY - 1.2} ${lxJ + 2.8},${jawY + 8} ${lxJ},${jawY}`,
-    `C ${lxJ - 2.5},${jawY - 5.5} ${lxC},${cheekY + 8} ${lxC},${cheekY}`,
-    `C ${lxC},${cheekY - 5} ${lxT},101 ${lxT},92 Z`,
+  const topX = cx + topDx;
+  const topY = 48 + topDy;
+
+  const lxT = cx - templeW + leftDx * 0.55;
+  const lyT = 92 + leftDy * 0.4;
+  const rxT = cx + templeW + rightDx * 0.55;
+  const ryT = 92 + rightDy * 0.4;
+
+  const lxC = cx - cheekW + leftDx;
+  const lyC = cheekY + leftDy;
+  const rxC = cx + cheekW + rightDx;
+  const ryC = cheekY + rightDy;
+
+  const lxJ = cx - jawW + leftDx;
+  const lyJ = jawY + leftDy;
+  const rxJ = cx + jawW + rightDx;
+  const ryJ = jawY + rightDy;
+
+  const lxCh = cx - chinW + chinDx + leftDx * 0.22;
+  const lyCh = chinY - 0.6 + chinDy + leftDy * 0.18;
+  const rxCh = cx + chinW + chinDx + rightDx * 0.22;
+  const ryCh = chinY - 0.6 + chinDy + rightDy * 0.18;
+  const chinMidY = chinY + 1 + chinDy;
+
+  const topCtrlLY = 60 + topDy * 0.55 + leftDy * 0.2;
+  const topCtrlRY = 60 + topDy * 0.55 + rightDy * 0.2;
+
+  const fullPath = [
+    `M ${lxT},${lyT}`,
+    `C ${lxT},${topCtrlLY} ${topX - templeW * 0.56},${topY} ${topX},${topY}`,
+    `C ${topX + templeW * 0.56},${topY} ${rxT},${topCtrlRY} ${rxT},${ryT}`,
+    `C ${rxT},${ryT + 9} ${rxC},${ryC - 5} ${rxC},${ryC}`,
+    `C ${rxC},${ryC + 8} ${rxJ + 2.5},${ryJ - 5.5} ${rxJ},${ryJ}`,
+    `C ${rxJ - 2.8},${ryJ + 8} ${rxCh + 6.2},${ryCh - 0.6} ${rxCh},${ryCh}`,
+    `C ${cx + chinDx + chinW * 0.45},${chinMidY} ${cx + chinDx - chinW * 0.45},${chinMidY} ${lxCh},${lyCh}`,
+    `C ${lxCh - 6.2},${lyCh - 0.6} ${lxJ + 2.8},${lyJ + 8} ${lxJ},${lyJ}`,
+    `C ${lxJ - 2.5},${lyJ - 5.5} ${lxC},${lyC + 8} ${lxC},${lyC}`,
+    `C ${lxC},${lyC - 5} ${lxT},${lyT + 9} ${lxT},${lyT} Z`,
   ].join(' ');
+
+  const segTop = `M ${lxT},${lyT} C ${lxT},${topCtrlLY} ${topX - templeW * 0.56},${topY} ${topX},${topY} C ${topX + templeW * 0.56},${topY} ${rxT},${topCtrlRY} ${rxT},${ryT}`;
+  const segRight = `M ${rxT},${ryT} C ${rxT},${ryT + 9} ${rxC},${ryC - 5} ${rxC},${ryC} C ${rxC},${ryC + 8} ${rxJ + 2.5},${ryJ - 5.5} ${rxJ},${ryJ} C ${rxJ - 2.8},${ryJ + 8} ${rxCh + 6.2},${ryCh - 0.6} ${rxCh},${ryCh}`;
+  const segChin = `M ${rxCh},${ryCh} C ${cx + chinDx + chinW * 0.45},${chinMidY} ${cx + chinDx - chinW * 0.45},${chinMidY} ${lxCh},${lyCh}`;
+  const segLeft = `M ${lxCh},${lyCh} C ${lxCh - 6.2},${lyCh - 0.6} ${lxJ + 2.8},${lyJ + 8} ${lxJ},${lyJ} C ${lxJ - 2.5},${lyJ - 5.5} ${lxC},${lyC + 8} ${lxC},${lyC} C ${lxC},${lyC - 5} ${lxT},${lyT + 9} ${lxT},${lyT}`;
+
+  return {
+    fullPath,
+    segTop,
+    segRight,
+    segChin,
+    segLeft,
+    anchors: {
+      face_top: [topX, topY] as [number, number],
+      face_right: [(rxC + rxJ) * 0.5, (ryC + ryJ) * 0.5] as [number, number],
+      face_chin: [cx + chinDx, chinMidY] as [number, number],
+      face_left: [(lxC + lxJ) * 0.5, (lyC + lyJ) * 0.5] as [number, number],
+    },
+  };
 }
 
 /** Eye geometry specs scaled proportionally to 320×640 head anchors */
@@ -579,27 +655,14 @@ export function AvatarSvg({
   transparent = false,
   className,
   svgRef,
+  sculptInteractive,
 }: AvatarSvgProps) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const c = normalizeAvatarConfig(rawConfig);
 
-  const renderStyle = c.renderStyle || 'semi_realista';
-  const isHq = renderStyle === 'hq';
-  const isSuave = renderStyle === 'suave';
-  const isIlustrado = renderStyle === 'ilustrado';
-
-  const rawOutline = c.outlineWidth ?? AVATAR_ANCHORS.cartoonStrokeWidth;
-  const normalizedBaseSw =
-    Math.abs(rawOutline - 1.6) < 0.05 || Math.abs(rawOutline - 2.2) < 0.05
-      ? AVATAR_ANCHORS.cartoonStrokeWidth
-      : rawOutline;
-  const sw = isHq
-    ? Math.max(1.75, normalizedBaseSw * 1.12)
-    : isSuave
-      ? Math.max(1.15, normalizedBaseSw * 0.72)
-      : isIlustrado
-        ? Math.max(1.65, normalizedBaseSw * 1.04)
-        : Math.max(1.35, normalizedBaseSw);
+  const shadowScale = computeShadowScale(c.shadowIntensity);
+  const isHq = shadowScale >= 1.5;
+  const sw = computeLineStrokeWidth(c.outlineWidth);
 
   const skin = deriveSkinRamp(c.skinColor, c.skinShadeColor, c.outlineColor);
   const hairMode = c.hairColorMode || (c.hairUseGradient ? 'ombre' : 'solido');
@@ -622,9 +685,15 @@ export function AvatarSvg({
   const rimColor = c.rimLightColor || '#7dd3fc';
   const rimOpacity = rimEnabled ? clamp(c.rimLightIntensity ?? 0.55, 0, 1) : 0;
 
-  const jawW = clamp(c.jawWidth ?? 0, -12, 12);
-  const faceL = clamp(c.faceLength ?? 0, -10, 12);
-  const facePath = buildFacePath(c.faceShape, jawW, faceL);
+  const jawW = c.jawWidth ?? 0;
+  const faceL = c.faceLength ?? 0;
+  const faceGeo = buildFaceGeometry(c.faceShape, jawW, faceL, {
+    top: c.sculptOffsets?.face_top,
+    left: c.sculptOffsets?.face_left,
+    right: c.sculptOffsets?.face_right,
+    chin: c.sculptOffsets?.face_chin,
+  });
+  const facePath = faceGeo.fullPath;
 
   const zoom = clamp(c.zoom ?? 1, 0.85, 1.45);
   const camY = clamp(c.offsetY ?? 0, -36, 36) * 0.62;
@@ -717,13 +786,15 @@ export function AvatarSvg({
             : 150) +
     faceL * 0.62;
 
-  const isCircleFrame = c.frame === 'circular' || c.frame === 'moldura_rpg';
+  const hidden = c.hiddenParts || {};
+
+  const isCircleFrame = !hidden.frame && (c.frame === 'circular' || c.frame === 'moldura_rpg');
 
   // Compensate stroke thickness inside scaled head submodule space
   const headSubSw = sw / 0.585;
 
   const hairCtx: HairRenderCtx = {
-    c,
+    c: hidden.hair_streak ? { ...c, hairStreak: 'nenhum' } : c,
     uid,
     hair,
     skin,
@@ -732,10 +803,16 @@ export function AvatarSvg({
     rimColor,
     rimOpacity,
     isHq,
+    shadowScale,
   };
 
   const outfitCtx: OutfitRenderCtx = {
-    c,
+    c: {
+      ...c,
+      outfit: hidden.outfit ? 'nenhum' : c.outfit,
+      collar: hidden.collar ? 'nenhum' : c.collar,
+      necklace: hidden.necklace ? 'nenhum' : c.necklace,
+    },
     uid,
     skin,
     outfit,
@@ -746,6 +823,7 @@ export function AvatarSvg({
     rimColor,
     rimOpacity,
     isHq,
+    shadowScale,
   };
 
   const accCtx: AccRenderCtx = {
@@ -771,7 +849,7 @@ export function AvatarSvg({
   };
 
   // --- Side Ears (attached at x=125/195, lobes around x=120.5/199.5, y=122 to align with renderEarrings) ---
-  const renderSideEars = () => {
+  const renderSideEars = (onlySide?: 'left' | 'right') => {
     const e = c.ears;
     if (
       e === 'oculto' ||
@@ -924,6 +1002,8 @@ export function AvatarSvg({
       </g>
     );
 
+    if (onlySide === 'left') return renderHalf(false);
+    if (onlySide === 'right') return renderHalf(true);
     return (
       <g>
         {renderHalf(false)}
@@ -932,10 +1012,12 @@ export function AvatarSvg({
     );
   };
 
-  // --- Crisp Cel-Shaded Face Planes (zero blurry gaussian spots!) ---
+  // --- Crisp Cel-Shaded Face Planes (driven by shadowScale slider) ---
   const renderFaceShading = () => {
-    const shOpacity = isHq ? 0.44 : isSuave ? 0.24 : 0.3;
-    const sssOpacity = isHq ? 0.14 : 0.18;
+    const shOpacity = clamp(0.32 * shadowScale, 0, 0.92);
+    const sssOpacity = clamp(0.16 * shadowScale, 0, 0.48);
+    const orbitalOp = clamp(0.28 * shadowScale, 0, 0.85);
+    const jawAoOp = clamp(0.18 * shadowScale, 0, 0.65);
     const isLeftKey = light.x < 0;
     const isRightKey = light.x > 0;
     const isTopKey = c.lightDir === 'topo';
@@ -956,7 +1038,7 @@ export function AvatarSvg({
               fill={skin.midShade}
               opacity={shOpacity}
             />
-            <ellipse cx="140" cy="115" rx="9" ry="4.5" fill={skin.highlight} opacity={isHq ? 0.28 : 0.36} />
+            <ellipse cx="140" cy="115" rx="9" ry="4.5" fill={skin.highlight} opacity={clamp(0.3 * shadowScale, 0, 0.45)} />
           </>
         )}
         {isRightKey && (
@@ -971,7 +1053,7 @@ export function AvatarSvg({
               fill={skin.midShade}
               opacity={shOpacity}
             />
-            <ellipse cx="180" cy="115" rx="9" ry="4.5" fill={skin.highlight} opacity={isHq ? 0.28 : 0.36} />
+            <ellipse cx="180" cy="115" rx="9" ry="4.5" fill={skin.highlight} opacity={clamp(0.3 * shadowScale, 0, 0.45)} />
           </>
         )}
         {isTopKey && (
@@ -981,7 +1063,7 @@ export function AvatarSvg({
               fill={skin.midShade}
               opacity={shOpacity * 0.72}
             />
-            <ellipse cx="160" cy="80" rx="22" ry="8" fill={skin.highlight} opacity="0.34" />
+            <ellipse cx="160" cy="80" rx="22" ry="8" fill={skin.highlight} opacity={clamp(0.3 * shadowScale, 0, 0.42)} />
           </>
         )}
         {isBottomKey && (
@@ -991,19 +1073,19 @@ export function AvatarSvg({
               fill={skin.deepAO}
               opacity={shOpacity * 0.75}
             />
-            <ellipse cx="160" cy="142" rx="16" ry="6" fill={skin.highlight} opacity="0.34" />
+            <ellipse cx="160" cy="142" rx="16" ry="6" fill={skin.highlight} opacity={clamp(0.3 * shadowScale, 0, 0.42)} />
           </>
         )}
 
         {/* Crisp forehead cel highlight */}
-        {!isBottomKey && (
+        {!isBottomKey && shadowScale > 0.05 && (
           <ellipse
             cx={isLeftKey ? 152 : isRightKey ? 168 : 160}
             cy="81"
             rx="14"
             ry="5"
             fill={skin.highlight}
-            opacity={isHq ? 0.2 : 0.28}
+            opacity={clamp(0.24 * shadowScale, 0, 0.36)}
           />
         )}
 
@@ -1011,19 +1093,19 @@ export function AvatarSvg({
         <path
           d={`M${eyeLx - 9.5},${eyeY - 7} Q${eyeLx},${eyeY - 10.5} ${eyeLx + 9},${eyeY - 6} Q${eyeLx},${eyeY - 7.8} ${eyeLx - 9.5},${eyeY - 7} Z`}
           fill={skin.midShade}
-          opacity={isHq ? 0.36 : 0.26}
+          opacity={orbitalOp}
         />
         <path
           d={`M${eyeRx - 9},${eyeY - 6} Q${eyeRx},${eyeY - 10.5} ${eyeRx + 9.5},${eyeY - 7} Q${eyeRx},${eyeY - 7.8} ${eyeRx - 9},${eyeY - 6} Z`}
           fill={skin.midShade}
-          opacity={isHq ? 0.36 : 0.26}
+          opacity={orbitalOp}
         />
 
         {/* Crisp lower-jaw ambient occlusion rim */}
         <path
           d={`M125,${chinBottomY - 6} Q160,${chinBottomY + 5} 195,${chinBottomY - 6} L195,${chinBottomY + 10} L125,${chinBottomY + 10} Z`}
           fill={skin.deepAO}
-          opacity="0.16"
+          opacity={jawAoOp}
         />
 
         {/* Clean stylized cel-blush (sharp translucent pills + anime blush strokes) */}
@@ -1055,7 +1137,7 @@ export function AvatarSvg({
         )}
 
         {/* Vitiligo organic patches */}
-        {c.faceMark === 'vitiligo' && (
+        {!hidden.face_mark && c.faceMark === 'vitiligo' && (
           <g fill={shiftColor(c.skinColor, 4, -18, 22)} opacity="0.78">
             <path d={`M${eyeLx - 12},${eyeY - 8} C${eyeLx - 1},${eyeY - 12} ${eyeLx + 9},${eyeY - 4} ${eyeLx + 5.5},${eyeY + 7} C${eyeLx - 1},${eyeY + 11} ${eyeLx - 13},${eyeY + 8} ${eyeLx - 12},${eyeY - 8} Z`} />
             <path d={`M169,${mouthY - 1} C179,${mouthY - 4.5} 189,${mouthY + 3.5} 184,${mouthY + 15} C175,${mouthY + 19} 165,${mouthY + 12} 169,${mouthY - 1} Z`} />
@@ -1064,7 +1146,9 @@ export function AvatarSvg({
         )}
 
         {/* Crisp hair bangs cast shadow mapped onto head */}
-        <g transform={HEAD_SUBMODULE_XF}>{renderBangsShadow(hairCtx)}</g>
+        {!hidden.hair_front && (
+          <g transform={HEAD_SUBMODULE_XF}>{renderBangsShadow(hairCtx)}</g>
+        )}
 
         {/* Crisp inner rim light along shadow jawline */}
         {rimOpacity > 0 && (
@@ -1787,8 +1871,8 @@ export function AvatarSvg({
           d={`M${-w * 0.82 * dir},${outerY - creaseGap * 0.58} C${-w * 0.42 * dir},${-topH - creaseGap} ${w * 0.26 * dir},${-topH - creaseGap * 0.92} ${w * 0.84 * dir},${innerY - creaseGap * 0.72}`}
           fill="none"
           stroke={skin.ink}
-          strokeWidth={Math.max(0.5, sw * 0.36)}
-          opacity={isHq ? 0.68 : 0.46}
+          strokeWidth={sw === 0 ? 0 : Math.max(0.45, sw * 0.36)}
+          opacity={clamp(0.46 * Math.max(0.35, shadowScale), 0, 0.85)}
           strokeLinecap="round"
         />
       </g>
@@ -1796,7 +1880,7 @@ export function AvatarSvg({
   };
 
   // --- Tapered Eyebrows ---
-  const renderEyebrows = () => {
+  const renderEyebrows = (onlySide?: 'left' | 'right') => {
     const style = c.eyebrows;
     if (style === 'nenhuma') return null;
     const col = c.eyebrowColor || hair.root;
@@ -1896,6 +1980,8 @@ export function AvatarSvg({
       );
     };
 
+    if (onlySide === 'left') return drawBrow('left');
+    if (onlySide === 'right') return drawBrow('right');
     return (
       <g>
         {drawBrow('left')}
@@ -1998,7 +2084,7 @@ export function AvatarSvg({
             <path
               d={`M${s * 0.4},-26 C${s * 2.4},-14 ${s * 5.4},-5 ${s * 7.2},0.6 C${s * 3.8},4.2 -3.8,4.2 -6.2,1.2 C-2.4,2.5 ${s * 2.0},0.8 ${s * 0.4},-26 Z`}
               fill={shCol}
-              opacity={isHq ? 0.5 : 0.38}
+              opacity={clamp(0.38 * shadowScale, 0, 0.88)}
             />
             <path
               d="M-6.2,1.0 C-3.0,4.2 3.0,4.2 6.2,1.0 C2.9,2.5 -2.9,2.5 -6.2,1.0 Z"
@@ -2636,26 +2722,129 @@ export function AvatarSvg({
     `translate(-${cx}, -${camCy})`,
   ].join(' ');
 
+  const buildSculptTransform = (key: string, px: number, py: number): string | undefined => {
+    const s = c.sculptOffsets?.[key];
+    if (!s) return undefined;
+    const dx = s.dx ?? 0;
+    const dy = s.dy ?? 0;
+    const sx = Math.max(0.08, s.sx ?? 1);
+    const sy = Math.max(0.08, s.sy ?? 1);
+    const rot = s.rot ?? 0;
+    if (dx === 0 && dy === 0 && sx === 1 && sy === 1 && rot === 0) return undefined;
+    return [
+      `translate(${px + dx}, ${py + dy})`,
+      rot ? `rotate(${rot})` : '',
+      sx !== 1 || sy !== 1 ? `scale(${sx}, ${sy})` : '',
+      `translate(${-px}, ${-py})`,
+    ]
+      .filter(Boolean)
+      .join(' ');
+  };
+
+  const scHead = c.sculptOffsets?.head;
   const headTransform = [
-    `translate(${cx + poseMeta.headX}, ${AVATAR_ANCHORS.headPivotY + poseMeta.headY})`,
-    `rotate(${poseMeta.headTilt})`,
-    `scale(${c.headScale ?? 1})`,
+    `translate(${cx + poseMeta.headX + (scHead?.dx ?? 0)}, ${AVATAR_ANCHORS.headPivotY + poseMeta.headY + (scHead?.dy ?? 0)})`,
+    `rotate(${poseMeta.headTilt + (scHead?.rot ?? 0)})`,
+    `scale(${(c.headScale ?? 1) * Math.max(0.08, scHead?.sx ?? 1)}, ${(c.headScale ?? 1) * Math.max(0.08, scHead?.sy ?? 1)})`,
     `translate(-${cx}, -${AVATAR_ANCHORS.headPivotY})`,
   ].join(' ');
 
+  const scBody = c.sculptOffsets?.body;
+  const bodyScaleX = (c.bodyScale ?? 1) * Math.max(0.08, scBody?.sx ?? 1);
+  const bodyScaleY = (c.bodyScale ?? 1) * Math.max(0.08, scBody?.sy ?? 1);
+  const bodyDx = scBody?.dx ?? 0;
+  const bodyDy = scBody?.dy ?? 0;
+  const bodyRot = scBody?.rot ?? 0;
   const bodyScaleTransform =
-    (c.bodyScale ?? 1) !== 1
-      ? `translate(${cx}, ${AVATAR_ANCHORS.bodyPivotY}) scale(${c.bodyScale}) translate(-${cx}, -${AVATAR_ANCHORS.bodyPivotY})`
+    bodyScaleX !== 1 || bodyScaleY !== 1 || bodyDx !== 0 || bodyDy !== 0 || bodyRot !== 0
+      ? [
+          `translate(${cx + bodyDx}, ${AVATAR_ANCHORS.bodyPivotY + bodyDy})`,
+          bodyRot ? `rotate(${bodyRot})` : '',
+          bodyScaleX !== 1 || bodyScaleY !== 1 ? `scale(${bodyScaleX}, ${bodyScaleY})` : '',
+          `translate(-${cx}, -${AVATAR_ANCHORS.bodyPivotY})`,
+        ]
+          .filter(Boolean)
+          .join(' ')
       : undefined;
+
+  const scFace = buildSculptTransform('face', cx, 112);
+  const scEars = buildSculptTransform('ears', cx, 110);
+  const scEarLeft = buildSculptTransform('ear_left', 125, 112);
+  const scEarRight = buildSculptTransform('ear_right', 195, 112);
+  const scEyes = buildSculptTransform('eyes', cx, eyeY);
+  const scEyeLeft = buildSculptTransform('eye_left', eyeLx, eyeY);
+  const scEyeRight = buildSculptTransform('eye_right', eyeRx, eyeY);
+  const scBrows = buildSculptTransform('brows', cx, browY);
+  const scBrowLeft = buildSculptTransform('brow_left', eyeLx, browY);
+  const scBrowRight = buildSculptTransform('brow_right', eyeRx, browY);
+  const scNose = buildSculptTransform('nose', cx, noseY);
+  const scMouth = buildSculptTransform('mouth', cx, mouthY);
+  const scHair = buildSculptTransform('hair', cx, 86);
+  const scHairBack = buildSculptTransform('hair_back', cx, 134);
+  const scHairSide = buildSculptTransform('hair_side', cx, 110);
+  const scHairFront = buildSculptTransform('hair_front', cx, 74);
+  const scHairTop = buildSculptTransform('hair_top', cx, 48);
+
+  const bodyContours = getBodyContourPaths(c);
+
+  const modeCursor =
+    sculptInteractive?.toolMode === 'move'
+      ? 'cursor-move'
+      : 'cursor-grab active:cursor-grabbing';
+
+  const renderContourHit = (
+    partId: SculptPartId,
+    d: string,
+    hitWidth = 11,
+    cursor = modeCursor
+  ) => {
+    if (!sculptInteractive?.enabled) return null;
+
+    return (
+      <path
+        data-sculpt-ui="true"
+        data-sculpt-part={partId}
+        d={d}
+        fill="none"
+        stroke="transparent"
+        strokeWidth={hitWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={cursor}
+        onPointerEnter={() => sculptInteractive.onHoverPart(partId)}
+        onPointerLeave={() => sculptInteractive.onHoverPart(null)}
+        onPointerDown={(e) => sculptInteractive.onLineartPointerDown(partId, e)}
+      />
+    );
+  };
+
+  const hairLayerInteractiveProps = (
+    partId: 'hair_back' | 'hair_side' | 'hair_front' | 'hair_top',
+    isPresent: boolean
+  ) => {
+    if (!sculptInteractive?.enabled || !isPresent) return {};
+    const solo = sculptInteractive.soloHairLayer;
+    if (solo && solo !== partId) {
+      return { style: { pointerEvents: 'none' as const } };
+    }
+    return {
+      'data-sculpt-part': partId,
+      className: modeCursor,
+      onPointerEnter: () => sculptInteractive.onHoverPart(partId),
+      onPointerLeave: () => sculptInteractive.onHoverPart(null),
+      onPointerDown: (e: React.PointerEvent<SVGGElement>) =>
+        sculptInteractive.onLineartPointerDown(partId, e),
+    };
+  };
 
   const buildLayerTransform = (key: string, px: number, py: number): string | undefined => {
     const t = c.layerTransforms?.[key];
     if (!t) return undefined;
-    const dx = clamp(t.dx ?? 0, -60, 60) * 0.6;
-    const dy = clamp(t.dy ?? 0, -60, 60) * 0.6;
-    const sc = clamp(t.scale ?? 1, 0.4, 1.8);
-    const rot = clamp(t.rotate ?? 0, -90, 90);
-    const sk = clamp(t.skewX ?? 0, -45, 45);
+    const dx = (t.dx ?? 0) * 0.6;
+    const dy = (t.dy ?? 0) * 0.6;
+    const sc = Math.max(0.08, t.scale ?? 1);
+    const rot = t.rotate ?? 0;
+    const sk = t.skewX ?? 0;
     const mir = Boolean(t.mirror);
     if (dx === 0 && dy === 0 && sc === 1 && rot === 0 && sk === 0 && !mir) return undefined;
     return [
@@ -2670,6 +2859,10 @@ export function AvatarSvg({
   };
 
   const xfHair = buildLayerTransform('cabelo', cx, 88);
+  const xfHairBack = buildLayerTransform('cabelo_tras', cx, 134);
+  const xfHairSide = buildLayerTransform('cabelo_lados', cx, 110);
+  const xfHairFront = buildLayerTransform('cabelo_franja', cx, 74);
+  const xfHairTop = buildLayerTransform('cabelo_topo', cx, 48);
   const xfEyes = buildLayerTransform('olhos', cx, eyeY);
   const xfAccessories = buildLayerTransform('acessorios', cx, 122);
   const xfHeadgear = buildLayerTransform('chapeu', cx, 62);
@@ -2815,7 +3008,7 @@ export function AvatarSvg({
 
       <g clipPath={isCircleFrame ? `url(#clipCircle_${uid})` : undefined}>
         {/* 1. Atmospheric backdrop */}
-        {renderBackdrop(accCtx, transparent)}
+        {!hidden.backdrop && renderBackdrop(accCtx, transparent)}
         {renderCustomPicrewLayer('fundo')}
 
         {/* 2. Character camera & pose root */}
@@ -2823,161 +3016,328 @@ export function AvatarSvg({
           <g transform={poseMeta.body || undefined}>
             {/* Back accessories & bust-framed hybrid shoulder wings/plumes/flames */}
             <g transform={xfAccessories}>
-              {renderBackAccessory(outfitCtx)}
-              {renderHybridShoulderWings(hybridCtx)}
+              {!hidden.back_accessory && renderBackAccessory(outfitCtx)}
+              {!hidden.hybrid_wings && renderHybridShoulderWings(hybridCtx)}
             </g>
 
-            {/* Back hair mass */}
-            <g transform={headTransform}>
-              <g transform={xfHair}>
-                <g transform={HEAD_SUBMODULE_XF}>{renderHairBack(hairCtx)}</g>
+            {/* Back hair mass (Layer 1: Traseiro) */}
+            {!hidden.hair_back && (
+              <g transform={headTransform}>
+                <g transform={scHair}>
+                  <g transform={xfHair}>
+                    <g transform={scHairBack}>
+                      <g transform={xfHairBack} {...hairLayerInteractiveProps('hair_back', c.hairBack !== 'nenhum')}>
+                        <g transform={HEAD_SUBMODULE_XF}>{renderHairBack(hairCtx)}</g>
+                      </g>
+                    </g>
+                  </g>
+                </g>
               </g>
-            </g>
+            )}
 
             {/* Neck, collarbone, torso, outfit, necklace & collar */}
-            <g transform={bodyScaleTransform}>
-              {renderBodyAndOutfit(outfitCtx)}
-              {/* Crisp cel-shading cast shadow under chin, subtle clavicle accents & garment folds */}
-              <g pointerEvents="none">
-                <path
-                  d={`M146,${AVATAR_ANCHORS.neckTopY + 1} Q160,${chinBottomY + 13} 174,${AVATAR_ANCHORS.neckTopY + 1} C173,${AVATAR_ANCHORS.neckTopY + 11.5} 167,${AVATAR_ANCHORS.neckTopY + 16} 160,${AVATAR_ANCHORS.neckTopY + 17.5} C153,${AVATAR_ANCHORS.neckTopY + 16} 147,${AVATAR_ANCHORS.neckTopY + 11.5} 146,${AVATAR_ANCHORS.neckTopY + 1} Z`}
-                  fill={skin.deepShade}
-                  opacity={isHq ? 0.56 : 0.42}
-                />
-                {/* Subtle anatomical clavicle strokes & collarbone highlight */}
-                <path
-                  d="M140,175 Q150,178.5 156,177.2 M180,175 Q170,178.5 164,177.2"
-                  fill="none"
-                  stroke={skin.ink}
-                  strokeWidth={Math.max(0.75, sw * 0.48)}
-                  strokeLinecap="round"
-                  opacity="0.46"
-                />
-                <path
-                  d="M128,204 Q138,216 134,234 M192,204 Q182,216 186,234"
-                  fill="none"
-                  stroke={outfit.deep}
-                  strokeWidth={Math.max(1.1, sw * 0.72)}
-                  strokeLinecap="round"
-                  opacity="0.32"
-                />
+            {!hidden.body && (
+              <g transform={bodyScaleTransform}>
+                {renderBodyAndOutfit(outfitCtx)}
+                {/* Crisp cel-shading cast shadow under chin, subtle clavicle accents & garment folds */}
+                <g pointerEvents="none">
+                  <path
+                    d={`M146,${AVATAR_ANCHORS.neckTopY + 1} Q160,${chinBottomY + 13} 174,${AVATAR_ANCHORS.neckTopY + 1} C173,${AVATAR_ANCHORS.neckTopY + 11.5} 167,${AVATAR_ANCHORS.neckTopY + 16} 160,${AVATAR_ANCHORS.neckTopY + 17.5} C153,${AVATAR_ANCHORS.neckTopY + 16} 147,${AVATAR_ANCHORS.neckTopY + 11.5} 146,${AVATAR_ANCHORS.neckTopY + 1} Z`}
+                    fill={skin.deepShade}
+                    opacity={clamp(0.42 * shadowScale, 0, 0.92)}
+                  />
+                  {/* Subtle anatomical clavicle strokes & collarbone highlight */}
+                  <path
+                    d="M140,175 Q150,178.5 156,177.2 M180,175 Q170,178.5 164,177.2"
+                    fill="none"
+                    stroke={skin.ink}
+                    strokeWidth={sw === 0 ? 0 : Math.max(0.6, sw * 0.48)}
+                    strokeLinecap="round"
+                    opacity="0.46"
+                  />
+                  {!hidden.outfit && c.outfit !== 'nenhum' && (
+                    <path
+                      d="M128,204 Q138,216 134,234 M192,204 Q182,216 186,234"
+                      fill="none"
+                      stroke={outfit.deep}
+                      strokeWidth={sw === 0 ? 0 : Math.max(0.8, sw * 0.72)}
+                      strokeLinecap="round"
+                      opacity={clamp(0.32 * shadowScale, 0, 0.75)}
+                    />
+                  )}
+                </g>
+                {renderCustomPicrewLayer('corpo')}
+                {renderCustomPicrewLayer('roupa')}
+                {/* Independent Left & Right Shoulder/Neck Contour Lines */}
+                {sculptInteractive?.enabled && (
+                  <g
+                    data-sculpt-ui="true"
+                    transform={`translate(${cx},186) scale(${c.bodyScale}) translate(${-cx},-186)`}
+                  >
+                    {renderContourHit('body_left', bodyContours.left, 13)}
+                    {renderContourHit('body_right', bodyContours.right, 13)}
+                  </g>
+                )}
               </g>
-              {renderCustomPicrewLayer('corpo')}
-              {renderCustomPicrewLayer('roupa')}
-            </g>
+            )}
 
             {/* Head & face assembly */}
-            <g transform={headTransform}>
-              {/* Side ears, extra hybrid ears (aquatic/feathered/drooping bunny) & earrings */}
-              {renderSideEars()}
-              {renderHybridExtraEars(hybridCtx)}
-              <g transform={fineAccXf}>
-                <g transform={xfAccessories}>
-                  <g transform={HEAD_SUBMODULE_XF}>{renderEarrings(headAccCtx)}</g>
+            <g data-sculpt-head="true" transform={headTransform}>
+              {/* Independent Left & Right Side Ears, extra hybrid ears & earrings */}
+              <g transform={scEars}>
+                {!hidden.ears && (
+                  <>
+                    <g transform={scEarLeft}>
+                      {renderSideEars('left')}
+                      {renderContourHit(
+                        'ear_left',
+                        'M125,100 C118,98 114,107 116,116 C118,123 123,125 127,122',
+                        11
+                      )}
+                    </g>
+                    <g transform={scEarRight}>
+                      {renderSideEars('right')}
+                      {renderContourHit(
+                        'ear_right',
+                        'M195,100 C202,98 206,107 204,116 C202,123 197,125 193,122',
+                        11
+                      )}
+                    </g>
+                  </>
+                )}
+                {!hidden.hybrid_ears && renderHybridExtraEars(hybridCtx)}
+                {!hidden.earrings && (
+                  <g transform={fineAccXf}>
+                    <g transform={xfAccessories}>
+                      <g transform={HEAD_SUBMODULE_XF}>{renderEarrings(headAccCtx)}</g>
+                    </g>
+                  </g>
+                )}
+              </g>
+
+              {/* Sculpted head base + face details */}
+              <g transform={scFace}>
+                {!hidden.face && (
+                  <>
+                    <path
+                      d={facePath}
+                      fill={skin.base}
+                      stroke={skin.ink}
+                      strokeWidth={sw}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    {renderFaceShading()}
+                  </>
+                )}
+                {!hidden.age_detail && renderAgeDetails()}
+                {!hidden.makeup && renderMakeup()}
+                {!hidden.face_mark && renderFaceMarks()}
+                {!hidden.face_detail && renderFaceDetails()}
+                {!hidden.hybrid_marks && renderHybridMarks(hybridCtx)}
+                {/* Independent Per-Line Face Contour Hit Paths (plus full-face area in move/rotate modes) */}
+                {!hidden.face && sculptInteractive?.enabled && (
+                  <g data-sculpt-ui="true">
+                    {sculptInteractive.toolMode !== 'deform' && (
+                      <path
+                        data-sculpt-ui="true"
+                        data-sculpt-part="face_right"
+                        d={facePath}
+                        fill="transparent"
+                        stroke="none"
+                        className={modeCursor}
+                        onPointerEnter={() => sculptInteractive.onHoverPart('face_right')}
+                        onPointerLeave={() => sculptInteractive.onHoverPart(null)}
+                        onPointerDown={(e) => sculptInteractive.onLineartPointerDown('face_right', e)}
+                      />
+                    )}
+                    {renderContourHit('face_top', faceGeo.segTop, 12)}
+                    {renderContourHit('face_left', faceGeo.segLeft, 12)}
+                    {renderContourHit('face_right', faceGeo.segRight, 12)}
+                    {renderContourHit('face_chin', faceGeo.segChin, 12)}
+                  </g>
+                )}
+              </g>
+
+              {/* Independent Left & Right Eyes */}
+              {!hidden.eyes && (
+                <g transform={scEyes}>
+                  <g transform={xfEyes}>
+                    <g transform={scEyeLeft}>
+                      {renderEye('left')}
+                      {(() => {
+                        const rx = 10.5 * eyeScale;
+                        const ry = 5.5 * eyeScale;
+                        const dL = `M${eyeLx - rx},${eyeY} Q${eyeLx},${eyeY - ry * 1.4} ${eyeLx + rx},${eyeY} Q${eyeLx},${eyeY + ry} ${eyeLx - rx},${eyeY} Z`;
+                        return renderContourHit('eye_left', dL, 9);
+                      })()}
+                    </g>
+                    <g transform={scEyeRight}>
+                      {renderEye('right')}
+                      {(() => {
+                        const rx = 10.5 * eyeScale;
+                        const ry = 5.5 * eyeScale;
+                        const dR = `M${eyeRx - rx},${eyeY} Q${eyeRx},${eyeY - ry * 1.4} ${eyeRx + rx},${eyeY} Q${eyeRx},${eyeY + ry} ${eyeRx - rx},${eyeY} Z`;
+                        return renderContourHit('eye_right', dR, 9);
+                      })()}
+                    </g>
+                  </g>
                 </g>
-              </g>
+              )}
 
-              {/* Sculpted head base with crisp cel-shaded flat skin tone & colored line-art */}
-              <path
-                d={facePath}
-                fill={skin.base}
-                stroke={skin.ink}
-                strokeWidth={sw}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-
-              {/* Crisp cel shading, bangs shadow, blush, vitiligo & rim light */}
-              {renderFaceShading()}
-
-              {/* Age / expression planes */}
-              {renderAgeDetails()}
-
-              {/* Crisp makeup */}
-              {renderMakeup()}
-
-              {/* Primary marks, secondary details & combinable hybrid mystical marks */}
-              {renderFaceMarks()}
-              {renderFaceDetails()}
-              {renderHybridMarks(hybridCtx)}
-
-              {/* Layered eyes with razor-sharp specular catchlights */}
-              <g transform={xfEyes}>
-                {renderEye('left')}
-                {renderEye('right')}
-              </g>
-
-              {/* Tapered eyebrows */}
-              {renderEyebrows()}
+              {/* Independent Left & Right Eyebrows */}
+              {!hidden.eyebrows && (
+                <g transform={scBrows}>
+                  <g transform={scBrowLeft}>
+                    {renderEyebrows('left')}
+                    {(() => {
+                      const bw = 11 * browScale;
+                      const dBL = `M${eyeLx - bw},${browY + 1} Q${eyeLx},${browY - 3.5} ${eyeLx + bw * 0.9},${browY + 0.5}`;
+                      return renderContourHit('brow_left', dBL, 9);
+                    })()}
+                  </g>
+                  <g transform={scBrowRight}>
+                    {renderEyebrows('right')}
+                    {(() => {
+                      const bw = 11 * browScale;
+                      const dBR = `M${eyeRx - bw * 0.9},${browY + 0.5} Q${eyeRx},${browY - 3.5} ${eyeRx + bw},${browY + 1}`;
+                      return renderContourHit('brow_right', dBR, 9);
+                    })()}
+                  </g>
+                </g>
+              )}
 
               {/* 3D-plane nose */}
-              {renderNose()}
+              {!hidden.nose && (
+                <g transform={scNose}>
+                  {renderNose()}
+                  {(() => {
+                    const nh = 9 * noseScale;
+                    const nw = 5 * noseScale;
+                    const dNose = `M${cx},${noseY - nh} L${cx},${noseY + 1} M${cx - nw},${noseY + 1.5} Q${cx},${noseY + 4} ${cx + nw},${noseY + 1.5}`;
+                    return renderContourHit('nose', dNose, 9);
+                  })()}
+                </g>
+              )}
 
               {/* Facial hair */}
-              {renderFacialHair()}
+              {!hidden.facial_hair && (
+                <g transform={scFace}>
+                  {renderFacialHair()}
+                </g>
+              )}
 
               {/* Sculpted lips, mouth & combinable hybrid fangs */}
-              <g transform={xfMouth}>
-                {renderMouth()}
-                {renderHybridFangs(c, mouthY, mouthScale * 0.58, mouthTilt, lipLine)}
+              <g transform={scMouth}>
+                <g transform={xfMouth}>
+                  {!hidden.mouth && renderMouth()}
+                  {!hidden.hybrid_fangs && renderHybridFangs(c, mouthY, mouthScale * 0.58, mouthTilt, lipLine)}
+                </g>
+                {!hidden.mouth && (() => {
+                  const mw = 11.5 * mouthScale;
+                  const dMouth = `M${cx - mw},${mouthY} Q${cx},${mouthY + 4.2 * mouthScale} ${cx + mw},${mouthY} Q${cx},${mouthY - 2.6 * mouthScale} ${cx - mw},${mouthY}`;
+                  return renderContourHit('mouth', dMouth, 10);
+                })()}
               </g>
 
-              {/* Face-framing side hair */}
-              <g transform={xfHair}>
-                <g transform={HEAD_SUBMODULE_XF}>{renderHairSide(hairCtx)}</g>
-              </g>
+              {/* Face-framing side hair (Layer 2: Mechas Laterais) */}
+              {!hidden.hair_side && (
+                <g transform={scHair}>
+                  <g transform={xfHair}>
+                    <g transform={scHairSide}>
+                      <g transform={xfHairSide} {...hairLayerInteractiveProps('hair_side', c.hairSide !== 'nenhum')}>
+                        <g transform={HEAD_SUBMODULE_XF}>{renderHairSide(hairCtx)}</g>
+                      </g>
+                    </g>
+                  </g>
+                </g>
+              )}
 
               {/* Glasses / visor / eyepatch / mask */}
-              <g transform={fineAccXf}>
-                <g transform={xfGlasses}>
-                  <g transform={HEAD_SUBMODULE_XF}>{renderGlasses(headAccCtx)}</g>
+              {!hidden.glasses && (
+                <g transform={fineAccXf}>
+                  <g transform={xfGlasses}>
+                    <g transform={HEAD_SUBMODULE_XF}>{renderGlasses(headAccCtx)}</g>
+                  </g>
                 </g>
-              </g>
+              )}
 
-              {/* Front hair & crown shine */}
-              <g transform={xfHair}>
-                <g transform={HEAD_SUBMODULE_XF}>{renderHairFront(hairCtx)}</g>
-              </g>
+              {/* Front hair & crown shine (Layer 3: Franja) */}
+              {!hidden.hair_front && (
+                <g transform={scHair}>
+                  <g transform={xfHair}>
+                    <g transform={scHairFront}>
+                      <g transform={xfHairFront} {...hairLayerInteractiveProps('hair_front', c.hairFront !== 'nenhum')}>
+                        <g transform={HEAD_SUBMODULE_XF}>{renderHairFront(hairCtx)}</g>
+                      </g>
+                    </g>
+                  </g>
+                </g>
+              )}
 
               {/* Layer 4: Top / Buns / Puffs / Ahoge */}
-              <g transform={xfHair}>
-                <g transform={HEAD_SUBMODULE_XF}>{renderHairAhoge(hairCtx)}</g>
-              </g>
+              {!hidden.hair_top && (
+                <g transform={scHair}>
+                  <g transform={xfHair}>
+                    <g transform={scHairTop}>
+                      <g
+                        transform={xfHairTop}
+                        {...hairLayerInteractiveProps(
+                          'hair_top',
+                          (c.hairTop || c.hairAhoge) !== 'nenhum'
+                        )}
+                      >
+                        <g transform={HEAD_SUBMODULE_XF}>{renderHairAhoge(hairCtx)}</g>
+                      </g>
+                    </g>
+                  </g>
+                </g>
+              )}
 
-              {/* Crown-mounted animal ears (cat, lynx, wolf, fox, bunny) */}
-              <g transform={HEAD_SUBMODULE_XF}>{renderAnimalEars(hairCtx)}</g>
+              {/* Crown-mounted animal ears */}
+              {!hidden.ears && (
+                <g transform={scEars}>
+                  <g transform={HEAD_SUBMODULE_XF}>{renderAnimalEars(hairCtx)}</g>
+                </g>
+              )}
 
               {renderCustomPicrewLayer('rosto')}
               {renderCustomPicrewLayer('cabelo')}
 
               {/* Combinable hybrid horns, antlers, astral halo & crowns */}
-              <g transform={fineAccXf}>
-                <g transform={xfAccessories}>{renderHybridHorns(hybridCtx)}</g>
-              </g>
-
-              {/* Headgear (hats, hoods, headphones, headbands) */}
-              <g transform={fineAccXf}>
-                <g transform={xfHeadgear}>
-                  <g transform={HEAD_SUBMODULE_XF}>{renderHeadgear(headAccCtx)}</g>
+              {!hidden.hybrid_horns && (
+                <g transform={fineAccXf}>
+                  <g transform={xfAccessories}>{renderHybridHorns(hybridCtx)}</g>
                 </g>
-              </g>
+              )}
+
+              {/* Headgear */}
+              {!hidden.headgear && (
+                <g transform={fineAccXf}>
+                  <g transform={xfHeadgear}>
+                    <g transform={HEAD_SUBMODULE_XF}>{renderHeadgear(headAccCtx)}</g>
+                  </g>
+                </g>
+              )}
 
               {renderCustomPicrewLayer('acessorios')}
             </g>
 
             {/* Foreground hand props / held weapons anchored to right hand */}
-            <g transform={bodyScaleTransform}>
-              <g transform={xfAccessories}>{renderHandProp(outfitCtx)}</g>
-            </g>
+            {!hidden.hand_prop && (
+              <g transform={bodyScaleTransform}>
+                <g transform={xfAccessories}>{renderHandProp(outfitCtx)}</g>
+              </g>
+            )}
           </g>
         </g>
 
         {/* 3. Foreground atmospheric effects */}
-        {renderEffect(accCtx)}
+        {!hidden.effect && renderEffect(accCtx)}
       </g>
 
       {/* 4. Frames, nameplate & speech bubble */}
-      {renderFrameAndText(accCtx)}
+      {!hidden.frame && renderFrameAndText(accCtx)}
     </svg>
   );
 }

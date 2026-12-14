@@ -43,6 +43,10 @@ export {
   CollapsibleInspectorPanel,
   type CollapsibleInspectorPanelProps,
 } from './CollapsibleInspectorPanel';
+export {
+  ChromaticTrianglePicker,
+  type ChromaticTrianglePickerProps,
+} from './ChromaticTrianglePicker';
 
 export type UiSize = 'xs' | 'sm' | 'md';
 export type UiButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'accent-soft';

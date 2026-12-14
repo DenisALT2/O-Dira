@@ -11,29 +11,29 @@ import {
 import {
   Box,
   Calendar,
+  Camera,
   ChevronLeft,
   ChevronRight,
   Download,
   Film,
   Folder,
   FolderPlus,
-  GitFork,
-  Heart,
   Image as ImageIcon,
   LayoutGrid,
   Link2,
   List,
   Loader2,
   Maximize2,
+  Minus,
   Pencil,
   Play,
   Plus,
   RotateCw,
   Search,
   SlidersHorizontal,
-  Star,
   Tag,
   Trash2,
+  Trees,
   Upload,
   UserPlus,
   Users,
@@ -52,6 +52,7 @@ import type {
 } from '../../types/vault';
 import { ART_MODULES } from '../../data/workspaceFormats';
 import { canRestore3DFromGalleryItem } from '../../utils/visualLogic';
+import { computeAutoFamilyTreeLayout } from '../../utils/familyTreeLayout';
 import { deleteBlob, getBlob, saveBlob, triggerBlobDownload } from '../../store/blobDb';
 import { downloadImageAsWebp } from '../../utils/mediaConvert';
 import {
@@ -73,6 +74,7 @@ import {
 import { formatBytesPt } from '../../utils/formatters';
 import { generateId } from '../../utils/vaultLogic';
 import { MediaImportModal } from '../MediaImportModal';
+import { AccessibleTooltip } from '../ui';
 
 export type GalleryTab = 'midia' | 'pessoas' | 'arvore';
 
@@ -275,14 +277,16 @@ export function GalleryView({
   const setCurrentFolderId = onSelectFolder ?? setInternalFolderId;
 
   const [query, setQuery] = useState('');
+  const [peopleQuery, setPeopleQuery] = useState('');
   const [kindFilter, setKindFilter] = useState<'all' | 'image' | 'video'>('all');
   const [personFilter, setPersonFilter] = useState<string>('all');
-  const [onlyFav, setOnlyFav] = useState(false);
   const [includeSubfolders, setIncludeSubfolders] = useState(false);
   const [dragActive, setDragActive] = useState(false);
+  const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
   const [uploading, setUploading] = useState<{ done: number; total: number } | null>(null);
   const [lightboxId, setLightboxId] = useState<string | null>(null);
   const [mediaModalOpen, setMediaModalOpen] = useState(false);
+  const [mediaModalInitialTab, setMediaModalInitialTab] = useState<'pinterest' | 'google_photos' | 'upload'>('pinterest');
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
   const [creatingGallery, setCreatingGallery] = useState(false);
@@ -353,7 +357,7 @@ export function GalleryView({
 
   const visibleItems = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const isFiltering = Boolean(q || kindFilter !== 'all' || personFilter !== 'all' || onlyFav || includeSubfolders);
+    const isFiltering = Boolean(q || kindFilter !== 'all' || personFilter !== 'all' || includeSubfolders);
     const allowedFolders =
       currentFolderId === null
         ? null
@@ -370,7 +374,6 @@ export function GalleryView({
           return false;
         }
         if (kindFilter !== 'all' && it.kind !== kindFilter) return false;
-        if (onlyFav && !it.favorite) return false;
         if (personFilter !== 'all' && !it.personIds.includes(personFilter)) return false;
         if (q) {
           const hay = `${it.name} ${it.relativePath} ${it.description || ''} ${it.location || ''} ${it.tags.join(' ')}`.toLowerCase();
@@ -386,7 +389,6 @@ export function GalleryView({
     data.items,
     includeSubfolders,
     kindFilter,
-    onlyFav,
     personFilter,
     query,
   ]);
@@ -792,13 +794,13 @@ export function GalleryView({
           <button
             type="button"
             onClick={() => setTab('arvore')}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer ${
               tab === 'arvore'
                 ? 'bg-[var(--cg-accent)] text-white'
                 : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
             }`}
           >
-            <GitFork className="w-3.5 h-3.5" />
+            <Trees className="w-3.5 h-3.5" />
             <span>Árvore</span>
           </button>
         </div>
@@ -844,83 +846,112 @@ export function GalleryView({
             )}
 
             <div className="ml-auto flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setOnlyFav((v) => !v)}
-                title="Favoritos"
-                className={`p-1.5 rounded-lg border ${
-                  onlyFav
-                    ? 'border-[var(--cg-accent)] text-[#fbbf24] bg-[var(--cg-accent-soft)]'
-                    : 'border-transparent text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                }`}
+              <AccessibleTooltip
+                content={`Alternar visualização (atual: ${viewMode === 'grid' ? 'Grade' : viewMode === 'timeline' ? 'Linha do tempo' : 'Lista'})`}
+                side="bottom"
               >
-                <Star className="w-3.5 h-3.5" fill={onlyFav ? 'currentColor' : 'none'} />
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  onUpdateData((prev) => ({
-                    ...prev,
-                    viewMode:
-                      viewMode === 'grid'
-                        ? 'timeline'
-                        : viewMode === 'timeline'
-                          ? 'list'
-                          : 'grid',
-                  }))
-                }
-                title={`Modo: ${viewMode}`}
-                className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-              >
-                {viewMode === 'timeline' ? (
-                  <Calendar className="w-3.5 h-3.5" />
-                ) : viewMode === 'list' ? (
-                  <List className="w-3.5 h-3.5" />
-                ) : (
-                  <LayoutGrid className="w-3.5 h-3.5" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setNewFolderOpen(true)}
-                title="Nova pasta"
-                className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
-              >
-                <FolderPlus className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setMediaModalOpen(true)}
-                title="Importar por URL / Pinterest ou arquivo"
-                className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
-              >
-                <Link2 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => folderInputRef.current?.click()}
-                title="Enviar pasta inteira (mantém subpastas)"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
-              >
-                <Folder className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Pasta</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                title="Enviar fotos ou vídeos"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium"
-              >
-                <Upload className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Enviar</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateData((prev) => ({
+                      ...prev,
+                      viewMode:
+                        viewMode === 'grid'
+                          ? 'timeline'
+                          : viewMode === 'timeline'
+                            ? 'list'
+                            : 'grid',
+                    }))
+                  }
+                  aria-label="Alternar modo de visualização"
+                  className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] cursor-pointer"
+                >
+                  {viewMode === 'timeline' ? (
+                    <Calendar className="w-3.5 h-3.5" />
+                  ) : viewMode === 'list' ? (
+                    <List className="w-3.5 h-3.5" />
+                  ) : (
+                    <LayoutGrid className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </AccessibleTooltip>
+              <AccessibleTooltip content="Criar nova pasta" side="bottom">
+                <button
+                  type="button"
+                  onClick={() => setNewFolderOpen(true)}
+                  aria-label="Nova pasta"
+                  className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
+                >
+                  <FolderPlus className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+              <AccessibleTooltip content="Importar do Google Photos (fotos ou álbuns)" side="bottom">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMediaModalInitialTab('google_photos');
+                    setMediaModalOpen(true);
+                  }}
+                  aria-label="Importar do Google Photos"
+                  className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[#60A5FA] hover:border-[#2563EB] cursor-pointer"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+              <AccessibleTooltip content="Importar por URL / Pinterest" side="bottom">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMediaModalInitialTab('pinterest');
+                    setMediaModalOpen(true);
+                  }}
+                  aria-label="Importar por URL ou Pinterest"
+                  className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+              <AccessibleTooltip content="Enviar pasta inteira (preserva subpastas)" side="bottom">
+                <button
+                  type="button"
+                  onClick={() => folderInputRef.current?.click()}
+                  aria-label="Enviar pasta inteira"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
+                >
+                  <Folder className="w-3.5 h-3.5" />
+                  <span className="hidden md:inline">Pasta</span>
+                </button>
+              </AccessibleTooltip>
+              <AccessibleTooltip content="Enviar fotos ou vídeos do dispositivo" side="bottom">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  aria-label="Enviar arquivos"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Enviar</span>
+                </button>
+              </AccessibleTooltip>
             </div>
           </>
         )}
 
         {tab === 'pessoas' && (
-          <div className="ml-auto flex items-center gap-2">
-            <span className="text-xs font-mono text-[var(--cg-ink-muted)] tabular-nums">
+          <div className="flex-1 flex items-center justify-end gap-2 min-w-[200px]">
+            {data.people.length > 0 && (
+              <div className="relative flex-1 max-w-xs">
+                <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--cg-ink-muted)]" />
+                <input
+                  type="text"
+                  value={peopleQuery}
+                  onChange={(e) => setPeopleQuery(e.target.value)}
+                  placeholder="Filtrar pessoas ou famílias..."
+                  className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                />
+              </div>
+            )}
+            <span className="text-xs font-mono text-[var(--cg-ink-muted)] tabular-nums shrink-0">
               {data.people.length} pessoa(s)
             </span>
             <button
@@ -941,10 +972,10 @@ export function GalleryView({
                   notes: '',
                 })
               }
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white text-xs font-medium"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white text-xs font-medium cursor-pointer shrink-0"
             >
               <UserPlus className="w-3.5 h-3.5" />
-              <span>Cadastrar pessoa</span>
+              <span>Nova pessoa</span>
             </button>
           </div>
         )}
@@ -1061,11 +1092,19 @@ export function GalleryView({
               </form>
             )}
 
-            {/* Subfolders grid */}
+            {/* Subfolders grid — visual tabbed folder cards */}
             {childFolders.length > 0 && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
                 {childFolders.map((folder) => {
                   const total = countFolderItems(folder.id);
+                  const folderAccent = folder.color || '#EF4444';
+                  const descIds = getFolderDescendantIds(data.folders, folder.id);
+                  descIds.add(folder.id);
+                  const previews = data.items
+                    .filter((it) => it.folderId && descIds.has(it.folderId) && Boolean(it.thumbDataUrl))
+                    .slice(0, 3);
+                  const isDropTarget = dragOverFolderId === folder.id;
+
                   return (
                     <div
                       key={folder.id}
@@ -1073,42 +1112,126 @@ export function GalleryView({
                       onDragStart={(e) => {
                         e.dataTransfer.setData('application/x-gallery-folder', folder.id);
                       }}
-                      onDragOver={(e) => e.preventDefault()}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        if (dragOverFolderId !== folder.id) setDragOverFolderId(folder.id);
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverFolderId === folder.id) setDragOverFolderId(null);
+                      }}
                       onDrop={(e) => {
                         e.stopPropagation();
+                        setDragOverFolderId(null);
                         const iid = e.dataTransfer.getData('application/x-gallery-item');
                         const fid = e.dataTransfer.getData('application/x-gallery-folder');
                         if (iid) handleMoveItemToFolder(iid, folder.id);
                         if (fid && fid !== folder.id) handleMoveFolder(fid, folder.id);
                       }}
                       onClick={() => setCurrentFolderId(folder.id)}
-                      className="group p-3 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[var(--cg-accent)] cursor-pointer transition-all flex items-center gap-2.5 relative"
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setCurrentFolderId(folder.id);
+                        }
+                      }}
+                      aria-label={`Abrir pasta ${folder.name} (${total} itens)`}
+                      className={`group relative pt-3 cursor-pointer select-none transition-transform duration-200 hover:-translate-y-0.5 ${
+                        isDropTarget ? 'scale-[1.03]' : ''
+                      }`}
                     >
-                      <Folder
-                        className="w-5 h-5 shrink-0"
-                        style={{ color: folder.color || 'var(--cg-accent-text)' }}
-                        fill="currentColor"
-                        fillOpacity={0.2}
+                      {/* Protruding Top Folder Tab */}
+                      <div
+                        className="absolute top-0 left-0 w-[44%] h-4 rounded-t-xl border-t border-l border-r transition-colors"
+                        style={{
+                          backgroundColor: `${folderAccent}33`,
+                          borderColor: isDropTarget ? folderAccent : `${folderAccent}66`,
+                        }}
                       />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-medium text-[var(--cg-ink)] truncate">
-                          {folder.name}
+
+                      {/* Back Folder Pocket + Peeking Thumbnails */}
+                      <div
+                        className="relative rounded-b-2xl rounded-tr-2xl border overflow-hidden shadow-md transition-all"
+                        style={{
+                          backgroundColor: 'var(--cg-surface)',
+                          borderColor: isDropTarget ? folderAccent : `${folderAccent}55`,
+                          boxShadow: isDropTarget ? `0 0 0 2px ${folderAccent}66` : undefined,
+                        }}
+                      >
+                        {/* Inner Thumbnail Pocket */}
+                        <div
+                          className="h-24 px-2.5 pt-2.5 pb-1.5 flex items-end justify-center gap-1.5 overflow-hidden relative"
+                          style={{
+                            background: `linear-gradient(180deg, ${folderAccent}22 0%, ${folderAccent}0a 100%)`,
+                          }}
+                        >
+                          {previews.length > 0 ? (
+                            <div className="w-full h-full flex items-end justify-center gap-1">
+                              {previews.map((prevItem, idx) => (
+                                <div
+                                  key={prevItem.id}
+                                  className="flex-1 h-[92%] rounded-t-lg overflow-hidden border border-white/15 bg-black/40 shadow-sm transition-transform duration-200 group-hover:-translate-y-1"
+                                  style={{
+                                    transform:
+                                      previews.length === 3
+                                        ? idx === 0
+                                          ? 'rotate(-3deg)'
+                                          : idx === 2
+                                            ? 'rotate(3deg)'
+                                            : 'translateY(-3px)'
+                                        : undefined,
+                                  }}
+                                >
+                                  <img
+                                    src={prevItem.thumbDataUrl}
+                                    alt=""
+                                    className="w-full h-full object-cover"
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center opacity-45">
+                              <Folder
+                                className="w-9 h-9"
+                                style={{ color: folderAccent }}
+                                strokeWidth={1.4}
+                              />
+                            </div>
+                          )}
+
+                          <AccessibleTooltip content="Excluir pasta" side="top">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleDeleteFolder(folder);
+                              }}
+                              aria-label={`Excluir pasta ${folder.name}`}
+                              className="opacity-0 group-hover:opacity-100 absolute top-1.5 right-1.5 p-1 rounded-md bg-black/70 text-white/80 hover:text-rose-400 transition-opacity cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </AccessibleTooltip>
                         </div>
-                        <div className="text-[10px] font-mono tabular-nums text-[var(--cg-ink-muted)]">
-                          {total}
+
+                        {/* Front Folder Flap */}
+                        <div
+                          className="px-3 py-2 border-t flex items-center justify-between gap-2"
+                          style={{
+                            borderColor: `${folderAccent}38`,
+                            background: `linear-gradient(180deg, ${folderAccent}18 0%, transparent 100%)`,
+                          }}
+                        >
+                          <span className="text-xs font-semibold text-[var(--cg-ink)] truncate">
+                            {folder.name}
+                          </span>
+                          <span className="text-[10px] font-mono tabular-nums text-[var(--cg-ink-muted)] shrink-0">
+                            {total}
+                          </span>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleDeleteFolder(folder);
-                        }}
-                        title="Excluir pasta"
-                        className="opacity-0 group-hover:opacity-100 p-1 rounded text-[var(--cg-ink-muted)] hover:text-[#FCA5A5] transition-opacity"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
                     </div>
                   );
                 })}
@@ -1126,7 +1249,7 @@ export function GalleryView({
                     <button
                       type="button"
                       onClick={() => folderInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--cg-accent)] text-white text-xs font-medium hover:bg-[var(--cg-accent-hover)]"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--cg-accent)] text-white text-xs font-medium hover:bg-[var(--cg-accent-hover)] cursor-pointer"
                     >
                       <Folder className="w-4 h-4" />
                       <span>Enviar pasta inteira</span>
@@ -1134,22 +1257,36 @@ export function GalleryView({
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
                     >
                       <Upload className="w-4 h-4" />
                       <span>Arquivos</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => setMediaModalOpen(true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                      onClick={() => {
+                        setMediaModalInitialTab('google_photos');
+                        setMediaModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#2563EB]/40 bg-[#2563EB]/12 text-xs text-[#93C5FD] hover:border-[#2563EB] cursor-pointer"
+                    >
+                      <Camera className="w-4 h-4" />
+                      <span>Google Photos</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMediaModalInitialTab('pinterest');
+                        setMediaModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
                     >
                       <Link2 className="w-4 h-4" />
                       <span>URL / Pinterest</span>
                     </button>
                   </div>
                   <span className="text-[11px] font-mono text-[var(--cg-ink-muted)]">
-                    Arraste pastas ou arquivos · Fotos & Vídeos
+                    Arraste pastas ou arquivos · Fotos, Vídeos & Álbuns
                   </span>
                 </div>
               </div>
@@ -1169,14 +1306,6 @@ export function GalleryView({
                           item={item}
                           people={data.people}
                           onOpen={() => setLightboxId(item.id)}
-                          onToggleFav={() =>
-                            onUpdateData((prev) => ({
-                              ...prev,
-                              items: prev.items.map((x) =>
-                                x.id === item.id ? { ...x, favorite: !x.favorite } : x
-                              ),
-                            }))
-                          }
                           onDelete={() => void handleDeleteItem(item)}
                         />
                       ))}
@@ -1209,16 +1338,19 @@ export function GalleryView({
                         {item.personIds.length > 0 ? ` · ${item.personIds.length} pessoa(s)` : ''}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void handleDeleteItem(item);
-                      }}
-                      className="p-1.5 text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <AccessibleTooltip content="Excluir item" side="left">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleDeleteItem(item);
+                        }}
+                        aria-label={`Excluir ${item.name}`}
+                        className="p-1.5 text-[var(--cg-ink-muted)] hover:text-[#FCA5A5] cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </AccessibleTooltip>
                   </div>
                 ))}
               </div>
@@ -1230,14 +1362,6 @@ export function GalleryView({
                     item={item}
                     people={data.people}
                     onOpen={() => setLightboxId(item.id)}
-                    onToggleFav={() =>
-                      onUpdateData((prev) => ({
-                        ...prev,
-                        items: prev.items.map((x) =>
-                          x.id === item.id ? { ...x, favorite: !x.favorite } : x
-                        ),
-                      }))
-                    }
                     onDelete={() => void handleDeleteItem(item)}
                   />
                 ))}
@@ -1247,12 +1371,22 @@ export function GalleryView({
         </div>
       )}
 
-      {/* TAB 2: PEOPLE DIRECTORY */}
+      {/* TAB 2: PEOPLE DIRECTORY — Revamped Editorial Portrait Cards */}
       {tab === 'pessoas' && (
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+        <div className="flex-1 overflow-y-auto p-5 sm:p-7">
           {data.people.length === 0 ? (
-            <div className="h-full min-h-[300px] flex flex-col items-center justify-center gap-3 text-center">
-              <Users className="w-9 h-9 text-[var(--cg-ink-muted)] opacity-60" />
+            <div className="h-full min-h-[340px] flex flex-col items-center justify-center gap-4 text-center">
+              <div className="w-16 h-16 rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] flex items-center justify-center text-[var(--cg-ink-muted)]">
+                <Users className="w-7 h-7" />
+              </div>
+              <div className="space-y-1 max-w-xs">
+                <div className="text-sm font-semibold text-[var(--cg-ink)]">
+                  Nenhuma pessoa cadastrada
+                </div>
+                <p className="text-xs text-[var(--cg-ink-muted)]">
+                  Adicione pessoas para organizar retratos, vincular mídias e gerar a Árvore automaticamente.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() =>
@@ -1271,99 +1405,145 @@ export function GalleryView({
                     notes: '',
                   })
                 }
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--cg-accent)] text-white text-xs font-medium"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--cg-accent)] text-white text-xs font-medium cursor-pointer"
               >
                 <UserPlus className="w-4 h-4" />
                 <span>Cadastrar primeira pessoa</span>
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-              {data.people.map((person) => {
-                const photoCount = data.items.filter((i) => i.personIds.includes(person.id)).length;
-                return (
-                  <div
-                    key={person.id}
-                    className="group rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-hidden flex flex-col"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPersonFilter(person.id);
-                        setIncludeSubfolders(true);
-                        setTab('midia');
-                      }}
-                      title="Ver fotos desta pessoa"
-                      className="p-4 flex flex-col items-center gap-2.5 hover:bg-[var(--cg-surface-soft)]/70 transition-colors"
+            <div className="max-w-6xl mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+              {data.people
+                .filter((p) => {
+                  const q = peopleQuery.trim().toLowerCase();
+                  if (!q) return true;
+                  return `${p.name} ${p.epithet} ${p.house} ${p.notes}`.toLowerCase().includes(q);
+                })
+                .map((person) => {
+                  const photoCount = data.items.filter((i) => i.personIds.includes(person.id)).length;
+                  const relCount = data.relations.filter(
+                    (r) => r.fromId === person.id || r.toId === person.id
+                  ).length;
+                  const accent = person.color || '#38bdf8';
+
+                  return (
+                    <article
+                      key={person.id}
+                      className="group rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[var(--cg-accent)]/60 overflow-hidden transition-all shadow-sm hover:shadow-lg flex flex-col"
                     >
+                      {/* Editorial Color Banner */}
                       <div
-                        className="w-20 h-20 rounded-full overflow-hidden border-2 flex items-center justify-center text-xl font-semibold text-white shrink-0"
+                        className="h-16 relative overflow-hidden"
                         style={{
-                          borderColor: person.color,
-                          backgroundColor: `${person.color}33`,
+                          background: `linear-gradient(135deg, ${accent}55 0%, ${accent}15 65%, transparent 100%)`,
                         }}
                       >
-                        {person.portraitUrl ? (
-                          <img
-                            src={person.portraitUrl}
-                            alt={person.name}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          (person.name || '?').slice(0, 1).toUpperCase()
+                        {person.house && (
+                          <span className="absolute top-2.5 left-3 text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink)]/80 bg-black/25 px-2 py-0.5 rounded-md backdrop-blur-xs">
+                            {person.house}
+                          </span>
                         )}
-                      </div>
-                      <div className="text-center min-w-0 w-full">
-                        <div className="text-sm font-medium text-[var(--cg-ink)] truncate">
-                          {person.name || 'Sem nome'}
+                        <div className="absolute top-2 right-2 flex items-center gap-1 opacity-80 group-hover:opacity-100 transition-opacity">
+                          <AccessibleTooltip content="Editar dados da pessoa" side="top">
+                            <button
+                              type="button"
+                              onClick={() => setEditingPerson(person)}
+                              aria-label={`Editar ${person.name}`}
+                              className="p-1.5 rounded-lg bg-black/40 text-white/90 hover:bg-black/65 transition-colors cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          </AccessibleTooltip>
+                          <AccessibleTooltip content="Remover pessoa" side="top">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateData((prev) => ({
+                                  ...prev,
+                                  people: prev.people.filter((p) => p.id !== person.id),
+                                  relations: prev.relations.filter(
+                                    (r) => r.fromId !== person.id && r.toId !== person.id
+                                  ),
+                                  items: prev.items.map((it) => ({
+                                    ...it,
+                                    personIds: it.personIds.filter((id) => id !== person.id),
+                                  })),
+                                }))
+                              }
+                              aria-label={`Remover ${person.name}`}
+                              className="p-1.5 rounded-lg bg-black/40 text-white/80 hover:text-rose-400 hover:bg-black/65 transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </AccessibleTooltip>
                         </div>
-                        {person.epithet && (
-                          <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
-                            {person.epithet}
+                      </div>
+
+                      {/* Overlapping Portrait & Identity */}
+                      <div className="px-4 pb-4 -mt-9 flex-1 flex flex-col">
+                        <div className="flex items-end gap-3 mb-3">
+                          <div
+                            className="w-18 h-18 rounded-2xl overflow-hidden border-[3px] shadow-md flex items-center justify-center text-xl font-bold text-white shrink-0 bg-[var(--cg-surface)]"
+                            style={{
+                              borderColor: accent,
+                              backgroundColor: `${accent}2b`,
+                            }}
+                          >
+                            {person.portraitUrl ? (
+                              <img
+                                src={person.portraitUrl}
+                                alt={person.name}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              (person.name || '?').slice(0, 1).toUpperCase()
+                            )}
                           </div>
+                          <div className="min-w-0 pb-0.5">
+                            <h3 className="text-sm font-bold text-[var(--cg-ink)] truncate leading-tight">
+                              {person.name || 'Sem nome'}
+                            </h3>
+                            {person.epithet && (
+                              <p className="text-[11px] text-[var(--cg-ink-muted)] truncate mt-0.5">
+                                {person.epithet}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        {person.notes && (
+                          <p className="text-[11px] text-[var(--cg-ink-muted)] line-clamp-2 mb-3 leading-relaxed">
+                            {person.notes}
+                          </p>
                         )}
-                        <div className="text-[10px] font-mono tabular-nums text-[var(--cg-ink-muted)] mt-1">
-                          {photoCount} mídia(s)
-                          {person.birthYear ? ` · ${person.birthYear}` : ''}
+
+                        <div className="mt-auto pt-2.5 border-t border-[var(--cg-border)]/70 flex items-center justify-between gap-2 text-[11px]">
+                          <div className="flex items-center gap-2.5 text-[var(--cg-ink-muted)] font-mono tabular-nums">
+                            {person.birthYear && (
+                              <span>
+                                {person.birthYear}
+                                {person.deathYear ? `–${person.deathYear}` : ''}
+                              </span>
+                            )}
+                            <span>{relCount} vínculo(s)</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPersonFilter(person.id);
+                              setIncludeSubfolders(true);
+                              setTab('midia');
+                            }}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--cg-accent-text)] hover:underline cursor-pointer"
+                          >
+                            <ImageIcon className="w-3 h-3" />
+                            <span>{photoCount} mídia(s)</span>
+                          </button>
                         </div>
                       </div>
-                    </button>
-                    <div className="px-3 py-1.5 border-t border-[var(--cg-border)] flex items-center justify-between text-[var(--cg-ink-muted)]">
-                      <span className="text-[10px] truncate">{person.house || '—'}</span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setEditingPerson(person)}
-                          title="Editar"
-                          className="p-1 hover:text-[var(--cg-ink)]"
-                        >
-                          <Pencil className="w-3 h-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdateData((prev) => ({
-                              ...prev,
-                              people: prev.people.filter((p) => p.id !== person.id),
-                              relations: prev.relations.filter(
-                                (r) => r.fromId !== person.id && r.toId !== person.id
-                              ),
-                              items: prev.items.map((it) => ({
-                                ...it,
-                                personIds: it.personIds.filter((id) => id !== person.id),
-                              })),
-                            }))
-                          }
-                          title="Remover"
-                          className="p-1 hover:text-[#FCA5A5]"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+                    </article>
+                  );
+                })}
             </div>
           )}
         </div>
@@ -1462,14 +1642,39 @@ export function GalleryView({
         />
       )}
 
-      {/* Pinterest / URL / Upload import modal */}
+      {/* Pinterest / Google Photos / Upload import modal */}
       <MediaImportModal
         open={mediaModalOpen}
         onClose={() => setMediaModalOpen(false)}
         multiple
         includeVideos
+        initialTab={mediaModalInitialTab}
         title="Importar para Galeria"
         onImport={async (imported) => {
+          let targetFolderId = currentFolderId;
+          let createdFolder: GalleryFolder | null = null;
+          const albumName = imported.find((imp) => imp.albumName)?.albumName?.trim();
+          if (albumName) {
+            const existing = data.folders.find(
+              (f) =>
+                f.parentId === currentFolderId &&
+                f.name.toLowerCase() === albumName.toLowerCase()
+            );
+            if (existing) {
+              targetFolderId = existing.id;
+            } else {
+              createdFolder = {
+                id: generateId('gf'),
+                galleryId: activeGalleryId,
+                name: albumName,
+                parentId: currentFolderId,
+                color: '#3B82F6',
+                createdAt: new Date().toISOString(),
+              };
+              targetFolderId = createdFolder.id;
+            }
+          }
+
           const created: GalleryMediaItem[] = [];
           for (const imp of imported) {
             const itemId = generateId('gm');
@@ -1490,23 +1695,37 @@ export function GalleryView({
             }
             created.push({
               id: itemId,
-              folderId: currentFolderId,
+              galleryId: activeGalleryId,
+              folderId: targetFolderId,
               name: imp.name,
-              relativePath: imp.name,
+              relativePath: albumName ? `${albumName}/${imp.name}` : imp.name,
               kind,
               mimeType: imp.mimeType,
               size,
               blobId,
               thumbDataUrl,
-              tags: imp.source === 'pinterest' ? ['pinterest'] : ['google'],
+              tags:
+                imp.source === 'pinterest'
+                  ? ['pinterest']
+                  : imp.source === 'google_photos'
+                    ? ['google-photos']
+                    : ['importado'],
               personIds: [],
               addedAt: new Date().toISOString(),
             });
           }
           if (created.length > 0) {
-            onUpdateData((prev) => ({ ...prev, items: [...created, ...prev.items] }));
+            onUpdateData((prev) => ({
+              ...prev,
+              folders: createdFolder ? [...prev.folders, createdFolder] : prev.folders,
+              items: [...created, ...prev.items],
+            }));
             onMajorChange?.();
-            onNotify(`${created.length} mídia(s) importada(s).`);
+            onNotify(
+              createdFolder
+                ? `${created.length} mídia(s) importada(s) no álbum "${createdFolder.name}".`
+                : `${created.length} mídia(s) importada(s).`
+            );
           }
         }}
       />
@@ -1518,13 +1737,11 @@ function MediaTile({
   item,
   people,
   onOpen,
-  onToggleFav,
   onDelete,
 }: {
   item: GalleryMediaItem;
   people: GenealogyMember[];
   onOpen: () => void;
-  onToggleFav: () => void;
   onDelete: () => void;
 }) {
   const taggedCount = item.personIds.filter((id) => people.some((p) => p.id === id)).length;
@@ -1564,26 +1781,19 @@ function MediaTile({
       )}
 
       <div className="absolute top-1.5 right-1.5 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleFav();
-          }}
-          className={`p-1 rounded-md bg-black/75 ${item.favorite ? 'text-[#fbbf24]' : 'text-white/80'}`}
-        >
-          <Star className="w-3 h-3" fill={item.favorite ? 'currentColor' : 'none'} />
-        </button>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onDelete();
-          }}
-          className="p-1 rounded-md bg-black/75 text-white/80 hover:text-[#fca5a5]"
-        >
-          <Trash2 className="w-3 h-3" />
-        </button>
+        <AccessibleTooltip content="Excluir item" side="top">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDelete();
+            }}
+            aria-label={`Excluir ${item.name}`}
+            className="p-1 rounded-md bg-black/75 text-white/80 hover:text-[#fca5a5] cursor-pointer"
+          >
+            <Trash2 className="w-3 h-3" />
+          </button>
+        </AccessibleTooltip>
       </div>
     </div>
   );
@@ -1707,57 +1917,59 @@ function GalleryLightbox({
             </button>
           )}
           {item.kind === 'image' && (
+            <AccessibleTooltip content="Girar 90° no sentido horário" side="bottom">
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateItem((x) => ({ ...x, rotation: ((x.rotation || 0) + 90) % 360 }))
+                }
+                aria-label="Girar 90 graus"
+                className="p-1.5 rounded-lg hover:bg-white/10 cursor-pointer"
+              >
+                <RotateCw className="w-4 h-4" />
+              </button>
+            </AccessibleTooltip>
+          )}
+          <AccessibleTooltip content="Baixar arquivo" side="bottom">
             <button
               type="button"
-              onClick={() =>
-                onUpdateItem((x) => ({ ...x, rotation: ((x.rotation || 0) + 90) % 360 }))
-              }
-              title="Girar 90°"
-              className="p-1.5 rounded-lg hover:bg-white/10"
+              onClick={() => void handleDownload()}
+              aria-label="Baixar arquivo"
+              className="p-1.5 rounded-lg hover:bg-white/10 cursor-pointer"
             >
-              <RotateCw className="w-4 h-4" />
+              <Download className="w-4 h-4" />
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => onUpdateItem((x) => ({ ...x, favorite: !x.favorite }))}
-            title="Favoritar"
-            className={`p-1.5 rounded-lg hover:bg-white/10 ${item.favorite ? 'text-[#fbbf24]' : ''}`}
-          >
-            <Heart className="w-4 h-4" fill={item.favorite ? 'currentColor' : 'none'} />
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleDownload()}
-            title="Baixar original"
-            className="p-1.5 rounded-lg hover:bg-white/10"
-          >
-            <Download className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setInfoOpen((v) => !v)}
-            title="Detalhes, categorias e integração"
-            className="p-1.5 rounded-lg hover:bg-white/10"
-          >
-            <Tag className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={onDelete}
-            title="Excluir"
-            className="p-1.5 rounded-lg hover:bg-white/10 hover:text-[#fca5a5]"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            title="Fechar (Esc)"
-            className="p-1.5 rounded-lg hover:bg-white/10"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Detalhes, categorias e pessoas" side="bottom">
+            <button
+              type="button"
+              onClick={() => setInfoOpen((v) => !v)}
+              aria-label="Alternar painel de detalhes"
+              className="p-1.5 rounded-lg hover:bg-white/10 cursor-pointer"
+            >
+              <Tag className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Excluir item" side="bottom">
+            <button
+              type="button"
+              onClick={onDelete}
+              aria-label="Excluir item"
+              className="p-1.5 rounded-lg hover:bg-white/10 hover:text-[#fca5a5] cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Fechar visualização (Esc)" side="bottom">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fechar"
+              className="p-1.5 rounded-lg hover:bg-white/10 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
         </div>
       </div>
 
@@ -2114,7 +2326,6 @@ function FamilyTreeCanvas({
   people,
   relations,
   items,
-  onChangePeople,
   onChangeRelations,
   onEditPerson,
   onFilterPhotos,
@@ -2127,17 +2338,12 @@ function FamilyTreeCanvas({
   onEditPerson: (p: GenealogyMember) => void;
   onFilterPhotos: (personId: string) => void;
 }) {
-  const [pan, setPan] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
-  const [connectKind, setConnectKind] = useState<RelationKind>('filiacao');
-  const [connectFromId, setConnectFromId] = useState<string | null>(null);
-  const [dragNode, setDragNode] = useState<{
-    id: string;
-    startX: number;
-    startY: number;
-    origX: number;
-    origY: number;
-  } | null>(null);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [fromId, setFromId] = useState<string>('');
+  const [toId, setToId] = useState<string>('');
+  const [relKind, setRelKind] = useState<RelationKind>('filiacao');
+  const [quickLinkOrigin, setQuickLinkOrigin] = useState<string | null>(null);
   const [panDrag, setPanDrag] = useState<{
     startX: number;
     startY: number;
@@ -2145,30 +2351,31 @@ function FamilyTreeCanvas({
     origY: number;
   } | null>(null);
 
-  const autoLayout = () => {
-    const byGen = new Map<number, GenealogyMember[]>();
-    for (const p of people) {
-      const g = p.generation || 0;
-      const arr = byGen.get(g);
-      if (arr) arr.push(p);
-      else byGen.set(g, [p]);
-    }
-    const gens = Array.from(byGen.keys()).sort((a, b) => a - b);
-    const posMap = new Map<string, { x: number; y: number }>();
-    gens.forEach((g, gi) => {
-      const row = byGen.get(g)!;
-      const startX = 480 - ((row.length - 1) * 210) / 2;
-      row.forEach((p, pi) => {
-        posMap.set(p.id, { x: startX + pi * 210, y: 90 + gi * 170 });
-      });
-    });
-    onChangePeople((prev) =>
-      prev.map((p) => {
-        const pos = posMap.get(p.id);
-        return pos ? { ...p, x: pos.x, y: pos.y } : p;
-      })
+  // Automatic Cronologia-like generational tree computed purely from relations
+  const layout = useMemo(
+    () => computeAutoFamilyTreeLayout(people, relations),
+    [people, relations]
+  );
+
+  const addRelation = (aId: string, bId: string, kind: RelationKind) => {
+    if (!aId || !bId || aId === bId) return;
+    const exists = relations.some(
+      (r) =>
+        (r.fromId === aId && r.toId === bId && r.kind === kind) ||
+        (kind === 'uniao' && r.fromId === bId && r.toId === aId && r.kind === 'uniao')
     );
-    setPan({ x: 0, y: 0 });
+    if (exists) return;
+    onChangeRelations((prev) => [
+      ...prev,
+      { id: generateId('rel'), fromId: aId, toId: bId, kind },
+    ]);
+  };
+
+  const handleAddInlineRelation = (e: FormEvent) => {
+    e.preventDefault();
+    if (!fromId || !toId || fromId === toId) return;
+    addRelation(fromId, toId, relKind);
+    setToId('');
   };
 
   const handleStageDown = (e: PointerEvent<HTMLDivElement>) => {
@@ -2177,34 +2384,19 @@ function FamilyTreeCanvas({
   };
 
   const handleStageMove = (e: PointerEvent<HTMLDivElement>) => {
-    if (dragNode) {
-      const dx = (e.clientX - dragNode.startX) / zoom;
-      const dy = (e.clientY - dragNode.startY) / zoom;
-      onChangePeople((prev) =>
-        prev.map((p) =>
-          p.id === dragNode.id ? { ...p, x: dragNode.origX + dx, y: dragNode.origY + dy } : p
-        )
-      );
-    } else if (panDrag) {
-      setPan({
-        x: panDrag.origX + (e.clientX - panDrag.startX),
-        y: panDrag.origY + (e.clientY - panDrag.startY),
-      });
-    }
+    if (!panDrag) return;
+    setPan({
+      x: panDrag.origX + (e.clientX - panDrag.startX),
+      y: panDrag.origY + (e.clientY - panDrag.startY),
+    });
   };
 
-  const handleStageUp = () => {
-    setDragNode(null);
-    setPanDrag(null);
-  };
-
-  const CARD_W = 168;
-  const CARD_H = 74;
+  const handleStageUp = () => setPanDrag(null);
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden relative">
-      {/* Floating toolbar */}
-      <div className="px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)]/80 flex flex-wrap items-center gap-2 text-xs z-10">
+      {/* Simplified Cronologia-style Top Bar: auto-built from kinship links */}
+      <div className="px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center gap-2 text-xs z-10">
         <button
           type="button"
           onClick={() =>
@@ -2217,224 +2409,305 @@ function FamilyTreeCanvas({
               deathYear: '',
               status: 'vivo',
               generation: 0,
-              x: 240 + (people.length % 4) * 190 - pan.x,
-              y: 140 + Math.floor(people.length / 4) * 140 - pan.y,
+              x: 0,
+              y: 0,
               color: PERSON_COLORS[people.length % PERSON_COLORS.length],
               notes: '',
             })
           }
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--cg-accent)] text-white font-medium"
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white font-medium cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
           <span>Pessoa</span>
         </button>
 
-        <select
-          value={connectKind}
-          onChange={(e) => setConnectKind(e.target.value as RelationKind)}
-          aria-label="Tipo de vínculo"
-          className="px-2 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)]"
-        >
-          <option value="filiacao">Filiação (pai/mãe → filho)</option>
-          <option value="uniao">União / casal</option>
-          <option value="adocao">Adoção</option>
-          <option value="alianca">Vínculo</option>
-        </select>
+        {people.length >= 2 && (
+          <form onSubmit={handleAddInlineRelation} className="flex flex-wrap items-center gap-1.5">
+            <select
+              value={fromId}
+              onChange={(e) => setFromId(e.target.value)}
+              aria-label="Pessoa de origem"
+              className="px-2 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] max-w-[130px]"
+            >
+              <option value="">De...</option>
+              {people.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name || 'Sem nome'}
+                </option>
+              ))}
+            </select>
+            <select
+              value={relKind}
+              onChange={(e) => setRelKind(e.target.value as RelationKind)}
+              aria-label="Parentesco"
+              className="px-2 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+            >
+              <option value="filiacao">Pai/Mãe → Filho(a)</option>
+              <option value="uniao">União / Casal</option>
+              <option value="adocao">Adoção</option>
+              <option value="alianca">Vínculo / Aliança</option>
+            </select>
+            <select
+              value={toId}
+              onChange={(e) => setToId(e.target.value)}
+              aria-label="Pessoa de destino"
+              className="px-2 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] max-w-[130px]"
+            >
+              <option value="">Para...</option>
+              {people
+                .filter((p) => p.id !== fromId)
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name || 'Sem nome'}
+                  </option>
+                ))}
+            </select>
+            <button
+              type="submit"
+              disabled={!fromId || !toId || fromId === toId}
+              className="px-2.5 py-1 rounded-lg border border-[var(--cg-accent)]/50 bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium disabled:opacity-40 cursor-pointer"
+            >
+              Vincular
+            </button>
+          </form>
+        )}
 
-        {connectFromId && (
+        {quickLinkOrigin && (
           <button
             type="button"
-            onClick={() => setConnectFromId(null)}
-            className="px-2 py-1 rounded-lg bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/40"
+            onClick={() => setQuickLinkOrigin(null)}
+            className="px-2 py-1 rounded-lg bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/40 cursor-pointer"
           >
-            Clique no destino · Cancelar
+            Clique na outra pessoa para vincular · Cancelar
           </button>
         )}
 
-        <div className="ml-auto flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={autoLayout}
-            title="Organizar por geração"
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)]"
-          >
-            <Maximize2 className="w-3 h-3" />
-            <span>Auto-organizar</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.max(0.45, +(z - 0.1).toFixed(2)))}
-            className="px-2 py-1 rounded border border-[var(--cg-border)] font-mono"
-          >
-            -
-          </button>
-          <span className="font-mono text-[11px] w-10 text-center tabular-nums">
+        <div className="ml-auto flex items-center gap-1">
+          <AccessibleTooltip content="Centralizar árvore" side="bottom">
+            <button
+              type="button"
+              onClick={() => {
+                setPan({ x: 0, y: 0 });
+                setZoom(1);
+              }}
+              aria-label="Centralizar árvore"
+              className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Diminuir zoom" side="bottom">
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.1).toFixed(2)))}
+              aria-label="Diminuir zoom"
+              className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+            >
+              <Minus className="w-3.5 h-3.5" />
+            </button>
+          </AccessibleTooltip>
+          <span className="font-mono text-[11px] w-10 text-center tabular-nums text-[var(--cg-ink-muted)]">
             {Math.round(zoom * 100)}%
           </span>
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.min(1.6, +(z + 0.1).toFixed(2)))}
-            className="px-2 py-1 rounded border border-[var(--cg-border)] font-mono"
-          >
-            +
-          </button>
+          <AccessibleTooltip content="Aumentar zoom" side="bottom">
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.min(1.5, +(z + 0.1).toFixed(2)))}
+              aria-label="Aumentar zoom"
+              className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          </AccessibleTooltip>
         </div>
       </div>
 
-      {/* Interactive pan/drag board */}
+      {/* Automatic Generational Tree Stage (Cronologia-inspired lanes) */}
       <div
         onPointerDown={handleStageDown}
         onPointerMove={handleStageMove}
         onPointerUp={handleStageUp}
-        className="flex-1 overflow-hidden relative cursor-grab active:cursor-grabbing select-none"
-        style={{
-          backgroundImage: 'radial-gradient(rgba(148,163,184,0.16) 1px, transparent 1px)',
-          backgroundSize: '24px 24px',
-        }}
+        onPointerLeave={handleStageUp}
+        className="flex-1 overflow-auto relative cursor-grab active:cursor-grabbing select-none"
       >
-        <div
-          style={{
-            transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-            transformOrigin: '0 0',
-          }}
-          className="absolute inset-0"
-        >
-          {/* Relation SVG curves */}
-          <svg className="absolute inset-0 overflow-visible pointer-events-none" width="1" height="1">
-            {relations.map((rel) => {
-              const a = people.find((p) => p.id === rel.fromId);
-              const b = people.find((p) => p.id === rel.toId);
-              if (!a || !b) return null;
-              const style = RELATION_STYLES[rel.kind] || RELATION_STYLES.filiacao;
-              const ax = a.x + CARD_W / 2;
-              const ay = rel.kind === 'uniao' ? a.y + CARD_H / 2 : a.y + CARD_H;
-              const bx = b.x + CARD_W / 2;
-              const by = rel.kind === 'uniao' ? b.y + CARD_H / 2 : b.y;
-              const midY = (ay + by) / 2;
-              const d =
-                rel.kind === 'uniao'
-                  ? `M${ax},${ay} L${bx},${by}`
-                  : `M${ax},${ay} C${ax},${midY} ${bx},${midY} ${bx},${by}`;
-              return (
-                <g key={rel.id} className="pointer-events-auto cursor-pointer">
-                  <path
-                    d={d}
-                    fill="none"
-                    stroke={style.color}
-                    strokeWidth={rel.kind === 'uniao' ? 2.5 : 2}
-                    strokeDasharray={style.dashed ? '6 5' : undefined}
-                    onClick={() =>
-                      onChangeRelations((prev) => prev.filter((r) => r.id !== rel.id))
-                    }
-                  >
-                    <title>{style.label} (clique para remover)</title>
-                  </path>
-                </g>
-              );
-            })}
-          </svg>
-
-          {/* Person Nodes */}
-          {people.map((person) => {
-            const count = items.filter((i) => i.personIds.includes(person.id)).length;
-            const isOrigin = connectFromId === person.id;
-            return (
+        {people.length === 0 ? (
+          <div className="h-full min-h-[340px] flex flex-col items-center justify-center gap-3 text-center px-6">
+            <div className="w-14 h-14 rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] flex items-center justify-center text-[var(--cg-accent-text)]">
+              <Trees className="w-7 h-7" />
+            </div>
+            <div className="text-sm font-semibold text-[var(--cg-ink)]">
+              Árvore Genealógica Automática
+            </div>
+            <p className="text-xs text-[var(--cg-ink-muted)] max-w-sm">
+              Adicione pessoas e defina os parentescos. As gerações e ramos são organizados automaticamente como uma linha cronológica.
+            </p>
+          </div>
+        ) : (
+          <div
+            style={{
+              width: layout.width,
+              height: layout.height,
+              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+              transformOrigin: 'top center',
+            }}
+            className="relative mx-auto"
+          >
+            {/* Generation Horizontal Bands (like Cronologia tracks) */}
+            {layout.generations.map((band, idx) => (
               <div
-                key={person.id}
-                data-tree-node="true"
-                onPointerDown={(e) => {
-                  if ((e.target as HTMLElement).closest('button')) return;
-                  e.stopPropagation();
-                  if (connectFromId && connectFromId !== person.id) {
-                    const exists = relations.some(
-                      (r) =>
-                        (r.fromId === connectFromId && r.toId === person.id && r.kind === connectKind) ||
-                        (connectKind === 'uniao' &&
-                          r.fromId === person.id &&
-                          r.toId === connectFromId &&
-                          r.kind === 'uniao')
-                    );
-                    if (!exists) {
-                      onChangeRelations((prev) => [
-                        ...prev,
-                        {
-                          id: generateId('rel'),
-                          fromId: connectFromId,
-                          toId: person.id,
-                          kind: connectKind,
-                        },
-                      ]);
-                    }
-                    setConnectFromId(null);
-                    return;
-                  }
-                  setDragNode({
-                    id: person.id,
-                    startX: e.clientX,
-                    startY: e.clientY,
-                    origX: person.x,
-                    origY: person.y,
-                  });
-                }}
-                onDoubleClick={() => onEditPerson(person)}
-                style={{
-                  left: person.x,
-                  top: person.y,
-                  width: CARD_W,
-                  height: CARD_H,
-                  borderColor: isOrigin ? 'var(--cg-accent)' : person.color,
-                }}
-                className={`absolute rounded-xl bg-[var(--cg-surface)] border-2 shadow-xl px-2.5 py-2 flex items-center gap-2 cursor-move ${
-                  isOrigin ? 'ring-2 ring-[var(--cg-accent)]/50' : ''
+                key={band.generation}
+                style={{ top: band.y, height: band.height }}
+                className={`absolute left-4 right-4 rounded-2xl border border-dashed pointer-events-none transition-colors ${
+                  idx % 2 === 0
+                    ? 'bg-[var(--cg-surface)]/35 border-[var(--cg-border)]/70'
+                    : 'bg-transparent border-[var(--cg-border)]/45'
                 }`}
               >
-                <div
-                  className="w-10 h-10 rounded-full overflow-hidden shrink-0 flex items-center justify-center text-xs font-semibold text-white"
-                  style={{ backgroundColor: `${person.color}44` }}
-                >
-                  {person.portraitUrl ? (
-                    <img src={person.portraitUrl} alt="" className="w-full h-full object-cover" />
-                  ) : (
-                    (person.name || '?').slice(0, 1).toUpperCase()
-                  )}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-medium text-[var(--cg-ink)] truncate">
-                    {person.name || 'Sem nome'}
-                  </div>
-                  <div className="text-[10px] text-[var(--cg-ink-muted)] truncate">
-                    {person.birthYear
-                      ? `${person.birthYear}${person.deathYear ? `–${person.deathYear}` : ''}`
-                      : person.epithet || `G${person.generation}`}
-                  </div>
-                  <div className="mt-0.5 flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setConnectFromId(isOrigin ? null : person.id)}
-                      title="Conectar parentesco"
-                      className="text-[10px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-accent-text)]"
-                    >
-                      <Link2 className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onFilterPhotos(person.id)}
-                      title={`Ver ${count} mídia(s)`}
-                      className="text-[10px] font-mono text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] inline-flex items-center gap-0.5"
-                    >
-                      <ImageIcon className="w-2.5 h-2.5" />
-                      {count}
-                    </button>
-                  </div>
+                <div className="absolute top-2 left-3 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                  <span>{band.label}</span>
+                  <span className="font-mono opacity-65">· {band.count}</span>
                 </div>
               </div>
-            );
-          })}
-        </div>
+            ))}
 
-        {people.length === 0 && (
-          <div className="absolute inset-0 flex items-center justify-center pointer-events-none text-xs text-[var(--cg-ink-muted)]">
-            Adicione pessoas para montar a árvore genealógica da família
+            {/* Kinship Curves */}
+            <svg
+              width={layout.width}
+              height={layout.height}
+              className="absolute inset-0 overflow-visible pointer-events-none"
+            >
+              {layout.edges.map((edge) => {
+                const style = RELATION_STYLES[edge.kind] || RELATION_STYLES.filiacao;
+                return (
+                  <g key={edge.id} className="pointer-events-auto cursor-pointer group">
+                    <path
+                      d={edge.pathD}
+                      fill="none"
+                      stroke="transparent"
+                      strokeWidth={14}
+                      onClick={() =>
+                        onChangeRelations((prev) => prev.filter((r) => r.id !== edge.id))
+                      }
+                    >
+                      <title>{style.label} — clique para remover vínculo</title>
+                    </path>
+                    <path
+                      d={edge.pathD}
+                      fill="none"
+                      stroke={style.color}
+                      strokeWidth={edge.kind === 'uniao' ? 2.6 : 2}
+                      strokeDasharray={style.dashed ? '6 5' : undefined}
+                      className="transition-opacity group-hover:opacity-60"
+                    />
+                  </g>
+                );
+              })}
+            </svg>
+
+            {/* Auto-placed Person Cards */}
+            {layout.nodes.map((node) => {
+              const person = node.member;
+              const count = items.filter((i) => i.personIds.includes(person.id)).length;
+              const isOrigin = quickLinkOrigin === person.id;
+
+              return (
+                <div
+                  key={person.id}
+                  data-tree-node="true"
+                  onClick={() => {
+                    if (quickLinkOrigin && quickLinkOrigin !== person.id) {
+                      addRelation(quickLinkOrigin, person.id, relKind);
+                      setQuickLinkOrigin(null);
+                    }
+                  }}
+                  onDoubleClick={() => onEditPerson(person)}
+                  style={{
+                    left: node.x,
+                    top: node.y,
+                    width: node.width,
+                    height: node.height,
+                    borderColor: isOrigin ? 'var(--cg-accent)' : `${person.color}aa`,
+                  }}
+                  className={`absolute rounded-2xl bg-[var(--cg-surface)] border-2 shadow-lg px-3 py-2 flex items-center gap-2.5 transition-all hover:shadow-xl ${
+                    isOrigin
+                      ? 'ring-2 ring-[var(--cg-accent)]/50 scale-[1.03]'
+                      : quickLinkOrigin
+                        ? 'cursor-pointer hover:scale-[1.02]'
+                        : ''
+                  }`}
+                >
+                  <div
+                    className="w-11 h-11 rounded-xl overflow-hidden shrink-0 flex items-center justify-center text-sm font-bold text-white border"
+                    style={{
+                      backgroundColor: `${person.color}33`,
+                      borderColor: `${person.color}88`,
+                    }}
+                  >
+                    {person.portraitUrl ? (
+                      <img src={person.portraitUrl} alt="" className="w-full h-full object-cover" />
+                    ) : (
+                      (person.name || '?').slice(0, 1).toUpperCase()
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-[var(--cg-ink)] truncate">
+                      {person.name || 'Sem nome'}
+                    </div>
+                    <div className="text-[10px] text-[var(--cg-ink-muted)] truncate">
+                      {person.birthYear
+                        ? `${person.birthYear}${person.deathYear ? `–${person.deathYear}` : ''}`
+                        : person.epithet || person.house || `Geração ${node.generation + 1}`}
+                    </div>
+                    <div className="mt-1 flex items-center gap-1.5">
+                      <AccessibleTooltip content="Vincular parentesco a partir desta pessoa" side="bottom">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setQuickLinkOrigin(isOrigin ? null : person.id);
+                          }}
+                          aria-label={`Vincular parentesco de ${person.name}`}
+                          className={`p-0.5 rounded transition-colors cursor-pointer ${
+                            isOrigin
+                              ? 'text-[var(--cg-accent-text)] bg-[var(--cg-accent-soft)]'
+                              : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-accent-text)]'
+                          }`}
+                        >
+                          <Link2 className="w-3 h-3" />
+                        </button>
+                      </AccessibleTooltip>
+                      <AccessibleTooltip content="Editar pessoa" side="bottom">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onEditPerson(person);
+                          }}
+                          aria-label={`Editar ${person.name}`}
+                          className="p-0.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                      </AccessibleTooltip>
+                      <AccessibleTooltip content={`Ver ${count} mídia(s) desta pessoa`} side="bottom">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onFilterPhotos(person.id);
+                          }}
+                          aria-label={`Ver mídias de ${person.name}`}
+                          className="text-[10px] font-mono text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] inline-flex items-center gap-0.5 cursor-pointer"
+                        >
+                          <ImageIcon className="w-2.5 h-2.5" />
+                          {count}
+                        </button>
+                      </AccessibleTooltip>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

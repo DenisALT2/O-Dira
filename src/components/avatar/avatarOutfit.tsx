@@ -14,6 +14,7 @@ export interface OutfitRenderCtx {
   rimColor: string;
   rimOpacity: number;
   isHq: boolean;
+  shadowScale: number;
 }
 
 /** Anatomical torso width parameters in unified 320×640 space (cx = 160, shoulderY = 178) */
@@ -29,6 +30,37 @@ export function getBodyMetrics(bodyType?: CharacterAvatarConfig['bodyType']) {
     default:
       return { neckW: 12, shoulderW: 60, chestW: 33, waistW: 26, chestY: 194, trapY: 170 };
   }
+}
+
+/** Exact left and right shoulder/neck contour paths respecting independent body_left / body_right sculpt offsets */
+export function getBodyContourPaths(c: CharacterAvatarConfig) {
+  const cx = 160;
+  const m = getBodyMetrics(c.bodyType);
+  const bL = c.sculptOffsets?.body_left;
+  const bR = c.sculptOffsets?.body_right;
+  const bLdx = bL?.dx ?? 0;
+  const bLdy = bL?.dy ?? 0;
+  const bRdx = bR?.dx ?? 0;
+  const bRdy = bR?.dy ?? 0;
+
+  const nL = cx - m.neckW;
+  const nR = cx + m.neckW;
+  const sL = cx - m.shoulderW + bLdx;
+  const sR = cx + m.shoulderW + bRdx;
+  const trapYL = m.trapY + bLdy * 0.55;
+  const trapYR = m.trapY + bRdy * 0.55;
+  const chestYL = m.chestY + bLdy;
+  const chestYR = m.chestY + bRdy;
+
+  const left = `M${sL - 8},266 C${sL - 4},228 ${sL + 4},${chestYL - 4} ${nL - 10 + bLdx * 0.25},${trapYL + 6} C${nL - 3},${trapYL - 2} ${nL},160 ${nL},148`;
+  const right = `M${nR},148 C${nR},160 ${nR + 3},${trapYR - 2} ${nR + 10 + bRdx * 0.25},${trapYR + 6} C${sR - 4},${chestYR - 4} ${sR + 4},228 ${sR + 8},266`;
+
+  return {
+    left,
+    right,
+    leftAnchor: [sL + 12, chestYL + 2] as [number, number],
+    rightAnchor: [sR - 12, chestYR + 2] as [number, number],
+  };
 }
 
 /** Back accessories (wings, tails, halos, weapons, flowing capes) rendered behind hair & body */
@@ -346,20 +378,32 @@ export function renderBackAccessory(ctx: OutfitRenderCtx) {
 
 /** Neck, clavicles, shoulders, contoured torso, outfits, necklaces & full-length flowing capes */
 export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
-  const { c, uid, skin, outfit, accent, collar, sw, rimSide, rimColor, rimOpacity, isHq } = ctx;
+  const { c, uid, skin, outfit, accent, collar, sw, rimSide, rimColor, rimOpacity, shadowScale } = ctx;
   const cx = 160;
   const m = getBodyMetrics(c.bodyType);
+  const bL = c.sculptOffsets?.body_left;
+  const bR = c.sculptOffsets?.body_right;
+  const bLdx = bL?.dx ?? 0;
+  const bLdy = bL?.dy ?? 0;
+  const bRdx = bR?.dx ?? 0;
+  const bRdy = bR?.dy ?? 0;
   const nL = cx - m.neckW;
   const nR = cx + m.neckW;
-  const sL = cx - m.shoulderW;
-  const sR = cx + m.shoulderW;
+  const sL = cx - m.shoulderW + bLdx;
+  const sR = cx + m.shoulderW + bRdx;
+  const trapYL = m.trapY + bLdy * 0.55;
+  const trapYR = m.trapY + bRdy * 0.55;
+  const chestYL = m.chestY + bLdy;
+  const chestYR = m.chestY + bRdy;
   const wL = cx - m.waistW;
   const wR = cx + m.waistW;
   const torsoEnd = 284;
   const outfitFill = `url(#outfitGrad_${uid})`;
   const neckColMat = makeMat(c.necklaceColor || c.earringsColor || '#d4ad55', c.outlineColor);
 
+  const isBareMannequin = c.outfit === 'nenhum';
   const openNeckline =
+    isBareMannequin ||
     c.outfit === 'regata' ||
     c.outfit === 'camiseta' ||
     c.outfit === 'camisa_aberta' ||
@@ -370,7 +414,7 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
     c.outfit === 'kimono';
 
   // Contoured anatomical upper torso: shoulders -> chest curve -> tapered waist (y=265)
-  const torsoPath = `M${sL - 8},${torsoEnd} C${sL - 4},228 ${sL + 4},${m.chestY - 4} ${nL - 8},${m.trapY + 5} Q${cx},${m.trapY + 18} ${nR + 8},${m.trapY + 5} C${sR - 4},${m.chestY - 4} ${sR + 4},228 ${sR + 8},${torsoEnd} Z`;
+  const torsoPath = `M${sL - 8},${torsoEnd} C${sL - 4},228 ${sL + 4},${chestYL - 4} ${nL - 8 + bLdx * 0.25},${trapYL + 5} Q${cx},${(trapYL + trapYR) * 0.5 + 18} ${nR + 8 + bRdx * 0.25},${trapYR + 5} C${sR - 4},${chestYR - 4} ${sR + 4},228 ${sR + 8},${torsoEnd} Z`;
 
   const capeEnd = 286;
   const capeWing = 42;
@@ -381,7 +425,7 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
       {(c.collar === 'capa' || c.collar === 'corrente_capa') && (
         <g stroke={collar.ink} strokeWidth={sw * 0.88} strokeLinejoin="round">
           <path
-            d={`M${sL + 4},${m.trapY + 6} C${sL - 24},220 ${sL - capeWing},236 ${sL - capeWing + 2},${capeEnd} Q${cx - 34},${capeEnd - 12} ${cx},${capeEnd + 10} Q${cx + 34},${capeEnd - 12} ${sR + capeWing - 2},${capeEnd} C${sR + capeWing},236 ${sR + 24},220 ${sR - 4},${m.trapY + 6} Z`}
+            d={`M${sL + 4},${trapYL + 6} C${sL - 24},220 ${sL - capeWing},236 ${sL - capeWing + 2},${capeEnd} Q${cx - 34},${capeEnd - 12} ${cx},${capeEnd + 10} Q${cx + 34},${capeEnd - 12} ${sR + capeWing - 2},${capeEnd} C${sR + capeWing},236 ${sR + 24},220 ${sR - 4},${trapYR + 6} Z`}
             fill={collar.shade}
           />
           <path
@@ -404,62 +448,108 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
         </g>
       )}
 
-      {/* Trapezius + Slender Neck anatomy (neckTopY=144..neckBottomY=174) */}
-      <path
-        d={`M${nL},144 L${nR},144 C${nR},160 ${nR + 4},${m.trapY - 2} ${nR + 18},${m.trapY + 10} L${nR + 12},198 L${nL - 12},198 L${nL - 18},${m.trapY + 10} C${nL - 4},${m.trapY - 2} ${nL},160 ${nL},144 Z`}
-        fill={`url(#skinNeckGrad_${uid})`}
-        stroke={skin.ink}
-        strokeWidth={sw * 0.85}
-      />
+      {/* Trapezius + Neck + Base Shoulders & Torso */}
+      {isBareMannequin ? (
+        <>
+          <path
+            d={`M${sL - 8},${torsoEnd} C${sL - 4},228 ${sL + 4},${chestYL - 4} ${nL - 10 + bLdx * 0.25},${trapYL + 6} C${nL - 3},${trapYL - 2} ${nL},160 ${nL},144 L${nR},144 C${nR},160 ${nR + 3},${trapYR - 2} ${nR + 10 + bRdx * 0.25},${trapYR + 6} C${sR - 4},${chestYR - 4} ${sR + 4},228 ${sR + 8},${torsoEnd} Z`}
+            fill={`url(#skinGrad_${uid})`}
+            stroke={skin.ink}
+            strokeWidth={sw * 0.9}
+            strokeLinejoin="round"
+          />
+          {/* Crisp under-chin cast shadow onto neck */}
+          <path
+            d={`M${nL + 0.5},144 Q${cx},164 ${nR - 0.5},144 L${nR},161 Q${cx},173 ${nL},161 Z`}
+            fill={skin.deepAO}
+            opacity={Math.min(0.92, 0.42 * shadowScale)}
+          />
+          {/* Subtle neck tendon contours */}
+          <path
+            d={`M${nL + 2.5},156 Q${cx - m.neckW * 0.35},170 ${cx - 2.5},182`}
+            fill="none"
+            stroke={skin.midShade}
+            strokeWidth="1.15"
+            opacity={Math.min(0.85, 0.42 * shadowScale)}
+            strokeLinecap="round"
+          />
+          <path
+            d={`M${nR - 2.5},156 Q${cx + m.neckW * 0.35},170 ${cx + 2.5},182`}
+            fill="none"
+            stroke={skin.midShade}
+            strokeWidth="1.15"
+            opacity={Math.min(0.85, 0.42 * shadowScale)}
+            strokeLinecap="round"
+          />
+          {c.faceDetail === 'pinta_pescoco' && (
+            <circle cx={nR - 4} cy="166" r="1.4" fill={skin.ink} opacity="0.85" />
+          )}
+          {c.faceDetail === 'tatuagem_pescoco' && (
+            <g stroke={c.faceDetailColor || '#1e293b'} strokeWidth="1.1" fill="none" opacity="0.72">
+              <path d={`M${nL + 3},160 L${nL + 9},165 L${nL + 4},170 L${nL + 10},174`} />
+              <circle cx={nL + 7.5} cy="165" r="1.6" />
+            </g>
+          )}
+        </>
+      ) : (
+        <>
+          <path
+            d={`M${nL},144 L${nR},144 C${nR},160 ${nR + 4},${m.trapY - 2} ${nR + 18},${m.trapY + 10} L${nR + 12},198 L${nL - 12},198 L${nL - 18},${m.trapY + 10} C${nL - 4},${m.trapY - 2} ${nL},160 ${nL},144 Z`}
+            fill={`url(#skinNeckGrad_${uid})`}
+            stroke={skin.ink}
+            strokeWidth={sw * 0.85}
+          />
 
-      {/* Crisp under-chin cast shadow onto neck */}
-      <path
-        d={`M${nL + 0.5},144 Q${cx},164 ${nR - 0.5},144 L${nR},161 Q${cx},173 ${nL},161 Z`}
-        fill={skin.deepAO}
-        opacity={isHq ? 0.56 : 0.42}
-      />
+          {/* Crisp under-chin cast shadow onto neck */}
+          <path
+            d={`M${nL + 0.5},144 Q${cx},164 ${nR - 0.5},144 L${nR},161 Q${cx},173 ${nL},161 Z`}
+            fill={skin.deepAO}
+            opacity={Math.min(0.92, 0.42 * shadowScale)}
+          />
 
-      {/* Subtle neck tendon contours */}
-      <path
-        d={`M${nL + 2.5},156 Q${cx - m.neckW * 0.35},170 ${cx - 2.5},182`}
-        fill="none"
-        stroke={skin.midShade}
-        strokeWidth="1.2"
-        opacity="0.52"
-        strokeLinecap="round"
-      />
-      <path
-        d={`M${nR - 2.5},156 Q${cx + m.neckW * 0.35},170 ${cx + 2.5},182`}
-        fill="none"
-        stroke={skin.midShade}
-        strokeWidth="1.2"
-        opacity="0.52"
-        strokeLinecap="round"
-      />
+          {/* Subtle neck tendon contours */}
+          <path
+            d={`M${nL + 2.5},156 Q${cx - m.neckW * 0.35},170 ${cx - 2.5},182`}
+            fill="none"
+            stroke={skin.midShade}
+            strokeWidth="1.2"
+            opacity={Math.min(0.85, 0.52 * shadowScale)}
+            strokeLinecap="round"
+          />
+          <path
+            d={`M${nR - 2.5},156 Q${cx + m.neckW * 0.35},170 ${cx + 2.5},182`}
+            fill="none"
+            stroke={skin.midShade}
+            strokeWidth="1.2"
+            opacity={Math.min(0.85, 0.52 * shadowScale)}
+            strokeLinecap="round"
+          />
 
-      {c.faceDetail === 'pinta_pescoco' && (
-        <circle cx={nR - 4} cy="166" r="1.4" fill={skin.ink} opacity="0.85" />
+          {c.faceDetail === 'pinta_pescoco' && (
+            <circle cx={nR - 4} cy="166" r="1.4" fill={skin.ink} opacity="0.85" />
+          )}
+          {c.faceDetail === 'tatuagem_pescoco' && (
+            <g stroke={c.faceDetailColor || '#1e293b'} strokeWidth="1.1" fill="none" opacity="0.72">
+              <path d={`M${nL + 3},160 L${nL + 9},165 L${nL + 4},170 L${nL + 10},174`} />
+              <circle cx={nL + 7.5} cy="165" r="1.6" />
+            </g>
+          )}
+
+          {/* Base Shoulders & Torso */}
+          <path
+            d={torsoPath}
+            fill={c.outfit === 'regata' ? `url(#skinGrad_${uid})` : outfitFill}
+            stroke={c.outfit === 'regata' ? skin.ink : outfit.ink}
+            strokeWidth={sw * 0.92}
+            strokeLinejoin="round"
+          />
+        </>
       )}
-      {c.faceDetail === 'tatuagem_pescoco' && (
-        <g stroke={c.faceDetailColor || '#1e293b'} strokeWidth="1.1" fill="none" opacity="0.72">
-          <path d={`M${nL + 3},160 L${nL + 9},165 L${nL + 4},170 L${nL + 10},174`} />
-          <circle cx={nL + 7.5} cy="165" r="1.6" />
-        </g>
-      )}
-
-      {/* Base Shoulders & Torso */}
-      <path
-        d={torsoPath}
-        fill={c.outfit === 'regata' ? `url(#skinGrad_${uid})` : outfitFill}
-        stroke={c.outfit === 'regata' ? skin.ink : outfit.ink}
-        strokeWidth={sw * 0.92}
-        strokeLinejoin="round"
-      />
 
       {/* Exposed chest skin & clavicles for open necklines */}
       {openNeckline && (
         <g>
-          {c.outfit !== 'regata' && (
+          {!isBareMannequin && c.outfit !== 'regata' && (
             <path
               d={
                 c.outfit === 'camisa_aberta' || c.outfit === 'pirata' || c.outfit === 'tunica'
@@ -475,32 +565,32 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
             d={`M${cx - 4},184 Q${cx},187 ${cx + 4},184`}
             fill="none"
             stroke={skin.deepAO}
-            strokeWidth="1.2"
-            opacity="0.52"
+            strokeWidth={Math.min(1.4, Math.max(0.5, sw * 0.72))}
+            opacity={Math.min(0.85, 0.45 * Math.max(0.25, shadowScale))}
             strokeLinecap="round"
           />
           <path
             d={`M${cx - 6},186 Q${cx - m.shoulderW * 0.34},189 ${cx - m.shoulderW * 0.54},183`}
             fill="none"
             stroke={skin.midShade}
-            strokeWidth="1.35"
-            opacity="0.65"
+            strokeWidth={Math.min(1.5, Math.max(0.5, sw * 0.78))}
+            opacity={Math.min(0.85, 0.55 * Math.max(0.25, shadowScale))}
             strokeLinecap="round"
           />
           <path
             d={`M${cx + 6},186 Q${cx + m.shoulderW * 0.34},189 ${cx + m.shoulderW * 0.54},183`}
             fill="none"
             stroke={skin.midShade}
-            strokeWidth="1.35"
-            opacity="0.65"
+            strokeWidth={Math.min(1.5, Math.max(0.5, sw * 0.78))}
+            opacity={Math.min(0.85, 0.55 * Math.max(0.25, shadowScale))}
             strokeLinecap="round"
           />
         </g>
       )}
 
       {/* Subtle torso cel-shading side shadows */}
-      {c.outfit !== 'regata' && (
-        <g stroke="none" opacity={isHq ? 0.5 : 0.3}>
+      {c.outfit !== 'regata' && !isBareMannequin && (
+        <g stroke="none" opacity={Math.min(0.9, 0.32 * shadowScale)}>
           <path
             d={`M${wL + 1},${torsoEnd} C${wL},244 ${sL + 10},224 ${sL + 14},210 L${sL + 22},214 C${sL + 18},230 ${wL + 10},246 ${wL + 10},${torsoEnd} Z`}
             fill={outfit.deep}
@@ -508,6 +598,18 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
           <path
             d={`M${wR - 1},${torsoEnd} C${wR},244 ${sR - 10},224 ${sR - 14},210 L${sR - 22},214 C${sR - 18},230 ${wR - 10},246 ${wR - 10},${torsoEnd} Z`}
             fill={outfit.deep}
+          />
+        </g>
+      )}
+      {isBareMannequin && shadowScale > 0.01 && (
+        <g stroke="none" opacity={Math.min(0.85, 0.28 * shadowScale)}>
+          <path
+            d={`M${wL + 1},${torsoEnd} C${wL},244 ${sL + 10},224 ${sL + 14},210 L${sL + 22},214 C${sL + 18},230 ${wL + 10},246 ${wL + 10},${torsoEnd} Z`}
+            fill={skin.midShade}
+          />
+          <path
+            d={`M${wR - 1},${torsoEnd} C${wR},244 ${sR - 10},224 ${sR - 14},210 L${sR - 22},214 C${sR - 18},230 ${wR - 10},246 ${wR - 10},${torsoEnd} Z`}
+            fill={skin.midShade}
           />
         </g>
       )}
@@ -938,7 +1040,7 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
           }
           fill="none"
           stroke={rimColor}
-          strokeWidth={isHq ? 2.6 : 1.9}
+          strokeWidth={Math.max(1.5, sw * 1.1)}
           strokeLinecap="round"
           opacity={rimOpacity * 0.65}
         />

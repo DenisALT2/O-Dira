@@ -1,5 +1,5 @@
 import { useTouchPinchPan } from '../../hooks/useTouchPinchPan';
-import { CollapsibleInspectorPanel } from '../ui';
+import { AccessibleTooltip } from '../ui';
 import {
   useCallback,
   useEffect,
@@ -19,27 +19,22 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronRight,
-  Columns,
   Copy,
   ExternalLink,
   FolderKanban,
   Frame,
+  GripVertical,
   Group,
-  Hand,
   Heading2,
   History,
   ImagePlus,
-  Link2,
   Maximize2,
   MousePointer2,
   PenTool,
   Plus,
-  Redo2,
-  Spline,
   StickyNote,
   Tag,
   Trash2,
-  Undo2,
   Users,
   X,
   ZoomIn,
@@ -52,11 +47,13 @@ import type {
   MoodBoardSection,
   MoodCard,
   MoodCardKind,
+  MoodCardSide,
   MoodConnector,
 } from '../../types/vault';
 import { ART_MODULES } from '../../data/workspaceFormats';
 import { findMoodBoardPath } from '../../utils/visualLogic';
 import { generateId } from '../../utils/vaultLogic';
+import { parseExternalMoodPaste } from '../../utils/moodboardPaste';
 import { MediaImportModal } from '../MediaImportModal';
 import { useContextMenu, type ContextMenuEntry } from '../ContextMenu';
 
@@ -82,6 +79,9 @@ const CARD_TONES = [
   { id: '#1A263D', label: 'Cobalto' },
   { id: '#331C24', label: 'Rosa Sombrio' },
   { id: '#2A1E3B', label: 'Ameixa' },
+  { id: '#3B82F6', label: 'Azul Vivo' },
+  { id: '#10B981', label: 'Esmeralda' },
+  { id: '#F59E0B', label: 'Âmbar' },
 ];
 
 const FRAME_TONES = [
@@ -93,7 +93,9 @@ const FRAME_TONES = [
   { id: '#64748B', label: 'Ardósia' },
 ];
 
-type ToolMode = 'select' | 'pan' | 'connect' | 'draw';
+const SIDES: MoodCardSide[] = ['top', 'right', 'bottom', 'left'];
+
+type ToolMode = 'select' | 'draw';
 
 interface SnapGuideLine {
   axis: 'x' | 'y';
@@ -111,12 +113,52 @@ interface MoodHistoryEntry {
 }
 
 function estimateCardHeight(card: MoodCard): number {
+  if (card.collapsed) return 38;
   if (card.height) return card.height;
-  if (card.kind === 'column') return 380;
-  if (card.kind === 'heading') return 44;
+  if (card.kind === 'heading') return 46;
   if (card.kind === 'image') return 220;
   if (card.kind === 'todo') return 110 + (card.todos?.length || 0) * 26;
+  if (card.tableData) return Math.max(150, 72 + (card.tableData.rows.length + 1) * 30);
+  if (card.kind === 'column') return 320;
   return 150;
+}
+
+function getCardSidePoint(card: MoodCard, side: MoodCardSide): { x: number; y: number } {
+  const h = estimateCardHeight(card);
+  switch (side) {
+    case 'top':
+      return { x: card.x + card.width / 2, y: card.y };
+    case 'right':
+      return { x: card.x + card.width, y: card.y + h / 2 };
+    case 'bottom':
+      return { x: card.x + card.width / 2, y: card.y + h };
+    case 'left':
+      return { x: card.x, y: card.y + h / 2 };
+  }
+}
+
+function pickNearestSide(card: MoodCard, targetX: number, targetY: number): MoodCardSide {
+  let best: MoodCardSide = 'left';
+  let bestDist = Infinity;
+  for (const s of SIDES) {
+    const pt = getCardSidePoint(card, s);
+    const d = Math.hypot(pt.x - targetX, pt.y - targetY);
+    if (d < bestDist) {
+      bestDist = d;
+      best = s;
+    }
+  }
+  return best;
+}
+
+function resolveConnectorEndpoints(from: MoodCard, to: MoodCard, conn: MoodConnector) {
+  const fromCenter = { x: from.x + from.width / 2, y: from.y + estimateCardHeight(from) / 2 };
+  const toCenter = { x: to.x + to.width / 2, y: to.y + estimateCardHeight(to) / 2 };
+  const fromSide = conn.fromSide || pickNearestSide(from, toCenter.x, toCenter.y);
+  const toSide = conn.toSide || pickNearestSide(to, fromCenter.x, fromCenter.y);
+  const p1 = getCardSidePoint(from, fromSide);
+  const p2 = getCardSidePoint(to, toSide);
+  return { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y };
 }
 
 const SNAP_THRESHOLD = 8;
@@ -133,7 +175,6 @@ export function MoodBoardView({
   onNotify,
   boardTitle = 'MoodBoard',
   boardIdPrefix = 'moodboard',
-  inspectorStorageKey = 'odira_panel_moodboard',
 }: MoodBoardViewProps) {
   const { openMenu } = useContextMenu();
   const activeBoard = useMemo(
@@ -157,7 +198,23 @@ export function MoodBoardView({
   const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null);
   const [selectedConnectorId, setSelectedConnectorId] = useState<string | null>(null);
   const [editingConnectorId, setEditingConnectorId] = useState<string | null>(null);
-  const [connectFromId, setConnectFromId] = useState<string | null>(null);
+  const [editingHeadingId, setEditingHeadingId] = useState<string | null>(null);
+  const [colorPickerTarget, setColorPickerTarget] = useState<
+    { kind: 'card'; id: string } | { kind: 'frame'; id: string } | null
+  >(null);
+
+  // Side-dot connector state (click-to-connect OR drag-to-connect)
+  const [pendingConnect, setPendingConnect] = useState<{
+    fromId: string;
+    fromSide: MoodCardSide;
+  } | null>(null);
+  const [liveConnector, setLiveConnector] = useState<{
+    fromId: string;
+    fromSide: MoodCardSide;
+    toX: number;
+    toY: number;
+  } | null>(null);
+
   const [mediaOpen, setMediaOpen] = useState(false);
   const [galleryPickerOpen, setGalleryPickerOpen] = useState(false);
   const [drawColor, setDrawColor] = useState('#60A5FA');
@@ -171,15 +228,18 @@ export function MoodBoardView({
   const [stageSize, setStageSize] = useState({ w: 960, h: 640 });
   const [historyEntries, setHistoryEntries] = useState<MoodHistoryEntry[]>([]);
   const [historyCursor, setHistoryCursor] = useState<number>(-1);
-  const [historyOpen, setHistoryOpen] = useState(false);
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [pendingInsertCoords, setPendingInsertCoords] = useState<{ x: number; y: number } | null>(
     null
   );
+  const [coopOpen, setCoopOpen] = useState(false);
 
   const stageRef = useRef<HTMLDivElement>(null);
+  const moodboardRootRef = useRef<HTMLDivElement | null>(null);
+  const copiedCardsRef = useRef<{ signature: string; cards: MoodCard[] } | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const longPressOriginRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
+
   const dragRef = useRef<
     | { kind: 'pan'; startX: number; startY: number; origX: number; origY: number }
     | {
@@ -187,6 +247,7 @@ export function MoodBoardView({
         anchorCardId: string;
         startX: number;
         startY: number;
+        moved: boolean;
         origPositions: Record<string, { x: number; y: number }>;
       }
     | {
@@ -221,10 +282,16 @@ export function MoodBoardView({
         origW: number;
         origH: number;
       }
+    | {
+        kind: 'connect_drag';
+        fromId: string;
+        fromSide: MoodCardSide;
+        startClientX: number;
+        startClientY: number;
+        dragged: boolean;
+      }
     | null
   >(null);
-
-  const [coopOpen, setCoopOpen] = useState(false);
 
   // Initialize / reset compact action history when switching boards
   useEffect(() => {
@@ -240,7 +307,9 @@ export function MoodBoardView({
     };
     setHistoryEntries([initial]);
     setHistoryCursor(0);
-    setHistoryOpen(false);
+    setColorPickerTarget(null);
+    setPendingConnect(null);
+    setLiveConnector(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeBoard?.id]);
 
@@ -296,7 +365,81 @@ export function MoodBoardView({
     if (historyCursor < historyEntries.length - 1) jumpHistory(historyCursor + 1);
   }, [historyCursor, historyEntries.length, jumpHistory]);
 
-  // Measure stage dimensions for accurate minimap viewport rectangle
+  const getViewportCenterCoords = useCallback(
+    (offsetIdx = 0) => {
+      const stagger = (offsetIdx % 5) * 24;
+      return {
+        x: Math.round((stageSize.w / 2 - pan.x) / zoom - 120 + stagger),
+        y: Math.round((stageSize.h / 2 - pan.y) / zoom - 70 + stagger),
+      };
+    },
+    [pan.x, pan.y, stageSize.h, stageSize.w, zoom]
+  );
+
+  const addCard = useCallback(
+    (kind: MoodCardKind, extra?: Partial<MoodCard>) => {
+      if (!activeBoard) return;
+      const count = activeBoard.cards.length;
+      const center = getViewportCenterCoords(count);
+      const baseX = center.x;
+      const baseY = center.y;
+
+      let nestedBoardId: string | undefined;
+      if (kind === 'board') {
+        nestedBoardId = onCreateBoard(extra?.title || 'Sub-quadro', activeBoard.id);
+      }
+
+      const card: MoodCard = {
+        id: generateId('mc'),
+        kind,
+        x: extra?.x ?? baseX,
+        y: extra?.y ?? baseY,
+        width:
+          extra?.width ??
+          (extra?.tableData ? Math.min(540, Math.max(280, extra.tableData.headers.length * 110)) : kind === 'heading' ? 300 : 250),
+        height: extra?.height,
+        title:
+          extra?.title ??
+          (kind === 'note'
+            ? 'Nova nota'
+            : kind === 'image'
+            ? 'Referência visual'
+            : kind === 'todo'
+            ? 'Checklist'
+            : kind === 'board'
+            ? 'Sub-quadro'
+            : 'Título'),
+        content: extra?.content ?? (kind === 'note' && !extra?.tableData ? 'Escreva ideias, listas ou notas...' : ''),
+        color: extra?.color ?? '#1A202C',
+        imageUrl: extra?.imageUrl,
+        linkUrl: extra?.linkUrl,
+        tableData: extra?.tableData,
+        todos:
+          extra?.todos ??
+          (kind === 'todo'
+            ? [
+                { id: generateId('td'), text: 'Explorar silhuetas', done: false },
+                { id: generateId('td'), text: 'Definir iluminação', done: false },
+              ]
+            : undefined),
+        nestedBoardId,
+        order: count,
+      };
+
+      applyBoardMutation(`Adicionar ${card.title}`, (b) => ({
+        ...b,
+        cards: [...b.cards, card],
+        updatedAt: new Date().toISOString(),
+      }));
+      setSelectedCardIds([card.id]);
+      setSelectedFrameId(null);
+      setSelectedConnectorId(null);
+      setQuickCreateOpen(false);
+    },
+    [activeBoard, applyBoardMutation, getViewportCenterCoords, onCreateBoard]
+  );
+
+  // Measure stage dimensions
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
@@ -313,7 +456,74 @@ export function MoodBoardView({
     return () => ro.disconnect();
   }, []);
 
-  // Space-to-pan + Ctrl+Z / Ctrl+Y + Delete/Ctrl+D/Escape shortcuts (guarded against text inputs)
+  const copySelectedCards = useCallback(() => {
+    if (!activeBoard || selectedCardIds.length === 0) return;
+    const targets = activeBoard.cards.filter((c) => selectedCardIds.includes(c.id));
+    if (targets.length === 0) return;
+    const plain = targets
+      .map((c) =>
+        c.kind === 'image' && c.imageUrl
+          ? c.imageUrl
+          : c.tableData
+          ? [c.tableData.headers.join('\t'), ...c.tableData.rows.map((r) => r.join('\t'))].join('\n')
+          : [c.title, c.content, ...(c.todos || []).map((t) => `- [${t.done ? 'x' : ' '}] ${t.text}`)]
+              .filter(Boolean)
+              .join('\n')
+      )
+      .join('\n\n');
+    copiedCardsRef.current = {
+      signature: plain,
+      cards: targets.map((c) => ({
+        ...c,
+        todos: c.todos?.map((t) => ({ ...t })),
+        tableData: c.tableData
+          ? { headers: [...c.tableData.headers], rows: c.tableData.rows.map((r) => [...r]) }
+          : undefined,
+      })),
+    };
+    void navigator.clipboard?.writeText(plain).catch(() => {});
+    onNotify(
+      targets.length === 1 ? 'Cartão copiado (Ctrl+V para colar).' : `${targets.length} cartões copiados.`
+    );
+  }, [activeBoard, onNotify, selectedCardIds]);
+
+  const pasteCopiedCards = useCallback(() => {
+    if (!activeBoard || !copiedCardsRef.current || copiedCardsRef.current.cards.length === 0) {
+      return false;
+    }
+    const baseLen = activeBoard.cards.length;
+    const clones: MoodCard[] = copiedCardsRef.current.cards.map((c, idx) => ({
+      ...c,
+      id: generateId('mc'),
+      x: c.x + 32,
+      y: c.y + 32,
+      todos: c.todos?.map((t) => ({ ...t, id: generateId('td') })),
+      tableData: c.tableData
+        ? { headers: [...c.tableData.headers], rows: c.tableData.rows.map((r) => [...r]) }
+        : undefined,
+      order: baseLen + idx,
+    }));
+    // Offset ref positions for repeated pastes
+    copiedCardsRef.current = {
+      signature: copiedCardsRef.current.signature,
+      cards: clones,
+    };
+    applyBoardMutation(
+      clones.length === 1 ? `Colar ${clones[0].title || 'cartão'}` : `Colar ${clones.length} cartões`,
+      (b) => ({
+        ...b,
+        cards: [...b.cards, ...clones],
+        updatedAt: new Date().toISOString(),
+      })
+    );
+    setSelectedCardIds(clones.map((c) => c.id));
+    setSelectedFrameId(null);
+    setSelectedConnectorId(null);
+    onNotify(clones.length === 1 ? 'Cartão colado.' : `${clones.length} cartões colados.`);
+    return true;
+  }, [activeBoard, applyBoardMutation, onNotify]);
+
+  // Global keyboard shortcuts: Ctrl+C, Ctrl+V (fallback), Ctrl+Z/Y, Ctrl+D, Delete, Escape, Space
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
@@ -322,18 +532,25 @@ export function MoodBoardView({
         return;
       }
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === 'z') {
+      const key = e.key.toLowerCase();
+
+      if (mod && key === 'z') {
         e.preventDefault();
         if (e.shiftKey) redoBoard();
         else undoBoard();
         return;
       }
-      if (mod && e.key.toLowerCase() === 'y') {
+      if (mod && key === 'y') {
         e.preventDefault();
         redoBoard();
         return;
       }
-      if (mod && e.key.toLowerCase() === 'd' && activeBoard && selectedCardIds.length === 1) {
+      if (mod && key === 'c' && selectedCardIds.length > 0) {
+        e.preventDefault();
+        copySelectedCards();
+        return;
+      }
+      if (mod && key === 'd' && activeBoard && selectedCardIds.length === 1) {
         e.preventDefault();
         const target = activeBoard.cards.find((c) => c.id === selectedCardIds[0]);
         if (target) {
@@ -344,6 +561,12 @@ export function MoodBoardView({
             y: target.y + 28,
             title: target.title ? `${target.title} (cópia)` : 'Cópia',
             todos: target.todos?.map((t) => ({ ...t, id: generateId('td') })),
+            tableData: target.tableData
+              ? {
+                  headers: [...target.tableData.headers],
+                  rows: target.tableData.rows.map((r) => [...r]),
+                }
+              : undefined,
             order: activeBoard.cards.length,
           };
           applyBoardMutation(`Duplicar ${target.title || 'cartão'}`, (b) => ({
@@ -383,7 +606,7 @@ export function MoodBoardView({
         }
         if (selectedFrameId) {
           e.preventDefault();
-          applyBoardMutation('Remover seção', (b) => ({
+          applyBoardMutation('Remover grupo', (b) => ({
             ...b,
             frames: (b.frames || []).filter((f) => f.id !== selectedFrameId),
             updatedAt: new Date().toISOString(),
@@ -394,7 +617,10 @@ export function MoodBoardView({
       }
       if (e.key === 'Escape') {
         setQuickCreateOpen(false);
-        setConnectFromId(null);
+        setPendingConnect(null);
+        setLiveConnector(null);
+        setColorPickerTarget(null);
+        setEditingHeadingId(null);
         setTool('select');
       }
       if (e.code === 'Space' && !e.repeat) {
@@ -414,6 +640,7 @@ export function MoodBoardView({
   }, [
     activeBoard,
     applyBoardMutation,
+    copySelectedCards,
     redoBoard,
     selectedCardIds,
     selectedConnectorId,
@@ -421,16 +648,87 @@ export function MoodBoardView({
     undoBoard,
   ]);
 
+  // Global Paste handler: internal copied cards, images, or external tables/checklists/notes!
+  useEffect(() => {
+    const onWindowPaste = (e: ClipboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      const tag = el?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable) {
+        return;
+      }
+      const dt = e.clipboardData;
+      if (!dt) return;
+
+      // 1. Check pasted images first
+      const imgItems = Array.from(dt.items || []).filter((it) => it.type.startsWith('image/'));
+      if (imgItems.length > 0) {
+        e.preventDefault();
+        imgItems.forEach((it) => {
+          const file = it.getAsFile();
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            addCard('image', {
+              title: file.name || 'Imagem colada',
+              imageUrl: String(reader.result || ''),
+            });
+            onNotify(`Imagem colada no ${boardTitle}.`);
+          };
+          reader.readAsDataURL(file);
+        });
+        return;
+      }
+
+      const plain = dt.getData('text/plain') || '';
+      const html = dt.getData('text/html') || '';
+
+      // 2. If clipboard matches internally copied cards, duplicate them cleanly
+      if (
+        copiedCardsRef.current &&
+        copiedCardsRef.current.cards.length > 0 &&
+        (!plain.trim() || plain === copiedCardsRef.current.signature)
+      ) {
+        e.preventDefault();
+        pasteCopiedCards();
+        return;
+      }
+
+      // 3. Parse external tables, checklists, or multi-line notes
+      const parsed = parseExternalMoodPaste({ html, plainText: plain });
+      if (!parsed) return;
+      e.preventDefault();
+
+      if (parsed.kind === 'table' && parsed.tableData && parsed.tableData.length > 0) {
+        const headers = parsed.tableData[0] || [];
+        const rows = parsed.tableData.slice(1);
+        addCard('note', {
+          title: parsed.title,
+          content: '',
+          tableData: { headers, rows },
+        });
+        onNotify(`Tabela colada (${rows.length} linhas).`);
+      } else if (parsed.kind === 'todo' && parsed.todos && parsed.todos.length > 0) {
+        addCard('todo', {
+          title: parsed.title,
+          todos: parsed.todos.map((t) => ({ id: generateId('td'), text: t.text, done: t.done })),
+        });
+        onNotify(`Checklist colada (${parsed.todos.length} itens).`);
+      } else {
+        addCard('note', {
+          title: parsed.title,
+          content: parsed.content,
+        });
+        onNotify('Nota colada no quadro.');
+      }
+    };
+
+    window.addEventListener('paste', onWindowPaste);
+    return () => window.removeEventListener('paste', onWindowPaste);
+  }, [addCard, boardTitle, onNotify, pasteCopiedCards]);
+
   if (!activeBoard) return null;
 
   const frames = activeBoard.frames || [];
-  const selectedCard =
-    selectedCardIds.length === 1
-      ? activeBoard.cards.find((c) => c.id === selectedCardIds[0]) || null
-      : null;
-  const selectedFrame = selectedFrameId
-    ? frames.find((f) => f.id === selectedFrameId) || null
-    : null;
   const selectedConnector = selectedConnectorId
     ? activeBoard.connectors.find((cn) => cn.id === selectedConnectorId) || null
     : null;
@@ -441,14 +739,6 @@ export function MoodBoardView({
     return {
       x: Math.round((clientX - rect.left - pan.x) / zoom),
       y: Math.round((clientY - rect.top - pan.y) / zoom),
-    };
-  };
-
-  const getViewportCenterCoords = (offsetIdx = 0) => {
-    const stagger = (offsetIdx % 5) * 24;
-    return {
-      x: Math.round((stageSize.w / 2 - pan.x) / zoom - 120 + stagger),
-      y: Math.round((stageSize.h / 2 - pan.y) / zoom - 70 + stagger),
     };
   };
 
@@ -485,78 +775,19 @@ export function MoodBoardView({
     });
   };
 
-  const addCard = (kind: MoodCardKind, extra?: Partial<MoodCard>) => {
-    const count = activeBoard.cards.length;
-    const center = getViewportCenterCoords(count);
-    const baseX = center.x;
-    const baseY = center.y;
-
-    let nestedBoardId: string | undefined;
-    if (kind === 'board') {
-      nestedBoardId = onCreateBoard(extra?.title || 'Sub-quadro', activeBoard.id);
-    }
-
-    const card: MoodCard = {
-      id: generateId('mc'),
-      kind,
-      x: extra?.x ?? baseX,
-      y: extra?.y ?? baseY,
-      width: kind === 'column' ? 290 : kind === 'heading' ? 320 : 240,
-      height: kind === 'column' ? 380 : undefined,
-      title:
-        extra?.title ??
-        (kind === 'note'
-          ? 'Nova nota'
-          : kind === 'column'
-          ? 'Coluna de ideias'
-          : kind === 'image'
-          ? 'Referência visual'
-          : kind === 'link'
-          ? 'Link / Módulo'
-          : kind === 'todo'
-          ? 'Checklist'
-          : kind === 'board'
-          ? 'Sub-quadro'
-          : 'Título da seção'),
-      content: extra?.content ?? (kind === 'note' ? 'Escreva ideias, paleta ou composição...' : ''),
-      color: extra?.color ?? '#1A202C',
-      imageUrl: extra?.imageUrl,
-      linkUrl: extra?.linkUrl,
-      todos:
-        kind === 'todo'
-          ? [
-              { id: generateId('td'), text: 'Explorar silhuetas', done: false },
-              { id: generateId('td'), text: 'Definir iluminação', done: false },
-            ]
-          : undefined,
-      nestedBoardId,
-      order: count,
-    };
-
-    applyBoardMutation(`Adicionar ${card.title}`, (b) => ({
-      ...b,
-      cards: [...b.cards, card],
-      updatedAt: new Date().toISOString(),
-    }));
-    setSelectedCardIds([card.id]);
-    setSelectedFrameId(null);
-    setSelectedConnectorId(null);
-    setQuickCreateOpen(false);
-  };
-
   const addFrame = (custom?: Partial<MoodBoardSection>) => {
     const count = frames.length;
     const center = getViewportCenterCoords(count);
     const frame: MoodBoardSection = {
       id: generateId('mfrm'),
-      title: custom?.title ?? `Seção ${count + 1}`,
+      title: custom?.title ?? `Grupo ${count + 1}`,
       x: custom?.x ?? center.x - 100,
       y: custom?.y ?? center.y - 80,
       width: custom?.width ?? 520,
       height: custom?.height ?? 360,
       color: custom?.color ?? FRAME_TONES[count % FRAME_TONES.length].id,
     };
-    applyBoardMutation(`Criar seção ${frame.title}`, (b) => ({
+    applyBoardMutation(`Criar grupo ${frame.title}`, (b) => ({
       ...b,
       frames: [...(b.frames || []), frame],
       updatedAt: new Date().toISOString(),
@@ -598,7 +829,7 @@ export function MoodBoardView({
   };
 
   const removeFrame = (frameId: string) => {
-    applyBoardMutation('Remover seção', (b) => ({
+    applyBoardMutation('Remover grupo', (b) => ({
       ...b,
       frames: (b.frames || []).filter((f) => f.id !== frameId),
       updatedAt: new Date().toISOString(),
@@ -632,6 +863,9 @@ export function MoodBoardView({
       y: card.y + 28,
       title: card.title ? `${card.title} (cópia)` : 'Cópia',
       todos: card.todos?.map((t) => ({ ...t, id: generateId('td') })),
+      tableData: card.tableData
+        ? { headers: [...card.tableData.headers], rows: card.tableData.rows.map((r) => [...r]) }
+        : undefined,
       order: activeBoard.cards.length,
     };
     applyBoardMutation(`Duplicar ${card.title || 'cartão'}`, (b) => ({
@@ -641,6 +875,32 @@ export function MoodBoardView({
     }));
     setSelectedCardIds([copy.id]);
     onNotify('Cartão duplicado.');
+  };
+
+  const createConnectorBetween = (
+    fromId: string,
+    toId: string,
+    fromSide?: MoodCardSide,
+    toSide?: MoodCardSide
+  ) => {
+    if (fromId === toId) return;
+    const conn: MoodConnector = {
+      id: generateId('mconn'),
+      fromId,
+      toId,
+      fromSide,
+      toSide,
+      color: '#60A5FA',
+      label: '',
+      curve: 'curved',
+    };
+    applyBoardMutation('Conectar cartões', (b) => ({
+      ...b,
+      connectors: [...b.connectors, conn],
+      updatedAt: new Date().toISOString(),
+    }));
+    setSelectedConnectorId(conn.id);
+    setSelectedCardIds([]);
   };
 
   const bringCardToFront = (cardId: string) => {
@@ -672,15 +932,16 @@ export function MoodBoardView({
       card.kind === 'image' && card.imageUrl
         ? card.imageUrl
         : [card.title, card.content, card.linkUrl].filter(Boolean).join('\n');
+    copiedCardsRef.current = { signature: text, cards: [{ ...card }] };
     try {
       await navigator.clipboard.writeText(text);
       onNotify(
         card.kind === 'image' && card.imageUrl
           ? 'Referência da imagem copiada.'
-          : 'Texto do cartão copiado.'
+          : 'Cartão copiado.'
       );
     } catch {
-      onNotify('Não foi possível acessar a área de transferência.');
+      onNotify('Cartão copiado para colar no quadro.');
     }
   };
 
@@ -702,6 +963,18 @@ export function MoodBoardView({
     });
   };
 
+  const removeSelectedCards = () => {
+    if (selectedCardIds.length === 0) return;
+    const delSet = new Set(selectedCardIds);
+    applyBoardMutation(`Excluir ${selectedCardIds.length} cartões`, (b) => ({
+      ...b,
+      cards: b.cards.filter((c) => !delSet.has(c.id)),
+      connectors: b.connectors.filter((cn) => !delSet.has(cn.fromId) && !delSet.has(cn.toId)),
+      updatedAt: new Date().toISOString(),
+    }));
+    setSelectedCardIds([]);
+  };
+
   const handleCardContextMenu = (e: ReactMouseEvent<HTMLDivElement>, card: MoodCard) => {
     const groupTargets =
       selectedCardIds.length >= 2 && selectedCardIds.includes(card.id)
@@ -710,7 +983,7 @@ export function MoodBoardView({
     const entries: ContextMenuEntry[] = [
       {
         id: 'copy-card',
-        label: card.kind === 'image' ? 'Copiar Imagem' : 'Copiar Texto',
+        label: card.kind === 'image' ? 'Copiar Imagem' : 'Copiar Cartão',
         icon: <Copy className="w-3.5 h-3.5" />,
         onSelect: () => {
           void copyCardPayload(card);
@@ -721,7 +994,7 @@ export function MoodBoardView({
         label:
           groupTargets.length > 1
             ? `Agrupar Itens (${groupTargets.length})`
-            : 'Agrupar Itens em Seção',
+            : 'Agrupar em Grupo',
         icon: <Group className="w-3.5 h-3.5" />,
         onSelect: () => groupSelectionIntoFrame(groupTargets),
       },
@@ -765,18 +1038,6 @@ export function MoodBoardView({
     openMenu(e, entries, card.title || 'Cartão');
   };
 
-  const removeSelectedCards = () => {
-    if (selectedCardIds.length === 0) return;
-    const delSet = new Set(selectedCardIds);
-    applyBoardMutation(`Excluir ${selectedCardIds.length} cartões`, (b) => ({
-      ...b,
-      cards: b.cards.filter((c) => !delSet.has(c.id)),
-      connectors: b.connectors.filter((cn) => !delSet.has(cn.fromId) && !delSet.has(cn.toId)),
-      updatedAt: new Date().toISOString(),
-    }));
-    setSelectedCardIds([]);
-  };
-
   const updateConnector = (connId: string, updater: (cn: MoodConnector) => MoodConnector) => {
     onUpdateBoard(activeBoard.id, (b) => ({
       ...b,
@@ -786,7 +1047,7 @@ export function MoodBoardView({
   };
 
   const removeConnector = (connId: string) => {
-    onUpdateBoard(activeBoard.id, (b) => ({
+    applyBoardMutation('Excluir conector', (b) => ({
       ...b,
       connectors: b.connectors.filter((cn) => cn.id !== connId),
       updatedAt: new Date().toISOString(),
@@ -812,12 +1073,6 @@ export function MoodBoardView({
       onSelect: () => addCard('note', { x: coords.x, y: coords.y }),
     },
     {
-      id: 'ctx-add-column',
-      label: 'Coluna',
-      icon: <Columns className="w-3.5 h-3.5" />,
-      onSelect: () => addCard('column', { x: coords.x, y: coords.y }),
-    },
-    {
       id: 'ctx-add-todo',
       label: 'Checklist',
       icon: <CheckSquare className="w-3.5 h-3.5" />,
@@ -830,12 +1085,6 @@ export function MoodBoardView({
       onSelect: () => addCard('heading', { x: coords.x, y: coords.y }),
     },
     {
-      id: 'ctx-add-link',
-      label: 'Link / Módulo',
-      icon: <Link2 className="w-3.5 h-3.5" />,
-      onSelect: () => addCard('link', { x: coords.x, y: coords.y }),
-    },
-    {
       id: 'ctx-add-board',
       label: 'Sub-quadro',
       icon: <FolderKanban className="w-3.5 h-3.5" />,
@@ -843,7 +1092,7 @@ export function MoodBoardView({
     },
     {
       id: 'ctx-add-frame',
-      label: 'Seção / Frame',
+      label: 'Grupo',
       icon: <Frame className="w-3.5 h-3.5" />,
       onSelect: () => addFrame({ x: coords.x, y: coords.y }),
     },
@@ -859,7 +1108,7 @@ export function MoodBoardView({
     },
     {
       id: 'ctx-add-upload',
-      label: 'Pinterest / Upload de Foto',
+      label: 'Importar Imagem / Fotos',
       icon: <ImagePlus className="w-3.5 h-3.5" />,
       onSelect: () => {
         setPendingInsertCoords(coords);
@@ -885,16 +1134,47 @@ export function MoodBoardView({
     openMenu(e, buildCanvasCreationEntries(pt), `Criar no ${boardTitle}`);
   };
 
+  const handleSideDotPointerDown = (
+    e: PointerEvent<HTMLButtonElement>,
+    card: MoodCard,
+    side: MoodCardSide
+  ) => {
+    e.stopPropagation();
+    e.preventDefault();
+
+    // If user already clicked a dot on another card, clicking this dot completes the connection!
+    if (pendingConnect && pendingConnect.fromId !== card.id) {
+      createConnectorBetween(pendingConnect.fromId, card.id, pendingConnect.fromSide, side);
+      setPendingConnect(null);
+      setLiveConnector(null);
+      return;
+    }
+
+    const pt = getCardSidePoint(card, side);
+    dragRef.current = {
+      kind: 'connect_drag',
+      fromId: card.id,
+      fromSide: side,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      dragged: false,
+    };
+    setLiveConnector({ fromId: card.id, fromSide: side, toX: pt.x, toY: pt.y });
+    stageRef.current?.setPointerCapture(e.pointerId);
+  };
+
   const handleStagePointerDown = (e: PointerEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
-    if (target.closest('[data-minimap]')) return;
     if (target.closest('[data-quick-add-ui]')) return;
+    if (target.closest('[data-color-popover]')) return;
     if (target.closest('[data-mood-connector]')) return;
-    if (target.closest('[data-mood-card]') && tool !== 'pan' && !spaceDown) return;
-    if (target.closest('[data-mood-frame-handle]') && tool !== 'pan' && !spaceDown) return;
+    if (target.closest('[data-mood-card]') && !spaceDown) return;
+    if (target.closest('[data-mood-frame-handle]') && !spaceDown) return;
 
     setEditingConnectorId(null);
+    setEditingHeadingId(null);
     setQuickCreateOpen(false);
+    setColorPickerTarget(null);
 
     // Long-press (~480ms) on mobile touch opens element creation context menu
     if (e.pointerType === 'touch' && tool === 'select') {
@@ -924,8 +1204,8 @@ export function MoodBoardView({
       return;
     }
 
-    if (tool === 'pan' || spaceDown || e.button === 1 || e.altKey) {
-      setConnectFromId(null);
+    if (spaceDown || e.button === 1 || e.altKey) {
+      setPendingConnect(null);
       dragRef.current = {
         kind: 'pan',
         startX: e.clientX,
@@ -937,39 +1217,38 @@ export function MoodBoardView({
       return;
     }
 
-    // In 'select' mode on empty background: drag pans the board (mobile-friendly); Shift+drag does marquee multi-select
-    if (tool === 'select') {
-      const additive = e.shiftKey;
-      if (!additive) {
-        setSelectedCardIds([]);
-        setSelectedFrameId(null);
-        setSelectedConnectorId(null);
-        setConnectFromId(null);
-        dragRef.current = {
-          kind: 'pan',
-          startX: e.clientX,
-          startY: e.clientY,
-          origX: pan.x,
-          origY: pan.y,
-        };
-        e.currentTarget.setPointerCapture(e.pointerId);
-        return;
-      }
-      const pt = toCanvasCoords(e.clientX, e.clientY);
-      const baseSelection = [...selectedCardIds];
+    // Normal mode on empty background: drag pans smoothly; Shift+drag does marquee multi-select
+    const additive = e.shiftKey;
+    if (!additive) {
+      setSelectedCardIds([]);
       setSelectedFrameId(null);
       setSelectedConnectorId(null);
-      setConnectFromId(null);
-      setMarquee({ x: pt.x, y: pt.y, w: 0, h: 0 });
+      setPendingConnect(null);
       dragRef.current = {
-        kind: 'marquee',
-        startCanvasX: pt.x,
-        startCanvasY: pt.y,
-        additive,
-        baseSelection,
+        kind: 'pan',
+        startX: e.clientX,
+        startY: e.clientY,
+        origX: pan.x,
+        origY: pan.y,
       };
       e.currentTarget.setPointerCapture(e.pointerId);
+      return;
     }
+
+    const pt = toCanvasCoords(e.clientX, e.clientY);
+    const baseSelection = [...selectedCardIds];
+    setSelectedFrameId(null);
+    setSelectedConnectorId(null);
+    setPendingConnect(null);
+    setMarquee({ x: pt.x, y: pt.y, w: 0, h: 0 });
+    dragRef.current = {
+      kind: 'marquee',
+      startCanvasX: pt.x,
+      startCanvasY: pt.y,
+      additive,
+      baseSelection,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
   };
 
   const handleStagePointerMove = (e: PointerEvent<HTMLDivElement>) => {
@@ -980,13 +1259,39 @@ export function MoodBoardView({
       );
       if (dist > 8) clearLongPressTimer();
     }
+
     if (tool === 'draw' && liveStroke) {
       const pt = toCanvasCoords(e.clientX, e.clientY);
       setLiveStroke((prev) => (prev ? [...prev, pt] : [pt]));
       return;
     }
+
+    // If user clicked a side dot (pendingConnect), show live arrow following mouse
+    if (pendingConnect && !dragRef.current) {
+      const pt = toCanvasCoords(e.clientX, e.clientY);
+      setLiveConnector({
+        fromId: pendingConnect.fromId,
+        fromSide: pendingConnect.fromSide,
+        toX: pt.x,
+        toY: pt.y,
+      });
+    }
+
     const dr = dragRef.current;
     if (!dr) return;
+
+    if (dr.kind === 'connect_drag') {
+      const dist = Math.hypot(e.clientX - dr.startClientX, e.clientY - dr.startClientY);
+      if (dist > 6) dr.dragged = true;
+      const pt = toCanvasCoords(e.clientX, e.clientY);
+      setLiveConnector({
+        fromId: dr.fromId,
+        fromSide: dr.fromSide,
+        toX: pt.x,
+        toY: pt.y,
+      });
+      return;
+    }
 
     if (dr.kind === 'pan') {
       setPan({
@@ -1021,6 +1326,7 @@ export function MoodBoardView({
     if (dr.kind === 'cards') {
       let dx = Math.round((e.clientX - dr.startX) / zoom);
       let dy = Math.round((e.clientY - dr.startY) / zoom);
+      if (Math.abs(dx) > 1 || Math.abs(dy) > 1) dr.moved = true;
 
       const anchorCard = activeBoard.cards.find((c) => c.id === dr.anchorCardId);
       const anchorOrig = dr.origPositions[dr.anchorCardId];
@@ -1034,14 +1340,14 @@ export function MoodBoardView({
         const candY = anchorOrig.y + dy;
 
         const candXPoints = [
-          { val: candX, offset: 0 },
-          { val: candX + aw / 2, offset: aw / 2 },
-          { val: candX + aw, offset: aw },
+          { val: candX },
+          { val: candX + aw / 2 },
+          { val: candX + aw },
         ];
         const candYPoints = [
-          { val: candY, offset: 0 },
-          { val: candY + ah / 2, offset: ah / 2 },
-          { val: candY + ah, offset: ah },
+          { val: candY },
+          { val: candY + ah / 2 },
+          { val: candY + ah },
         ];
 
         let bestDxDiff = SNAP_THRESHOLD + 1;
@@ -1124,8 +1430,8 @@ export function MoodBoardView({
       const dy = Math.round((e.clientY - dr.startY) / zoom);
       updateCard(dr.cardId, (c) => ({
         ...c,
-        width: Math.max(160, Math.min(720, dr.origW + dx)),
-        height: Math.max(84, Math.min(720, dr.origH + dy)),
+        width: Math.max(160, Math.min(760, dr.origW + dx)),
+        height: Math.max(84, Math.min(760, dr.origH + dy)),
       }));
       return;
     }
@@ -1141,9 +1447,33 @@ export function MoodBoardView({
     }
   };
 
-  const handleStagePointerUp = () => {
+  const handleStagePointerUp = (e: PointerEvent<HTMLDivElement>) => {
     clearLongPressTimer();
     const dr = dragRef.current;
+
+    if (dr?.kind === 'connect_drag') {
+      if (dr.dragged) {
+        const pt = toCanvasCoords(e.clientX, e.clientY);
+        // Find card under drop coordinates
+        const targetCard = activeBoard.cards.find((c) => {
+          if (c.id === dr.fromId) return false;
+          const ch = estimateCardHeight(c);
+          return pt.x >= c.x - 14 && pt.x <= c.x + c.width + 14 && pt.y >= c.y - 14 && pt.y <= c.y + ch + 14;
+        });
+        if (targetCard) {
+          const toSide = pickNearestSide(targetCard, pt.x, pt.y);
+          createConnectorBetween(dr.fromId, targetCard.id, dr.fromSide, toSide);
+        }
+        setPendingConnect(null);
+        setLiveConnector(null);
+      } else {
+        // Short click on side dot -> arm click-to-connect mode!
+        setPendingConnect({ fromId: dr.fromId, fromSide: dr.fromSide });
+      }
+      dragRef.current = null;
+      return;
+    }
+
     if (tool === 'draw' && liveStroke && liveStroke.length >= 2) {
       const stroke = { id: generateId('st'), color: drawColor, width: 3, points: liveStroke };
       applyBoardMutation('Traço livre', (b) => ({
@@ -1153,7 +1483,7 @@ export function MoodBoardView({
       }));
     } else if (
       dr &&
-      (dr.kind === 'cards' ||
+      ((dr.kind === 'cards' && dr.moved) ||
         dr.kind === 'card_resize' ||
         dr.kind === 'frame_move' ||
         dr.kind === 'frame_resize')
@@ -1164,8 +1494,8 @@ export function MoodBoardView({
           : dr.kind === 'card_resize'
           ? 'Redimensionar cartão'
           : dr.kind === 'frame_move'
-          ? 'Mover seção'
-          : 'Redimensionar seção';
+          ? 'Mover grupo'
+          : 'Redimensionar grupo';
       const entry: MoodHistoryEntry = {
         id: generateId('mh'),
         label,
@@ -1181,6 +1511,7 @@ export function MoodBoardView({
       });
       setHistoryCursor((prev) => Math.min(29, Math.max(0, prev + 1)));
     }
+
     setLiveStroke(null);
     setMarquee(null);
     setSnapGuides([]);
@@ -1203,34 +1534,24 @@ export function MoodBoardView({
   };
 
   const handleCardPointerDown = (e: PointerEvent<HTMLDivElement>, card: MoodCard) => {
-    const tag = (e.target as HTMLElement).tagName;
+    const targetEl = e.target as HTMLElement;
+    if (targetEl.closest('[data-color-popover]') || targetEl.closest('[data-side-dot]')) return;
+    const tag = targetEl.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || tag === 'A') return;
-    if (tool === 'pan' || spaceDown) return;
+    if (spaceDown || tool === 'draw') return;
     e.stopPropagation();
 
-    if (tool === 'connect') {
-      if (!connectFromId) {
-        setConnectFromId(card.id);
-      } else if (connectFromId !== card.id) {
-        const conn: MoodConnector = {
-          id: generateId('mconn'),
-          fromId: connectFromId,
-          toId: card.id,
-          color: '#60A5FA',
-          label: '',
-        };
-        onUpdateBoard(activeBoard.id, (b) => ({
-          ...b,
-          connectors: [...b.connectors, conn],
-          updatedAt: new Date().toISOString(),
-        }));
-        setSelectedConnectorId(conn.id);
-        setConnectFromId(null);
-        setTool('select');
-      }
+    // If click-to-connect is armed, clicking another card immediately finishes the arrow
+    if (pendingConnect && pendingConnect.fromId !== card.id) {
+      const pt = toCanvasCoords(e.clientX, e.clientY);
+      const toSide = pickNearestSide(card, pt.x, pt.y);
+      createConnectorBetween(pendingConnect.fromId, card.id, pendingConnect.fromSide, toSide);
+      setPendingConnect(null);
+      setLiveConnector(null);
       return;
     }
 
+    setColorPickerTarget(null);
     setSelectedFrameId(null);
     setSelectedConnectorId(null);
     setEditingConnectorId(null);
@@ -1260,21 +1581,24 @@ export function MoodBoardView({
       anchorCardId: card.id,
       startX: e.clientX,
       startY: e.clientY,
+      moved: false,
       origPositions,
     };
   };
 
   const handleFrameHeaderDown = (e: PointerEvent<HTMLDivElement>, frame: MoodBoardSection) => {
-    const tag = (e.target as HTMLElement).tagName;
+    const targetEl = e.target as HTMLElement;
+    if (targetEl.closest('[data-color-popover]')) return;
+    const tag = targetEl.tagName;
     if (tag === 'INPUT' || tag === 'BUTTON') return;
-    if (tool === 'pan' || spaceDown) return;
+    if (spaceDown || tool === 'draw') return;
     e.stopPropagation();
 
+    setColorPickerTarget(null);
     setSelectedFrameId(frame.id);
     setSelectedCardIds([]);
     setSelectedConnectorId(null);
 
-    // Move cards whose center sits inside the frame together with the frame
     const containedCards: Record<string, { x: number; y: number }> = {};
     for (const c of activeBoard.cards) {
       const cx = c.x + c.width / 2;
@@ -1315,8 +1639,6 @@ export function MoodBoardView({
     };
   };
 
-  const moodboardRootRef = useRef<HTMLDivElement | null>(null);
-
   return (
     <div ref={moodboardRootRef} className="h-full flex flex-col overflow-hidden bg-transparent relative">
       <CollaborativeCursorsOverlay
@@ -1325,18 +1647,21 @@ export function MoodBoardView({
         containerRef={moodboardRootRef}
         showBar={coopOpen}
       />
-      {/* Top Milanote-style bar */}
+
+      {/* Top Bar */}
       <div className="px-2.5 sm:px-4 py-1.5 min-h-[2.75rem] sm:min-h-[3rem] border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 max-w-full">
           {breadcrumbs.length > 1 && (
-            <button
-              type="button"
-              onClick={() => onSelectBoard(breadcrumbs[breadcrumbs.length - 2].id)}
-              className="p-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] shrink-0"
-              title="Voltar ao quadro anterior"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-            </button>
+            <AccessibleTooltip content="Voltar ao quadro anterior" side="bottom">
+              <button
+                type="button"
+                onClick={() => onSelectBoard(breadcrumbs[breadcrumbs.length - 2].id)}
+                aria-label="Voltar ao quadro anterior"
+                className="p-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+              </button>
+            </AccessibleTooltip>
           )}
           <div className="hidden sm:flex items-center gap-1 text-xs overflow-x-auto no-scrollbar">
             {breadcrumbs.map((b, idx) => (
@@ -1387,28 +1712,32 @@ export function MoodBoardView({
               placeholder="Novo quadro..."
               className="w-28 px-2 py-1 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
             />
-            <button
-              type="submit"
-              title="Criar quadro"
-              className="p-1.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[var(--cg-ink)]"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
+            <AccessibleTooltip content="Criar novo quadro" side="bottom">
+              <button
+                type="submit"
+                aria-label="Criar quadro"
+                className="p-1.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[var(--cg-ink)]"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </AccessibleTooltip>
           </form>
 
           {boards.length > 1 && (
-            <button
-              type="button"
-              onClick={() => onDeleteBoard(activeBoard.id)}
-              title="Excluir quadro atual"
-              className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
+            <AccessibleTooltip content="Excluir quadro atual" side="bottom">
+              <button
+                type="button"
+                onClick={() => onDeleteBoard(activeBoard.id)}
+                aria-label="Excluir quadro atual"
+                className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </AccessibleTooltip>
           )}
         </div>
 
-        {/* Inline toolbar quick edit for selected connector or multi-select */}
+        {/* Inline quick edit for selected connector */}
         {selectedConnector && (
           <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-accent)]/50 text-xs">
             <Tag className="w-3 h-3 text-[var(--cg-accent-text)]" />
@@ -1422,6 +1751,24 @@ export function MoodBoardView({
               aria-label="Rótulo do conector"
               className="w-28 bg-transparent text-xs text-[var(--cg-ink)] outline-none"
             />
+            <div className="flex items-center gap-1">
+              {FRAME_TONES.slice(0, 5).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-label={`Cor da seta ${t.label}`}
+                  onClick={() =>
+                    updateConnector(selectedConnector.id, (cn) => ({ ...cn, color: t.id }))
+                  }
+                  className={`w-3.5 h-3.5 rounded-full border ${
+                    (selectedConnector.color || '#60A5FA') === t.id
+                      ? 'border-white scale-110'
+                      : 'border-white/25'
+                  }`}
+                  style={{ backgroundColor: t.id }}
+                />
+              ))}
+            </div>
             <button
               type="button"
               onClick={() =>
@@ -1451,14 +1798,16 @@ export function MoodBoardView({
             >
               Tracejado
             </button>
-            <button
-              type="button"
-              onClick={() => removeConnector(selectedConnector.id)}
-              title="Excluir conector"
-              className="p-0.5 text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
-            >
-              <Trash2 className="w-3 h-3" />
-            </button>
+            <AccessibleTooltip content="Excluir conector" side="bottom">
+              <button
+                type="button"
+                onClick={() => removeConnector(selectedConnector.id)}
+                aria-label="Excluir conector"
+                className="p-0.5 text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
+              >
+                <Trash2 className="w-3 h-3" />
+              </button>
+            </AccessibleTooltip>
           </div>
         )}
 
@@ -1475,202 +1824,161 @@ export function MoodBoardView({
               <Group className="w-3 h-3" />
               <span>Agrupar</span>
             </button>
-            <button
-              type="button"
-              onClick={removeSelectedCards}
-              title="Excluir selecionados"
-              className="p-0.5 text-[#FCA5A5] hover:text-white"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
+            <AccessibleTooltip content="Excluir cartões selecionados (Delete)" side="bottom">
+              <button
+                type="button"
+                onClick={removeSelectedCards}
+                aria-label="Excluir selecionados"
+                className="p-0.5 text-[#FCA5A5] hover:text-white"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </AccessibleTooltip>
           </div>
         )}
 
-        {/* Tools, Compact History & Zoom */}
+        {/* Right Controls: 1-click Undo, Normal/Draw Toggle, Zoom, Co-op */}
         <div className="flex items-center gap-1.5 flex-wrap max-w-full">
-          {/* Compact Visual Action History (Ctrl+Z / Ctrl+Y) */}
-          <div className="relative flex items-center gap-0.5 px-1 py-0.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-xs">
+          {/* 1-click Undo button (no separate undo/redo arrows) */}
+          <AccessibleTooltip
+            content={
+              historyCursor > 0
+                ? 'Voltar 1 ação (Ctrl+Z · Ctrl+Y refaz)'
+                : 'Nenhuma ação para voltar'
+            }
+            side="bottom"
+          >
             <button
               type="button"
               onClick={undoBoard}
               disabled={historyCursor <= 0}
-              title="Desfazer (Ctrl+Z)"
-              aria-label="Desfazer"
-              className="p-1 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-35"
+              aria-label="Voltar última ação"
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-xs text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)]/50 disabled:opacity-40 transition-colors"
             >
-              <Undo2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={redoBoard}
-              disabled={historyCursor >= historyEntries.length - 1}
-              title="Refazer (Ctrl+Y)"
-              aria-label="Refazer"
-              className="p-1 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-35"
-            >
-              <Redo2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setHistoryOpen((v) => !v)}
-              title="Histórico visual de ações"
-              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums transition-colors ${
-                historyOpen
-                  ? 'bg-[var(--cg-accent)] text-white'
-                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-              }`}
-            >
-              <History className="w-3 h-3" />
-              <span>
-                {Math.max(1, historyCursor + 1)}/{Math.max(1, historyEntries.length)}
+              <History className="w-3.5 h-3.5" />
+              <span className="font-mono text-[10px] tabular-nums">
+                {Math.max(0, historyCursor)}
               </span>
             </button>
-            {historyOpen && (
-              <div className="absolute right-0 top-full mt-1.5 z-40 w-56 max-h-64 overflow-y-auto rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] shadow-2xl p-1.5 space-y-0.5">
-                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)] flex items-center justify-between">
-                  <span>Histórico</span>
-                  <span className="font-mono">
-                    {historyCursor + 1}/{historyEntries.length}
-                  </span>
-                </div>
-                {historyEntries.map((entry, idx) => {
-                  const isCurrent = idx === historyCursor;
-                  const isFuture = idx > historyCursor;
-                  return (
-                    <button
-                      key={entry.id}
-                      type="button"
-                      onClick={() => jumpHistory(idx)}
-                      className={`w-full text-left px-2 py-1 rounded-lg text-[11px] flex items-center justify-between gap-2 transition-colors ${
-                        isCurrent
-                          ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
-                          : isFuture
-                          ? 'text-[var(--cg-ink-muted)]/60 hover:bg-[var(--cg-surface-soft)]'
-                          : 'text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
-                      }`}
-                    >
-                      <span className="truncate flex items-center gap-1.5">
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                            isCurrent
-                              ? 'bg-[var(--cg-accent)]'
-                              : isFuture
-                              ? 'bg-[var(--cg-border)]'
-                              : 'bg-[var(--cg-ink-muted)]/50'
-                          }`}
-                        />
-                        <span className="truncate">{entry.label}</span>
-                      </span>
-                      <span className="text-[9px] font-mono text-[var(--cg-ink-muted)] shrink-0">
-                        {entry.timestamp}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          </AccessibleTooltip>
 
-          <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)]">
-            {[
-              { id: 'select' as const, icon: MousePointer2, label: 'Selecionar / Marquee (arraste no fundo)' },
-              { id: 'pan' as const, icon: Hand, label: 'Mover quadro infinito (ou Espaço)' },
-              { id: 'connect' as const, icon: Spline, label: 'Conectar cartões com seta' },
-              { id: 'draw' as const, icon: PenTool, label: 'Traço livre' },
-            ].map((t) => {
-              const Icon = t.icon;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  title={t.label}
-                  onClick={() => {
-                    setTool(t.id);
-                    setConnectFromId(null);
-                  }}
-                  className={`p-1.5 rounded-md transition-colors ${
-                    tool === t.id
-                      ? 'bg-[var(--cg-accent)] text-white'
-                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                </button>
-              );
-            })}
-          </div>
+          {/* Single toggle between Normal and Desenho */}
+          <AccessibleTooltip
+            content={
+              tool === 'draw'
+                ? 'Modo Desenho ativo · Clique para voltar ao modo Normal'
+                : 'Modo Normal ativo · Clique para desenhar traço livre'
+            }
+            side="bottom"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setTool((prev) => (prev === 'select' ? 'draw' : 'select'));
+                setPendingConnect(null);
+                setLiveConnector(null);
+              }}
+              aria-label={tool === 'draw' ? 'Alternar para modo normal' : 'Alternar para modo desenho'}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors ${
+                tool === 'draw'
+                  ? 'bg-[var(--cg-accent)] border-[var(--cg-accent)] text-white shadow-sm'
+                  : 'bg-[var(--cg-surface-soft)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+              }`}
+            >
+              {tool === 'draw' ? (
+                <>
+                  <PenTool className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Desenho</span>
+                </>
+              ) : (
+                <>
+                  <MousePointer2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Normal</span>
+                </>
+              )}
+            </button>
+          </AccessibleTooltip>
 
           {tool === 'draw' && (
-            <input
-              type="color"
-              value={drawColor}
-              onChange={(e) => setDrawColor(e.target.value)}
-              aria-label="Cor do traço"
-              className="w-7 h-7 rounded cursor-pointer bg-transparent border-0"
-            />
+            <AccessibleTooltip content="Cor do traço livre" side="bottom">
+              <input
+                type="color"
+                value={drawColor}
+                onChange={(e) => setDrawColor(e.target.value)}
+                aria-label="Cor do traço"
+                className="w-7 h-7 rounded cursor-pointer bg-transparent border-0"
+              />
+            </AccessibleTooltip>
           )}
 
           {activeBoard.strokes.length > 0 && (
-            <button
-              type="button"
-              onClick={() =>
-                applyBoardMutation('Limpar traços', (b) => ({
-                  ...b,
-                  strokes: [],
-                  updatedAt: new Date().toISOString(),
-                }))
-              }
-              title="Limpar traços livres"
-              className="px-2 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[11px] text-[var(--cg-ink-muted)] hover:text-[#FCA5A5] whitespace-nowrap"
-            >
-              Limpar traços
-            </button>
+            <AccessibleTooltip content="Apagar todos os traços livres" side="bottom">
+              <button
+                type="button"
+                onClick={() =>
+                  applyBoardMutation('Limpar traços', (b) => ({
+                    ...b,
+                    strokes: [],
+                    updatedAt: new Date().toISOString(),
+                  }))
+                }
+                aria-label="Limpar traços livres"
+                className="px-2 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[11px] text-[var(--cg-ink-muted)] hover:text-[#FCA5A5] whitespace-nowrap"
+              >
+                Limpar traços
+              </button>
+            </AccessibleTooltip>
           )}
 
           <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-xs">
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.max(0.35, Number((z - 0.15).toFixed(2))))}
-              aria-label="Reduzir zoom"
-            >
-              <ZoomOut className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
-            </button>
-            <button
-              type="button"
-              onClick={fitBoardView}
-              title="Ajustar visão a todo conteúdo"
-              className="font-mono tabular-nums w-11 text-center text-[var(--cg-ink)] hover:text-[var(--cg-accent-text)]"
-            >
-              {Math.round(zoom * 100)}%
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.min(2, Number((z + 0.15).toFixed(2))))}
-              aria-label="Aumentar zoom"
-            >
-              <ZoomIn className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
-            </button>
+            <AccessibleTooltip content="Reduzir zoom" side="bottom">
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.max(0.35, Number((z - 0.15).toFixed(2))))}
+                aria-label="Reduzir zoom"
+              >
+                <ZoomOut className="w-3.5 h-3.5 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]" />
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Centralizar e ajustar visão ao conteúdo" side="bottom">
+              <button
+                type="button"
+                onClick={fitBoardView}
+                className="font-mono tabular-nums w-11 text-center text-[var(--cg-ink)] hover:text-[var(--cg-accent-text)]"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Aumentar zoom" side="bottom">
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(2, Number((z + 0.15).toFixed(2))))}
+                aria-label="Aumentar zoom"
+              >
+                <ZoomIn className="w-3.5 h-3.5 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]" />
+              </button>
+            </AccessibleTooltip>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setCoopOpen((v) => !v)}
-            title={coopOpen ? 'Ocultar Co-op P2P' : 'Abrir Co-op P2P'}
-            aria-label="Alternar menu Co-op P2P"
-            className={`p-1.5 rounded-lg border transition-colors shrink-0 ${
-              coopOpen
-                ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" />
-          </button>
+          <AccessibleTooltip content={coopOpen ? 'Ocultar sala Co-op P2P' : 'Abrir sala Co-op P2P'} side="bottom">
+            <button
+              type="button"
+              onClick={() => setCoopOpen((v) => !v)}
+              aria-label="Alternar menu Co-op P2P"
+              className={`p-1.5 rounded-lg border transition-colors shrink-0 ${
+                coopOpen
+                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                  : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+            </button>
+          </AccessibleTooltip>
         </div>
       </div>
 
-      {/* Main Canvas Stage (Creation moved to Right-Click/Long-Press Context Menu + Top-Right + Button) */}
+      {/* Main Infinite Canvas Stage (Inspector Removed) */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
-        {/* Infinite Board Stage */}
         <div
           ref={stageRef}
           {...pinchPanHandlers}
@@ -1687,33 +1995,14 @@ export function MoodBoardView({
               return;
             }
             const pt = toCanvasCoords(e.clientX, e.clientY);
-            addCard('note', { x: pt.x - 120, y: pt.y - 50 });
+            addCard('note', { x: pt.x - 125, y: pt.y - 50 });
           }}
           onPointerDown={handleStagePointerDown}
           onPointerMove={handleStagePointerMove}
           onPointerUp={handleStagePointerUp}
           onPointerCancel={handleStagePointerUp}
-          onPaste={(e) => {
-            const items = e.clipboardData?.items;
-            if (!items) return;
-            for (const it of Array.from(items)) {
-              if (it.type.startsWith('image/')) {
-                const file = it.getAsFile();
-                if (!file) continue;
-                const reader = new FileReader();
-                reader.onload = () => {
-                  addCard('image', {
-                    title: file.name || 'Imagem colada',
-                    imageUrl: String(reader.result || ''),
-                  });
-                  onNotify(`Imagem colada no ${boardTitle}.`);
-                };
-                reader.readAsDataURL(file);
-              }
-            }
-          }}
           className={`flex-1 relative overflow-hidden select-none bg-[#0D1117] ${
-            tool === 'pan' || spaceDown
+            spaceDown
               ? 'cursor-grab'
               : tool === 'draw'
               ? 'cursor-crosshair'
@@ -1726,22 +2015,23 @@ export function MoodBoardView({
             backgroundPosition: `${pan.x}px ${pan.y}px`,
           }}
         >
-          {/* Top-Right Quick Create + Button (completes action on click) */}
-          <div data-quick-add-ui className="absolute top-3 right-3 z-30 flex flex-col items-end gap-2">
-            <button
-              type="button"
-              data-testid="board-quick-add-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                setQuickCreateOpen((v) => !v);
-              }}
-              aria-expanded={quickCreateOpen}
-              aria-label={`Adicionar elemento ao ${boardTitle}`}
-              title={`Adicionar ao ${boardTitle} (ou clique com o botão direito no quadro)`}
-              className="w-10 h-10 rounded-xl bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white shadow-xl border border-white/15 flex items-center justify-center transition-transform active:scale-95"
-            >
-              <Plus className={`w-5 h-5 transition-transform ${quickCreateOpen ? 'rotate-45' : ''}`} />
-            </button>
+          {/* Bottom-Right Quick Create + Button (zero overlap with Co-op pill at top-left) */}
+          <div data-quick-add-ui className="absolute bottom-4 right-4 z-30 flex flex-col-reverse items-end gap-2">
+            <AccessibleTooltip content={`Adicionar elemento ao ${boardTitle}`} side="left">
+              <button
+                type="button"
+                data-testid="board-quick-add-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setQuickCreateOpen((v) => !v);
+                }}
+                aria-expanded={quickCreateOpen}
+                aria-label={`Adicionar elemento ao ${boardTitle}`}
+                className="w-11 h-11 rounded-2xl bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white shadow-2xl border border-white/15 flex items-center justify-center transition-transform active:scale-95"
+              >
+                <Plus className={`w-5 h-5 transition-transform ${quickCreateOpen ? 'rotate-45' : ''}`} />
+              </button>
+            </AccessibleTooltip>
 
             {quickCreateOpen && (
               <div
@@ -1753,10 +2043,8 @@ export function MoodBoardView({
                 </div>
                 {[
                   { kind: 'note' as const, icon: StickyNote, label: 'Nota' },
-                  { kind: 'column' as const, icon: Columns, label: 'Coluna' },
                   { kind: 'todo' as const, icon: CheckSquare, label: 'Checklist' },
                   { kind: 'heading' as const, icon: Heading2, label: 'Título' },
-                  { kind: 'link' as const, icon: Link2, label: 'Link / Módulo' },
                   { kind: 'board' as const, icon: FolderKanban, label: 'Sub-quadro' },
                 ].map((item) => {
                   const Icon = item.icon;
@@ -1778,7 +2066,7 @@ export function MoodBoardView({
                   className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs text-[var(--cg-ink)] hover:bg-[var(--cg-accent-soft)] transition-colors text-left"
                 >
                   <Frame className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
-                  <span>Seção / Frame</span>
+                  <span>Grupo</span>
                 </button>
                 <div className="my-1 border-t border-[var(--cg-border)]" />
                 <button
@@ -1803,15 +2091,25 @@ export function MoodBoardView({
                   className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs text-[var(--cg-ink)] hover:bg-[var(--cg-accent-soft)] transition-colors text-left"
                 >
                   <ImagePlus className="w-3.5 h-3.5 text-[#FB7185] shrink-0" />
-                  <span>Pinterest / Upload</span>
+                  <span>Importar Imagem</span>
                 </button>
               </div>
             )}
           </div>
 
-          {tool === 'connect' && (
-            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-full bg-[var(--cg-accent)] text-white text-xs shadow-lg">
-              {connectFromId ? 'Clique no cartão de destino' : 'Clique no cartão de origem'}
+          {pendingConnect && (
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-full bg-[var(--cg-accent)] text-white text-xs shadow-lg flex items-center gap-2">
+              <span>Clique em outro cartão para conectar</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingConnect(null);
+                  setLiveConnector(null);
+                }}
+                className="underline text-[11px] opacity-90 hover:opacity-100"
+              >
+                Esc
+              </button>
             </div>
           )}
 
@@ -1819,9 +2117,11 @@ export function MoodBoardView({
             className="absolute inset-0 origin-top-left"
             style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
           >
-            {/* Resizable Frames / Sections (behind cards) */}
+            {/* Resizable Grupos (behind cards) */}
             {frames.map((frame) => {
               const isSelected = selectedFrameId === frame.id;
+              const isColorOpen =
+                colorPickerTarget?.kind === 'frame' && colorPickerTarget.id === frame.id;
               return (
                 <div
                   key={frame.id}
@@ -1837,43 +2137,89 @@ export function MoodBoardView({
                     isSelected ? 'ring-2 ring-[#60A5FA]/35 shadow-xl' : 'border-dashed'
                   }`}
                 >
-                  {/* Draggable Frame Header */}
+                  {/* Draggable Grupo Header */}
                   <div
                     data-mood-frame-handle
                     onPointerDown={(e) => handleFrameHeaderDown(e, frame)}
                     style={{ backgroundColor: `${frame.color}28` }}
-                    className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-t-[14px] border-b border-white/10 cursor-grab active:cursor-grabbing"
+                    className="relative flex items-center justify-between gap-2 px-3 py-1.5 rounded-t-[14px] border-b border-white/10 cursor-grab active:cursor-grabbing"
                   >
                     <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: frame.color }}
-                      />
+                      <AccessibleTooltip content="Mudar cor do grupo" side="top">
+                        <button
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setColorPickerTarget(
+                              isColorOpen ? null : { kind: 'frame', id: frame.id }
+                            );
+                          }}
+                          aria-label="Cor do grupo"
+                          className="w-3 h-3 rounded-full shrink-0 ring-1 ring-white/40 hover:scale-125 transition-transform"
+                          style={{ backgroundColor: frame.color }}
+                        />
+                      </AccessibleTooltip>
                       <input
                         type="text"
                         value={frame.title}
                         onChange={(e) =>
                           updateFrame(frame.id, (f) => ({ ...f, title: e.target.value }))
                         }
-                        aria-label="Título da seção"
+                        aria-label="Título do grupo"
                         className="flex-1 min-w-0 bg-transparent text-xs font-semibold text-white/95 outline-none"
                       />
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => removeFrame(frame.id)}
-                      title="Remover seção"
-                      className="text-white/50 hover:text-[#FCA5A5] p-0.5"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
+                    <AccessibleTooltip content="Remover grupo" side="top">
+                      <button
+                        type="button"
+                        onClick={() => removeFrame(frame.id)}
+                        aria-label="Remover grupo"
+                        className="text-white/50 hover:text-[#FCA5A5] p-0.5"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </AccessibleTooltip>
+
+                    {isColorOpen && (
+                      <div
+                        data-color-popover
+                        onPointerDown={(e) => e.stopPropagation()}
+                        className="absolute left-2 top-full mt-1.5 z-40 p-2 rounded-xl bg-[#111622] border border-white/15 shadow-2xl flex items-center gap-1.5"
+                      >
+                        {FRAME_TONES.map((tone) => (
+                          <button
+                            key={tone.id}
+                            type="button"
+                            title={tone.label}
+                            onClick={() => {
+                              updateFrame(frame.id, (f) => ({ ...f, color: tone.id }));
+                              setColorPickerTarget(null);
+                            }}
+                            className={`w-5 h-5 rounded-full border-2 ${
+                              frame.color === tone.id ? 'border-white scale-110' : 'border-white/20'
+                            }`}
+                            style={{ backgroundColor: tone.id }}
+                          />
+                        ))}
+                        <input
+                          type="color"
+                          aria-label="Cor personalizada do grupo"
+                          value={frame.color}
+                          onChange={(e) =>
+                            updateFrame(frame.id, (f) => ({ ...f, color: e.target.value }))
+                          }
+                          className="w-5 h-5 rounded-full cursor-pointer bg-transparent border border-white/25"
+                        />
+                      </div>
+                    )}
                   </div>
 
                   {/* Bottom-right corner resize handle */}
                   <div
                     data-mood-frame-handle
                     onPointerDown={(e) => handleFrameResizeDown(e, frame)}
-                    title="Arraste para redimensionar seção"
+                    title="Arraste para redimensionar grupo"
                     className="absolute bottom-0 right-0 w-5 h-5 cursor-nwse-resize flex items-end justify-end p-1"
                   >
                     <span
@@ -1911,7 +2257,7 @@ export function MoodBoardView({
                 ))}
               </defs>
 
-              {/* Magnetic Snap Guides (dashed blue alignment lines) */}
+              {/* Magnetic Snap Guides */}
               {snapGuides.map((g, idx) =>
                 g.axis === 'x' ? (
                   <line
@@ -1943,10 +2289,7 @@ export function MoodBoardView({
                 const from = activeBoard.cards.find((c) => c.id === conn.fromId);
                 const to = activeBoard.cards.find((c) => c.id === conn.toId);
                 if (!from || !to) return null;
-                const x1 = from.x + from.width / 2;
-                const y1 = from.y + 44;
-                const x2 = to.x + to.width / 2;
-                const y2 = to.y + 44;
+                const { x1, y1, x2, y2 } = resolveConnectorEndpoints(from, to, conn);
                 const col = conn.color || '#60A5FA';
                 const isSel = selectedConnectorId === conn.id;
                 const activeColor = isSel ? '#FBBF24' : col;
@@ -1957,8 +2300,8 @@ export function MoodBoardView({
                 const dx = x2 - x1;
                 const dy = y2 - y1;
                 const len = Math.hypot(dx, dy) || 1;
-                const cx = (x1 + x2) / 2 - (dy / len) * 34;
-                const cy = (y1 + y2) / 2 + (dx / len) * 34;
+                const cx = (x1 + x2) / 2 - (dy / len) * 28;
+                const cy = (y1 + y2) / 2 + (dx / len) * 28;
                 const pathD =
                   conn.curve === 'curved'
                     ? `M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`
@@ -1981,7 +2324,6 @@ export function MoodBoardView({
                       setEditingConnectorId(conn.id);
                     }}
                   >
-                    {/* Generous invisible hit area */}
                     <path d={pathD} fill="none" stroke="transparent" strokeWidth={16} />
                     <path
                       d={pathD}
@@ -1996,6 +2338,25 @@ export function MoodBoardView({
                   </g>
                 );
               })}
+
+              {/* Live Preview Arrow while dragging/clicking from a side dot */}
+              {liveConnector && (() => {
+                const from = activeBoard.cards.find((c) => c.id === liveConnector.fromId);
+                if (!from) return null;
+                const start = getCardSidePoint(from, liveConnector.fromSide);
+                return (
+                  <line
+                    x1={start.x}
+                    y1={start.y}
+                    x2={liveConnector.toX}
+                    y2={liveConnector.toY}
+                    stroke="#60A5FA"
+                    strokeWidth={2.2}
+                    strokeDasharray="6 4"
+                    markerEnd="url(#mood-arrow-60A5FA)"
+                  />
+                );
+              })()}
 
               {/* Freehand Strokes */}
               {activeBoard.strokes.map((st) => {
@@ -2041,20 +2402,17 @@ export function MoodBoardView({
               )}
             </svg>
 
-            {/* Connector Inline Editable Labels (HTML pills at midpoints) */}
+            {/* Connector Inline Editable Labels */}
             {activeBoard.connectors.map((conn) => {
               const from = activeBoard.cards.find((c) => c.id === conn.fromId);
               const to = activeBoard.cards.find((c) => c.id === conn.toId);
               if (!from || !to) return null;
-              const x1 = from.x + from.width / 2;
-              const y1 = from.y + 44;
-              const x2 = to.x + to.width / 2;
-              const y2 = to.y + 44;
+              const { x1, y1, x2, y2 } = resolveConnectorEndpoints(from, to, conn);
               const dx = x2 - x1;
               const dy = y2 - y1;
               const len = Math.hypot(dx, dy) || 1;
-              const cx = (x1 + x2) / 2 - (dy / len) * 34;
-              const cy = (y1 + y2) / 2 + (dx / len) * 34;
+              const cx = (x1 + x2) / 2 - (dy / len) * 28;
+              const cy = (y1 + y2) / 2 + (dx / len) * 28;
               const mx = conn.curve === 'curved' ? 0.25 * x1 + 0.5 * cx + 0.25 * x2 : (x1 + x2) / 2;
               const my = conn.curve === 'curved' ? 0.25 * y1 + 0.5 * cy + 0.25 * y2 : (y1 + y2) / 2;
               const isEditing = editingConnectorId === conn.id;
@@ -2113,11 +2471,16 @@ export function MoodBoardView({
             {/* Cards */}
             {activeBoard.cards.map((card) => {
               const isSelected = selectedCardIds.includes(card.id);
-              const isConnectSource = connectFromId === card.id;
+              const isConnectSource = pendingConnect?.fromId === card.id;
+              const isColorOpen =
+                colorPickerTarget?.kind === 'card' && colorPickerTarget.id === card.id;
+              const isEditingHeading = editingHeadingId === card.id;
+
               return (
                 <div
                   key={card.id}
                   data-mood-card
+                  data-card-id={card.id}
                   onPointerDown={(e) => handleCardPointerDown(e, card)}
                   onContextMenu={(e) => handleCardContextMenu(e, card)}
                   style={{
@@ -2128,37 +2491,147 @@ export function MoodBoardView({
                   }}
                   className={`absolute rounded-xl transition-shadow ${
                     card.kind === 'heading'
-                      ? 'px-2 py-1 bg-transparent'
-                      : 'border bg-[#121620]/95 backdrop-blur-md shadow-xl overflow-hidden flex flex-col'
+                      ? 'px-2.5 py-1.5 bg-transparent cursor-grab active:cursor-grabbing'
+                      : 'border bg-[#121620]/95 backdrop-blur-md shadow-xl flex flex-col'
                   } ${
                     isConnectSource
-                      ? 'border-[#F59E0B] ring-2 ring-[#F59E0B]/40'
+                      ? 'border-[#F59E0B] ring-2 ring-[#F59E0B]/45'
                       : isSelected
-                      ? 'border-[var(--cg-accent)] ring-2 ring-[var(--cg-accent)]/35'
+                      ? 'border-[var(--cg-accent)] ring-2 ring-[var(--cg-accent)]/40'
+                      : card.kind === 'heading'
+                      ? 'border border-transparent hover:border-white/15 hover:bg-white/[0.03]'
                       : 'border-white/12 hover:border-white/25'
                   }`}
                 >
+                  {/* 4 Side Connection Dots when Selected */}
+                  {isSelected &&
+                    SIDES.map((side) => {
+                      const posClass =
+                        side === 'top'
+                          ? '-top-2 left-1/2 -translate-x-1/2'
+                          : side === 'right'
+                          ? 'top-1/2 -right-2 -translate-y-1/2'
+                          : side === 'bottom'
+                          ? '-bottom-2 left-1/2 -translate-x-1/2'
+                          : 'top-1/2 -left-2 -translate-y-1/2';
+                      return (
+                        <button
+                          key={side}
+                          type="button"
+                          data-side-dot={side}
+                          onPointerDown={(e) => handleSideDotPointerDown(e, card, side)}
+                          title="Clique ou arraste para puxar seta"
+                          aria-label={`Conectar pelo lado ${side}`}
+                          className={`absolute ${posClass} z-30 w-3.5 h-3.5 rounded-full bg-[var(--cg-accent)] border-2 border-[#0D1117] shadow-md cursor-crosshair hover:scale-125 transition-transform`}
+                        />
+                      );
+                    })}
+
                   {card.kind === 'heading' ? (
-                    <input
-                      type="text"
-                      value={card.title}
-                      onChange={(e) =>
-                        updateCard(card.id, (c) => ({ ...c, title: e.target.value }))
-                      }
-                      className="w-full bg-transparent text-xl font-editorial font-semibold text-white outline-none"
-                    />
+                    <div
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        setEditingHeadingId(card.id);
+                      }}
+                      className="flex items-center gap-1.5 group/hd"
+                    >
+                      <GripVertical className="w-4 h-4 text-white/30 group-hover/hd:text-white/70 shrink-0 cursor-grab active:cursor-grabbing" />
+                      {isEditingHeading ? (
+                        <input
+                          autoFocus
+                          type="text"
+                          value={card.title}
+                          onChange={(e) =>
+                            updateCard(card.id, (c) => ({ ...c, title: e.target.value }))
+                          }
+                          onBlur={() => setEditingHeadingId(null)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === 'Escape') setEditingHeadingId(null);
+                          }}
+                          className="flex-1 min-w-0 bg-black/35 px-1.5 py-0.5 rounded text-xl font-editorial font-semibold text-white outline-none border border-[var(--cg-accent)]"
+                        />
+                      ) : (
+                        <span
+                          title="Arraste para mover · Duplo clique para editar"
+                          className="flex-1 min-w-0 text-xl font-editorial font-semibold text-white truncate select-none"
+                        >
+                          {card.title || 'Título'}
+                        </span>
+                      )}
+                      {isSelected && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            removeCard(card.id);
+                          }}
+                          aria-label="Remover título"
+                          className="p-1 rounded text-white/40 hover:text-[#FCA5A5]"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   ) : (
                     <>
+                      {/* Card Header with Clickable Top-Left Color Dot */}
                       <div
-                        className="px-3 py-1.5 border-b border-white/10 flex items-center justify-between gap-1.5 shrink-0"
+                        className="relative px-3 py-1.5 border-b border-white/10 rounded-t-xl flex items-center justify-between gap-1.5 shrink-0 cursor-grab active:cursor-grabbing"
                         style={{
-                          backgroundColor: card.color ? `${card.color}40` : 'rgba(255,255,255,0.04)',
+                          backgroundColor: card.color ? `${card.color}48` : 'rgba(255,255,255,0.04)',
                         }}
                       >
-                        <span
-                          className="w-2 h-2 rounded-full shrink-0"
-                          style={{ backgroundColor: card.color || 'var(--cg-accent)' }}
-                        />
+                        <AccessibleTooltip content="Alterar cor do cartão" side="top">
+                          <button
+                            type="button"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setColorPickerTarget(
+                                isColorOpen ? null : { kind: 'card', id: card.id }
+                              );
+                            }}
+                            aria-label="Escolher cor do cartão"
+                            className="w-3 h-3 rounded-full shrink-0 ring-1 ring-white/40 hover:scale-125 transition-transform"
+                            style={{ backgroundColor: card.color || 'var(--cg-accent)' }}
+                          />
+                        </AccessibleTooltip>
+
+                        {isColorOpen && (
+                          <div
+                            data-color-popover
+                            onPointerDown={(e) => e.stopPropagation()}
+                            className="absolute left-2 top-full mt-1.5 z-40 p-2 rounded-xl bg-[#111622] border border-white/15 shadow-2xl flex flex-wrap items-center gap-1.5 w-44"
+                          >
+                            {CARD_TONES.map((tone) => (
+                              <button
+                                key={tone.id}
+                                type="button"
+                                title={tone.label}
+                                onClick={() => {
+                                  updateCard(card.id, (c) => ({ ...c, color: tone.id }));
+                                  setColorPickerTarget(null);
+                                }}
+                                className={`w-5 h-5 rounded-full border-2 ${
+                                  card.color === tone.id
+                                    ? 'border-white scale-110'
+                                    : 'border-white/20'
+                                }`}
+                                style={{ backgroundColor: tone.id }}
+                              />
+                            ))}
+                            <input
+                              type="color"
+                              aria-label="Cor personalizada do cartão"
+                              value={card.color || '#1A202C'}
+                              onChange={(e) =>
+                                updateCard(card.id, (c) => ({ ...c, color: e.target.value }))
+                              }
+                              className="w-5 h-5 rounded-full cursor-pointer bg-transparent border border-white/25"
+                            />
+                          </div>
+                        )}
+
                         <input
                           type="text"
                           value={card.title}
@@ -2167,31 +2640,36 @@ export function MoodBoardView({
                           }
                           className="flex-1 min-w-0 bg-transparent text-xs font-semibold text-white outline-none"
                         />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateCard(card.id, (c) => ({ ...c, collapsed: !c.collapsed }))
-                          }
-                          aria-label={card.collapsed ? 'Expandir cartão' : 'Recolher cartão'}
-                          className="text-white/40 hover:text-white"
-                        >
-                          {card.collapsed ? (
-                            <ChevronRight className="w-3 h-3" />
-                          ) : (
-                            <ChevronDown className="w-3 h-3" />
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => removeCard(card.id)}
-                          aria-label="Remover cartão"
-                          className="text-white/40 hover:text-[#FCA5A5]"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
+                        <AccessibleTooltip content={card.collapsed ? 'Expandir' : 'Recolher'} side="top">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateCard(card.id, (c) => ({ ...c, collapsed: !c.collapsed }))
+                            }
+                            aria-label={card.collapsed ? 'Expandir cartão' : 'Recolher cartão'}
+                            className="text-white/40 hover:text-white"
+                          >
+                            {card.collapsed ? (
+                              <ChevronRight className="w-3 h-3" />
+                            ) : (
+                              <ChevronDown className="w-3 h-3" />
+                            )}
+                          </button>
+                        </AccessibleTooltip>
+                        <AccessibleTooltip content="Remover cartão" side="top">
+                          <button
+                            type="button"
+                            onClick={() => removeCard(card.id)}
+                            aria-label="Remover cartão"
+                            className="text-white/40 hover:text-[#FCA5A5]"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </AccessibleTooltip>
                       </div>
+
                       {!card.collapsed && (
-                        <div className="p-2.5 flex-1 flex flex-col">
+                        <div className="p-2.5 flex-1 flex flex-col min-h-0">
                           {card.kind === 'image' && card.imageUrl && sanitizeAssetUrl(card.imageUrl) && (
                             <img
                               src={sanitizeAssetUrl(card.imageUrl)}
@@ -2276,6 +2754,7 @@ export function MoodBoardView({
                             </div>
                           )}
 
+                          {/* Legacy link card support (no longer in creation menus) */}
                           {card.kind === 'link' && (
                             <div className="space-y-2">
                               <div className="flex items-center gap-1">
@@ -2294,62 +2773,99 @@ export function MoodBoardView({
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     title="Abrir endereço externo"
-                                    className="p-1 rounded bg-black/30 border border-white/10 text-[var(--cg-accent-text)] hover:border-[var(--cg-accent)]"
+                                    className="p-1 rounded bg-black/30 border border-white/10 text-[var(--cg-accent-text)]"
                                   >
                                     <ExternalLink className="w-3 h-3" />
                                   </a>
                                 )}
                               </div>
-                              <select
-                                value={card.linkedModule || ''}
-                                onChange={(e) =>
-                                  updateCard(card.id, (c) => ({
-                                    ...c,
-                                    linkedModule: (e.target.value || undefined) as ArtModuleId | undefined,
-                                  }))
-                                }
-                                className="w-full px-2 py-1 text-[11px] rounded bg-black/30 border border-white/10 text-white/90"
-                              >
-                                <option value="">Sem vínculo de módulo</option>
-                                {ART_MODULES.map((m) => (
-                                  <option key={m.id} value={m.id}>
-                                    Vincular: {m.label}
-                                  </option>
-                                ))}
-                              </select>
                               {card.linkedModule && onJumpToModule && (
                                 <button
                                   type="button"
                                   onClick={() => onJumpToModule(card.linkedModule!)}
                                   className="w-full py-1 text-[11px] rounded bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]"
                                 >
-                                  Abrir módulo vinculado
+                                  Abrir {ART_MODULES.find((m) => m.id === card.linkedModule)?.label || 'módulo'}
                                 </button>
                               )}
                             </div>
                           )}
 
-                          {(card.kind === 'note' || card.kind === 'column' || card.kind === 'image') && (
-                            <textarea
-                              rows={card.kind === 'column' ? 7 : card.kind === 'image' ? 2 : 4}
-                              value={card.content}
-                              onChange={(e) =>
-                                updateCard(card.id, (c) => ({ ...c, content: e.target.value }))
-                              }
-                              placeholder={
-                                card.kind === 'column'
-                                  ? 'Organize lista, notas ou ideias em coluna...'
-                                  : 'Escreva aqui...'
-                              }
-                              className="w-full flex-1 bg-black/20 rounded-lg p-2 text-xs text-white/85 outline-none resize-y"
-                            />
+                          {/* Pasted / Structured Table inside Note */}
+                          {card.tableData && (
+                            <div className="overflow-x-auto rounded-lg border border-white/10 bg-black/25 mb-2">
+                              <table className="w-full text-[11px] border-collapse">
+                                <thead>
+                                  <tr className="bg-white/5 border-b border-white/10">
+                                    {card.tableData.headers.map((h, ci) => (
+                                      <th key={ci} className="px-2 py-1 text-left font-semibold text-white/90">
+                                        <input
+                                          type="text"
+                                          value={h}
+                                          onChange={(e) =>
+                                            updateCard(card.id, (c) => {
+                                              if (!c.tableData) return c;
+                                              const headers = [...c.tableData.headers];
+                                              headers[ci] = e.target.value;
+                                              return { ...c, tableData: { ...c.tableData, headers } };
+                                            })
+                                          }
+                                          className="w-full min-w-[60px] bg-transparent outline-none"
+                                        />
+                                      </th>
+                                    ))}
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {card.tableData.rows.map((row, ri) => (
+                                    <tr key={ri} className="border-b border-white/5 last:border-0">
+                                      {row.map((cell, ci) => (
+                                        <td key={ci} className="px-2 py-1 text-white/80">
+                                          <input
+                                            type="text"
+                                            value={cell}
+                                            onChange={(e) =>
+                                              updateCard(card.id, (c) => {
+                                                if (!c.tableData) return c;
+                                                const rows = c.tableData.rows.map((r, rIdx) =>
+                                                  rIdx === ri
+                                                    ? r.map((v, cIdx) => (cIdx === ci ? e.target.value : v))
+                                                    : r
+                                                );
+                                                return { ...c, tableData: { ...c.tableData, rows } };
+                                              })
+                                            }
+                                            className="w-full min-w-[60px] bg-transparent outline-none"
+                                          />
+                                        </td>
+                                      ))}
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
                           )}
+
+                          {/* Notes (including legacy columns) & Image captions */}
+                          {(card.kind === 'note' || card.kind === 'column' || card.kind === 'image') &&
+                            !card.tableData && (
+                              <textarea
+                                rows={card.kind === 'image' ? 2 : 5}
+                                value={card.content}
+                                onChange={(e) =>
+                                  updateCard(card.id, (c) => ({ ...c, content: e.target.value }))
+                                }
+                                placeholder="Escreva ideias, listas ou cole tabelas aqui..."
+                                className="w-full flex-1 bg-black/20 rounded-lg p-2 text-xs text-white/85 outline-none resize-y"
+                              />
+                            )}
                         </div>
                       )}
+
                       {/* Direct Card Corner Resize Handle */}
                       <div
                         onPointerDown={(e) => handleCardResizeDown(e, card)}
-                        title="Arraste para redimensionar cartão"
+                        title="Arraste para redimensionar"
                         className="absolute bottom-0 right-0 w-4 h-4 cursor-nwse-resize flex items-end justify-end p-0.5 opacity-40 hover:opacity-100"
                       >
                         <span className="block w-2 h-2 rounded-br-sm border-r-2 border-b-2 border-white/50" />
@@ -2360,279 +2876,7 @@ export function MoodBoardView({
               );
             })}
           </div>
-
         </div>
-
-        {/* Selected Card Quick Style Inspector */}
-        {selectedCard && (
-          <CollapsibleInspectorPanel title={`Inspetor ${boardTitle}`} side="right" widthClass="w-60" storageKey={inspectorStorageKey}><div className="p-3.5 space-y-4 text-xs">
-            <div className="font-semibold text-[var(--cg-ink)]">Propriedades do cartão</div>
-            <div className="space-y-1.5">
-              <label className="text-[11px] text-[var(--cg-ink-muted)] block">Cor do cartão</label>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {CARD_TONES.map((tone) => (
-                  <button
-                    key={tone.id}
-                    type="button"
-                    title={tone.label}
-                    onClick={() => updateCard(selectedCard.id, (c) => ({ ...c, color: tone.id }))}
-                    className={`w-6 h-6 rounded-full border-2 ${
-                      selectedCard.color === tone.id ? 'border-white' : 'border-white/20'
-                    }`}
-                    style={{ backgroundColor: tone.id }}
-                  />
-                ))}
-                <input
-                  type="color"
-                  aria-label="Cor personalizada do cartão"
-                  value={selectedCard.color || '#1A202C'}
-                  onChange={(e) =>
-                    updateCard(selectedCard.id, (c) => ({ ...c, color: e.target.value }))
-                  }
-                  className="w-6 h-6 rounded-full cursor-pointer bg-transparent border border-white/25"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-[11px] text-[var(--cg-ink-muted)] flex justify-between">
-                <span>Largura</span>
-                <span className="font-mono">{selectedCard.width}px</span>
-              </label>
-              <input
-                type="range"
-                min={160}
-                max={640}
-                step={10}
-                value={selectedCard.width}
-                onChange={(e) =>
-                  updateCard(selectedCard.id, (c) => ({ ...c, width: Number(e.target.value) }))
-                }
-                className="w-full accent-[var(--cg-accent)]"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-[11px] text-[var(--cg-ink-muted)] flex justify-between">
-                <span>Altura mínima</span>
-                <span className="font-mono">{selectedCard.height || 'Auto'}</span>
-              </label>
-              <input
-                type="range"
-                min={90}
-                max={640}
-                step={10}
-                value={selectedCard.height || estimateCardHeight(selectedCard)}
-                onChange={(e) =>
-                  updateCard(selectedCard.id, (c) => ({ ...c, height: Number(e.target.value) }))
-                }
-                className="w-full accent-[var(--cg-accent)]"
-              />
-            </div>
-
-            <div className="flex gap-1.5">
-              <button
-                type="button"
-                onClick={() => duplicateCard(selectedCard)}
-                className="flex-1 py-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
-              >
-                Duplicar
-              </button>
-              <button
-                type="button"
-                onClick={() => removeCard(selectedCard.id)}
-                className="flex-1 py-1.5 rounded-lg border border-[#5C2327] text-[#FCA5A5] hover:bg-[#3B181C]"
-              >
-                Excluir
-              </button>
-            </div>
-          </div></CollapsibleInspectorPanel>
-        )}
-
-        {/* Selected Frame Inspector */}
-        {!selectedCard && selectedFrame && (
-          <CollapsibleInspectorPanel title={`Inspetor ${boardTitle}`} side="right" widthClass="w-60" storageKey={inspectorStorageKey}><div className="p-3.5 space-y-4 text-xs">
-            <div className="font-semibold text-[var(--cg-ink)]">Seção / Frame</div>
-            <div className="space-y-1">
-              <label className="text-[11px] text-[var(--cg-ink-muted)] block">Título</label>
-              <input
-                type="text"
-                value={selectedFrame.title}
-                onChange={(e) =>
-                  updateFrame(selectedFrame.id, (f) => ({ ...f, title: e.target.value }))
-                }
-                className="w-full px-2 py-1.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-[11px] text-[var(--cg-ink-muted)] block">Cor da seção</label>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {FRAME_TONES.map((tone) => (
-                  <button
-                    key={tone.id}
-                    type="button"
-                    title={tone.label}
-                    onClick={() => updateFrame(selectedFrame.id, (f) => ({ ...f, color: tone.id }))}
-                    className={`w-6 h-6 rounded-full border-2 ${
-                      selectedFrame.color === tone.id ? 'border-white' : 'border-white/20'
-                    }`}
-                    style={{ backgroundColor: tone.id }}
-                  />
-                ))}
-                <input
-                  type="color"
-                  aria-label="Cor personalizada da seção"
-                  value={selectedFrame.color}
-                  onChange={(e) =>
-                    updateFrame(selectedFrame.id, (f) => ({ ...f, color: e.target.value }))
-                  }
-                  className="w-6 h-6 rounded-full cursor-pointer bg-transparent border border-white/25"
-                />
-              </div>
-            </div>
-            <div className="space-y-1">
-              <label className="text-[11px] text-[var(--cg-ink-muted)] flex justify-between">
-                <span>Largura</span>
-                <span className="font-mono">{selectedFrame.width}px</span>
-              </label>
-              <input
-                type="range"
-                min={220}
-                max={1200}
-                step={20}
-                value={selectedFrame.width}
-                onChange={(e) =>
-                  updateFrame(selectedFrame.id, (f) => ({ ...f, width: Number(e.target.value) }))
-                }
-                className="w-full accent-[var(--cg-accent)]"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-[11px] text-[var(--cg-ink-muted)] flex justify-between">
-                <span>Altura</span>
-                <span className="font-mono">{selectedFrame.height}px</span>
-              </label>
-              <input
-                type="range"
-                min={160}
-                max={900}
-                step={20}
-                value={selectedFrame.height}
-                onChange={(e) =>
-                  updateFrame(selectedFrame.id, (f) => ({ ...f, height: Number(e.target.value) }))
-                }
-                className="w-full accent-[var(--cg-accent)]"
-              />
-            </div>
-            <button
-              type="button"
-              onClick={() => removeFrame(selectedFrame.id)}
-              className="w-full py-1.5 rounded-lg border border-[#5C2327] text-[#FCA5A5] hover:bg-[#3B181C]"
-            >
-              Excluir seção
-            </button>
-          </div></CollapsibleInspectorPanel>
-        )}
-
-        {/* Selected Connector Inspector */}
-        {!selectedCard && !selectedFrame && selectedConnector && (
-          <CollapsibleInspectorPanel title={`Inspetor ${boardTitle}`} side="right" widthClass="w-60" storageKey={inspectorStorageKey}><div className="p-3.5 space-y-4 text-xs">
-            <div className="font-semibold text-[var(--cg-ink)]">Conector / Seta</div>
-            <div className="space-y-1">
-              <label className="text-[11px] text-[var(--cg-ink-muted)] block">Rótulo</label>
-              <input
-                type="text"
-                value={selectedConnector.label || ''}
-                onChange={(e) =>
-                  updateConnector(selectedConnector.id, (cn) => ({ ...cn, label: e.target.value }))
-                }
-                placeholder="Ex: inspira, deriva de..."
-                className="w-full px-2 py-1.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-[11px] text-[var(--cg-ink-muted)] block">Cor da seta</label>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {FRAME_TONES.map((tone) => (
-                  <button
-                    key={tone.id}
-                    type="button"
-                    title={tone.label}
-                    onClick={() =>
-                      updateConnector(selectedConnector.id, (cn) => ({ ...cn, color: tone.id }))
-                    }
-                    className={`w-6 h-6 rounded-full border-2 ${
-                      (selectedConnector.color || '#60A5FA') === tone.id
-                        ? 'border-white'
-                        : 'border-white/20'
-                    }`}
-                    style={{ backgroundColor: tone.id }}
-                  />
-                ))}
-                <input
-                  type="color"
-                  aria-label="Cor personalizada do conector"
-                  value={selectedConnector.color || '#60A5FA'}
-                  onChange={(e) =>
-                    updateConnector(selectedConnector.id, (cn) => ({ ...cn, color: e.target.value }))
-                  }
-                  className="w-6 h-6 rounded-full cursor-pointer bg-transparent border border-white/25"
-                />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <label className="flex items-center gap-2 text-xs text-[var(--cg-ink)] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={selectedConnector.curve === 'curved'}
-                  onChange={(e) =>
-                    updateConnector(selectedConnector.id, (cn) => ({
-                      ...cn,
-                      curve: e.target.checked ? 'curved' : 'straight',
-                    }))
-                  }
-                  className="accent-[var(--cg-accent)]"
-                />
-                <span>Traço curvo</span>
-              </label>
-              <label className="flex items-center gap-2 text-xs text-[var(--cg-ink)] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={Boolean(selectedConnector.dashed)}
-                  onChange={(e) =>
-                    updateConnector(selectedConnector.id, (cn) => ({
-                      ...cn,
-                      dashed: e.target.checked,
-                    }))
-                  }
-                  className="accent-[var(--cg-accent)]"
-                />
-                <span>Linha tracejada</span>
-              </label>
-              <label className="flex items-center gap-2 text-xs text-[var(--cg-ink)] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={Boolean(selectedConnector.arrowBoth)}
-                  onChange={(e) =>
-                    updateConnector(selectedConnector.id, (cn) => ({
-                      ...cn,
-                      arrowBoth: e.target.checked,
-                    }))
-                  }
-                  className="accent-[var(--cg-accent)]"
-                />
-                <span>Seta bidirecional</span>
-              </label>
-            </div>
-            <button
-              type="button"
-              onClick={() => removeConnector(selectedConnector.id)}
-              className="w-full py-1.5 rounded-lg border border-[#5C2327] text-[#FCA5A5] hover:bg-[#3B181C]"
-            >
-              Excluir conector
-            </button>
-          </div></CollapsibleInspectorPanel>
-        )}
       </div>
 
       {/* Gallery Image Picker Modal */}
@@ -2718,4 +2962,3 @@ export function MoodBoardView({
     </div>
   );
 }
-

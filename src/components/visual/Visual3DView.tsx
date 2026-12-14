@@ -1,26 +1,45 @@
-import { CollapsibleInspectorPanel } from '../ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
-  Activity,
+  ArrowLeftRight,
   Bookmark,
   Camera,
+  ChevronLeft,
+  ChevronRight,
+  Clapperboard,
+  Compass,
+  Copy,
   Crosshair,
   Download,
+  Eye,
+  EyeOff,
+  Film,
   FlipHorizontal2,
+  Grid2x2,
   Image as ImageIcon,
+  Lightbulb,
+  Maximize2,
   Move,
   Pause,
+  PersonStanding,
   Play,
+  Plus,
+  RefreshCw,
+  Repeat,
   RotateCcw,
   Save,
+  SkipBack,
+  SlidersHorizontal,
+  Sparkles,
+  Square,
   Sun,
   Trash2,
-  User,
+  Video,
 } from 'lucide-react';
 import type {
+  MannequinDeform,
   MannequinFingerCurl,
   Scene3DData,
   Scene3DModelInstance,
@@ -28,16 +47,44 @@ import type {
 import {
   clampMannequinJoint,
   cloneScene3D,
-  computeMocapJoints,
   createMannequinInstance,
   HAND_FINGER_PRESETS,
   MANNEQUIN_BODY_PRESETS,
   MANNEQUIN_JOINT_META,
   mirrorPoseJoints,
-  type MocapPreset,
 } from '../../utils/visualLogic';
+import {
+  applyDragDeformToZone,
+  areDeformsClose,
+  computeHeadFacialLandmarks,
+  computePelvisYForDeform,
+  DEFAULT_MANNEQUIN_COLOR,
+  DEFAULT_MANNEQUIN_DEFORM,
+  DEFORM_ZONE_LABELS,
+  deformToLegacyMass,
+  getEffectiveSegmentScales,
+  MANNEQUIN_DEFORM_PRESETS,
+  resolveDeformZoneFromPart,
+  resolveMannequinDeform,
+  type DeformZoneId,
+} from '../../utils/mannequinDeform';
+import {
+  makeAnatomicalLoft,
+  makeSculptedFootGeo,
+  makeSculptedHumanHeadGeo,
+} from '../../utils/mannequinSculptGeometry';
+import {
+  ANIMATION_PRESETS_3D,
+  bakeProceduralPresetToKeyframes,
+  evaluateKeyframes3D,
+  sampleProceduralClip3D,
+  type AnimationEasing3D,
+  type AnimationKeyframe3D,
+  type AnimationPreset3DId,
+  type SampledPose3D,
+} from '../../utils/visual3dAnimation';
 import { generateId } from '../../utils/vaultLogic';
-import { AccessibleTooltip } from '../ui';
+import { AccessibleTooltip, CollapsibleInspectorPanel } from '../ui';
 import { downloadImageAsWebp } from '../../utils/mediaConvert';
 
 interface Visual3DViewProps {
@@ -54,7 +101,8 @@ interface Visual3DViewProps {
   onNotify: (msg: string) => void;
 }
 
-type InspectorTab = 'pose' | 'massa' | 'luz';
+type StudioMode = 'pose' | 'deformar' | 'animacao';
+type InspectorTab = 'pose' | 'massa' | 'luz' | 'animacao';
 type TechnicalExportKind = 'png' | 'openpose' | 'depth' | 'normal' | 'canny';
 
 interface SavedCameraSlot {
@@ -65,6 +113,8 @@ interface SavedCameraSlot {
   fov: number;
 }
 
+const BASE_PELVIS_Y = 0.96;
+
 const CAMERA_PRESETS: Array<{
   id: string;
   label: string;
@@ -72,12 +122,66 @@ const CAMERA_PRESETS: Array<{
   target: [number, number, number];
   fov: number;
 }> = [
-  { id: 'americano', label: 'Plano Americano', position: [0.35, 1.24, 2.75], target: [0, 1.12, 0], fov: 38 },
-  { id: 'closeup', label: 'Close-up', position: [0.16, 1.62, 1.12], target: [0, 1.56, 0], fov: 32 },
-  { id: 'contraplongee', label: 'Contra-plongée', position: [0.82, 0.44, 2.55], target: [0, 1.28, 0], fov: 54 },
-  { id: 'frontal', label: 'Frontal', position: [0, 1.08, 3.35], target: [0, 1.0, 0], fov: 36 },
-  { id: 'perfil34', label: 'Perfil 3/4', position: [2.15, 1.62, 2.45], target: [0, 1.05, 0], fov: 42 },
+  { id: 'americano', label: 'Americano', position: [0.35, 1.24, 2.75], target: [0, 1.12, 0], fov: 38 },
+  { id: 'closeup', label: 'Close-up', position: [0.16, 1.64, 1.08], target: [0, 1.58, 0], fov: 32 },
+  { id: 'contraplongee', label: 'Heroico', position: [0.82, 0.44, 2.55], target: [0, 1.24, 0], fov: 50 },
+  { id: 'frontal', label: 'Frontal', position: [0, 1.04, 3.35], target: [0, 0.96, 0], fov: 36 },
+  { id: 'perfil34', label: 'Perfil 3/4', position: [2.15, 1.56, 2.45], target: [0, 0.98, 0], fov: 40 },
 ];
+
+const JOINT_SECTIONS: Array<{
+  title: string;
+  joints: Array<{ key: string; short: string }>;
+}> = [
+  {
+    title: 'Eixo Central',
+    joints: [
+      { key: 'neck', short: 'Pescoço' },
+      { key: 'spine', short: 'Tronco' },
+    ],
+  },
+  {
+    title: 'Braço Esq.',
+    joints: [
+      { key: 'leftShoulder', short: 'Ombro E' },
+      { key: 'leftElbow', short: 'Cotov. E' },
+      { key: 'leftWrist', short: 'Pulso E' },
+    ],
+  },
+  {
+    title: 'Braço Dir.',
+    joints: [
+      { key: 'rightShoulder', short: 'Ombro D' },
+      { key: 'rightElbow', short: 'Cotov. D' },
+      { key: 'rightWrist', short: 'Pulso D' },
+    ],
+  },
+  {
+    title: 'Perna Esq.',
+    joints: [
+      { key: 'leftHip', short: 'Quadril E' },
+      { key: 'leftKnee', short: 'Joelho E' },
+      { key: 'leftAnkle', short: 'Tornoz. E' },
+    ],
+  },
+  {
+    title: 'Perna Dir.',
+    joints: [
+      { key: 'rightHip', short: 'Quadril D' },
+      { key: 'rightKnee', short: 'Joelho D' },
+      { key: 'rightAnkle', short: 'Tornoz. D' },
+    ],
+  },
+];
+
+const EASING_OPTIONS: Array<{ id: AnimationEasing3D; label: string; path: string }> = [
+  { id: 'linear', label: 'Linear', path: 'M2 14 L14 2' },
+  { id: 'easeInOut', label: 'Suave', path: 'M2 14 C7 14, 9 2, 14 2' },
+  { id: 'easeOut', label: 'Saída', path: 'M2 14 C3 4, 8 2, 14 2' },
+  { id: 'bounce', label: 'Quique', path: 'M2 14 Q6 1 9 8 Q11 2 14 2' },
+];
+
+const SPEED_OPTIONS = [0.25, 0.5, 1, 1.5, 2] as const;
 
 /** Convert Kelvin color temperature (2700K–9500K) to sRGB hex string */
 function kelvinToHex(kelvin: number): string {
@@ -100,10 +204,13 @@ function kelvinToHex(kelvin: number): string {
   return `#${ch(r)}${ch(g)}${ch(b)}`;
 }
 
-/** Ensure procedural geometries always have valid smooth vertex normals */
 function withComputedNormals<T extends THREE.BufferGeometry>(geo: T): T {
   geo.computeVertexNormals();
   return geo;
+}
+
+function radToDeg(rad: number): number {
+  return Math.round((rad * 180) / Math.PI);
 }
 
 /** Build 3-axis color-coded X/Y/Z interactive rotation gizmo rings centered on active joint */
@@ -113,11 +220,11 @@ function createJointGizmo(): THREE.Group {
   group.renderOrder = 999;
 
   const makeRing = (axis: 'x' | 'y' | 'z', color: string, rot: [number, number, number]) => {
-    const geo = withComputedNormals(new THREE.TorusGeometry(0.155, 0.009, 8, 24));
+    const geo = withComputedNormals(new THREE.TorusGeometry(0.145, 0.008, 8, 28));
     const mat = new THREE.MeshBasicMaterial({
       color,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.92,
       depthTest: false,
       depthWrite: false,
     });
@@ -128,17 +235,16 @@ function createJointGizmo(): THREE.Group {
     return ring;
   };
 
-  // X (Red) -> YZ plane, Y (Green) -> XZ plane, Z (Blue) -> XY plane
   group.add(makeRing('x', '#EF4444', [0, Math.PI / 2, 0]));
   group.add(makeRing('y', '#22C55E', [Math.PI / 2, 0, 0]));
   group.add(makeRing('z', '#3B82F6', [0, 0, 0]));
 
   const centerDot = new THREE.Mesh(
-    withComputedNormals(new THREE.SphereGeometry(0.022, 12, 10)),
+    withComputedNormals(new THREE.SphereGeometry(0.02, 12, 10)),
     new THREE.MeshBasicMaterial({
       color: '#FBBF24',
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.96,
       depthTest: false,
       depthWrite: false,
     })
@@ -149,7 +255,131 @@ function createJointGizmo(): THREE.Group {
   return group;
 }
 
-/** Recursively dispose geometries, materials, and non-shared textures on a Three.js Object3D */
+/** Visual reference indicator showing exactly where the Key Light comes from in 3D space */
+function createLightSourceIndicator(): {
+  group: THREE.Group;
+  update: (azimuthDeg: number, elevationDeg: number, kelvin: number, intensity: number) => void;
+} {
+  const group = new THREE.Group();
+  group.name = 'KeyLightReferenceIndicator';
+
+  const bulbGroup = new THREE.Group();
+  group.add(bulbGroup);
+
+  const coreMat = new THREE.MeshBasicMaterial({ color: '#FDE68A' });
+  const coreBulb = new THREE.Mesh(withComputedNormals(new THREE.SphereGeometry(0.055, 16, 14)), coreMat);
+  bulbGroup.add(coreBulb);
+
+  const glowMat = new THREE.MeshBasicMaterial({
+    color: '#FDE68A',
+    transparent: true,
+    opacity: 0.16,
+    depthWrite: false,
+  });
+  const glowSphere = new THREE.Mesh(withComputedNormals(new THREE.SphereGeometry(0.095, 16, 14)), glowMat);
+  bulbGroup.add(glowSphere);
+
+  const haloMat = new THREE.MeshBasicMaterial({
+    color: '#FEF3C7',
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+  });
+  const haloRing = new THREE.Mesh(withComputedNormals(new THREE.TorusGeometry(0.09, 0.005, 8, 28)), haloMat);
+  bulbGroup.add(haloRing);
+
+  // Small directional cone pointing from bulb toward target
+  const coneMat = new THREE.MeshBasicMaterial({
+    color: '#FDE68A',
+    transparent: true,
+    opacity: 0.85,
+  });
+  const arrowCone = new THREE.Mesh(withComputedNormals(new THREE.ConeGeometry(0.028, 0.085, 12)), coneMat);
+  group.add(arrowCone);
+
+  // Ray line from light source to torso center (0, 1.12, 0)
+  const rayPositions = new Float32Array([0, 2, 2, 0, 1.12, 0]);
+  const rayGeo = new THREE.BufferGeometry();
+  rayGeo.setAttribute('position', new THREE.BufferAttribute(rayPositions, 3));
+  const rayMat = new THREE.LineBasicMaterial({
+    color: '#FDE68A',
+    transparent: true,
+    opacity: 0.55,
+  });
+  const rayLine = new THREE.Line(rayGeo, rayMat);
+  group.add(rayLine);
+
+  // Vertical elevation drop line to studio floor so 3D azimuth angle is immediately legible
+  const dropPositions = new Float32Array([0, 2, 2, 0, 0.01, 2]);
+  const dropGeo = new THREE.BufferGeometry();
+  dropGeo.setAttribute('position', new THREE.BufferAttribute(dropPositions, 3));
+  const dropMat = new THREE.LineBasicMaterial({
+    color: '#94A3B8',
+    transparent: true,
+    opacity: 0.32,
+  });
+  const dropLine = new THREE.Line(dropGeo, dropMat);
+  group.add(dropLine);
+
+  const floorMarkerMat = new THREE.MeshBasicMaterial({
+    color: '#FDE68A',
+    transparent: true,
+    opacity: 0.5,
+    side: THREE.DoubleSide,
+  });
+  const floorMarker = new THREE.Mesh(new THREE.RingGeometry(0.055, 0.085, 20), floorMarkerMat);
+  floorMarker.rotation.x = -Math.PI / 2;
+  group.add(floorMarker);
+
+  const target = new THREE.Vector3(0, 1.12, 0);
+  const pos = new THREE.Vector3();
+  const dir = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0);
+
+  const update = (azimuthDeg: number, elevationDeg: number, kelvin: number, intensity: number) => {
+    const az = (azimuthDeg * Math.PI) / 180;
+    const el = (elevationDeg * Math.PI) / 180;
+    const radius = 1.42;
+    pos.set(
+      radius * Math.cos(el) * Math.sin(az),
+      Math.max(0.32, Math.min(2.02, target.y + radius * Math.sin(el) - 0.14)),
+      radius * Math.cos(el) * Math.cos(az)
+    );
+
+    bulbGroup.position.copy(pos);
+    bulbGroup.lookAt(target);
+    const scaleBoost = 0.85 + Math.min(1.4, intensity * 0.25);
+    glowSphere.scale.setScalar(scaleBoost);
+
+    dir.subVectors(target, pos).normalize();
+    arrowCone.position.copy(pos).addScaledVector(dir, 0.24);
+    arrowCone.quaternion.setFromUnitVectors(up, dir);
+
+    const rayAttr = rayGeo.getAttribute('position') as THREE.BufferAttribute;
+    rayAttr.setXYZ(0, pos.x, pos.y, pos.z);
+    const endPt = pos.clone().lerp(target, 0.62);
+    rayAttr.setXYZ(1, endPt.x, endPt.y, endPt.z);
+    rayAttr.needsUpdate = true;
+
+    const dropAttr = dropGeo.getAttribute('position') as THREE.BufferAttribute;
+    dropAttr.setXYZ(0, pos.x, pos.y - 0.1, pos.z);
+    dropAttr.setXYZ(1, pos.x, 0.01, pos.z);
+    dropAttr.needsUpdate = true;
+
+    floorMarker.position.set(pos.x, 0.008, pos.z);
+
+    const col = new THREE.Color(kelvinToHex(kelvin));
+    coreMat.color.copy(col);
+    glowMat.color.copy(col);
+    haloMat.color.copy(col);
+    coneMat.color.copy(col);
+    rayMat.color.copy(col);
+    floorMarkerMat.color.copy(col);
+  };
+
+  return { group, update };
+}
+
 function disposeThreeObject(root: THREE.Object3D, protectedTextures?: Set<THREE.Texture>) {
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
@@ -181,23 +411,6 @@ function disposeThreeObject(root: THREE.Object3D, protectedTextures?: Set<THREE.
   });
 }
 
-const JOINT_GROUPS: Array<{ key: string; label: string }> = [
-  { key: 'neck', label: 'Pescoço' },
-  { key: 'spine', label: 'Tronco / Coluna' },
-  { key: 'leftShoulder', label: 'Ombro Esq.' },
-  { key: 'leftElbow', label: 'Cotovelo Esq.' },
-  { key: 'leftWrist', label: 'Pulso Esq.' },
-  { key: 'rightShoulder', label: 'Ombro Dir.' },
-  { key: 'rightElbow', label: 'Cotovelo Dir.' },
-  { key: 'rightWrist', label: 'Pulso Dir.' },
-  { key: 'leftHip', label: 'Quadril Esq.' },
-  { key: 'leftKnee', label: 'Joelho Esq.' },
-  { key: 'leftAnkle', label: 'Tornozelo Esq.' },
-  { key: 'rightHip', label: 'Quadril Dir.' },
-  { key: 'rightKnee', label: 'Joelho Dir.' },
-  { key: 'rightAnkle', label: 'Tornozelo Dir.' },
-];
-
 function tagMesh(mesh: THREE.Object3D, modelId: string, jointKey: string, partName: string): THREE.Object3D {
   mesh.userData = {
     isMannequinPart: true,
@@ -208,7 +421,7 @@ function tagMesh(mesh: THREE.Object3D, modelId: string, jointKey: string, partNa
   return mesh;
 }
 
-// Cached procedural micro-grain bump map & soft radial contact shadow texture (zero external files)
+// Cached procedural micro-grain bump map & soft radial contact shadow texture
 let cachedClayBumpTexture: THREE.CanvasTexture | null = null;
 function getClayBumpTexture(): THREE.CanvasTexture {
   if (cachedClayBumpTexture) return cachedClayBumpTexture;
@@ -222,7 +435,7 @@ function getClayBumpTexture(): THREE.CanvasTexture {
     let seed = 1337;
     for (let i = 0; i < img.data.length; i += 4) {
       seed = (seed * 16807) % 2147483647;
-      const v = 120 + (seed % 18);
+      const v = 122 + (seed % 14);
       img.data[i] = v;
       img.data[i + 1] = v;
       img.data[i + 2] = v;
@@ -260,16 +473,6 @@ function getContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function makeSculptedLathe(
-  profile: Array<[number, number]>,
-  segments: number
-): THREE.LatheGeometry {
-  const pts = profile.map(([r, y]) => new THREE.Vector2(Math.max(0.0005, r), y));
-  const geo = new THREE.LatheGeometry(pts, segments);
-  geo.computeVertexNormals();
-  return geo;
-}
-
 function disposeSharedTextures() {
   if (cachedClayBumpTexture) {
     cachedClayBumpTexture.dispose();
@@ -281,47 +484,72 @@ function disposeSharedTextures() {
   }
 }
 
+/**
+ * Fluid Stylized Human Studio Mannequin (~1.80m tall, zero breasts).
+ * Uses asymmetric anatomical lofting, integrated sculpted head/nose/jaw planes,
+ * S-curved torso/spine/calves, and luminance-adaptive #5B0000 oxblood studio clay shading.
+ */
 function buildMannequinObject(inst: Scene3DModelInstance): THREE.Group {
   const root = new THREE.Group();
   root.userData = { modelId: inst.id };
-  const mass = inst.mass || { torso: 1, shoulders: 1, arms: 1, legs: 1, hips: 1, head: 1 };
+  const deform = resolveMannequinDeform(inst);
+  const segScales = getEffectiveSegmentScales(deform);
+  const basePelvisY = computePelvisYForDeform(deform);
+  const showFacePoints = inst.showFacePoints !== false;
   const joints = inst.joints || MANNEQUIN_BODY_PRESETS.neutro;
-  const segs = 14;
+  const segs = 28;
   const clayBump = getClayBumpTexture();
 
-  // 3-step cel-shading gradient map for stylized Body-kun MeshToonMaterial
-  const toonGrad = (() => {
-    const data = new Uint8Array([95, 185, 255]);
-    const tex = new THREE.DataTexture(data, 3, 1, THREE.RedFormat);
-    tex.minFilter = THREE.NearestFilter;
-    tex.magFilter = THREE.NearestFilter;
-    tex.needsUpdate = true;
-    return tex;
-  })();
+  // Default oxblood red (#5B0000) unless user explicitly picks another clay color
+  const rawUpper = (inst.color || '').toUpperCase();
+  const isLegacyAutoDefault =
+    !inst.color ||
+    rawUpper === '#D8C7B6' ||
+    rawUpper === '#ECE6DC' ||
+    rawUpper === '#EAE4DA' ||
+    rawUpper === '#DFD7C8';
+  const bodyColor = isLegacyAutoDefault ? DEFAULT_MANNEQUIN_COLOR : inst.color;
 
-  // Warm ivory stylized cel-shaded clay material (MeshToonMaterial)
-  const mat = new THREE.MeshToonMaterial({
-    color: inst.color || '#F6EFE6',
-    gradientMap: toonGrad,
+  const baseColorObj = new THREE.Color(bodyColor);
+  const luminance =
+    0.2126 * baseColorObj.r + 0.7152 * baseColorObj.g + 0.0722 * baseColorObj.b;
+  const isDarkClay = luminance < 0.24;
+
+  // True rich oxblood clay shading (#5B0000) without bright white/pink sheen washout
+  const mat = new THREE.MeshStandardMaterial({
+    color: bodyColor,
+    roughness: isDarkClay ? 0.56 : 0.68,
+    metalness: isDarkClay ? 0.03 : 0.02,
+    envMapIntensity: isDarkClay ? 0.42 : 0.9,
     bumpMap: clayBump,
-    bumpScale: 0.0012,
+    bumpScale: 0.00035,
   });
 
-  // Soft pastel lavender-rose ball joints for friendly articulated mannequin look
-  const jointMat = new THREE.MeshToonMaterial({
-    color: '#D8B4FE',
-    gradientMap: toonGrad,
+  // Subtle tonal internal cores & hairline articulated seams derived from the active clay color
+  const jointColor = isDarkClay
+    ? baseColorObj.clone().multiplyScalar(0.72)
+    : baseColorObj.clone().multiplyScalar(0.9);
+  const seamColor = isDarkClay
+    ? baseColorObj.clone().multiplyScalar(0.42)
+    : baseColorObj.clone().multiplyScalar(0.75);
+
+  const jointMat = new THREE.MeshStandardMaterial({
+    color: jointColor,
+    roughness: 0.58,
+    metalness: 0.04,
   });
 
-  // Soft anatomical reference seam/plane material
-  const accentMat = new THREE.MeshToonMaterial({
-    color: '#A78BFA',
-    gradientMap: toonGrad,
+  const seamMat = new THREE.MeshStandardMaterial({
+    color: seamColor,
+    roughness: 0.55,
+    metalness: 0.05,
   });
 
-  const faceSeamMat = new THREE.MeshToonMaterial({
-    color: '#C4B5FD',
-    gradientMap: toonGrad,
+  // Crisp delicate studio landmark points (ivory on dark #5B0000, dark ink on light clay)
+  const facePointMat = new THREE.MeshStandardMaterial({
+    color: isDarkClay ? '#EDE4DA' : '#2B313B',
+    roughness: 0.36,
+    metalness: 0.06,
   });
 
   const applyJoint = (obj: THREE.Object3D, key: string) => {
@@ -330,116 +558,105 @@ function buildMannequinObject(inst: Scene3DModelInstance): THREE.Group {
     obj.userData = { isJointPivot: true, modelId: inst.id, jointKey: key };
   };
 
-  // Pelvis anchor at hip height so soles rest flush on y = 0.00m
+  // Pelvis anchor dynamically grounded so soles rest flush on y = 0.000m regardless of leg deformation
   const pelvisPivot = new THREE.Group();
-  pelvisPivot.position.set(0, 0.943, 0);
+  pelvisPivot.position.set(0, basePelvisY, 0);
+  pelvisPivot.userData = { isPelvisRoot: true, modelId: inst.id, basePelvisY };
   root.add(pelvisPivot);
 
-  // Sculpted iliac pelvis bowl
-  const pelvisGeo = makeSculptedLathe(
+  const torsoW = deform.torsoWidth;
+  const torsoLen = segScales.torsoLength;
+  const waistW = deform.waist;
+  const shouldersW = deform.shoulders;
+  const hipsW = deform.hips;
+  const armsW = deform.armsThickness;
+  const armsLen = segScales.armLength;
+  const legsW = deform.legsThickness;
+  const legsLen = segScales.legLength;
+
+  // Fluid human pelvis with natural iliac crest, gentle lower abdomen, and sculpted gluteal curve
+  const pelvisGeo = makeAnatomicalLoft(
     [
-      [0.01, -0.09],
-      [0.075 * mass.hips, -0.075],
-      [0.135 * mass.hips, -0.02],
-      [0.148 * mass.hips, 0.045],
-      [0.122 * mass.torso, 0.09],
-      [0.01, 0.095],
+      { y: -0.098, rx: 0.004, rzFront: 0.004, rzBack: 0.004, cz: -0.003 },
+      { y: -0.084, rx: 0.054 * hipsW, rzFront: 0.05, rzBack: 0.058, cz: -0.005 },
+      { y: -0.056, rx: 0.1 * hipsW, rzFront: 0.066, rzBack: 0.086, cz: -0.006, centerGroove: 0.04 },
+      { y: -0.02, rx: 0.121 * hipsW, rzFront: 0.071, rzBack: 0.095, cz: -0.006, centerGroove: 0.05, squareness: 0.04 },
+      { y: 0.018, rx: 0.122 * hipsW, rzFront: 0.07, rzBack: 0.086, cz: -0.002, centerGroove: 0.04, squareness: 0.05 },
+      { y: 0.05, rx: 0.111 * hipsW, rzFront: 0.067, rzBack: 0.075, cz: 0.001, centerGroove: 0.04 },
+      { y: 0.075, rx: 0.098 * waistW, rzFront: 0.063, rzBack: 0.066, cz: 0.003, centerGroove: 0.03 },
+      { y: 0.079, rx: 0.094 * waistW, rzFront: 0.06, rzBack: 0.063, cz: 0.003 },
+      { y: 0.082, rx: 0.004, rzFront: 0.004, rzBack: 0.004, cz: 0.003 },
     ],
     segs
   );
   const pelvisMesh = new THREE.Mesh(pelvisGeo, mat);
-  pelvisMesh.scale.set(1.06, 1, 0.78);
-  tagMesh(pelvisMesh, inst.id, 'spine', 'Base / Pélvis');
+  tagMesh(pelvisMesh, inst.id, 'spine', 'Pélvis');
   pelvisPivot.add(pelvisMesh);
 
-  // Pelvis belt seam accent
-  const beltRing = new THREE.Mesh(
-    new THREE.TorusGeometry(0.128 * mass.hips, 0.007, 10, segs),
-    accentMat
+  // Razor-thin waist articulation seam following the natural waist contour
+  const waistSeam = new THREE.Mesh(
+    withComputedNormals(new THREE.TorusGeometry(0.097 * waistW, 0.001, 8, segs)),
+    seamMat
   );
-  beltRing.rotation.x = Math.PI / 2;
-  beltRing.scale.set(1.06, 0.78, 1);
-  beltRing.position.set(0, 0.068, 0);
-  tagMesh(beltRing, inst.id, 'spine', 'Linha da Cintura');
-  pelvisPivot.add(beltRing);
+  waistSeam.rotation.x = Math.PI / 2;
+  waistSeam.scale.set(1.0, 0.66, 1);
+  waistSeam.position.set(0, 0.078, 0.003);
+  tagMesh(waistSeam, inst.id, 'spine', 'Cintura');
+  pelvisPivot.add(waistSeam);
 
-  // Spine -> Sculpted Ribcage -> Clavicles -> Neck -> Loomis Head
+  // Spine -> Natural S-Curve Neutral Torso (completely flat front, zero breasts) -> Neck -> Sculpted Head
   const spineGroup = new THREE.Group();
-  spineGroup.position.set(0, 0.085, 0);
+  spineGroup.position.set(0, 0.078, 0);
   applyJoint(spineGroup, 'spine');
   pelvisPivot.add(spineGroup);
 
-  const waistSphere = new THREE.Mesh(
-    withComputedNormals(new THREE.SphereGeometry(0.082 * mass.torso, 14, 12)),
+  // Subtle internal waist ball prevents visible gaps during extreme torso twists/bends
+  const waistCoreSphere = new THREE.Mesh(
+    withComputedNormals(new THREE.SphereGeometry(0.056 * waistW, 16, 12)),
     jointMat
   );
-  waistSphere.scale.set(1.05, 0.85, 0.86);
-  tagMesh(waistSphere, inst.id, 'spine', 'Coluna / Cintura');
-  spineGroup.add(waistSphere);
+  waistCoreSphere.scale.set(1.0, 0.72, 0.64);
+  tagMesh(waistCoreSphere, inst.id, 'spine', 'Lombar / Cintura');
+  spineGroup.add(waistCoreSphere);
 
-  // Sculpted ribcage & torso profile
-  const torsoGeo = makeSculptedLathe(
+  // Sleek organic human ribcage & torso S-curve (graceful taper, flat neutral chest without breasts)
+  const ribMidW = waistW * 0.44 + torsoW * 0.56;
+  const chestTopW = torsoW * 0.45 + shouldersW * 0.55;
+  const torsoGeo = makeAnatomicalLoft(
     [
-      [0.01, 0.02],
-      [0.112 * mass.torso, 0.04],
-      [0.122 * mass.torso, 0.11],
-      [0.158 * mass.torso, 0.21],
-      [0.194 * mass.shoulders, 0.32],
-      [0.172 * mass.shoulders, 0.4],
-      [0.088 * mass.torso, 0.44],
-      [0.01, 0.445],
+      { y: -0.005, rx: 0.004, rzFront: 0.004, rzBack: 0.004, cz: 0.003 },
+      { y: -0.002, rx: 0.093 * waistW, rzFront: 0.059, rzBack: 0.062, cz: 0.003 },
+      { y: 0.004, rx: 0.097 * waistW, rzFront: 0.063, rzBack: 0.066, cz: 0.003, centerGroove: 0.03 },
+      { y: 0.056 * torsoLen, rx: 0.095 * waistW, rzFront: 0.063, rzBack: 0.065, cz: 0.009, centerGroove: 0.04 },
+      { y: 0.128 * torsoLen, rx: 0.105 * ribMidW, rzFront: 0.071, rzBack: 0.075, cz: 0.008, centerGroove: 0.05, squareness: 0.05 },
+      { y: 0.212 * torsoLen, rx: 0.12 * ribMidW, rzFront: 0.076, rzBack: 0.084, cz: 0.002, centerGroove: 0.06, squareness: 0.08 },
+      { y: 0.295 * torsoLen, rx: 0.137 * chestTopW, rzFront: 0.078, rzBack: 0.09, cz: -0.003, centerGroove: 0.06, squareness: 0.1 },
+      { y: 0.348 * torsoLen, rx: 0.143 * shouldersW, rzFront: 0.072, rzBack: 0.082, cz: -0.005, centerGroove: 0.05, squareness: 0.09 },
+      { y: 0.384 * torsoLen, rx: 0.118 * shouldersW, rzFront: 0.064, rzBack: 0.073, cz: -0.006, centerGroove: 0.03 },
+      { y: 0.412 * torsoLen, rx: 0.08 * shouldersW, rzFront: 0.056, rzBack: 0.061, cz: -0.005 },
+      { y: 0.432 * torsoLen, rx: 0.053 * torsoW, rzFront: 0.048, rzBack: 0.051, cz: -0.004 },
+      { y: 0.44 * torsoLen, rx: 0.004, rzFront: 0.004, rzBack: 0.004, cz: -0.004 },
     ],
     segs
   );
   const chestMesh = new THREE.Mesh(torsoGeo, mat);
-  chestMesh.scale.set(1.06, 1, 0.74);
-  tagMesh(chestMesh, inst.id, 'spine', 'Tórax / Tronco');
+  tagMesh(chestMesh, inst.id, 'spine', 'Tórax');
   spineGroup.add(chestMesh);
 
-  // Sculpted pectoral plates (left & right contoured volume)
-  [-1, 1].forEach((side) => {
-    const pec = new THREE.Mesh(
-      withComputedNormals(new THREE.SphereGeometry(0.082 * mass.shoulders, 14, 12)),
-      mat
-    );
-    pec.scale.set(1.06, 0.72, 0.48);
-    pec.position.set(side * 0.078 * mass.shoulders, 0.305, 0.088 * mass.torso);
-    tagMesh(pec, inst.id, 'spine', 'Peitoral');
-    spineGroup.add(pec);
-  });
-
-  // Sternum & clavicle orientation markers (clean sculptor reference lines)
-  const sternum = new THREE.Mesh(
-    withComputedNormals(new THREE.CapsuleGeometry(0.008, 0.2, 4, 12)),
-    accentMat
-  );
-  sternum.position.set(0, 0.27, 0.128 * mass.torso);
-  tagMesh(sternum, inst.id, 'spine', 'Eixo Esterno');
-  spineGroup.add(sternum);
-
-  [-1, 1].forEach((side) => {
-    const clavicle = new THREE.Mesh(
-      withComputedNormals(new THREE.CapsuleGeometry(0.011, 0.145 * mass.shoulders, 4, 12)),
-      accentMat
-    );
-    clavicle.position.set(side * 0.095 * mass.shoulders, 0.405, 0.055 * mass.torso);
-    clavicle.rotation.set(0.12, side * -0.22, Math.PI / 2 - side * 0.12);
-    tagMesh(clavicle, inst.id, 'spine', 'Clavícula');
-    spineGroup.add(clavicle);
-  });
-
-  // Neck & Loomis Anatomical Head
+  // Organic S-curved human neck tapering seamlessly UP INSIDE the skull base (zero protruding neck shelf)
   const neckGroup = new THREE.Group();
-  neckGroup.position.set(0, 0.445, 0);
+  neckGroup.position.set(0, 0.425 * torsoLen, 0);
   applyJoint(neckGroup, 'neck');
   spineGroup.add(neckGroup);
 
-  const neckGeo = makeSculptedLathe(
+  const neckGeo = makeAnatomicalLoft(
     [
-      [0.062, -0.01],
-      [0.052, 0.03],
-      [0.046, 0.08],
-      [0.049, 0.115],
+      { y: -0.02, rx: 0.06, rzFront: 0.054, rzBack: 0.055, cz: -0.004 },
+      { y: 0.006, rx: 0.049, rzFront: 0.045, rzBack: 0.047, cz: -0.002 },
+      { y: 0.034, rx: 0.041, rzFront: 0.041, rzBack: 0.043, cz: 0.001 },
+      { y: 0.062, rx: 0.0385, rzFront: 0.04, rzBack: 0.042, cz: 0.003 },
+      { y: 0.086, rx: 0.032, rzFront: 0.034, rzBack: 0.036, cz: 0.003 },
+      { y: 0.1, rx: 0.004, rzFront: 0.004, rzBack: 0.004, cz: 0.003 },
     ],
     segs
   );
@@ -447,90 +664,89 @@ function buildMannequinObject(inst: Scene3DModelInstance): THREE.Group {
   tagMesh(neckMesh, inst.id, 'neck', 'Pescoço');
   neckGroup.add(neckMesh);
 
-  const neckCollar = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.006, 8, segs), jointMat);
-  neckCollar.rotation.x = Math.PI / 2;
-  neckCollar.position.set(0, 0.015, 0);
-  tagMesh(neckCollar, inst.id, 'neck', 'Base do Pescoço');
-  neckGroup.add(neckCollar);
-
-  // Sculpted Loomis Cranium + Smooth Tapered Jawline & Rounded Chin
-  const headGeo = makeSculptedLathe(
-    [
-      [0.004, -0.114 * mass.head],
-      [0.032 * mass.head, -0.106 * mass.head],
-      [0.064 * mass.head, -0.064 * mass.head],
-      [0.09 * mass.head, -0.01 * mass.head],
-      [0.102 * mass.head, 0.046 * mass.head],
-      [0.095 * mass.head, 0.096 * mass.head],
-      [0.066 * mass.head, 0.128 * mass.head],
-      [0.004, 0.138 * mass.head],
-    ],
-    segs
+  const neckSeam = new THREE.Mesh(
+    withComputedNormals(new THREE.TorusGeometry(0.048, 0.001, 8, segs)),
+    seamMat
   );
+  neckSeam.rotation.x = Math.PI / 2;
+  neckSeam.scale.set(1.0, 0.96, 1);
+  neckSeam.position.set(0, 0.006, -0.002);
+  tagMesh(neckSeam, inst.id, 'neck', 'Base do Pescoço');
+  neckGroup.add(neckSeam);
+
+  const headX = segScales.headX;
+  const headY = segScales.headY;
+  const headZ = segScales.headZ;
+  const headAvg = (headX + headY + headZ) / 3;
+  const lm = computeHeadFacialLandmarks(headX, headY, headZ);
+
+  // Seamless sculpted stylized human head with cranium, orbital brow planes, cheekbones, nose ridge, and jawline
+  const headGeo = makeSculptedHumanHeadGeo(34, 28);
   const headMesh = new THREE.Mesh(headGeo, mat);
-  headMesh.scale.set(0.86, 1.0, 1.06);
-  headMesh.position.set(0, 0.214, 0.008);
+  headMesh.scale.set(headX, headY, headZ);
+  headMesh.position.set(0, lm.headCenterY, 0.006);
   tagMesh(headMesh, inst.id, 'neck', 'Cabeça');
   neckGroup.add(headMesh);
 
-  // Smooth sculpted lower-face jaw & chin taper (no flat cylinder step)
-  const jawGeo = makeSculptedLathe(
-    [
-      [0.004, -0.048 * mass.head],
-      [0.028 * mass.head, -0.042 * mass.head],
-      [0.052 * mass.head, -0.012 * mass.head],
-      [0.066 * mass.head, 0.022 * mass.head],
-      [0.058 * mass.head, 0.046 * mass.head],
-      [0.004, 0.05 * mass.head],
-    ],
-    segs
-  );
-  const jawWedge = new THREE.Mesh(jawGeo, mat);
-  jawWedge.scale.set(0.9, 1.04, 0.92);
-  jawWedge.position.set(0, 0.148, 0.028 * mass.head);
-  jawWedge.rotation.x = 0.08;
-  tagMesh(jawWedge, inst.id, 'neck', 'Maxilar / Queixo');
-  neckGroup.add(jawWedge);
+  // Delicate facial landmark points: Left Eye, Right Eye, Nose, and Mouth (flush on sculpted face)
+  if (showFacePoints) {
+    const leftEyePoint = new THREE.Mesh(
+      withComputedNormals(new THREE.SphereGeometry(lm.pointRadius * 1.08, 14, 12)),
+      facePointMat
+    );
+    leftEyePoint.scale.set(1.0, 1.0, 0.62);
+    leftEyePoint.position.set(...lm.leftEyePos);
+    tagMesh(leftEyePoint, inst.id, 'neck', 'Olho Esquerdo');
+    neckGroup.add(leftEyePoint);
 
-  // Subtle Loomis brow arc + centerline + sculpted nose bridge + ear contours
-  const browBar = new THREE.Mesh(
-    withComputedNormals(new THREE.TorusGeometry(0.089 * mass.head, 0.0022 * mass.head, 8, 18, Math.PI * 0.66)),
-    faceSeamMat
-  );
-  browBar.position.set(0, 0.226, 0.014);
-  browBar.rotation.set(Math.PI / 2, 0, Math.PI * 0.17);
-  tagMesh(browBar, inst.id, 'neck', 'Linha dos Olhos / Face');
-  neckGroup.add(browBar);
+    const rightEyePoint = new THREE.Mesh(
+      withComputedNormals(new THREE.SphereGeometry(lm.pointRadius * 1.08, 14, 12)),
+      facePointMat
+    );
+    rightEyePoint.scale.set(1.0, 1.0, 0.62);
+    rightEyePoint.position.set(...lm.rightEyePos);
+    tagMesh(rightEyePoint, inst.id, 'neck', 'Olho Direito');
+    neckGroup.add(rightEyePoint);
 
-  const faceAxis = new THREE.Mesh(
-    withComputedNormals(new THREE.CapsuleGeometry(0.002 * mass.head, 0.14 * mass.head, 4, 8)),
-    faceSeamMat
-  );
-  faceAxis.position.set(0, 0.205, 0.098 * mass.head);
-  tagMesh(faceAxis, inst.id, 'neck', 'Eixo Facial Central');
-  neckGroup.add(faceAxis);
+    const nosePoint = new THREE.Mesh(
+      withComputedNormals(new THREE.SphereGeometry(lm.pointRadius * 0.88, 12, 10)),
+      facePointMat
+    );
+    nosePoint.scale.set(1.0, 1.0, 0.7);
+    nosePoint.position.set(...lm.nosePointPos);
+    tagMesh(nosePoint, inst.id, 'neck', 'Ponto do Nariz');
+    neckGroup.add(nosePoint);
 
-  const noseRidge = new THREE.Mesh(
-    withComputedNormals(new THREE.ConeGeometry(0.012 * mass.head, 0.042 * mass.head, 6)),
+    const mouthPoint = new THREE.Mesh(
+      withComputedNormals(new THREE.SphereGeometry(lm.pointRadius * 0.94, 12, 10)),
+      facePointMat
+    );
+    mouthPoint.scale.set(1.25, 0.8, 0.65);
+    mouthPoint.position.set(...lm.mouthPointPos);
+    tagMesh(mouthPoint, inst.id, 'neck', 'Ponto da Boca');
+    neckGroup.add(mouthPoint);
+  }
+
+  // Subtle sculpted stylized human ears
+  const leftEar = new THREE.Mesh(
+    withComputedNormals(new THREE.SphereGeometry(0.013 * headAvg, 12, 10)),
     mat
   );
-  noseRidge.position.set(0, 0.198, 0.102 * mass.head);
-  noseRidge.rotation.set(0.28, Math.PI / 4, 0);
-  tagMesh(noseRidge, inst.id, 'neck', 'Nariz / Direção Facial');
-  neckGroup.add(noseRidge);
+  leftEar.scale.set(0.32, 1.18, 0.62);
+  leftEar.position.set(...lm.earLeftPos);
+  tagMesh(leftEar, inst.id, 'neck', 'Orelha');
+  neckGroup.add(leftEar);
 
-  [-1, 1].forEach((side) => {
-    const ear = new THREE.Mesh(
-      withComputedNormals(new THREE.SphereGeometry(0.022 * mass.head, 12, 10)),
-      mat
-    );
-    ear.scale.set(0.42, 1.18, 0.72);
-    ear.position.set(side * 0.084 * mass.head, 0.208, -0.004);
-    tagMesh(ear, inst.id, 'neck', 'Plano Temporal / Orelha');
-    neckGroup.add(ear);
-  });
+  const rightEar = new THREE.Mesh(
+    withComputedNormals(new THREE.SphereGeometry(0.013 * headAvg, 12, 10)),
+    mat
+  );
+  rightEar.scale.set(0.32, 1.18, 0.62);
+  rightEar.position.set(...lm.earRightPos);
+  tagMesh(rightEar, inst.id, 'neck', 'Orelha');
+  neckGroup.add(rightEar);
 
-  // Build Arms with Sculpted Deltoid/Bicep/Forearm + Detailed 5-Finger Articulated Hands
+  // Fluid Stylized Human Arms with deltoid-bicep-forearm contours and articulated hands
   const buildArm = (side: 'left' | 'right') => {
     const sign = side === 'left' ? 1 : -1;
     const shoulderKey = side === 'left' ? 'leftShoulder' : 'rightShoulder';
@@ -540,51 +756,77 @@ function buildMannequinObject(inst: Scene3DModelInstance): THREE.Group {
     const fingers = side === 'left' ? inst.leftFingers : inst.rightFingers;
 
     const shoulderPivot = new THREE.Group();
-    shoulderPivot.position.set(sign * 0.196 * mass.shoulders, 0.372, 0);
+    shoulderPivot.position.set(sign * 0.138 * shouldersW, 0.344 * torsoLen, -0.004);
     applyJoint(shoulderPivot, shoulderKey);
     spineGroup.add(shoulderPivot);
 
-    const shoulderSphere = new THREE.Mesh(
-      withComputedNormals(new THREE.SphereGeometry(0.052 * mass.arms, 14, 12)),
-      jointMat
+    // Flush anatomical shoulder deltoid cap matching body color
+    const shoulderCap = new THREE.Mesh(
+      withComputedNormals(new THREE.SphereGeometry(0.036 * armsW, 18, 14)),
+      mat
     );
-    tagMesh(shoulderSphere, inst.id, shoulderKey, `Ombro ${sideLabel}`);
-    shoulderPivot.add(shoulderSphere);
+    shoulderCap.scale.set(0.92, 0.94, 0.92);
+    shoulderCap.position.set(sign * 0.005, -0.002, 0);
+    tagMesh(shoulderCap, inst.id, shoulderKey, `Ombro ${sideLabel}`);
+    shoulderPivot.add(shoulderCap);
 
-    // Sculpted deltoid + bicep/tricep profile
-    const upperArmGeo = makeSculptedLathe(
+    const shoulderSeam = new THREE.Mesh(
+      withComputedNormals(new THREE.TorusGeometry(0.0345 * armsW, 0.001, 8, segs)),
+      seamMat
+    );
+    shoulderSeam.rotation.y = Math.PI / 2;
+    shoulderSeam.rotation.z = -sign * 0.18;
+    shoulderSeam.position.set(-sign * 0.001, -0.002, 0);
+    tagMesh(shoulderSeam, inst.id, shoulderKey, `Ombro ${sideLabel}`);
+    shoulderPivot.add(shoulderSeam);
+
+    // Fluid human upper arm: deltoid swell -> bicep/tricep curve -> sleek elbow taper
+    const upperArmGeo = makeAnatomicalLoft(
       [
-        [0.035 * mass.arms, -0.27],
-        [0.04 * mass.arms, -0.2],
-        [0.05 * mass.arms, -0.11],
-        [0.058 * mass.arms, -0.04],
-        [0.044 * mass.arms, 0.0],
+        { y: -0.296 * armsLen, rx: 0.0245 * armsW, rzFront: 0.024 * armsW, rzBack: 0.024 * armsW },
+        { y: -0.24 * armsLen, rx: 0.0275 * armsW, rzFront: 0.028 * armsW, rzBack: 0.029 * armsW, cz: 0.001 },
+        { y: -0.155 * armsLen, rx: 0.032 * armsW, rzFront: 0.034 * armsW, rzBack: 0.035 * armsW, cz: 0.002 },
+        { y: -0.075 * armsLen, rx: 0.036 * armsW, rzFront: 0.037 * armsW, rzBack: 0.036 * armsW, cz: 0.001 },
+        { y: -0.02 * armsLen, rx: 0.0375 * armsW, rzFront: 0.036 * armsW, rzBack: 0.036 * armsW },
+        { y: 0.003, rx: 0.032 * armsW, rzFront: 0.031 * armsW, rzBack: 0.031 * armsW },
       ],
       segs
     );
     const upperArm = new THREE.Mesh(upperArmGeo, mat);
+    upperArm.position.set(sign * 0.005, 0, 0);
     tagMesh(upperArm, inst.id, shoulderKey, `Braço ${sideLabel}`);
     shoulderPivot.add(upperArm);
 
     const elbowPivot = new THREE.Group();
-    elbowPivot.position.set(0, -0.28, 0);
+    elbowPivot.position.set(sign * 0.005, -0.295 * armsLen, 0);
     applyJoint(elbowPivot, elbowKey);
     shoulderPivot.add(elbowPivot);
 
+    // Smooth matching-color elbow joint with delicate cut line
     const elbowSphere = new THREE.Mesh(
-      withComputedNormals(new THREE.SphereGeometry(0.043 * mass.arms, 14, 12)),
-      jointMat
+      withComputedNormals(new THREE.SphereGeometry(0.0255 * armsW, 16, 12)),
+      mat
     );
     tagMesh(elbowSphere, inst.id, elbowKey, `Cotovelo ${sideLabel}`);
     elbowPivot.add(elbowSphere);
 
-    // Sculpted forearm taper (brachioradialis -> slender wrist)
-    const forearmGeo = makeSculptedLathe(
+    const elbowSeam = new THREE.Mesh(
+      withComputedNormals(new THREE.TorusGeometry(0.0255 * armsW, 0.0009, 8, 20)),
+      seamMat
+    );
+    elbowSeam.rotation.x = Math.PI / 2;
+    tagMesh(elbowSeam, inst.id, elbowKey, `Cotovelo ${sideLabel}`);
+    elbowPivot.add(elbowSeam);
+
+    // Anatomical forearm: brachioradialis muscle flare tapering into slender oval wrist
+    const forearmGeo = makeAnatomicalLoft(
       [
-        [0.028 * mass.arms, -0.25],
-        [0.033 * mass.arms, -0.17],
-        [0.044 * mass.arms, -0.07],
-        [0.039 * mass.arms, -0.01],
+        { y: -0.265 * armsLen, rx: 0.0175 * armsW, rzFront: 0.019 * armsW, rzBack: 0.019 * armsW },
+        { y: -0.21 * armsLen, rx: 0.0205 * armsW, rzFront: 0.022 * armsW, rzBack: 0.022 * armsW },
+        { y: -0.125 * armsLen, rx: 0.0265 * armsW, rzFront: 0.0285 * armsW, rzBack: 0.029 * armsW, cz: 0.002 },
+        { y: -0.055 * armsLen, rx: 0.029 * armsW, rzFront: 0.0315 * armsW, rzBack: 0.031 * armsW, cz: 0.002 },
+        { y: -0.015 * armsLen, rx: 0.0265 * armsW, rzFront: 0.0275 * armsW, rzBack: 0.0275 * armsW },
+        { y: 0.002, rx: 0.0235 * armsW, rzFront: 0.024 * armsW, rzBack: 0.024 * armsW },
       ],
       segs
     );
@@ -593,40 +835,56 @@ function buildMannequinObject(inst: Scene3DModelInstance): THREE.Group {
     elbowPivot.add(forearm);
 
     const wristPivot = new THREE.Group();
-    wristPivot.position.set(0, -0.26, 0);
+    wristPivot.position.set(0, -0.265 * armsLen, 0);
     applyJoint(wristPivot, wristKey);
     elbowPivot.add(wristPivot);
 
     const wristSphere = new THREE.Mesh(
-      withComputedNormals(new THREE.SphereGeometry(0.029 * mass.arms, 12, 10)),
-      jointMat
+      withComputedNormals(new THREE.SphereGeometry(0.0175 * armsW, 14, 10)),
+      mat
     );
+    wristSphere.scale.set(0.95, 1, 1.08);
     tagMesh(wristSphere, inst.id, wristKey, `Punho ${sideLabel}`);
     wristPivot.add(wristSphere);
 
-    // Contoured Palm
-    const palm = new THREE.Mesh(withComputedNormals(new THREE.SphereGeometry(0.04, 12, 10)), mat);
-    palm.scale.set(0.36, 1.05, 0.92);
-    palm.position.set(0, -0.042, 0);
+    const wristSeam = new THREE.Mesh(
+      withComputedNormals(new THREE.TorusGeometry(0.0185 * armsW, 0.0009, 8, 18)),
+      seamMat
+    );
+    wristSeam.rotation.x = Math.PI / 2;
+    wristSeam.scale.set(0.95, 1.08, 1);
+    wristPivot.add(wristSeam);
+
+    // Sculpted anatomical mannequin palm (wider across knuckles, thinner palm thickness)
+    const palmGeo = makeAnatomicalLoft(
+      [
+        { y: -0.078, rx: 0.004, rzFront: 0.004, rzBack: 0.004 },
+        { y: -0.072, rx: 0.0095, rzFront: 0.028, rzBack: 0.027, squareness: 0.14 },
+        { y: -0.044, rx: 0.0115, rzFront: 0.031, rzBack: 0.029, squareness: 0.12 },
+        { y: -0.018, rx: 0.0125, rzFront: 0.026, rzBack: 0.023 },
+        { y: 0.0, rx: 0.0155 * armsW, rzFront: 0.019 * armsW, rzBack: 0.019 * armsW },
+      ],
+      18
+    );
+    const palm = new THREE.Mesh(palmGeo, mat);
     tagMesh(palm, inst.id, wristKey, `Mão ${sideLabel}`);
     wristPivot.add(palm);
 
-    // 5 articulated fingers (proximal + distal phalanx curl)
+    // 5 graceful articulated fingers matching the reference mannequin hands
     const fingerSpecs: Array<{
       key: keyof MannequinFingerCurl;
       offset: [number, number, number];
       len: number;
       isThumb?: boolean;
     }> = [
-      { key: 'polegar', offset: [0, -0.022, 0.036], len: 0.032, isThumb: true },
-      { key: 'indicador', offset: [0, -0.078, 0.023], len: 0.044 },
-      { key: 'medio', offset: [0, -0.082, 0.008], len: 0.049 },
-      { key: 'anelar', offset: [0, -0.078, -0.009], len: 0.044 },
-      { key: 'minimo', offset: [0, -0.074, -0.024], len: 0.035 },
+      { key: 'polegar', offset: [0, -0.021, 0.028], len: 0.03, isThumb: true },
+      { key: 'indicador', offset: [0, -0.073, 0.019], len: 0.043 },
+      { key: 'medio', offset: [0, -0.076, 0.006], len: 0.047 },
+      { key: 'anelar', offset: [0, -0.073, -0.007], len: 0.042 },
+      { key: 'minimo', offset: [0, -0.067, -0.019], len: 0.033 },
     ];
 
     fingerSpecs.forEach((f) => {
-      // Strictly clamp curl angle [0..105] so fingers curl exclusively inward into the palm
       const rawCurl = fingers?.[f.key] ?? 15;
       const curlDeg = Math.max(0, Math.min(f.isThumb ? 95 : 105, rawCurl));
       const curlRad = (curlDeg * Math.PI) / 180;
@@ -634,15 +892,16 @@ function buildMannequinObject(inst: Scene3DModelInstance): THREE.Group {
       const basePivot = new THREE.Group();
       basePivot.position.set(f.offset[0], f.offset[1], f.offset[2]);
       if (f.isThumb) {
-        // Thumb opposes inward across the palm (-Z) and flexes toward palm center (-sign * Z)
         basePivot.rotation.set(0.24 + curlRad * 0.42, 0, -sign * (0.28 + curlRad * 0.58));
       } else {
-        // Four fingers flex exclusively inward toward the inner palm
         basePivot.rotation.set(0, 0, -sign * curlRad * 0.88);
       }
       wristPivot.add(basePivot);
 
-      const seg1 = new THREE.Mesh(withComputedNormals(new THREE.CapsuleGeometry(0.0064, f.len * 0.42, 4, 8)), mat);
+      const seg1 = new THREE.Mesh(
+        withComputedNormals(new THREE.CapsuleGeometry(0.0045, f.len * 0.42, 4, 8)),
+        mat
+      );
       seg1.position.set(0, -f.len * 0.28, 0);
       tagMesh(seg1, inst.id, wristKey, `Dedo ${f.key} (${sideLabel})`);
       basePivot.add(seg1);
@@ -652,7 +911,16 @@ function buildMannequinObject(inst: Scene3DModelInstance): THREE.Group {
       midPivot.rotation.set(0, 0, -sign * curlRad * 0.92);
       basePivot.add(midPivot);
 
-      const seg2 = new THREE.Mesh(withComputedNormals(new THREE.CapsuleGeometry(0.0052, f.len * 0.34, 4, 8)), mat);
+      const knuckleHint = new THREE.Mesh(
+        withComputedNormals(new THREE.SphereGeometry(0.0044, 8, 8)),
+        seamMat
+      );
+      midPivot.add(knuckleHint);
+
+      const seg2 = new THREE.Mesh(
+        withComputedNormals(new THREE.CapsuleGeometry(0.0038, f.len * 0.34, 4, 8)),
+        mat
+      );
       seg2.position.set(0, -f.len * 0.22, 0);
       tagMesh(seg2, inst.id, wristKey, `Dedo ${f.key} (${sideLabel})`);
       midPivot.add(seg2);
@@ -662,7 +930,7 @@ function buildMannequinObject(inst: Scene3DModelInstance): THREE.Group {
   buildArm('left');
   buildArm('right');
 
-  // Build Sculpted Legs (Thigh quadriceps, Knee patella, Calf gastrocnemius, Contoured Foot)
+  // Fluid Stylized Human Legs with quadriceps/calf muscle sweep & sculpted feet (soles flush at y = 0.000m)
   const buildLeg = (side: 'left' | 'right') => {
     const sign = side === 'left' ? 1 : -1;
     const hipKey = side === 'left' ? 'leftHip' : 'rightHip';
@@ -671,104 +939,101 @@ function buildMannequinObject(inst: Scene3DModelInstance): THREE.Group {
     const sideLabel = side === 'left' ? 'Esquerdo' : 'Direito';
 
     const hipPivot = new THREE.Group();
-    hipPivot.position.set(sign * 0.102 * mass.hips, -0.052, 0);
+    hipPivot.position.set(sign * 0.075 * hipsW, -0.015, 0);
     applyJoint(hipPivot, hipKey);
     pelvisPivot.add(hipPivot);
 
+    // Seamless hip sphere blending organically into the pelvis hip socket
     const hipSphere = new THREE.Mesh(
-      withComputedNormals(new THREE.SphereGeometry(0.068 * mass.legs, 14, 12)),
-      jointMat
+      withComputedNormals(new THREE.SphereGeometry(0.059 * legsW, 18, 14)),
+      mat
     );
+    hipSphere.scale.set(0.95, 1.04, 1.0);
     tagMesh(hipSphere, inst.id, hipKey, `Quadril ${sideLabel}`);
     hipPivot.add(hipSphere);
 
-    const thighGeo = makeSculptedLathe(
+    // Fluid sculpted human thigh: high outer hip sweep, quadriceps front curve, gentle knee taper
+    const thighGeo = makeAnatomicalLoft(
       [
-        [0.05 * mass.legs, -0.4],
-        [0.059 * mass.legs, -0.29],
-        [0.075 * mass.legs, -0.14],
-        [0.074 * mass.legs, -0.03],
-        [0.056 * mass.legs, 0.0],
+        { y: -0.445 * legsLen, rx: 0.041 * legsW, rzFront: 0.042 * legsW, rzBack: 0.04 * legsW, cx: 0 },
+        { y: -0.35 * legsLen, rx: 0.048 * legsW, rzFront: 0.051 * legsW, rzBack: 0.049 * legsW, cx: sign * 0.001, cz: 0.003 },
+        { y: -0.21 * legsLen, rx: 0.06 * legsW, rzFront: 0.066 * legsW, rzBack: 0.064 * legsW, cx: sign * 0.003, cz: 0.005 },
+        { y: -0.08 * legsLen, rx: 0.068 * legsW, rzFront: 0.073 * legsW, rzBack: 0.075 * legsW, cx: sign * 0.005, cz: 0.002 },
+        { y: -0.015 * legsLen, rx: 0.067 * legsW, rzFront: 0.071 * legsW, rzBack: 0.074 * legsW, cx: sign * 0.005 },
+        { y: 0.02, rx: 0.056 * legsW, rzFront: 0.058 * legsW, rzBack: 0.062 * legsW, cx: sign * 0.003 },
       ],
       segs
     );
     const thigh = new THREE.Mesh(thighGeo, mat);
-    thigh.scale.set(0.96, 1, 1.06);
     tagMesh(thigh, inst.id, hipKey, `Coxa ${sideLabel}`);
     hipPivot.add(thigh);
 
     const kneePivot = new THREE.Group();
-    kneePivot.position.set(0, -0.42, 0);
+    kneePivot.position.set(0, -0.445 * legsLen, 0);
     applyJoint(kneePivot, kneeKey);
     hipPivot.add(kneePivot);
 
+    // Smooth anatomical knee (slight patella forward curve, clean even at 90deg seated bends)
     const kneeSphere = new THREE.Mesh(
-      withComputedNormals(new THREE.SphereGeometry(0.052 * mass.legs, 14, 12)),
-      jointMat
+      withComputedNormals(new THREE.SphereGeometry(0.042 * legsW, 18, 14)),
+      mat
     );
+    kneeSphere.scale.set(0.95, 1.04, 1.02);
     tagMesh(kneeSphere, inst.id, kneeKey, `Joelho ${sideLabel}`);
     kneePivot.add(kneeSphere);
 
-    // Patella kneecap marker
-    const patella = new THREE.Mesh(
-      withComputedNormals(new THREE.SphereGeometry(0.026 * mass.legs, 12, 10)),
-      accentMat
+    const kneeSeam = new THREE.Mesh(
+      withComputedNormals(new THREE.TorusGeometry(0.041 * legsW, 0.0009, 8, 22)),
+      seamMat
     );
-    patella.scale.set(0.95, 1.1, 0.55);
-    patella.position.set(0, 0.005, 0.048 * mass.legs);
-    tagMesh(patella, inst.id, kneeKey, `Patela ${sideLabel}`);
-    kneePivot.add(patella);
+    kneeSeam.rotation.x = Math.PI / 2;
+    kneeSeam.scale.set(0.95, 1.02, 1);
+    tagMesh(kneeSeam, inst.id, kneeKey, `Joelho ${sideLabel}`);
+    kneePivot.add(kneeSeam);
 
-    // Sculpted calf muscle (gastrocnemius swell -> tapered Achilles ankle)
-    const shinGeo = makeSculptedLathe(
+    // Sculpted human calf: gastrocnemius curve sweeping posteriorly into slender Achilles & ankle
+    const shinGeo = makeAnatomicalLoft(
       [
-        [0.034 * mass.legs, -0.4],
-        [0.04 * mass.legs, -0.31],
-        [0.058 * mass.legs, -0.15],
-        [0.053 * mass.legs, -0.05],
-        [0.046 * mass.legs, 0.0],
+        { y: -0.422 * legsLen, rx: 0.0265 * legsW, rzFront: 0.027 * legsW, rzBack: 0.028 * legsW, cz: 0 },
+        { y: -0.34 * legsLen, rx: 0.029 * legsW, rzFront: 0.03 * legsW, rzBack: 0.034 * legsW, cz: -0.003 },
+        { y: -0.23 * legsLen, rx: 0.039 * legsW, rzFront: 0.035 * legsW, rzBack: 0.052 * legsW, cz: -0.008 },
+        { y: -0.135 * legsLen, rx: 0.0475 * legsW, rzFront: 0.038 * legsW, rzBack: 0.059 * legsW, cz: -0.009, cx: sign * -0.002 },
+        { y: -0.055 * legsLen, rx: 0.043 * legsW, rzFront: 0.039 * legsW, rzBack: 0.046 * legsW, cz: -0.003 },
+        { y: 0.012, rx: 0.04 * legsW, rzFront: 0.041 * legsW, rzBack: 0.04 * legsW, cz: 0 },
       ],
       segs
     );
     const shin = new THREE.Mesh(shinGeo, mat);
-    shin.scale.set(0.94, 1, 1.06);
     tagMesh(shin, inst.id, kneeKey, `Canela ${sideLabel}`);
     kneePivot.add(shin);
 
     const anklePivot = new THREE.Group();
-    anklePivot.position.set(0, -0.41, 0);
+    anklePivot.position.set(0, -0.422 * legsLen, 0);
     applyJoint(anklePivot, ankleKey);
     kneePivot.add(anklePivot);
 
     const ankleSphere = new THREE.Mesh(
-      withComputedNormals(new THREE.SphereGeometry(0.036 * mass.legs, 12, 10)),
-      jointMat
+      withComputedNormals(new THREE.SphereGeometry(0.0265 * legsW, 14, 12)),
+      mat
     );
     tagMesh(ankleSphere, inst.id, ankleKey, `Tornozelo ${sideLabel}`);
     anklePivot.add(ankleSphere);
 
-    // Contoured Anatomical Foot (heel + sloped bridge + toe wedge resting cleanly on y=0)
-    const footGroup = new THREE.Group();
-    const heel = new THREE.Mesh(
-      withComputedNormals(new THREE.SphereGeometry(0.04 * mass.legs, 12, 10)),
-      mat
+    // Delicate mannequin ankle cut seam
+    const ankleSeam = new THREE.Mesh(
+      withComputedNormals(new THREE.TorusGeometry(0.0272 * legsW, 0.001, 8, 20)),
+      seamMat
     );
-    heel.scale.set(0.96, 0.72, 1.15);
-    heel.position.set(0, -0.032, -0.015);
-    const forefoot = new THREE.Mesh(
-      withComputedNormals(new THREE.CapsuleGeometry(0.036 * mass.legs, 0.095, 4, 12)),
-      mat
-    );
-    forefoot.rotation.x = Math.PI / 2;
-    forefoot.scale.set(1.12, 1, 0.62);
-    forefoot.position.set(0, -0.038, 0.068);
-    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.08 * mass.legs, 0.012, 0.19), accentMat);
-    sole.position.set(0, -0.055, 0.042);
-    tagMesh(heel, inst.id, ankleKey, `Pé ${sideLabel}`);
-    tagMesh(forefoot, inst.id, ankleKey, `Pé ${sideLabel}`);
-    tagMesh(sole, inst.id, ankleKey, `Sola ${sideLabel}`);
-    footGroup.add(heel, forefoot, sole);
-    anklePivot.add(footGroup);
+    ankleSeam.rotation.x = Math.PI / 2;
+    ankleSeam.position.set(0, 0.008, 0);
+    tagMesh(ankleSeam, inst.id, ankleKey, `Tornozelo ${sideLabel}`);
+    anklePivot.add(ankleSeam);
+
+    // Seamless sculpted anatomical foot (bottom flush at y = -0.078m => world y = 0.000m)
+    const footGeo = makeSculptedFootGeo(legsW, 24);
+    const footMesh = new THREE.Mesh(footGeo, mat);
+    tagMesh(footMesh, inst.id, ankleKey, `Pé ${sideLabel}`);
+    anklePivot.add(footMesh);
   };
 
   buildLeg('left');
@@ -783,106 +1048,53 @@ export function Visual3DView({
   onSaveToGallery,
   onNotify,
 }: Visual3DViewProps) {
+  // Single hero mannequin only (multi-mannequin feature removed as requested)
   const mannequinModels = useMemo(
     () =>
-      sceneData.models.filter(
-        (m) => m.kind === 'mannequin' && (m.usdzPreset as string | undefined) !== 'puppet_hand'
-      ),
+      sceneData.models
+        .filter((m) => m.kind === 'mannequin' && (m.usdzPreset as string | undefined) !== 'puppet_hand')
+        .slice(0, 1),
     [sceneData.models]
   );
-  const [selectedModelId, setSelectedModelId] = useState<string>(
-    mannequinModels[0]?.id || ''
-  );
+  const heroModel = mannequinModels[0] || null;
+
+  const [studioMode, setStudioMode] = useState<StudioMode>('pose');
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('pose');
   const [webglError, setWebglError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [directPoseActive, setDirectPoseActive] = useState(true);
   const [gizmoVisible, setGizmoVisible] = useState(true);
+  const [showLightRef, setShowLightRef] = useState(true);
   const [kinematicsMode, setKinematicsMode] = useState<'fk' | 'ik'>('fk');
-  const [mocapPreset, setMocapPreset] = useState<MocapPreset>('none');
-  const [mocapPlaying, setMocapPlaying] = useState(false);
-  const [mocapPhase, setMocapPhase] = useState(0);
   const [cameraFov, setCameraFov] = useState(() =>
-    Math.max(24, Math.min(85, sceneData.cameraFov ?? 42))
+    Math.max(24, Math.min(85, sceneData.cameraFov ?? 40))
   );
   const [savedCameras, setSavedCameras] = useState<SavedCameraSlot[]>([]);
   const [refPlaneUrl, setRefPlaneUrl] = useState<string | null>(null);
   const [refPlaneOpacity, setRefPlaneOpacity] = useState(0.85);
   const [exportKind, setExportKind] = useState<TechnicalExportKind>('png');
 
-  // 3D Keyframe Animation Timeline state
-  const [animKeyframes, setAnimKeyframes] = useState<
-    Array<{ id: string; timeSec: number; joints: Record<string, [number, number, number]> }>
-  >([]);
+  // Dedicated 3D Animation Studio State
+  const [activeClipPreset, setActiveClipPreset] = useState<AnimationPreset3DId | null>(null);
+  const [animKeyframes, setAnimKeyframes] = useState<AnimationKeyframe3D[]>(() =>
+    bakeProceduralPresetToKeyframes('idle', 5)
+  );
+  const [selectedKfId, setSelectedKfId] = useState<string | null>(null);
   const [animPlaying, setAnimPlaying] = useState(false);
   const [animLoop, setAnimLoop] = useState(true);
-  const [animTime, setAnimTime] = useState(0);
+  const [animPingPong, setAnimPingPong] = useState(false);
+  const [animSpeed, setAnimSpeed] = useState<number>(1);
+  const [animDuration, setAnimDuration] = useState<number>(2.4);
+  const [animTime, setAnimTime] = useState<number>(0);
   const [animRecording, setAnimRecording] = useState(false);
-
-  // Playback loop for 3D Keyframe Timeline using THREE.Clock + Quaternion slerp
-  useEffect(() => {
-    if (!animPlaying || animKeyframes.length < 2 || !selectedModelId) return;
-    const sorted = [...animKeyframes].sort((a, b) => a.timeSec - b.timeSec);
-    const maxTime = Math.max(0.5, sorted[sorted.length - 1].timeSec);
-    const clock = new THREE.Clock();
-    let rafId = 0;
-    let curr = animTime;
-
-    const tick = () => {
-      const dt = clock.getDelta();
-      curr += dt;
-      if (curr > maxTime) {
-        if (animLoop) curr = curr % maxTime;
-        else {
-          setAnimPlaying(false);
-          setAnimTime(maxTime);
-          return;
-        }
-      }
-      setAnimTime(curr);
-      let k0 = sorted[0];
-      let k1 = sorted[sorted.length - 1];
-      for (let i = 0; i < sorted.length - 1; i += 1) {
-        if (curr >= sorted[i].timeSec && curr <= sorted[i + 1].timeSec) {
-          k0 = sorted[i];
-          k1 = sorted[i + 1];
-          break;
-        }
-      }
-      const alpha = Math.max(0, Math.min(1, (curr - k0.timeSec) / Math.max(0.001, k1.timeSec - k0.timeSec)));
-      const q0 = new THREE.Quaternion();
-      const q1 = new THREE.Quaternion();
-      const qOut = new THREE.Quaternion();
-      const eOut = new THREE.Euler();
-      const modelGroup = modelGroupRef.current?.children.find(
-        (ch) => ch.userData?.modelId === selectedModelId
-      );
-      if (modelGroup) {
-        modelGroup.traverse((obj) => {
-          const jk = obj.userData?.jointKey as string | undefined;
-          if (obj.userData?.isJointPivot && jk && k0.joints[jk]) {
-            const r0 = k0.joints[jk];
-            const r1 = k1.joints[jk] || r0;
-            q0.setFromEuler(new THREE.Euler(r0[0], r0[1], r0[2]));
-            q1.setFromEuler(new THREE.Euler(r1[0], r1[1], r1[2]));
-            qOut.slerpQuaternions(q0, q1, alpha);
-            eOut.setFromQuaternion(qOut);
-            obj.rotation.set(eOut.x, eOut.y, eOut.z);
-          }
-        });
-        if (rendererRef.current && sceneRef.current && cameraRef.current) {
-          rendererRef.current.render(sceneRef.current, cameraRef.current);
-        }
-      }
-      rafId = requestAnimationFrame(tick);
-    };
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [animPlaying, animKeyframes, animLoop, selectedModelId]);
+  const [currentRootY, setCurrentRootY] = useState<number>(0);
+  const [currentRootYaw, setCurrentRootYaw] = useState<number>(0);
 
   const [activeJointKey, setActiveJointKey] = useState<string | null>(null);
   const [hoveredJoint, setHoveredJoint] = useState<{ key: string; label: string } | null>(null);
   const [isDraggingJoint, setIsDraggingJoint] = useState(false);
+  const [activeDeformZone, setActiveDeformZone] = useState<DeformZoneId>('torso');
+  const [isDraggingDeform, setIsDraggingDeform] = useState(false);
   const dragJointRef = useRef<{
     jointKey: string;
     modelId: string;
@@ -895,9 +1107,21 @@ export function Visual3DView({
     parentStartRot?: [number, number, number];
     parentCurrentRot?: [number, number, number];
   } | null>(null);
+  const dragDeformRef = useRef<{
+    modelId: string;
+    zone: DeformZoneId;
+    startX: number;
+    startY: number;
+    startDeform: MannequinDeform;
+    currentDeform: MannequinDeform;
+  } | null>(null);
+  const deformFlushRafRef = useRef<number | null>(null);
 
   const mountRef = useRef<HTMLDivElement>(null);
   const refPlaneFileRef = useRef<HTMLInputElement>(null);
+  const timelineTrackRef = useRef<HTMLDivElement>(null);
+  const draggingKfIdRef = useRef<string | null>(null);
+  const scrubbingTrackRef = useRef(false);
 
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -905,16 +1129,19 @@ export function Visual3DView({
   const controlsRef = useRef<OrbitControls | null>(null);
   const modelGroupRef = useRef<THREE.Group | null>(null);
   const gizmoGroupRef = useRef<THREE.Group | null>(null);
+  const lightRefApiRef = useRef<{
+    group: THREE.Group;
+    update: (az: number, el: number, kelvin: number, intensity: number) => void;
+  } | null>(null);
   const refPlaneMeshRef = useRef<THREE.Mesh | null>(null);
   const dirLightRef = useRef<THREE.DirectionalLight | null>(null);
   const fillLightRef = useRef<THREE.DirectionalLight | null>(null);
   const rimLightRef = useRef<THREE.DirectionalLight | null>(null);
   const renderRequestedRef = useRef(false);
   const rafIdRef = useRef<number | null>(null);
-  const modelEntriesRef = useRef<Map<string, { obj: THREE.Object3D; sig: string }>>(new Map());
+  const modelEntriesRef = useRef<Map<string, { obj: THREE.Object3D; sig: string; deform: MannequinDeform }>>(new Map());
   const jointPivotMapRef = useRef<Map<string, THREE.Object3D>>(new Map());
-  const basePixelRatioRef = useRef<number>(1);
-  const pixelRatioRestoreTimerRef = useRef<number | null>(null);
+  const pelvisPivotRef = useRef<THREE.Object3D | null>(null);
   const hoveredJointRef = useRef<{ key: string; label: string } | null>(null);
   const raycasterRef = useRef<THREE.Raycaster>(new THREE.Raycaster());
   const pointerNdcRef = useRef<THREE.Vector2>(new THREE.Vector2());
@@ -923,45 +1150,15 @@ export function Visual3DView({
   const prevCamPosRef = useRef<THREE.Vector3>(new THREE.Vector3());
   const prevCamTargetRef = useRef<THREE.Vector3>(new THREE.Vector3());
 
-  const selectedModel = useMemo(
-    () => mannequinModels.find((m) => m.id === selectedModelId) || mannequinModels[0] || null,
-    [mannequinModels, selectedModelId]
-  );
-
-  useEffect(() => {
-    const hasNonMannequin = sceneData.models.some(
-      (m) => m.kind !== 'mannequin' || (m.usdzPreset as string | undefined) === 'puppet_hand'
-    );
-    if (mannequinModels.length === 0 || hasNonMannequin) {
-      const nextModels =
-        mannequinModels.length > 0
-          ? mannequinModels
-          : [createMannequinInstance('Manequim', 'procedural')];
-      onUpdateSceneRef.current({
-        ...sceneData,
-        models: nextModels,
-        updatedAt: new Date().toISOString(),
-      });
-    }
-  }, [sceneData, mannequinModels]);
-
-  // Keep local FOV state synced if sceneData.cameraFov updates externally
-  useEffect(() => {
-    if (typeof sceneData.cameraFov === 'number') {
-      const clamped = Math.max(24, Math.min(85, sceneData.cameraFov));
-      setCameraFov(clamped);
-    }
-  }, [sceneData.cameraFov]);
-
-  const mocapPhaseRef = useRef(mocapPhase);
   const sceneDataRef = useRef(sceneData);
   const onUpdateSceneRef = useRef(onUpdateScene);
   const activeJointKeyRef = useRef(activeJointKey);
-  const selectedModelIdRef = useRef(selectedModel?.id || '');
+  const heroModelIdRef = useRef(heroModel?.id || '');
   const gizmoVisibleRef = useRef(gizmoVisible);
-  useEffect(() => {
-    mocapPhaseRef.current = mocapPhase;
-  }, [mocapPhase]);
+  const studioModeRef = useRef(studioMode);
+  const animTimeRef = useRef(animTime);
+  const animDirRef = useRef<1 | -1>(1);
+
   useEffect(() => {
     sceneDataRef.current = sceneData;
   }, [sceneData]);
@@ -972,11 +1169,42 @@ export function Visual3DView({
     activeJointKeyRef.current = activeJointKey;
   }, [activeJointKey]);
   useEffect(() => {
-    selectedModelIdRef.current = selectedModel?.id || '';
-  }, [selectedModel?.id]);
+    heroModelIdRef.current = heroModel?.id || '';
+  }, [heroModel?.id]);
   useEffect(() => {
     gizmoVisibleRef.current = gizmoVisible;
   }, [gizmoVisible]);
+  useEffect(() => {
+    studioModeRef.current = studioMode;
+  }, [studioMode]);
+  useEffect(() => {
+    animTimeRef.current = animTime;
+  }, [animTime]);
+
+  // Ensure strictly 1 hero mannequin in sceneData
+  useEffect(() => {
+    const needsNormalize =
+      sceneData.models.length !== 1 ||
+      sceneData.models[0]?.kind !== 'mannequin' ||
+      (sceneData.models[0]?.usdzPreset as string | undefined) === 'puppet_hand';
+    if (needsNormalize) {
+      const nextModels =
+        mannequinModels.length > 0
+          ? [mannequinModels[0]]
+          : [createMannequinInstance('Manequim', 'procedural')];
+      onUpdateSceneRef.current({
+        ...sceneData,
+        models: nextModels,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+  }, [sceneData, mannequinModels]);
+
+  useEffect(() => {
+    if (typeof sceneData.cameraFov === 'number') {
+      setCameraFov(Math.max(24, Math.min(85, sceneData.cameraFov)));
+    }
+  }, [sceneData.cameraFov]);
 
   const requestRender = useCallback(() => {
     if (renderRequestedRef.current) return;
@@ -1004,24 +1232,24 @@ export function Visual3DView({
       }
 
       renderer.render(scene, camera);
-
       if (needsNextFrame) {
         requestRender();
       }
     });
   }, []);
 
-  const triggerInteractivePixelRatio = useCallback(() => {
-    // Keep pixelRatio fixed at hardware-capped basePixelRatio (1 on software WebGL, <=1.5 on GPU) to avoid framebuffer resize stutter
-  }, []);
+  const animPlayingRef = useRef(animPlaying);
+  useEffect(() => {
+    animPlayingRef.current = animPlaying;
+  }, [animPlaying]);
 
   const syncGizmoToActiveJoint = useCallback(() => {
     const gizmo = gizmoGroupRef.current;
     const grp = modelGroupRef.current;
     const jKey = activeJointKeyRef.current;
-    const mId = selectedModelIdRef.current;
+    const mId = heroModelIdRef.current;
     if (!gizmo || !grp) return;
-    if (!gizmoVisibleRef.current || !jKey || !mId) {
+    if (!gizmoVisibleRef.current || animPlayingRef.current || studioModeRef.current === 'deformar' || !jKey || !mId) {
       gizmo.visible = false;
       return;
     }
@@ -1037,6 +1265,224 @@ export function Visual3DView({
       gizmo.visible = false;
     }
   }, []);
+
+  const getProtectedTextures = useCallback((): Set<THREE.Texture> => {
+    const protectedTex = new Set<THREE.Texture>();
+    if (cachedClayBumpTexture) protectedTex.add(cachedClayBumpTexture);
+    if (cachedContactShadowTexture) protectedTex.add(cachedContactShadowTexture);
+    return protectedTex;
+  }, []);
+
+  const getMannequinStructuralSig = useCallback((inst: Scene3DModelInstance): string => {
+    const normDeform = resolveMannequinDeform(inst);
+    return JSON.stringify({
+      kind: inst.kind,
+      color: inst.color,
+      mass: deformToLegacyMass(normDeform),
+      deform: normDeform,
+      showFacePoints: inst.showFacePoints !== false,
+      leftFingers: inst.leftFingers,
+      rightFingers: inst.rightFingers,
+    });
+  }, []);
+
+  const indexJointPivots = useCallback((modelId: string, rootObj: THREE.Object3D) => {
+    Array.from(jointPivotMapRef.current.keys()).forEach((k) => {
+      if (k.startsWith(`${modelId}:`)) jointPivotMapRef.current.delete(k);
+    });
+    pelvisPivotRef.current = null;
+    rootObj.traverse((node) => {
+      if (node.userData?.isPelvisRoot) {
+        pelvisPivotRef.current = node;
+      }
+      if (node.userData?.isJointPivot && typeof node.userData.jointKey === 'string') {
+        jointPivotMapRef.current.set(`${modelId}:${node.userData.jointKey}`, node);
+      }
+    });
+  }, []);
+
+  /** Apply a SampledPose3D directly to Three.js pivots and deform geometry (60fps, zero React re-renders) */
+  const applySampledPoseDirect = useCallback(
+    (pose: SampledPose3D) => {
+      const mId = heroModelIdRef.current;
+      const grp = modelGroupRef.current;
+      if (!mId) return;
+
+      if (pose.deform && grp) {
+        const entry = modelEntriesRef.current.get(mId);
+        if (entry && !areDeformsClose(entry.deform, pose.deform, 0.008)) {
+          const heroInst = sceneDataRef.current.models.find((m) => m.id === mId);
+          if (heroInst) {
+            const nextInst: Scene3DModelInstance = {
+              ...heroInst,
+              joints: pose.joints,
+              deform: pose.deform,
+              mass: deformToLegacyMass(pose.deform),
+            };
+            const protectedTex = getProtectedTextures();
+            grp.remove(entry.obj);
+            disposeThreeObject(entry.obj, protectedTex);
+            const nextObj = buildMannequinObject(nextInst);
+            nextObj.position.set(...nextInst.position);
+            nextObj.rotation.set(...nextInst.rotation);
+            nextObj.scale.set(...nextInst.scale);
+            grp.add(nextObj);
+            modelEntriesRef.current.set(mId, {
+              obj: nextObj,
+              sig: getMannequinStructuralSig(nextInst),
+              deform: { ...pose.deform },
+            });
+            indexJointPivots(mId, nextObj);
+          }
+        }
+      }
+
+      for (const [jKey, rot] of Object.entries(pose.joints)) {
+        const pivot = jointPivotMapRef.current.get(`${mId}:${jKey}`);
+        if (pivot) {
+          pivot.rotation.set(rot[0], rot[1], rot[2]);
+        }
+      }
+      const pelvis = pelvisPivotRef.current;
+      if (pelvis) {
+        const basePelvis = typeof pelvis.userData?.basePelvisY === 'number' ? pelvis.userData.basePelvisY : BASE_PELVIS_Y;
+        pelvis.position.y = basePelvis + pose.rootY;
+        pelvis.rotation.y = pose.rootYaw;
+      }
+      syncGizmoToActiveJoint();
+      if (rendererRef.current && sceneRef.current && cameraRef.current) {
+        rendererRef.current.render(sceneRef.current, cameraRef.current);
+      }
+    },
+    [getMannequinStructuralSig, getProtectedTextures, indexJointPivots, syncGizmoToActiveJoint]
+  );
+
+  const effectiveDuration = useMemo(() => {
+    if (activeClipPreset) {
+      return ANIMATION_PRESETS_3D.find((p) => p.id === activeClipPreset)?.duration ?? 1.6;
+    }
+    const maxKfTime = animKeyframes.reduce((acc, kf) => Math.max(acc, kf.time), 0);
+    return Math.max(0.6, animDuration, maxKfTime);
+  }, [activeClipPreset, animDuration, animKeyframes]);
+
+  const sampleAtTime = useCallback(
+    (timeSec: number): SampledPose3D | null => {
+      if (activeClipPreset) {
+        const meta = ANIMATION_PRESETS_3D.find((p) => p.id === activeClipPreset);
+        const dur = meta?.duration || 1.6;
+        const phase = ((timeSec / dur) % 1 + 1) % 1;
+        return sampleProceduralClip3D(activeClipPreset, phase);
+      }
+      const curHero = sceneDataRef.current.models[0];
+      return evaluateKeyframes3D(animKeyframes, timeSec, curHero ? resolveMannequinDeform(curHero) : undefined);
+    },
+    [activeClipPreset, animKeyframes]
+  );
+
+  const updateModel = useCallback(
+    (id: string, updater: (m: Scene3DModelInstance) => Scene3DModelInstance) => {
+      const cur = sceneDataRef.current;
+      onUpdateSceneRef.current({
+        ...cur,
+        models: cur.models.map((m) => (m.id === id ? updater(m) : m)),
+        updatedAt: new Date().toISOString(),
+      });
+    },
+    []
+  );
+
+  // Smooth 60fps Animation Playback Loop (drives both procedural clips & keyframe tracks + rootY + rootYaw + deform)
+  useEffect(() => {
+    if (!animPlaying || !heroModel) return;
+    if (!activeClipPreset && animKeyframes.length < 2) {
+      setAnimPlaying(false);
+      return;
+    }
+
+    let rafId = 0;
+    let lastTs = performance.now();
+    let curr = animTimeRef.current;
+    let lastPose: SampledPose3D | null = null;
+    const dur = effectiveDuration;
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.08, (now - lastTs) / 1000) * animSpeed;
+      lastTs = now;
+
+      curr += dt * animDirRef.current;
+      if (curr >= dur) {
+        if (animPingPong) {
+          curr = dur;
+          animDirRef.current = -1;
+        } else if (animLoop) {
+          curr = curr % dur;
+        } else {
+          curr = dur;
+          const endPose = sampleAtTime(curr);
+          if (endPose) {
+            lastPose = endPose;
+            applySampledPoseDirect(endPose);
+          }
+          animTimeRef.current = curr;
+          setAnimTime(curr);
+          setAnimPlaying(false);
+          return;
+        }
+      } else if (curr <= 0 && animDirRef.current === -1) {
+        curr = 0;
+        animDirRef.current = 1;
+        if (!animLoop) {
+          const startPose = sampleAtTime(0);
+          if (startPose) {
+            lastPose = startPose;
+            applySampledPoseDirect(startPose);
+          }
+          animTimeRef.current = 0;
+          setAnimTime(0);
+          setAnimPlaying(false);
+          return;
+        }
+      }
+
+      animTimeRef.current = curr;
+      setAnimTime(curr);
+      const pose = sampleAtTime(curr);
+      if (pose) {
+        lastPose = pose;
+        applySampledPoseDirect(pose);
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (lastPose && heroModelIdRef.current) {
+        setCurrentRootY(lastPose.rootY);
+        setCurrentRootYaw(lastPose.rootYaw);
+        const targetId = heroModelIdRef.current;
+        const finalJoints = lastPose.joints;
+        const finalDeform = lastPose.deform;
+        updateModel(targetId, (m) => ({
+          ...m,
+          joints: { ...(m.joints || {}), ...finalJoints },
+          ...(finalDeform ? { deform: finalDeform, mass: deformToLegacyMass(finalDeform) } : {}),
+        }));
+      }
+    };
+  }, [
+    animPlaying,
+    activeClipPreset,
+    animKeyframes,
+    animLoop,
+    animPingPong,
+    animSpeed,
+    effectiveDuration,
+    heroModel,
+    sampleAtTime,
+    applySampledPoseDirect,
+    updateModel,
+  ]);
 
   // Initialize Three.js WebGL stage once with software-renderer & headless safety
   useEffect(() => {
@@ -1071,12 +1517,10 @@ export function Visual3DView({
     }
 
     const basePixelRatio = isSoftware ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
-    basePixelRatioRef.current = basePixelRatio;
     renderer.setPixelRatio(basePixelRatio);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
-    // Lightweight rendering: disable heavy real-time shadowMap in favor of soft radial contact shadow
+    renderer.toneMappingExposure = 1.1;
     renderer.shadowMap.enabled = false;
     renderer.setSize(container.clientWidth || 640, container.clientHeight || 480);
     container.innerHTML = '';
@@ -1086,7 +1530,7 @@ export function Visual3DView({
     const scene = new THREE.Scene();
     const initBg = new THREE.Color(sceneData.bgColor || '#10141C');
     scene.background = initBg;
-    scene.fog = new THREE.FogExp2(initBg, 0.055);
+    scene.fog = new THREE.FogExp2(initBg, 0.048);
     sceneRef.current = scene;
 
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -1095,7 +1539,7 @@ export function Visual3DView({
     roomEnv.dispose();
     scene.environment = envTex;
 
-    const initFov = Math.max(24, Math.min(85, sceneData.cameraFov ?? 42));
+    const initFov = Math.max(24, Math.min(85, sceneData.cameraFov ?? 40));
     const camera = new THREE.PerspectiveCamera(
       initFov,
       (container.clientWidth || 640) / Math.max(1, container.clientHeight || 480),
@@ -1111,58 +1555,55 @@ export function Visual3DView({
     controls.target.set(...sceneData.cameraTarget);
     controls.update();
 
-    const handleControlsChange = () => {
-      triggerInteractivePixelRatio();
-      requestRender();
-    };
+    const handleControlsChange = () => requestRender();
     controls.addEventListener('change', handleControlsChange);
     controlsRef.current = controls;
 
-    // Studio Turntable Floor Disc + Soft Radial Contact Shadow + Subtle Reference Grid
+    // Studio Turntable Disc + Radial Contact Shadow + Subtle Reference Grid
     const floorMat = new THREE.MeshStandardMaterial({
-      color: '#161C27',
-      roughness: 0.86,
-      metalness: 0.06,
+      color: '#151B26',
+      roughness: 0.88,
+      metalness: 0.05,
     });
     const floorDisc = new THREE.Mesh(
-      withComputedNormals(new THREE.CylinderGeometry(3.4, 3.6, 0.03, 24)),
+      withComputedNormals(new THREE.CylinderGeometry(3.4, 3.6, 0.03, 28)),
       floorMat
     );
     floorDisc.position.set(0, -0.02, 0);
     scene.add(floorDisc);
 
     const floorRim = new THREE.Mesh(
-      withComputedNormals(new THREE.TorusGeometry(3.4, 0.012, 8, 32)),
-      new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.35, metalness: 0.7 })
+      withComputedNormals(new THREE.TorusGeometry(3.4, 0.011, 8, 36)),
+      new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.35, metalness: 0.65 })
     );
     floorRim.rotation.x = Math.PI / 2;
     floorRim.position.set(0, -0.004, 0);
     scene.add(floorRim);
 
     const contactShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.55, 1.55),
+      new THREE.PlaneGeometry(1.45, 1.45),
       new THREE.MeshBasicMaterial({
         map: getContactShadowTexture(),
         transparent: true,
         depthWrite: false,
-        opacity: 0.78,
+        opacity: 0.76,
       })
     );
     contactShadow.rotation.x = -Math.PI / 2;
     contactShadow.position.set(0, 0.003, 0);
     scene.add(contactShadow);
 
-    const grid = new THREE.GridHelper(10, 20, '#334155', '#1C2433');
+    const grid = new THREE.GridHelper(10, 20, '#334155', '#1B2332');
     grid.position.y = 0.001;
     scene.add(grid);
 
-    // Lightweight 3-Point Studio Lighting Rig (Key + Fill + Rim with Kelvin temperatures)
-    const hemi = new THREE.HemisphereLight('#DCEBFF', '#1A1F2B', 0.55);
+    // 3-Point Studio Lighting Rig
+    const hemi = new THREE.HemisphereLight('#DCEBFF', '#1A1F2B', 0.48);
     scene.add(hemi);
 
     const dirLight = new THREE.DirectionalLight(
       kelvinToHex(sceneData.keyLightTemp ?? 5500),
-      sceneData.lightIntensity || 1.45
+      sceneData.lightIntensity || 1.5
     );
     scene.add(dirLight);
     dirLightRef.current = dirLight;
@@ -1182,6 +1623,11 @@ export function Visual3DView({
     rimLight.position.set(-3.8, 3.2, -4.2);
     scene.add(rimLight);
     rimLightRef.current = rimLight;
+
+    // Visual Key Light Source Indicator
+    const lightRefApi = createLightSourceIndicator();
+    scene.add(lightRefApi.group);
+    lightRefApiRef.current = lightRefApi;
 
     const modelsGroup = new THREE.Group();
     scene.add(modelsGroup);
@@ -1221,9 +1667,9 @@ export function Visual3DView({
         cancelAnimationFrame(rafIdRef.current);
         rafIdRef.current = null;
       }
-      if (pixelRatioRestoreTimerRef.current !== null) {
-        window.clearTimeout(pixelRatioRestoreTimerRef.current);
-        pixelRatioRestoreTimerRef.current = null;
+      if (deformFlushRafRef.current !== null) {
+        cancelAnimationFrame(deformFlushRafRef.current);
+        deformFlushRafRef.current = null;
       }
       renderRequestedRef.current = false;
       ro.disconnect();
@@ -1232,10 +1678,10 @@ export function Visual3DView({
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
 
-      // Complete GPU disposal of geometries, materials, textures, caches, and renderer
       disposeThreeObject(scene);
       modelEntriesRef.current.clear();
       jointPivotMapRef.current.clear();
+      pelvisPivotRef.current = null;
       disposeSharedTextures();
 
       envTex.dispose();
@@ -1251,13 +1697,13 @@ export function Visual3DView({
 
     return () => {
       disposeAll();
-
       rendererRef.current = null;
       sceneRef.current = null;
       cameraRef.current = null;
       controlsRef.current = null;
       modelGroupRef.current = null;
       gizmoGroupRef.current = null;
+      lightRefApiRef.current = null;
       refPlaneMeshRef.current = null;
       dirLightRef.current = null;
       fillLightRef.current = null;
@@ -1266,7 +1712,7 @@ export function Visual3DView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Sync Scene Lighting (3-point Kelvin), Background, Articulated Models (in-place when structure unchanged), and Gizmo
+  // Sync Scene Lighting, Light Source Reference Orb, Background, Hero Mannequin, and Gizmo
   useEffect(() => {
     const scene = sceneRef.current;
     const grp = modelGroupRef.current;
@@ -1281,7 +1727,6 @@ export function Visual3DView({
       scene.fog.color.copy(nextBg);
     }
 
-    // Key Light (azimuth, elevation, intensity, Kelvin)
     const az = (sceneData.lightAzimuth * Math.PI) / 180;
     const el = (sceneData.lightElevation * Math.PI) / 180;
     const r = 6;
@@ -1293,7 +1738,16 @@ export function Visual3DView({
     keyLight.intensity = sceneData.lightIntensity;
     keyLight.color.set(kelvinToHex(sceneData.keyLightTemp ?? 5500));
 
-    // Fill Light (opposite azimuth side, intensity, Kelvin)
+    if (lightRefApiRef.current) {
+      lightRefApiRef.current.group.visible = showLightRef;
+      lightRefApiRef.current.update(
+        sceneData.lightAzimuth,
+        sceneData.lightElevation,
+        sceneData.keyLightTemp ?? 5500,
+        sceneData.lightIntensity
+      );
+    }
+
     if (fillLight) {
       const fillAz = az - Math.PI * 0.65;
       fillLight.position.set(4.8 * Math.sin(fillAz), 2.3, 4.8 * Math.cos(fillAz));
@@ -1301,7 +1755,6 @@ export function Visual3DView({
       fillLight.color.set(kelvinToHex(sceneData.fillLightTemp ?? 6500));
     }
 
-    // Rim Light (backlight silhouette, intensity, Kelvin)
     if (rimLight) {
       const rimAz = az + Math.PI;
       rimLight.position.set(5.2 * Math.sin(rimAz), 3.2, 5.2 * Math.cos(rimAz));
@@ -1309,12 +1762,9 @@ export function Visual3DView({
       rimLight.color.set(kelvinToHex(sceneData.rimLightTemp ?? 8000));
     }
 
-    const protectedTex = new Set<THREE.Texture>();
-    if (cachedClayBumpTexture) protectedTex.add(cachedClayBumpTexture);
-    if (cachedContactShadowTexture) protectedTex.add(cachedContactShadowTexture);
+    const protectedTex = getProtectedTextures();
 
     const activeIds = new Set(mannequinModels.map((m) => m.id));
-    // Remove deleted or non-mannequin models cleanly
     modelEntriesRef.current.forEach((entry, id) => {
       if (!activeIds.has(id)) {
         grp.remove(entry.obj);
@@ -1326,26 +1776,6 @@ export function Visual3DView({
       }
     });
 
-    const getStructuralSig = (inst: Scene3DModelInstance): string =>
-      JSON.stringify({
-        kind: inst.kind,
-        color: inst.color,
-        mass: inst.mass,
-        leftFingers: inst.leftFingers,
-        rightFingers: inst.rightFingers,
-      });
-
-    const indexJointPivots = (modelId: string, rootObj: THREE.Object3D) => {
-      Array.from(jointPivotMapRef.current.keys()).forEach((k) => {
-        if (k.startsWith(`${modelId}:`)) jointPivotMapRef.current.delete(k);
-      });
-      rootObj.traverse((node) => {
-        if (node.userData?.isJointPivot && typeof node.userData.jointKey === 'string') {
-          jointPivotMapRef.current.set(`${modelId}:${node.userData.jointKey}`, node);
-        }
-      });
-    };
-
     const applyJointsInPlace = (inst: Scene3DModelInstance) => {
       const joints = inst.joints || MANNEQUIN_BODY_PRESETS.neutro;
       for (const [jKey, rot] of Object.entries(joints)) {
@@ -1354,14 +1784,21 @@ export function Visual3DView({
           pivot.rotation.set(rot[0], rot[1], rot[2]);
         }
       }
+      if (pelvisPivotRef.current) {
+        const basePelvis =
+          typeof pelvisPivotRef.current.userData?.basePelvisY === 'number'
+            ? pelvisPivotRef.current.userData.basePelvisY
+            : BASE_PELVIS_Y;
+        pelvisPivotRef.current.position.y = basePelvis + currentRootY;
+        pelvisPivotRef.current.rotation.y = currentRootYaw;
+      }
     };
 
     for (const inst of mannequinModels) {
-      const sig = getStructuralSig(inst);
+      const sig = getMannequinStructuralSig(inst);
       const existing = modelEntriesRef.current.get(inst.id);
 
       if (existing && existing.sig === sig) {
-        // Fast O(1) in-place update without destroying GPU geometries
         existing.obj.position.set(...inst.position);
         existing.obj.rotation.set(...inst.rotation);
         existing.obj.scale.set(...inst.scale);
@@ -1380,21 +1817,38 @@ export function Visual3DView({
       obj.rotation.set(...inst.rotation);
       obj.scale.set(...inst.scale);
       grp.add(obj);
-      modelEntriesRef.current.set(inst.id, { obj, sig });
+      modelEntriesRef.current.set(inst.id, { obj, sig, deform: resolveMannequinDeform(inst) });
       indexJointPivots(inst.id, obj);
+      if (pelvisPivotRef.current) {
+        const basePelvis =
+          typeof pelvisPivotRef.current.userData?.basePelvisY === 'number'
+            ? pelvisPivotRef.current.userData.basePelvisY
+            : BASE_PELVIS_Y;
+        pelvisPivotRef.current.position.y = basePelvis + currentRootY;
+        pelvisPivotRef.current.rotation.y = currentRootYaw;
+      }
     }
 
     syncGizmoToActiveJoint();
     requestRender();
-  }, [sceneData, mannequinModels, requestRender, syncGizmoToActiveJoint]);
+  }, [
+    sceneData,
+    mannequinModels,
+    showLightRef,
+    currentRootY,
+    currentRootYaw,
+    getProtectedTextures,
+    getMannequinStructuralSig,
+    indexJointPivots,
+    requestRender,
+    syncGizmoToActiveJoint,
+  ]);
 
-  // Reposition 3D gizmo rings immediately whenever the active joint, selected model, or visibility changes
   useEffect(() => {
     syncGizmoToActiveJoint();
     requestRender();
-  }, [activeJointKey, selectedModel?.id, gizmoVisible, syncGizmoToActiveJoint, requestRender]);
+  }, [activeJointKey, heroModel?.id, gizmoVisible, animPlaying, studioMode, syncGizmoToActiveJoint, requestRender]);
 
-  // Sync camera FOV
   useEffect(() => {
     const cam = cameraRef.current;
     if (!cam) return;
@@ -1437,61 +1891,16 @@ export function Visual3DView({
     });
   }, [refPlaneUrl, refPlaneOpacity, requestRender]);
 
-  // Mocap playback loop: mutate Three.js joint pivots directly at 60fps, sync React state when stopped
-  useEffect(() => {
-    if (!mocapPlaying || mocapPreset === 'none' || !selectedModel || selectedModel.kind !== 'mannequin') return;
-    const targetId = selectedModel.id;
-    let lastJoints: Record<string, [number, number, number]> | null = null;
-    const id = window.setInterval(() => {
-      const next = (mocapPhaseRef.current + 4) % 100;
-      mocapPhaseRef.current = next;
-      const joints = computeMocapJoints(mocapPreset, next);
-      lastJoints = joints;
-      for (const [jKey, rot] of Object.entries(joints)) {
-        const pivot = jointPivotMapRef.current.get(`${targetId}:${jKey}`);
-        if (pivot) {
-          pivot.rotation.set(rot[0], rot[1], rot[2]);
-        }
-      }
-      syncGizmoToActiveJoint();
-      requestRender();
-    }, 50);
-    return () => {
-      window.clearInterval(id);
-      setMocapPhase(mocapPhaseRef.current);
-      if (lastJoints) {
-        const curScene = sceneDataRef.current;
-        onUpdateSceneRef.current({
-          ...curScene,
-          models: curScene.models.map((m) => (m.id === targetId ? { ...m, joints: lastJoints! } : m)),
-          updatedAt: new Date().toISOString(),
-        });
-      }
-    };
-  }, [mocapPlaying, mocapPreset, selectedModel?.id, selectedModel?.kind, syncGizmoToActiveJoint, requestRender]);
-
-  const updateModel = useCallback(
-    (id: string, updater: (m: Scene3DModelInstance) => Scene3DModelInstance) => {
-      const cur = sceneDataRef.current;
-      onUpdateSceneRef.current({
-        ...cur,
-        models: cur.models.map((m) => (m.id === id ? updater(m) : m)),
-        updatedAt: new Date().toISOString(),
-      });
-    },
-    []
-  );
-
   const resetCamera = useCallback(() => {
     const cam = cameraRef.current;
     const ctrl = controlsRef.current;
     if (cam && ctrl) {
-      cam.position.set(2.4, 2.0, 3.6);
-      ctrl.target.set(0, 1.05, 0);
-      cam.fov = 42;
+      cam.position.set(2.35, 1.92, 3.55);
+      ctrl.target.set(0, 1.0, 0);
+      cam.fov = 40;
       cam.updateProjectionMatrix();
       ctrl.update();
-      setCameraFov(42);
+      setCameraFov(40);
       requestRender();
     }
   }, [requestRender]);
@@ -1525,13 +1934,10 @@ export function Visual3DView({
 
   const mirrorSelectedPose = useCallback(
     (mode: 'swap' | 'leftToRight' = 'swap') => {
-      const curModel =
-        sceneDataRef.current.models.find((m) => m.id === selectedModelIdRef.current) ||
-        sceneDataRef.current.models[0] ||
-        null;
+      const curModel = sceneDataRef.current.models[0] || null;
       if (!curModel || curModel.kind !== 'mannequin') return;
-      setMocapPlaying(false);
-      setMocapPreset('none');
+      setAnimPlaying(false);
+      setActiveClipPreset(null);
       const src = curModel.joints || MANNEQUIN_BODY_PRESETS.neutro;
       const mirrored =
         mode === 'swap'
@@ -1576,7 +1982,7 @@ export function Visual3DView({
     [onNotify, updateModel]
   );
 
-  // Keyboard shortcuts: R (center camera), G (toggle gizmo), M (mirror pose)
+  // Keyboard shortcuts: R (center camera), G (gizmo), M (mirror), L (light orb), Space (play/pause in Anim mode)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1592,22 +1998,195 @@ export function Visual3DView({
         onNotify('Câmera centralizada (R).');
       } else if (key === 'g') {
         e.preventDefault();
-        setGizmoVisible((prev) => {
-          const next = !prev;
-          onNotify(next ? 'Gizmo 3D ativado (G).' : 'Gizmo 3D ocultado (G).');
-          return next;
-        });
+        setGizmoVisible((prev) => !prev);
       } else if (key === 'm') {
         e.preventDefault();
         mirrorSelectedPose('swap');
+      } else if (key === 'l') {
+        e.preventDefault();
+        setShowLightRef((v) => !v);
+      } else if (key === ' ' && studioModeRef.current === 'animacao') {
+        e.preventDefault();
+        setAnimPlaying((p) => !p);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [resetCamera, mirrorSelectedPose, onNotify]);
 
+  // Animation Timeline Helpers
+  const scrubToTime = useCallback(
+    (t: number, commitReact = false) => {
+      const clamped = Math.max(0, Math.min(effectiveDuration, Number(t.toFixed(2))));
+      animTimeRef.current = clamped;
+      setAnimTime(clamped);
+      const pose = sampleAtTime(clamped);
+      if (pose) {
+        applySampledPoseDirect(pose);
+        setCurrentRootY(pose.rootY);
+        setCurrentRootYaw(pose.rootYaw);
+        if (commitReact && heroModelIdRef.current) {
+          const finalDeform = pose.deform;
+          updateModel(heroModelIdRef.current, (m) => ({
+            ...m,
+            joints: { ...(m.joints || {}), ...pose.joints },
+            ...(finalDeform ? { deform: finalDeform, mass: deformToLegacyMass(finalDeform) } : {}),
+          }));
+        }
+      }
+    },
+    [effectiveDuration, sampleAtTime, applySampledPoseDirect, updateModel]
+  );
+
+  const captureCurrentPoseSnapshot = useCallback((): Record<string, [number, number, number]> => {
+    const out: Record<string, [number, number, number]> = {};
+    const mId = heroModelIdRef.current;
+    const base = heroModel?.joints || MANNEQUIN_BODY_PRESETS.neutro;
+    for (const [k, v] of Object.entries(base)) {
+      const pivot = jointPivotMapRef.current.get(`${mId}:${k}`);
+      out[k] = pivot ? [pivot.rotation.x, pivot.rotation.y, pivot.rotation.z] : [v[0], v[1], v[2]];
+    }
+    return out;
+  }, [heroModel]);
+
+  const handleAddKeyframe = useCallback(() => {
+    if (!heroModel) return;
+    setAnimPlaying(false);
+    setActiveClipPreset(null);
+    const snap = captureCurrentPoseSnapshot();
+    const deformSnap = resolveMannequinDeform(heroModel);
+    const sorted = [...animKeyframes].sort((a, b) => a.time - b.time);
+    // If playhead collides closely with an existing KF, nudge by +0.4s
+    let targetTime = Number(animTimeRef.current.toFixed(2));
+    if (sorted.some((kf) => Math.abs(kf.time - targetTime) < 0.05)) {
+      targetTime = Number(((sorted[sorted.length - 1]?.time ?? 0) + 0.5).toFixed(2));
+    }
+    const newKf: AnimationKeyframe3D = {
+      id: generateId('kf3d'),
+      time: targetTime,
+      label: `Pose ${animKeyframes.length + 1}`,
+      easing: 'easeInOut',
+      rootY: currentRootY,
+      rootYaw: currentRootYaw,
+      joints: snap,
+      deform: deformSnap,
+      leftFingers: heroModel.leftFingers ? { ...heroModel.leftFingers } : undefined,
+      rightFingers: heroModel.rightFingers ? { ...heroModel.rightFingers } : undefined,
+    };
+    setAnimKeyframes((prev) => [...prev, newKf].sort((a, b) => a.time - b.time));
+    setSelectedKfId(newKf.id);
+    if (targetTime > animDuration) setAnimDuration(Number(Math.max(targetTime, 1).toFixed(1)));
+    animTimeRef.current = targetTime;
+    setAnimTime(targetTime);
+    onNotify(`Keyframe criado em ${targetTime.toFixed(2)}s (pose e deformação).`);
+  }, [heroModel, captureCurrentPoseSnapshot, animKeyframes, currentRootY, currentRootYaw, animDuration, onNotify]);
+
+  const handleUpdateSelectedKeyframe = useCallback(() => {
+    if (!selectedKfId || !heroModel) return;
+    const snap = captureCurrentPoseSnapshot();
+    const deformSnap = resolveMannequinDeform(heroModel);
+    setAnimKeyframes((prev) =>
+      prev.map((kf) =>
+        kf.id === selectedKfId
+          ? {
+              ...kf,
+              joints: snap,
+              deform: deformSnap,
+              rootY: currentRootY,
+              rootYaw: currentRootYaw,
+              leftFingers: heroModel.leftFingers ? { ...heroModel.leftFingers } : kf.leftFingers,
+              rightFingers: heroModel.rightFingers ? { ...heroModel.rightFingers } : kf.rightFingers,
+            }
+          : kf
+      )
+    );
+    onNotify('Keyframe atualizado com pose e deformação atuais.');
+  }, [selectedKfId, heroModel, captureCurrentPoseSnapshot, currentRootY, currentRootYaw, onNotify]);
+
+  const handleDuplicateSelectedKeyframe = useCallback(() => {
+    const src = animKeyframes.find((kf) => kf.id === selectedKfId);
+    if (!src) return;
+    const nextTime = Number(Math.min(effectiveDuration + 0.5, src.time + 0.4).toFixed(2));
+    const dup: AnimationKeyframe3D = {
+      ...structuredClone(src),
+      id: generateId('kf3d'),
+      time: nextTime,
+      label: `${src.label} (cópia)`,
+    };
+    setAnimKeyframes((prev) => [...prev, dup].sort((a, b) => a.time - b.time));
+    setSelectedKfId(dup.id);
+    if (nextTime > animDuration) setAnimDuration(nextTime);
+    scrubToTime(nextTime, true);
+    onNotify('Keyframe duplicado.');
+  }, [animKeyframes, selectedKfId, effectiveDuration, animDuration, scrubToTime, onNotify]);
+
+  const handleDeleteSelectedKeyframe = useCallback(() => {
+    if (!selectedKfId) return;
+    setAnimKeyframes((prev) => prev.filter((kf) => kf.id !== selectedKfId));
+    setSelectedKfId(null);
+    onNotify('Keyframe removido.');
+  }, [selectedKfId, onNotify]);
+
+  const handleSelectClipPreset = (presetId: AnimationPreset3DId, bakeImmediately = false) => {
+    const meta = ANIMATION_PRESETS_3D.find((p) => p.id === presetId) || ANIMATION_PRESETS_3D[0];
+    animDirRef.current = 1;
+    animTimeRef.current = 0;
+    setAnimTime(0);
+    setAnimDuration(meta.duration);
+
+    if (bakeImmediately) {
+      const baked = bakeProceduralPresetToKeyframes(
+        presetId,
+        5,
+        heroModel ? resolveMannequinDeform(heroModel) : undefined
+      );
+      setActiveClipPreset(null);
+      setAnimKeyframes(baked);
+      setSelectedKfId(baked[0]?.id || null);
+      setAnimPlaying(true);
+      onNotify(`"${meta.label}" convertido em ${baked.length} keyframes editáveis!`);
+    } else {
+      setActiveClipPreset(presetId);
+      setAnimPlaying(true);
+    }
+  };
+
+  const jumpKeyframe = (dir: -1 | 1) => {
+    if (activeClipPreset) {
+      scrubToTime(dir === -1 ? 0 : effectiveDuration * 0.5, true);
+      return;
+    }
+    const sorted = [...animKeyframes].sort((a, b) => a.time - b.time);
+    if (sorted.length === 0) return;
+    const cur = animTimeRef.current;
+    const target =
+      dir === -1
+        ? [...sorted].reverse().find((kf) => kf.time < cur - 0.02) || sorted[0]
+        : sorted.find((kf) => kf.time > cur + 0.02) || sorted[sorted.length - 1];
+    if (target) {
+      setAnimPlaying(false);
+      setSelectedKfId(target.id);
+      scrubToTime(target.time, true);
+    }
+  };
+
+  const applyDeformUpdate = useCallback(
+    (modelId: string, nextDeform: MannequinDeform) => {
+      updateModel(modelId, (m) => ({
+        ...m,
+        deform: nextDeform,
+        mass: deformToLegacyMass(nextDeform),
+      }));
+    },
+    [updateModel]
+  );
+
+  // Viewport Pointer Pose & Deform Interaction
   const handleViewportPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!directPoseActive || !mountRef.current || !modelGroupRef.current || !cameraRef.current) return;
+    if (!mountRef.current || !modelGroupRef.current || !cameraRef.current) return;
+    if (studioMode !== 'deformar' && !directPoseActive) return;
+    if (animPlaying) setAnimPlaying(false);
+
     const rect = mountRef.current.getBoundingClientRect();
     pointerNdcRef.current.set(
       ((e.clientX - rect.left) / rect.width) * 2 - 1,
@@ -1615,20 +2194,51 @@ export function Visual3DView({
     );
     raycasterRef.current.setFromCamera(pointerNdcRef.current, cameraRef.current);
 
-    // 1. Check interactive 3D gizmo rings first (axis-locked rotation)
+    // Deform mode: click & drag any body zone directly to stretch/thicken it
+    if (studioMode === 'deformar' && heroModel) {
+      const hits = raycasterRef.current.intersectObjects(modelGroupRef.current.children, true);
+      const hit = hits.find((h) => h.object.userData?.jointKey);
+      if (hit && hit.object.userData?.jointKey) {
+        const zone = resolveDeformZoneFromPart(
+          String(hit.object.userData.jointKey),
+          typeof hit.object.userData.partName === 'string' ? hit.object.userData.partName : undefined
+        );
+        setActiveDeformZone(zone);
+        setInspectorTab('massa');
+
+        if (e.button === 0) {
+          const startDeform = resolveMannequinDeform(heroModel);
+          dragDeformRef.current = {
+            modelId: heroModel.id,
+            zone,
+            startX: e.clientX,
+            startY: e.clientY,
+            startDeform,
+            currentDeform: startDeform,
+          };
+          setIsDraggingDeform(true);
+          if (controlsRef.current) controlsRef.current.enabled = false;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          e.preventDefault();
+        }
+      }
+      return;
+    }
+
+    // 1. Check 3D Gizmo Rings first
     const gizmo = gizmoGroupRef.current;
-    if (e.button === 0 && gizmo && gizmo.visible && activeJointKey && selectedModel) {
+    if (e.button === 0 && gizmo && gizmo.visible && activeJointKey && heroModel) {
       const gizmoHits = raycasterRef.current.intersectObjects(gizmo.children, true);
       const ringHit = gizmoHits.find((h) => h.object.userData?.isGizmoRing);
       if (ringHit && ringHit.object.userData?.gizmoAxis) {
         const axis = ringHit.object.userData.gizmoAxis as 'x' | 'y' | 'z';
-        const pivot = jointPivotMapRef.current.get(`${selectedModel.id}:${activeJointKey}`);
+        const pivot = jointPivotMapRef.current.get(`${heroModel.id}:${activeJointKey}`);
         const startRot: [number, number, number] = pivot
           ? [pivot.rotation.x, pivot.rotation.y, pivot.rotation.z]
-          : selectedModel.joints?.[activeJointKey] || [0, 0, 0];
+          : heroModel.joints?.[activeJointKey] || [0, 0, 0];
         dragJointRef.current = {
           jointKey: activeJointKey,
-          modelId: selectedModel.id,
+          modelId: heroModel.id,
           startX: e.clientX,
           startY: e.clientY,
           startRot: [...startRot],
@@ -1636,9 +2246,7 @@ export function Visual3DView({
           gizmoAxis: axis,
         };
         setIsDraggingJoint(true);
-        if (controlsRef.current) {
-          controlsRef.current.enabled = false;
-        }
+        if (controlsRef.current) controlsRef.current.enabled = false;
         e.currentTarget.setPointerCapture(e.pointerId);
         e.preventDefault();
         return;
@@ -1648,19 +2256,17 @@ export function Visual3DView({
     // 2. Raycast mannequin parts
     const hits = raycasterRef.current.intersectObjects(modelGroupRef.current.children, true);
     const hit = hits.find((h) => h.object.userData?.jointKey);
-    if (hit && hit.object.userData?.jointKey) {
+    if (hit && hit.object.userData?.jointKey && heroModel) {
       const jointKey = String(hit.object.userData.jointKey);
-      const modelId = String(hit.object.userData.modelId);
-      setSelectedModelId(modelId);
+      const modelId = heroModel.id;
       setActiveJointKey(jointKey);
-      setInspectorTab('pose');
+      if (studioMode === 'pose') setInspectorTab('pose');
 
       if (e.button === 0) {
-        const targetModel = sceneData.models.find((m) => m.id === modelId);
         const pivot = jointPivotMapRef.current.get(`${modelId}:${jointKey}`);
         const startRot: [number, number, number] = pivot
           ? [pivot.rotation.x, pivot.rotation.y, pivot.rotation.z]
-          : targetModel?.joints?.[jointKey] || [0, 0, 0];
+          : heroModel.joints?.[jointKey] || [0, 0, 0];
         const ikParentMap: Record<string, string> = {
           leftWrist: 'leftShoulder',
           leftElbow: 'leftShoulder',
@@ -1676,7 +2282,7 @@ export function Visual3DView({
         const parentStartRot: [number, number, number] | undefined = parentKey
           ? parentPivot
             ? [parentPivot.rotation.x, parentPivot.rotation.y, parentPivot.rotation.z]
-            : [...(targetModel?.joints?.[parentKey] || [0, 0, 0])]
+            : [...(heroModel.joints?.[parentKey] || [0, 0, 0])]
           : undefined;
         dragJointRef.current = {
           jointKey,
@@ -1690,9 +2296,7 @@ export function Visual3DView({
           parentCurrentRot: parentStartRot ? [...parentStartRot] : undefined,
         };
         setIsDraggingJoint(true);
-        if (controlsRef.current) {
-          controlsRef.current.enabled = false;
-        }
+        if (controlsRef.current) controlsRef.current.enabled = false;
         e.currentTarget.setPointerCapture(e.pointerId);
         e.preventDefault();
       }
@@ -1700,9 +2304,23 @@ export function Visual3DView({
   };
 
   const handleViewportPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const deformDrag = dragDeformRef.current;
+    if (deformDrag) {
+      const dx = e.clientX - deformDrag.startX;
+      const dy = e.clientY - deformDrag.startY;
+      deformDrag.currentDeform = applyDragDeformToZone(deformDrag.startDeform, deformDrag.zone, dx, dy);
+      if (deformFlushRafRef.current === null) {
+        deformFlushRafRef.current = requestAnimationFrame(() => {
+          deformFlushRafRef.current = null;
+          const active = dragDeformRef.current;
+          if (active) applyDeformUpdate(active.modelId, active.currentDeform);
+        });
+      }
+      return;
+    }
+
     const drag = dragJointRef.current;
     if (drag) {
-      // Decoupled 60fps drag: mutate THREE.Object3D pivots directly — zero React setState per frame
       const dx = e.clientX - drag.startX;
       const dy = e.clientY - drag.startY;
       const factor = 0.015;
@@ -1728,11 +2346,8 @@ export function Visual3DView({
       drag.currentRot = clamped;
 
       const pivot = jointPivotMapRef.current.get(`${drag.modelId}:${drag.jointKey}`);
-      if (pivot) {
-        pivot.rotation.set(clamped[0], clamped[1], clamped[2]);
-      }
+      if (pivot) pivot.rotation.set(clamped[0], clamped[1], clamped[2]);
 
-      // In IK mode (when not dragging a single axis gizmo ring), co-solve proximal limb joint smoothly
       if (!axis && drag.parentKey && drag.parentStartRot) {
         const pStart = drag.parentStartRot;
         const pClamped = clampMannequinJoint(drag.parentKey, [
@@ -1742,18 +2357,15 @@ export function Visual3DView({
         ]);
         drag.parentCurrentRot = pClamped;
         const parentPivot = jointPivotMapRef.current.get(`${drag.modelId}:${drag.parentKey}`);
-        if (parentPivot) {
-          parentPivot.rotation.set(pClamped[0], pClamped[1], pClamped[2]);
-        }
+        if (parentPivot) parentPivot.rotation.set(pClamped[0], pClamped[1], pClamped[2]);
       }
 
       syncGizmoToActiveJoint();
-      triggerInteractivePixelRatio();
       requestRender();
       return;
     }
 
-    if (directPoseActive && mountRef.current && modelGroupRef.current && cameraRef.current) {
+    if ((directPoseActive || studioMode === 'deformar') && mountRef.current && modelGroupRef.current && cameraRef.current) {
       const rect = mountRef.current.getBoundingClientRect();
       pointerNdcRef.current.set(
         ((e.clientX - rect.left) / rect.width) * 2 - 1,
@@ -1768,6 +2380,26 @@ export function Visual3DView({
         setHoveredJoint(next);
       };
 
+      if (studioMode === 'deformar') {
+        const hits = raycasterRef.current.intersectObjects(modelGroupRef.current.children, true);
+        const hit = hits.find((h) => h.object.userData?.jointKey);
+        if (hit && hit.object.userData) {
+          const zone = resolveDeformZoneFromPart(
+            String(hit.object.userData.jointKey),
+            typeof hit.object.userData.partName === 'string' ? hit.object.userData.partName : undefined
+          );
+          updateHover({
+            key: zone,
+            label: `${DEFORM_ZONE_LABELS[zone]} · Arraste ↔ / ↕`,
+          });
+          mountRef.current.style.cursor = 'move';
+        } else {
+          updateHover(null);
+          mountRef.current.style.cursor = 'default';
+        }
+        return;
+      }
+
       const gizmo = gizmoGroupRef.current;
       if (gizmo && gizmo.visible && activeJointKey) {
         const gHits = raycasterRef.current.intersectObjects(gizmo.children, true);
@@ -1776,7 +2408,7 @@ export function Visual3DView({
           const ax = String(rHit.object.userData.gizmoAxis).toUpperCase();
           updateHover({
             key: activeJointKey,
-            label: `Gizmo Eixo ${ax} (${MANNEQUIN_JOINT_META[activeJointKey]?.label || activeJointKey})`,
+            label: `Eixo ${ax} · ${MANNEQUIN_JOINT_META[activeJointKey]?.label || activeJointKey}`,
           });
           mountRef.current.style.cursor = 'grab';
           return;
@@ -1799,26 +2431,42 @@ export function Visual3DView({
   };
 
   const handleViewportPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const deformDrag = dragDeformRef.current;
+    if (deformDrag) {
+      if (deformFlushRafRef.current !== null) {
+        cancelAnimationFrame(deformFlushRafRef.current);
+        deformFlushRafRef.current = null;
+      }
+      dragDeformRef.current = null;
+      setIsDraggingDeform(false);
+      if (controlsRef.current) controlsRef.current.enabled = true;
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+      applyDeformUpdate(deformDrag.modelId, deformDrag.currentDeform);
+      return;
+    }
+
     const drag = dragJointRef.current;
     if (drag) {
       dragJointRef.current = null;
       setIsDraggingJoint(false);
-      if (controlsRef.current) {
-        controlsRef.current.enabled = true;
-      }
+      if (controlsRef.current) controlsRef.current.enabled = true;
       try {
         e.currentTarget.releasePointerCapture(e.pointerId);
       } catch {
-        // pointer capture already released
+        // ignore
       }
 
-      // Sync React state once on pointerup
       const patchJoints: Record<string, [number, number, number]> = {
         [drag.jointKey]: drag.currentRot,
       };
       if (!drag.gizmoAxis && drag.parentKey && drag.parentCurrentRot) {
         patchJoints[drag.parentKey] = drag.parentCurrentRot;
       }
+      setActiveClipPreset(null);
       updateModel(drag.modelId, (m) => ({
         ...m,
         joints: {
@@ -1827,19 +2475,6 @@ export function Visual3DView({
         },
       }));
     }
-  };
-
-  const addMannequin = () => {
-    const inst: Scene3DModelInstance = {
-      ...createMannequinInstance(`Manequim ${mannequinModels.length + 1}`, 'procedural'),
-      position: [mannequinModels.length * 0.75, 0, 0],
-    };
-    onUpdateScene({
-      ...sceneData,
-      models: [...mannequinModels, inst],
-      updatedAt: new Date().toISOString(),
-    });
-    setSelectedModelId(inst.id);
   };
 
   const captureSnapshotScene = (): Scene3DData => {
@@ -1872,7 +2507,12 @@ export function Visual3DView({
     const prevBg = scene.background;
     const gizmo = gizmoGroupRef.current;
     const prevGizmoVis = gizmo ? gizmo.visible : false;
+    const lightInd = lightRefApiRef.current?.group ?? null;
+    const prevLightIndVis = lightInd ? lightInd.visible : false;
+
     if (gizmo) gizmo.visible = false;
+    if (lightInd) lightInd.visible = false;
+
     try {
       if (kind === 'depth') {
         scene.background = new THREE.Color('#000000');
@@ -1980,11 +2620,10 @@ export function Visual3DView({
     } finally {
       const tempOverride = scene.overrideMaterial;
       scene.overrideMaterial = prevOverride;
-      if (tempOverride && tempOverride !== prevOverride) {
-        tempOverride.dispose();
-      }
+      if (tempOverride && tempOverride !== prevOverride) tempOverride.dispose();
       scene.background = prevBg;
       if (gizmo) gizmo.visible = prevGizmoVis;
+      if (lightInd) lightInd.visible = prevLightIndVis;
       renderer.render(scene, camera);
     }
   };
@@ -1992,7 +2631,6 @@ export function Visual3DView({
   const handleSaveToGallery = async (downloadOnly = false) => {
     const renderer = rendererRef.current;
     if (!renderer) return;
-
     setSaving(true);
     try {
       const blob = await renderTechnicalBlob(downloadOnly ? exportKind : 'png');
@@ -2000,7 +2638,7 @@ export function Visual3DView({
 
       if (downloadOnly) {
         await downloadImageAsWebp(`${sceneData.name || 'referencia-3d'}_${exportKind}`, blob);
-        onNotify(`Exportação 3D (${exportKind.toUpperCase()} em WebP) concluída.`);
+        onNotify(`Exportação 3D (${exportKind.toUpperCase()}) concluída.`);
         return;
       }
 
@@ -2019,9 +2657,164 @@ export function Visual3DView({
     }
   };
 
+  // Real frame-stepping Sprite Sheet WebP export
+  const handleExportSpriteSheet = async () => {
+    const renderer = rendererRef.current;
+    const scene = sceneRef.current;
+    const camera = cameraRef.current;
+    if (!renderer || !scene || !camera) return;
+
+    const frames = 8;
+    const fw = 256;
+    const fh = 256;
+    const sheet = document.createElement('canvas');
+    sheet.width = fw * frames;
+    sheet.height = fh;
+    const sctx = sheet.getContext('2d');
+    if (!sctx) return;
+
+    const gizmo = gizmoGroupRef.current;
+    const lightInd = lightRefApiRef.current?.group ?? null;
+    const prevG = gizmo?.visible ?? false;
+    const prevL = lightInd?.visible ?? false;
+    if (gizmo) gizmo.visible = false;
+    if (lightInd) lightInd.visible = false;
+
+    try {
+      for (let i = 0; i < frames; i++) {
+        const t = (i / frames) * effectiveDuration;
+        const pose = sampleAtTime(t);
+        if (pose) applySampledPoseDirect(pose);
+        renderer.render(scene, camera);
+        sctx.drawImage(
+          renderer.domElement,
+          0,
+          0,
+          renderer.domElement.width,
+          renderer.domElement.height,
+          i * fw,
+          0,
+          fw,
+          fh
+        );
+      }
+      await downloadImageAsWebp(`odira-3d-spritesheet-${frames}f`, sheet);
+      onNotify(`Sprite Sheet WebP (${frames} quadros animados) exportado!`);
+    } finally {
+      if (gizmo) gizmo.visible = prevG;
+      if (lightInd) lightInd.visible = prevL;
+      scrubToTime(animTimeRef.current, false);
+      requestRender();
+    }
+  };
+
+  // Real animated .webm capture from t=0 over full clip duration
+  const handleExportWebm = () => {
+    const renderer = rendererRef.current;
+    if (!renderer || animRecording) return;
+    if (typeof MediaRecorder === 'undefined') {
+      onNotify('Gravação de vídeo indisponível neste navegador.');
+      return;
+    }
+    const stream = renderer.domElement.captureStream(30);
+    const rec = new MediaRecorder(stream, { mimeType: 'video/webm' });
+    const chunks: Blob[] = [];
+    rec.ondataavailable = (ev) => {
+      if (ev.data.size > 0) chunks.push(ev.data);
+    };
+    rec.onstop = () => {
+      const blob = new Blob(chunks, { type: 'video/webm' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `odira-3d-anim-${Date.now()}.webm`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setAnimRecording(false);
+      onNotify('Clipe .webm exportado do Estúdio 3D!');
+    };
+    setAnimRecording(true);
+    animDirRef.current = 1;
+    scrubToTime(0, false);
+    setAnimPlaying(true);
+    rec.start();
+    const recordMs = Math.max(1200, Math.min(8000, Math.round((effectiveDuration / animSpeed) * 1000)));
+    window.setTimeout(() => {
+      if (rec.state === 'recording') rec.stop();
+    }, recordMs);
+  };
+
+  // Interactive Timeline Track Scrubbing & Keyframe Diamond Dragging
+  const timeFromClientX = (clientX: number): number => {
+    const el = timelineTrackRef.current;
+    if (!el) return 0;
+    const rect = el.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+    return Number((ratio * effectiveDuration).toFixed(2));
+  };
+
+  const handleTrackPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (draggingKfIdRef.current) return;
+    setAnimPlaying(false);
+    scrubbingTrackRef.current = true;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    scrubToTime(timeFromClientX(e.clientX), false);
+  };
+
+  const handleTrackPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (draggingKfIdRef.current) {
+      const nextT = timeFromClientX(e.clientX);
+      const id = draggingKfIdRef.current;
+      setAnimKeyframes((prev) =>
+        prev.map((kf) => (kf.id === id ? { ...kf, time: nextT } : kf)).sort((a, b) => a.time - b.time)
+      );
+      scrubToTime(nextT, false);
+      return;
+    }
+    if (scrubbingTrackRef.current) {
+      scrubToTime(timeFromClientX(e.clientX), false);
+    }
+  };
+
+  const handleTrackPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (draggingKfIdRef.current || scrubbingTrackRef.current) {
+      draggingKfIdRef.current = null;
+      scrubbingTrackRef.current = false;
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+      scrubToTime(animTimeRef.current, true);
+    }
+  };
+
+  const selectedKeyframe = useMemo(
+    () => animKeyframes.find((kf) => kf.id === selectedKfId) || null,
+    [animKeyframes, selectedKfId]
+  );
+
+  const switchStudioMode = (mode: StudioMode) => {
+    setStudioMode(mode);
+    if (mode === 'animacao') {
+      setInspectorTab('animacao');
+    } else if (mode === 'deformar') {
+      setAnimPlaying(false);
+      setInspectorTab('massa');
+    } else {
+      setAnimPlaying(false);
+      if (inspectorTab === 'animacao') setInspectorTab('pose');
+    }
+  };
+
+  const rulerTicks = useMemo(() => {
+    const count = 6;
+    return Array.from({ length: count + 1 }, (_, i) => Number(((i / count) * effectiveDuration).toFixed(2)));
+  }, [effectiveDuration]);
+
   return (
     <div className="h-full flex flex-col overflow-hidden bg-transparent">
-      {/* Single Unified Top Action Bar */}
+      {/* Clean Visual Top Toolbar (Icon-First + Tooltips) */}
       <div className="px-3 py-1.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex flex-wrap items-center gap-1.5">
           <input
@@ -2029,19 +2822,64 @@ export function Visual3DView({
             value={sceneData.name}
             onChange={(e) => onUpdateScene({ ...sceneData, name: e.target.value })}
             aria-label="Nome da cena 3D"
-            className="w-36 px-2.5 py-1 text-xs font-semibold rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+            className="w-32 px-2.5 py-1 text-xs font-semibold rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
           />
-          <AccessibleTooltip content="Adicionar manequim articulado à cena">
-            <button
-              type="button"
-              onClick={addMannequin}
-              aria-label="Adicionar manequim articulado"
-              className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
-            >
-              <User className="w-3.5 h-3.5" />
-              <span className="cg-legend">+ Manequim</span>
-            </button>
-          </AccessibleTooltip>
+
+          {/* Mode Switcher: Pose vs Deformar vs Animação */}
+          <div className="inline-flex rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] p-0.5">
+            <AccessibleTooltip content="Modo Pose — articule juntas e gestos">
+              <button
+                type="button"
+                data-testid="mode-pose-btn"
+                onClick={() => switchStudioMode('pose')}
+                aria-label="Modo Pose"
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                  studioMode === 'pose'
+                    ? 'bg-[var(--cg-accent)] text-black shadow-sm'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                <PersonStanding className="w-3.5 h-3.5" />
+                <span>Pose</span>
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Modo Deformar — arraste partes do manequim para esticar ou alargar">
+              <button
+                type="button"
+                data-testid="mode-deform-btn"
+                onClick={() => switchStudioMode('deformar')}
+                aria-label="Modo Deformar"
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                  studioMode === 'deformar'
+                    ? 'bg-[var(--cg-accent)] text-black shadow-sm'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span>Deformar</span>
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Estúdio de Animação 3D — timeline, keyframes, curvas e clipes">
+              <button
+                type="button"
+                data-testid="mode-anim-btn"
+                onClick={() => switchStudioMode('animacao')}
+                aria-label="Modo Animação"
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                  studioMode === 'animacao'
+                    ? 'bg-[var(--cg-accent)] text-black shadow-sm'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                <Clapperboard className="w-3.5 h-3.5" />
+                <span>Animação</span>
+              </button>
+            </AccessibleTooltip>
+          </div>
+
+          <div className="h-4 w-px bg-[var(--cg-border)] mx-0.5" />
+
+          {/* Visual Icon-Only Manipulation Tools */}
           <AccessibleTooltip content="Centralizar câmera (R)">
             <button
               type="button"
@@ -2049,771 +2887,1236 @@ export function Visual3DView({
                 resetCamera();
                 onNotify('Câmera centralizada (R).');
               }}
-              aria-label="Centralizar câmera (R)"
-              className="p-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+              aria-label="Centralizar câmera"
+              className="p-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
           </AccessibleTooltip>
-          <AccessibleTooltip content="Alternar Gizmo 3D (G)">
+
+          <AccessibleTooltip content="Alternar Gizmo 3D nos eixos X/Y/Z (G)">
             <button
               type="button"
               onClick={() => setGizmoVisible((v) => !v)}
-              aria-label="Alternar Gizmo 3D (G)"
-              className={`px-2 py-1 text-xs rounded-lg border font-semibold transition-colors ${
+              aria-label="Alternar Gizmo 3D"
+              className={`p-1.5 rounded-lg border transition-colors ${
                 gizmoVisible
                   ? 'border-[var(--cg-accent)] bg-[var(--cg-accent)] text-black'
-                  : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]'
+                  : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
               }`}
             >
-              Gizmo
+              <Compass className="w-3.5 h-3.5" />
             </button>
           </AccessibleTooltip>
+
           <AccessibleTooltip content="Espelhar pose Esq ↔ Dir (M)">
             <button
               type="button"
               onClick={() => mirrorSelectedPose('swap')}
-              disabled={!selectedModel}
-              aria-label="Espelhar pose (M)"
-              className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] disabled:opacity-40"
+              disabled={!heroModel}
+              aria-label="Espelhar pose"
+              className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] disabled:opacity-40"
             >
               <FlipHorizontal2 className="w-3.5 h-3.5" />
-              <span className="cg-legend">Espelhar</span>
             </button>
           </AccessibleTooltip>
-          <AccessibleTooltip content="Clique e arraste diretamente nas juntas do manequim">
+
+          <AccessibleTooltip content="Pose Direta — clique e arraste qualquer parte no viewport">
             <button
               type="button"
               onClick={() => setDirectPoseActive((v) => !v)}
               aria-label="Pose Direta"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border font-semibold transition-colors ${
+              className={`p-1.5 rounded-lg border transition-colors ${
                 directPoseActive
                   ? 'border-[var(--cg-accent)] bg-[var(--cg-accent)] text-black'
-                  : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]'
+                  : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
               }`}
             >
               <Crosshair className="w-3.5 h-3.5" />
-              <span className="cg-legend">Pose Direta</span>
             </button>
           </AccessibleTooltip>
-          <AccessibleTooltip content="Alternar Cinemática Direta (FK) e Inversa (IK)">
+
+          <AccessibleTooltip
+            content={
+              kinematicsMode === 'ik'
+                ? 'Cinemática Inversa (IK) ativa — arrastar a extremidade guia o membro'
+                : 'Cinemática Direta (FK) ativa — controle individual por junta'
+            }
+          >
             <button
               type="button"
               onClick={() => setKinematicsMode((m) => (m === 'fk' ? 'ik' : 'fk'))}
-              aria-label={`Modo cinemática ${kinematicsMode.toUpperCase()}`}
-              className={`px-2 py-1 text-xs rounded-lg border font-mono font-bold ${
+              aria-label={`Alternar Cinemática (${kinematicsMode.toUpperCase()})`}
+              className={`px-2 py-1 text-[11px] rounded-lg border font-mono font-bold transition-colors ${
                 kinematicsMode === 'ik'
                   ? 'border-[var(--cg-accent)] bg-[var(--cg-accent)] text-black'
-                  : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)]'
+                  : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]'
               }`}
             >
               {kinematicsMode.toUpperCase()}
             </button>
           </AccessibleTooltip>
+
+          <AccessibleTooltip content="Mostrar/ocultar ponto visual da luz principal (L)">
+            <button
+              type="button"
+              onClick={() => setShowLightRef((v) => !v)}
+              aria-label="Indicador visual da luz principal"
+              className={`p-1.5 rounded-lg border transition-colors ${
+                showLightRef
+                  ? 'border-amber-400/70 bg-amber-400/20 text-amber-300'
+                  : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+              }`}
+            >
+              <Lightbulb className="w-3.5 h-3.5" />
+            </button>
+          </AccessibleTooltip>
         </div>
 
+        {/* Right Export & Save Icon Actions */}
         <div className="flex items-center gap-1.5">
-          <select
-            value={exportKind}
-            onChange={(e) => setExportKind(e.target.value as TechnicalExportKind)}
-            aria-label="Formato técnico de exportação"
-            className="px-2 py-1 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-          >
-            <option value="png">Render PNG</option>
-            <option value="openpose">OpenPose (ControlNet)</option>
-            <option value="depth">Depth Map</option>
-            <option value="normal">Normal Map</option>
-            <option value="canny">Canny Edges</option>
-          </select>
-          <AccessibleTooltip content="Exportar imagem ou mapa técnico">
+          <AccessibleTooltip content="Formato de exportação técnica">
+            <select
+              value={exportKind}
+              onChange={(e) => setExportKind(e.target.value as TechnicalExportKind)}
+              aria-label="Formato técnico de exportação"
+              className="px-2 py-1 text-[11px] rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+            >
+              <option value="png">PNG</option>
+              <option value="openpose">OpenPose</option>
+              <option value="depth">Depth</option>
+              <option value="normal">Normal</option>
+              <option value="canny">Canny</option>
+            </select>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Baixar render ou mapa técnico em WebP">
             <button
               type="button"
               disabled={saving}
               onClick={() => void handleSaveToGallery(true)}
-              aria-label="Exportar imagem ou mapa"
+              aria-label="Baixar imagem 3D"
               className="p-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
             >
               <Download className="w-3.5 h-3.5" />
             </button>
           </AccessibleTooltip>
-          <AccessibleTooltip content="Salvar cena 3D na Galeria">
+          <AccessibleTooltip content={saving ? 'Salvando cena na Galeria...' : 'Salvar cena 3D na Galeria'}>
             <button
               type="button"
               disabled={saving}
               onClick={() => void handleSaveToGallery(false)}
               aria-label="Salvar cena 3D na Galeria"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white"
+              className="p-1.5 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-black font-semibold disabled:opacity-50"
             >
               <Save className="w-3.5 h-3.5" />
-              <span className="cg-legend">{saving ? 'Salvando...' : 'Salvar'}</span>
             </button>
           </AccessibleTooltip>
         </div>
       </div>
 
-      {/* Main 3D Viewport + Rigging & Mass Inspector */}
+      {/* Main Content Area: Viewport (+ Docked Animation Timeline) + Right Collapsible Inspector */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
-        <div
-          data-testid="visual-3d-canvas"
-          data-mocap-preset={mocapPreset}
-          data-mocap-playing={mocapPlaying ? 'true' : 'false'}
-          className="flex-1 relative min-w-0 bg-[#10141C] select-none touch-none"
-          onPointerDown={handleViewportPointerDown}
-          onPointerMove={handleViewportPointerMove}
-          onPointerUp={handleViewportPointerUp}
-          onPointerCancel={handleViewportPointerUp}
-        >
-          {webglError ? (
-            <div className="h-full flex items-center justify-center text-xs text-[#FCA5A5] p-6">
-              {webglError}
-            </div>
-          ) : (
-            <div ref={mountRef} className="w-full h-full" />
-          )}
-
-          {/* Active Drag or Hover Feedback */}
-          {isDraggingJoint && dragJointRef.current && (
-            <div className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-[#1D4ED8]/95 text-white font-medium text-xs flex items-center gap-2 shadow-xl border border-blue-400/40">
-              <Move className="w-3.5 h-3.5" />
-              <span>
-                <strong>
-                  {MANNEQUIN_JOINT_META[dragJointRef.current.jointKey]?.label || dragJointRef.current.jointKey}
-                </strong>{' '}
-                · Shift: inclinar
-              </span>
-            </div>
-          )}
-
-          {!isDraggingJoint && hoveredJoint && (
-            <div className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-[#0B0F17]/92 border border-blue-500/45 text-blue-200 font-medium text-xs flex items-center gap-1.5 shadow-lg">
-              <Crosshair className="w-3.5 h-3.5 text-blue-400" />
-              <strong className="text-white">{hoveredJoint.label}</strong>
-            </div>
-          )}
-
-          {/* Compact 3D Keyframe Animation Timeline Bar */}
-          <div className="absolute bottom-2.5 left-2.5 right-2.5 z-20 flex flex-wrap items-center gap-2 rounded-xl border border-white/15 bg-[#0B0F17]/92 backdrop-blur-md px-2.5 py-1.5 text-[11px] text-white shadow-xl">
-            <button
-              type="button"
-              onClick={() => {
-                if (!selectedModel) return;
-                const nextTime =
-                  animKeyframes.length === 0
-                    ? 0
-                    : +(animKeyframes[animKeyframes.length - 1].timeSec + 0.5).toFixed(1);
-                const snapshot: Record<string, [number, number, number]> = {};
-                Object.entries(selectedModel.joints || {}).forEach(([k, v]) => {
-                  snapshot[k] = [v[0], v[1], v[2]];
-                });
-                setAnimKeyframes((prev) => [
-                  ...prev,
-                  { id: `kf_${Date.now().toString(36)}`, timeSec: nextTime, joints: snapshot },
-                ]);
-                setAnimTime(nextTime);
-                onNotify(`Keyframe adicionado em ${nextTime.toFixed(1)}s`);
-              }}
-              className="inline-flex items-center gap-1 rounded-md bg-[var(--cg-accent)] px-2 py-0.5 font-bold text-black hover:opacity-90"
-            >
-              + Keyframe
-            </button>
-            <button
-              type="button"
-              disabled={animKeyframes.length < 2}
-              onClick={() => setAnimPlaying((p) => !p)}
-              aria-label={animPlaying ? 'Pausar animação' : 'Reproduzir animação'}
-              className="rounded-md border border-white/20 bg-white/10 p-1 text-white hover:bg-white/20 disabled:opacity-40"
-            >
-              {animPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => setAnimLoop((l) => !l)}
-              className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
-                animLoop
-                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent)]/20 text-[var(--cg-accent)]'
-                  : 'border-white/15 text-white/60'
-              }`}
-            >
-              Loop
-            </button>
-            <input
-              type="range"
-              min={0}
-              max={Math.max(1, animKeyframes[animKeyframes.length - 1]?.timeSec || 1)}
-              step={0.05}
-              value={animTime}
-              onChange={(e) => {
-                const t = parseFloat(e.target.value);
-                setAnimTime(t);
-                if (!selectedModel || animKeyframes.length < 2) return;
-                const sorted = [...animKeyframes].sort((a, b) => a.timeSec - b.timeSec);
-                let k0 = sorted[0];
-                let k1 = sorted[sorted.length - 1];
-                for (let i = 0; i < sorted.length - 1; i += 1) {
-                  if (t >= sorted[i].timeSec && t <= sorted[i + 1].timeSec) {
-                    k0 = sorted[i];
-                    k1 = sorted[i + 1];
-                    break;
-                  }
-                }
-                const alpha = Math.max(0, Math.min(1, (t - k0.timeSec) / Math.max(0.001, k1.timeSec - k0.timeSec)));
-                const interp: Record<string, [number, number, number]> = {};
-                const q0 = new THREE.Quaternion();
-                const q1 = new THREE.Quaternion();
-                const qOut = new THREE.Quaternion();
-                const eOut = new THREE.Euler();
-                Object.keys(k0.joints).forEach((jk) => {
-                  const r0 = k0.joints[jk] || [0, 0, 0];
-                  const r1 = k1.joints[jk] || r0;
-                  q0.setFromEuler(new THREE.Euler(r0[0], r0[1], r0[2]));
-                  q1.setFromEuler(new THREE.Euler(r1[0], r1[1], r1[2]));
-                  qOut.slerpQuaternions(q0, q1, alpha);
-                  eOut.setFromQuaternion(qOut);
-                  interp[jk] = [eOut.x, eOut.y, eOut.z];
-                });
-                onUpdateScene({
-                  ...sceneData,
-                  models: sceneData.models.map((m) =>
-                    m.id === selectedModel.id ? { ...m, joints: { ...m.joints, ...interp } } : m
-                  ),
-                });
-              }}
-              aria-label="Agulha da timeline 3D"
-              className="flex-1 min-w-[80px] accent-[var(--cg-accent)]"
-            />
-            <span className="font-mono text-[10px] text-white/80 tabular-nums">
-              {animTime.toFixed(1)}s ({animKeyframes.length} kf)
-            </span>
-            <button
-              type="button"
-              onClick={async () => {
-                const renderer = rendererRef.current;
-                const scene = sceneRef.current;
-                const camera = cameraRef.current;
-                if (!renderer || !scene || !camera) return;
-                const frames = Math.max(4, Math.min(8, animKeyframes.length || 4));
-                const fw = 256;
-                const fh = 256;
-                const sheet = document.createElement('canvas');
-                sheet.width = fw * frames;
-                sheet.height = fh;
-                const sctx = sheet.getContext('2d');
-                if (!sctx) return;
-                for (let i = 0; i < frames; i += 1) {
-                  renderer.render(scene, camera);
-                  sctx.drawImage(renderer.domElement, 0, 0, renderer.domElement.width, renderer.domElement.height, i * fw, 0, fw, fh);
-                }
-                await downloadImageAsWebp(`odira-3d-spritesheet-${frames}f`, sheet);
-                onNotify(`Sprite Sheet WebP (${frames} quadros) exportado!`);
-              }}
-              className="rounded-md border border-white/20 bg-white/10 px-2 py-0.5 text-[10px] font-semibold hover:bg-white/20"
-            >
-              Sprite WebP
-            </button>
-            <button
-              type="button"
-              disabled={animRecording}
-              onClick={() => {
-                const renderer = rendererRef.current;
-                if (!renderer || animRecording) return;
-                const stream = renderer.domElement.captureStream(30);
-                const rec = new MediaRecorder(stream, { mimeType: 'video/webm' });
-                const chunks: Blob[] = [];
-                rec.ondataavailable = (ev) => {
-                  if (ev.data.size > 0) chunks.push(ev.data);
-                };
-                rec.onstop = () => {
-                  const blob = new Blob(chunks, { type: 'video/webm' });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = url;
-                  a.download = `odira-3d-anim-${Date.now()}.webm`;
-                  a.click();
-                  URL.revokeObjectURL(url);
-                  setAnimRecording(false);
-                  onNotify('Clipe .webm exportado do Estúdio 3D!');
-                };
-                setAnimRecording(true);
-                rec.start();
-                window.setTimeout(() => {
-                  if (rec.state === 'recording') rec.stop();
-                }, 2500);
-              }}
-              className="rounded-md bg-emerald-500/25 border border-emerald-400/40 px-2 py-0.5 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/35 disabled:opacity-50"
-            >
-              {animRecording ? 'Gravando...' : '.webm'}
-            </button>
-          </div>
-        </div>
-
-        {/* Right Mannequin Pose / Mass / Lighting Panel */}
-        <CollapsibleInspectorPanel title="Cena & Materiais 3D" side="right" widthClass="w-72" storageKey="odira_panel_3d"><div className="flex flex-col h-full text-xs">
-          {/* Mannequin Selector */}
-          <div className="p-2.5 border-b border-[var(--cg-border)] flex items-center gap-1.5">
-            <select
-              value={selectedModel?.id || ''}
-              onChange={(e) => setSelectedModelId(e.target.value)}
-              aria-label="Selecionar manequim"
-              className="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-            >
-              {mannequinModels.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-            {selectedModel && mannequinModels.length > 1 && (
-              <AccessibleTooltip content="Remover manequim selecionado">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nextModels = mannequinModels.filter((m) => m.id !== selectedModel.id);
-                    onUpdateScene({ ...sceneData, models: nextModels });
-                    setSelectedModelId(nextModels[0]?.id || '');
-                  }}
-                  aria-label="Remover manequim selecionado"
-                  className="p-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </AccessibleTooltip>
-            )}
-          </div>
-
-          {/* Sub-tabs */}
-          <div className="grid grid-cols-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[11px]">
-            {[
-              { id: 'pose' as const, label: 'Pose' },
-              { id: 'massa' as const, label: 'Massa' },
-              { id: 'luz' as const, label: 'Luz' },
-            ].map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setInspectorTab(t.id)}
-                className={`py-2 font-medium transition-colors ${
-                  inspectorTab === t.id
-                    ? 'bg-[var(--cg-surface)] text-[var(--cg-accent)] border-b-2 border-[var(--cg-accent)]'
-                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex-1 overflow-y-auto p-3.5 space-y-4">
-            {inspectorTab === 'pose' && selectedModel?.kind === 'mannequin' && (
-              <>
-                {activeJointKey && (
-                  <div className="p-3 rounded-lg border-2 border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="font-semibold text-xs text-[var(--cg-accent)] flex items-center gap-1.5">
-                        <Crosshair className="w-3.5 h-3.5" />
-                        <span>{MANNEQUIN_JOINT_META[activeJointKey]?.label || activeJointKey}</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          updateModel(selectedModel.id, (m) => ({
-                            ...m,
-                            joints: { ...(m.joints || {}), [activeJointKey]: [0, 0, 0] },
-                          }));
-                        }}
-                        className="text-[10px] px-2 py-0.5 rounded border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-                      >
-                        Zerar junta
-                      </button>
-                    </div>
-                    {(['X (Flexão)', 'Y (Giro)', 'Z (Inclinação)'] as const).map((axisLabel, ai) => {
-                      const rot = selectedModel.joints?.[activeJointKey] || [0, 0, 0];
-                      const limits = MANNEQUIN_JOINT_META[activeJointKey];
-                      const minVal = limits ? limits.min[ai] : -2.4;
-                      const maxVal = limits ? limits.max[ai] : 2.4;
-                      return (
-                        <label key={axisLabel} className="flex items-center gap-2 text-[11px] text-[var(--cg-ink)]">
-                          <span className="w-20 truncate font-mono text-[10px] text-[var(--cg-ink-muted)]">
-                            {axisLabel}
-                          </span>
-                          <input
-                            type="range"
-                            min={minVal}
-                            max={maxVal}
-                            step={0.05}
-                            value={rot[ai]}
-                            onChange={(e) => {
-                              const nextRot: [number, number, number] = [...rot];
-                              nextRot[ai] = Number(e.target.value);
-                              const clamped = clampMannequinJoint(activeJointKey, nextRot);
-                              updateModel(selectedModel.id, (m) => ({
-                                ...m,
-                                joints: { ...(m.joints || {}), [activeJointKey]: clamped },
-                              }));
-                            }}
-                            className="flex-1 accent-[var(--cg-accent)]"
-                          />
-                          <span className="w-9 font-mono text-[10px] text-right text-[var(--cg-ink-muted)]">
-                            {rot[ai].toFixed(2)}
-                          </span>
-                        </label>
-                      );
-                    })}
-                    {(activeJointKey === 'leftWrist' || activeJointKey === 'rightWrist') && (() => {
-                      const fSideKey = activeJointKey === 'leftWrist' ? 'leftFingers' : 'rightFingers';
-                      const curFingers = selectedModel[fSideKey] || HAND_FINGER_PRESETS.relaxada;
-                      return (
-                        <div className="pt-2 mt-1 border-t border-[var(--cg-border)] space-y-1.5">
-                          <div className="flex flex-wrap gap-1">
-                            {(Object.keys(HAND_FINGER_PRESETS) as Array<keyof typeof HAND_FINGER_PRESETS>).map((hp) => (
-                              <button
-                                key={hp}
-                                type="button"
-                                onClick={() =>
-                                  updateModel(selectedModel.id, (m) => ({
-                                    ...m,
-                                    [fSideKey]: { ...HAND_FINGER_PRESETS[hp] },
-                                  }))
-                                }
-                                className="px-1.5 py-0.5 rounded border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[10px] capitalize hover:border-[var(--cg-accent)]"
-                              >
-                                {hp}
-                              </button>
-                            ))}
-                          </div>
-                          {(
-                            [
-                              ['polegar', 'Polegar'],
-                              ['indicador', 'Indicador'],
-                              ['medio', 'Médio'],
-                              ['anelar', 'Anelar'],
-                              ['minimo', 'Mínimo'],
-                            ] as const
-                          ).map(([fk, fl]) => (
-                            <label key={fk} className="flex items-center gap-2 text-[10px] text-[var(--cg-ink-muted)]">
-                              <span className="w-16 truncate">{fl}</span>
-                              <input
-                                type="range"
-                                min={0}
-                                max={fk === 'polegar' ? 95 : 105}
-                                step={1}
-                                value={curFingers[fk] ?? 15}
-                                onChange={(e) => {
-                                  const val = Math.max(0, Math.min(fk === 'polegar' ? 95 : 105, Number(e.target.value)));
-                                  updateModel(selectedModel.id, (m) => ({
-                                    ...m,
-                                    [fSideKey]: { ...curFingers, [fk]: val },
-                                  }));
-                                }}
-                                className="flex-1 accent-[var(--cg-accent)]"
-                              />
-                              <span className="w-7 font-mono text-right">{curFingers[fk] ?? 15}°</span>
-                            </label>
-                          ))}
-                        </div>
-                      );
-                    })()}
-                  </div>
-                )}
-
-                {/* Mocap Animation Player */}
-                <div className="space-y-2 pt-2 border-t border-[var(--cg-border)]">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-semibold text-[var(--cg-ink)] flex items-center gap-1">
-                      <Activity className="w-3.5 h-3.5 text-[var(--cg-accent)]" /> Animação Mocap
-                    </span>
-                    {mocapPreset !== 'none' && (
-                      <button
-                        type="button"
-                        onClick={() => setMocapPlaying((v) => !v)}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--cg-accent)] text-white text-[10px]"
-                      >
-                        {mocapPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-                        {mocapPlaying ? 'Pausar' : 'Tocar'}
-                      </button>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap gap-1">
-                    {(
-                      [
-                        ['none', 'Livre', 'Pose estática manual'],
-                        ['idle', 'Idle', 'Respiração e balanço leve'],
-                        ['walk', 'Caminhada', 'Ciclo de marcha'],
-                        ['run', 'Corrida', 'Ciclo de corrida'],
-                        ['jump', 'Salto', 'Impulso e aterrissagem'],
-                        ['combat', 'Combate', 'Guarda e golpe alternado'],
-                        ['67', '67', 'Gesto rítmico alternado com as duas mãos'],
-                      ] as const
-                    ).map(([id, label, tip]) => (
-                      <AccessibleTooltip key={id} content={tip}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMocapPreset(id);
-                            if (id === 'none') {
-                              setMocapPlaying(false);
-                            } else {
-                              setMocapPlaying(true);
-                              updateModel(selectedModel.id, (m) => ({
-                                ...m,
-                                joints: computeMocapJoints(id, mocapPhase),
-                              }));
-                            }
-                          }}
-                          className={`px-2 py-1 rounded-md border text-[10px] ${
-                            mocapPreset === id
-                              ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)] font-semibold'
-                              : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)]'
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      </AccessibleTooltip>
-                    ))}
-                  </div>
-                  {mocapPreset !== 'none' && (
-                    <label className="flex items-center gap-2 text-[10px] text-[var(--cg-ink-muted)]">
-                      <span>Quadro</span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={100}
-                        value={mocapPhase}
-                        onChange={(e) => {
-                          const v = Number(e.target.value);
-                          setMocapPlaying(false);
-                          setMocapPhase(v);
-                          updateModel(selectedModel.id, (m) => ({
-                            ...m,
-                            joints: computeMocapJoints(mocapPreset, v),
-                          }));
-                        }}
-                        className="flex-1 accent-[var(--cg-accent)]"
-                      />
-                      <span className="font-mono tabular-nums w-8 text-right">{mocapPhase}%</span>
-                    </label>
-                  )}
-                </div>
-
-                <div className="space-y-1.5 pt-2 border-t border-[var(--cg-border)]">
-                  <div className="text-[11px] font-semibold text-[var(--cg-ink)]">
-                    Poses rápidas
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(Object.keys(MANNEQUIN_BODY_PRESETS) as Array<keyof typeof MANNEQUIN_BODY_PRESETS>).map(
-                      (preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => {
-                            setMocapPlaying(false);
-                            setMocapPreset('none');
-                            updateModel(selectedModel.id, (m) => ({
-                              ...m,
-                              joints: structuredClone(MANNEQUIN_BODY_PRESETS[preset]),
-                            }));
-                          }}
-                          className="px-2.5 py-1 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)] capitalize"
-                        >
-                          {preset}
-                        </button>
-                      )
-                    )}
-                  </div>
-                </div>
-
-                <div className="space-y-3 pt-2 border-t border-[var(--cg-border)]">
-                  {JOINT_GROUPS.map((j) => {
-                    const rot = selectedModel.joints?.[j.key] || [0, 0, 0];
-                    const isActive = j.key === activeJointKey;
-                    const limits = MANNEQUIN_JOINT_META[j.key];
-                    return (
-                      <div
-                        key={j.key}
-                        onClick={() => setActiveJointKey(j.key)}
-                        className={`space-y-1 p-2 rounded-lg cursor-pointer transition-all ${
-                          isActive
-                            ? 'bg-[var(--cg-surface)] border-2 border-[var(--cg-accent)] shadow-sm'
-                            : 'bg-[var(--cg-surface-soft)] border border-transparent hover:border-[var(--cg-border)]'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setActiveJointKey(j.key);
-                          }}
-                          className="w-full font-medium text-left text-[var(--cg-ink)] flex items-center justify-between"
-                        >
-                          <span>{j.label}</span>
-                          {isActive && <span className="text-[10px] text-[var(--cg-accent)] font-semibold">Ativo</span>}
-                        </button>
-                        {(['X', 'Y', 'Z'] as const).map((axis, ai) => (
-                          <label key={axis} className="flex items-center gap-2 text-[11px] text-[var(--cg-ink-muted)]">
-                            <span className="w-3 font-mono">{axis}</span>
-                            <input
-                              type="range"
-                              min={limits ? limits.min[ai] : -2.4}
-                              max={limits ? limits.max[ai] : 2.4}
-                              step={0.05}
-                              value={rot[ai]}
-                              onChange={(e) => {
-                                const nextRot: [number, number, number] = [...rot];
-                                nextRot[ai] = Number(e.target.value);
-                                const clamped = clampMannequinJoint(j.key, nextRot);
-                                updateModel(selectedModel.id, (m) => ({
-                                  ...m,
-                                  joints: { ...(m.joints || {}), [j.key]: clamped },
-                                }));
-                              }}
-                              className="flex-1 accent-[var(--cg-accent)]"
-                            />
-                          </label>
-                        ))}
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
+        <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+          {/* 3D WebGL Viewport */}
+          <div
+            data-testid="visual-3d-canvas"
+            data-studio-mode={studioMode}
+            data-anim-playing={animPlaying ? 'true' : 'false'}
+            className="flex-1 relative min-h-0 bg-[#10141C] select-none touch-none"
+            onPointerDown={handleViewportPointerDown}
+            onPointerMove={handleViewportPointerMove}
+            onPointerUp={handleViewportPointerUp}
+            onPointerCancel={handleViewportPointerUp}
+          >
+            {webglError ? (
+              <div className="h-full flex items-center justify-center text-xs text-[#FCA5A5] p-6">
+                {webglError}
+              </div>
+            ) : (
+              <div ref={mountRef} className="w-full h-full" />
             )}
 
-            {inspectorTab === 'massa' && selectedModel?.kind === 'mannequin' && (
-              <div className="space-y-3">
-                <div className="text-[11px] font-semibold text-[var(--cg-ink)]">
-                  Massa e proporções anatômicas
-                </div>
-                {(
-                  [
-                    { key: 'torso', label: 'Massa do Tronco' },
-                    { key: 'shoulders', label: 'Largura dos Ombros' },
-                    { key: 'arms', label: 'Massa dos Braços' },
-                    { key: 'hips', label: 'Massa do Quadril' },
-                    { key: 'legs', label: 'Massa das Pernas' },
-                    { key: 'head', label: 'Tamanho da Cabeça' },
-                  ] as const
-                ).map((item) => {
-                  const val = selectedModel.mass?.[item.key] ?? 1;
-                  return (
-                    <div key={item.key} className="space-y-1">
-                      <label className="flex justify-between text-[var(--cg-ink-muted)]">
-                        <span>{item.label}</span>
-                        <span className="font-mono">{Math.round(val * 100)}%</span>
-                      </label>
-                      <input
-                        type="range"
-                        min={0.6}
-                        max={1.6}
-                        step={0.05}
-                        value={val}
-                        onChange={(e) =>
-                          updateModel(selectedModel.id, (m) => ({
-                            ...m,
-                            mass: {
-                              torso: m.mass?.torso ?? 1,
-                              shoulders: m.mass?.shoulders ?? 1,
-                              arms: m.mass?.arms ?? 1,
-                              legs: m.mass?.legs ?? 1,
-                              hips: m.mass?.hips ?? 1,
-                              head: m.mass?.head ?? 1,
-                              [item.key]: Number(e.target.value),
-                            },
-                          }))
-                        }
-                        className="w-full accent-[var(--cg-accent)]"
-                      />
-                    </div>
-                  );
-                })}
+            {/* Minimal Hover / Drag Feedback Badge (solid dark surface — zero backdrop-blur) */}
+            {isDraggingDeform && dragDeformRef.current && (
+              <div className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-[#0F766E] text-white font-medium text-[11px] flex items-center gap-1.5 shadow-lg border border-teal-400/40 pointer-events-none">
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span>
+                  <strong>{DEFORM_ZONE_LABELS[dragDeformRef.current.zone]}</strong> · ↔ largura · ↕ comprimento
+                </span>
               </div>
             )}
 
-            {inspectorTab === 'luz' && (
-              <div className="space-y-3">
-                <div className="flex items-center gap-1.5 font-semibold text-[var(--cg-ink)]">
-                  <Sun className="w-3.5 h-3.5 text-[#FBBF24]" />
-                  <span>Iluminação e Cenário</span>
+            {!isDraggingDeform && isDraggingJoint && dragJointRef.current && (
+              <div className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-[#1D4ED8] text-white font-medium text-[11px] flex items-center gap-1.5 shadow-lg border border-blue-400/40 pointer-events-none">
+                <Move className="w-3.5 h-3.5" />
+                <span>
+                  <strong>
+                    {MANNEQUIN_JOINT_META[dragJointRef.current.jointKey]?.label || dragJointRef.current.jointKey}
+                  </strong>{' '}
+                  · Shift: inclinar
+                </span>
+              </div>
+            )}
+
+            {!isDraggingDeform && !isDraggingJoint && hoveredJoint && (
+              <div className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-[#0B0F17] border border-blue-500/45 text-blue-200 font-medium text-[11px] flex items-center gap-1.5 shadow-lg pointer-events-none">
+                {studioMode === 'deformar' ? (
+                  <Maximize2 className="w-3.5 h-3.5 text-teal-400" />
+                ) : (
+                  <Crosshair className="w-3.5 h-3.5 text-blue-400" />
+                )}
+                <strong className="text-white">{hoveredJoint.label}</strong>
+              </div>
+            )}
+          </div>
+
+          {/* Dedicated Docked Animation Timeline (visible in Animação Mode — solid surface, zero WebGL overlap) */}
+          {studioMode === 'animacao' && (
+            <div
+              data-testid="visual-3d-anim-dock"
+              className="shrink-0 bg-[#0B0F17] border-t border-[var(--cg-border)] px-3 py-2.5 text-[11px] text-white space-y-2"
+            >
+              {/* Transport & Keyframe Action Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1">
+                  <AccessibleTooltip content="Voltar ao início (0.0s)">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAnimPlaying(false);
+                        animDirRef.current = 1;
+                        scrubToTime(0, true);
+                      }}
+                      aria-label="Voltar ao início"
+                      className="p-1.5 rounded-md border border-white/15 bg-white/5 hover:bg-white/15 text-white/80 hover:text-white"
+                    >
+                      <SkipBack className="w-3.5 h-3.5" />
+                    </button>
+                  </AccessibleTooltip>
+
+                  <AccessibleTooltip content="Keyframe anterior">
+                    <button
+                      type="button"
+                      onClick={() => jumpKeyframe(-1)}
+                      aria-label="Keyframe anterior"
+                      className="p-1.5 rounded-md border border-white/15 bg-white/5 hover:bg-white/15 text-white/80 hover:text-white"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </button>
+                  </AccessibleTooltip>
+
+                  <AccessibleTooltip content={animPlaying ? 'Pausar (Espaço)' : 'Reproduzir (Espaço)'}>
+                    <button
+                      type="button"
+                      data-testid="anim-play-btn"
+                      onClick={() => setAnimPlaying((p) => !p)}
+                      disabled={!activeClipPreset && animKeyframes.length < 2}
+                      aria-label={animPlaying ? 'Pausar animação' : 'Reproduzir animação'}
+                      className="p-1.5 px-2.5 rounded-md bg-[var(--cg-accent)] text-black hover:opacity-90 disabled:opacity-40 font-bold"
+                    >
+                      {animPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                    </button>
+                  </AccessibleTooltip>
+
+                  <AccessibleTooltip content="Parar e zerar agulha">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAnimPlaying(false);
+                        animDirRef.current = 1;
+                        scrubToTime(0, true);
+                      }}
+                      aria-label="Parar animação"
+                      className="p-1.5 rounded-md border border-white/15 bg-white/5 hover:bg-white/15 text-white/80 hover:text-white"
+                    >
+                      <Square className="w-3 h-3" />
+                    </button>
+                  </AccessibleTooltip>
+
+                  <AccessibleTooltip content="Próximo Keyframe">
+                    <button
+                      type="button"
+                      onClick={() => jumpKeyframe(1)}
+                      aria-label="Próximo keyframe"
+                      className="p-1.5 rounded-md border border-white/15 bg-white/5 hover:bg-white/15 text-white/80 hover:text-white"
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </AccessibleTooltip>
+
+                  <div className="h-4 w-px bg-white/15 mx-1" />
+
+                  <AccessibleTooltip content="Repetição contínua (Loop)">
+                    <button
+                      type="button"
+                      onClick={() => setAnimLoop((v) => !v)}
+                      aria-label="Alternar Loop"
+                      className={`p-1.5 rounded-md border transition-colors ${
+                        animLoop
+                          ? 'border-[var(--cg-accent)] bg-[var(--cg-accent)]/20 text-[var(--cg-accent)]'
+                          : 'border-white/15 text-white/55 hover:text-white'
+                      }`}
+                    >
+                      <Repeat className="w-3.5 h-3.5" />
+                    </button>
+                  </AccessibleTooltip>
+
+                  <AccessibleTooltip content="Modo Vai-e-Volta (Ping-Pong)">
+                    <button
+                      type="button"
+                      onClick={() => setAnimPingPong((v) => !v)}
+                      aria-label="Alternar Vai-e-Volta"
+                      className={`p-1.5 rounded-md border transition-colors ${
+                        animPingPong
+                          ? 'border-cyan-400 bg-cyan-400/20 text-cyan-300'
+                          : 'border-white/15 text-white/55 hover:text-white'
+                      }`}
+                    >
+                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                    </button>
+                  </AccessibleTooltip>
+
+                  {/* Speed cycle button */}
+                  <AccessibleTooltip content="Velocidade de reprodução (clique para alternar)">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const idx = SPEED_OPTIONS.indexOf(animSpeed as (typeof SPEED_OPTIONS)[number]);
+                        const next = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.length];
+                        setAnimSpeed(next);
+                      }}
+                      aria-label="Velocidade da animação"
+                      className="px-2 py-1 rounded-md border border-white/15 bg-white/5 hover:bg-white/15 font-mono text-[10px] text-white/90"
+                    >
+                      {animSpeed}×
+                    </button>
+                  </AccessibleTooltip>
+
+                  <span className="ml-1 font-mono text-[11px] text-white/80 tabular-nums">
+                    {animTime.toFixed(2)}s / {effectiveDuration.toFixed(2)}s
+                  </span>
+                  {activeClipPreset && (
+                    <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 text-[10px] font-semibold">
+                      Clipe: {ANIMATION_PRESETS_3D.find((p) => p.id === activeClipPreset)?.label}
+                    </span>
+                  )}
                 </div>
-                <label className="block space-y-1 text-[var(--cg-ink-muted)]">
-                  <div className="flex justify-between">
-                    <span>Ângulo horizontal (Azimute)</span>
-                    <span className="font-mono">{sceneData.lightAzimuth}°</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={-180}
-                    max={180}
-                    value={sceneData.lightAzimuth}
-                    onChange={(e) =>
-                      onUpdateScene({ ...sceneData, lightAzimuth: Number(e.target.value) })
-                    }
-                    className="w-full accent-[var(--cg-accent)]"
-                  />
-                </label>
 
-                <label className="block space-y-1 text-[var(--cg-ink-muted)]">
-                  <div className="flex justify-between">
-                    <span>Elevação da luz</span>
-                    <span className="font-mono">{sceneData.lightElevation}°</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={5}
-                    max={89}
-                    value={sceneData.lightElevation}
-                    onChange={(e) =>
-                      onUpdateScene({ ...sceneData, lightElevation: Number(e.target.value) })
-                    }
-                    className="w-full accent-[var(--cg-accent)]"
-                  />
-                </label>
+                {/* Keyframe CRUD & Video/Sprite Exports */}
+                <div className="flex items-center gap-1">
+                  <AccessibleTooltip content="Capturar pose atual como novo Keyframe">
+                    <button
+                      type="button"
+                      onClick={handleAddKeyframe}
+                      aria-label="Adicionar Keyframe"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[var(--cg-accent)] text-black font-bold text-[10px] hover:opacity-90"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>KF</span>
+                    </button>
+                  </AccessibleTooltip>
 
-                <label className="block space-y-1 text-[var(--cg-ink-muted)]">
-                  <div className="flex justify-between">
-                    <span>Intensidade</span>
-                    <span className="font-mono">{sceneData.lightIntensity.toFixed(1)}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.2}
-                    max={3.0}
-                    step={0.1}
-                    value={sceneData.lightIntensity}
-                    onChange={(e) =>
-                      onUpdateScene({ ...sceneData, lightIntensity: Number(e.target.value) })
-                    }
-                    className="w-full accent-[var(--cg-accent)]"
-                  />
-                </label>
+                  <AccessibleTooltip content="Sobrescrever Keyframe selecionado com a pose atual">
+                    <button
+                      type="button"
+                      disabled={!selectedKfId}
+                      onClick={handleUpdateSelectedKeyframe}
+                      aria-label="Atualizar Keyframe selecionado"
+                      className="p-1.5 rounded-md border border-white/15 bg-white/5 hover:bg-white/15 text-white/80 disabled:opacity-35"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    </button>
+                  </AccessibleTooltip>
 
-                {/* 3-Point Kelvin Temperatures & Fill/Rim Intensities */}
-                <div className="pt-2.5 border-t border-[var(--cg-border)] space-y-2.5">
-                  <div className="text-[11px] font-semibold text-[var(--cg-ink)]">
-                    3 Luzes Kelvin (Key · Fill · Rim)
-                  </div>
-                  <label className="block space-y-1 text-[var(--cg-ink-muted)]">
-                    <div className="flex justify-between">
-                      <span>Key Temp</span>
-                      <span className="font-mono">{sceneData.keyLightTemp ?? 5500}K</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={2700}
-                      max={9500}
-                      step={100}
-                      value={sceneData.keyLightTemp ?? 5500}
-                      onChange={(e) =>
-                        onUpdateScene({ ...sceneData, keyLightTemp: Number(e.target.value) })
-                      }
-                      className="w-full accent-[var(--cg-accent)]"
+                  <AccessibleTooltip content="Duplicar Keyframe selecionado">
+                    <button
+                      type="button"
+                      disabled={!selectedKfId}
+                      onClick={handleDuplicateSelectedKeyframe}
+                      aria-label="Duplicar Keyframe"
+                      className="p-1.5 rounded-md border border-white/15 bg-white/5 hover:bg-white/15 text-white/80 disabled:opacity-35"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                  </AccessibleTooltip>
+
+                  <AccessibleTooltip content="Excluir Keyframe selecionado">
+                    <button
+                      type="button"
+                      disabled={!selectedKfId}
+                      onClick={handleDeleteSelectedKeyframe}
+                      aria-label="Excluir Keyframe"
+                      className="p-1.5 rounded-md border border-white/15 bg-white/5 hover:border-red-400/50 hover:text-red-300 text-white/80 disabled:opacity-35"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </AccessibleTooltip>
+
+                  <div className="h-4 w-px bg-white/15 mx-1" />
+
+                  <AccessibleTooltip content="Exportar Sprite Sheet WebP (8 quadros animados)">
+                    <button
+                      type="button"
+                      onClick={() => void handleExportSpriteSheet()}
+                      aria-label="Exportar Sprite Sheet WebP"
+                      className="p-1.5 rounded-md border border-white/15 bg-white/5 hover:bg-white/15 text-white/85"
+                    >
+                      <Grid2x2 className="w-3.5 h-3.5" />
+                    </button>
+                  </AccessibleTooltip>
+
+                  <AccessibleTooltip content={animRecording ? 'Gravando vídeo .webm...' : 'Gravar vídeo .webm da animação'}>
+                    <button
+                      type="button"
+                      disabled={animRecording}
+                      onClick={handleExportWebm}
+                      aria-label="Exportar vídeo WebM"
+                      className={`p-1.5 rounded-md border transition-colors ${
+                        animRecording
+                          ? 'border-red-400 bg-red-500/30 text-red-200'
+                          : 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                      }`}
+                    >
+                      <Video className="w-3.5 h-3.5" />
+                    </button>
+                  </AccessibleTooltip>
+                </div>
+              </div>
+
+              {/* Interactive Visual Keyframe Track & Scrubber */}
+              <div className="space-y-1">
+                {/* Time ruler ticks */}
+                <div className="flex justify-between text-[9px] font-mono text-white/45 px-1 select-none">
+                  {rulerTicks.map((tk, idx) => (
+                    <span key={idx}>{tk.toFixed(1)}s</span>
+                  ))}
+                </div>
+
+                {/* Scrubber Track with Draggable Diamond Keyframes */}
+                <div
+                  ref={timelineTrackRef}
+                  onPointerDown={handleTrackPointerDown}
+                  onPointerMove={handleTrackPointerMove}
+                  onPointerUp={handleTrackPointerUp}
+                  onPointerCancel={handleTrackPointerUp}
+                  className="relative h-9 rounded-lg bg-[#141A26] border border-white/12 cursor-ew-resize select-none overflow-visible"
+                >
+                  {/* Subtle vertical grid guides */}
+                  {rulerTicks.slice(1, -1).map((tk, idx) => (
+                    <div
+                      key={idx}
+                      className="absolute top-0 bottom-0 w-px bg-white/8 pointer-events-none"
+                      style={{ left: `${(tk / effectiveDuration) * 100}%` }}
                     />
-                  </label>
-                  <label className="block space-y-1 text-[var(--cg-ink-muted)]">
-                    <div className="flex justify-between">
-                      <span>Fill (Preenchimento)</span>
-                      <span className="font-mono">
-                        {(sceneData.fillLightIntensity ?? 0.55).toFixed(2)} · {sceneData.fillLightTemp ?? 6500}K
+                  ))}
+
+                  {/* Center keyframe rail */}
+                  <div className="absolute left-2 right-2 top-1/2 h-0.5 -translate-y-1/2 bg-white/12 rounded-full pointer-events-none" />
+
+                  {/* Progress fill */}
+                  <div
+                    className="absolute left-0 top-0 bottom-0 bg-[var(--cg-accent)]/12 pointer-events-none rounded-l-lg"
+                    style={{ width: `${Math.min(100, (animTime / effectiveDuration) * 100)}%` }}
+                  />
+
+                  {/* Diamond Keyframe Markers (shown when using custom/baked timeline) */}
+                  {!activeClipPreset &&
+                    animKeyframes.map((kf) => {
+                      const pct = Math.max(0, Math.min(100, (kf.time / effectiveDuration) * 100));
+                      const isSel = kf.id === selectedKfId;
+                      return (
+                        <AccessibleTooltip
+                          key={kf.id}
+                          content={`${kf.label} · ${kf.time.toFixed(2)}s (arraste para mover)`}
+                        >
+                          <button
+                            type="button"
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                              setAnimPlaying(false);
+                              setSelectedKfId(kf.id);
+                              draggingKfIdRef.current = kf.id;
+                              timelineTrackRef.current?.setPointerCapture(e.pointerId);
+                              scrubToTime(kf.time, true);
+                            }}
+                            aria-label={`Keyframe ${kf.label}`}
+                            style={{ left: `${pct}%` }}
+                            className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rotate-45 rounded-[2px] border transition-transform hover:scale-125 cursor-grab active:cursor-grabbing ${
+                              isSel
+                                ? 'bg-amber-400 border-white shadow-[0_0_8px_rgba(251,191,36,0.9)] z-20 scale-110'
+                                : 'bg-cyan-400 border-[#0B0F17] z-10'
+                            }`}
+                          />
+                        </AccessibleTooltip>
+                      );
+                    })}
+
+                  {/* Playhead Needle */}
+                  <div
+                    className="absolute top-0 bottom-0 w-0.5 bg-[var(--cg-accent)] pointer-events-none z-30"
+                    style={{ left: `${Math.min(100, (animTime / effectiveDuration) * 100)}%` }}
+                  >
+                    <div className="w-2.5 h-2.5 -ml-[4px] -mt-1 rounded-full bg-[var(--cg-accent)] border border-black shadow" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Right Collapsible Inspector (Compact & Visual) */}
+        <CollapsibleInspectorPanel
+          title="Estúdio 3D"
+          side="right"
+          widthClass="w-72"
+          storageKey="odira_panel_3d"
+        >
+          <div className="flex flex-col h-full text-xs">
+            {/* Visual Icon Tabs with Tooltips */}
+            <div className="grid grid-cols-4 border-b border-[var(--cg-border)] bg-[var(--cg-surface-soft)]">
+              {(
+                [
+                  { id: 'pose', label: 'Pose & Juntas', icon: PersonStanding },
+                  { id: 'animacao', label: 'Animação & Clipes', icon: Film },
+                  { id: 'massa', label: 'Deformar & Proporções', icon: SlidersHorizontal },
+                  { id: 'luz', label: 'Luz, Câmera & Fundo', icon: Sun },
+                ] as const
+              ).map(({ id, label, icon: Icon }) => (
+                <AccessibleTooltip key={id} content={label}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInspectorTab(id);
+                      if (id === 'animacao' && studioMode !== 'animacao') {
+                        setStudioMode('animacao');
+                      }
+                    }}
+                    aria-label={label}
+                    className={`py-2.5 flex items-center justify-center transition-colors ${
+                      inspectorTab === id
+                        ? 'bg-[var(--cg-surface)] text-[var(--cg-accent)] border-b-2 border-[var(--cg-accent)]'
+                        : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
+                  </button>
+                </AccessibleTooltip>
+              ))}
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3 space-y-3">
+              {/* POSE TAB — Compact Sliders */}
+              {inspectorTab === 'pose' && heroModel && (
+                <>
+                  {/* Active Joint Compact Control Box */}
+                  {activeJointKey && (
+                    <div className="p-2.5 rounded-lg border border-[var(--cg-accent)]/60 bg-[var(--cg-accent-soft)] space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-[11px] text-[var(--cg-accent)] flex items-center gap-1">
+                          <Crosshair className="w-3 h-3" />
+                          {MANNEQUIN_JOINT_META[activeJointKey]?.label || activeJointKey}
+                        </span>
+                        <AccessibleTooltip content="Zerar rotação desta junta">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveClipPreset(null);
+                              updateModel(heroModel.id, (m) => ({
+                                ...m,
+                                joints: { ...(m.joints || {}), [activeJointKey]: [0, 0, 0] },
+                              }));
+                            }}
+                            aria-label="Zerar junta"
+                            className="p-1 rounded border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                          </button>
+                        </AccessibleTooltip>
+                      </div>
+
+                      {(['X', 'Y', 'Z'] as const).map((axis, ai) => {
+                        const rot = heroModel.joints?.[activeJointKey] || [0, 0, 0];
+                        const limits = MANNEQUIN_JOINT_META[activeJointKey];
+                        const minVal = limits ? limits.min[ai] : -2.4;
+                        const maxVal = limits ? limits.max[ai] : 2.4;
+                        const axisColors = ['text-red-400', 'text-emerald-400', 'text-blue-400'];
+                        return (
+                          <div key={axis} className="flex items-center gap-1.5 h-5">
+                            <span className={`w-3.5 font-mono text-[10px] font-bold ${axisColors[ai]}`}>
+                              {axis}
+                            </span>
+                            <input
+                              type="range"
+                              min={minVal}
+                              max={maxVal}
+                              step={0.04}
+                              value={rot[ai]}
+                              aria-label={`${activeJointKey} eixo ${axis}`}
+                              onChange={(e) => {
+                                setActiveClipPreset(null);
+                                const nextRot: [number, number, number] = [...rot];
+                                nextRot[ai] = Number(e.target.value);
+                                const clamped = clampMannequinJoint(activeJointKey, nextRot);
+                                updateModel(heroModel.id, (m) => ({
+                                  ...m,
+                                  joints: { ...(m.joints || {}), [activeJointKey]: clamped },
+                                }));
+                              }}
+                              className="flex-1 h-1 accent-[var(--cg-accent)] cursor-pointer"
+                            />
+                            <span className="w-8 font-mono text-[10px] text-right text-[var(--cg-ink-muted)] tabular-nums">
+                              {radToDeg(rot[ai])}°
+                            </span>
+                          </div>
+                        );
+                      })}
+
+                      {/* Articulated Hand Fingers when Wrist is selected */}
+                      {(activeJointKey === 'leftWrist' || activeJointKey === 'rightWrist') && (() => {
+                        const fSideKey = activeJointKey === 'leftWrist' ? 'leftFingers' : 'rightFingers';
+                        const curFingers = heroModel[fSideKey] || HAND_FINGER_PRESETS.relaxada;
+                        return (
+                          <div className="pt-1.5 mt-1 border-t border-[var(--cg-border)] space-y-1">
+                            <div className="flex flex-wrap gap-1">
+                              {(Object.keys(HAND_FINGER_PRESETS) as Array<keyof typeof HAND_FINGER_PRESETS>).map((hp) => (
+                                <button
+                                  key={hp}
+                                  type="button"
+                                  onClick={() =>
+                                    updateModel(heroModel.id, (m) => ({
+                                      ...m,
+                                      [fSideKey]: { ...HAND_FINGER_PRESETS[hp] },
+                                    }))
+                                  }
+                                  className="px-1.5 py-0.5 rounded border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[10px] capitalize hover:border-[var(--cg-accent)]"
+                                >
+                                  {hp}
+                                </button>
+                              ))}
+                            </div>
+                            {(
+                              [
+                                ['polegar', 'Pol'],
+                                ['indicador', 'Ind'],
+                                ['medio', 'Méd'],
+                                ['anelar', 'Ane'],
+                                ['minimo', 'Mín'],
+                              ] as const
+                            ).map(([fk, fl]) => (
+                              <div key={fk} className="flex items-center gap-1.5 h-4 text-[10px] text-[var(--cg-ink-muted)]">
+                                <span className="w-7 font-medium">{fl}</span>
+                                <input
+                                  type="range"
+                                  min={0}
+                                  max={fk === 'polegar' ? 95 : 105}
+                                  step={1}
+                                  value={curFingers[fk] ?? 15}
+                                  onChange={(e) => {
+                                    const val = Math.max(0, Math.min(fk === 'polegar' ? 95 : 105, Number(e.target.value)));
+                                    updateModel(heroModel.id, (m) => ({
+                                      ...m,
+                                      [fSideKey]: { ...curFingers, [fk]: val },
+                                    }));
+                                  }}
+                                  className="flex-1 h-1 accent-[var(--cg-accent)]"
+                                />
+                                <span className="w-7 font-mono text-right tabular-nums">{curFingers[fk] ?? 15}°</span>
+                              </div>
+                            ))}
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
+
+                  {/* Quick Static Poses */}
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] uppercase tracking-wider font-semibold text-[var(--cg-ink-muted)]">
+                      Poses base
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {(Object.keys(MANNEQUIN_BODY_PRESETS) as Array<keyof typeof MANNEQUIN_BODY_PRESETS>).map(
+                        (preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => {
+                              setAnimPlaying(false);
+                              setActiveClipPreset(null);
+                              setCurrentRootY(0);
+                              setCurrentRootYaw(0);
+                              updateModel(heroModel.id, (m) => ({
+                                ...m,
+                                joints: structuredClone(MANNEQUIN_BODY_PRESETS[preset]),
+                              }));
+                            }}
+                            className="px-2 py-0.5 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)] text-[11px] capitalize"
+                          >
+                            {preset}
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Clean Compact Joint Selector Grid (click any part to adjust its compact X/Y/Z sliders above) */}
+                  <div className="space-y-2 pt-2 border-t border-[var(--cg-border)]">
+                    <div className="text-[10px] uppercase tracking-wider font-semibold text-[var(--cg-ink-muted)]">
+                      Partes do Corpo
+                    </div>
+                    {JOINT_SECTIONS.map((sec) => (
+                      <div key={sec.title} className="space-y-1">
+                        <div className="text-[10px] font-medium text-[var(--cg-ink-muted)]">{sec.title}</div>
+                        <div className="grid grid-cols-2 gap-1">
+                          {sec.joints.map((j) => {
+                            const rot = heroModel.joints?.[j.key] || [0, 0, 0];
+                            const isActive = j.key === activeJointKey;
+                            const isRotated =
+                              Math.abs(rot[0]) > 0.04 || Math.abs(rot[1]) > 0.04 || Math.abs(rot[2]) > 0.04;
+                            return (
+                              <button
+                                key={j.key}
+                                type="button"
+                                onClick={() => setActiveJointKey(j.key)}
+                                className={`px-2 py-1 rounded-md text-left flex items-center justify-between transition-colors border ${
+                                  isActive
+                                    ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)] text-[var(--cg-accent)] font-semibold'
+                                    : 'bg-[var(--cg-surface-soft)] border-transparent hover:border-[var(--cg-border)] text-[var(--cg-ink)]'
+                                }`}
+                              >
+                                <span className="text-[11px] truncate">{j.short}</span>
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                    isActive
+                                      ? 'bg-[var(--cg-accent)]'
+                                      : isRotated
+                                      ? 'bg-emerald-400'
+                                      : 'bg-white/15'
+                                  }`}
+                                />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {/* ANIMATION TAB — Dedicated Animation Clips, Keyframe Curves & Root Motion */}
+              {inspectorTab === 'animacao' && (
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] uppercase tracking-wider font-semibold text-[var(--cg-ink-muted)]">
+                        Clipes Prontos
+                      </span>
+                      {activeClipPreset && (
+                        <AccessibleTooltip content="Converter clipe atual em keyframes editáveis na timeline">
+                          <button
+                            type="button"
+                            onClick={() => handleSelectClipPreset(activeClipPreset, true)}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--cg-accent)] text-black text-[10px] font-bold hover:opacity-90"
+                          >
+                            <Sparkles className="w-3 h-3" />
+                            <span>Editar KFs</span>
+                          </button>
+                        </AccessibleTooltip>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {ANIMATION_PRESETS_3D.map((clip) => {
+                        const active = activeClipPreset === clip.id;
+                        return (
+                          <AccessibleTooltip
+                            key={clip.id}
+                            content={`Reproduzir ${clip.label} (${clip.duration}s) · Duplo clique converte em Keyframes`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => handleSelectClipPreset(clip.id, false)}
+                              onDoubleClick={() => handleSelectClipPreset(clip.id, true)}
+                              className={`px-1.5 py-1.5 rounded-md border text-[10px] font-medium truncate transition-colors ${
+                                active
+                                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)] font-semibold'
+                                  : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]'
+                              }`}
+                            >
+                              {clip.label}
+                            </button>
+                          </AccessibleTooltip>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Root Motion & Duration Compact Sliders */}
+                  <div className="pt-2 border-t border-[var(--cg-border)] space-y-1.5">
+                    <div className="text-[10px] uppercase tracking-wider font-semibold text-[var(--cg-ink-muted)]">
+                      Movimento Raiz & Tempo
+                    </div>
+
+                    <div className="flex items-center gap-2 h-5">
+                      <span className="w-14 text-[10px] text-[var(--cg-ink-muted)]">Altura Y</span>
+                      <input
+                        type="range"
+                        min={-0.45}
+                        max={0.6}
+                        step={0.01}
+                        value={currentRootY}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          setCurrentRootY(val);
+                          if (selectedKfId) {
+                            setAnimKeyframes((prev) =>
+                              prev.map((kf) => (kf.id === selectedKfId ? { ...kf, rootY: val } : kf))
+                            );
+                          }
+                        }}
+                        className="flex-1 h-1 accent-[var(--cg-accent)]"
+                      />
+                      <span className="w-10 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)]">
+                        {currentRootY.toFixed(2)}m
                       </span>
                     </div>
-                    <div className="grid grid-cols-2 gap-1.5">
+
+                    <div className="flex items-center gap-2 h-5">
+                      <span className="w-14 text-[10px] text-[var(--cg-ink-muted)]">Giro 360°</span>
+                      <input
+                        type="range"
+                        min={-Math.PI}
+                        max={Math.PI}
+                        step={0.05}
+                        value={currentRootYaw}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          setCurrentRootYaw(val);
+                          if (selectedKfId) {
+                            setAnimKeyframes((prev) =>
+                              prev.map((kf) => (kf.id === selectedKfId ? { ...kf, rootYaw: val } : kf))
+                            );
+                          }
+                        }}
+                        className="flex-1 h-1 accent-[var(--cg-accent)]"
+                      />
+                      <span className="w-10 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)]">
+                        {radToDeg(currentRootYaw)}°
+                      </span>
+                    </div>
+
+                    {!activeClipPreset && (
+                      <div className="flex items-center gap-2 h-5">
+                        <span className="w-14 text-[10px] text-[var(--cg-ink-muted)]">Duração</span>
+                        <input
+                          type="range"
+                          min={0.6}
+                          max={6.0}
+                          step={0.1}
+                          value={animDuration}
+                          onChange={(e) => setAnimDuration(Number(e.target.value))}
+                          className="flex-1 h-1 accent-[var(--cg-accent)]"
+                        />
+                        <span className="w-10 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)]">
+                          {animDuration.toFixed(1)}s
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Selected Keyframe Easing Curve Picker */}
+                  {!activeClipPreset && selectedKeyframe && (
+                    <div className="pt-2 border-t border-[var(--cg-border)] space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] uppercase tracking-wider font-semibold text-amber-400">
+                          Curva · {selectedKeyframe.label}
+                        </span>
+                        <span className="font-mono text-[10px] text-[var(--cg-ink-muted)]">
+                          {selectedKeyframe.time.toFixed(2)}s
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-4 gap-1">
+                        {EASING_OPTIONS.map((opt) => {
+                          const isSel = selectedKeyframe.easing === opt.id;
+                          return (
+                            <AccessibleTooltip key={opt.id} content={`Curva ${opt.label}`}>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setAnimKeyframes((prev) =>
+                                    prev.map((kf) =>
+                                      kf.id === selectedKeyframe.id ? { ...kf, easing: opt.id } : kf
+                                    )
+                                  )
+                                }
+                                aria-label={`Curva ${opt.label}`}
+                                className={`flex flex-col items-center gap-0.5 py-1.5 rounded-md border transition-colors ${
+                                  isSel
+                                    ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                                    : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                                }`}
+                              >
+                                <svg viewBox="0 0 16 16" className="w-4 h-4 fill-none stroke-current stroke-[1.8]">
+                                  <path d={opt.path} strokeLinecap="round" />
+                                </svg>
+                                <span className="text-[9px] font-medium">{opt.label}</span>
+                              </button>
+                            </AccessibleTooltip>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Compact Keyframe List */}
+                  {!activeClipPreset && (
+                    <div className="pt-2 border-t border-[var(--cg-border)] space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] uppercase tracking-wider font-semibold text-[var(--cg-ink-muted)]">
+                          Keyframes ({animKeyframes.length})
+                        </span>
+                        <AccessibleTooltip content="Limpar keyframes e iniciar do zero">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAnimPlaying(false);
+                              setAnimKeyframes([]);
+                              setSelectedKfId(null);
+                            }}
+                            aria-label="Limpar keyframes"
+                            className="text-[10px] text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
+                          >
+                            Limpar
+                          </button>
+                        </AccessibleTooltip>
+                      </div>
+                      <div className="space-y-1 max-h-40 overflow-y-auto pr-0.5">
+                        {animKeyframes.map((kf) => {
+                          const isSel = kf.id === selectedKfId;
+                          return (
+                            <div
+                              key={kf.id}
+                              onClick={() => {
+                                setAnimPlaying(false);
+                                setSelectedKfId(kf.id);
+                                scrubToTime(kf.time, true);
+                              }}
+                              className={`flex items-center justify-between px-2 py-1 rounded-md cursor-pointer border text-[11px] ${
+                                isSel
+                                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-ink)]'
+                                  : 'border-transparent bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                              }`}
+                            >
+                              <span className="truncate font-medium">{kf.label}</span>
+                              <span className="font-mono text-[10px] tabular-nums">{kf.time.toFixed(2)}s</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* DEFORMAR & PROPORÇÕES TAB — Clean, Focused Zone Controls */}
+              {inspectorTab === 'massa' && heroModel && (() => {
+                const curDeform = resolveMannequinDeform(heroModel);
+                const facePointsOn = heroModel.showFacePoints !== false;
+
+                const updateDeformField = (field: keyof MannequinDeform, value: number) => {
+                  applyDeformUpdate(heroModel.id, { ...curDeform, [field]: value });
+                };
+
+                const zoneSliders: Record<
+                  DeformZoneId,
+                  Array<{ field: keyof MannequinDeform; label: string; min: number; max: number }>
+                > = {
+                  head: [
+                    { field: 'headWidth', label: 'Largura', min: 0.55, max: 1.65 },
+                    { field: 'headHeight', label: 'Altura', min: 0.55, max: 1.65 },
+                  ],
+                  shoulders: [{ field: 'shoulders', label: 'Largura', min: 0.6, max: 1.6 }],
+                  torso: [
+                    { field: 'torsoWidth', label: 'Largura', min: 0.6, max: 1.6 },
+                    { field: 'torsoLength', label: 'Altura', min: 0.7, max: 1.45 },
+                    { field: 'waist', label: 'Cintura', min: 0.6, max: 1.55 },
+                  ],
+                  arms: [
+                    { field: 'armsThickness', label: 'Volume', min: 0.55, max: 1.65 },
+                    { field: 'armsLength', label: 'Comprim.', min: 0.65, max: 1.45 },
+                  ],
+                  hips: [
+                    { field: 'hips', label: 'Largura', min: 0.6, max: 1.6 },
+                    { field: 'waist', label: 'Cintura', min: 0.6, max: 1.55 },
+                  ],
+                  legs: [
+                    { field: 'legsThickness', label: 'Volume', min: 0.55, max: 1.65 },
+                    { field: 'legsLength', label: 'Comprim.', min: 0.65, max: 1.45 },
+                  ],
+                };
+
+                return (
+                  <div className="space-y-3" data-testid="deform-panel">
+                    {/* Presets & Reset */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] uppercase tracking-wider font-semibold text-[var(--cg-ink-muted)]">
+                          Deformação Rápida
+                        </span>
+                        <AccessibleTooltip content="Restaurar proporções padrão (100%)">
+                          <button
+                            type="button"
+                            data-testid="deform-reset-btn"
+                            onClick={() => applyDeformUpdate(heroModel.id, { ...DEFAULT_MANNEQUIN_DEFORM })}
+                            aria-label="Restaurar proporções padrão"
+                            className="p-1 rounded border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                          </button>
+                        </AccessibleTooltip>
+                      </div>
+                      <div className="grid grid-cols-4 gap-1">
+                        {MANNEQUIN_DEFORM_PRESETS.map((preset) => (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            data-testid={`deform-preset-${preset.id}`}
+                            onClick={() => applyDeformUpdate(heroModel.id, { ...preset.deform })}
+                            className="px-1.5 py-1 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)] text-[10px] font-medium text-[var(--cg-ink)] truncate"
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Zone Selector (synced when clicking/dragging on the 3D mannequin) */}
+                    <div className="space-y-1.5 pt-2 border-t border-[var(--cg-border)]">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] uppercase tracking-wider font-semibold text-[var(--cg-ink-muted)]">
+                          Parte do Corpo
+                        </span>
+                        {studioMode !== 'deformar' && (
+                          <button
+                            type="button"
+                            onClick={() => switchStudioMode('deformar')}
+                            className="text-[10px] text-[var(--cg-accent)] hover:underline"
+                          >
+                            Arrastar no 3D
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-3 gap-1">
+                        {(Object.keys(DEFORM_ZONE_LABELS) as DeformZoneId[]).map((zoneId) => {
+                          const active = activeDeformZone === zoneId;
+                          return (
+                            <button
+                              key={zoneId}
+                              type="button"
+                              data-testid={`deform-zone-${zoneId}`}
+                              onClick={() => setActiveDeformZone(zoneId)}
+                              className={`px-2 py-1 rounded-md border text-[11px] transition-colors ${
+                                active
+                                  ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)] text-[var(--cg-accent)] font-semibold'
+                                  : 'bg-[var(--cg-surface-soft)] border-transparent hover:border-[var(--cg-border)] text-[var(--cg-ink)]'
+                              }`}
+                            >
+                              {DEFORM_ZONE_LABELS[zoneId]}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Focused Active Zone Sliders (1-3 sliders max) */}
+                      <div className="p-2.5 rounded-lg border border-[var(--cg-accent)]/50 bg-[var(--cg-accent-soft)] space-y-1.5">
+                        <div className="text-[11px] font-semibold text-[var(--cg-accent)]">
+                          {DEFORM_ZONE_LABELS[activeDeformZone]}
+                        </div>
+                        {zoneSliders[activeDeformZone].map((ctrl) => {
+                          const val = curDeform[ctrl.field];
+                          return (
+                            <div key={ctrl.field} className="flex items-center gap-2 h-5">
+                              <span className="w-14 text-[10px] text-[var(--cg-ink-muted)]">{ctrl.label}</span>
+                              <input
+                                type="range"
+                                min={ctrl.min}
+                                max={ctrl.max}
+                                step={0.02}
+                                value={val}
+                                aria-label={`${DEFORM_ZONE_LABELS[activeDeformZone]} ${ctrl.label}`}
+                                onChange={(e) => updateDeformField(ctrl.field, Number(e.target.value))}
+                                className="flex-1 h-1 accent-[var(--cg-accent)] cursor-pointer"
+                              />
+                              <span className="w-9 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)]">
+                                {Math.round(val * 100)}%
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Global Height, Facial Points Toggle & Clay Color */}
+                    <div className="pt-2 border-t border-[var(--cg-border)] space-y-2">
+                      <div className="flex items-center gap-2 h-5">
+                        <span className="w-14 text-[11px] text-[var(--cg-ink-muted)]">Estatura</span>
+                        <input
+                          type="range"
+                          min={0.65}
+                          max={1.45}
+                          step={0.02}
+                          value={curDeform.height}
+                          aria-label="Estatura geral do manequim"
+                          onChange={(e) => updateDeformField('height', Number(e.target.value))}
+                          className="flex-1 h-1 accent-[var(--cg-accent)] cursor-pointer"
+                        />
+                        <span className="w-9 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)]">
+                          {Math.round(curDeform.height * 100)}%
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] text-[var(--cg-ink-muted)]">Olhos, nariz e boca</span>
+                        <button
+                          type="button"
+                          data-testid="toggle-face-points-btn"
+                          onClick={() =>
+                            updateModel(heroModel.id, (m) => ({
+                              ...m,
+                              showFacePoints: !(m.showFacePoints !== false),
+                            }))
+                          }
+                          aria-label={facePointsOn ? 'Ocultar pontos faciais' : 'Mostrar pontos faciais'}
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-medium transition-colors ${
+                            facePointsOn
+                              ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                              : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)]'
+                          }`}
+                        >
+                          {facePointsOn ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                          <span>{facePointsOn ? 'Visível' : 'Oculto'}</span>
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] text-[var(--cg-ink-muted)]">Cor da argila</span>
+                        <input
+                          type="color"
+                          value={heroModel.color || DEFAULT_MANNEQUIN_COLOR}
+                          onChange={(e) =>
+                            updateModel(heroModel.id, (m) => ({ ...m, color: e.target.value }))
+                          }
+                          aria-label="Cor da argila do manequim"
+                          className="w-7 h-6 rounded cursor-pointer border border-[var(--cg-border)]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* LUZ & CÂMERA TAB */}
+              {inspectorTab === 'luz' && (
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] uppercase tracking-wider font-semibold text-[var(--cg-ink-muted)] flex items-center gap-1">
+                        <Sun className="w-3 h-3 text-amber-400" /> Luz Principal
+                      </span>
+                      <AccessibleTooltip content="Mostrar ou ocultar esfera de referência da luz na cena">
+                        <button
+                          type="button"
+                          onClick={() => setShowLightRef((v) => !v)}
+                          aria-label="Alternar esfera de luz"
+                          className={`p-1 rounded border ${
+                            showLightRef
+                              ? 'border-amber-400/60 bg-amber-400/15 text-amber-300'
+                              : 'border-[var(--cg-border)] text-[var(--cg-ink-muted)]'
+                          }`}
+                        >
+                          <Lightbulb className="w-3 h-3" />
+                        </button>
+                      </AccessibleTooltip>
+                    </div>
+
+                    <div className="flex items-center gap-2 h-5">
+                      <span className="w-14 text-[10px] text-[var(--cg-ink-muted)]">Azimute</span>
+                      <input
+                        type="range"
+                        min={-180}
+                        max={180}
+                        value={sceneData.lightAzimuth}
+                        onChange={(e) =>
+                          onUpdateScene({ ...sceneData, lightAzimuth: Number(e.target.value) })
+                        }
+                        className="flex-1 h-1 accent-[var(--cg-accent)]"
+                      />
+                      <span className="w-9 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)]">
+                        {sceneData.lightAzimuth}°
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2 h-5">
+                      <span className="w-14 text-[10px] text-[var(--cg-ink-muted)]">Elevação</span>
+                      <input
+                        type="range"
+                        min={5}
+                        max={89}
+                        value={sceneData.lightElevation}
+                        onChange={(e) =>
+                          onUpdateScene({ ...sceneData, lightElevation: Number(e.target.value) })
+                        }
+                        className="flex-1 h-1 accent-[var(--cg-accent)]"
+                      />
+                      <span className="w-9 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)]">
+                        {sceneData.lightElevation}°
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2 h-5">
+                      <span className="w-14 text-[10px] text-[var(--cg-ink-muted)]">Força</span>
+                      <input
+                        type="range"
+                        min={0.2}
+                        max={3.0}
+                        step={0.1}
+                        value={sceneData.lightIntensity}
+                        onChange={(e) =>
+                          onUpdateScene({ ...sceneData, lightIntensity: Number(e.target.value) })
+                        }
+                        className="flex-1 h-1 accent-[var(--cg-accent)]"
+                      />
+                      <span className="w-9 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)]">
+                        {sceneData.lightIntensity.toFixed(1)}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2 h-5">
+                      <span className="w-14 text-[10px] text-[var(--cg-ink-muted)]">Kelvin</span>
+                      <input
+                        type="range"
+                        min={2700}
+                        max={9500}
+                        step={100}
+                        value={sceneData.keyLightTemp ?? 5500}
+                        onChange={(e) =>
+                          onUpdateScene({ ...sceneData, keyLightTemp: Number(e.target.value) })
+                        }
+                        className="flex-1 h-1 accent-[var(--cg-accent)]"
+                      />
+                      <span className="w-9 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)]">
+                        {sceneData.keyLightTemp ?? 5500}K
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Fill & Rim Compact Controls */}
+                  <div className="pt-2 border-t border-[var(--cg-border)] space-y-1.5">
+                    <div className="text-[10px] uppercase tracking-wider font-semibold text-[var(--cg-ink-muted)]">
+                      Fill & Contraluz
+                    </div>
+                    <div className="flex items-center gap-2 h-5">
+                      <span className="w-10 text-[10px] text-[var(--cg-ink-muted)]">Fill</span>
                       <input
                         type="range"
                         min={0}
@@ -2823,8 +4126,8 @@ export function Visual3DView({
                         onChange={(e) =>
                           onUpdateScene({ ...sceneData, fillLightIntensity: Number(e.target.value) })
                         }
-                        aria-label="Intensidade da luz Fill"
-                        className="w-full accent-[var(--cg-accent)]"
+                        aria-label="Intensidade Fill"
+                        className="flex-1 h-1 accent-[var(--cg-accent)]"
                       />
                       <input
                         type="range"
@@ -2835,19 +4138,12 @@ export function Visual3DView({
                         onChange={(e) =>
                           onUpdateScene({ ...sceneData, fillLightTemp: Number(e.target.value) })
                         }
-                        aria-label="Temperatura Kelvin da luz Fill"
-                        className="w-full accent-[var(--cg-accent)]"
+                        aria-label="Kelvin Fill"
+                        className="flex-1 h-1 accent-[var(--cg-accent)]"
                       />
                     </div>
-                  </label>
-                  <label className="block space-y-1 text-[var(--cg-ink-muted)]">
-                    <div className="flex justify-between">
-                      <span>Rim (Contraluz)</span>
-                      <span className="font-mono">
-                        {(sceneData.rimLightIntensity ?? 0.72).toFixed(2)} · {sceneData.rimLightTemp ?? 8000}K
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5">
+                    <div className="flex items-center gap-2 h-5">
+                      <span className="w-10 text-[10px] text-[var(--cg-ink-muted)]">Rim</span>
                       <input
                         type="range"
                         min={0}
@@ -2857,8 +4153,8 @@ export function Visual3DView({
                         onChange={(e) =>
                           onUpdateScene({ ...sceneData, rimLightIntensity: Number(e.target.value) })
                         }
-                        aria-label="Intensidade da luz Rim"
-                        className="w-full accent-[var(--cg-accent)]"
+                        aria-label="Intensidade Rim"
+                        className="flex-1 h-1 accent-[var(--cg-accent)]"
                       />
                       <input
                         type="range"
@@ -2869,162 +4165,174 @@ export function Visual3DView({
                         onChange={(e) =>
                           onUpdateScene({ ...sceneData, rimLightTemp: Number(e.target.value) })
                         }
-                        aria-label="Temperatura Kelvin da luz Rim"
-                        className="w-full accent-[var(--cg-accent)]"
+                        aria-label="Kelvin Rim"
+                        className="flex-1 h-1 accent-[var(--cg-accent)]"
                       />
                     </div>
-                  </label>
-                </div>
 
-                <label className="flex items-center justify-between text-[var(--cg-ink-muted)] pt-2">
-                  <span>Cor de fundo</span>
-                  <input
-                    type="color"
-                    value={sceneData.bgColor}
-                    onChange={(e) => onUpdateScene({ ...sceneData, bgColor: e.target.value })}
-                    className="w-8 h-7 rounded cursor-pointer"
-                  />
-                </label>
-
-                {/* Camera FOV, Presets & Saved Angles */}
-                <div className="pt-3 border-t border-[var(--cg-border)] space-y-2.5">
-                  <div className="flex items-center justify-between font-semibold text-[var(--cg-ink)]">
-                    <span className="flex items-center gap-1.5">
-                      <Camera className="w-3.5 h-3.5 text-[var(--cg-accent)]" /> Câmera &amp; FOV
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const cam = cameraRef.current;
-                        const ctrl = controlsRef.current;
-                        if (!cam || !ctrl) return;
-                        setSavedCameras((prev) => [
-                          ...prev,
-                          {
-                            id: generateId('cam'),
-                            label: `Ângulo ${prev.length + 1}`,
-                            position: [cam.position.x, cam.position.y, cam.position.z],
-                            target: [ctrl.target.x, ctrl.target.y, ctrl.target.z],
-                            fov: cameraFov,
-                          },
-                        ]);
-                        onNotify('Ângulo de câmera salvo.');
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[var(--cg-border)] text-[10px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
-                    >
-                      <Bookmark className="w-3 h-3" /> Salvar ângulo
-                    </button>
-                  </div>
-                  <div className="flex flex-wrap gap-1">
-                    {CAMERA_PRESETS.map((preset) => (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => applyCameraPreset(preset)}
-                        className="px-2 py-1 rounded border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[10px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
-                  </div>
-                  <label className="block space-y-1 text-[var(--cg-ink-muted)]">
-                    <div className="flex justify-between">
-                      <span>Campo de Visão (FOV)</span>
-                      <span className="font-mono tabular-nums">{cameraFov}°</span>
+                    <div className="flex items-center justify-between pt-1">
+                      <span className="text-[11px] text-[var(--cg-ink-muted)]">Fundo</span>
+                      <input
+                        type="color"
+                        value={sceneData.bgColor}
+                        onChange={(e) => onUpdateScene({ ...sceneData, bgColor: e.target.value })}
+                        aria-label="Cor de fundo 3D"
+                        className="w-7 h-6 rounded cursor-pointer border border-[var(--cg-border)]"
+                      />
                     </div>
-                    <input
-                      type="range"
-                      min={20}
-                      max={95}
-                      value={cameraFov}
-                      onChange={(e) => setCameraFov(Number(e.target.value))}
-                      className="w-full accent-[var(--cg-accent)]"
-                    />
-                  </label>
-                  {savedCameras.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {savedCameras.map((slot) => (
+                  </div>
+
+                  {/* Camera Presets & FOV */}
+                  <div className="pt-2 border-t border-[var(--cg-border)] space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] uppercase tracking-wider font-semibold text-[var(--cg-ink-muted)] flex items-center gap-1">
+                        <Camera className="w-3 h-3 text-[var(--cg-accent)]" /> Câmera
+                      </span>
+                      <AccessibleTooltip content="Salvar ângulo atual da câmera">
                         <button
-                          key={slot.id}
                           type="button"
                           onClick={() => {
                             const cam = cameraRef.current;
                             const ctrl = controlsRef.current;
                             if (!cam || !ctrl) return;
-                            cam.position.set(...slot.position);
-                            ctrl.target.set(...slot.target);
-                            setCameraFov(slot.fov);
-                            ctrl.update();
-                            requestRender();
+                            setSavedCameras((prev) => [
+                              ...prev,
+                              {
+                                id: generateId('cam'),
+                                label: `Câm ${prev.length + 1}`,
+                                position: [cam.position.x, cam.position.y, cam.position.z],
+                                target: [ctrl.target.x, ctrl.target.y, ctrl.target.z],
+                                fov: cameraFov,
+                              },
+                            ]);
+                            onNotify('Ângulo salvo.');
                           }}
-                          className="px-2 py-1 rounded border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[10px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                          aria-label="Salvar ângulo de câmera"
+                          className="p-1 rounded border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
                         >
-                          {slot.label}
+                          <Bookmark className="w-3 h-3" />
+                        </button>
+                      </AccessibleTooltip>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {CAMERA_PRESETS.map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => applyCameraPreset(preset)}
+                          className="px-2 py-0.5 rounded border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[10px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                        >
+                          {preset.label}
                         </button>
                       ))}
                     </div>
-                  )}
-                </div>
-
-                {/* 2D Reference Image Plane */}
-                <div className="pt-3 border-t border-[var(--cg-border)] space-y-2">
-                  <div className="flex items-center justify-between font-semibold text-[var(--cg-ink)]">
-                    <span className="flex items-center gap-1.5">
-                      <ImageIcon className="w-3.5 h-3.5 text-[var(--cg-accent)]" /> Plano de Referência 2D
-                    </span>
-                    {refPlaneUrl && (
-                      <button
-                        type="button"
-                        onClick={() => setRefPlaneUrl(null)}
-                        className="text-[10px] text-[#FCA5A5] hover:underline"
-                      >
-                        Remover
-                      </button>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => refPlaneFileRef.current?.click()}
-                    className="w-full py-1.5 rounded-lg border border-dashed border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[11px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-                  >
-                    {refPlaneUrl ? 'Trocar imagem de referência' : '+ Importar imagem para o fundo 3D'}
-                  </button>
-                  <input
-                    ref={refPlaneFileRef}
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) {
-                        const reader = new FileReader();
-                        reader.onload = () => {
-                          if (typeof reader.result === 'string') setRefPlaneUrl(reader.result);
-                        };
-                        reader.readAsDataURL(f);
-                      }
-                      e.target.value = '';
-                    }}
-                  />
-                  {refPlaneUrl && (
-                    <label className="flex items-center justify-between gap-2 text-[var(--cg-ink-muted)]">
-                      <span>Opacidade do plano</span>
+                    <div className="flex items-center gap-2 h-5">
+                      <span className="w-10 text-[10px] text-[var(--cg-ink-muted)]">FOV</span>
                       <input
                         type="range"
-                        min={0.15}
-                        max={1}
-                        step={0.05}
-                        value={refPlaneOpacity}
-                        onChange={(e) => setRefPlaneOpacity(Number(e.target.value))}
-                        className="w-32 accent-[var(--cg-accent)]"
+                        min={20}
+                        max={90}
+                        value={cameraFov}
+                        onChange={(e) => setCameraFov(Number(e.target.value))}
+                        className="flex-1 h-1 accent-[var(--cg-accent)]"
                       />
-                    </label>
-                  )}
+                      <span className="w-8 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)]">
+                        {cameraFov}°
+                      </span>
+                    </div>
+                    {savedCameras.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {savedCameras.map((slot) => (
+                          <button
+                            key={slot.id}
+                            type="button"
+                            onClick={() => {
+                              const cam = cameraRef.current;
+                              const ctrl = controlsRef.current;
+                              if (!cam || !ctrl) return;
+                              cam.position.set(...slot.position);
+                              ctrl.target.set(...slot.target);
+                              setCameraFov(slot.fov);
+                              ctrl.update();
+                              requestRender();
+                            }}
+                            className="px-2 py-0.5 rounded border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[10px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                          >
+                            {slot.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 2D Reference Plane */}
+                  <div className="pt-2 border-t border-[var(--cg-border)] space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] uppercase tracking-wider font-semibold text-[var(--cg-ink-muted)] flex items-center gap-1">
+                        <ImageIcon className="w-3 h-3 text-[var(--cg-accent)]" /> Plano 2D
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <AccessibleTooltip content={refPlaneUrl ? 'Trocar imagem de fundo' : 'Importar imagem de referência 2D'}>
+                          <button
+                            type="button"
+                            onClick={() => refPlaneFileRef.current?.click()}
+                            aria-label="Importar imagem de referência 2D"
+                            className="p-1 rounded border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </AccessibleTooltip>
+                        {refPlaneUrl && (
+                          <AccessibleTooltip content="Remover plano de referência 2D">
+                            <button
+                              type="button"
+                              onClick={() => setRefPlaneUrl(null)}
+                              aria-label="Remover imagem de referência 2D"
+                              className="p-1 rounded border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </AccessibleTooltip>
+                        )}
+                      </div>
+                    </div>
+                    <input
+                      ref={refPlaneFileRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) {
+                          const reader = new FileReader();
+                          reader.onload = () => {
+                            if (typeof reader.result === 'string') setRefPlaneUrl(reader.result);
+                          };
+                          reader.readAsDataURL(f);
+                        }
+                        e.target.value = '';
+                      }}
+                    />
+                    {refPlaneUrl && (
+                      <div className="flex items-center gap-2 h-5">
+                        <span className="w-14 text-[10px] text-[var(--cg-ink-muted)]">Opacidade</span>
+                        <input
+                          type="range"
+                          min={0.15}
+                          max={1}
+                          step={0.05}
+                          value={refPlaneOpacity}
+                          onChange={(e) => setRefPlaneOpacity(Number(e.target.value))}
+                          className="flex-1 h-1 accent-[var(--cg-accent)]"
+                        />
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
-        </div></CollapsibleInspectorPanel>
+        </CollapsibleInspectorPanel>
       </div>
     </div>
   );

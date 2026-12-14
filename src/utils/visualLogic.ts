@@ -18,19 +18,25 @@ export interface KritaBrushPresetMeta {
   spacing: number; // 0.05..0.5
   taper: boolean;
   jitter: number; // 0..1
-  tipShape: 'round' | 'flat' | 'grain';
+  tipShape: 'round' | 'flat' | 'grain' | 'bristle' | 'pixel' | 'scatter' | 'calligraphy';
   blendMode?: GlobalCompositeOperation;
 }
 
 export const KRITA_BRUSH_PRESETS: KritaBrushPresetMeta[] = [
-  { id: 'hard_round', label: 'Redondo Duro', hardness: 92, flow: 100, spacing: 0.12, taper: false, jitter: 0, tipShape: 'round' },
-  { id: 'airbrush_soft', label: 'Aerógrafo Suave', hardness: 12, flow: 45, spacing: 0.1, taper: false, jitter: 0, tipShape: 'round' },
-  { id: 'ink_pen', label: 'Caneta Nanquim', hardness: 100, flow: 100, spacing: 0.08, taper: true, jitter: 0, tipShape: 'round' },
-  { id: 'pencil_grain', label: 'Lápis Grafite', hardness: 74, flow: 72, spacing: 0.14, taper: true, jitter: 0.35, tipShape: 'grain' },
-  { id: 'marker_flat', label: 'Marcador Chanfrado', hardness: 86, flow: 65, spacing: 0.08, taper: false, jitter: 0, tipShape: 'flat' },
-  { id: 'watercolor_wet', label: 'Aquarela Úmida', hardness: 26, flow: 42, spacing: 0.14, taper: true, jitter: 0.16, tipShape: 'round' },
-  { id: 'glow_fx', label: 'Brilho / Neon FX', hardness: 22, flow: 70, spacing: 0.1, taper: false, jitter: 0, tipShape: 'round', blendMode: 'lighter' },
-  { id: 'smudge', label: 'Esfumar / Mistura', hardness: 35, flow: 55, spacing: 0.12, taper: false, jitter: 0.05, tipShape: 'round' },
+  { id: 'hard_round', label: 'Redondo Duro', hardness: 94, flow: 100, spacing: 0.1, taper: false, jitter: 0, tipShape: 'round' },
+  { id: 'airbrush_soft', label: 'Aerógrafo Suave', hardness: 10, flow: 42, spacing: 0.08, taper: false, jitter: 0, tipShape: 'round' },
+  { id: 'ink_pen', label: 'Nanquim Preciso', hardness: 100, flow: 100, spacing: 0.06, taper: true, jitter: 0, tipShape: 'round' },
+  { id: 'calligraphy_nib', label: 'Caligrafia Pena', hardness: 96, flow: 98, spacing: 0.06, taper: true, jitter: 0, tipShape: 'calligraphy' },
+  { id: 'pencil_grain', label: 'Lápis Grafite', hardness: 76, flow: 74, spacing: 0.12, taper: true, jitter: 0.34, tipShape: 'grain' },
+  { id: 'charcoal_rough', label: 'Carvão Texturizado', hardness: 62, flow: 68, spacing: 0.13, taper: true, jitter: 0.55, tipShape: 'grain' },
+  { id: 'pastel_chalk', label: 'Giz Pastel', hardness: 54, flow: 76, spacing: 0.11, taper: false, jitter: 0.42, tipShape: 'bristle' },
+  { id: 'marker_flat', label: 'Marcador Chanfrado', hardness: 88, flow: 62, spacing: 0.07, taper: false, jitter: 0, tipShape: 'flat' },
+  { id: 'watercolor_wet', label: 'Aquarela Úmida', hardness: 24, flow: 38, spacing: 0.12, taper: true, jitter: 0.18, tipShape: 'round' },
+  { id: 'oil_impasto', label: 'Óleo Cerdas', hardness: 82, flow: 92, spacing: 0.09, taper: true, jitter: 0.14, tipShape: 'bristle' },
+  { id: 'pixel_crisp', label: 'Pixel Art Nítido', hardness: 100, flow: 100, spacing: 0.12, taper: false, jitter: 0, tipShape: 'pixel' },
+  { id: 'scatter_stars', label: 'Partículas & Brilhos', hardness: 80, flow: 85, spacing: 0.42, taper: false, jitter: 0.85, tipShape: 'scatter' },
+  { id: 'glow_fx', label: 'Brilho Neon FX', hardness: 18, flow: 68, spacing: 0.09, taper: false, jitter: 0, tipShape: 'round', blendMode: 'lighter' },
+  { id: 'smudge', label: 'Esfumar & Mistura', hardness: 35, flow: 55, spacing: 0.12, taper: false, jitter: 0.05, tipShape: 'round' },
 ];
 
 export const MANNEQUIN_JOINT_META: Record<
@@ -527,8 +533,9 @@ export function createMannequinInstance(
     position: [0, 0, 0],
     rotation: [0, 0, 0],
     scale: [1, 1, 1],
-    color: '#D8C7B6',
+    color: '#5B0000',
     mass: { torso: 1, shoulders: 1, arms: 1, legs: 1, hips: 1, head: 1 },
+    showFacePoints: true,
     joints: structuredClone(MANNEQUIN_BODY_PRESETS.neutro),
     leftFingers: { ...HAND_FINGER_PRESETS.relaxada },
     rightFingers: { ...HAND_FINGER_PRESETS.relaxada },

@@ -1,10 +1,15 @@
-import { CollapsibleInspectorPanel } from '../ui';
+import { AccessibleTooltip, ChromaticTrianglePicker, CollapsibleInspectorPanel } from '../ui';
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import {
   ArrowDown,
+  ArrowLeft,
+  ArrowLeftRight,
+  ArrowRight,
   ArrowUp,
+  BoxSelect,
   Brush,
-  Circle,
+  ChevronDown,
+  ChevronRight,
   Compass,
   Copy,
   Download,
@@ -13,32 +18,38 @@ import {
   EyeOff,
   Film,
   FlipHorizontal2,
+  Folder,
+  FolderOpen,
+  FolderPlus,
   Grid,
+  Lasso,
   Layers,
   Lock,
   Maximize2,
-  Minus,
   PaintBucket,
   Pause,
   PenTool,
+  PictureInPicture2,
   Pipette,
   Play,
   Plus,
   Redo2,
+  Repeat,
   Save,
   Sparkles,
-  Square,
   Trash2,
   Undo2,
   Unlock,
   Upload,
   Wand2,
+  WandSparkles,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import type {
   CharacterAvatar,
+  GalleryMediaItem,
   KritaBrushPresetId,
   StudioProject,
   VaultNote,
@@ -56,13 +67,39 @@ import {
   smoothStrokePoints,
   stabilizePoint,
 } from '../../utils/visualLogic';
+import {
+  adjustHexLightness,
+  resolveKritaPixelShortcut,
+  stepBrushOpacity,
+  stepBrushSize,
+} from '../../utils/kritaShortcuts';
 import { VectorCraftTab } from '../studio/VectorCraftTab';
 import { CharacterStudioView } from '../avatar/CharacterStudioView';
+import { ReferenceImagePopup } from './ReferenceImagePopup';
 
 type NewCreationMode = 'pixel' | 'vector' | 'personagem';
-type PixelTool = 'brush' | 'eraser' | 'line' | 'rect' | 'circle' | 'fill' | 'colorize' | 'pipette';
+type PixelTool =
+  | 'brush'
+  | 'eraser'
+  | 'pipette'
+  | 'fill'
+  | 'colorize'
+  | 'lasso'
+  | 'marquee'
+  | 'wand';
 type SymmetryMode = 'none' | 'mirrorX' | 'mirrorXY' | 'radial6';
 type AssistantMode = 'none' | 'persp1' | 'persp2' | 'parallel' | 'ellipse';
+
+type PixelSelection =
+  | { kind: 'polygon'; points: Array<{ x: number; y: number }> }
+  | { kind: 'rect'; x: number; y: number; w: number; h: number };
+
+interface AnimFrameItem {
+  id: string;
+  layers: VisualPaintLayer[];
+  hold: number;
+}
+
 interface CustomBrushPreset {
   id: string;
   label: string;
@@ -76,6 +113,7 @@ interface VisualNewViewProps {
   activePaintProjectId: string;
   avatars: CharacterAvatar[];
   characterNotes: VaultNote[];
+  galleryItems?: GalleryMediaItem[];
   onUpdatePaintProject: (id: string, updater: (p: VisualPaintProject) => VisualPaintProject) => void;
   onCreatePaintProject: (mode: 'pixel' | 'vector', width: number, height: number, name: string) => string;
   onSelectPaintProject: (id: string) => void;
@@ -100,15 +138,15 @@ const KRITA_PALETTE = [
 ];
 
 const CANVAS_PRESETS = [
-  { label: 'Pixel Art (16×16)', w: 16, h: 16 },
-  { label: 'Pixel Art (32×32)', w: 32, h: 32 },
-  { label: 'Pixel Art (64×64)', w: 64, h: 64 },
-  { label: 'Pixel Art (128×128)', w: 128, h: 128 },
-  { label: 'Paisagem (1200×900)', w: 1200, h: 900 },
-  { label: 'Quadrado (1080×1080)', w: 1080, h: 1080 },
-  { label: 'A4 Ilustração (1240×1754)', w: 1240, h: 1754 },
-  { label: 'Widescreen (1280×720)', w: 1280, h: 720 },
-  { label: 'Retrato (800×1120)', w: 800, h: 1120 },
+  { label: 'Pixel Art 16×16', w: 16, h: 16 },
+  { label: 'Pixel Art 32×32', w: 32, h: 32 },
+  { label: 'Pixel Art 64×64', w: 64, h: 64 },
+  { label: 'Pixel Art 128×128', w: 128, h: 128 },
+  { label: 'Paisagem 1200×900', w: 1200, h: 900 },
+  { label: 'Quadrado 1080×1080', w: 1080, h: 1080 },
+  { label: 'A4 Ilustração 1240×1754', w: 1240, h: 1754 },
+  { label: 'Widescreen 1280×720', w: 1280, h: 720 },
+  { label: 'Retrato 800×1120', w: 800, h: 1120 },
 ];
 
 const CHECKERBOARD_STYLE = {
@@ -119,12 +157,150 @@ const CHECKERBOARD_STYLE = {
   backgroundPosition: '0 0, 0 10px, 10px -10px, -10px 0px',
 };
 
+function buildSymmetryPointSets(
+  points: Array<{ x: number; y: number }>,
+  width: number,
+  height: number,
+  symmetryMode: SymmetryMode
+): Array<{ suffix: string; points: Array<{ x: number; y: number }> }> {
+  const sets: Array<{ suffix: string; points: Array<{ x: number; y: number }> }> = [
+    { suffix: '', points },
+  ];
+  if (symmetryMode === 'mirrorX' || symmetryMode === 'mirrorXY') {
+    sets.push({
+      suffix: 'mx',
+      points: points.map((p) => ({ x: width - p.x, y: p.y })),
+    });
+  }
+  if (symmetryMode === 'mirrorXY') {
+    sets.push(
+      {
+        suffix: 'my',
+        points: points.map((p) => ({ x: p.x, y: height - p.y })),
+      },
+      {
+        suffix: 'mxy',
+        points: points.map((p) => ({ x: width - p.x, y: height - p.y })),
+      }
+    );
+  }
+  if (symmetryMode === 'radial6') {
+    const cx = width / 2;
+    const cy = height / 2;
+    for (let k = 1; k < 6; k++) {
+      const ang = (k / 6) * Math.PI * 2;
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      sets.push({
+        suffix: `r${k}`,
+        points: points.map((p) => {
+          const dx = p.x - cx;
+          const dy = p.y - cy;
+          return { x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos };
+        }),
+      });
+    }
+  }
+  return sets;
+}
+
+function pointInPolygon(pt: { x: number; y: number }, poly: Array<{ x: number; y: number }>): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x;
+    const yi = poly[i].y;
+    const xj = poly[j].x;
+    const yj = poly[j].y;
+    const intersect = yi > pt.y !== yj > pt.y && pt.x < ((xj - xi) * (pt.y - yi)) / (yj - yi + 1e-6) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function pointInSelection(pt: { x: number; y: number }, sel: PixelSelection): boolean {
+  if (sel.kind === 'rect') {
+    return pt.x >= sel.x && pt.x <= sel.x + sel.w && pt.y >= sel.y && pt.y <= sel.y + sel.h;
+  }
+  return sel.points.length >= 3 && pointInPolygon(pt, sel.points);
+}
+
+function applySelectionClip(ctx: CanvasRenderingContext2D, sel: PixelSelection) {
+  ctx.beginPath();
+  if (sel.kind === 'rect') {
+    ctx.rect(sel.x, sel.y, sel.w, sel.h);
+  } else if (sel.points.length >= 3) {
+    ctx.moveTo(sel.points[0].x, sel.points[0].y);
+    for (let i = 1; i < sel.points.length; i++) {
+      ctx.lineTo(sel.points[i].x, sel.points[i].y);
+    }
+    ctx.closePath();
+  }
+  ctx.clip();
+}
+
+function FrameThumb({
+  layers,
+  width,
+  height,
+  bgColor,
+}: {
+  layers: VisualPaintLayer[];
+  width: number;
+  height: number;
+  bgColor: string;
+}) {
+  const thumbRef = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const c = thumbRef.current;
+    if (!c) return;
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    c.width = 64;
+    c.height = 44;
+    ctx.clearRect(0, 0, c.width, c.height);
+    if (bgColor && bgColor !== 'transparent' && bgColor !== 'none') {
+      ctx.fillStyle = bgColor;
+      ctx.fillRect(0, 0, c.width, c.height);
+    }
+    const sx = c.width / Math.max(1, width);
+    const sy = c.height / Math.max(1, height);
+    ctx.save();
+    ctx.scale(sx, sy);
+    for (const layer of layers) {
+      if (layer.isGroup || !layer.visible) continue;
+      ctx.globalAlpha = layer.opacity;
+      for (const st of layer.strokes) {
+        if (st.points.length < 1) continue;
+        ctx.strokeStyle = st.tool === 'eraser' ? '#FFFFFF' : st.color;
+        ctx.lineWidth = Math.max(2 / Math.min(sx, sy), st.size);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(st.points[0].x, st.points[0].y);
+        for (let i = 1; i < st.points.length; i++) {
+          ctx.lineTo(st.points[i].x, st.points[i].y);
+        }
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }, [bgColor, height, layers, width]);
+
+  return (
+    <canvas
+      ref={thumbRef}
+      style={CHECKERBOARD_STYLE}
+      className="w-16 h-11 rounded border border-white/10 block"
+    />
+  );
+}
+
 export function VisualNewView({
   universeId,
   paintProjects,
   activePaintProjectId,
   avatars,
   characterNotes,
+  galleryItems = [],
   onUpdatePaintProject,
   onCreatePaintProject,
   onSelectPaintProject,
@@ -144,7 +320,12 @@ export function VisualNewView({
   );
   const [pixelTool, setPixelTool] = useState<PixelTool>('brush');
   const [kritaPresetId, setKritaPresetId] = useState<KritaBrushPresetId>('hard_round');
+  const [brushesOpen, setBrushesOpen] = useState(false); // Collapsible, collapsed by default!
+  const [refPopupOpen, setRefPopupOpen] = useState(false);
+
   const [color, setColor] = useState('#3B82F6');
+  const [secondaryColor, setSecondaryColor] = useState('#FFFFFF');
+  const prevPresetIdRef = useRef<KritaBrushPresetId>('airbrush_soft');
   const [brushSize, setBrushSize] = useState(8);
   const [brushOpacity, setBrushOpacity] = useState(1);
   const [brushFlow, setBrushFlow] = useState(100);
@@ -157,18 +338,24 @@ export function VisualNewView({
   const [customBrushes, setCustomBrushes] = useState<CustomBrushPreset[]>([]);
   const [popupPalette, setPopupPalette] = useState<{ x: number; y: number } | null>(null);
 
-  // 2D Animation Timeline + Onion Skin
+  // Selection state (Lasso / Marquee / Magic Wand)
+  const [selection, setSelection] = useState<PixelSelection | null>(null);
+  const [liveSelectionDraft, setLiveSelectionDraft] = useState<PixelSelection | null>(null);
+
+  // Enhanced 2D Animation Timeline + Onion Skin
   const [timelineOpen, setTimelineOpen] = useState(false);
-  const [animFrames, setAnimFrames] = useState<VisualPaintLayer[][]>(() =>
-    activeProj ? [structuredClone(activeProj.layers)] : []
+  const [animFrames, setAnimFrames] = useState<AnimFrameItem[]>(() =>
+    activeProj ? [{ id: generateId('fr'), layers: structuredClone(activeProj.layers), hold: 1 }] : []
   );
   const [activeFrameIdx, setActiveFrameIdx] = useState(0);
   const [onionSkin, setOnionSkin] = useState(true);
+  const [onionOpacity, setOnionOpacity] = useState(28);
   const [animPlaying, setAnimPlaying] = useState(false);
-  const [animFps, setAnimFps] = useState<6 | 12 | 24>(12);
+  const [animLoopMode, setAnimLoopMode] = useState<'loop' | 'pingpong'>('loop');
+  const [animFps, setAnimFps] = useState<4 | 6 | 8 | 12 | 16 | 24>(12);
 
   const [activeLayerId, setActiveLayerId] = useState<string>(
-    activeProj?.layers[0]?.id || 'layer_1'
+    activeProj?.layers.find((l) => !l.isGroup)?.id || activeProj?.layers[0]?.id || 'layer_1'
   );
   const [livePoints, setLivePoints] = useState<Array<{ x: number; y: number }> | null>(null);
   const [fillLayers, setFillLayers] = useState<Record<string, ImageData>>({});
@@ -195,6 +382,11 @@ export function VisualNewView({
     clientY: number;
     origPan: { x: number; y: number };
   } | null>(null);
+
+  const activeBrushMeta = useMemo(
+    () => KRITA_BRUSH_PRESETS.find((p) => p.id === kritaPresetId) || KRITA_BRUSH_PRESETS[0],
+    [kritaPresetId]
+  );
 
   useEffect(() => {
     if (mode !== 'pixel') return;
@@ -235,31 +427,45 @@ export function VisualNewView({
 
   useEffect(() => {
     resetPixelViewport();
+    setSelection(null);
+    setLiveSelectionDraft(null);
   }, [activeProj?.id, activeProj?.width, activeProj?.height, resetPixelViewport]);
 
-  useEffect(() => {
-    if (mode !== 'pixel') return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (e.code === 'Space' && !e.repeat) {
-        e.preventDefault();
-        setSpaceDown(true);
-      } else if ((e.ctrlKey || e.metaKey) && e.key === '0') {
-        e.preventDefault();
-        resetPixelViewport();
+  const clearInsideSelection = useCallback(() => {
+    if (!activeProj || !selection) return;
+    setHistory((h) => [...h.slice(-24), structuredClone(activeProj.layers)]);
+    setFuture([]);
+    onUpdatePaintProject(activeProj.id, (p) => ({
+      ...p,
+      layers: p.layers.map((l) => {
+        if (l.id !== activeLayerId || l.isGroup) return l;
+        return {
+          ...l,
+          strokes: l.strokes.filter((st) => !st.points.some((pt) => pointInSelection(pt, selection))),
+        };
+      }),
+      updatedAt: new Date().toISOString(),
+    }));
+    onNotify('Traços dentro da seleção removidos.');
+  }, [activeLayerId, activeProj, onNotify, onUpdatePaintProject, selection]);
+
+  const selectBrushPreset = useCallback(
+    (nextId: KritaBrushPresetId) => {
+      if (nextId !== kritaPresetId) {
+        prevPresetIdRef.current = kritaPresetId;
       }
-    };
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'Space') setSpaceDown(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-    };
-  }, [mode, resetPixelViewport]);
+      const preset = KRITA_BRUSH_PRESETS.find((p) => p.id === nextId);
+      setKritaPresetId(nextId);
+      if (preset) setBrushFlow(preset.flow);
+      setPixelTool('brush');
+      if (nextId === 'airbrush_soft' || nextId === 'scatter_stars') {
+        setBrushSize(24);
+      } else if (nextId === 'ink_pen' || nextId === 'pixel_crisp') {
+        setBrushSize(4);
+      }
+    },
+    [kritaPresetId]
+  );
 
   const selectColorWithHistory = useCallback((hex: string) => {
     setColor(hex);
@@ -267,8 +473,9 @@ export function VisualNewView({
   }, []);
 
   useEffect(() => {
-    if (activeProj && !activeProj.layers.some((l) => l.id === activeLayerId)) {
-      setActiveLayerId(activeProj.layers[0]?.id || 'layer_1');
+    if (activeProj && !activeProj.layers.some((l) => l.id === activeLayerId && !l.isGroup)) {
+      const firstDrawable = activeProj.layers.find((l) => !l.isGroup);
+      if (firstDrawable) setActiveLayerId(firstDrawable.id);
     }
   }, [activeProj, activeLayerId]);
 
@@ -276,39 +483,54 @@ export function VisualNewView({
   useEffect(() => {
     if (!activeProj) return;
     setAnimFrames((prev) => {
-      if (prev.length === 0) return [structuredClone(activeProj.layers)];
+      if (prev.length === 0) {
+        return [{ id: generateId('fr'), layers: structuredClone(activeProj.layers), hold: 1 }];
+      }
       const next = [...prev];
       const idx = Math.min(activeFrameIdx, next.length - 1);
-      next[idx] = activeProj.layers;
+      next[idx] = { ...next[idx], layers: activeProj.layers };
       return next;
     });
   }, [activeProj, activeFrameIdx]);
 
-  const activeFrameIdxRef = useRef(activeFrameIdx);
-  useEffect(() => {
-    activeFrameIdxRef.current = activeFrameIdx;
-  }, [activeFrameIdx]);
+  // Expanded playback sequence honoring per-frame hold counts & loop/pingpong
+  const playbackSequence = useMemo(() => {
+    const seq: number[] = [];
+    animFrames.forEach((fr, idx) => {
+      const repeat = Math.max(1, Math.min(8, fr.hold || 1));
+      for (let r = 0; r < repeat; r++) seq.push(idx);
+    });
+    if (animLoopMode === 'pingpong' && animFrames.length > 2) {
+      for (let idx = animFrames.length - 2; idx >= 1; idx--) {
+        const repeat = Math.max(1, Math.min(8, animFrames[idx].hold || 1));
+        for (let r = 0; r < repeat; r++) seq.push(idx);
+      }
+    }
+    return seq.length > 0 ? seq : [0];
+  }, [animFrames, animLoopMode]);
+
+  const playbackStepRef = useRef(0);
 
   // Playback timer for 2D Animation
   useEffect(() => {
     if (!animPlaying || animFrames.length <= 1 || !activeProj) return;
     const projId = activeProj.id;
     const id = window.setInterval(() => {
-      const nextIdx = (activeFrameIdxRef.current + 1) % animFrames.length;
-      activeFrameIdxRef.current = nextIdx;
+      playbackStepRef.current = (playbackStepRef.current + 1) % playbackSequence.length;
+      const nextIdx = playbackSequence[playbackStepRef.current] ?? 0;
       setActiveFrameIdx(nextIdx);
-      const nextLayers = animFrames[nextIdx];
+      const nextLayers = animFrames[nextIdx]?.layers;
       if (nextLayers) {
         onUpdatePaintProject(projId, (p) => ({ ...p, layers: nextLayers }));
       }
     }, Math.round(1000 / animFps));
     return () => window.clearInterval(id);
-  }, [animPlaying, animFrames, animFps, activeProj, onUpdatePaintProject]);
+  }, [animPlaying, animFrames, animFps, activeProj, onUpdatePaintProject, playbackSequence]);
 
   const switchToFrame = (idx: number) => {
     if (!activeProj || idx < 0 || idx >= animFrames.length) return;
     setActiveFrameIdx(idx);
-    const targetLayers = animFrames[idx];
+    const targetLayers = animFrames[idx]?.layers;
     if (targetLayers) {
       onUpdatePaintProject(activeProj.id, (p) => ({ ...p, layers: structuredClone(targetLayers) }));
     }
@@ -328,9 +550,9 @@ export function VisualNewView({
             strokes: [],
           },
         ];
-    const nextFrames = [
+    const nextFrames: AnimFrameItem[] = [
       ...animFrames.slice(0, activeFrameIdx + 1),
-      newFrameLayers,
+      { id: generateId('fr'), layers: newFrameLayers, hold: 1 },
       ...animFrames.slice(activeFrameIdx + 1),
     ];
     setAnimFrames(nextFrames);
@@ -340,13 +562,27 @@ export function VisualNewView({
     setActiveLayerId(newFrameLayers[0]?.id || 'layer_1');
   };
 
+  const moveAnimFrame = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir;
+    if (target < 0 || target >= animFrames.length) return;
+    const copy = [...animFrames];
+    const temp = copy[idx];
+    copy[idx] = copy[target];
+    copy[target] = temp;
+    setAnimFrames(copy);
+    if (activeFrameIdx === idx) setActiveFrameIdx(target);
+  };
+
   const deleteAnimFrame = () => {
     if (!activeProj || animFrames.length <= 1) return;
     const nextFrames = animFrames.filter((_, i) => i !== activeFrameIdx);
     const nextIdx = Math.max(0, Math.min(activeFrameIdx, nextFrames.length - 1));
     setAnimFrames(nextFrames);
     setActiveFrameIdx(nextIdx);
-    onUpdatePaintProject(activeProj.id, (p) => ({ ...p, layers: structuredClone(nextFrames[nextIdx]) }));
+    onUpdatePaintProject(activeProj.id, (p) => ({
+      ...p,
+      layers: structuredClone(nextFrames[nextIdx].layers),
+    }));
   };
 
   const drawLayerStack = useCallback(
@@ -362,6 +598,11 @@ export function VisualNewView({
         applyWrap?: boolean;
       }
     ) => {
+      const groupById = new Map<string, VisualPaintLayer>();
+      for (const l of layers) {
+        if (l.isGroup) groupById.set(l.id, l);
+      }
+
       const offsets: Array<[number, number]> = options?.applyWrap
         ? [
             [0, 0],
@@ -372,8 +613,13 @@ export function VisualNewView({
           ]
         : [[0, 0]];
 
+      // Paint bottom-to-top or top-to-bottom consistently
       for (const layer of layers) {
+        if (layer.isGroup) continue;
         if (!layer.visible) continue;
+        const parentGroup = layer.groupId ? groupById.get(layer.groupId) : undefined;
+        if (parentGroup && !parentGroup.visible) continue;
+
         const off = document.createElement('canvas');
         off.width = width;
         off.height = height;
@@ -388,24 +634,27 @@ export function VisualNewView({
         }
 
         const effectiveOpacity = brushOpacity * (brushFlow / 100);
-        const strokes =
-          options?.includeLive && layer.id === activeLayerId && livePoints && livePoints.length >= 2
-            ? [
-                ...layer.strokes,
-                {
-                  id: 'live',
-                  tool:
-                    pixelTool === 'fill' || pixelTool === 'pipette' || pixelTool === 'colorize'
-                      ? 'brush'
-                      : pixelTool,
-                  brushPreset: kritaPresetId,
-                  color,
-                  size: brushSize,
-                  opacity: effectiveOpacity,
-                  points: livePoints,
-                },
-              ]
-            : layer.strokes;
+        // Zero-lag live symmetry: render primary + all symmetry mirrors immediately during live stroke!
+        let strokes = layer.strokes;
+        if (
+          options?.includeLive &&
+          layer.id === activeLayerId &&
+          livePoints &&
+          livePoints.length >= 1 &&
+          (pixelTool === 'brush' || pixelTool === 'eraser')
+        ) {
+          const symSets = buildSymmetryPointSets(livePoints, width, height, symmetryMode);
+          const liveStrokes = symSets.map((s) => ({
+            id: `live_${s.suffix}`,
+            tool: pixelTool,
+            brushPreset: kritaPresetId,
+            color,
+            size: brushSize,
+            opacity: effectiveOpacity,
+            points: s.points,
+          }));
+          strokes = [...layer.strokes, ...liveStrokes];
+        }
 
         const renderFreehandBrush = (
           targetCtx: CanvasRenderingContext2D,
@@ -417,6 +666,25 @@ export function VisualNewView({
         ) => {
           const p0 = pts[0];
           const pLast = pts[pts.length - 1];
+
+          if (presetId === 'pixel_crisp' && !isEraser) {
+            const pxSize = Math.max(1, Math.round(size));
+            const snap = (v: number) => Math.floor(v / pxSize) * pxSize;
+            for (let i = 0; i < pts.length; i++) {
+              const a = pts[i];
+              const b = pts[Math.min(pts.length - 1, i + 1)];
+              const dist = Math.hypot(b.x - a.x, b.y - a.y);
+              const steps = Math.max(1, Math.ceil(dist / Math.max(1, pxSize * 0.5)));
+              for (let s = 0; s <= steps; s++) {
+                const frac = s / steps;
+                const x = snap(a.x + (b.x - a.x) * frac);
+                const y = snap(a.y + (b.y - a.y) * frac);
+                targetCtx.fillRect(x, y, pxSize, pxSize);
+              }
+            }
+            return;
+          }
+
           if (pts.length === 1) {
             targetCtx.beginPath();
             targetCtx.arc(p0.x, p0.y, Math.max(1, size / 2), 0, Math.PI * 2);
@@ -441,14 +709,17 @@ export function VisualNewView({
             return;
           }
 
-          // Interpolate evenly spaced dabs along the stroke for painterly & textured engines
-          const step = Math.max(1.5, size * (presetId === 'airbrush_soft' || presetId === 'glow_fx' ? 0.24 : 0.18));
-          const samples: Array<{ x: number; y: number; t: number }> = [];
+          const step = Math.max(
+            1.4,
+            size * (presetId === 'airbrush_soft' || presetId === 'glow_fx' ? 0.22 : 0.16)
+          );
+          const samples: Array<{ x: number; y: number; t: number; ang: number }> = [];
           const totalSegs = Math.max(1, pts.length - 1);
           for (let i = 0; i < pts.length - 1; i++) {
             const a = pts[i];
             const b = pts[i + 1];
             const dist = Math.hypot(b.x - a.x, b.y - a.y);
+            const ang = Math.atan2(b.y - a.y, b.x - a.x);
             const steps = Math.max(1, Math.ceil(dist / step));
             for (let s = 0; s < steps; s++) {
               const frac = s / steps;
@@ -456,18 +727,18 @@ export function VisualNewView({
                 x: a.x + (b.x - a.x) * frac,
                 y: a.y + (b.y - a.y) * frac,
                 t: (i + frac) / totalSegs,
+                ang,
               });
             }
           }
-          samples.push({ x: pLast.x, y: pLast.y, t: 1 });
+          samples.push({ x: pLast.x, y: pLast.y, t: 1, ang: samples[samples.length - 1]?.ang ?? 0 });
 
           if (presetId === 'ink_pen') {
-            // Pressure/velocity tapered calligraphy ink stroke
             for (let i = 1; i < samples.length; i++) {
               const prev = samples[i - 1];
               const cur = samples[i];
-              const taper = Math.sin(Math.min(1, Math.max(0.06, cur.t)) * Math.PI);
-              const w = Math.max(1, size * (0.28 + 0.85 * Math.pow(taper, 0.55)));
+              const taper = Math.sin(Math.min(1, Math.max(0.05, cur.t)) * Math.PI);
+              const w = Math.max(1, size * (0.24 + 0.92 * Math.pow(taper, 0.5)));
               targetCtx.lineWidth = w;
               targetCtx.beginPath();
               targetCtx.moveTo(prev.x, prev.y);
@@ -481,14 +752,14 @@ export function VisualNewView({
             if (presetId === 'glow_fx') {
               targetCtx.globalCompositeOperation = 'lighter';
             }
-            const r = Math.max(2, size * (presetId === 'glow_fx' ? 1.15 : 0.95));
+            const r = Math.max(2, size * (presetId === 'glow_fx' ? 1.2 : 0.96));
             const baseAlpha = targetCtx.globalAlpha;
             for (const sp of samples) {
-              const grad = targetCtx.createRadialGradient(sp.x, sp.y, r * 0.08, sp.x, sp.y, r);
+              const grad = targetCtx.createRadialGradient(sp.x, sp.y, r * 0.06, sp.x, sp.y, r);
               grad.addColorStop(0, strokeColor);
               grad.addColorStop(1, 'rgba(0,0,0,0)');
               targetCtx.fillStyle = grad;
-              targetCtx.globalAlpha = baseAlpha * (presetId === 'glow_fx' ? 0.34 : 0.28);
+              targetCtx.globalAlpha = baseAlpha * (presetId === 'glow_fx' ? 0.34 : 0.26);
               targetCtx.beginPath();
               targetCtx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
               targetCtx.fill();
@@ -497,25 +768,23 @@ export function VisualNewView({
           }
 
           if (presetId === 'watercolor_wet') {
-            // Wet translucent core + pigment-pooled outer ring
             const baseAlpha = targetCtx.globalAlpha;
-            targetCtx.globalAlpha = baseAlpha * 0.24;
-            targetCtx.lineWidth = size * 1.28;
+            targetCtx.globalAlpha = baseAlpha * 0.22;
+            targetCtx.lineWidth = size * 1.32;
             targetCtx.beginPath();
             targetCtx.moveTo(p0.x, p0.y);
             for (let i = 1; i < pts.length; i++) targetCtx.lineTo(pts[i].x, pts[i].y);
             targetCtx.stroke();
-            targetCtx.globalAlpha = baseAlpha * 0.45;
-            targetCtx.lineWidth = Math.max(1, size * 0.72);
+            targetCtx.globalAlpha = baseAlpha * 0.42;
+            targetCtx.lineWidth = Math.max(1, size * 0.74);
             targetCtx.stroke();
             return;
           }
 
           if (presetId === 'marker_flat') {
-            // 35-degree chisel-tip calligraphy marker
-            const halfW = Math.max(2, size * 0.72);
+            const halfW = Math.max(2, size * 0.74);
             const halfH = Math.max(1.2, size * 0.22);
-            targetCtx.globalAlpha *= 0.42;
+            targetCtx.globalAlpha *= 0.44;
             for (const sp of samples) {
               targetCtx.save();
               targetCtx.translate(sp.x, sp.y);
@@ -526,27 +795,80 @@ export function VisualNewView({
             return;
           }
 
-          if (presetId === 'pencil_grain') {
-            // Deterministic textured graphite stipple along stroke
+          if (presetId === 'calligraphy_nib') {
+            const halfW = Math.max(2, size * 0.72);
+            const halfH = Math.max(1, size * 0.16);
+            for (const sp of samples) {
+              targetCtx.save();
+              targetCtx.translate(sp.x, sp.y);
+              targetCtx.rotate(-0.75);
+              targetCtx.fillRect(-halfW, -halfH, halfW * 2, halfH * 2);
+              targetCtx.restore();
+            }
+            return;
+          }
+
+          if (presetId === 'oil_impasto') {
             const baseAlpha = targetCtx.globalAlpha;
-            const r = Math.max(1.2, size * 0.52);
+            const bristles = 6;
+            for (let b = 0; b < bristles; b++) {
+              const offsetFrac = (b / (bristles - 1) - 0.5) * size * 0.85;
+              targetCtx.globalAlpha = baseAlpha * (0.45 + (b % 2) * 0.25);
+              targetCtx.lineWidth = Math.max(1, size * 0.22);
+              targetCtx.beginPath();
+              samples.forEach((sp, sIdx) => {
+                const nx = -Math.sin(sp.ang) * offsetFrac;
+                const ny = Math.cos(sp.ang) * offsetFrac;
+                if (sIdx === 0) targetCtx.moveTo(sp.x + nx, sp.y + ny);
+                else targetCtx.lineTo(sp.x + nx, sp.y + ny);
+              });
+              targetCtx.stroke();
+            }
+            return;
+          }
+
+          if (presetId === 'scatter_stars') {
+            const baseAlpha = targetCtx.globalAlpha;
+            const r = Math.max(4, size * 1.35);
             for (let idx = 0; idx < samples.length; idx++) {
               const sp = samples[idx];
-              for (let g = 0; g < 4; g++) {
-                const h = Math.sin((idx * 17 + g * 31) * 12.9898) * 43758.5453;
-                const frac1 = h - Math.floor(h);
-                const h2 = Math.cos((idx * 23 + g * 19) * 78.233) * 19134.123;
-                const frac2 = h2 - Math.floor(h2);
-                const ang = frac1 * Math.PI * 2;
-                const rad = Math.sqrt(frac2) * r;
-                targetCtx.globalAlpha = baseAlpha * (0.35 + frac1 * 0.45);
-                targetCtx.fillRect(
-                  sp.x + Math.cos(ang) * rad,
-                  sp.y + Math.sin(ang) * rad,
-                  Math.max(1.1, size * 0.16),
-                  Math.max(1.1, size * 0.16)
-                );
+              for (let g = 0; g < 7; g++) {
+                const h = Math.sin((idx * 29 + g * 43) * 12.9898) * 43758.5453;
+                const f1 = h - Math.floor(h);
+                const h2 = Math.cos((idx * 37 + g * 17) * 78.233) * 19134.123;
+                const f2 = h2 - Math.floor(h2);
+                const ang = f1 * Math.PI * 2;
+                const rad = Math.pow(f2, 0.7) * r;
+                targetCtx.globalAlpha = baseAlpha * (0.25 + f1 * 0.55);
+                const dot = Math.max(1.2, size * 0.14);
+                targetCtx.fillRect(sp.x + Math.cos(ang) * rad, sp.y + Math.sin(ang) * rad, dot, dot);
               }
+            }
+            return;
+          }
+
+          // Textured grain engines: pencil_grain, charcoal_rough, pastel_chalk
+          const baseAlpha = targetCtx.globalAlpha;
+          const spread = presetId === 'charcoal_rough' ? 0.72 : presetId === 'pastel_chalk' ? 0.65 : 0.5;
+          const density = presetId === 'charcoal_rough' ? 7 : presetId === 'pastel_chalk' ? 6 : 4;
+          const r = Math.max(1.2, size * spread);
+          for (let idx = 0; idx < samples.length; idx++) {
+            const sp = samples[idx];
+            for (let g = 0; g < density; g++) {
+              const h = Math.sin((idx * 17 + g * 31) * 12.9898) * 43758.5453;
+              const frac1 = h - Math.floor(h);
+              const h2 = Math.cos((idx * 23 + g * 19) * 78.233) * 19134.123;
+              const frac2 = h2 - Math.floor(h2);
+              const ang = frac1 * Math.PI * 2;
+              const rad = Math.sqrt(frac2) * r;
+              targetCtx.globalAlpha = baseAlpha * (0.28 + frac1 * 0.52);
+              const grainSize = Math.max(1.1, size * (presetId === 'pastel_chalk' ? 0.24 : 0.17));
+              targetCtx.fillRect(
+                sp.x + Math.cos(ang) * rad,
+                sp.y + Math.sin(ang) * rad,
+                grainSize,
+                grainSize
+              );
             }
           }
         };
@@ -557,6 +879,9 @@ export function VisualNewView({
           for (const st of strokes) {
             if (st.points.length < 1) continue;
             octx.save();
+            if (options?.includeLive && st.id.startsWith('live_') && selection) {
+              applySelectionClip(octx, selection);
+            }
             octx.globalAlpha = st.opacity;
             octx.lineCap = 'round';
             octx.lineJoin = 'round';
@@ -569,6 +894,7 @@ export function VisualNewView({
             octx.strokeStyle = strokeColor;
             octx.fillStyle = strokeColor;
 
+            // Legacy saved shapes remain readable
             const p0 = st.points[0];
             const pLast = st.points[st.points.length - 1];
             if (st.tool === 'line') {
@@ -608,7 +934,8 @@ export function VisualNewView({
         }
 
         ctx.save();
-        ctx.globalAlpha = layer.opacity * (options?.alphaScale ?? 1);
+        const groupOpacity = parentGroup ? parentGroup.opacity : 1;
+        ctx.globalAlpha = layer.opacity * groupOpacity * (options?.alphaScale ?? 1);
         if (layer.blendMode && !options?.tintColor) {
           ctx.globalCompositeOperation = layer.blendMode;
         }
@@ -616,7 +943,19 @@ export function VisualNewView({
         ctx.restore();
       }
     },
-    [activeLayerId, brushFlow, brushOpacity, brushSize, color, fillLayers, kritaPresetId, livePoints, pixelTool]
+    [
+      activeLayerId,
+      brushFlow,
+      brushOpacity,
+      brushSize,
+      color,
+      fillLayers,
+      kritaPresetId,
+      livePoints,
+      pixelTool,
+      selection,
+      symmetryMode,
+    ]
   );
 
   const renderPixelCanvas = useCallback(
@@ -628,7 +967,8 @@ export function VisualNewView({
       canvas.width = activeProj.width;
       canvas.height = activeProj.height;
 
-      const isTransparentBg = !activeProj.bgColor || activeProj.bgColor === 'transparent' || activeProj.bgColor === 'none';
+      const isTransparentBg =
+        !activeProj.bgColor || activeProj.bgColor === 'transparent' || activeProj.bgColor === 'none';
       if (isTransparentBg) {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
       } else {
@@ -638,17 +978,18 @@ export function VisualNewView({
 
       // Onion Skin (Prev frame red, Next frame cyan)
       if (!skipGuides && timelineOpen && onionSkin && !animPlaying && animFrames.length > 1) {
+        const osAlpha = onionOpacity / 100;
         if (activeFrameIdx > 0 && animFrames[activeFrameIdx - 1]) {
-          drawLayerStack(ctx, animFrames[activeFrameIdx - 1], canvas.width, canvas.height, {
+          drawLayerStack(ctx, animFrames[activeFrameIdx - 1].layers, canvas.width, canvas.height, {
             tintColor: '#EF4444',
-            alphaScale: 0.24,
+            alphaScale: osAlpha,
             applyWrap: wrapAround,
           });
         }
         if (activeFrameIdx < animFrames.length - 1 && animFrames[activeFrameIdx + 1]) {
-          drawLayerStack(ctx, animFrames[activeFrameIdx + 1], canvas.width, canvas.height, {
+          drawLayerStack(ctx, animFrames[activeFrameIdx + 1].layers, canvas.width, canvas.height, {
             tintColor: '#06B6D4',
-            alphaScale: 0.24,
+            alphaScale: osAlpha,
             applyWrap: wrapAround,
           });
         }
@@ -661,7 +1002,32 @@ export function VisualNewView({
 
       if (skipGuides) return;
 
-      // Wrap-Around Mode border indicator
+      // Active or Draft Selection Overlay (Marching Ants)
+      const activeSel = liveSelectionDraft || selection;
+      if (activeSel) {
+        ctx.save();
+        ctx.beginPath();
+        if (activeSel.kind === 'rect') {
+          ctx.rect(activeSel.x, activeSel.y, activeSel.w, activeSel.h);
+        } else if (activeSel.points.length >= 2) {
+          ctx.moveTo(activeSel.points[0].x, activeSel.points[0].y);
+          for (let i = 1; i < activeSel.points.length; i++) {
+            ctx.lineTo(activeSel.points[i].x, activeSel.points[i].y);
+          }
+          if (!liveSelectionDraft) ctx.closePath();
+        }
+        ctx.fillStyle = 'rgba(59, 130, 246, 0.12)';
+        ctx.fill();
+        ctx.lineWidth = Math.max(1.2, activeProj.width / 480);
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.setLineDash([6, 4]);
+        ctx.stroke();
+        ctx.strokeStyle = '#3B82F6';
+        ctx.lineDashOffset = 5;
+        ctx.stroke();
+        ctx.restore();
+      }
+
       if (wrapAround) {
         ctx.save();
         ctx.strokeStyle = 'rgba(16,185,129,0.55)';
@@ -671,7 +1037,6 @@ export function VisualNewView({
         ctx.restore();
       }
 
-      // Drawing Assistants & Rulers
       if (assistantMode !== 'none') {
         ctx.save();
         ctx.strokeStyle = 'rgba(14, 165, 233, 0.42)';
@@ -684,7 +1049,10 @@ export function VisualNewView({
             const ang = (a / 16) * Math.PI * 2;
             ctx.beginPath();
             ctx.moveTo(cx, cy);
-            ctx.lineTo(cx + Math.cos(ang) * canvas.width * 1.2, cy + Math.sin(ang) * canvas.height * 1.2);
+            ctx.lineTo(
+              cx + Math.cos(ang) * canvas.width * 1.2,
+              cy + Math.sin(ang) * canvas.height * 1.2
+            );
             ctx.stroke();
           }
         } else if (assistantMode === 'persp2') {
@@ -696,7 +1064,10 @@ export function VisualNewView({
             for (let i = -5; i <= 5; i++) {
               ctx.beginPath();
               ctx.moveTo(vx, cy);
-              ctx.lineTo(vx === canvas.width * 0.06 ? canvas.width : 0, cy + i * (canvas.height * 0.14));
+              ctx.lineTo(
+                vx === canvas.width * 0.06 ? canvas.width : 0,
+                cy + i * (canvas.height * 0.14)
+              );
               ctx.stroke();
             }
           }
@@ -718,7 +1089,6 @@ export function VisualNewView({
         ctx.restore();
       }
 
-      // Multi-Axis Symmetry Guides
       if (symmetryMode !== 'none') {
         ctx.save();
         ctx.strokeStyle = 'rgba(59,130,246,0.52)';
@@ -757,7 +1127,10 @@ export function VisualNewView({
       animPlaying,
       assistantMode,
       drawLayerStack,
+      liveSelectionDraft,
+      onionOpacity,
       onionSkin,
+      selection,
       symmetryMode,
       timelineOpen,
       wrapAround,
@@ -812,13 +1185,78 @@ export function VisualNewView({
       e.currentTarget.setPointerCapture(e.pointerId);
       return;
     }
-    const curLayer = activeProj.layers.find((l) => l.id === activeLayerId);
-    if (curLayer?.locked) {
-      onNotify('Esta camada está bloqueada. Desbloqueie-a para pintar.');
+
+    const pt = toCanvasPt(e);
+
+    // Selection Tools: Lasso, Marquee, Magic Wand
+    if (pixelTool === 'lasso') {
+      setLiveSelectionDraft({ kind: 'polygon', points: [pt] });
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
+    if (pixelTool === 'marquee') {
+      setLiveSelectionDraft({ kind: 'rect', x: pt.x, y: pt.y, w: 0, h: 0 });
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
+    if (pixelTool === 'wand') {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      renderPixelCanvas(true);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const { data, width, height } = imgData;
+      const sx = Math.max(0, Math.min(width - 1, pt.x));
+      const sy = Math.max(0, Math.min(height - 1, pt.y));
+      const sIdx = (sy * width + sx) * 4;
+      const sr = data[sIdx];
+      const sg = data[sIdx + 1];
+      const sb = data[sIdx + 2];
+      const visited = new Uint8Array(width * height);
+      const stack = [sx, sy];
+      let minX = sx;
+      let maxX = sx;
+      let minY = sy;
+      let maxY = sy;
+      const tol = 34;
+      while (stack.length > 0) {
+        const cy = stack.pop()!;
+        const cx = stack.pop()!;
+        if (cx < 0 || cy < 0 || cx >= width || cy >= height) continue;
+        const pos = cy * width + cx;
+        if (visited[pos]) continue;
+        const i = pos * 4;
+        if (
+          Math.abs(data[i] - sr) <= tol &&
+          Math.abs(data[i + 1] - sg) <= tol &&
+          Math.abs(data[i + 2] - sb) <= tol
+        ) {
+          visited[pos] = 1;
+          if (cx < minX) minX = cx;
+          if (cx > maxX) maxX = cx;
+          if (cy < minY) minY = cy;
+          if (cy > maxY) maxY = cy;
+          stack.push(cx + 1, cy, cx - 1, cy, cx, cy + 1, cx, cy - 1);
+        }
+      }
+      setSelection({
+        kind: 'rect',
+        x: minX,
+        y: minY,
+        w: Math.max(4, maxX - minX + 1),
+        h: Math.max(4, maxY - minY + 1),
+      });
+      renderPixelCanvas(false);
+      onNotify('Área selecionada pela Varinha Mágica.');
       return;
     }
 
-    const pt = toCanvasPt(e);
+    const curLayer = activeProj.layers.find((l) => l.id === activeLayerId);
+    if (!curLayer || curLayer.isGroup || curLayer.locked) {
+      onNotify('Selecione uma camada desbloqueada para pintar.');
+      return;
+    }
 
     if (pixelTool === 'pipette' || e.altKey) {
       const canvas = canvasRef.current;
@@ -846,7 +1284,8 @@ export function VisualNewView({
       if (!ctx) return;
       const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
       const { data, width, height } = imgData;
-      const startIdx = (Math.max(0, Math.min(height - 1, pt.y)) * width + Math.max(0, Math.min(width - 1, pt.x))) * 4;
+      const startIdx =
+        (Math.max(0, Math.min(height - 1, pt.y)) * width + Math.max(0, Math.min(width - 1, pt.x))) * 4;
       const sr = data[startIdx];
       const sg = data[startIdx + 1];
       const sb = data[startIdx + 2];
@@ -864,10 +1303,10 @@ export function VisualNewView({
         const cy = stack.pop()!;
         const cx = stack.pop()!;
         if (cx < 0 || cy < 0 || cx >= width || cy >= height) continue;
+        if (selection && !pointInSelection({ x: cx, y: cy }, selection)) continue;
         const pos = cy * width + cx;
         if (visited[pos]) continue;
         const i = pos * 4;
-        // Colorize Mask protects dark lineart pixels (luminance < 70)
         if (isColorize) {
           const lum = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
           if (lum < 72) continue;
@@ -904,6 +1343,24 @@ export function VisualNewView({
       });
       return;
     }
+    if (liveSelectionDraft) {
+      const pt = toCanvasPt(e);
+      if (liveSelectionDraft.kind === 'polygon') {
+        setLiveSelectionDraft({
+          kind: 'polygon',
+          points: [...liveSelectionDraft.points, pt],
+        });
+      } else {
+        setLiveSelectionDraft({
+          kind: 'rect',
+          x: liveSelectionDraft.x,
+          y: liveSelectionDraft.y,
+          w: pt.x - liveSelectionDraft.x,
+          h: pt.y - liveSelectionDraft.y,
+        });
+      }
+      return;
+    }
     if (!livePoints || livePoints.length === 0) return;
     const rawPt = toCanvasPt(e);
     const lastPt = livePoints[livePoints.length - 1];
@@ -919,76 +1376,65 @@ export function VisualNewView({
       pixelPanDragRef.current = null;
       return;
     }
+    if (liveSelectionDraft) {
+      if (liveSelectionDraft.kind === 'polygon') {
+        if (liveSelectionDraft.points.length >= 3) {
+          setSelection(liveSelectionDraft);
+        } else {
+          setSelection(null);
+        }
+      } else {
+        const nx = liveSelectionDraft.w < 0 ? liveSelectionDraft.x + liveSelectionDraft.w : liveSelectionDraft.x;
+        const ny = liveSelectionDraft.h < 0 ? liveSelectionDraft.y + liveSelectionDraft.h : liveSelectionDraft.y;
+        const nw = Math.abs(liveSelectionDraft.w);
+        const nh = Math.abs(liveSelectionDraft.h);
+        if (nw >= 4 && nh >= 4) {
+          setSelection({ kind: 'rect', x: nx, y: ny, w: nw, h: nh });
+        } else {
+          setSelection(null);
+        }
+      }
+      setLiveSelectionDraft(null);
+      return;
+    }
     if (!activeProj || !livePoints || livePoints.length === 0) {
       setLivePoints(null);
       return;
     }
     pushHistory();
-    const stTool =
-      pixelTool === 'fill' || pixelTool === 'pipette' || pixelTool === 'colorize'
-        ? 'brush'
-        : pixelTool;
+    const stTool: 'brush' | 'eraser' = pixelTool === 'eraser' ? 'eraser' : 'brush';
     const rawFinal =
       smoothingEnabled && stTool === 'brush' && livePoints.length > 2
         ? smoothStrokePoints(livePoints, 1)
         : livePoints;
-    const finalPoints = wrapAround
+    const wrappedPoints = wrapAround
       ? rawFinal.map((p) => ({
           x: ((p.x % activeProj.width) + activeProj.width) % activeProj.width,
           y: ((p.y % activeProj.height) + activeProj.height) % activeProj.height,
         }))
       : rawFinal;
 
+    const finalPoints = selection
+      ? wrappedPoints.filter((p) => pointInSelection(p, selection))
+      : wrappedPoints;
+
+    if (finalPoints.length === 0) {
+      setLivePoints(null);
+      return;
+    }
+
     const effectiveOpacity = brushOpacity * (brushFlow / 100);
-    const makeStroke = (pts: Array<{ x: number; y: number }>, suffix = '') => ({
-      id: generateId(`pxs${suffix}`),
+    const symSets = buildSymmetryPointSets(finalPoints, activeProj.width, activeProj.height, symmetryMode);
+    const newStrokes = symSets.map((s) => ({
+      id: generateId(`pxs${s.suffix}`),
       tool: stTool,
       brushPreset: kritaPresetId,
       color,
       size: brushSize,
       opacity: effectiveOpacity,
-      points: pts,
-    });
-    const newStrokes = [makeStroke(finalPoints)];
-    if (symmetryMode === 'mirrorX' || symmetryMode === 'mirrorXY') {
-      newStrokes.push(
-        makeStroke(
-          finalPoints.map((p) => ({ x: activeProj.width - p.x, y: p.y })),
-          'mx'
-        )
-      );
-    }
-    if (symmetryMode === 'mirrorXY') {
-      newStrokes.push(
-        makeStroke(
-          finalPoints.map((p) => ({ x: p.x, y: activeProj.height - p.y })),
-          'my'
-        ),
-        makeStroke(
-          finalPoints.map((p) => ({ x: activeProj.width - p.x, y: activeProj.height - p.y })),
-          'mxy'
-        )
-      );
-    }
-    if (symmetryMode === 'radial6') {
-      const cx = activeProj.width / 2;
-      const cy = activeProj.height / 2;
-      for (let k = 1; k < 6; k++) {
-        const ang = (k / 6) * Math.PI * 2;
-        const cos = Math.cos(ang);
-        const sin = Math.sin(ang);
-        newStrokes.push(
-          makeStroke(
-            finalPoints.map((p) => {
-              const dx = p.x - cx;
-              const dy = p.y - cy;
-              return { x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos };
-            }),
-            `r${k}`
-          )
-        );
-      }
-    }
+      points: s.points,
+    }));
+
     onUpdatePaintProject(activeProj.id, (p) => ({
       ...p,
       layers: p.layers.map((l) =>
@@ -1019,6 +1465,33 @@ export function VisualNewView({
       height: activeProj.height,
       categories: ['Pintura Pixel'],
     });
+  };
+
+  const handleExportSpriteSheet = async () => {
+    if (!activeProj || animFrames.length === 0) return;
+    const sheet = document.createElement('canvas');
+    sheet.width = activeProj.width * animFrames.length;
+    sheet.height = activeProj.height;
+    const sctx = sheet.getContext('2d');
+    if (!sctx) return;
+
+    const temp = document.createElement('canvas');
+    temp.width = activeProj.width;
+    temp.height = activeProj.height;
+    const tctx = temp.getContext('2d');
+    if (!tctx) return;
+
+    animFrames.forEach((fr, idx) => {
+      tctx.clearRect(0, 0, temp.width, temp.height);
+      if (activeProj.bgColor && activeProj.bgColor !== 'transparent' && activeProj.bgColor !== 'none') {
+        tctx.fillStyle = activeProj.bgColor;
+        tctx.fillRect(0, 0, temp.width, temp.height);
+      }
+      drawLayerStack(tctx, fr.layers, temp.width, temp.height, { applyWrap: wrapAround });
+      sctx.drawImage(temp, idx * activeProj.width, 0);
+    });
+    await downloadImageAsWebp(`${activeProj.name}_spritesheet_${animFrames.length}f`, sheet);
+    onNotify(`Sprite Sheet WebP (${animFrames.length} quadros) exportado!`);
   };
 
   const vectorProjectAdapter: StudioProject | null = useMemo(() => {
@@ -1053,54 +1526,276 @@ export function VisualNewView({
     });
   };
 
+  const layerGroups = useMemo(
+    () => (activeProj?.layers || []).filter((l) => l.isGroup),
+    [activeProj?.layers]
+  );
+
+  const addNewPaintLayer = () => {
+    if (!activeProj) return;
+    const nl: VisualPaintLayer = {
+      id: generateId('lyr'),
+      name: `Camada ${activeProj.layers.filter((l) => !l.isGroup).length + 1}`,
+      visible: true,
+      opacity: 1,
+      blendMode: 'source-over',
+      strokes: [],
+    };
+    onUpdatePaintProject(activeProj.id, (p) => ({
+      ...p,
+      layers: [nl, ...p.layers],
+    }));
+    setActiveLayerId(nl.id);
+  };
+
+  const addNewLayerGroup = () => {
+    if (!activeProj) return;
+    const grp: VisualPaintLayer = {
+      id: generateId('grp'),
+      name: `Grupo ${layerGroups.length + 1}`,
+      visible: true,
+      opacity: 1,
+      blendMode: 'source-over',
+      strokes: [],
+      isGroup: true,
+      collapsed: false,
+    };
+    onUpdatePaintProject(activeProj.id, (p) => ({
+      ...p,
+      layers: [grp, ...p.layers],
+    }));
+  };
+
+  const duplicateActiveLayer = () => {
+    if (!activeProj) return;
+    const target = activeProj.layers.find((l) => l.id === activeLayerId && !l.isGroup);
+    if (!target) return;
+    const copy: VisualPaintLayer = {
+      ...structuredClone(target),
+      id: generateId('lyr'),
+      name: `${target.name} (cópia)`,
+    };
+    const idx = activeProj.layers.findIndex((l) => l.id === target.id);
+    onUpdatePaintProject(activeProj.id, (p) => {
+      const next = [...p.layers];
+      next.splice(Math.max(0, idx), 0, copy);
+      return { ...p, layers: next };
+    });
+    setActiveLayerId(copy.id);
+  };
+
+  const stepActiveLayer = (delta: -1 | 1) => {
+    if (!activeProj) return;
+    const drawables = activeProj.layers.filter((l) => !l.isGroup);
+    if (drawables.length <= 1) return;
+    const idx = drawables.findIndex((l) => l.id === activeLayerId);
+    const nextIdx = Math.max(0, Math.min(drawables.length - 1, (idx < 0 ? 0 : idx) + delta));
+    setActiveLayerId(drawables[nextIdx].id);
+  };
+
+  const setZoomTo100 = () => {
+    const targetZoom = Math.max(0.2, Math.min(6, +(1 / Math.max(0.1, pixelFit.scale)).toFixed(3)));
+    setPixelZoom(targetZoom);
+    setPixelPan({ x: 0, y: 0 });
+  };
+
+  // Authentic Krita keyboard shortcuts in Pixel mode (fresh ref avoids stale closures)
+  const kritaHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  kritaHandlerRef.current = (e: KeyboardEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (e.code === 'Space' && !e.repeat) {
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
+        return;
+      }
+      e.preventDefault();
+      setSpaceDown(true);
+      return;
+    }
+
+    const action = resolveKritaPixelShortcut({
+      key: e.key,
+      code: e.code,
+      ctrlKey: e.ctrlKey,
+      metaKey: e.metaKey,
+      shiftKey: e.shiftKey,
+      altKey: e.altKey,
+      repeat: e.repeat,
+      targetTagName: target?.tagName,
+      targetIsContentEditable: target?.isContentEditable,
+    });
+    if (!action) return;
+
+    if (action.type === 'clearSelection' && !selection) return;
+    if (action.type === 'deselect' && !selection && !popupPalette) return;
+
+    e.preventDefault();
+
+    switch (action.type) {
+      case 'tool':
+        setPixelTool(action.tool);
+        break;
+      case 'toggleEraser':
+        setPixelTool((curr) => (curr === 'eraser' ? 'brush' : 'eraser'));
+        break;
+      case 'brushSize':
+        setBrushSize((s) => stepBrushSize(s, action.direction));
+        break;
+      case 'brushOpacity':
+        setBrushOpacity((op) => stepBrushOpacity(op, action.delta));
+        break;
+      case 'colorValue':
+        selectColorWithHistory(adjustHexLightness(color, action.delta));
+        break;
+      case 'swapColor': {
+        const prevPrimary = color;
+        selectColorWithHistory(secondaryColor);
+        setSecondaryColor(prevPrimary);
+        break;
+      }
+      case 'resetColor':
+        selectColorWithHistory('#000000');
+        setSecondaryColor('#FFFFFF');
+        break;
+      case 'prevPreset':
+        selectBrushPreset(prevPresetIdRef.current);
+        break;
+      case 'toggleWrap':
+        setWrapAround((v) => !v);
+        break;
+      case 'cycleSymmetry':
+        setSymmetryMode((v) =>
+          v === 'none'
+            ? 'mirrorX'
+            : v === 'mirrorX'
+            ? 'mirrorXY'
+            : v === 'mirrorXY'
+            ? 'radial6'
+            : 'none'
+        );
+        break;
+      case 'cycleAssistant':
+        setAssistantMode((v) =>
+          v === 'none'
+            ? 'persp1'
+            : v === 'persp1'
+            ? 'persp2'
+            : v === 'persp2'
+            ? 'parallel'
+            : v === 'parallel'
+            ? 'ellipse'
+            : 'none'
+        );
+        break;
+      case 'toggleTimeline':
+        setTimelineOpen((v) => !v);
+        break;
+      case 'toggleRef':
+        setRefPopupOpen((v) => !v);
+        break;
+      case 'undo':
+        undo();
+        break;
+      case 'redo':
+        redo();
+        break;
+      case 'zoom':
+        if (action.mode === 'in') setPixelZoom((z) => Math.min(6, +(z * 1.15).toFixed(2)));
+        else if (action.mode === 'out') setPixelZoom((z) => Math.max(0.2, +(z / 1.15).toFixed(2)));
+        else if (action.mode === '100') setZoomTo100();
+        else resetPixelViewport();
+        break;
+      case 'deselect':
+        setSelection(null);
+        setPopupPalette(null);
+        break;
+      case 'clearSelection':
+        clearInsideSelection();
+        break;
+      case 'newLayer':
+        addNewPaintLayer();
+        break;
+      case 'newGroup':
+        addNewLayerGroup();
+        break;
+      case 'duplicateLayer':
+        duplicateActiveLayer();
+        break;
+      case 'stepLayer':
+        stepActiveLayer(action.delta);
+        break;
+      case 'stepFrame':
+        if (animFrames.length > 1) {
+          switchToFrame(Math.max(0, Math.min(animFrames.length - 1, activeFrameIdx + action.delta)));
+        }
+        break;
+    }
+  };
+
+  useEffect(() => {
+    if (mode !== 'pixel') return;
+    const onKeyDown = (e: KeyboardEvent) => kritaHandlerRef.current(e);
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') setSpaceDown(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [mode]);
+
   return (
     <div className="h-full flex flex-col overflow-hidden bg-transparent">
-      {/* Single Unified Mode & Project Bar */}
+      {/* Unified Mode & Project Bar */}
       <div className="px-3.5 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)]">
-            <button
-              type="button"
-              onClick={() => setMode('pixel')}
-              title="Quadro em Pixel (Krita)"
-              aria-label="Quadro em Pixel"
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                mode === 'pixel'
-                  ? 'bg-[#EF4444]/18 text-[#EF4444] border border-[#EF4444]/40'
-                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-transparent'
-              }`}
-            >
-              <Brush className="w-3.5 h-3.5" />
-              <span className="cg-legend">Pixel</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('vector')}
-              title="Quadro em Vetor (SVG)"
-              aria-label="Quadro em Vetor"
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                mode === 'vector'
-                  ? 'bg-[#10B981]/18 text-[#10B981] border border-[#10B981]/40'
-                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-transparent'
-              }`}
-            >
-              <PenTool className="w-3.5 h-3.5" />
-              <span className="cg-legend">Vetor</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('personagem')}
-              title={`Criador de Personagem SVG (${totalAvatarOpts}+ opções)`}
-              aria-label={`Personagem (${totalAvatarOpts}+ opções)`}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                mode === 'personagem'
-                  ? 'bg-[#F59E0B]/18 text-[#F59E0B] border border-[#F59E0B]/40'
-                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-transparent'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span className="cg-legend">Personagem</span>
-            </button>
+            <AccessibleTooltip content="Pintura digital e animação quadro a quadro" side="bottom">
+              <button
+                type="button"
+                onClick={() => setMode('pixel')}
+                aria-label="Quadro em Pixel"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  mode === 'pixel'
+                    ? 'bg-[#EF4444]/18 text-[#EF4444] border border-[#EF4444]/40'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-transparent'
+                }`}
+              >
+                <Brush className="w-3.5 h-3.5" />
+                <span className="cg-legend">Pixel</span>
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Desenho vetorial preciso em SVG" side="bottom">
+              <button
+                type="button"
+                onClick={() => setMode('vector')}
+                aria-label="Quadro em Vetor"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  mode === 'vector'
+                    ? 'bg-[#10B981]/18 text-[#10B981] border border-[#10B981]/40'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-transparent'
+                }`}
+              >
+                <PenTool className="w-3.5 h-3.5" />
+                <span className="cg-legend">Vetor</span>
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content={`Criador de Personagem com escultura 2D (${totalAvatarOpts}+ opções)`} side="bottom">
+              <button
+                type="button"
+                onClick={() => setMode('personagem')}
+                aria-label="Criador de Personagem"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  mode === 'personagem'
+                    ? 'bg-[#F59E0B]/18 text-[#F59E0B] border border-[#F59E0B]/40'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-transparent'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span className="cg-legend">Personagem</span>
+              </button>
+            </AccessibleTooltip>
           </div>
         </div>
 
@@ -1118,187 +1813,296 @@ export function VisualNewView({
                 </option>
               ))}
             </select>
-            <button
-              type="button"
-              onClick={() => setCreateOpen(true)}
-              title="Criar novo quadro"
-              aria-label="Criar novo quadro"
-              className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
+            <AccessibleTooltip content="Criar novo quadro de arte" side="bottom">
+              <button
+                type="button"
+                onClick={() => setCreateOpen(true)}
+                aria-label="Criar novo quadro"
+                className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </AccessibleTooltip>
 
             {mode === 'pixel' ? (
               <>
+                <AccessibleTooltip content="Baixar imagem em WebP" side="bottom">
+                  <button
+                    type="button"
+                    onClick={() => void handleExportPixelToGallery(true)}
+                    aria-label="Baixar imagem WebP"
+                    className="p-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                  </button>
+                </AccessibleTooltip>
+                <AccessibleTooltip content="Salvar arte na Galeria" side="bottom">
+                  <button
+                    type="button"
+                    onClick={() => void handleExportPixelToGallery(false)}
+                    aria-label="Salvar na Galeria"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span className="cg-legend">Salvar</span>
+                  </button>
+                </AccessibleTooltip>
+              </>
+            ) : (
+              <AccessibleTooltip content="Salvar vetor SVG na Galeria" side="bottom">
                 <button
                   type="button"
-                  onClick={() => void handleExportPixelToGallery(true)}
-                  title="Baixar PNG"
-                  aria-label="Baixar PNG"
-                  className="p-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleExportPixelToGallery(false)}
-                  title="Salvar na Galeria"
-                  aria-label="Salvar na Galeria"
+                  onClick={() => void handleSaveVectorToGallery()}
+                  aria-label="Salvar SVG na Galeria"
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white"
                 >
                   <Save className="w-3.5 h-3.5" />
-                  <span className="cg-legend">Salvar</span>
+                  <span className="cg-legend">Salvar SVG</span>
                 </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void handleSaveVectorToGallery()}
-                title="Salvar SVG na Galeria"
-                aria-label="Salvar SVG na Galeria"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span className="cg-legend">Salvar SVG</span>
-              </button>
+              </AccessibleTooltip>
             )}
           </div>
         )}
       </div>
 
-      {/* Body by Mode */}
+      {/* Pixel Mode */}
       {mode === 'pixel' && activeProj && (
         <div className="flex-1 flex min-h-0 overflow-hidden">
-          {/* Left Tools */}
+          {/* Left Tools (Krita shortcuts in tooltips & aria-pressed states) */}
           <aside className="w-14 shrink-0 border-r border-[var(--cg-border)] bg-[var(--cg-surface)] p-2 flex flex-col items-center gap-1.5 overflow-y-auto">
             {[
-              { id: 'brush' as const, icon: Brush, label: 'Pincel (Krita)' },
-              { id: 'eraser' as const, icon: Eraser, label: 'Borracha' },
-              { id: 'pipette' as const, icon: Pipette, label: 'Conta-gotas (Alt+Clique)' },
-              { id: 'fill' as const, icon: PaintBucket, label: 'Balde de tinta' },
-              { id: 'colorize' as const, icon: Wand2, label: 'Colorize Mask (Preenchimento inteligente respeitando lineart)' },
-              { id: 'line' as const, icon: Minus, label: 'Linha reta' },
-              { id: 'rect' as const, icon: Square, label: 'Retângulo' },
-              { id: 'circle' as const, icon: Circle, label: 'Elipse' },
+              { id: 'brush' as const, icon: Brush, label: 'Pincel (B)' },
+              { id: 'eraser' as const, icon: Eraser, label: 'Borracha (E)' },
+              { id: 'pipette' as const, icon: Pipette, label: 'Conta-gotas (P / Alt+Clique)' },
+              { id: 'fill' as const, icon: PaintBucket, label: 'Balde de tinta (F)' },
+              { id: 'colorize' as const, icon: Wand2, label: 'Colorize Mask (G)' },
             ].map((t) => {
               const Icon = t.icon;
               return (
-                <button
-                  key={t.id}
-                  type="button"
-                  title={t.label}
-                  aria-label={t.label}
-                  onClick={() => setPixelTool(t.id)}
-                  className={`p-2 rounded-xl transition-colors ${
-                    pixelTool === t.id
-                      ? 'bg-[var(--cg-accent)] text-white'
-                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
-                  }`}
-                >
-                  <Icon className="w-4 h-4" />
-                </button>
+                <AccessibleTooltip key={t.id} content={t.label} side="right">
+                  <button
+                    type="button"
+                    aria-label={t.label}
+                    aria-pressed={pixelTool === t.id}
+                    onClick={() => setPixelTool(t.id)}
+                    className={`p-2 rounded-xl transition-colors ${
+                      pixelTool === t.id
+                        ? 'bg-[var(--cg-accent)] text-white'
+                        : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
+                  </button>
+                </AccessibleTooltip>
               );
             })}
 
-            <div className="w-6 border-t border-[var(--cg-border)] my-1" />
-            <button
-              type="button"
-              title={`Simetria (${symmetryMode === 'none' ? 'Desativada' : symmetryMode === 'mirrorX' ? 'Espelho X' : symmetryMode === 'mirrorXY' ? 'Espelho X+Y' : 'Mandala 6 eixos'})`}
-              aria-label="Alternar simetria"
-              onClick={() =>
-                setSymmetryMode((v) =>
-                  v === 'none'
-                    ? 'mirrorX'
-                    : v === 'mirrorX'
-                    ? 'mirrorXY'
-                    : v === 'mirrorXY'
-                    ? 'radial6'
-                    : 'none'
-                )
-              }
-              className={`p-2 rounded-xl ${
-                symmetryMode !== 'none'
-                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
-                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+            <div className="w-6 border-t border-[var(--cg-border)] my-0.5" />
+
+            {/* Selection Tools */}
+            {[
+              { id: 'lasso' as const, icon: Lasso, label: 'Seleção de Laço (S)' },
+              { id: 'marquee' as const, icon: BoxSelect, label: 'Seleção Retangular (Ctrl+R)' },
+              { id: 'wand' as const, icon: WandSparkles, label: 'Varinha Mágica (Q)' },
+            ].map((t) => {
+              const Icon = t.icon;
+              return (
+                <AccessibleTooltip key={t.id} content={t.label} side="right">
+                  <button
+                    type="button"
+                    aria-label={t.label}
+                    aria-pressed={pixelTool === t.id}
+                    onClick={() => setPixelTool(t.id)}
+                    className={`p-2 rounded-xl transition-colors ${
+                      pixelTool === t.id
+                        ? 'bg-[var(--cg-accent)] text-white'
+                        : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
+                  </button>
+                </AccessibleTooltip>
+              );
+            })}
+
+            <div className="w-6 border-t border-[var(--cg-border)] my-0.5" />
+
+            <AccessibleTooltip
+              content={`Simetria instantânea (M): ${
+                symmetryMode === 'none'
+                  ? 'Desativada'
+                  : symmetryMode === 'mirrorX'
+                  ? 'Espelho X'
+                  : symmetryMode === 'mirrorXY'
+                  ? 'Espelho X+Y'
+                  : 'Mandala 6 eixos'
               }`}
+              side="right"
             >
-              <FlipHorizontal2 className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              title={`Assistentes & Réguas (${assistantMode === 'none' ? 'Nenhum' : assistantMode})`}
-              aria-label="Alternar assistente de perspectiva e réguas"
-              onClick={() =>
-                setAssistantMode((v) =>
-                  v === 'none'
-                    ? 'persp1'
-                    : v === 'persp1'
-                    ? 'persp2'
-                    : v === 'persp2'
-                    ? 'parallel'
-                    : v === 'parallel'
-                    ? 'ellipse'
-                    : 'none'
-                )
-              }
-              className={`p-2 rounded-xl ${
-                assistantMode !== 'none'
-                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
-                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-              }`}
+              <button
+                type="button"
+                aria-label="Alternar simetria (M)"
+                aria-pressed={symmetryMode !== 'none'}
+                onClick={() =>
+                  setSymmetryMode((v) =>
+                    v === 'none'
+                      ? 'mirrorX'
+                      : v === 'mirrorX'
+                      ? 'mirrorXY'
+                      : v === 'mirrorXY'
+                      ? 'radial6'
+                      : 'none'
+                  )
+                }
+                className={`p-2 rounded-xl ${
+                  symmetryMode !== 'none'
+                    ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                <FlipHorizontal2 className="w-4 h-4" />
+              </button>
+            </AccessibleTooltip>
+
+            <AccessibleTooltip
+              content={`Assistentes e Réguas (H): ${assistantMode === 'none' ? 'Desativado' : assistantMode}`}
+              side="right"
             >
-              <Compass className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              title={wrapAround ? 'Modo Wrap-Around (Textura Contínua) ATIVO' : 'Ativar Modo Wrap-Around (Textura Seamless)'}
-              aria-label="Modo Wrap-Around"
-              onClick={() => setWrapAround((v) => !v)}
-              className={`p-2 rounded-xl ${
-                wrapAround
-                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
-                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-              }`}
+              <button
+                type="button"
+                aria-label="Alternar assistente de perspectiva e réguas (H)"
+                aria-pressed={assistantMode !== 'none'}
+                onClick={() =>
+                  setAssistantMode((v) =>
+                    v === 'none'
+                      ? 'persp1'
+                      : v === 'persp1'
+                      ? 'persp2'
+                      : v === 'persp2'
+                      ? 'parallel'
+                      : v === 'parallel'
+                      ? 'ellipse'
+                      : 'none'
+                  )
+                }
+                className={`p-2 rounded-xl ${
+                  assistantMode !== 'none'
+                    ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                <Compass className="w-4 h-4" />
+              </button>
+            </AccessibleTooltip>
+
+            <AccessibleTooltip
+              content={wrapAround ? 'Textura contínua ativada (W)' : 'Ativar modo Wrap-Around contínuo (W)'}
+              side="right"
             >
-              <Grid className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              title="Linha do Tempo de Animação 2D (Onion Skin)"
-              aria-label="Linha do Tempo de Animação 2D"
-              onClick={() => setTimelineOpen((v) => !v)}
-              className={`p-2 rounded-xl ${
-                timelineOpen
-                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
-                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-              }`}
-            >
-              <Film className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              disabled={history.length === 0}
-              onClick={undo}
-              title="Desfazer"
-              aria-label="Desfazer"
-              className="p-2 rounded-xl text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-35"
-            >
-              <Undo2 className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              disabled={future.length === 0}
-              onClick={redo}
-              title="Refazer"
-              aria-label="Refazer"
-              className="p-2 rounded-xl text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-35"
-            >
-              <Redo2 className="w-4 h-4" />
-            </button>
+              <button
+                type="button"
+                aria-label="Modo Wrap-Around (W)"
+                aria-pressed={wrapAround}
+                onClick={() => setWrapAround((v) => !v)}
+                className={`p-2 rounded-xl ${
+                  wrapAround
+                    ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                <Grid className="w-4 h-4" />
+              </button>
+            </AccessibleTooltip>
+
+            <AccessibleTooltip content="Linha do tempo de animação por quadros (T)" side="right">
+              <button
+                type="button"
+                aria-label="Animação por quadros (T)"
+                aria-pressed={timelineOpen}
+                onClick={() => setTimelineOpen((v) => !v)}
+                className={`p-2 rounded-xl ${
+                  timelineOpen
+                    ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                <Film className="w-4 h-4" />
+              </button>
+            </AccessibleTooltip>
+
+            {/* Discreet Reference Image Pop-up Toggle */}
+            <AccessibleTooltip content="Imagem de referência da Galeria (R)" side="right">
+              <button
+                type="button"
+                aria-label="Imagem de referência da Galeria (R)"
+                aria-pressed={refPopupOpen}
+                onClick={() => setRefPopupOpen((v) => !v)}
+                className={`p-2 rounded-xl ${
+                  refPopupOpen
+                    ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                <PictureInPicture2 className="w-4 h-4" />
+              </button>
+            </AccessibleTooltip>
+
+            <div className="w-6 border-t border-[var(--cg-border)] my-0.5" />
+
+            <AccessibleTooltip content="Desfazer traço (Ctrl+Z)" side="right">
+              <button
+                type="button"
+                disabled={history.length === 0}
+                onClick={undo}
+                aria-label="Desfazer (Ctrl+Z)"
+                className="p-2 rounded-xl text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-35"
+              >
+                <Undo2 className="w-4 h-4" />
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Refazer traço (Ctrl+Shift+Z)" side="right">
+              <button
+                type="button"
+                disabled={future.length === 0}
+                onClick={redo}
+                aria-label="Refazer (Ctrl+Shift+Z)"
+                className="p-2 rounded-xl text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-35"
+              >
+                <Redo2 className="w-4 h-4" />
+              </button>
+            </AccessibleTooltip>
           </aside>
 
-          {/* Canvas Center + Optional 2D Animation Timeline */}
+          {/* Canvas Center + Enhanced Frame Animation Dock */}
           <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden bg-[#0A0E14] relative">
+            <ReferenceImagePopup
+              open={refPopupOpen}
+              onClose={() => setRefPopupOpen(false)}
+              galleryItems={galleryItems}
+            />
+
+            {/* Floating Active Selection Action Bar */}
+            {selection && (
+              <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--cg-surface)]/95 border border-[var(--cg-accent)]/50 shadow-xl text-[11px]">
+                <span className="text-[var(--cg-accent-text)] font-semibold">Seleção ativa</span>
+                <span className="text-[var(--cg-ink-muted)]">· Pintura recortada dentro</span>
+                <button
+                  type="button"
+                  onClick={clearInsideSelection}
+                  className="px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 font-medium"
+                >
+                  Limpar área
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelection(null)}
+                  className="px-2 py-0.5 rounded bg-white/10 text-[var(--cg-ink)] hover:bg-white/20"
+                >
+                  Desmarcar
+                </button>
+              </div>
+            )}
+
             <div
               ref={pixelStageRef}
               onWheel={(e) => {
@@ -1353,7 +2157,9 @@ export function VisualNewView({
                   transformOrigin: 'center center',
                   border: '1.5px solid rgba(255, 255, 255, 0.34)',
                   boxShadow: '0 22px 60px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(15, 23, 42, 0.9)',
-                  ...(!activeProj.bgColor || activeProj.bgColor === 'transparent' || activeProj.bgColor === 'none'
+                  ...(!activeProj.bgColor ||
+                  activeProj.bgColor === 'transparent' ||
+                  activeProj.bgColor === 'none'
                     ? CHECKERBOARD_STYLE
                     : { backgroundColor: activeProj.bgColor }),
                 }}
@@ -1384,66 +2190,77 @@ export function VisualNewView({
 
               {/* Bottom-Center Zoom & Artboard Capsule */}
               <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 px-2 py-1 rounded-full bg-[var(--bg-surface-elevated)]/95 border border-[var(--border-subtle)] shadow-[var(--shadow-elevated)] text-[11px] font-mono text-[var(--text-secondary)] backdrop-blur-md">
-                <button
-                  type="button"
-                  onClick={() => setPixelZoom((z) => Math.max(0.2, +(z / 1.15).toFixed(2)))}
-                  title="Diminuir zoom"
-                  aria-label="Diminuir zoom"
-                  className="w-6 h-6 flex items-center justify-center rounded-full hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] cursor-pointer"
-                >
-                  <ZoomOut className="w-3.5 h-3.5" />
-                </button>
-                <span className="px-1.5 tabular-nums font-medium text-[var(--text-primary)] min-w-[44px] text-center">
-                  {Math.round(pixelFit.scale * pixelZoom * 100)}%
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setPixelZoom((z) => Math.min(6, +(z * 1.15).toFixed(2)))}
-                  title="Aumentar zoom"
-                  aria-label="Aumentar zoom"
-                  className="w-6 h-6 flex items-center justify-center rounded-full hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] cursor-pointer"
-                >
-                  <ZoomIn className="w-3.5 h-3.5" />
-                </button>
+                <AccessibleTooltip content="Diminuir zoom (-)" side="top">
+                  <button
+                    type="button"
+                    onClick={() => setPixelZoom((z) => Math.max(0.2, +(z / 1.15).toFixed(2)))}
+                    aria-label="Diminuir zoom (-)"
+                    className="w-6 h-6 flex items-center justify-center rounded-full hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] cursor-pointer"
+                  >
+                    <ZoomOut className="w-3.5 h-3.5" />
+                  </button>
+                </AccessibleTooltip>
+                <AccessibleTooltip content="Zoom 100% (1)" side="top">
+                  <button
+                    type="button"
+                    onClick={setZoomTo100}
+                    aria-label="Zoom 100% (1)"
+                    className="px-1.5 tabular-nums font-medium text-[var(--text-primary)] min-w-[44px] text-center rounded-full hover:bg-[var(--hover-tint)] cursor-pointer"
+                  >
+                    {Math.round(pixelFit.scale * pixelZoom * 100)}%
+                  </button>
+                </AccessibleTooltip>
+                <AccessibleTooltip content="Aumentar zoom (+)" side="top">
+                  <button
+                    type="button"
+                    onClick={() => setPixelZoom((z) => Math.min(6, +(z * 1.15).toFixed(2)))}
+                    aria-label="Aumentar zoom (+)"
+                    className="w-6 h-6 flex items-center justify-center rounded-full hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] cursor-pointer"
+                  >
+                    <ZoomIn className="w-3.5 h-3.5" />
+                  </button>
+                </AccessibleTooltip>
                 <div className="w-px h-3.5 bg-[var(--border-subtle)] mx-0.5" />
-                <button
-                  type="button"
-                  onClick={resetPixelViewport}
-                  title="Ajustar à tela (Ctrl+0)"
-                  aria-label="Ajustar à tela"
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full hover:bg-[var(--hover-tint)] text-[11px] font-sans font-medium text-[var(--text-primary)] cursor-pointer"
-                >
-                  <Maximize2 className="w-3 h-3" />
-                  <span>Ajustar</span>
-                </button>
+                <AccessibleTooltip content="Ajustar prancheta à tela (2 / Ctrl+0)" side="top">
+                  <button
+                    type="button"
+                    onClick={resetPixelViewport}
+                    aria-label="Ajustar à tela (2)"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full hover:bg-[var(--hover-tint)] text-[11px] font-sans font-medium text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <Maximize2 className="w-3 h-3" />
+                    <span>Ajustar</span>
+                  </button>
+                </AccessibleTooltip>
                 <span className="hidden sm:inline text-[10px] tabular-nums opacity-70 px-1">
                   {activeProj.width}×{activeProj.height}
                 </span>
                 <div className="w-px h-3.5 bg-[var(--border-subtle)]" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nextBg =
-                      !activeProj.bgColor || activeProj.bgColor === 'transparent'
-                        ? '#FFFFFF'
-                        : activeProj.bgColor.toUpperCase() === '#FFFFFF'
+                <AccessibleTooltip content="Alternar fundo da prancheta" side="top">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextBg =
+                        !activeProj.bgColor || activeProj.bgColor === 'transparent'
+                          ? '#FFFFFF'
+                          : activeProj.bgColor.toUpperCase() === '#FFFFFF'
                           ? '#18202C'
                           : 'transparent';
-                    onUpdatePaintProject(activeProj.id, (p) => ({ ...p, bgColor: nextBg }));
-                  }}
-                  title="Alternar fundo da prancheta (Branco / Escuro / Transparente)"
-                  aria-label="Alternar fundo da prancheta"
-                  className="px-2 py-0.5 rounded-full hover:bg-[var(--hover-tint)] text-[11px] font-sans font-medium text-[var(--text-primary)] cursor-pointer"
-                >
-                  {!activeProj.bgColor || activeProj.bgColor === 'transparent'
-                    ? 'Transp.'
-                    : activeProj.bgColor.toUpperCase() === '#FFFFFF'
+                      onUpdatePaintProject(activeProj.id, (p) => ({ ...p, bgColor: nextBg }));
+                    }}
+                    aria-label="Alternar fundo da prancheta"
+                    className="px-2 py-0.5 rounded-full hover:bg-[var(--hover-tint)] text-[11px] font-sans font-medium text-[var(--text-primary)] cursor-pointer"
+                  >
+                    {!activeProj.bgColor || activeProj.bgColor === 'transparent'
+                      ? 'Transp.'
+                      : activeProj.bgColor.toUpperCase() === '#FFFFFF'
                       ? 'Claro'
                       : 'Escuro'}
-                </button>
+                  </button>
+                </AccessibleTooltip>
               </div>
 
-              {/* Floating Right-Click Pop-up Palette (Krita style) */}
+              {/* Floating Right-Click Pop-up Palette */}
               {popupPalette && (
                 <div
                   style={{ left: popupPalette.x, top: popupPalette.y }}
@@ -1475,27 +2292,8 @@ export function VisualNewView({
                       />
                     ))}
                   </div>
-                  {recentColors.length > 0 && (
-                    <div className="space-y-1">
-                      <span className="text-[10px] text-[var(--cg-ink-muted)]">Recentes</span>
-                      <div className="flex items-center gap-1 flex-wrap">
-                        {recentColors.map((hex) => (
-                          <button
-                            key={`rec-${hex}`}
-                            type="button"
-                            onClick={() => {
-                              selectColorWithHistory(hex);
-                              setPopupPalette(null);
-                            }}
-                            className="w-5 h-5 rounded-full border border-white/25"
-                            style={{ backgroundColor: hex }}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  )}
                   <div className="flex flex-wrap gap-1 pt-1 border-t border-[var(--cg-border)]">
-                    {KRITA_BRUSH_PRESETS.slice(0, 4).map((p) => (
+                    {KRITA_BRUSH_PRESETS.slice(0, 6).map((p) => (
                       <button
                         key={`fav-${p.id}`}
                         type="button"
@@ -1519,42 +2317,68 @@ export function VisualNewView({
               )}
             </div>
 
-            {/* 2D Animation Timeline Dock */}
+            {/* Enhanced Frame-by-Frame 2D Animation Timeline Dock */}
             {timelineOpen && (
               <div className="shrink-0 border-t border-[var(--cg-border)] bg-[var(--cg-surface)] px-3 py-2 space-y-2 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setAnimPlaying((v) => !v)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--cg-accent)] text-white font-medium"
-                    >
-                      {animPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                      <span>{animPlaying ? 'Pausar' : 'Reproduzir'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => addAnimFrame(false)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
-                    >
-                      <Plus className="w-3 h-3" /> Quadro
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => addAnimFrame(true)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
-                    >
-                      <Copy className="w-3 h-3" /> Duplicar
-                    </button>
-                    {animFrames.length > 1 && (
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <AccessibleTooltip content={animPlaying ? 'Pausar animação' : 'Reproduzir animação'} side="top">
                       <button
                         type="button"
-                        onClick={deleteAnimFrame}
-                        className="p-1 rounded-md border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
-                        title="Remover quadro atual"
+                        onClick={() => setAnimPlaying((v) => !v)}
+                        aria-label={animPlaying ? 'Pausar' : 'Reproduzir'}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--cg-accent)] text-white font-medium"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        {animPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                        <span>{animPlaying ? 'Pausar' : 'Play'}</span>
                       </button>
+                    </AccessibleTooltip>
+                    <AccessibleTooltip
+                      content={animLoopMode === 'loop' ? 'Loop contínuo · Clique para Ping-Pong' : 'Ping-Pong (vai e volta) · Clique para Loop'}
+                      side="top"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setAnimLoopMode((m) => (m === 'loop' ? 'pingpong' : 'loop'))}
+                        aria-label="Alternar modo de repetição"
+                        className="p-1.5 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                      >
+                        {animLoopMode === 'loop' ? (
+                          <Repeat className="w-3.5 h-3.5" />
+                        ) : (
+                          <ArrowLeftRight className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
+                        )}
+                      </button>
+                    </AccessibleTooltip>
+                    <AccessibleTooltip content="Adicionar quadro em branco" side="top">
+                      <button
+                        type="button"
+                        onClick={() => addAnimFrame(false)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                      >
+                        <Plus className="w-3 h-3" /> Quadro
+                      </button>
+                    </AccessibleTooltip>
+                    <AccessibleTooltip content="Duplicar quadro atual" side="top">
+                      <button
+                        type="button"
+                        onClick={() => addAnimFrame(true)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                      >
+                        <Copy className="w-3 h-3" /> Duplicar
+                      </button>
+                    </AccessibleTooltip>
+                    {animFrames.length > 1 && (
+                      <AccessibleTooltip content="Remover quadro atual" side="top">
+                        <button
+                          type="button"
+                          onClick={deleteAnimFrame}
+                          aria-label="Remover quadro atual"
+                          className="p-1.5 rounded-md border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </AccessibleTooltip>
                     )}
                     <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--cg-ink-muted)] ml-1 cursor-pointer">
                       <input
@@ -1565,511 +2389,733 @@ export function VisualNewView({
                       />
                       <span>Onion Skin</span>
                     </label>
+                    {onionSkin && (
+                      <input
+                        type="range"
+                        min={10}
+                        max={70}
+                        value={onionOpacity}
+                        onChange={(e) => setOnionOpacity(Number(e.target.value))}
+                        aria-label="Opacidade do Onion Skin"
+                        className="w-16 accent-[var(--cg-accent)]"
+                      />
+                    )}
                   </div>
-                  <div className="flex items-center gap-2">
+
+                  <div className="flex items-center gap-1.5">
                     <select
                       value={animFps}
-                      onChange={(e) => setAnimFps(Number(e.target.value) as 6 | 12 | 24)}
+                      onChange={(e) => setAnimFps(Number(e.target.value) as 4 | 6 | 8 | 12 | 16 | 24)}
                       aria-label="FPS da animação"
                       className="px-2 py-1 rounded-md bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] tabular-nums"
                     >
-                      <option value={6}>6 FPS</option>
-                      <option value={12}>12 FPS</option>
-                      <option value={24}>24 FPS</option>
+                      {[4, 6, 8, 12, 16, 24].map((fps) => (
+                        <option key={fps} value={fps}>
+                          {fps} FPS
+                        </option>
+                      ))}
                     </select>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const c = canvasRef.current;
-                        if (!c || !activeProj) return;
-                        const prevIdx = activeFrameIdx;
-                        for (let i = 0; i < animFrames.length; i++) {
-                          const ctx = c.getContext('2d');
-                          if (!ctx) continue;
-                          ctx.fillStyle = activeProj.bgColor || '#FFFFFF';
-                          ctx.fillRect(0, 0, c.width, c.height);
-                          drawLayerStack(ctx, animFrames[i], c.width, c.height, { applyWrap: wrapAround });
-                          await downloadImageAsWebp(`${activeProj.name}_frame_${String(i + 1).padStart(2, '0')}`, c);
-                        }
-                        switchToFrame(prevIdx);
-                        onNotify(`Sequência WebP (${animFrames.length} quadros) exportada.`);
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[var(--cg-border)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
-                    >
-                      <Download className="w-3 h-3" /> Sequência WebP
-                    </button>
+                    <AccessibleTooltip content="Exportar todos os quadros unidos em Sprite Sheet WebP" side="top">
+                      <button
+                        type="button"
+                        onClick={() => void handleExportSpriteSheet()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[var(--cg-border)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                      >
+                        <Download className="w-3 h-3" /> Sprite Sheet
+                      </button>
+                    </AccessibleTooltip>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                  {animFrames.map((_, idx) => (
-                    <button
-                      key={`fr-${idx}`}
-                      type="button"
-                      onClick={() => switchToFrame(idx)}
-                      className={`px-3 py-1.5 rounded-md border text-[11px] font-mono tabular-nums shrink-0 ${
-                        idx === activeFrameIdx
-                          ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)] font-semibold'
-                          : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                      }`}
-                    >
-                      #{idx + 1}
-                    </button>
-                  ))}
+
+                {/* Visual Frame Strip with Live Thumbnails, Reorder & Hold */}
+                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                  {animFrames.map((fr, idx) => {
+                    const isCurrent = idx === activeFrameIdx;
+                    return (
+                      <div
+                        key={fr.id}
+                        onClick={() => switchToFrame(idx)}
+                        className={`shrink-0 p-1.5 rounded-lg border cursor-pointer transition-all space-y-1 ${
+                          isCurrent
+                            ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] shadow-sm'
+                            : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)]/40'
+                        }`}
+                      >
+                        <FrameThumb
+                          layers={fr.layers}
+                          width={activeProj.width}
+                          height={activeProj.height}
+                          bgColor={activeProj.bgColor}
+                        />
+                        <div className="flex items-center justify-between gap-1 text-[10px]">
+                          <span className="font-mono font-semibold text-[var(--cg-ink)]">#{idx + 1}</span>
+                          <div className="flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setAnimFrames((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx ? { ...item, hold: (item.hold % 4) + 1 } : item
+                                  )
+                                );
+                              }}
+                              title="Duração do quadro (clique para alternar 1x a 4x)"
+                              className="px-1 rounded bg-black/25 text-[var(--cg-ink-muted)] hover:text-white font-mono"
+                            >
+                              {fr.hold}x
+                            </button>
+                            {idx > 0 && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  moveAnimFrame(idx, -1);
+                                }}
+                                aria-label="Mover quadro para esquerda"
+                                className="p-0.5 text-[var(--cg-ink-muted)] hover:text-white"
+                              >
+                                <ArrowLeft className="w-2.5 h-2.5" />
+                              </button>
+                            )}
+                            {idx < animFrames.length - 1 && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  moveAnimFrame(idx, 1);
+                                }}
+                                aria-label="Mover quadro para direita"
+                                className="p-0.5 text-[var(--cg-ink-muted)] hover:text-white"
+                              >
+                                <ArrowRight className="w-2.5 h-2.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}
           </div>
 
-          {/* Right Brush & Layers Inspector */}
-          <CollapsibleInspectorPanel title="Pincel & Camadas" side="right" widthClass="w-80" storageKey="odira_panel_pixel"><div className="p-3.5 space-y-4 text-xs">
-            {/* Krita Brush Presets Engine + .abr/.bundle Import */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-[var(--cg-ink)] flex items-center gap-1.5">
-                  <Brush className="w-3.5 h-3.5 text-[var(--cg-accent)]" /> Pincéis Krita
-                </span>
-                <button
-                  type="button"
-                  onClick={() => brushImportRef.current?.click()}
-                  title="Importar pacote de pincéis .bundle ou .abr"
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[var(--cg-border)] text-[10px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-                >
-                  <Upload className="w-3 h-3" /> .abr/.bundle
-                </button>
-                <input
-                  ref={brushImportRef}
-                  type="file"
-                  accept=".abr,.bundle,.kpp"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) {
-                      const cleanName = f.name.replace(/\.[^.]+$/, '');
-                      setCustomBrushes((prev) => [
-                        ...prev,
-                        { id: generateId('cbr'), label: cleanName, hardness: 75, flow: 85 },
-                      ]);
-                      onNotify(`Pacote de pincel "${cleanName}" importado.`);
-                    }
-                    e.target.value = '';
-                  }}
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                {KRITA_BRUSH_PRESETS.map((p) => {
-                  const isSelected = p.id === kritaPresetId;
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => {
-                        setKritaPresetId(p.id);
-                        setBrushFlow(p.flow);
-                        if (p.id === 'airbrush_soft') {
-                          setBrushSize(24);
-                        } else if (p.id === 'ink_pen') {
-                          setBrushSize(4);
-                        }
-                      }}
-                      className={`px-2 py-1.5 rounded-lg border text-left transition-all flex flex-col gap-0.5 ${
-                        isSelected
-                          ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)] font-semibold'
-                          : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                      }`}
-                    >
-                      <span className="truncate text-[11px]">{p.label}</span>
-                      <span className="text-[9px] text-[var(--cg-ink-muted)] opacity-75">
-                        Dureza {p.hardness}% · Fluxo {p.flow}%
-                      </span>
-                    </button>
-                  );
-                })}
-                {customBrushes.map((cb) => (
+          {/* Right Inspector: Collapsible Pincéis, Clean Sliders, Chromatic Triangle, Layer Groups */}
+          <CollapsibleInspectorPanel
+            title="Pincéis & Camadas"
+            side="right"
+            widthClass="w-80"
+            storageKey="odira_panel_pixel"
+          >
+            <div className="p-3.5 space-y-4 text-xs">
+              {/* Collapsible Brushes Section (collapsed by default) */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-1">
                   <button
-                    key={cb.id}
                     type="button"
-                    onClick={() => {
-                      setBrushFlow(cb.flow);
-                      setPixelTool('brush');
-                      onNotify(`Pincel importado "${cb.label}" selecionado.`);
-                    }}
-                    className="px-2 py-1.5 rounded-lg border border-dashed border-[var(--cg-accent)]/60 bg-[var(--cg-surface-soft)] text-left flex flex-col gap-0.5"
+                    onClick={() => setBrushesOpen((v) => !v)}
+                    aria-expanded={brushesOpen}
+                    className="flex items-center gap-1.5 font-semibold text-[var(--cg-ink)] hover:text-[var(--cg-accent)] transition-colors"
                   >
-                    <span className="truncate text-[11px] text-[var(--cg-ink)]">{cb.label}</span>
-                    <span className="text-[9px] text-[var(--cg-ink-muted)]">Importado · Fluxo {cb.flow}%</span>
+                    {brushesOpen ? (
+                      <ChevronDown className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
+                    )}
+                    <Brush className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
+                    <span>Pincéis</span>
+                    <span className="ml-1 px-1.5 py-0.5 rounded bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[10px] font-normal text-[var(--cg-ink-muted)] truncate max-w-[110px]">
+                      {activeBrushMeta.label}
+                    </span>
                   </button>
-                ))}
-              </div>
-            </div>
+                  <AccessibleTooltip content="Importar pacote de pincéis .abr ou .bundle" side="left">
+                    <button
+                      type="button"
+                      onClick={() => brushImportRef.current?.click()}
+                      aria-label="Importar pincéis"
+                      className="p-1 rounded border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                    >
+                      <Upload className="w-3 h-3" />
+                    </button>
+                  </AccessibleTooltip>
+                  <input
+                    ref={brushImportRef}
+                    type="file"
+                    accept=".abr,.bundle,.kpp"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) {
+                        const cleanName = f.name.replace(/\.[^.]+$/, '');
+                        setCustomBrushes((prev) => [
+                          ...prev,
+                          { id: generateId('cbr'), label: cleanName, hardness: 75, flow: 85 },
+                        ]);
+                        onNotify(`Pacote de pincel "${cleanName}" importado.`);
+                      }
+                      e.target.value = '';
+                    }}
+                  />
+                </div>
 
-            {/* Brush Dynamics: Size, Flow, Opacity, Stabilizer */}
-            <div className="space-y-2.5 pt-2 border-t border-[var(--cg-border)]">
-              <div className="space-y-1">
-                <label className="flex justify-between text-[var(--cg-ink-muted)]">
-                  <span>Espessura (Tamanho)</span>
-                  <span className="font-mono">{brushSize}px</span>
-                </label>
-                <input
-                  type="range"
-                  min={1}
-                  max={96}
-                  value={brushSize}
-                  onChange={(e) => setBrushSize(Number(e.target.value))}
-                  className="w-full accent-[var(--cg-accent)]"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="flex justify-between text-[var(--cg-ink-muted)]">
-                  <span>Fluxo de Tinta (Flow)</span>
-                  <span className="font-mono">{brushFlow}%</span>
-                </label>
-                <input
-                  type="range"
-                  min={5}
-                  max={100}
-                  value={brushFlow}
-                  onChange={(e) => setBrushFlow(Number(e.target.value))}
-                  onDoubleClick={() => setBrushFlow(85)}
-                  style={{ ['--slider-progress' as string]: `${((brushFlow - 5) / 95) * 100}%` }}
-                  className="odira-range"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="flex justify-between text-[var(--text-secondary)]">
-                  <span>Opacidade do Traço</span>
-                  <span className="font-mono tabular-nums text-[var(--text-primary)]">{Math.round(brushOpacity * 100)}%</span>
-                </label>
-                <input
-                  type="range"
-                  min={10}
-                  max={100}
-                  value={Math.round(brushOpacity * 100)}
-                  onChange={(e) => setBrushOpacity(Number(e.target.value) / 100)}
-                  onDoubleClick={() => setBrushOpacity(1)}
-                  style={{ ['--slider-progress' as string]: `${((Math.round(brushOpacity * 100) - 10) / 90) * 100}%` }}
-                  className="odira-range"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="flex justify-between text-[var(--text-secondary)]">
-                  <span>Estabilizador Krita</span>
-                  <span className="font-mono tabular-nums text-[var(--text-primary)]">{stabilizerPercent}%</span>
-                </label>
-                <input
-                  type="range"
-                  min={0}
-                  max={85}
-                  value={stabilizerPercent}
-                  onChange={(e) => setStabilizerPercent(Number(e.target.value))}
-                  onDoubleClick={() => setStabilizerPercent(30)}
-                  style={{ ['--slider-progress' as string]: `${(stabilizerPercent / 85) * 100}%` }}
-                  className="odira-range"
-                />
-              </div>
-
-              <label className="flex items-center gap-2 cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
-                <input
-                  type="checkbox"
-                  checked={smoothingEnabled}
-                  onChange={(e) => setSmoothingEnabled(e.target.checked)}
-                  className="rounded border-[var(--border-subtle)] accent-[var(--accent-primary)]"
-                />
-                <span>Suavização Inteligente (Chaikin / Bezier)</span>
-              </label>
-            </div>
-
-            {/* Color & Palette — circular swatches with crisp selection ring */}
-            <div className="space-y-2.5 pt-2.5 border-t border-[var(--border-subtle)]">
-              <div className="font-semibold text-[var(--text-primary)] flex items-center justify-between">
-                <span>Cor & Paleta</span>
-                <span className="font-mono tabular-nums text-[10px] text-[var(--text-secondary)] uppercase">{color}</span>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <input
-                  type="color"
-                  value={color}
-                  onChange={(e) => selectColorWithHistory(e.target.value)}
-                  className="w-9 h-9 rounded-full cursor-pointer border-2 border-[var(--border-subtle)] shrink-0 overflow-hidden"
-                />
-                <div className="grid grid-cols-6 gap-1.5 flex-1">
-                  {KRITA_PALETTE.map((hex) => {
-                    const selected = color.toLowerCase() === hex.toLowerCase();
-                    return (
+                {brushesOpen && (
+                  <div className="grid grid-cols-2 gap-1.5 max-h-56 overflow-y-auto pr-0.5">
+                    {KRITA_BRUSH_PRESETS.map((p) => {
+                      const isSelected = p.id === kritaPresetId;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => selectBrushPreset(p.id)}
+                          className={`px-2 py-1.5 rounded-lg border text-left transition-all flex flex-col gap-0.5 ${
+                            isSelected
+                              ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)] font-semibold'
+                              : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                          }`}
+                        >
+                          <span className="truncate text-[11px]">{p.label}</span>
+                          <span className="text-[9px] text-[var(--cg-ink-muted)] opacity-75">
+                            Dureza {p.hardness}% · Fluxo {p.flow}%
+                          </span>
+                        </button>
+                      );
+                    })}
+                    {customBrushes.map((cb) => (
                       <button
-                        key={hex}
+                        key={cb.id}
                         type="button"
-                        aria-label={`Cor ${hex}`}
+                        onClick={() => {
+                          setBrushFlow(cb.flow);
+                          setPixelTool('brush');
+                          onNotify(`Pincel importado "${cb.label}" selecionado.`);
+                        }}
+                        className="px-2 py-1.5 rounded-lg border border-dashed border-[var(--cg-accent)]/60 bg-[var(--cg-surface-soft)] text-left flex flex-col gap-0.5"
+                      >
+                        <span className="truncate text-[11px] text-[var(--cg-ink)]">{cb.label}</span>
+                        <span className="text-[9px] text-[var(--cg-ink-muted)]">
+                          Importado · Fluxo {cb.flow}%
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Clean Sliders (no parentheses) */}
+              <div className="space-y-2.5 pt-2 border-t border-[var(--cg-border)]">
+                <div className="space-y-1">
+                  <label className="flex justify-between text-[var(--cg-ink-muted)]">
+                    <span>Espessura</span>
+                    <span className="font-mono tabular-nums">{brushSize}px</span>
+                  </label>
+                  <input
+                    type="range"
+                    min={1}
+                    max={96}
+                    value={brushSize}
+                    onChange={(e) => setBrushSize(Number(e.target.value))}
+                    className="w-full accent-[var(--cg-accent)]"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="flex justify-between text-[var(--cg-ink-muted)]">
+                    <span>Fluxo de Tinta</span>
+                    <span className="font-mono tabular-nums">{brushFlow}%</span>
+                  </label>
+                  <input
+                    type="range"
+                    min={5}
+                    max={100}
+                    value={brushFlow}
+                    onChange={(e) => setBrushFlow(Number(e.target.value))}
+                    onDoubleClick={() => setBrushFlow(85)}
+                    style={{ ['--slider-progress' as string]: `${((brushFlow - 5) / 95) * 100}%` }}
+                    className="odira-range"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="flex justify-between text-[var(--text-secondary)]">
+                    <span>Opacidade do Traço</span>
+                    <span className="font-mono tabular-nums text-[var(--text-primary)]">
+                      {Math.round(brushOpacity * 100)}%
+                    </span>
+                  </label>
+                  <input
+                    type="range"
+                    min={10}
+                    max={100}
+                    value={Math.round(brushOpacity * 100)}
+                    onChange={(e) => setBrushOpacity(Number(e.target.value) / 100)}
+                    onDoubleClick={() => setBrushOpacity(1)}
+                    style={{
+                      ['--slider-progress' as string]: `${((Math.round(brushOpacity * 100) - 10) / 90) * 100}%`,
+                    }}
+                    className="odira-range"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="flex justify-between text-[var(--text-secondary)]">
+                    <span>Estabilizador</span>
+                    <span className="font-mono tabular-nums text-[var(--text-primary)]">
+                      {stabilizerPercent}%
+                    </span>
+                  </label>
+                  <input
+                    type="range"
+                    min={0}
+                    max={85}
+                    value={stabilizerPercent}
+                    onChange={(e) => setStabilizerPercent(Number(e.target.value))}
+                    onDoubleClick={() => setStabilizerPercent(30)}
+                    style={{ ['--slider-progress' as string]: `${(stabilizerPercent / 85) * 100}%` }}
+                    className="odira-range"
+                  />
+                </div>
+
+                <label className="flex items-center gap-2 cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                  <input
+                    type="checkbox"
+                    checked={smoothingEnabled}
+                    onChange={(e) => setSmoothingEnabled(e.target.checked)}
+                    className="rounded border-[var(--border-subtle)] accent-[var(--accent-primary)]"
+                  />
+                  <span>Suavização Inteligente</span>
+                </label>
+              </div>
+
+              {/* Embedded Chromatic Triangle Color Picker */}
+              <div className="space-y-2.5 pt-2.5 border-t border-[var(--border-subtle)]">
+                <div className="font-semibold text-[var(--text-primary)] flex items-center justify-between">
+                  <span>Cor & Paleta</span>
+                  <div className="flex items-center gap-1.5">
+                    <AccessibleTooltip content="Trocar cor primária e secundária (X) · Resetar (D) · Escurecer/Clarear (K/L)" side="top">
+                      <button
+                        type="button"
+                        aria-label="Trocar cor primária e secundária (X)"
+                        onClick={() => {
+                          const prev = color;
+                          selectColorWithHistory(secondaryColor);
+                          setSecondaryColor(prev);
+                        }}
+                        className="relative w-6 h-4 cursor-pointer"
+                      >
+                        <span
+                          className="absolute right-0 bottom-0 w-3 h-3 rounded-full border border-white/30"
+                          style={{ backgroundColor: secondaryColor }}
+                        />
+                        <span
+                          className="absolute left-0 top-0 w-3.5 h-3.5 rounded-full border border-white shadow"
+                          style={{ backgroundColor: color }}
+                        />
+                      </button>
+                    </AccessibleTooltip>
+                    <span className="font-mono tabular-nums text-[10px] text-[var(--text-secondary)] uppercase">
+                      {color}
+                    </span>
+                  </div>
+                </div>
+                <ChromaticTrianglePicker
+                  color={color}
+                  onChange={selectColorWithHistory}
+                  size={172}
+                />
+                {recentColors.length > 0 && (
+                  <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                    {recentColors.map((hex) => (
+                      <button
+                        key={`rec-sw-${hex}`}
+                        type="button"
+                        aria-label={`Cor recente ${hex}`}
                         onClick={() => selectColorWithHistory(hex)}
-                        className={`w-6 h-6 rounded-full border transition-transform cursor-pointer ${
-                          selected
-                            ? 'ring-2 ring-[var(--accent-primary)] ring-offset-2 ring-offset-[var(--bg-surface)] scale-110 border-white/80'
-                            : 'border-black/20 dark:border-white/20 hover:scale-110'
+                        className={`w-5 h-5 rounded-full border transition-transform ${
+                          color.toLowerCase() === hex.toLowerCase()
+                            ? 'ring-2 ring-[var(--cg-accent)] scale-110 border-white'
+                            : 'border-white/20 hover:scale-110'
                         }`}
                         style={{ backgroundColor: hex }}
                       />
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1.5 pt-2.5 border-t border-[var(--border-subtle)]">
+                <label className="flex items-center justify-between text-[var(--text-secondary)]">
+                  <span>Fundo da tela</span>
+                  <input
+                    type="color"
+                    value={/^#[0-9a-f]{6}$/i.test(activeProj.bgColor) ? activeProj.bgColor : '#FFFFFF'}
+                    onChange={(e) =>
+                      onUpdatePaintProject(activeProj.id, (p) => ({ ...p, bgColor: e.target.value }))
+                    }
+                    className="w-7 h-6 rounded cursor-pointer border border-[var(--border-subtle)]"
+                  />
+                </label>
+              </div>
+
+              {/* Layers & Layer Groups Panel */}
+              <div className="pt-2.5 pb-6 border-t border-[var(--border-subtle)] space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 text-[var(--accent-primary)]" /> Camadas
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <AccessibleTooltip content="Criar grupo de camadas (Ctrl+G)" side="top">
+                      <button
+                        type="button"
+                        onClick={addNewLayerGroup}
+                        aria-label="Criar grupo de camadas (Ctrl+G)"
+                        className="w-7 h-7 flex items-center justify-center rounded-lg bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] text-[var(--text-primary)] cursor-pointer"
+                      >
+                        <FolderPlus className="w-3.5 h-3.5" />
+                      </button>
+                    </AccessibleTooltip>
+                    <AccessibleTooltip content="Adicionar nova camada (Insert)" side="top">
+                      <button
+                        type="button"
+                        onClick={addNewPaintLayer}
+                        aria-label="Adicionar nova camada (Insert)"
+                        className="w-7 h-7 flex items-center justify-center rounded-lg bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] text-[var(--text-primary)] cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </AccessibleTooltip>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  {activeProj.layers.map((layer, idx) => {
+                    const parentGroup = layer.groupId
+                      ? activeProj.layers.find((g) => g.id === layer.groupId && g.isGroup)
+                      : undefined;
+                    if (parentGroup?.collapsed) return null;
+
+                    const isActive = layer.id === activeLayerId;
+
+                    if (layer.isGroup) {
+                      const childCount = activeProj.layers.filter((c) => c.groupId === layer.id).length;
+                      return (
+                        <div
+                          key={layer.id}
+                          className="p-2 rounded-xl border border-[var(--cg-accent)]/35 bg-[var(--cg-accent-soft)]/50 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdatePaintProject(activeProj.id, (p) => ({
+                                  ...p,
+                                  layers: p.layers.map((l) =>
+                                    l.id === layer.id ? { ...l, collapsed: !l.collapsed } : l
+                                  ),
+                                }))
+                              }
+                              className="flex items-center gap-1.5 min-w-0 flex-1 text-left"
+                            >
+                              {layer.collapsed ? (
+                                <Folder className="w-3.5 h-3.5 text-[var(--cg-accent)] shrink-0" />
+                              ) : (
+                                <FolderOpen className="w-3.5 h-3.5 text-[var(--cg-accent)] shrink-0" />
+                              )}
+                              <span className="truncate text-[11px] font-semibold text-[var(--cg-ink)]">
+                                {layer.name}
+                              </span>
+                              <span className="text-[10px] text-[var(--cg-ink-muted)] font-mono">
+                                ({childCount})
+                              </span>
+                            </button>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <AccessibleTooltip content={layer.visible ? 'Ocultar grupo' : 'Mostrar grupo'} side="top">
+                                <button
+                                  type="button"
+                                  aria-label="Alternar visibilidade do grupo"
+                                  onClick={() =>
+                                    onUpdatePaintProject(activeProj.id, (p) => ({
+                                      ...p,
+                                      layers: p.layers.map((l) =>
+                                        l.id === layer.id ? { ...l, visible: !l.visible } : l
+                                      ),
+                                    }))
+                                  }
+                                  className="p-0.5 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                                >
+                                  {layer.visible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3 opacity-40" />}
+                                </button>
+                              </AccessibleTooltip>
+                              <AccessibleTooltip content="Remover grupo (mantém camadas)" side="top">
+                                <button
+                                  type="button"
+                                  aria-label="Remover grupo"
+                                  onClick={() =>
+                                    onUpdatePaintProject(activeProj.id, (p) => ({
+                                      ...p,
+                                      layers: p.layers
+                                        .filter((l) => l.id !== layer.id)
+                                        .map((l) =>
+                                          l.groupId === layer.id ? { ...l, groupId: undefined } : l
+                                        ),
+                                    }))
+                                  }
+                                  className="p-0.5 text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </AccessibleTooltip>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div
+                        key={layer.id}
+                        onClick={() => setActiveLayerId(layer.id)}
+                        className={`p-2.5 rounded-xl border cursor-pointer space-y-2 transition-all ${
+                          layer.groupId ? 'ml-4' : ''
+                        } ${
+                          isActive
+                            ? 'border-[var(--accent-primary)] bg-[var(--cg-accent-soft)] shadow-sm'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/70 hover:border-[var(--accent-primary)]/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className="w-7 h-7 rounded-md border border-[var(--border-subtle)] shrink-0 flex items-center justify-center text-[9px] font-mono tabular-nums text-[var(--text-secondary)]"
+                              style={CHECKERBOARD_STYLE}
+                              title={`${layer.strokes.length} traço(s)`}
+                            >
+                              {layer.strokes.length > 0 ? (
+                                <span className="px-1 rounded bg-black/60 text-white font-semibold">
+                                  {layer.strokes.length}
+                                </span>
+                              ) : (
+                                <span className="opacity-45">—</span>
+                              )}
+                            </span>
+                            <span className="truncate font-medium text-[var(--text-primary)] text-[11px]">
+                              {layer.name}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {idx > 0 && (
+                              <AccessibleTooltip content="Subir camada" side="top">
+                                <button
+                                  type="button"
+                                  aria-label="Subir camada"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onUpdatePaintProject(activeProj.id, (p) => {
+                                      const copy = [...p.layers];
+                                      const temp = copy[idx - 1];
+                                      copy[idx - 1] = copy[idx];
+                                      copy[idx] = temp;
+                                      return { ...p, layers: copy };
+                                    });
+                                  }}
+                                  className="text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] p-0.5"
+                                >
+                                  <ArrowUp className="w-3 h-3" />
+                                </button>
+                              </AccessibleTooltip>
+                            )}
+                            {idx < activeProj.layers.length - 1 && (
+                              <AccessibleTooltip content="Descer camada" side="top">
+                                <button
+                                  type="button"
+                                  aria-label="Descer camada"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onUpdatePaintProject(activeProj.id, (p) => {
+                                      const copy = [...p.layers];
+                                      const temp = copy[idx + 1];
+                                      copy[idx + 1] = copy[idx];
+                                      copy[idx] = temp;
+                                      return { ...p, layers: copy };
+                                    });
+                                  }}
+                                  className="text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] p-0.5"
+                                >
+                                  <ArrowDown className="w-3 h-3" />
+                                </button>
+                              </AccessibleTooltip>
+                            )}
+                            <AccessibleTooltip content="Duplicar camada" side="top">
+                              <button
+                                type="button"
+                                aria-label="Duplicar camada"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const dup: VisualPaintLayer = {
+                                    ...structuredClone(layer),
+                                    id: generateId('lyr'),
+                                    name: `${layer.name} cópia`,
+                                  };
+                                  onUpdatePaintProject(activeProj.id, (p) => ({
+                                    ...p,
+                                    layers: [
+                                      ...p.layers.slice(0, idx + 1),
+                                      dup,
+                                      ...p.layers.slice(idx + 1),
+                                    ],
+                                  }));
+                                }}
+                                className="text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] p-0.5"
+                              >
+                                <Copy className="w-3 h-3" />
+                              </button>
+                            </AccessibleTooltip>
+                            <AccessibleTooltip content={layer.locked ? 'Desbloquear' : 'Bloquear'} side="top">
+                              <button
+                                type="button"
+                                aria-label={layer.locked ? 'Desbloquear camada' : 'Bloquear camada'}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onUpdatePaintProject(activeProj.id, (p) => ({
+                                    ...p,
+                                    layers: p.layers.map((l) =>
+                                      l.id === layer.id ? { ...l, locked: !l.locked } : l
+                                    ),
+                                  }));
+                                }}
+                                className="p-0.5 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                              >
+                                {layer.locked ? (
+                                  <Lock className="w-3 h-3 text-amber-500" />
+                                ) : (
+                                  <Unlock className="w-3 h-3 opacity-40 hover:opacity-100" />
+                                )}
+                              </button>
+                            </AccessibleTooltip>
+                            <AccessibleTooltip content={layer.visible ? 'Ocultar camada' : 'Mostrar camada'} side="top">
+                              <button
+                                type="button"
+                                aria-label={layer.visible ? 'Ocultar camada' : 'Mostrar camada'}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onUpdatePaintProject(activeProj.id, (p) => ({
+                                    ...p,
+                                    layers: p.layers.map((l) =>
+                                      l.id === layer.id ? { ...l, visible: !l.visible } : l
+                                    ),
+                                  }));
+                                }}
+                                className="p-0.5 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                              >
+                                {layer.visible ? (
+                                  <Eye className="w-3 h-3" />
+                                ) : (
+                                  <EyeOff className="w-3 h-3 opacity-40" />
+                                )}
+                              </button>
+                            </AccessibleTooltip>
+                            {activeProj.layers.filter((l) => !l.isGroup).length > 1 && (
+                              <AccessibleTooltip content="Remover camada" side="top">
+                                <button
+                                  type="button"
+                                  aria-label="Remover camada"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onUpdatePaintProject(activeProj.id, (p) => ({
+                                      ...p,
+                                      layers: p.layers.filter((l) => l.id !== layer.id),
+                                    }));
+                                  }}
+                                  className="text-[var(--cg-ink-muted)] hover:text-[#FCA5A5] p-0.5"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </AccessibleTooltip>
+                            )}
+                          </div>
+                        </div>
+
+                        {isActive && (
+                          <div className="space-y-1.5 pt-1.5 border-t border-[var(--cg-border)] text-[10px]">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[var(--cg-ink-muted)]">Mescla</span>
+                              <select
+                                value={layer.blendMode || 'source-over'}
+                                onChange={(e) => {
+                                  const bMode = e.target.value as GlobalCompositeOperation;
+                                  onUpdatePaintProject(activeProj.id, (p) => ({
+                                    ...p,
+                                    layers: p.layers.map((l) =>
+                                      l.id === layer.id ? { ...l, blendMode: bMode } : l
+                                    ),
+                                  }));
+                                }}
+                                className="px-1.5 py-0.5 rounded bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)] text-[10px]"
+                              >
+                                <option value="source-over">Normal</option>
+                                <option value="multiply">Multiplicar</option>
+                                <option value="screen">Tela</option>
+                                <option value="overlay">Sobrepor</option>
+                                <option value="lighter">Mais Claro</option>
+                                <option value="darken">Escurecer</option>
+                              </select>
+                            </div>
+                            {layerGroups.length > 0 && (
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-[var(--cg-ink-muted)]">Grupo</span>
+                                <select
+                                  value={layer.groupId || ''}
+                                  onChange={(e) => {
+                                    const gId = e.target.value || undefined;
+                                    onUpdatePaintProject(activeProj.id, (p) => ({
+                                      ...p,
+                                      layers: p.layers.map((l) =>
+                                        l.id === layer.id ? { ...l, groupId: gId } : l
+                                      ),
+                                    }));
+                                  }}
+                                  className="px-1.5 py-0.5 rounded bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)] text-[10px]"
+                                >
+                                  <option value="">Sem grupo</option>
+                                  {layerGroups.map((g) => (
+                                    <option key={g.id} value={g.id}>
+                                      {g.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            )}
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[var(--cg-ink-muted)]">Opacidade</span>
+                              <input
+                                type="range"
+                                min={0}
+                                max={100}
+                                value={Math.round(layer.opacity * 100)}
+                                onChange={(e) => {
+                                  const val = Number(e.target.value) / 100;
+                                  onUpdatePaintProject(activeProj.id, (p) => ({
+                                    ...p,
+                                    layers: p.layers.map((l) =>
+                                      l.id === layer.id ? { ...l, opacity: val } : l
+                                    ),
+                                  }));
+                                }}
+                                className="w-24 accent-[var(--cg-accent)]"
+                              />
+                              <span className="font-mono text-[10px] w-7 text-right">
+                                {Math.round(layer.opacity * 100)}%
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
               </div>
             </div>
-
-            <div className="space-y-1.5 pt-2.5 border-t border-[var(--border-subtle)]">
-              <label className="flex items-center justify-between text-[var(--text-secondary)]">
-                <span>Fundo da tela</span>
-                <input
-                  type="color"
-                  value={/^#[0-9a-f]{6}$/i.test(activeProj.bgColor) ? activeProj.bgColor : '#FFFFFF'}
-                  onChange={(e) =>
-                    onUpdatePaintProject(activeProj.id, (p) => ({ ...p, bgColor: e.target.value }))
-                  }
-                  className="w-7 h-6 rounded cursor-pointer border border-[var(--border-subtle)]"
-                />
-              </label>
-            </div>
-
-            {/* Layers Panel with mini preview thumbnails */}
-            <div className="pt-2.5 pb-6 border-t border-[var(--border-subtle)] space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5">
-                  <Layers className="w-3.5 h-3.5 text-[var(--accent-primary)]" /> Camadas ({activeProj.layers.length})
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nl: VisualPaintLayer = {
-                      id: generateId('lyr'),
-                      name: `Camada ${activeProj.layers.length + 1}`,
-                      visible: true,
-                      opacity: 1,
-                      blendMode: 'source-over',
-                      strokes: [],
-                    };
-                    onUpdatePaintProject(activeProj.id, (p) => ({
-                      ...p,
-                      layers: [nl, ...p.layers],
-                    }));
-                    setActiveLayerId(nl.id);
-                  }}
-                  title="Adicionar nova camada"
-                  className="w-7 h-7 flex items-center justify-center rounded-lg bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] text-[var(--text-primary)] active:scale-[0.97] transition-all cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              <div className="space-y-2">
-                {activeProj.layers.map((layer, idx) => {
-                  const isActive = layer.id === activeLayerId;
-                  return (
-                    <div
-                      key={layer.id}
-                      onClick={() => setActiveLayerId(layer.id)}
-                      className={`p-2.5 rounded-xl border cursor-pointer space-y-2 transition-all ${
-                        isActive
-                          ? 'border-[var(--accent-primary)] bg-[var(--cg-accent-soft)] shadow-sm'
-                          : 'border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/70 hover:border-[var(--accent-primary)]/40'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className="w-7 h-7 rounded-md border border-[var(--border-subtle)] shrink-0 flex items-center justify-center text-[9px] font-mono tabular-nums text-[var(--text-secondary)]"
-                            style={CHECKERBOARD_STYLE}
-                            title={`${layer.strokes.length} traço(s)`}
-                          >
-                            {layer.strokes.length > 0 ? (
-                              <span className="px-1 rounded bg-black/60 text-white font-semibold">
-                                {layer.strokes.length}
-                              </span>
-                            ) : (
-                              <span className="opacity-45">—</span>
-                            )}
-                          </span>
-                          <span className="truncate font-medium text-[var(--text-primary)] text-[11px]">
-                            {layer.name}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          {/* Reorder Up */}
-                          {idx > 0 && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onUpdatePaintProject(activeProj.id, (p) => {
-                                  const copy = [...p.layers];
-                                  const temp = copy[idx - 1];
-                                  copy[idx - 1] = copy[idx];
-                                  copy[idx] = temp;
-                                  return { ...p, layers: copy };
-                                });
-                              }}
-                              title="Subir camada"
-                              className="text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] p-0.5"
-                            >
-                              <ArrowUp className="w-3 h-3" />
-                            </button>
-                          )}
-                          {/* Reorder Down */}
-                          {idx < activeProj.layers.length - 1 && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onUpdatePaintProject(activeProj.id, (p) => {
-                                  const copy = [...p.layers];
-                                  const temp = copy[idx + 1];
-                                  copy[idx + 1] = copy[idx];
-                                  copy[idx] = temp;
-                                  return { ...p, layers: copy };
-                                });
-                              }}
-                              title="Descer camada"
-                              className="text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] p-0.5"
-                            >
-                              <ArrowDown className="w-3 h-3" />
-                            </button>
-                          )}
-                          {/* Duplicate */}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const dup: VisualPaintLayer = {
-                                ...structuredClone(layer),
-                                id: generateId('lyr'),
-                                name: `${layer.name} (Cópia)`,
-                              };
-                              onUpdatePaintProject(activeProj.id, (p) => ({
-                                ...p,
-                                layers: [...p.layers.slice(0, idx + 1), dup, ...p.layers.slice(idx + 1)],
-                              }));
-                            }}
-                            title="Duplicar camada"
-                            className="text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] p-0.5"
-                          >
-                            <Copy className="w-3 h-3" />
-                          </button>
-                          {/* Lock */}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onUpdatePaintProject(activeProj.id, (p) => ({
-                                ...p,
-                                layers: p.layers.map((l) =>
-                                  l.id === layer.id ? { ...l, locked: !l.locked } : l
-                                ),
-                              }));
-                            }}
-                            title={layer.locked ? 'Desbloquear camada' : 'Bloquear camada'}
-                            className="p-0.5 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-                          >
-                            {layer.locked ? (
-                              <Lock className="w-3 h-3 text-amber-500" />
-                            ) : (
-                              <Unlock className="w-3 h-3 opacity-40 hover:opacity-100" />
-                            )}
-                          </button>
-                          {/* Visible */}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onUpdatePaintProject(activeProj.id, (p) => ({
-                                ...p,
-                                layers: p.layers.map((l) =>
-                                  l.id === layer.id ? { ...l, visible: !l.visible } : l
-                                ),
-                              }));
-                            }}
-                            className="p-0.5 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-                          >
-                            {layer.visible ? (
-                              <Eye className="w-3 h-3" />
-                            ) : (
-                              <EyeOff className="w-3 h-3 opacity-40" />
-                            )}
-                          </button>
-                          {/* Delete */}
-                          {activeProj.layers.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onUpdatePaintProject(activeProj.id, (p) => ({
-                                  ...p,
-                                  layers: p.layers.filter((l) => l.id !== layer.id),
-                                }));
-                              }}
-                              className="text-[var(--cg-ink-muted)] hover:text-[#FCA5A5] p-0.5"
-                              title="Remover camada"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Blend Mode & Opacity for Active Layer */}
-                      {isActive && (
-                        <div className="space-y-1.5 pt-1.5 border-t border-[var(--cg-border)] text-[10px]">
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-[var(--cg-ink-muted)]">Modo de Mescla:</span>
-                            <select
-                              value={layer.blendMode || 'source-over'}
-                              onChange={(e) => {
-                                const bMode = e.target.value as GlobalCompositeOperation;
-                                onUpdatePaintProject(activeProj.id, (p) => ({
-                                  ...p,
-                                  layers: p.layers.map((l) =>
-                                    l.id === layer.id ? { ...l, blendMode: bMode } : l
-                                  ),
-                                }));
-                              }}
-                              className="px-1.5 py-0.5 rounded bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)] text-[10px]"
-                            >
-                              <option value="source-over">Normal</option>
-                              <option value="multiply">Multiplicar</option>
-                              <option value="screen">Tela (Screen)</option>
-                              <option value="overlay">Sobrepor (Overlay)</option>
-                              <option value="lighter">Mais Claro / Neon</option>
-                              <option value="darken">Escurecer</option>
-                            </select>
-                          </div>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[var(--cg-ink-muted)]">Opacidade:</span>
-                            <input
-                              type="range"
-                              min={0}
-                              max={100}
-                              value={Math.round(layer.opacity * 100)}
-                              onChange={(e) => {
-                                const val = Number(e.target.value) / 100;
-                                onUpdatePaintProject(activeProj.id, (p) => ({
-                                  ...p,
-                                  layers: p.layers.map((l) =>
-                                    l.id === layer.id ? { ...l, opacity: val } : l
-                                  ),
-                                }));
-                              }}
-                              className="w-24 accent-[var(--cg-accent)]"
-                            />
-                            <span className="font-mono text-[10px] w-7 text-right">
-                              {Math.round(layer.opacity * 100)}%
-                            </span>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div></CollapsibleInspectorPanel>
+          </CollapsibleInspectorPanel>
         </div>
       )}
 
@@ -2077,6 +3123,7 @@ export function VisualNewView({
         <div className="flex-1 min-h-0 flex flex-col">
           <VectorCraftTab
             project={vectorProjectAdapter}
+            galleryItems={galleryItems}
             onUpdate={(patch) => {
               onUpdatePaintProject(activeProj.id, (p) => ({
                 ...p,
@@ -2161,7 +3208,7 @@ export function VisualNewView({
                     : 'border-[var(--cg-border)] text-[var(--cg-ink-muted)]'
                 }`}
               >
-                Pixel (Raster)
+                Pixel
               </button>
               <button
                 type="button"
@@ -2172,7 +3219,7 @@ export function VisualNewView({
                     : 'border-[var(--cg-border)] text-[var(--cg-ink-muted)]'
                 }`}
               >
-                Vetor (SVG)
+                Vetor SVG
               </button>
             </div>
             <div className="space-y-1">

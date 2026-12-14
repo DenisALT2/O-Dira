@@ -1,27 +1,34 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   Check,
-  ChevronDown,
-  ChevronUp,
   Copy,
   Dices,
   Download,
+  Eye,
+  EyeOff,
+  Feather,
   FileCode2,
   FlipHorizontal2,
+  Glasses,
+  Hand,
   Image as ImageIcon,
+  LayoutGrid,
   Link2,
   Lock,
+  Move,
   Plus,
   Redo2,
   RotateCcw,
+  RotateCw,
   Save,
-  SlidersHorizontal,
+  Shirt,
+  Smile,
   Sparkles,
   Trash2,
   Undo2,
   Unlock,
   Upload,
-  Users,
+  User,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -44,7 +51,6 @@ import {
   AVATAR_EYES,
   AVATAR_FACE_DETAILS,
   AVATAR_FACE_MARKS,
-  AVATAR_FACE_SHAPES,
   AVATAR_FACIAL_HAIR,
   AVATAR_FRAMES,
   AVATAR_GLASSES,
@@ -66,15 +72,16 @@ import {
   AVATAR_NECKLACES,
   AVATAR_NOSES,
   AVATAR_OUTFITS,
-  AVATAR_POSES,
   AVATAR_PUPILS,
-  AVATAR_RENDER_STYLES,
   AVATAR_STYLE_PRESETS,
   countTotalAvatarOptions,
   createDefaultAvatarConfig,
   EXPRESSION_PRESETS,
   EYE_PALETTE,
+  filterAndGroupHairOptions,
+  HAIR_LENGTH_FILTERS,
   HAIR_PALETTE,
+  HAIR_TYPE_FILTERS,
   LIP_PALETTE,
   normalizeAvatarConfig,
   OUTFIT_PALETTE,
@@ -83,12 +90,24 @@ import {
   SKIN_PALETTE,
   type AvatarCategoryKey,
   type AvatarOption,
+  type HairLengthCategory,
+  type HairTypeCategory,
 } from '../../utils/avatarCatalog';
+import {
+  applyLineartDragDeform,
+  applyModeMoveDrag,
+  applyModeRotateDrag,
+  applyMoveArrowStep,
+  getMirrorPartId,
+  resolveModeTargetKey,
+  SCULPT_PART_LIST,
+  type SculptPartId,
+  type SculptToolMode,
+} from '../../utils/avatarSculpt';
 import { generateId } from '../../utils/vaultLogic';
 import { triggerFileDownload } from '../../store/vaultDb';
 import { AccessibleTooltip } from '../ui';
 import { AvatarSvg } from './AvatarSvg';
-import { CharacterStudioStageModal } from './CharacterStudioStageModal';
 import { ColorWheelPicker } from './ColorWheelPicker';
 import { downloadImageAsWebp, svgElementToWebpBlob } from '../../utils/mediaConvert';
 
@@ -106,41 +125,69 @@ interface CharacterStudioViewProps {
   onNotify: (msg: string) => void;
 }
 
-type StudioTab = AvatarCategoryKey | 'camadas' | 'presets';
+type StudioTab = AvatarCategoryKey | 'presets';
 
-const TABS: Array<{ id: StudioTab; label: string }> = [
-  { id: 'corpo', label: 'Corpo' },
-  { id: 'cabelo', label: 'Cabelo' },
-  { id: 'hibrido', label: 'Híbrido & Fantasia' },
-  { id: 'rosto', label: 'Rosto' },
-  { id: 'detalhes', label: 'Detalhes' },
-  { id: 'roupa', label: 'Roupas' },
-  { id: 'acessorios', label: 'Acessórios' },
-  { id: 'camadas', label: 'Camadas' },
-  { id: 'cena', label: 'Cena' },
-  { id: 'presets', label: 'Presets' },
+function HairTabIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M5.5 19.5c-1.3-2.1-1.5-5.2-.9-8.1C5.5 6.8 8.4 4 12 4s6.5 2.8 7.4 7.4c.6 2.9.4 6-.9 8.1" />
+      <path d="M8.5 11.5c1.5-1.9 3.6-2.7 5.5-2.7 1.7 0 3.2.7 4.2 1.8" />
+      <path d="M8.4 13.8c.4 3.1 1.9 5.2 3.6 5.2s3.2-2.1 3.6-5.2" />
+    </svg>
+  );
+}
+
+const TABS: Array<{
+  id: StudioTab;
+  label: string;
+  renderIcon: (cls: string) => React.ReactNode;
+}> = [
+  { id: 'corpo', label: 'Corpo e Pele', renderIcon: (c) => <User className={c} /> },
+  { id: 'cabelo', label: 'Cabelo', renderIcon: (c) => <HairTabIcon className={c} /> },
+  { id: 'hibrido', label: 'Híbrido & Fantasia', renderIcon: (c) => <Feather className={c} /> },
+  { id: 'rosto', label: 'Rosto', renderIcon: (c) => <Smile className={c} /> },
+  { id: 'detalhes', label: 'Detalhes', renderIcon: (c) => <Sparkles className={c} /> },
+  { id: 'roupa', label: 'Roupas', renderIcon: (c) => <Shirt className={c} /> },
+  { id: 'acessorios', label: 'Acessórios', renderIcon: (c) => <Glasses className={c} /> },
+  { id: 'cena', label: 'Cena', renderIcon: (c) => <ImageIcon className={c} /> },
+  { id: 'presets', label: 'Presets', renderIcon: (c) => <LayoutGrid className={c} /> },
 ];
 
-type LayerTargetKey = 'cabelo' | 'olhos' | 'acessorios' | 'chapeu' | 'oculos' | 'boca';
+type LayerTargetKey =
+  | 'cabelo_tras'
+  | 'cabelo_lados'
+  | 'cabelo_franja'
+  | 'cabelo_topo';
 
-const LAYER_TRANSFORM_TARGETS: Array<{ id: LayerTargetKey; label: string }> = [
-  { id: 'cabelo', label: 'Cabelo' },
-  { id: 'olhos', label: 'Olhos' },
-  { id: 'acessorios', label: 'Acessórios' },
-  { id: 'chapeu', label: 'Chapéu' },
-  { id: 'oculos', label: 'Óculos' },
-  { id: 'boca', label: 'Boca' },
+type HairLayerPartId = 'hair_back' | 'hair_side' | 'hair_front' | 'hair_top';
+type HairEditorSubTab = HairLayerPartId | 'cor';
+
+const HAIR_LAYER_TABS: Array<{
+  id: HairLayerPartId;
+  label: string;
+  layerKey: LayerTargetKey;
+}> = [
+  { id: 'hair_back', label: 'Traseiro', layerKey: 'cabelo_tras' },
+  { id: 'hair_side', label: 'Laterais', layerKey: 'cabelo_lados' },
+  { id: 'hair_front', label: 'Franja', layerKey: 'cabelo_franja' },
+  { id: 'hair_top', label: 'Topo', layerKey: 'cabelo_topo' },
 ];
 
-type CustomNeutralSlot = 'fundo' | 'corpo' | 'roupa' | 'rosto' | 'cabelo' | 'acessorios';
-const CUSTOM_NEUTRAL_SLOTS: Array<{ id: CustomNeutralSlot; label: string }> = [
-  { id: 'fundo', label: 'Fundo' },
-  { id: 'corpo', label: 'Corpo/Pele' },
-  { id: 'roupa', label: 'Roupas' },
-  { id: 'rosto', label: 'Rosto' },
-  { id: 'cabelo', label: 'Cabelo' },
-  { id: 'acessorios', label: 'Acessórios' },
-];
+const HAIR_PART_TO_LAYER_KEY: Record<HairLayerPartId, LayerTargetKey> = {
+  hair_back: 'cabelo_tras',
+  hair_side: 'cabelo_lados',
+  hair_front: 'cabelo_franja',
+  hair_top: 'cabelo_topo',
+};
 
 interface HarmonicPalette {
   id: string;
@@ -322,6 +369,7 @@ const HARMONIC_PALETTES: HarmonicPalette[] = [
 
 async function rasterizeSvgToPngDataUrl(svgEl: SVGSVGElement, size = 1024): Promise<string> {
   const clone = svgEl.cloneNode(true) as SVGSVGElement;
+  clone.querySelectorAll('[data-sculpt-ui="true"]').forEach((node) => node.remove());
   const vb = (svgEl.getAttribute('viewBox') || '32 16 256 256').split(/\s+/).map(Number);
   const vbW = vb[2] || 256;
   const vbH = vb[3] || 256;
@@ -391,11 +439,25 @@ export function CharacterStudioView({
   const [history, setHistory] = useState<CharacterAvatarConfig[]>([initialCfg]);
   const [histIdx, setHistIdx] = useState(0);
   const [tab, setTab] = useState<StudioTab>('corpo');
-  const [activeLayerTarget, setActiveLayerTarget] = useState<LayerTargetKey>('cabelo');
+  const [hairEditorSubTab, setHairEditorSubTab] = useState<HairEditorSubTab>('hair_front');
+  const [hairTypeFilter, setHairTypeFilter] = useState<HairTypeCategory | 'todos'>('todos');
+  const [hairLengthFilter, setHairLengthFilter] = useState<HairLengthCategory | 'todos'>('todos');
   const [locks, setLocks] = useState<Partial<Record<AvatarCategoryKey, boolean>>>({});
   const [transparentExport, setTransparentExport] = useState(false);
-  const [stageOpen, setStageOpen] = useState(false);
-  const [fineTuneOpen, setFineTuneOpen] = useState(false);
+  const [sculptTool, setSculptTool] = useState<SculptToolMode>('deform');
+  const [activeSculptPart, setActiveSculptPart] = useState<SculptPartId | null>(null);
+  const [hoveredSculptPart, setHoveredSculptPart] = useState<SculptPartId | null>(null);
+  const [shiftHeld, setShiftHeld] = useState(false);
+  const sculptDragRef = useRef<{
+    mode: SculptToolMode;
+    part: SculptPartId;
+    startClientX: number;
+    startClientY: number;
+    startSvgX: number;
+    startSvgY: number;
+    moved: boolean;
+    origConfig: CharacterAvatarConfig;
+  } | null>(null);
 
   const svgRef = useRef<SVGSVGElement>(null);
   const importRef = useRef<HTMLInputElement>(null);
@@ -434,6 +496,28 @@ export function CharacterStudioView({
     commitConfig({ ...config, ...partial });
   };
 
+  const isPartHidden = (partKey: string) => Boolean(config.hiddenParts?.[partKey]);
+
+  const toggleHidePart = (partKey: string) => {
+    const prev = { ...(config.hiddenParts || {}) };
+    if (prev[partKey]) {
+      delete prev[partKey];
+    } else {
+      prev[partKey] = true;
+    }
+    patch({ hiddenParts: prev });
+  };
+
+  const patchAndUnhide = (partKey: string, partial: Partial<CharacterAvatarConfig>) => {
+    if (config.hiddenParts?.[partKey]) {
+      const nextHidden = { ...(config.hiddenParts || {}) };
+      delete nextHidden[partKey];
+      patch({ ...partial, hiddenParts: nextHidden });
+    } else {
+      patch(partial);
+    }
+  };
+
   const patchLayerTransform = (
     layerKey: LayerTargetKey,
     delta: Partial<{ dx: number; dy: number; scale: number; rotate: number; skewX: number; mirror: boolean }>
@@ -446,16 +530,6 @@ export function CharacterStudioView({
         [layerKey]: { ...prevLayer, ...delta },
       },
     });
-  };
-
-  const resetLayerTransform = (layerKey: LayerTargetKey) => {
-    const prevAll = { ...(config.layerTransforms || {}) };
-    delete prevAll[layerKey];
-    patch({ layerTransforms: prevAll });
-  };
-
-  const resetAllLayerTransforms = () => {
-    patch({ layerTransforms: {} });
   };
 
   const applyHarmonicPalette = (palette: HarmonicPalette) => {
@@ -540,13 +614,14 @@ export function CharacterStudioView({
   };
 
   const handleNewAvatar = () => {
-    const fresh = randomizeAvatarConfig(createDefaultAvatarConfig());
+    const fresh = createDefaultAvatarConfig();
     setSelectedId(null);
     setName('Novo Personagem');
     setLinkedNoteId('');
     setConfig(fresh);
     setHistory([fresh]);
     setHistIdx(0);
+    setActiveSculptPart(null);
   };
 
   const handleSave = async () => {
@@ -585,59 +660,56 @@ export function CharacterStudioView({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const mod = e.ctrlKey || e.metaKey;
-      if (!mod) return;
       const el = e.target as HTMLElement | null;
       const tag = el?.tagName;
       const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable;
+      const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
-      if (key === 's') {
+      if (mod && key === 's') {
         e.preventDefault();
         void handleSaveRef.current();
         return;
       }
       if (inInput) return;
-      if (key === 'z' && !e.shiftKey) {
+      if (mod && key === 'z' && !e.shiftKey) {
         e.preventDefault();
         undo();
-      } else if ((key === 'z' && e.shiftKey) || key === 'y') {
+        return;
+      }
+      if (mod && ((key === 'z' && e.shiftKey) || key === 'y')) {
         e.preventDefault();
         redo();
+        return;
       }
+      if (
+        !mod &&
+        activeSculptPart &&
+        (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+      ) {
+        e.preventDefault();
+        const dx = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+        const dy = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+        patch(applyMoveArrowStep(activeSculptPart, dx, dy, 2.5, config, e.shiftKey));
+      }
+      if (e.key === 'Shift') setShiftHeld(true);
     };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'Shift' || !e.shiftKey) setShiftHeld(false);
+    };
+    const onBlur = () => setShiftHeld(false);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [undo, redo]);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [undo, redo, activeSculptPart, config]);
 
   const [quickWheelTarget, setQuickWheelTarget] = useState<
     null | 'pele' | 'cabelo' | 'olhos' | 'roupa1' | 'roupa2'
   >(null);
-  const [customSlot, setCustomSlot] = useState<CustomNeutralSlot>('cabelo');
-
-  const handleUploadNeutralLayer = (slot: CustomNeutralSlot, file: File | null) => {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-      if (!dataUrl) return;
-      const existing = config.customPicrewLayers?.[slot];
-      patch({
-        customPicrewLayers: {
-          ...(config.customPicrewLayers || {}),
-          [slot]: {
-            name: file.name,
-            dataUrl,
-            tintColor: existing?.tintColor || config.hairColor || '#94a3b8',
-            opacity: existing?.opacity ?? 1,
-            scale: existing?.scale ?? 1,
-            offsetY: existing?.offsetY ?? 0,
-          },
-        },
-      });
-      onNotify(`Camada neutra "${file.name}" carregada em ${slot}.`);
-    };
-    reader.readAsDataURL(file);
-  };
 
   const handleExportPng = async () => {
     if (!svgRef.current) return;
@@ -655,7 +727,9 @@ export function CharacterStudioView({
 
   const handleExportSvg = () => {
     if (!svgRef.current) return;
-    const xml = new XMLSerializer().serializeToString(svgRef.current);
+    const clone = svgRef.current.cloneNode(true) as SVGSVGElement;
+    clone.querySelectorAll('[data-sculpt-ui="true"]').forEach((node) => node.remove());
+    const xml = new XMLSerializer().serializeToString(clone);
     triggerFileDownload(
       `${(name.trim() || 'personagem').replace(/\s+/g, '-').toLowerCase()}.svg`,
       xml,
@@ -712,10 +786,149 @@ export function CharacterStudioView({
 
   const isTransparent = transparentExport || config.backdrop === 'transparente';
 
+  const clientToBustSvg = (clientX: number, clientY: number) => {
+    const el = svgRef.current;
+    if (!el) return { x: 160, y: 144 };
+    const rect = el.getBoundingClientRect();
+    const nx = (clientX - rect.left) / Math.max(1, rect.width);
+    const ny = (clientY - rect.top) / Math.max(1, rect.height);
+    // Bust viewBox is '32 16 256 256' (respect flipX & zoom)
+    const rawX = 32 + nx * 256;
+    const rawY = 16 + ny * 256;
+    const zoom = config.zoom ?? 1;
+    const camY = (config.offsetY ?? 0) * 0.62;
+    const ux = 160 + ((rawX - 160) / zoom) * (config.flipX ? -1 : 1);
+    const uy = 144 + (rawY - 144 - camY) / zoom;
+    return { x: ux, y: uy };
+  };
+
+  const isHairLayerEquipped = (partId: HairLayerPartId, cfg: CharacterAvatarConfig = config) => {
+    if (partId === 'hair_back') return Boolean(cfg.hairBack && cfg.hairBack !== 'nenhum');
+    if (partId === 'hair_side') return Boolean(cfg.hairSide && cfg.hairSide !== 'nenhum');
+    if (partId === 'hair_front') return Boolean(cfg.hairFront && cfg.hairFront !== 'nenhum');
+    const topVal = cfg.hairTop || cfg.hairAhoge;
+    return Boolean(topVal && topVal !== 'nenhum');
+  };
+
+  const selectHairSubTab = (next: HairEditorSubTab) => {
+    setHairEditorSubTab(next);
+    if (next !== 'cor') {
+      setActiveSculptPart(isHairLayerEquipped(next) ? next : null);
+    }
+  };
+
+  const resetSculptPart = (partId: SculptPartId, mirror = false) => {
+    const nextSculpt = { ...(config.sculptOffsets || {}) };
+    const modeKey = resolveModeTargetKey(partId, sculptTool);
+    delete nextSculpt[partId];
+    if (modeKey !== partId) {
+      delete nextSculpt[modeKey];
+    }
+    if (mirror) {
+      const mId = getMirrorPartId(partId);
+      if (mId) delete nextSculpt[mId];
+    }
+    const extra: Partial<CharacterAvatarConfig> = { sculptOffsets: nextSculpt };
+    if (partId === 'nose') {
+      extra.noseScale = 1;
+      extra.noseOffsetY = 0;
+    } else if (partId === 'mouth') {
+      extra.mouthScale = 1;
+      extra.mouthOffsetY = 0;
+    } else if (
+      partId === 'hair_back' ||
+      partId === 'hair_side' ||
+      partId === 'hair_front' ||
+      partId === 'hair_top'
+    ) {
+      const layerKey = HAIR_PART_TO_LAYER_KEY[partId];
+      if (config.layerTransforms?.[layerKey]) {
+        const nextLayers = { ...(config.layerTransforms || {}) };
+        delete nextLayers[layerKey];
+        extra.layerTransforms = nextLayers;
+      }
+    }
+    patch(extra);
+  };
+
+  const handleLineartPointerDown = (partId: SculptPartId, e: ReactPointerEvent<SVGElement>) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    const pt = clientToBustSvg(e.clientX, e.clientY);
+    setActiveSculptPart(partId);
+    setShiftHeld(e.shiftKey);
+    sculptDragRef.current = {
+      mode: sculptTool,
+      part: partId,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startSvgX: pt.x,
+      startSvgY: pt.y,
+      moved: false,
+      origConfig: {
+        ...config,
+        sculptOffsets: { ...(config.sculptOffsets || {}) },
+      },
+    };
+  };
+
+  const handleBustPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = sculptDragRef.current;
+    if (!drag) return;
+    const dxPx = e.clientX - drag.startClientX;
+    const dyPx = e.clientY - drag.startClientY;
+    if (!drag.moved && Math.hypot(dxPx, dyPx) < 3) return;
+    drag.moved = true;
+    if (e.shiftKey !== shiftHeld) setShiftHeld(e.shiftKey);
+
+    const pt = clientToBustSvg(e.clientX, e.clientY);
+    const dx = pt.x - drag.startSvgX;
+    const dy = pt.y - drag.startSvgY;
+
+    if (drag.mode === 'move') {
+      patch(applyModeMoveDrag(drag.part, dx, dy, drag.origConfig, e.shiftKey));
+      return;
+    }
+
+    if (drag.mode === 'rotate') {
+      patch(
+        applyModeRotateDrag(
+          drag.part,
+          drag.startSvgX,
+          drag.startSvgY,
+          pt.x,
+          pt.y,
+          drag.origConfig,
+          e.shiftKey
+        )
+      );
+      return;
+    }
+
+    patch(
+      applyLineartDragDeform(
+        drag.part,
+        dx,
+        dy,
+        drag.startSvgX,
+        drag.startSvgY,
+        drag.origConfig,
+        e.shiftKey
+      )
+    );
+  };
+
+  const handleBustPointerUp = () => {
+    sculptDragRef.current = null;
+  };
+
+  const activeZoneMeta = SCULPT_PART_LIST.find((z) => z.id === (hoveredSculptPart || activeSculptPart));
+
   return (
     <div className="h-full flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden bg-transparent pb-20 lg:pb-0">
-      {/* Left: Live Stage + Saved Avatars */}
-      <div className="lg:w-[45%] xl:w-[43%] flex flex-col border-b lg:border-b-0 lg:border-r border-[var(--cg-border)] bg-[var(--cg-surface)]/40 shrink-0 min-w-0">
+      {/* Left: Enlarged Live Bust Stage + Saved Avatars */}
+      <div className="lg:w-[50%] xl:w-[52%] flex flex-col border-b lg:border-b-0 lg:border-r border-[var(--cg-border)] bg-[var(--cg-surface)]/40 shrink-0 min-w-0">
         {/* Top bar */}
         <div className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center gap-1.5">
           <input
@@ -789,24 +1002,16 @@ export function CharacterStudioView({
           )}
         </div>
 
-        {/* Portrait Preview Stage */}
-        <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-5 gap-3 min-h-[280px]">
-          <div className="flex items-center gap-1 p-1 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)]">
-            <span className="px-3 py-1 rounded-md text-xs font-medium bg-[var(--cg-accent)] text-white">
-              Retrato (Busto)
-            </span>
-            <button
-              type="button"
-              onClick={() => setStageOpen(true)}
-              title="Abrir Modo Estúdio (até 16 personagens), Balões de Fala, Ficha Biográfica e Códigos Offline"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium text-[var(--cg-ink-muted)] hover:text-white border-l border-[var(--cg-border)] ml-0.5 pl-2.5 transition-colors"
-            >
-              <Users className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
-              <span>Estúdio &amp; Código</span>
-            </button>
-          </div>
+        {/* Enlarged Interactive Bust Preview Stage */}
+        <div className="flex-1 flex flex-col items-center justify-center p-3 sm:p-4 gap-2.5 min-h-[320px]">
           <div
-            className={`w-full max-w-[190px] sm:max-w-[260px] lg:max-w-[380px] aspect-square rounded-2xl overflow-hidden border border-[var(--cg-border)] shadow-2xl relative ${
+            onPointerMove={handleBustPointerMove}
+            onPointerUp={handleBustPointerUp}
+            onPointerCancel={handleBustPointerUp}
+            onPointerDown={(e) => {
+              if (e.target === e.currentTarget) setActiveSculptPart(null);
+            }}
+            className={`w-full max-w-[300px] sm:max-w-[380px] lg:max-w-[460px] aspect-square rounded-2xl overflow-hidden border border-[var(--cg-border)] shadow-2xl relative touch-none select-none ${
               isTransparent
                 ? 'bg-[repeating-conic-gradient(#1f2430_0%_25%,#141821_0%_50%)] bg-[length:16px_16px]'
                 : 'bg-[var(--cg-bg)]'
@@ -817,8 +1022,82 @@ export function CharacterStudioView({
               config={config}
               name={name}
               transparent={transparentExport}
-              className="w-full h-full block"
+              className="w-full h-full block select-none"
+              sculptInteractive={{
+                enabled: true,
+                toolMode: sculptTool,
+                activePart: activeSculptPart,
+                hoveredPart: hoveredSculptPart,
+                soloHairLayer:
+                  tab === 'cabelo' && hairEditorSubTab !== 'cor' ? hairEditorSubTab : null,
+                onHoverPart: setHoveredSculptPart,
+                onLineartPointerDown: handleLineartPointerDown,
+              }}
             />
+
+            {/* Top-left fixed 3-mode vertical tool strip: Deformar (Mão), Mover, Rotacionar */}
+            <div
+              role="toolbar"
+              aria-label="Modos de edição direta no busto"
+              className="absolute top-2.5 left-2.5 flex flex-col items-center gap-1"
+            >
+              <AccessibleTooltip
+                content="Modo deformar · Puxe cada linha para moldar (Shift espelha)"
+                side="right"
+              >
+                <button
+                  type="button"
+                  onClick={() => setSculptTool('deform')}
+                  aria-label="Modo deformar"
+                  aria-pressed={sculptTool === 'deform'}
+                  className={`p-1.5 rounded-lg border backdrop-blur-sm transition-colors ${
+                    sculptTool === 'deform'
+                      ? 'bg-[var(--cg-accent)] border-[var(--cg-accent)] text-white'
+                      : 'bg-black/55 border-white/15 text-white/80 hover:text-white hover:bg-black/75'
+                  }`}
+                >
+                  <Hand className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+
+              <AccessibleTooltip
+                content="Modo mover · Arraste para mudar a posição (Shift espelha)"
+                side="right"
+              >
+                <button
+                  type="button"
+                  onClick={() => setSculptTool('move')}
+                  aria-label="Modo mover"
+                  aria-pressed={sculptTool === 'move'}
+                  className={`p-1.5 rounded-lg border backdrop-blur-sm transition-colors ${
+                    sculptTool === 'move'
+                      ? 'bg-[var(--cg-accent)] border-[var(--cg-accent)] text-white'
+                      : 'bg-black/55 border-white/15 text-white/80 hover:text-white hover:bg-black/75'
+                  }`}
+                >
+                  <Move className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+
+              <AccessibleTooltip
+                content="Modo rotacionar · Arraste para girar a peça (Shift espelha)"
+                side="right"
+              >
+                <button
+                  type="button"
+                  onClick={() => setSculptTool('rotate')}
+                  aria-label="Modo rotacionar"
+                  aria-pressed={sculptTool === 'rotate'}
+                  className={`p-1.5 rounded-lg border backdrop-blur-sm transition-colors ${
+                    sculptTool === 'rotate'
+                      ? 'bg-[var(--cg-accent)] border-[var(--cg-accent)] text-white'
+                      : 'bg-black/55 border-white/15 text-white/80 hover:text-white hover:bg-black/75'
+                  }`}
+                >
+                  <RotateCw className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+            </div>
 
             {/* Subtle floating quick-camera controls */}
             <div className="absolute top-2.5 right-2.5 flex items-center gap-1">
@@ -851,10 +1130,61 @@ export function CharacterStudioView({
                 </button>
               </AccessibleTooltip>
             </div>
+
+            {/* Compact bottom sculpt bar */}
+            <div className="absolute bottom-2 inset-x-2 flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-[#0B0F17]/85 border border-white/10 text-[10px] text-white/85 pointer-events-auto">
+              <span className="truncate">
+                {activeZoneMeta ? (() => {
+                  const targetKey = resolveModeTargetKey(activeZoneMeta.id, sculptTool);
+                  const displayLabel =
+                    targetKey === 'head'
+                      ? 'Cabeça / Rosto'
+                      : targetKey === 'body'
+                      ? 'Corpo / Ombros'
+                      : activeZoneMeta.label;
+                  const modeHint =
+                    sculptTool === 'move'
+                      ? 'Mover posição'
+                      : sculptTool === 'rotate'
+                      ? 'Rotacionar'
+                      : 'Deformar linha';
+                  return (
+                    <>
+                      <strong className="text-white">{displayLabel}</strong>
+                      <span className="opacity-70">
+                        {targetKey === activeZoneMeta.id && activeZoneMeta.mirrorId
+                          ? shiftHeld
+                            ? ` · ${modeHint} · Espelhando par (Shift)`
+                            : ` · ${modeHint} · Shift espelha`
+                          : ` · ${modeHint}`}
+                      </span>
+                    </>
+                  );
+                })() : sculptTool === 'move' ? (
+                  'Mover · Arraste qualquer parte para reposicionar (Shift espelha)'
+                ) : sculptTool === 'rotate' ? (
+                  'Rotacionar · Arraste qualquer parte para girar (Shift espelha)'
+                ) : (
+                  'Deformar · Puxe cada linha livremente (Shift espelha)'
+                )}
+              </span>
+              {activeSculptPart && (
+                <AccessibleTooltip content="Resetar esta parte (Shift reseta o par)" side="top">
+                  <button
+                    type="button"
+                    aria-label="Resetar parte"
+                    onClick={(e) => resetSculptPart(activeSculptPart, e.shiftKey)}
+                    className="p-1 rounded bg-white/10 hover:bg-white/20 text-white shrink-0"
+                  >
+                    <RotateCcw className="w-2.5 h-2.5" />
+                  </button>
+                </AccessibleTooltip>
+              )}
+            </div>
           </div>
 
           {/* Single-row character note link + export strip */}
-          <div className="w-full max-w-[400px] flex items-center flex-nowrap gap-1.5">
+          <div className="w-full max-w-[460px] flex items-center flex-nowrap gap-1.5">
             {characterNotes.length > 0 && (
               <div className="flex-1 min-w-0 flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)]">
                 <Link2 className="w-3 h-3 text-[var(--cg-ink-muted)] shrink-0" />
@@ -940,7 +1270,7 @@ export function CharacterStudioView({
           </div>
 
           {/* Transparent export & reset row */}
-          <div className="w-full max-w-[400px] flex items-center justify-between text-[11px] text-[var(--cg-ink-muted)]">
+          <div className="w-full max-w-[460px] flex items-center justify-between text-[11px] text-[var(--cg-ink-muted)]">
             <label className="inline-flex items-center gap-1.5 cursor-pointer select-none hover:text-[var(--cg-ink)]">
               <input
                 type="checkbox"
@@ -1031,24 +1361,35 @@ export function CharacterStudioView({
       <div className="flex-1 flex flex-col min-w-0 min-h-[420px] lg:min-h-0 lg:overflow-hidden">
         {/* Compact Category Tab Bar */}
         <div className="px-3.5 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-start justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-1 min-w-0" role="tablist" aria-label="Categorias do personagem">
             {TABS.map((t) => {
               const active = tab === t.id;
-              const isLocked = t.id !== 'presets' && t.id !== 'camadas' && Boolean(locks[t.id]);
+              const isLocked = t.id !== 'presets' && Boolean(locks[t.id]);
               return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setTab(t.id)}
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap transition-colors ${
-                    active
-                      ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/40'
-                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] border border-transparent'
-                  }`}
-                >
-                  <span>{t.label}</span>
-                  {isLocked && <Lock className="w-2.5 h-2.5 opacity-80" />}
-                </button>
+                <AccessibleTooltip key={t.id} content={t.label} side="bottom">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    aria-label={t.label}
+                    onClick={() => {
+                      setTab(t.id);
+                      if (t.id === 'cabelo' && hairEditorSubTab !== 'cor') {
+                        setActiveSculptPart(isHairLayerEquipped(hairEditorSubTab) ? hairEditorSubTab : null);
+                      }
+                    }}
+                    className={`relative w-8 h-8 inline-flex items-center justify-center rounded-lg transition-colors ${
+                      active
+                        ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/45'
+                        : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] border border-transparent'
+                    }`}
+                  >
+                    {t.renderIcon('w-4 h-4')}
+                    {isLocked && (
+                      <Lock className="w-2.5 h-2.5 absolute top-0.5 right-0.5 opacity-85" />
+                    )}
+                  </button>
+                </AccessibleTooltip>
               );
             })}
           </div>
@@ -1115,7 +1456,7 @@ export function CharacterStudioView({
             </div>
 
             <div className="flex items-center gap-1.5">
-              {tab !== 'presets' && tab !== 'camadas' && (
+              {tab !== 'presets' && (
                 <>
                   <button
                     type="button"
@@ -1208,41 +1549,46 @@ export function CharacterStudioView({
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
           {tab === 'corpo' && (
             <>
-              <OptionSection
-                title="Estilo de acabamento"
-                options={AVATAR_RENDER_STYLES}
-                value={config.renderStyle || 'semi_realista'}
-                onChange={(v) => patch({ renderStyle: v as CharacterAvatarConfig['renderStyle'] })}
-                columns={4}
-              />
+              <section className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <SliderField
+                  label="Espessura da linha"
+                  value={config.outlineWidth ?? 1.6}
+                  min={0}
+                  max={4.0}
+                  step={0.1}
+                  format={(v) => `${v.toFixed(1)}px`}
+                  onChange={(v) => patch({ outlineWidth: v })}
+                />
+                <SliderField
+                  label="Intensidade das sombras"
+                  value={config.shadowIntensity ?? 0.45}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  format={(v) => `${Math.round(v * 100)}%`}
+                  onChange={(v) => patch({ shadowIntensity: v })}
+                />
+              </section>
               <OptionSection
                 title="Porte físico"
                 options={AVATAR_BODY_TYPES}
                 value={config.bodyType || 'padrao'}
-                onChange={(v) => patch({ bodyType: v as CharacterAvatarConfig['bodyType'] })}
+                onChange={(v) =>
+                  patchAndUnhide('body', { bodyType: v as CharacterAvatarConfig['bodyType'] })
+                }
                 columns={4}
-              />
-              <OptionSection
-                title="Pose"
-                options={AVATAR_POSES}
-                value={config.pose}
-                onChange={(v) => patch({ pose: v })}
-              />
-              <OptionSection
-                title="Formato do rosto"
-                options={AVATAR_FACE_SHAPES}
-                value={config.faceShape}
-                onChange={(v) => patch({ faceShape: v })}
-                thumbKind="faceShape"
-                previewColors={previewColors}
+                isHidden={isPartHidden('body')}
+                onToggleHidden={() => toggleHidePart('body')}
               />
               <OptionSection
                 title="Orelhas"
                 options={AVATAR_EARS}
                 value={config.ears}
-                onChange={(v) => patch({ ears: v })}
+                onChange={(v) => patchAndUnhide('ears', { ears: v })}
                 thumbKind="ears"
                 previewColors={previewColors}
+                isHidden={isPartHidden('ears')}
+                onToggleHidden={() => toggleHidePart('ears')}
               />
 
               <section className="space-y-2">
@@ -1287,41 +1633,33 @@ export function CharacterStudioView({
                 </div>
               </section>
 
-              <section className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <SliderField
-                  label="Largura da mandíbula"
-                  value={config.jawWidth ?? 0}
-                  min={-12}
-                  max={12}
-                  step={1}
-                  onChange={(v) => patch({ jawWidth: v })}
-                />
-                <SliderField
-                  label="Altura do rosto"
-                  value={config.faceLength ?? 0}
-                  min={-10}
-                  max={12}
-                  step={1}
-                  onChange={(v) => patch({ faceLength: v })}
-                />
-                <SliderField
-                  label="Escala da cabeça"
-                  value={config.headScale}
-                  min={0.88}
-                  max={1.14}
-                  step={0.01}
-                  format={(v) => `${Math.round(v * 100)}%`}
-                  onChange={(v) => patch({ headScale: v })}
-                />
-                <SliderField
-                  label="Escala do corpo"
-                  value={config.bodyScale}
-                  min={0.88}
-                  max={1.14}
-                  step={0.01}
-                  format={(v) => `${Math.round(v * 100)}%`}
-                  onChange={(v) => patch({ bodyScale: v })}
-                />
+              <section className="p-3 rounded-xl bg-[var(--cg-surface)]/70 border border-[var(--cg-border)] flex items-center justify-between gap-2">
+                <div className="text-[11px] text-[var(--cg-ink-muted)] leading-snug">
+                  <span className="font-medium text-[var(--cg-ink)]">Escultura na lineart:</span> puxe cada linha livremente sem limites (segure <kbd className="px-1 py-0.5 rounded bg-white/10 text-[10px]">Shift</kbd> para espelhar na parte equivalente).
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    patch({
+                      jawWidth: 0,
+                      faceLength: 0,
+                      headScale: 1,
+                      bodyScale: 1,
+                      eyeScale: 1,
+                      eyeSpacing: 0,
+                      noseScale: 1,
+                      mouthScale: 1,
+                      sculptOffsets: {},
+                    })
+                  }
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--cg-border)] text-[11px] text-[var(--cg-ink-muted)] hover:text-white shrink-0"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Resetar</span>
+                </button>
+              </section>
+
+              <section className="grid grid-cols-1 gap-3.5">
                 <SliderField
                   label="Rubor nas bochechas"
                   value={config.blushIntensity}
@@ -1330,15 +1668,6 @@ export function CharacterStudioView({
                   step={0.05}
                   format={(v) => `${Math.round(v * 100)}%`}
                   onChange={(v) => patch({ blushIntensity: v })}
-                />
-                <SliderField
-                  label="Espessura do traço"
-                  value={config.outlineWidth}
-                  min={0.6}
-                  max={3.0}
-                  step={0.1}
-                  format={(v) => `${v.toFixed(1)}px`}
-                  onChange={(v) => patch({ outlineWidth: v })}
                 />
               </section>
 
@@ -1357,139 +1686,323 @@ export function CharacterStudioView({
             </>
           )}
 
-          {tab === 'cabelo' && (
-            <>
-              <ColorPaletteSection
-                title="Cor Base do Cabelo"
-                colors={HAIR_PALETTE}
-                value={config.hairColor}
-                onChange={(v) =>
-                  patch({
-                    hairColor: v,
-                    eyebrowColor: config.eyebrowColor === config.hairColor ? v : config.eyebrowColor,
-                    facialHairColor:
-                      config.facialHairColor === config.hairColor ? v : config.facialHairColor,
-                  })
-                }
-              />
+          {tab === 'cabelo' && (() => {
+            const activeHairLayer = hairEditorSubTab === 'cor' ? null : hairEditorSubTab;
+            const activeHairLayerMeta = activeHairLayer
+              ? HAIR_LAYER_TABS.find((l) => l.id === activeHairLayer) || null
+              : null;
+            const activeHairLayerEquipped = activeHairLayer
+              ? isHairLayerEquipped(activeHairLayer)
+              : false;
+            const activeLayerTf = activeHairLayerMeta
+              ? config.layerTransforms?.[activeHairLayerMeta.layerKey]
+              : undefined;
+            const activeHairSculpt = activeHairLayer
+              ? config.sculptOffsets?.[activeHairLayer]
+              : undefined;
+            const activeLayerHasEdits = Boolean(
+              (activeHairSculpt &&
+                ((activeHairSculpt.dx ?? 0) !== 0 ||
+                  (activeHairSculpt.dy ?? 0) !== 0 ||
+                  (activeHairSculpt.sx ?? 1) !== 1 ||
+                  (activeHairSculpt.sy ?? 1) !== 1 ||
+                  (activeHairSculpt.rot ?? 0) !== 0)) ||
+                (activeLayerTf &&
+                  ((activeLayerTf.dx ?? 0) !== 0 ||
+                    (activeLayerTf.dy ?? 0) !== 0 ||
+                    (activeLayerTf.scale ?? 1) !== 1 ||
+                    (activeLayerTf.rotate ?? 0) !== 0 ||
+                    (activeLayerTf.skewX ?? 0) !== 0 ||
+                    Boolean(activeLayerTf.mirror)))
+            );
 
-              {/* Dual Hair Coloring Engine */}
-              <section className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/50 p-3 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-[var(--cg-ink)]">
-                    Coloração Dupla &amp; Pintura
-                  </span>
-                  <ColorInline
-                    label="Cor Secundária"
-                    value={config.hairSecondaryColor || config.hairTipColor || '#5ca9d6'}
-                    onChange={(v) =>
-                      patch({
-                        hairSecondaryColor: v,
-                        hairTipColor: v,
-                        hairStreakColor: v,
-                        hairColorMode:
-                          (config.hairColorMode || 'solido') === 'solido'
-                            ? 'ombre'
-                            : config.hairColorMode,
-                        hairUseGradient:
-                          (config.hairColorMode || 'solido') === 'solido' ||
-                          config.hairColorMode === 'ombre',
-                      })
-                    }
-                  />
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
-                  {AVATAR_HAIR_COLOR_MODES.map((m) => {
-                    const active =
-                      (config.hairColorMode || (config.hairUseGradient ? 'ombre' : 'solido')) ===
-                      m.id;
+            const applyHairOption = (
+              partId: HairLayerPartId,
+              value: string,
+              patchObj: Partial<CharacterAvatarConfig>
+            ) => {
+              patchAndUnhide(partId, patchObj);
+              if (value && value !== 'nenhum') {
+                setActiveSculptPart(partId);
+              } else if (activeSculptPart === partId) {
+                setActiveSculptPart(null);
+              }
+            };
+
+            return (
+              <>
+                {/* One-layer-at-a-time Hair Layer Selector */}
+                <div
+                  role="tablist"
+                  aria-label="Camadas do cabelo"
+                  className="grid grid-cols-5 gap-1 p-1 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/70"
+                >
+                  {HAIR_LAYER_TABS.map((layer) => {
+                    const active = hairEditorSubTab === layer.id;
+                    const equipped = isHairLayerEquipped(layer.id);
+                    const layerHidden = isPartHidden(layer.id);
                     return (
                       <button
-                        key={m.id}
+                        key={layer.id}
                         type="button"
-                        onClick={() =>
-                          patch({
-                            hairColorMode: m.id as CharacterAvatarConfig['hairColorMode'],
-                            hairUseGradient: m.id === 'ombre',
-                          })
-                        }
-                        className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium truncate transition-colors ${
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => selectHairSubTab(layer.id)}
+                        className={`inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-[11px] font-medium transition-colors ${
                           active
-                            ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                            : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-ink-muted)]'
+                            ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/45'
+                            : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] border border-transparent'
                         }`}
                       >
-                        {m.label}
+                        <span className={`truncate ${layerHidden ? 'line-through opacity-60' : ''}`}>
+                          {layer.label}
+                        </span>
+                        {equipped && !layerHidden && (
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                              active ? 'bg-[var(--cg-accent)]' : 'bg-[var(--cg-ink-muted)]/60'
+                            }`}
+                          />
+                        )}
                       </button>
                     );
                   })}
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  <SliderField
-                    label="Brilho do cabelo"
-                    value={config.hairShine ?? 0.65}
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    format={(v) => `${Math.round(v * 100)}%`}
-                    onChange={(v) => patch({ hairShine: v })}
-                  />
-                  <SliderField
-                    label="Altura do cabelo"
-                    value={config.hairOffsetY}
-                    min={-12}
-                    max={12}
-                    step={1}
-                    onChange={(v) => patch({ hairOffsetY: v })}
-                  />
-                </div>
-              </section>
-
-              <OptionSection
-                title="1. Traseiro (Volume & Comprimento)"
-                options={AVATAR_HAIR_BACK}
-                value={config.hairBack}
-                onChange={(v) => patch({ hairBack: v })}
-                thumbKind="hairBack"
-                previewColors={previewColors}
-              />
-              <OptionSection
-                title="2. Mechas Laterais"
-                options={AVATAR_HAIR_SIDE}
-                value={config.hairSide}
-                onChange={(v) => patch({ hairSide: v })}
-              />
-              <OptionSection
-                title="3. Franja Frontal"
-                options={AVATAR_HAIR_FRONT}
-                value={config.hairFront}
-                onChange={(v) => patch({ hairFront: v })}
-                thumbKind="hairFront"
-                previewColors={previewColors}
-              />
-              <OptionSection
-                title="4. Topo / Coques / Ahoge"
-                options={AVATAR_HAIR_AHOGE}
-                value={config.hairTop || config.hairAhoge}
-                onChange={(v) => patch({ hairTop: v, hairAhoge: v })}
-              />
-              <OptionSection
-                title="Mecha extra / grisalho"
-                options={AVATAR_HAIR_STREAKS}
-                value={config.hairStreak || 'nenhum'}
-                onChange={(v) => patch({ hairStreak: v })}
-                rightSlot={
-                  config.hairStreak && config.hairStreak !== 'nenhum' ? (
-                    <ColorInline
-                      label="Cor"
-                      value={config.hairStreakColor || config.hairSecondaryColor || config.hairTipColor}
-                      onChange={(v) => patch({ hairStreakColor: v })}
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={hairEditorSubTab === 'cor'}
+                    onClick={() => selectHairSubTab('cor')}
+                    className={`inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-[11px] font-medium transition-colors ${
+                      hairEditorSubTab === 'cor'
+                        ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/45'
+                        : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] border border-transparent'
+                    }`}
+                  >
+                    <span
+                      className="w-2.5 h-2.5 rounded-full border border-white/25 shrink-0"
+                      style={{ backgroundColor: config.hairColor }}
                     />
-                  ) : undefined
-                }
-              />
-            </>
-          )}
+                    <span className="truncate">Cor</span>
+                  </button>
+                </div>
+
+                {/* Focused layer quick bar */}
+                {activeHairLayer && activeHairLayerMeta && (
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/45">
+                    <span className="text-[11px] text-[var(--cg-ink-muted)] truncate">
+                      {activeHairLayerEquipped
+                        ? `Editando somente ${activeHairLayerMeta.label} no busto`
+                        : `Escolha um estilo de ${activeHairLayerMeta.label.toLowerCase()} abaixo`}
+                    </span>
+                    {activeHairLayerEquipped && (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--cg-ink-muted)] cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(activeLayerTf?.mirror)}
+                            onChange={(e) =>
+                              patchLayerTransform(activeHairLayerMeta.layerKey, {
+                                mirror: e.target.checked,
+                              })
+                            }
+                            className="accent-[var(--cg-accent)]"
+                          />
+                          <span>Espelhar</span>
+                        </label>
+                        {activeLayerHasEdits && (
+                          <button
+                            type="button"
+                            onClick={() => resetSculptPart(activeHairLayer, false)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-[var(--cg-border)] text-[10px] text-[var(--cg-ink-muted)] hover:text-white"
+                          >
+                            <RotateCcw className="w-2.5 h-2.5" />
+                            <span>Zerar</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {hairEditorSubTab === 'hair_back' && (
+                  <HairOrganizedPicker
+                    title="Traseiro (Volume & Comprimento)"
+                    options={AVATAR_HAIR_BACK}
+                    value={config.hairBack}
+                    onChange={(v) => applyHairOption('hair_back', v, { hairBack: v })}
+                    thumbKind="hairBack"
+                    previewColors={previewColors}
+                    typeFilter={hairTypeFilter}
+                    onTypeFilterChange={setHairTypeFilter}
+                    lengthFilter={hairLengthFilter}
+                    onLengthFilterChange={setHairLengthFilter}
+                    isHidden={isPartHidden('hair_back')}
+                    onToggleHidden={() => toggleHidePart('hair_back')}
+                  />
+                )}
+
+                {hairEditorSubTab === 'hair_side' && (
+                  <HairOrganizedPicker
+                    title="Mechas Laterais"
+                    options={AVATAR_HAIR_SIDE}
+                    value={config.hairSide}
+                    onChange={(v) => applyHairOption('hair_side', v, { hairSide: v })}
+                    typeFilter={hairTypeFilter}
+                    onTypeFilterChange={setHairTypeFilter}
+                    lengthFilter={hairLengthFilter}
+                    onLengthFilterChange={setHairLengthFilter}
+                    isHidden={isPartHidden('hair_side')}
+                    onToggleHidden={() => toggleHidePart('hair_side')}
+                  />
+                )}
+
+                {hairEditorSubTab === 'hair_front' && (
+                  <HairOrganizedPicker
+                    title="Franja Frontal"
+                    options={AVATAR_HAIR_FRONT}
+                    value={config.hairFront}
+                    onChange={(v) => applyHairOption('hair_front', v, { hairFront: v })}
+                    thumbKind="hairFront"
+                    previewColors={previewColors}
+                    typeFilter={hairTypeFilter}
+                    onTypeFilterChange={setHairTypeFilter}
+                    lengthFilter={hairLengthFilter}
+                    onLengthFilterChange={setHairLengthFilter}
+                    isHidden={isPartHidden('hair_front')}
+                    onToggleHidden={() => toggleHidePart('hair_front')}
+                  />
+                )}
+
+                {hairEditorSubTab === 'hair_top' && (
+                  <HairOrganizedPicker
+                    title="Topo / Coques / Puffs / Ahoge"
+                    options={AVATAR_HAIR_AHOGE}
+                    value={config.hairTop || config.hairAhoge}
+                    onChange={(v) => applyHairOption('hair_top', v, { hairTop: v, hairAhoge: v })}
+                    typeFilter={hairTypeFilter}
+                    onTypeFilterChange={setHairTypeFilter}
+                    lengthFilter={hairLengthFilter}
+                    onLengthFilterChange={setHairLengthFilter}
+                    isHidden={isPartHidden('hair_top')}
+                    onToggleHidden={() => toggleHidePart('hair_top')}
+                  />
+                )}
+
+                {hairEditorSubTab === 'cor' && (
+                  <>
+                    <ColorPaletteSection
+                      title="Cor Base do Cabelo"
+                      colors={HAIR_PALETTE}
+                      value={config.hairColor}
+                      onChange={(v) =>
+                        patch({
+                          hairColor: v,
+                          eyebrowColor:
+                            config.eyebrowColor === config.hairColor ? v : config.eyebrowColor,
+                          facialHairColor:
+                            config.facialHairColor === config.hairColor ? v : config.facialHairColor,
+                        })
+                      }
+                    />
+
+                    {/* Dual Hair Coloring Engine */}
+                    <section className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/50 p-3 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-[var(--cg-ink)]">
+                          Coloração Dupla &amp; Pintura
+                        </span>
+                        <ColorInline
+                          label="Cor Secundária"
+                          value={config.hairSecondaryColor || config.hairTipColor || '#5ca9d6'}
+                          onChange={(v) =>
+                            patch({
+                              hairSecondaryColor: v,
+                              hairTipColor: v,
+                              hairStreakColor: v,
+                              hairColorMode:
+                                (config.hairColorMode || 'solido') === 'solido'
+                                  ? 'ombre'
+                                  : config.hairColorMode,
+                              hairUseGradient:
+                                (config.hairColorMode || 'solido') === 'solido' ||
+                                config.hairColorMode === 'ombre',
+                            })
+                          }
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                        {AVATAR_HAIR_COLOR_MODES.map((m) => {
+                          const active =
+                            (config.hairColorMode ||
+                              (config.hairUseGradient ? 'ombre' : 'solido')) === m.id;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() =>
+                                patch({
+                                  hairColorMode: m.id as CharacterAvatarConfig['hairColorMode'],
+                                  hairUseGradient: m.id === 'ombre',
+                                })
+                              }
+                              className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium truncate transition-colors ${
+                                active
+                                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                                  : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-ink-muted)]'
+                              }`}
+                            >
+                              {m.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                        <SliderField
+                          label="Brilho do cabelo"
+                          value={config.hairShine ?? 0.65}
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          format={(v) => `${Math.round(v * 100)}%`}
+                          onChange={(v) => patch({ hairShine: v })}
+                        />
+                        <SliderField
+                          label="Altura geral do cabelo"
+                          value={config.hairOffsetY}
+                          min={-12}
+                          max={12}
+                          step={1}
+                          onChange={(v) => patch({ hairOffsetY: v })}
+                        />
+                      </div>
+                    </section>
+
+                    <OptionSection
+                      title="Mecha extra / grisalho"
+                      options={AVATAR_HAIR_STREAKS}
+                      value={config.hairStreak || 'nenhum'}
+                      onChange={(v) => patchAndUnhide('hair_streak', { hairStreak: v })}
+                      isHidden={isPartHidden('hair_streak')}
+                      onToggleHidden={() => toggleHidePart('hair_streak')}
+                      rightSlot={
+                        config.hairStreak && config.hairStreak !== 'nenhum' ? (
+                          <ColorInline
+                            label="Cor"
+                            value={
+                              config.hairStreakColor ||
+                              config.hairSecondaryColor ||
+                              config.hairTipColor
+                            }
+                            onChange={(v) => patch({ hairStreakColor: v })}
+                          />
+                        ) : undefined
+                      }
+                    />
+                  </>
+                )}
+              </>
+            );
+          })()}
 
           {tab === 'hibrido' && (
             <>
@@ -1497,15 +2010,19 @@ export function CharacterStudioView({
                 title="Orelhas (Humanas, Elfo, Animais & Híbridas)"
                 options={AVATAR_EARS}
                 value={config.ears}
-                onChange={(v) => patch({ ears: v })}
+                onChange={(v) => patchAndUnhide('ears', { ears: v })}
                 thumbKind="ears"
                 previewColors={previewColors}
+                isHidden={isPartHidden('ears')}
+                onToggleHidden={() => toggleHidePart('ears')}
               />
               <OptionSection
                 title="Chifres, Galhadas, Auréola & Coroas"
                 options={AVATAR_HYBRID_HORNS}
                 value={config.hybridHorns || 'nenhum'}
-                onChange={(v) => patch({ hybridHorns: v })}
+                onChange={(v) => patchAndUnhide('hybrid_horns', { hybridHorns: v })}
+                isHidden={isPartHidden('hybrid_horns')}
+                onToggleHidden={() => toggleHidePart('hybrid_horns')}
                 rightSlot={
                   config.hybridHorns && config.hybridHorns !== 'nenhum' ? (
                     <ColorInline
@@ -1520,7 +2037,9 @@ export function CharacterStudioView({
                 title="Asas & Plumas de Ombro (Busto)"
                 options={AVATAR_HYBRID_WINGS}
                 value={config.hybridWings || 'nenhum'}
-                onChange={(v) => patch({ hybridWings: v })}
+                onChange={(v) => patchAndUnhide('hybrid_wings', { hybridWings: v })}
+                isHidden={isPartHidden('hybrid_wings')}
+                onToggleHidden={() => toggleHidePart('hybrid_wings')}
                 rightSlot={
                   config.hybridWings && config.hybridWings !== 'nenhum' ? (
                     <ColorInline
@@ -1535,7 +2054,9 @@ export function CharacterStudioView({
                 title="Marcas Místicas & Olhos Extras"
                 options={AVATAR_HYBRID_MARKS}
                 value={config.hybridMark || 'nenhum'}
-                onChange={(v) => patch({ hybridMark: v })}
+                onChange={(v) => patchAndUnhide('hybrid_marks', { hybridMark: v })}
+                isHidden={isPartHidden('hybrid_marks')}
+                onToggleHidden={() => toggleHidePart('hybrid_marks')}
                 rightSlot={
                   config.hybridMark && config.hybridMark !== 'nenhum' ? (
                     <ColorInline
@@ -1551,9 +2072,13 @@ export function CharacterStudioView({
                 options={AVATAR_HYBRID_FANGS}
                 value={config.hybridFangs || 'nenhum'}
                 onChange={(v) =>
-                  patch({ hybridFangs: v as CharacterAvatarConfig['hybridFangs'] })
+                  patchAndUnhide('hybrid_fangs', {
+                    hybridFangs: v as CharacterAvatarConfig['hybridFangs'],
+                  })
                 }
                 columns={3}
+                isHidden={isPartHidden('hybrid_fangs')}
+                onToggleHidden={() => toggleHidePart('hybrid_fangs')}
               />
               <section className="space-y-2">
                 <div className="flex items-center justify-between">
@@ -1623,9 +2148,11 @@ export function CharacterStudioView({
                 title="Olhos"
                 options={AVATAR_EYES}
                 value={config.eyes}
-                onChange={(v) => patch({ eyes: v })}
+                onChange={(v) => patchAndUnhide('eyes', { eyes: v })}
                 thumbKind="eyes"
                 previewColors={previewColors}
+                isHidden={isPartHidden('eyes')}
+                onToggleHidden={() => toggleHidePart('eyes')}
               />
               <OptionSection
                 title="Direção do olhar"
@@ -1708,9 +2235,11 @@ export function CharacterStudioView({
                 title="Sobrancelhas"
                 options={AVATAR_EYEBROWS}
                 value={config.eyebrows}
-                onChange={(v) => patch({ eyebrows: v })}
+                onChange={(v) => patchAndUnhide('eyebrows', { eyebrows: v })}
                 thumbKind="eyebrows"
                 previewColors={previewColors}
+                isHidden={isPartHidden('eyebrows')}
+                onToggleHidden={() => toggleHidePart('eyebrows')}
                 rightSlot={
                   <ColorInline
                     label="Cor"
@@ -1752,9 +2281,11 @@ export function CharacterStudioView({
                 title="Nariz"
                 options={AVATAR_NOSES}
                 value={config.nose}
-                onChange={(v) => patch({ nose: v })}
+                onChange={(v) => patchAndUnhide('nose', { nose: v })}
                 thumbKind="nose"
                 previewColors={previewColors}
+                isHidden={isPartHidden('nose')}
+                onToggleHidden={() => toggleHidePart('nose')}
               />
               <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <SliderField
@@ -1780,9 +2311,11 @@ export function CharacterStudioView({
                 title="Boca e lábios"
                 options={AVATAR_MOUTHS}
                 value={config.mouth}
-                onChange={(v) => patch({ mouth: v })}
+                onChange={(v) => patchAndUnhide('mouth', { mouth: v })}
                 thumbKind="mouth"
                 previewColors={previewColors}
+                isHidden={isPartHidden('mouth')}
+                onToggleHidden={() => toggleHidePart('mouth')}
               />
               <ColorPaletteSection
                 title="Cor dos lábios / batom"
@@ -1836,7 +2369,9 @@ export function CharacterStudioView({
                 title="Barba e bigode"
                 options={AVATAR_FACIAL_HAIR}
                 value={config.facialHair || 'nenhum'}
-                onChange={(v) => patch({ facialHair: v })}
+                onChange={(v) => patchAndUnhide('facial_hair', { facialHair: v })}
+                isHidden={isPartHidden('facial_hair')}
+                onToggleHidden={() => toggleHidePart('facial_hair')}
                 rightSlot={
                   config.facialHair && config.facialHair !== 'nenhum' ? (
                     <ColorInline
@@ -1852,7 +2387,9 @@ export function CharacterStudioView({
                 title="Maquiagem / pintura facial"
                 options={AVATAR_MAKEUP}
                 value={config.makeup || 'nenhum'}
-                onChange={(v) => patch({ makeup: v })}
+                onChange={(v) => patchAndUnhide('makeup', { makeup: v })}
+                isHidden={isPartHidden('makeup')}
+                onToggleHidden={() => toggleHidePart('makeup')}
                 rightSlot={
                   config.makeup && config.makeup !== 'nenhum' ? (
                     <ColorInline
@@ -1879,7 +2416,9 @@ export function CharacterStudioView({
                 title="Marca principal (cicatriz, runa, vitiligo)"
                 options={AVATAR_FACE_MARKS}
                 value={config.faceMark}
-                onChange={(v) => patch({ faceMark: v })}
+                onChange={(v) => patchAndUnhide('face_mark', { faceMark: v })}
+                isHidden={isPartHidden('face_mark')}
+                onToggleHidden={() => toggleHidePart('face_mark')}
                 rightSlot={
                   config.faceMark !== 'nenhum' ? (
                     <ColorInline
@@ -1895,7 +2434,9 @@ export function CharacterStudioView({
                 title="Detalhe extra (sardas, piercings, pescoço)"
                 options={AVATAR_FACE_DETAILS}
                 value={config.faceDetail || 'nenhum'}
-                onChange={(v) => patch({ faceDetail: v })}
+                onChange={(v) => patchAndUnhide('face_detail', { faceDetail: v })}
+                isHidden={isPartHidden('face_detail')}
+                onToggleHidden={() => toggleHidePart('face_detail')}
                 rightSlot={
                   config.faceDetail && config.faceDetail !== 'nenhum' ? (
                     <ColorInline
@@ -1911,8 +2452,10 @@ export function CharacterStudioView({
                 title="Linhas de expressão e idade"
                 options={AVATAR_AGE_DETAILS}
                 value={config.ageDetail || 'jovem'}
-                onChange={(v) => patch({ ageDetail: v })}
+                onChange={(v) => patchAndUnhide('age_detail', { ageDetail: v })}
                 columns={3}
+                isHidden={isPartHidden('age_detail')}
+                onToggleHidden={() => toggleHidePart('age_detail')}
               />
             </>
           )}
@@ -1923,9 +2466,11 @@ export function CharacterStudioView({
                 title="Traje / armadura"
                 options={AVATAR_OUTFITS}
                 value={config.outfit}
-                onChange={(v) => patch({ outfit: v })}
+                onChange={(v) => patchAndUnhide('outfit', { outfit: v })}
                 thumbKind="outfit"
                 previewColors={previewColors}
+                isHidden={isPartHidden('outfit')}
+                onToggleHidden={() => toggleHidePart('outfit')}
               />
               <ColorPaletteSection
                 title="Cor principal da roupa"
@@ -1943,9 +2488,11 @@ export function CharacterStudioView({
                 title="Gola, capa ou cachecol"
                 options={AVATAR_COLLARS}
                 value={config.collar}
-                onChange={(v) => patch({ collar: v })}
+                onChange={(v) => patchAndUnhide('collar', { collar: v })}
                 thumbKind="collar"
                 previewColors={previewColors}
+                isHidden={isPartHidden('collar')}
+                onToggleHidden={() => toggleHidePart('collar')}
                 rightSlot={
                   config.collar !== 'nenhum' ? (
                     <ColorInline
@@ -1960,7 +2507,9 @@ export function CharacterStudioView({
                 title="Item ou arma"
                 options={AVATAR_HAND_PROPS}
                 value={config.handProp}
-                onChange={(v) => patch({ handProp: v })}
+                onChange={(v) => patchAndUnhide('hand_prop', { handProp: v })}
+                isHidden={isPartHidden('hand_prop')}
+                onToggleHidden={() => toggleHidePart('hand_prop')}
                 rightSlot={
                   config.handProp !== 'nenhum' ? (
                     <ColorInline
@@ -1976,62 +2525,15 @@ export function CharacterStudioView({
 
           {tab === 'acessorios' && (
             <>
-              <section className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/50 p-3 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-[var(--cg-ink)]">
-                    Ajuste Fino de Acessórios
-                  </span>
-                  {((config.accessoryOffsetY ?? 0) !== 0 ||
-                    (config.accessoryScale ?? 1) !== 1 ||
-                    (config.accessoryTilt ?? 0) !== 0) && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        patch({ accessoryOffsetY: 0, accessoryScale: 1, accessoryTilt: 0 })
-                      }
-                      className="text-[11px] text-[var(--cg-accent-text)] hover:underline"
-                    >
-                      Zerar
-                    </button>
-                  )}
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <SliderField
-                    label="Posição Y"
-                    value={config.accessoryOffsetY ?? 0}
-                    min={-16}
-                    max={16}
-                    step={1}
-                    onChange={(v) => patch({ accessoryOffsetY: v })}
-                  />
-                  <SliderField
-                    label="Escala"
-                    value={config.accessoryScale ?? 1}
-                    min={0.76}
-                    max={1.26}
-                    step={0.02}
-                    format={(v) => `${Math.round(v * 100)}%`}
-                    onChange={(v) => patch({ accessoryScale: v })}
-                  />
-                  <SliderField
-                    label="Inclinação"
-                    value={config.accessoryTilt ?? 0}
-                    min={-15}
-                    max={15}
-                    step={1}
-                    format={(v) => `${v}°`}
-                    onChange={(v) => patch({ accessoryTilt: v })}
-                  />
-                </div>
-              </section>
-
               <OptionSection
                 title="Óculos, visor ou máscara"
                 options={AVATAR_GLASSES}
                 value={config.glasses}
-                onChange={(v) => patch({ glasses: v })}
+                onChange={(v) => patchAndUnhide('glasses', { glasses: v })}
                 thumbKind="glasses"
                 previewColors={previewColors}
+                isHidden={isPartHidden('glasses')}
+                onToggleHidden={() => toggleHidePart('glasses')}
                 rightSlot={
                   config.glasses !== 'nenhum' ? (
                     <ColorInline
@@ -2046,9 +2548,11 @@ export function CharacterStudioView({
                 title="Chapéu, chifres, coroa ou capuz"
                 options={AVATAR_HEADGEAR}
                 value={config.headgear}
-                onChange={(v) => patch({ headgear: v })}
+                onChange={(v) => patchAndUnhide('headgear', { headgear: v })}
                 thumbKind="headgear"
                 previewColors={previewColors}
+                isHidden={isPartHidden('headgear')}
+                onToggleHidden={() => toggleHidePart('headgear')}
                 rightSlot={
                   config.headgear !== 'nenhum' ? (
                     <ColorInline
@@ -2063,7 +2567,9 @@ export function CharacterStudioView({
                 title="Brincos"
                 options={AVATAR_EARRINGS}
                 value={config.earrings}
-                onChange={(v) => patch({ earrings: v })}
+                onChange={(v) => patchAndUnhide('earrings', { earrings: v })}
+                isHidden={isPartHidden('earrings')}
+                onToggleHidden={() => toggleHidePart('earrings')}
                 rightSlot={
                   config.earrings !== 'nenhum' ? (
                     <ColorInline
@@ -2078,7 +2584,9 @@ export function CharacterStudioView({
                 title="Colar / amuleto"
                 options={AVATAR_NECKLACES}
                 value={config.necklace}
-                onChange={(v) => patch({ necklace: v })}
+                onChange={(v) => patchAndUnhide('necklace', { necklace: v })}
+                isHidden={isPartHidden('necklace')}
+                onToggleHidden={() => toggleHidePart('necklace')}
                 rightSlot={
                   config.necklace !== 'nenhum' ? (
                     <ColorInline
@@ -2093,7 +2601,9 @@ export function CharacterStudioView({
                 title="Asas, caudas e auras"
                 options={AVATAR_BACK_ACCESSORIES}
                 value={config.backAccessory}
-                onChange={(v) => patch({ backAccessory: v })}
+                onChange={(v) => patchAndUnhide('back_accessory', { backAccessory: v })}
+                isHidden={isPartHidden('back_accessory')}
+                onToggleHidden={() => toggleHidePart('back_accessory')}
                 rightSlot={
                   config.backAccessory !== 'nenhum' ? (
                     <ColorInline
@@ -2175,7 +2685,9 @@ export function CharacterStudioView({
                 title="Cenário de fundo"
                 options={AVATAR_BACKDROPS}
                 value={config.backdrop}
-                onChange={(v) => patch({ backdrop: v })}
+                onChange={(v) => patchAndUnhide('backdrop', { backdrop: v })}
+                isHidden={isPartHidden('backdrop')}
+                onToggleHidden={() => toggleHidePart('backdrop')}
               />
               {config.backdrop !== 'transparente' && (
                 <div className="flex flex-wrap items-center gap-4">
@@ -2196,13 +2708,17 @@ export function CharacterStudioView({
                 title="Efeito atmosférico"
                 options={AVATAR_EFFECTS}
                 value={config.effect}
-                onChange={(v) => patch({ effect: v })}
+                onChange={(v) => patchAndUnhide('effect', { effect: v })}
+                isHidden={isPartHidden('effect')}
+                onToggleHidden={() => toggleHidePart('effect')}
               />
               <OptionSection
                 title="Moldura"
                 options={AVATAR_FRAMES}
                 value={config.frame}
-                onChange={(v) => patch({ frame: v })}
+                onChange={(v) => patchAndUnhide('frame', { frame: v })}
+                isHidden={isPartHidden('frame')}
+                onToggleHidden={() => toggleHidePart('frame')}
               />
 
               <section className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/50 p-3 space-y-3">
@@ -2265,300 +2781,6 @@ export function CharacterStudioView({
               </section>
             </>
           )}
-
-          {tab === 'camadas' && (() => {
-            const cur = config.layerTransforms?.[activeLayerTarget] || {};
-            const hasAnyTransform = Object.values(config.layerTransforms || {}).some(
-              (t) =>
-                (t?.dx ?? 0) !== 0 ||
-                (t?.dy ?? 0) !== 0 ||
-                (t?.scale ?? 1) !== 1 ||
-                (t?.rotate ?? 0) !== 0 ||
-                (t?.skewX ?? 0) !== 0 ||
-                Boolean(t?.mirror)
-            );
-            return (
-              <section className="space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-xs font-semibold text-[var(--cg-ink)]">
-                      Ajuste Fino por Camada (Gacha / Picrew)
-                    </h3>
-                    <p className="text-[11px] text-[var(--cg-ink-muted)]">
-                      Desloque, escale, gire, incline ou espelhe camadas individualmente.
-                    </p>
-                  </div>
-                  {hasAnyTransform && (
-                    <button
-                      type="button"
-                      onClick={resetAllLayerTransforms}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[var(--cg-border)] text-[11px] text-[var(--cg-ink-muted)] hover:text-white"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      <span>Zerar todas</span>
-                    </button>
-                  )}
-                </div>
-
-                {/* Target Layer Selector */}
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-                  {LAYER_TRANSFORM_TARGETS.map((layer) => {
-                    const active = activeLayerTarget === layer.id;
-                    const lt = config.layerTransforms?.[layer.id];
-                    const modified =
-                      lt &&
-                      ((lt.dx ?? 0) !== 0 ||
-                        (lt.dy ?? 0) !== 0 ||
-                        (lt.scale ?? 1) !== 1 ||
-                        (lt.rotate ?? 0) !== 0 ||
-                        (lt.skewX ?? 0) !== 0 ||
-                        Boolean(lt.mirror));
-                    return (
-                      <button
-                        key={layer.id}
-                        type="button"
-                        onClick={() => setActiveLayerTarget(layer.id)}
-                        className={`relative px-2 py-2 rounded-lg border text-[11px] font-medium transition-colors ${
-                          active
-                            ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                            : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                        }`}
-                      >
-                        <span>{layer.label}</span>
-                        {modified && (
-                          <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[var(--cg-accent)]" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Transform Controls for Active Layer */}
-                <div className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/60 p-4 space-y-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[var(--cg-ink)]">
-                      Camada: {LAYER_TRANSFORM_TARGETS.find((l) => l.id === activeLayerTarget)?.label}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[11px] text-[var(--cg-ink)] cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(cur.mirror)}
-                          onChange={(e) =>
-                            patchLayerTransform(activeLayerTarget, { mirror: e.target.checked })
-                          }
-                          className="accent-[var(--cg-accent)]"
-                        />
-                        <FlipHorizontal2 className="w-3 h-3 text-[var(--cg-accent-text)]" />
-                        <span>Espelhar assimétrico</span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => resetLayerTransform(activeLayerTarget)}
-                        className="px-2 py-1 rounded-lg border border-[var(--cg-border)] text-[11px] text-[var(--cg-ink-muted)] hover:text-white"
-                      >
-                        Zerar
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <SliderField
-                      label="Deslocamento X (dx)"
-                      value={cur.dx ?? 0}
-                      min={-40}
-                      max={40}
-                      step={1}
-                      format={(v) => `${v > 0 ? '+' : ''}${v}px`}
-                      onChange={(v) => patchLayerTransform(activeLayerTarget, { dx: v })}
-                    />
-                    <SliderField
-                      label="Deslocamento Y (dy)"
-                      value={cur.dy ?? 0}
-                      min={-40}
-                      max={40}
-                      step={1}
-                      format={(v) => `${v > 0 ? '+' : ''}${v}px`}
-                      onChange={(v) => patchLayerTransform(activeLayerTarget, { dy: v })}
-                    />
-                    <SliderField
-                      label="Escala (scale)"
-                      value={cur.scale ?? 1}
-                      min={0.5}
-                      max={1.6}
-                      step={0.02}
-                      format={(v) => `${Math.round(v * 100)}%`}
-                      onChange={(v) => patchLayerTransform(activeLayerTarget, { scale: v })}
-                    />
-                    <SliderField
-                      label="Rotação (rotate)"
-                      value={cur.rotate ?? 0}
-                      min={-45}
-                      max={45}
-                      step={1}
-                      format={(v) => `${v}°`}
-                      onChange={(v) => patchLayerTransform(activeLayerTarget, { rotate: v })}
-                    />
-                    <SliderField
-                      label="Inclinação X (skewX)"
-                      value={cur.skewX ?? 0}
-                      min={-30}
-                      max={30}
-                      step={1}
-                      format={(v) => `${v}°`}
-                      onChange={(v) => patchLayerTransform(activeLayerTarget, { skewX: v })}
-                    />
-                  </div>
-                </div>
-
-                {/* Neutral Asset Importer (Picrew-style grayscale PNG/WebP + Color Wheel) */}
-                {(() => {
-                  const activeCustom = config.customPicrewLayers?.[customSlot];
-                  return (
-                    <div className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/60 p-4 space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <h3 className="text-xs font-semibold text-[var(--cg-ink)]">
-                            Camadas Neutras Personalizadas (Picrew / PNG)
-                          </h3>
-                          <p className="text-[11px] text-[var(--cg-ink-muted)]">
-                            Importe assets em tons neutros/cinza transparente para recolorir livremente na Roda de Cor.
-                          </p>
-                        </div>
-                        <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white text-[11px] font-medium cursor-pointer hover:brightness-110">
-                          <Upload className="w-3.5 h-3.5" />
-                          <span>Importar PNG/WebP</span>
-                          <input
-                            type="file"
-                            accept="image/png,image/webp,image/*"
-                            className="hidden"
-                            onChange={(e) => {
-                              handleUploadNeutralLayer(customSlot, e.target.files?.[0] || null);
-                              e.target.value = '';
-                            }}
-                          />
-                        </label>
-                      </div>
-
-                      <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-                        {CUSTOM_NEUTRAL_SLOTS.map((slot) => {
-                          const hasAsset = Boolean(config.customPicrewLayers?.[slot.id]?.dataUrl);
-                          const isSelected = customSlot === slot.id;
-                          return (
-                            <button
-                              key={slot.id}
-                              type="button"
-                              onClick={() => setCustomSlot(slot.id)}
-                              className={`relative px-2 py-1.5 rounded-lg border text-[11px] font-medium transition-colors ${
-                                isSelected
-                                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                                  : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                              }`}
-                            >
-                              <span>{slot.label}</span>
-                              {hasAsset && (
-                                <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      {activeCustom?.dataUrl ? (
-                        <div className="space-y-3 pt-1">
-                          <div className="flex items-center justify-between gap-2 text-[11px]">
-                            <span className="text-[var(--cg-ink)] font-medium truncate">
-                              {activeCustom.name || `Camada ${customSlot}`}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const next = { ...(config.customPicrewLayers || {}) };
-                                delete next[customSlot];
-                                patch({ customPicrewLayers: next });
-                              }}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-rose-500/40 text-rose-400 hover:bg-rose-500/10"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                              <span>Remover</span>
-                            </button>
-                          </div>
-
-                          <ColorWheelPicker
-                            label={`Recolorir (${CUSTOM_NEUTRAL_SLOTS.find((s) => s.id === customSlot)?.label})`}
-                            value={activeCustom.tintColor || '#94a3b8'}
-                            onChange={(hex) =>
-                              patch({
-                                customPicrewLayers: {
-                                  ...(config.customPicrewLayers || {}),
-                                  [customSlot]: { ...activeCustom, tintColor: hex },
-                                },
-                              })
-                            }
-                          />
-
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                            <SliderField
-                              label="Opacidade"
-                              value={activeCustom.opacity ?? 1}
-                              min={0.1}
-                              max={1}
-                              step={0.05}
-                              format={(v) => `${Math.round(v * 100)}%`}
-                              onChange={(v) =>
-                                patch({
-                                  customPicrewLayers: {
-                                    ...(config.customPicrewLayers || {}),
-                                    [customSlot]: { ...activeCustom, opacity: v },
-                                  },
-                                })
-                              }
-                            />
-                            <SliderField
-                              label="Escala"
-                              value={activeCustom.scale ?? 1}
-                              min={0.5}
-                              max={1.6}
-                              step={0.02}
-                              format={(v) => `${Math.round(v * 100)}%`}
-                              onChange={(v) =>
-                                patch({
-                                  customPicrewLayers: {
-                                    ...(config.customPicrewLayers || {}),
-                                    [customSlot]: { ...activeCustom, scale: v },
-                                  },
-                                })
-                              }
-                            />
-                            <SliderField
-                              label="Posição Y"
-                              value={activeCustom.offsetY ?? 0}
-                              min={-60}
-                              max={60}
-                              step={1}
-                              format={(v) => `${v}px`}
-                              onChange={(v) =>
-                                patch({
-                                  customPicrewLayers: {
-                                    ...(config.customPicrewLayers || {}),
-                                    [customSlot]: { ...activeCustom, offsetY: v },
-                                  },
-                                })
-                              }
-                            />
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="text-[11px] text-[var(--cg-ink-muted)] py-2 border border-dashed border-[var(--cg-border)] rounded-lg text-center">
-                          Nenhuma camada neutra em &ldquo;{CUSTOM_NEUTRAL_SLOTS.find((s) => s.id === customSlot)?.label}&rdquo;. Envie um PNG/WebP transparente para recolorir aqui.
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
-              </section>
-            );
-          })()}
 
           {tab === 'presets' && (
             <section className="space-y-5">
@@ -2674,161 +2896,7 @@ export function CharacterStudioView({
             </section>
           )}
         </div>
-
-        {/* Collapsible Layer Fine-Tuning Panel (layerTransforms) accessible from any tab */}
-        {tab !== 'camadas' && (() => {
-          const cur = config.layerTransforms?.[activeLayerTarget] || {};
-          const hasAnyTransform = Object.values(config.layerTransforms || {}).some(
-            (t) =>
-              (t?.dx ?? 0) !== 0 ||
-              (t?.dy ?? 0) !== 0 ||
-              (t?.scale ?? 1) !== 1 ||
-              (t?.rotate ?? 0) !== 0 ||
-              (t?.skewX ?? 0) !== 0 ||
-              Boolean(t?.mirror)
-          );
-          return (
-            <div className="border-t border-[var(--cg-border)] bg-[var(--cg-surface)] shrink-0">
-              <button
-                type="button"
-                onClick={() => setFineTuneOpen((v) => !v)}
-                aria-expanded={fineTuneOpen}
-                className="w-full px-4 py-2 flex items-center justify-between text-xs font-medium text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] transition-colors"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--cg-accent-text)]" />
-                  <span>Ajuste Fino (Camadas)</span>
-                  {hasAnyTransform && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--cg-accent)]" />
-                  )}
-                </span>
-                {fineTuneOpen ? (
-                  <ChevronDown className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
-                ) : (
-                  <ChevronUp className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
-                )}
-              </button>
-
-              {fineTuneOpen && (
-                <div className="px-4 pb-3 pt-1 space-y-2.5 border-t border-[var(--cg-border)]/60 max-h-60 overflow-y-auto">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex flex-wrap gap-1">
-                      {LAYER_TRANSFORM_TARGETS.map((layer) => {
-                        const active = activeLayerTarget === layer.id;
-                        return (
-                          <button
-                            key={layer.id}
-                            type="button"
-                            onClick={() => setActiveLayerTarget(layer.id)}
-                            className={`px-2 py-1 rounded-md border text-[10px] font-medium transition-colors ${
-                              active
-                                ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                                : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                            }`}
-                          >
-                            {layer.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => resetLayerTransform(activeLayerTarget)}
-                        className="px-2 py-1 rounded-md border border-[var(--cg-border)] text-[10px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-                      >
-                        Zerar
-                      </button>
-                      {hasAnyTransform && (
-                        <button
-                          type="button"
-                          onClick={resetAllLayerTransforms}
-                          className="px-2 py-1 rounded-md border border-[var(--cg-border)] text-[10px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-                        >
-                          Todas
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                    <SliderField
-                      label="X"
-                      value={cur.dx ?? 0}
-                      min={-40}
-                      max={40}
-                      step={1}
-                      format={(v) => `${v > 0 ? '+' : ''}${v}`}
-                      onChange={(v) => patchLayerTransform(activeLayerTarget, { dx: v })}
-                    />
-                    <SliderField
-                      label="Y"
-                      value={cur.dy ?? 0}
-                      min={-40}
-                      max={40}
-                      step={1}
-                      format={(v) => `${v > 0 ? '+' : ''}${v}`}
-                      onChange={(v) => patchLayerTransform(activeLayerTarget, { dy: v })}
-                    />
-                    <SliderField
-                      label="Escala"
-                      value={cur.scale ?? 1}
-                      min={0.5}
-                      max={1.6}
-                      step={0.02}
-                      format={(v) => `${Math.round(v * 100)}%`}
-                      onChange={(v) => patchLayerTransform(activeLayerTarget, { scale: v })}
-                    />
-                    <SliderField
-                      label="Giro"
-                      value={cur.rotate ?? 0}
-                      min={-45}
-                      max={45}
-                      step={1}
-                      format={(v) => `${v}°`}
-                      onChange={(v) => patchLayerTransform(activeLayerTarget, { rotate: v })}
-                    />
-                    <SliderField
-                      label="Inclinar"
-                      value={cur.skewX ?? 0}
-                      min={-30}
-                      max={30}
-                      step={1}
-                      format={(v) => `${v}°`}
-                      onChange={(v) => patchLayerTransform(activeLayerTarget, { skewX: v })}
-                    />
-                    <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[10px] text-[var(--cg-ink)] cursor-pointer self-end">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(cur.mirror)}
-                        onChange={(e) =>
-                          patchLayerTransform(activeLayerTarget, { mirror: e.target.checked })
-                        }
-                        className="accent-[var(--cg-accent)]"
-                      />
-                      <span>Espelhar</span>
-                    </label>
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })()}
       </div>
-
-      {stageOpen && (
-        <CharacterStudioStageModal
-          currentName={name}
-          currentConfig={config}
-          avatars={avatars}
-          onImportCode={(importedName, importedCfg) => {
-            setName(importedName);
-            commitConfig(importedCfg);
-          }}
-          onClose={() => setStageOpen(false)}
-          onNotify={onNotify}
-        />
-      )}
     </div>
   );
 }
@@ -2919,29 +2987,86 @@ function OptionThumbSvg({
         </g>
       ) : kind === 'hairBack' || kind === 'hairFront' ? (
         <g stroke={ink} strokeWidth={sw} strokeLinejoin="round" strokeLinecap="round">
-          <circle cx="24" cy="26" r="12" fill={skin} />
+          <circle cx="24" cy="26" r="11.5" fill={skin} />
           {kind === 'hairBack' ? (
+            id === 'bantu_knots' ? (
+              <g fill={hair}>
+                <circle cx="14" cy="14" r="5" />
+                <circle cx="24" cy="10" r="5" />
+                <circle cx="34" cy="14" r="5" />
+                <circle cx="10" cy="23" r="4.2" />
+                <circle cx="38" cy="23" r="4.2" />
+              </g>
+            ) : id === 'afro_puff' ? (
+              <g fill={hair}>
+                <circle cx="13" cy="13" r="7.5" />
+                <circle cx="35" cy="13" r="7.5" />
+                <path d="M13,22 C13,12 35,12 35,22" fill={hair} />
+              </g>
+            ) : id === 'high_top_fade' ? (
+              <path d="M12,24 L13,8 L35,8 L36,24 C34,17 14,17 12,24 Z" fill={hair} />
+            ) : id.includes('afro') || id === 'sponge_twists' ? (
+              <path
+                d="M11,28 C5,24 5,15 11,11 C13,5 21,4 24,7 C27,4 35,5 37,11 C43,15 43,24 37,28 C37,20 33,15 24,15 C15,15 11,20 11,28 Z"
+                fill={hair}
+              />
+            ) : id.includes('dread') || id.includes('locs') || id.includes('braid') || id.includes('tranca') || id.includes('twist') || id.includes('nago') ? (
+              <g fill={hair}>
+                <path d="M11,22 C11,9 37,9 37,22 L39,40 L34,40 L33,24 L15,24 L14,40 L9,40 Z" />
+                <line x1="12" y1="22" x2="11" y2="39" stroke={ink} strokeWidth="1.3" />
+                <line x1="36" y1="22" x2="37" y2="39" stroke={ink} strokeWidth="1.3" />
+              </g>
+            ) : id === 'taper_fade' || id === 'waves_360' || id === 'raspado' ? (
+              <path d="M12.5,24 C12.5,11 35.5,11 35.5,24 C32,17 16,17 12.5,24 Z" fill={hair} />
+            ) : id.includes('cacheado') || id.includes('cachos') ? (
+              <path
+                d="M10,20 C8,10 18,6 24,8 C30,6 40,10 38,20 C42,26 41,36 35,39 L13,39 C7,36 6,26 10,20 Z"
+                fill={hair}
+              />
+            ) : id.includes('longo') || id.includes('ondulado') ? (
+              <path d="M10,20 C10,7 38,7 38,20 L40,42 L8,42 Z" fill={hair} />
+            ) : id.includes('rabo') || id.includes('maria') || id.includes('coque') ? (
+              <path
+                d="M12,22 C12,9 36,9 36,22 C42,24 44,34 38,38 L10,38 C4,34 6,24 12,22 Z"
+                fill={hair}
+              />
+            ) : (
+              <path
+                d="M11,22 C11,8 37,8 37,22 C37,30 33,34 24,34 C15,34 11,30 11,22 Z"
+                fill={hair}
+              />
+            )
+          ) : id === 'baby_hair' ? (
+            <g fill="none" stroke={hair} strokeWidth="2.2">
+              <path d="M13,22 C14,13 34,13 35,22" />
+              <path d="M15,19 C17,22 20,21 21,18.5 M33,19 C31,22 28,21 27,18.5" strokeWidth="1.6" />
+            </g>
+          ) : id.includes('afro') || id === 'sponge_frente' ? (
             <path
-              d={
-                id.includes('longo') || id.includes('ondulado') || id.includes('tranca')
-                  ? 'M10,20 C10,7 38,7 38,20 L40,42 L8,42 Z'
-                  : id.includes('rabo') || id.includes('maria') || id.includes('coque')
-                    ? 'M12,22 C12,9 36,9 36,22 C42,24 44,34 38,38 L10,38 C4,34 6,24 12,22 Z'
-                    : 'M11,22 C11,8 37,8 37,22 C37,30 33,34 24,34 C15,34 11,30 11,22 Z'
-              }
+              d="M11,22 C9,14 14,8 20,9 C24,6 28,9 31,9 C36,9 39,15 37,22 C33,18 28,18 24,19 C20,18 15,18 11,22 Z"
               fill={hair}
             />
+          ) : id.includes('nago') || id.includes('fulani') || id.includes('braid') || id.includes('dread') || id.includes('twist') ? (
+            <g fill={hair}>
+              <path d="M12,21 C12,10 36,10 36,21 C32,16 16,16 12,21 Z" />
+              <path d="M15,17 L14,29 M20,15 L20,27 M28,15 L28,27 M33,17 L34,29" stroke={ink} strokeWidth="1.8" />
+            </g>
+          ) : id.includes('cachos') ? (
+            <path
+              d="M11,24 C11,10 37,10 37,24 C34,27 30,24 28,22 C26,26 22,26 20,22 C18,24 14,27 11,24 Z"
+              fill={hair}
+            />
+          ) : id.includes('cortina') || id.includes('meio') ? (
+            <path
+              d="M11,26 C11,10 37,10 37,26 C33,22 28,18 24,14 C20,18 15,22 11,26 Z"
+              fill={hair}
+            />
+          ) : id.includes('reta') || id.includes('curta') || id.includes('hime') ? (
+            <path d="M12,22 C12,10 36,10 36,22 Q24,23.5 12,22 Z" fill={hair} />
+          ) : id.includes('lateral') || id.includes('varrida') || id.includes('emo') ? (
+            <path d="M12,24 C12,10 36,10 36,22 C28,18 20,21 12,24 Z" fill={hair} />
           ) : (
-            <path
-              d={
-                id.includes('reta')
-                  ? 'M12,22 C12,9 36,9 36,22 L12,22 Z'
-                  : id.includes('lateral') || id.includes('espetad')
-                    ? 'M12,24 C12,9 36,9 36,22 L28,18 L24,25 L18,19 Z'
-                    : 'M12,23 C12,9 36,9 36,23 Q28,16 24,22 Q20,16 12,23 Z'
-              }
-              fill={hair}
-            />
+            <path d="M12,23 C12,10 36,10 36,23 C31,19 27,20 24,23 C21,20 17,19 12,23 Z" fill={hair} />
           )}
         </g>
       ) : kind === 'eyes' ? (
@@ -3039,6 +3164,8 @@ function OptionSection({
   rightSlot,
   thumbKind,
   previewColors,
+  isHidden,
+  onToggleHidden,
 }: {
   title: string;
   options: AvatarOption[];
@@ -3048,6 +3175,8 @@ function OptionSection({
   rightSlot?: React.ReactNode;
   thumbKind?: ThumbKind;
   previewColors?: ThumbColors;
+  isHidden?: boolean;
+  onToggleHidden?: () => void;
 }) {
   const gridCls =
     columns === 5
@@ -3060,10 +3189,32 @@ function OptionSection({
   return (
     <section className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs font-medium text-[var(--cg-ink-muted)]">{title}</h3>
+        <div className="flex items-center gap-1.5 min-w-0">
+          <h3 className="text-xs font-medium text-[var(--cg-ink-muted)] truncate">{title}</h3>
+          {onToggleHidden && (
+            <AccessibleTooltip
+              content={isHidden ? `Mostrar ${title}` : `Esconder ${title}`}
+              side="top"
+            >
+              <button
+                type="button"
+                onClick={onToggleHidden}
+                aria-label={isHidden ? `Mostrar ${title}` : `Esconder ${title}`}
+                aria-pressed={Boolean(isHidden)}
+                className={`inline-flex items-center justify-center w-5 h-5 rounded-md border transition-colors shrink-0 ${
+                  isHidden
+                    ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
+                    : 'border-transparent text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
+                }`}
+              >
+                {isHidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              </button>
+            </AccessibleTooltip>
+          )}
+        </div>
         {rightSlot}
       </div>
-      <div className={`grid ${gridCls} gap-1.5`}>
+      <div className={`grid ${gridCls} gap-1.5 transition-opacity ${isHidden ? 'opacity-50' : ''}`}>
         {options.map((opt) => {
           const active = opt.id === value;
           return (
@@ -3085,6 +3236,243 @@ function OptionSection({
             </button>
           );
         })}
+      </div>
+    </section>
+  );
+}
+
+function HairOrganizedPicker({
+  title,
+  options,
+  value,
+  onChange,
+  thumbKind,
+  previewColors,
+  typeFilter,
+  onTypeFilterChange,
+  lengthFilter,
+  onLengthFilterChange,
+  isHidden,
+  onToggleHidden,
+}: {
+  title: string;
+  options: AvatarOption[];
+  value: string;
+  onChange: (id: string) => void;
+  thumbKind?: ThumbKind;
+  previewColors?: ThumbColors;
+  typeFilter: HairTypeCategory | 'todos';
+  onTypeFilterChange: (v: HairTypeCategory | 'todos') => void;
+  lengthFilter: HairLengthCategory | 'todos';
+  onLengthFilterChange: (v: HairLengthCategory | 'todos') => void;
+  isHidden?: boolean;
+  onToggleHidden?: () => void;
+}) {
+  const noneOpt = options.find((o) => o.id === 'nenhum');
+  const presentTypes = useMemo(() => {
+    const set = new Set<HairTypeCategory>();
+    for (const o of options) {
+      if (o.hairType) set.add(o.hairType);
+    }
+    return HAIR_TYPE_FILTERS.filter(
+      (f): f is { id: HairTypeCategory; label: string } => f.id !== 'todos' && set.has(f.id)
+    );
+  }, [options]);
+
+  const presentLengths = useMemo(() => {
+    const set = new Set<HairLengthCategory>();
+    for (const o of options) {
+      if (o.hairLength) set.add(o.hairLength);
+    }
+    return HAIR_LENGTH_FILTERS.filter(
+      (f): f is { id: HairLengthCategory; label: string } => f.id !== 'todos' && set.has(f.id)
+    );
+  }, [options]);
+
+  const effectiveType =
+    typeFilter !== 'todos' && !presentTypes.some((t) => t.id === typeFilter)
+      ? 'todos'
+      : typeFilter;
+  const effectiveLength =
+    lengthFilter !== 'todos' && !presentLengths.some((l) => l.id === lengthFilter)
+      ? 'todos'
+      : lengthFilter;
+
+  const { groups } = useMemo(
+    () => filterAndGroupHairOptions(options, effectiveType, effectiveLength),
+    [options, effectiveType, effectiveLength]
+  );
+
+  return (
+    <section className="space-y-3">
+      {/* Header with Eye visibility toggle + quick None button */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <h3 className="text-xs font-medium text-[var(--cg-ink-muted)] truncate">{title}</h3>
+          {onToggleHidden && (
+            <AccessibleTooltip
+              content={isHidden ? `Mostrar ${title}` : `Esconder ${title}`}
+              side="top"
+            >
+              <button
+                type="button"
+                onClick={onToggleHidden}
+                aria-label={isHidden ? `Mostrar ${title}` : `Esconder ${title}`}
+                aria-pressed={Boolean(isHidden)}
+                className={`inline-flex items-center justify-center w-5 h-5 rounded-md border transition-colors shrink-0 ${
+                  isHidden
+                    ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
+                    : 'border-transparent text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
+                }`}
+              >
+                {isHidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              </button>
+            </AccessibleTooltip>
+          )}
+        </div>
+        {noneOpt && (
+          <button
+            type="button"
+            onClick={() => onChange(noneOpt.id)}
+            className={`px-2 py-0.5 rounded-md border text-[10px] font-medium transition-colors shrink-0 ${
+              value === noneOpt.id
+                ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                : 'border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+            }`}
+          >
+            {noneOpt.label}
+          </button>
+        )}
+      </div>
+
+      {/* Type & Length Filters */}
+      <div className="space-y-1.5">
+        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filtrar por tipo de cabelo">
+          <button
+            type="button"
+            onClick={() => onTypeFilterChange('todos')}
+            aria-pressed={effectiveType === 'todos'}
+            className={`px-2 py-0.5 rounded-md border text-[10px] font-medium transition-colors ${
+              effectiveType === 'todos'
+                ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+            }`}
+          >
+            Todos
+          </button>
+          {presentTypes.map((tf) => {
+            const active = effectiveType === tf.id;
+            return (
+              <button
+                key={tf.id}
+                type="button"
+                onClick={() => onTypeFilterChange(active ? 'todos' : tf.id)}
+                aria-pressed={active}
+                className={`px-2 py-0.5 rounded-md border text-[10px] font-medium transition-colors ${
+                  active
+                    ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                    : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                {tf.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {presentLengths.length > 1 && (
+          <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filtrar por comprimento">
+            <span className="text-[10px] text-[var(--cg-ink-muted)] mr-0.5">Comprimento:</span>
+            <button
+              type="button"
+              onClick={() => onLengthFilterChange('todos')}
+              aria-pressed={effectiveLength === 'todos'}
+              className={`px-2 py-0.5 rounded-md border text-[10px] font-medium transition-colors ${
+                effectiveLength === 'todos'
+                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                  : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+              }`}
+            >
+              Todos
+            </button>
+            {presentLengths.map((lf) => {
+              const active = effectiveLength === lf.id;
+              return (
+                <button
+                  key={lf.id}
+                  type="button"
+                  onClick={() => onLengthFilterChange(active ? 'todos' : lf.id)}
+                  aria-pressed={active}
+                  className={`px-2 py-0.5 rounded-md border text-[10px] font-medium transition-colors ${
+                    active
+                      ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                      : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  }`}
+                >
+                  {lf.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Grouped Hair Options (ordered Short -> Medium -> Long inside each type) */}
+      <div className={`space-y-3 transition-opacity ${isHidden ? 'opacity-50' : ''}`}>
+        {groups.length === 0 ? (
+          <div className="py-4 text-center text-[11px] text-[var(--cg-ink-muted)] border border-dashed border-[var(--cg-border)] rounded-lg">
+            Nenhum estilo com esse filtro.{' '}
+            <button
+              type="button"
+              onClick={() => {
+                onTypeFilterChange('todos');
+                onLengthFilterChange('todos');
+              }}
+              className="text-[var(--cg-accent-text)] hover:underline"
+            >
+              Limpar filtros
+            </button>
+          </div>
+        ) : (
+          groups.map((grp) => (
+            <div key={grp.typeId} className="space-y-1.5">
+              <h4 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                {grp.label}
+              </h4>
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
+                {grp.options.map((opt) => {
+                  const active = opt.id === value;
+                  const lenTag =
+                    opt.hairLength === 'curto'
+                      ? 'Curto'
+                      : opt.hairLength === 'medio'
+                        ? 'Médio'
+                        : opt.hairLength === 'longo'
+                          ? 'Longo'
+                          : '';
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => onChange(opt.id)}
+                      className={`px-2 py-1.5 rounded-lg border text-[11px] truncate text-center transition-colors ${
+                        active
+                          ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                          : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-ink-muted)]'
+                      }`}
+                      title={lenTag ? `${opt.label} (${lenTag})` : opt.label}
+                    >
+                      {thumbKind && previewColors && (
+                        <OptionThumbSvg kind={thumbKind} id={opt.id} colors={previewColors} />
+                      )}
+                      <span className="block truncate">{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))
+        )}
       </div>
     </section>
   );

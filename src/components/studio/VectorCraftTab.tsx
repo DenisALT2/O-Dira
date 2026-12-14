@@ -1,5 +1,6 @@
 import { useTouchPinchPan } from '../../hooks/useTouchPinchPan';
-import { CollapsibleInspectorPanel } from '../ui';
+import { AccessibleTooltip, ChromaticTrianglePicker, CollapsibleInspectorPanel } from '../ui';
+import { ReferenceImagePopup } from '../visual/ReferenceImagePopup';
 import {
   useCallback,
   useEffect,
@@ -42,6 +43,7 @@ import {
   MousePointer2,
   PenLine,
   PenTool,
+  PictureInPicture2,
   Redo2,
   RotateCcw,
   SlidersHorizontal,
@@ -52,11 +54,17 @@ import {
   Type,
   Undo2,
   Unlock,
+  Upload,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import {
+  adjustHexLightness,
+  resolveKritaVectorShortcut,
+} from '../../utils/kritaShortcuts';
 import type {
+  GalleryMediaItem,
   StudioProject,
   StudioVectorKind,
   StudioVectorShape,
@@ -91,6 +99,7 @@ interface VectorCraftTabProps {
   project: StudioProject;
   onUpdate: (patch: Partial<StudioProject>) => void;
   onNotify: (msg: string) => void;
+  galleryItems?: GalleryMediaItem[];
 }
 
 type VTool = 'select' | 'pan' | 'pen' | 'freehand' | Exclude<StudioVectorKind, 'path'>;
@@ -304,7 +313,7 @@ function performBooleanOperation(
   return recomputePathBounds(result, simplified);
 }
 
-export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabProps) {
+export function VectorCraftTab({ project, onUpdate, onNotify, galleryItems = [] }: VectorCraftTabProps) {
   const { openMenu } = useContextMenu();
   const [tool, setTool] = useState<VTool>('select');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -319,6 +328,9 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
   const [snapGuides, setSnapGuides] = useState<SnapGuide[]>([]);
   const [showGrid, setShowGrid] = useState(false);
   const [snapEnabled, setSnapEnabled] = useState(true);
+  const [symmetryX, setSymmetryX] = useState(false);
+  const [refPopupOpen, setRefPopupOpen] = useState(false);
+  const svgImportRef = useRef<HTMLInputElement>(null);
   const [alignRelativeTo, setAlignRelativeTo] = useState<'selection' | 'canvas'>('selection');
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -761,7 +773,7 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
         redo();
         return;
       }
-      if (mod && key === 'a') {
+      if (mod && key === 'a' && !e.shiftKey) {
         e.preventDefault();
         setSelectedIds(shapesRef.current.filter((s) => s.visible !== false && !s.locked).map((s) => s.id));
         return;
@@ -847,20 +859,53 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
         );
         return;
       }
-      if (!mod && !e.altKey) {
-        if (key === 'v') setTool('select');
-        else if (key === 'h') setTool('pan');
-        else if (key === 'r') setTool('rect');
-        else if (key === 'o') setTool('ellipse');
-        else if (key === 's') setTool('star');
-        else if (key === 'g') setTool('polygon');
-        else if (key === 'l') setTool('line');
-        else if (key === 'n') setTool('pen');
-        else if (key === 'p') setTool('freehand');
-        else if (key === 't') setTool('text');
-        else if (key === '0') {
-          setZoom(1);
-          setPan({ x: 0, y: 0 });
+
+      const kritaAction = resolveKritaVectorShortcut({
+        key: e.key,
+        code: e.code,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        shiftKey: e.shiftKey,
+        altKey: e.altKey,
+        targetTagName: tag,
+        targetIsContentEditable: (e.target as HTMLElement)?.isContentEditable,
+      });
+      if (kritaAction) {
+        e.preventDefault();
+        switch (kritaAction.type) {
+          case 'tool':
+            setTool(kritaAction.tool);
+            if (kritaAction.tool !== 'select') setEditingPathId(null);
+            break;
+          case 'toggleSymmetry':
+            setSymmetryX((v) => !v);
+            break;
+          case 'toggleGrid':
+            setShowGrid((v) => !v);
+            break;
+          case 'toggleRef':
+            setRefPopupOpen((v) => !v);
+            break;
+          case 'deselect':
+            setSelectedIds([]);
+            setEditingPathId(null);
+            break;
+          case 'colorValue':
+            setActiveColor((c) => adjustHexLightness(c, kritaAction.delta));
+            break;
+          case 'zoom':
+            if (kritaAction.mode === 'in') {
+              setZoom((z) => Math.min(5, Number((z * 1.15).toFixed(3))));
+            } else if (kritaAction.mode === 'out') {
+              setZoom((z) => Math.max(0.25, Number((z / 1.15).toFixed(3))));
+            } else if (kritaAction.mode === '100') {
+              setZoom(1);
+              setPan({ x: 0, y: 0 });
+            } else {
+              setZoom(1);
+              setPan({ x: 0, y: 0 });
+            }
+            break;
         }
       }
     };
@@ -1363,6 +1408,205 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
     }
   };
 
+  const mirrorShapeAcrossCenter = useCallback(
+    (s: StudioVectorShape): StudioVectorShape => {
+      const mirroredBase: StudioVectorShape = {
+        ...s,
+        id: generateId('vec'),
+        name: `${s.name} (Esp.)`,
+        x: Math.round(project.width - (s.x + s.width)),
+        rotation: s.rotation ? -s.rotation : 0,
+        points: s.points
+          ? s.points.map((p) => ({ x: Math.round(project.width - p.x), y: p.y }))
+          : undefined,
+      };
+      if (mirroredBase.kind === 'path' && mirroredBase.points) {
+        return recomputePathBounds(mirroredBase, mirroredBase.points);
+      }
+      if (mirroredBase.kind === 'line') {
+        return {
+          ...mirroredBase,
+          x: Math.round(project.width - s.x),
+          width: -s.width,
+        };
+      }
+      return mirroredBase;
+    },
+    [project.width]
+  );
+
+  const handleImportSvgFile = useCallback(
+    async (file: File) => {
+      try {
+        const text = await file.text();
+        const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+        const root = doc.querySelector('svg');
+        if (!root) {
+          onNotify('SVG inválido.');
+          return;
+        }
+        const vb = (root.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
+        const srcW = vb.length === 4 && vb[2] > 0 ? vb[2] : Number(root.getAttribute('width')) || project.width;
+        const srcH = vb.length === 4 && vb[3] > 0 ? vb[3] : Number(root.getAttribute('height')) || project.height;
+        const vbX = vb.length === 4 && Number.isFinite(vb[0]) ? vb[0] : 0;
+        const vbY = vb.length === 4 && Number.isFinite(vb[1]) ? vb[1] : 0;
+        const scale = Math.min((project.width * 0.85) / Math.max(1, srcW), (project.height * 0.85) / Math.max(1, srcH));
+        const offX = (project.width - srcW * scale) / 2;
+        const offY = (project.height - srcH * scale) / 2;
+        const mapX = (v: number) => Math.round((v - vbX) * scale + offX);
+        const mapY = (v: number) => Math.round((v - vbY) * scale + offY);
+
+        const imported: StudioVectorShape[] = [];
+        const nodes = root.querySelectorAll('rect, ellipse, circle, line, polygon, polyline, text');
+        nodes.forEach((el, idx) => {
+          const tag = el.tagName.toLowerCase();
+          const fillAttr = el.getAttribute('fill') || '#3B82F6';
+          const strokeAttr = el.getAttribute('stroke') || 'none';
+          const sw = Math.max(0, Math.round((Number(el.getAttribute('stroke-width')) || (strokeAttr !== 'none' ? 2 : 0)) * scale));
+          const op = Number(el.getAttribute('opacity') || 1);
+          if (tag === 'rect') {
+            const x = Number(el.getAttribute('x')) || 0;
+            const y = Number(el.getAttribute('y')) || 0;
+            const w = Number(el.getAttribute('width')) || 0;
+            const h = Number(el.getAttribute('height')) || 0;
+            if (w <= 0 || h <= 0) return;
+            imported.push({
+              id: generateId('vec'),
+              name: `Retângulo ${idx + 1}`,
+              kind: 'rect',
+              x: mapX(x),
+              y: mapY(y),
+              width: Math.max(4, Math.round(w * scale)),
+              height: Math.max(4, Math.round(h * scale)),
+              radius: Math.round((Number(el.getAttribute('rx')) || 0) * scale),
+              fill: fillAttr,
+              stroke: strokeAttr === 'none' ? '#FFFFFF' : strokeAttr,
+              strokeWidth: strokeAttr === 'none' ? 0 : sw,
+              opacity: Number.isFinite(op) ? op : 1,
+              rotation: 0,
+              visible: true,
+              locked: false,
+              dash: 'solid',
+            });
+          } else if (tag === 'circle' || tag === 'ellipse') {
+            const cx = Number(el.getAttribute('cx')) || 0;
+            const cy = Number(el.getAttribute('cy')) || 0;
+            const rx = tag === 'circle' ? Number(el.getAttribute('r')) || 0 : Number(el.getAttribute('rx')) || 0;
+            const ry = tag === 'circle' ? rx : Number(el.getAttribute('ry')) || 0;
+            if (rx <= 0 || ry <= 0) return;
+            imported.push({
+              id: generateId('vec'),
+              name: `Elipse ${idx + 1}`,
+              kind: 'ellipse',
+              x: mapX(cx - rx),
+              y: mapY(cy - ry),
+              width: Math.max(4, Math.round(rx * 2 * scale)),
+              height: Math.max(4, Math.round(ry * 2 * scale)),
+              fill: fillAttr,
+              stroke: strokeAttr === 'none' ? '#FFFFFF' : strokeAttr,
+              strokeWidth: strokeAttr === 'none' ? 0 : sw,
+              opacity: Number.isFinite(op) ? op : 1,
+              rotation: 0,
+              visible: true,
+              locked: false,
+              dash: 'solid',
+            });
+          } else if (tag === 'line') {
+            const x1 = Number(el.getAttribute('x1')) || 0;
+            const y1 = Number(el.getAttribute('y1')) || 0;
+            const x2 = Number(el.getAttribute('x2')) || 0;
+            const y2 = Number(el.getAttribute('y2')) || 0;
+            imported.push({
+              id: generateId('vec'),
+              name: `Linha ${idx + 1}`,
+              kind: 'line',
+              x: mapX(x1),
+              y: mapY(y1),
+              width: Math.round((x2 - x1) * scale),
+              height: Math.round((y2 - y1) * scale),
+              fill: 'none',
+              stroke: strokeAttr === 'none' ? '#FFFFFF' : strokeAttr,
+              strokeWidth: Math.max(2, sw || 4),
+              opacity: Number.isFinite(op) ? op : 1,
+              rotation: 0,
+              visible: true,
+              locked: false,
+              dash: 'solid',
+            });
+          } else if (tag === 'polygon' || tag === 'polyline') {
+            const raw = (el.getAttribute('points') || '').trim().split(/[\s,]+/).map(Number);
+            const pts: Array<{ x: number; y: number }> = [];
+            for (let i = 0; i + 1 < raw.length; i += 2) {
+              if (Number.isFinite(raw[i]) && Number.isFinite(raw[i + 1])) {
+                pts.push({ x: mapX(raw[i]), y: mapY(raw[i + 1]) });
+              }
+            }
+            if (pts.length >= 2) {
+              const base: StudioVectorShape = {
+                id: generateId('vec'),
+                name: `Caminho ${idx + 1}`,
+                kind: 'path',
+                x: 0,
+                y: 0,
+                width: 10,
+                height: 10,
+                fill: tag === 'polygon' ? fillAttr : 'none',
+                stroke: strokeAttr === 'none' ? '#FFFFFF' : strokeAttr,
+                strokeWidth: strokeAttr === 'none' ? 0 : sw,
+                opacity: Number.isFinite(op) ? op : 1,
+                rotation: 0,
+                visible: true,
+                locked: false,
+                smooth: false,
+                closed: tag === 'polygon',
+                dash: 'solid',
+                points: pts,
+              };
+              imported.push(recomputePathBounds(base, pts));
+            }
+          } else if (tag === 'text') {
+            const content = (el.textContent || '').trim();
+            if (!content) return;
+            const x = Number(el.getAttribute('x')) || 0;
+            const y = Number(el.getAttribute('y')) || 0;
+            const fs = Math.max(14, Math.round((Number(el.getAttribute('font-size')) || 32) * scale));
+            imported.push({
+              id: generateId('vec'),
+              name: content.slice(0, 18),
+              kind: 'text',
+              text: content,
+              fontSize: fs,
+              fontWeight: 700,
+              x: mapX(x),
+              y: Math.max(0, mapY(y) - fs),
+              width: Math.max(60, Math.round(content.length * fs * 0.6)),
+              height: Math.round(fs * 1.2),
+              fill: fillAttr === 'none' ? '#FFFFFF' : fillAttr,
+              stroke: 'none',
+              strokeWidth: 0,
+              opacity: Number.isFinite(op) ? op : 1,
+              rotation: 0,
+              visible: true,
+              locked: false,
+              dash: 'solid',
+            });
+          }
+        });
+
+        if (imported.length === 0) {
+          onNotify('Nenhuma forma geométrica compatível encontrada no SVG.');
+          return;
+        }
+        commitShapes([...shapesRef.current, ...imported]);
+        setSelectedIds(imported.map((s) => s.id));
+        onNotify(`${imported.length} formas importadas do SVG.`);
+      } catch {
+        onNotify('Não foi possível ler o arquivo SVG.');
+      }
+    },
+    [commitShapes, onNotify, project.height, project.width]
+  );
+
   const handleSvgPointerUp = () => {
     if (tool === 'freehand' && liveFreehand && liveFreehand.length > 1) {
       const simplified = simplifyPathPoints(liveFreehand, Math.max(4, project.width * 0.005));
@@ -1387,25 +1631,36 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
         points: simplified,
       };
       const created = recomputePathBounds(base, simplified);
-      commitShapes([...shapesRef.current, created]);
-      setSelectedIds([created.id]);
+      const nextAdded = symmetryX ? [created, mirrorShapeAcrossCenter(created)] : [created];
+      commitShapes([...shapesRef.current, ...nextAdded]);
+      setSelectedIds(nextAdded.map((s) => s.id));
     }
     setLiveFreehand(null);
 
     const drag = dragRef.current;
     if (drag?.mode === 'draw') {
+      let finalShapes = shapesRef.current;
       // Single click without drag -> expand to clean default size!
       if (!drag.moved) {
         const def = Math.round(Math.min(project.width, project.height) * 0.22);
         const w = drag.kind === 'text' ? Math.round(def * 1.4) : def;
         const h = drag.kind === 'line' ? 0 : drag.kind === 'text' ? Math.round(def * 0.34) : def;
-        updateShape(drag.id, {
+        const patch: Partial<StudioVectorShape> = {
           x: Math.round(drag.startX - w / 2),
           y: Math.round(drag.startY - h / 2),
           width: w,
           height: h,
           ...(drag.kind === 'text' ? { fontSize: Math.max(24, Math.round(def * 0.32)) } : {}),
-        });
+        };
+        finalShapes = finalShapes.map((s) => (s.id === drag.id ? { ...s, ...patch } : s));
+        onUpdate({ vectorShapes: finalShapes });
+      }
+      if (symmetryX) {
+        const createdShape = finalShapes.find((s) => s.id === drag.id);
+        if (createdShape) {
+          const mirrored = mirrorShapeAcrossCenter(createdShape);
+          onUpdate({ vectorShapes: [...finalShapes, mirrored] });
+        }
       }
       if (drag.kind === 'text') setEditingTextId(drag.id);
       setTool('select');
@@ -1441,9 +1696,9 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
     { id: 'ellipse', icon: Circle, title: 'Elipse (O)' },
     { id: 'star', icon: Star, title: 'Estrela (S)' },
     { id: 'polygon', icon: Hexagon, title: 'Polígono (G)' },
-    { id: 'line', icon: Minus, title: 'Linha (L)' },
-    { id: 'pen', icon: PenTool, title: 'Caneta de nós (N)' },
-    { id: 'freehand', icon: PenLine, title: 'Mão livre (P)' },
+    { id: 'line', icon: Minus, title: 'Linha (F)' },
+    { id: 'pen', icon: PenTool, title: 'Caneta Bézier (P)' },
+    { id: 'freehand', icon: PenLine, title: 'Mão livre (B)' },
     { id: 'text', icon: Type, title: 'Texto (T)' },
   ];
 
@@ -1574,64 +1829,91 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
         </div>
       ) : (
         <>
-          {/* Global Swatches */}
-          <div className="space-y-1.5">
+          {/* Cor & Paleta com Triângulo Cromático */}
+          <div className="space-y-2">
             <div className="flex items-center justify-between text-[11px] text-[var(--cg-ink-muted)]">
-              <span>Paleta</span>
+              <span className="font-medium text-[var(--cg-ink)]">Cor &amp; Paleta</span>
               <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdate({
-                      bgColor: project.bgColor === 'transparent' ? '#FFFFFF' : 'transparent',
-                    })
-                  }
-                  className={`px-1.5 py-0.5 rounded border text-[10px] ${
-                    project.bgColor === 'transparent'
-                      ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                      : 'border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-white'
-                  }`}
-                >
-                  {project.bgColor === 'transparent' ? 'Transp.' : 'Fundo'}
-                </button>
-                <label className="flex items-center gap-1 cursor-pointer" title="Cor de fundo">
-                  <input
-                    type="color"
-                    value={
-                      project.bgColor && project.bgColor !== 'transparent' && project.bgColor !== 'none'
-                        ? project.bgColor
-                        : '#FFFFFF'
+                <AccessibleTooltip content="Alternar fundo transparente ou sólido" side="top">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdate({
+                        bgColor: project.bgColor === 'transparent' ? '#FFFFFF' : 'transparent',
+                      })
                     }
-                    onChange={(e) => onUpdate({ bgColor: e.target.value })}
-                    className="w-5 h-4 bg-transparent border-0 cursor-pointer"
-                  />
-                </label>
+                    className={`px-1.5 py-0.5 rounded border text-[10px] ${
+                      project.bgColor === 'transparent'
+                        ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                        : 'border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-white'
+                    }`}
+                  >
+                    {project.bgColor === 'transparent' ? 'Transp.' : 'Fundo'}
+                  </button>
+                </AccessibleTooltip>
+                <AccessibleTooltip content="Cor de fundo do artboard" side="top">
+                  <label className="flex items-center gap-1 cursor-pointer">
+                    <input
+                      type="color"
+                      aria-label="Cor de fundo do artboard"
+                      value={
+                        project.bgColor && project.bgColor !== 'transparent' && project.bgColor !== 'none'
+                          ? project.bgColor
+                          : '#FFFFFF'
+                      }
+                      onChange={(e) => onUpdate({ bgColor: e.target.value })}
+                      className="w-5 h-4 bg-transparent border-0 cursor-pointer"
+                    />
+                  </label>
+                </AccessibleTooltip>
               </div>
             </div>
-            <div className="grid grid-cols-5 gap-2 w-fit">
+
+            <div className="flex justify-center py-1 rounded-xl bg-[#0B0F17] border border-[var(--cg-border)]">
+              <ChromaticTrianglePicker
+                color={activeColor}
+                size={156}
+                onChange={(hex) => {
+                  setActiveColor(hex);
+                  if (selectedIds.length > 0) {
+                    onUpdate({
+                      vectorShapes: shapesRef.current.map((s) => {
+                        if (!selectedIds.includes(s.id) || s.locked) return s;
+                        return s.kind === 'line' || (s.kind === 'path' && !s.closed)
+                          ? { ...s, stroke: hex }
+                          : { ...s, fill: hex };
+                      }),
+                    });
+                  }
+                }}
+              />
+            </div>
+
+            <div className="grid grid-cols-5 gap-2 w-fit mx-auto">
               {project.vectorSwatches.map((hex) => (
-                <button
-                  key={hex}
-                  type="button"
-                  onClick={() => {
-                    setActiveColor(hex);
-                    if (selectedIds.length > 0) {
-                      commitShapes(
-                        shapesRef.current.map((s) => {
-                          if (!selectedIds.includes(s.id) || s.locked) return s;
-                          return s.kind === 'line' || (s.kind === 'path' && !s.closed)
-                            ? { ...s, stroke: hex }
-                            : { ...s, fill: hex };
-                        })
-                      );
-                    }
-                  }}
-                  aria-label={`Cor ${hex}`}
-                  className={`w-6 h-6 rounded-full border-2 transition-transform ${
-                    activeColor === hex ? 'border-white scale-110' : 'border-white/15'
-                  }`}
-                  style={{ backgroundColor: hex }}
-                />
+                <AccessibleTooltip key={hex} content={`Cor ${hex.toUpperCase()}`} side="top">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveColor(hex);
+                      if (selectedIds.length > 0) {
+                        commitShapes(
+                          shapesRef.current.map((s) => {
+                            if (!selectedIds.includes(s.id) || s.locked) return s;
+                            return s.kind === 'line' || (s.kind === 'path' && !s.closed)
+                              ? { ...s, stroke: hex }
+                              : { ...s, fill: hex };
+                          })
+                        );
+                      }
+                    }}
+                    aria-label={`Cor ${hex}`}
+                    className={`w-6 h-6 rounded-full border-2 transition-transform ${
+                      activeColor.toLowerCase() === hex.toLowerCase() ? 'border-white scale-110' : 'border-white/15'
+                    }`}
+                    style={{ backgroundColor: hex }}
+                  />
+                </AccessibleTooltip>
               ))}
             </div>
           </div>
@@ -1674,44 +1956,46 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
                 {(
                   [
                     ['left', AlignStartVertical, 'Alinhar Esquerda'],
-                    ['centerX', AlignCenterVertical, 'Centro H'],
+                    ['centerX', AlignCenterVertical, 'Centralizar Horizontal'],
                     ['right', AlignEndVertical, 'Alinhar Direita'],
                     ['top', AlignStartHorizontal, 'Alinhar Topo'],
-                    ['centerY', AlignCenterHorizontal, 'Meio V'],
+                    ['centerY', AlignCenterHorizontal, 'Centralizar Vertical'],
                     ['bottom', AlignEndHorizontal, 'Alinhar Base'],
                   ] as Array<[AlignMode, typeof AlignStartVertical, string]>
                 ).map(([m, Icon, lbl]) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => applyAlign(m)}
-                    title={lbl}
-                    aria-label={lbl}
-                    className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.06]"
-                  >
-                    <Icon className="w-3.5 h-3.5" />
-                  </button>
+                  <AccessibleTooltip key={m} content={lbl} side="top">
+                    <button
+                      type="button"
+                      onClick={() => applyAlign(m)}
+                      aria-label={lbl}
+                      className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.06]"
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                    </button>
+                  </AccessibleTooltip>
                 ))}
                 {selectedShapes.length >= 3 && (
                   <>
-                    <button
-                      type="button"
-                      onClick={() => applyDistribute('x')}
-                      title="Distribuir horizontal"
-                      aria-label="Distribuir horizontal"
-                      className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.06]"
-                    >
-                      <AlignHorizontalDistributeCenter className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => applyDistribute('y')}
-                      title="Distribuir vertical"
-                      aria-label="Distribuir vertical"
-                      className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.06]"
-                    >
-                      <AlignVerticalDistributeCenter className="w-3.5 h-3.5" />
-                    </button>
+                    <AccessibleTooltip content="Distribuir horizontalmente" side="top">
+                      <button
+                        type="button"
+                        onClick={() => applyDistribute('x')}
+                        aria-label="Distribuir horizontal"
+                        className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.06]"
+                      >
+                        <AlignHorizontalDistributeCenter className="w-3.5 h-3.5" />
+                      </button>
+                    </AccessibleTooltip>
+                    <AccessibleTooltip content="Distribuir verticalmente" side="top">
+                      <button
+                        type="button"
+                        onClick={() => applyDistribute('y')}
+                        aria-label="Distribuir vertical"
+                        className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.06]"
+                      >
+                        <AlignVerticalDistributeCenter className="w-3.5 h-3.5" />
+                      </button>
+                    </AccessibleTooltip>
                   </>
                 )}
               </div>
@@ -1764,42 +2048,46 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
                   className="font-medium bg-transparent truncate min-w-0 flex-1 focus:outline-none focus:bg-[#0E1116] px-1 rounded"
                 />
                 <div className="flex items-center gap-0.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => reorderStep(selected.id, 'up')}
-                    title="Trazer para frente (Ctrl+])"
-                    aria-label="Trazer para frente"
-                    className="p-1 text-[var(--cg-ink-muted)] hover:text-white"
-                  >
-                    <ArrowUp className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => reorderStep(selected.id, 'down')}
-                    title="Enviar para trás (Ctrl+[)"
-                    aria-label="Enviar para trás"
-                    className="p-1 text-[var(--cg-ink-muted)] hover:text-white"
-                  >
-                    <ArrowDown className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => duplicateIds(selectedIds)}
-                    title="Duplicar (Ctrl+D)"
-                    aria-label="Duplicar forma"
-                    className="p-1 text-[var(--cg-ink-muted)] hover:text-white"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => deleteSelected()}
-                    title="Excluir (Del)"
-                    aria-label="Excluir forma"
-                    className="p-1 text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  <AccessibleTooltip content="Trazer para frente (Ctrl+])" side="top">
+                    <button
+                      type="button"
+                      onClick={() => reorderStep(selected.id, 'up')}
+                      aria-label="Trazer para frente"
+                      className="p-1 text-[var(--cg-ink-muted)] hover:text-white"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                  </AccessibleTooltip>
+                  <AccessibleTooltip content="Enviar para trás (Ctrl+[)" side="top">
+                    <button
+                      type="button"
+                      onClick={() => reorderStep(selected.id, 'down')}
+                      aria-label="Enviar para trás"
+                      className="p-1 text-[var(--cg-ink-muted)] hover:text-white"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+                  </AccessibleTooltip>
+                  <AccessibleTooltip content="Duplicar forma (Ctrl+D)" side="top">
+                    <button
+                      type="button"
+                      onClick={() => duplicateIds(selectedIds)}
+                      aria-label="Duplicar forma"
+                      className="p-1 text-[var(--cg-ink-muted)] hover:text-white"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                  </AccessibleTooltip>
+                  <AccessibleTooltip content="Excluir forma (Del)" side="top">
+                    <button
+                      type="button"
+                      onClick={() => deleteSelected()}
+                      aria-label="Excluir forma"
+                      className="p-1 text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </AccessibleTooltip>
                 </div>
               </div>
 
@@ -2233,107 +2521,168 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
         {/* Top floating vector tool dock */}
         <div className="z-10 flex items-center gap-0.5 p-1 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-border)] shadow-lg overflow-x-auto max-w-full">
           {TOOLS.map(({ id, icon: Icon, title }) => (
-            <button
-              key={id}
-              type="button"
-              title={title}
-              aria-label={title}
-              onClick={() => {
-                if (tool === 'pen' && penPoints.length >= 2 && id !== 'pen') {
-                  finishPenPath(false);
-                }
-                setTool(id);
-                if (id !== 'select') setEditingPathId(null);
-              }}
-              onDoubleClick={() => {
-                if (id !== 'select' && id !== 'pan' && id !== 'pen' && id !== 'freehand') {
-                  addQuickShape(id);
-                }
-              }}
-              className={`p-2 rounded-lg transition-colors shrink-0 ${
-                tool === id
-                  ? 'bg-[var(--cg-accent)] text-white'
-                  : 'text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.05]'
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-            </button>
+            <AccessibleTooltip key={id} content={title} side="bottom">
+              <button
+                type="button"
+                aria-label={title}
+                onClick={() => {
+                  if (tool === 'pen' && penPoints.length >= 2 && id !== 'pen') {
+                    finishPenPath(false);
+                  }
+                  setTool(id);
+                  if (id !== 'select') setEditingPathId(null);
+                }}
+                onDoubleClick={() => {
+                  if (id !== 'select' && id !== 'pan' && id !== 'pen' && id !== 'freehand') {
+                    addQuickShape(id);
+                  }
+                }}
+                className={`p-2 rounded-lg transition-colors shrink-0 ${
+                  tool === id
+                    ? 'bg-[var(--cg-accent)] text-white'
+                    : 'text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.05]'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+              </button>
+            </AccessibleTooltip>
           ))}
 
           <div className="w-px h-5 bg-[var(--cg-border)] mx-0.5 shrink-0" />
 
-          <button
-            type="button"
-            disabled={history.length === 0}
-            onClick={undo}
-            title="Desfazer (Ctrl+Z)"
-            aria-label="Desfazer"
-            className="p-2 rounded-lg text-[var(--cg-ink-muted)] hover:text-white disabled:opacity-30 shrink-0"
-          >
-            <Undo2 className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            disabled={future.length === 0}
-            onClick={redo}
-            title="Refazer (Ctrl+Y / Ctrl+Shift+Z)"
-            aria-label="Refazer"
-            className="p-2 rounded-lg text-[var(--cg-ink-muted)] hover:text-white disabled:opacity-30 shrink-0"
-          >
-            <Redo2 className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setHistoryOpen((v) => !v)}
-            title="Histórico visual de ações"
-            className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-lg text-[10px] font-mono tabular-nums shrink-0 transition-colors ${
-              historyOpen
-                ? 'bg-[var(--cg-accent)] text-white'
-                : 'text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.05]'
-            }`}
-          >
-            <History className="w-3 h-3" />
-            <span>
-              {history.length + 1}/{history.length + future.length + 1}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowGrid((v) => !v)}
-            title="Grade"
-            aria-label="Alternar grade"
-            aria-pressed={showGrid}
-            className={`hidden sm:inline-flex p-2 rounded-lg shrink-0 ${
-              showGrid
-                ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                : 'text-[var(--cg-ink-muted)] hover:text-white'
-            }`}
-          >
-            <Grid3X3 className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setSnapEnabled((v) => !v)}
-            title="Alinhamento magnético"
-            aria-label="Alternar alinhamento magnético"
-            aria-pressed={snapEnabled}
-            className={`hidden sm:inline-flex p-2 rounded-lg shrink-0 ${
-              snapEnabled
-                ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                : 'text-[var(--cg-ink-muted)] hover:text-white'
-            }`}
-          >
-            <Magnet className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            title="Propriedades"
-            aria-label="Propriedades"
-            className="md:hidden p-2 rounded-lg text-[var(--cg-accent-text)] shrink-0"
-          >
-            <SlidersHorizontal className="w-4 h-4" />
-          </button>
+          <AccessibleTooltip content="Desfazer (Ctrl+Z)" side="bottom">
+            <button
+              type="button"
+              disabled={history.length === 0}
+              onClick={undo}
+              aria-label="Desfazer"
+              className="p-2 rounded-lg text-[var(--cg-ink-muted)] hover:text-white disabled:opacity-30 shrink-0"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Refazer (Ctrl+Shift+Z)" side="bottom">
+            <button
+              type="button"
+              disabled={future.length === 0}
+              onClick={redo}
+              aria-label="Refazer (Ctrl+Shift+Z)"
+              className="p-2 rounded-lg text-[var(--cg-ink-muted)] hover:text-white disabled:opacity-30 shrink-0"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Histórico vetorial" side="bottom">
+            <button
+              type="button"
+              onClick={() => setHistoryOpen((v) => !v)}
+              aria-label="Histórico vetorial"
+              className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-lg text-[10px] font-mono tabular-nums shrink-0 transition-colors ${
+                historyOpen
+                  ? 'bg-[var(--cg-accent)] text-white'
+                  : 'text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.05]'
+              }`}
+            >
+              <History className="w-3 h-3" />
+              <span>
+                {history.length + 1}/{history.length + future.length + 1}
+              </span>
+            </button>
+          </AccessibleTooltip>
+
+          <div className="w-px h-5 bg-[var(--cg-border)] mx-0.5 shrink-0 hidden sm:block" />
+
+          <AccessibleTooltip content={symmetryX ? 'Simetria horizontal ativa (M)' : 'Ativar simetria horizontal (M)'} side="bottom">
+            <button
+              type="button"
+              onClick={() => setSymmetryX((v) => !v)}
+              aria-label="Simetria horizontal (M)"
+              aria-pressed={symmetryX}
+              className={`hidden sm:inline-flex p-2 rounded-lg shrink-0 ${
+                symmetryX
+                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                  : 'text-[var(--cg-ink-muted)] hover:text-white'
+              }`}
+            >
+              <FlipHorizontal2 className="w-3.5 h-3.5" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content={showGrid ? 'Ocultar grade (W)' : 'Exibir grade (W)'} side="bottom">
+            <button
+              type="button"
+              onClick={() => setShowGrid((v) => !v)}
+              aria-label="Alternar grade (W)"
+              aria-pressed={showGrid}
+              className={`hidden sm:inline-flex p-2 rounded-lg shrink-0 ${
+                showGrid
+                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                  : 'text-[var(--cg-ink-muted)] hover:text-white'
+              }`}
+            >
+              <Grid3X3 className="w-3.5 h-3.5" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content={snapEnabled ? 'Alinhamento magnético ativo' : 'Ativar alinhamento magnético'} side="bottom">
+            <button
+              type="button"
+              onClick={() => setSnapEnabled((v) => !v)}
+              aria-label="Alternar alinhamento magnético"
+              aria-pressed={snapEnabled}
+              className={`hidden sm:inline-flex p-2 rounded-lg shrink-0 ${
+                snapEnabled
+                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                  : 'text-[var(--cg-ink-muted)] hover:text-white'
+              }`}
+            >
+              <Magnet className="w-3.5 h-3.5" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Importar arquivo .SVG" side="bottom">
+            <button
+              type="button"
+              onClick={() => svgImportRef.current?.click()}
+              aria-label="Importar SVG"
+              className="hidden sm:inline-flex p-2 rounded-lg text-[var(--cg-ink-muted)] hover:text-white shrink-0"
+            >
+              <Upload className="w-3.5 h-3.5" />
+            </button>
+          </AccessibleTooltip>
+          <input
+            ref={svgImportRef}
+            type="file"
+            accept=".svg,image/svg+xml"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void handleImportSvgFile(f);
+              e.target.value = '';
+            }}
+          />
+          <AccessibleTooltip content="Imagem de referência da Galeria" side="bottom">
+            <button
+              type="button"
+              onClick={() => setRefPopupOpen((v) => !v)}
+              aria-label="Imagem de referência da Galeria"
+              aria-pressed={refPopupOpen}
+              className={`p-2 rounded-lg shrink-0 ${
+                refPopupOpen
+                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                  : 'text-[var(--cg-ink-muted)] hover:text-white'
+              }`}
+            >
+              <PictureInPicture2 className="w-3.5 h-3.5" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Abrir inspetor" side="bottom">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              aria-label="Propriedades"
+              className="md:hidden p-2 rounded-lg text-[var(--cg-accent-text)] shrink-0"
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
         </div>
 
         {/* Compact Visual History Popover */}
@@ -2497,6 +2846,19 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
                   width={project.width}
                   height={project.height}
                   fill={`url(#vec_grid_${project.id})`}
+                />
+              )}
+              {symmetryX && (
+                <line
+                  x1={project.width / 2}
+                  y1={0}
+                  x2={project.width / 2}
+                  y2={project.height}
+                  stroke="#38BDF8"
+                  strokeWidth={strokeUi}
+                  strokeDasharray={`${strokeUi * 5} ${strokeUi * 3}`}
+                  opacity={0.75}
+                  pointerEvents="none"
                 />
               )}
 
@@ -3119,40 +3481,43 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
         {/* Bottom compact zoom & selection bar */}
         <div className="z-10 flex items-center gap-2 text-[11px] font-mono text-[var(--cg-ink-muted)]">
           <div className="flex items-center gap-1 px-2 py-1 rounded-xl bg-[var(--cg-surface)]/95 border border-[var(--cg-border)] shadow-lg">
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.max(0.25, +(z / 1.15).toFixed(2)))}
-              title="Diminuir zoom"
-              aria-label="Diminuir zoom"
-              className="p-1 rounded hover:text-white hover:bg-white/[0.06]"
-            >
-              <ZoomOut className="w-3.5 h-3.5" />
-            </button>
+            <AccessibleTooltip content="Diminuir zoom" side="top">
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.max(0.25, +(z / 1.15).toFixed(2)))}
+                aria-label="Diminuir zoom"
+                className="p-1 rounded hover:text-white hover:bg-white/[0.06]"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+            </AccessibleTooltip>
             <span className="px-1.5 tabular-nums text-[var(--cg-ink)]">
               {Math.round(fitSize.scale * zoom * 100)}%
             </span>
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.min(5, +(z * 1.15).toFixed(2)))}
-              title="Aumentar zoom"
-              aria-label="Aumentar zoom"
-              className="p-1 rounded hover:text-white hover:bg-white/[0.06]"
-            >
-              <ZoomIn className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setZoom(1);
-                setPan({ x: 0, y: 0 });
-              }}
-              title="Ajustar à tela (Ctrl+0)"
-              aria-label="Ajustar à tela"
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[10px] font-sans text-[var(--cg-ink)]"
-            >
-              <Maximize2 className="w-3 h-3" />
-              <span>Ajustar</span>
-            </button>
+            <AccessibleTooltip content="Aumentar zoom" side="top">
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(5, +(z * 1.15).toFixed(2)))}
+                aria-label="Aumentar zoom"
+                className="p-1 rounded hover:text-white hover:bg-white/[0.06]"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Ajustar à tela (Ctrl+0)" side="top">
+              <button
+                type="button"
+                onClick={() => {
+                  setZoom(1);
+                  setPan({ x: 0, y: 0 });
+                }}
+                aria-label="Ajustar à tela"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[10px] font-sans text-[var(--cg-ink)]"
+              >
+                <Maximize2 className="w-3 h-3" />
+                <span>Ajustar</span>
+              </button>
+            </AccessibleTooltip>
             <span className="hidden sm:inline text-[10px] opacity-65 px-1">
               {project.width}×{project.height}
             </span>
@@ -3189,6 +3554,12 @@ export function VectorCraftTab({ project, onUpdate, onNotify }: VectorCraftTabPr
           </div>
         </div>
       )}
+
+      <ReferenceImagePopup
+        open={refPopupOpen}
+        onClose={() => setRefPopupOpen(false)}
+        galleryItems={galleryItems}
+      />
     </div>
   );
 }

@@ -11,6 +11,7 @@ export interface HairRenderCtx {
   rimColor: string;
   rimOpacity: number;
   isHq: boolean;
+  shadowScale: number;
 }
 
 /**
@@ -121,19 +122,312 @@ export function renderHairBack(ctx: HairRenderCtx) {
             </g>
           </g>
         );
+      case 'taper_fade':
+        return (
+          <g>
+            {/* Clean sculpted taper fade with tight coiled crown & soft tapered nape */}
+            <path d="M132,162 C130,104 160,78 200,78 C240,78 270,104 268,162 L260,204 C244,218 156,218 140,204 Z" fill={hair.deep} opacity="0.58" stroke="none" />
+            <path d="M128,144 C126,96 158,72 200,72 C242,72 274,96 272,144 C266,154 256,158 248,160 L152,160 C144,158 134,154 128,144 Z" />
+            <g fill="none" stroke={hair.strandLight} strokeWidth="1.6" opacity="0.28" strokeLinecap="round">
+              <path d="M156,92 Q166,84 176,92 M192,84 Q202,76 212,84 M224,92 Q234,84 244,92" />
+            </g>
+          </g>
+        );
+      case 'waves_360':
+        return (
+          <g>
+            {/* Crisp close-cropped 360 waves with glossy concentric ripples */}
+            <path d="M132,164 C130,102 158,80 200,80 C242,80 270,102 268,164 L256,216 L144,216 Z" />
+            <g fill="none" stroke={hair.strandLight} strokeWidth="1.8" opacity="0.34" strokeLinecap="round">
+              <path d="M154,96 Q200,84 246,96" />
+              <path d="M142,110 Q200,96 258,110" />
+              <path d="M136,126 Q200,112 264,126" />
+              <path d="M134,142 Q200,128 266,142" />
+            </g>
+          </g>
+        );
+      case 'high_top_fade':
+        return (
+          <g>
+            {/* Iconic sculpted flat-top high-top fade */}
+            <path d="M134,168 L138,114 L262,114 L266,168 L254,214 L146,214 Z" fill={hair.deep} opacity="0.52" stroke="none" />
+            <path d="M128,136 C126,104 130,62 138,48 C158,42 242,42 262,48 C270,62 274,104 272,136 C264,144 250,148 200,148 C150,148 136,144 128,136 Z" />
+            <g fill="none" stroke={hair.strandLight} strokeWidth="2" opacity="0.26" strokeLinecap="round">
+              <path d="M148,60 Q162,54 176,60 M188,58 Q202,52 216,58 M226,60 Q240,54 252,60" />
+              <path d="M144,82 Q158,76 172,82 M224,82 Q238,76 252,82" />
+            </g>
+          </g>
+        );
+      case 'sponge_twists':
+        return (
+          <g>
+            {/* Nudred / sponge coil peaks with clean faded sides */}
+            <path d="M134,166 C132,112 160,84 200,84 C240,84 268,112 266,166 L254,214 L146,214 Z" fill={hair.deep} opacity="0.52" stroke="none" />
+            <path d="M128,144 C118,128 122,106 134,98 C132,80 148,64 166,68 C174,52 194,48 204,58 C216,48 236,54 240,70 C258,66 272,82 268,100 C280,108 282,130 272,144 C264,156 136,156 128,144 Z" />
+            <g fill="none" stroke={hair.strandLight} strokeWidth="1.9" opacity="0.3" strokeLinecap="round">
+              <path d="M146,90 C150,82 158,82 160,90 M180,74 C184,66 194,66 196,74 M214,74 C218,66 226,66 228,74 M242,92 C246,84 254,84 256,92" />
+            </g>
+          </g>
+        );
+      case 'afro_curto':
+        return (
+          <g>
+            {/* Tight sculpted Teeny Weeny Afro (TWA) */}
+            <path d="M200,56 C220,54 238,60 250,72 C268,78 282,96 282,118 C292,136 288,162 276,178 C276,198 264,216 248,224 L152,224 C136,216 124,198 124,178 C112,162 108,136 118,118 C118,96 132,78 150,72 C162,60 180,54 200,56 Z" />
+            <g fill="none" stroke={hair.strandLight} strokeWidth="2" opacity="0.26" strokeLinecap="round">
+              <path d="M142,104 Q152,94 164,100 M188,74 Q200,66 214,74 M236,100 Q248,94 258,104 M124,148 Q130,136 140,142 M260,142 Q270,136 276,148" />
+            </g>
+          </g>
+        );
       case 'afro':
         return (
           <g>
-            <path d="M200,44 C228,42 250,52 268,66 C294,76 312,102 314,132 C330,158 326,192 310,214 C314,242 294,268 264,274 L136,274 C106,268 86,242 90,214 C74,192 70,158 86,132 C88,102 106,76 132,66 C150,52 172,42 200,44 Z" />
-            <g fill="none" stroke={hair.strandLight} strokeWidth="2.2" opacity="0.22" strokeLinecap="round">
-              <path d="M124,108 Q134,94 148,102" />
-              <path d="M168,74 Q186,62 204,72" />
-              <path d="M236,80 Q254,70 266,86" />
-              <path d="M102,162 Q108,144 122,150" />
-              <path d="M282,148 Q296,144 300,164" />
-              <path d="M106,216 Q116,204 128,214" />
-              <path d="M276,214 Q288,204 296,218" />
+            <path d="M200,40 C228,36 254,48 272,64 C300,74 318,100 320,132 C336,158 332,194 314,218 C318,248 296,274 264,280 L136,280 C104,274 82,248 86,218 C68,194 64,158 80,132 C82,100 100,74 128,64 C146,48 172,36 200,40 Z" />
+            <g fill="none" stroke={hair.strandLight} strokeWidth="2.3" opacity="0.24" strokeLinecap="round">
+              <path d="M120,106 Q132,90 148,98" />
+              <path d="M168,70 Q188,56 208,68" />
+              <path d="M236,76 Q256,66 268,84" />
+              <path d="M98,162 Q104,142 120,148" />
+              <path d="M282,148 Q298,142 304,162" />
+              <path d="M104,220 Q114,206 128,216" />
+              <path d="M274,216 Q288,206 298,220" />
             </g>
+          </g>
+        );
+      case 'afro_grande':
+        return (
+          <g>
+            {/* Majestic voluminous Black Power Crown */}
+            <path d="M200,22 C234,16 268,30 288,52 C322,60 346,92 346,128 C364,158 358,202 336,228 C342,262 320,296 286,304 L114,304 C80,296 58,262 64,228 C42,202 36,158 54,128 C54,92 78,60 112,52 C132,30 166,16 200,22 Z" />
+            <g fill="none" stroke={hair.strandLight} strokeWidth="2.5" opacity="0.25" strokeLinecap="round">
+              <path d="M108,92 Q124,72 144,82 M170,50 Q196,34 222,48 M250,76 Q272,64 288,84" />
+              <path d="M74,156 Q84,132 104,140 M296,140 Q316,132 326,156" />
+              <path d="M84,228 Q98,210 116,220 M284,220 Q302,210 316,228" />
+              <path d="M108,274 Q124,262 140,274 M260,274 Q276,262 292,274" />
+            </g>
+          </g>
+        );
+      case 'nago_trancas':
+        return (
+          <g>
+            {/* Cornrows / Tranças Nagô flowing cleanly back and curving down the nape */}
+            <path d="M126,166 C124,96 156,72 200,72 C244,72 276,96 274,166 L262,250 L138,250 Z" />
+            {[-54, -36, -18, 0, 18, 36, 54].map((dx, i) => {
+              const x = 200 + dx;
+              return (
+                <g key={dx}>
+                  <path
+                    d={`M${x - 6},84 C${x - 9},140 ${x - 8},200 ${x - 5},264 C${x},270 ${x + 5},270 ${x + 6},264 C${x + 8},200 ${x + 9},140 ${x + 6},84 Z`}
+                    fill={i % 2 === 0 ? backFill : hair.root}
+                  />
+                  {[120, 148, 176, 204, 232].map((yy) => (
+                    <path
+                      key={yy}
+                      d={`M${x - 4},${yy} L${x},${yy + 6} L${x + 4},${yy}`}
+                      fill="none"
+                      stroke={hair.deep}
+                      strokeWidth="1.15"
+                      opacity="0.65"
+                    />
+                  ))}
+                </g>
+              );
+            })}
+          </g>
+        );
+      case 'bantu_knots':
+        return (
+          <g>
+            {/* Sculpted coiled Bantu Knots arranged symmetrically around the crown */}
+            <path d="M128,166 C126,98 158,76 200,76 C242,76 274,98 272,166 L256,232 L144,232 Z" fill={hair.root} />
+            {[
+              { x: 200, y: 58, r: 22 },
+              { x: 146, y: 74, r: 21 },
+              { x: 254, y: 74, r: 21 },
+              { x: 112, y: 122, r: 20 },
+              { x: 288, y: 122, r: 20 },
+              { x: 114, y: 180, r: 19 },
+              { x: 286, y: 180, r: 19 },
+            ].map((k, idx) => (
+              <g key={idx}>
+                <circle cx={k.x} cy={k.y} r={k.r} fill={backFill} />
+                <path
+                  d={`M${k.x - k.r * 0.55},${k.y + 2} C${k.x - k.r * 0.45},${k.y - k.r * 0.6} ${k.x + k.r * 0.55},${k.y - k.r * 0.55} ${k.x + k.r * 0.45},${k.y + 4} C${k.x + k.r * 0.25},${k.y + k.r * 0.5} ${k.x - k.r * 0.2},${k.y + k.r * 0.3} ${k.x},${k.y}`}
+                  fill="none"
+                  stroke={hair.deep}
+                  strokeWidth="1.6"
+                  opacity="0.6"
+                  strokeLinecap="round"
+                />
+                <path
+                  d={`M${k.x - k.r * 0.35},${k.y - k.r * 0.38} Q${k.x},${k.y - k.r * 0.62} ${k.x + k.r * 0.35},${k.y - k.r * 0.35}`}
+                  fill="none"
+                  stroke={hair.strandLight}
+                  strokeWidth="1.6"
+                  opacity="0.34"
+                  strokeLinecap="round"
+                />
+              </g>
+            ))}
+          </g>
+        );
+      case 'box_braids_curtas':
+        return (
+          <g>
+            {/* Chin/shoulder-length Box Braids */}
+            <path d="M122,162 C120,94 156,70 200,70 C244,70 280,94 278,162 Z" />
+            {[-82, -68, -54, -40, 40, 54, 68, 82].map((dx, i) => {
+              const x = 200 + dx;
+              const bot = 282 + (i % 2) * 14;
+              return (
+                <g key={i}>
+                  <path d={`M${x - 6},150 L${x - 6},${bot} Q${x},${bot + 8} ${x + 6},${bot} L${x + 6},150 Z`} fill={i % 2 === 0 ? backFill : hair.root} />
+                  {Array.from({ length: 6 }, (_, k) => (
+                    <path
+                      key={k}
+                      d={`M${x - 5},${164 + k * 19} L${x + 5},${172 + k * 19} M${x + 5},${164 + k * 19} L${x - 5},${172 + k * 19}`}
+                      stroke={hair.deep}
+                      strokeWidth="1"
+                      opacity="0.62"
+                    />
+                  ))}
+                  {(i === 0 || i === 7) && (
+                    <rect x={x - 6} y={bot - 18} width="12" height="5.5" rx="2" fill="#d4ad55" stroke={ink} strokeWidth="0.7" />
+                  )}
+                </g>
+              );
+            })}
+          </g>
+        );
+      case 'fulani_braids':
+        return (
+          <g>
+            {/* Fulani braids with gold cuffs & ivory/amber beads */}
+            <path d="M122,162 C120,94 156,70 200,70 C244,70 280,94 278,162 Z" />
+            {[-86, -72, -58, -44, 44, 58, 72, 86].map((dx, i) => {
+              const x = 200 + dx;
+              const bot = 338 + (i % 3) * 16;
+              return (
+                <g key={i}>
+                  <path d={`M${x - 5.5},150 L${x - 5.5},${bot} Q${x},${bot + 6} ${x + 5.5},${bot} L${x + 5.5},150 Z`} fill={i % 2 === 0 ? backFill : hair.root} />
+                  {Array.from({ length: 9 }, (_, k) => (
+                    <path
+                      key={k}
+                      d={`M${x - 4.5},${162 + k * 19} L${x + 4.5},${170 + k * 19} M${x + 4.5},${162 + k * 19} L${x - 4.5},${170 + k * 19}`}
+                      stroke={hair.deep}
+                      strokeWidth="1"
+                      opacity="0.62"
+                    />
+                  ))}
+                  {/* Beads near ends */}
+                  <ellipse cx={x} cy={bot - 22} rx="6.5" ry="5" fill="#d4ad55" stroke={ink} strokeWidth="0.85" />
+                  <ellipse cx={x} cy={bot - 11} rx="6" ry="4.8" fill="#f8fafc" stroke={ink} strokeWidth="0.85" />
+                </g>
+              );
+            })}
+          </g>
+        );
+      case 'twists_senegaleses':
+        return (
+          <g>
+            {/* Lush medium-length Senegalese / Passion twists */}
+            <path d="M118,164 C116,92 154,68 200,68 C246,68 284,92 282,164 Z" />
+            {[-84, -68, -52, -36, 36, 52, 68, 84].map((dx, i) => {
+              const x = 200 + dx;
+              const bot = 342 + (i % 2) * 20;
+              return (
+                <g key={i}>
+                  <path
+                    d={`M${x - 7},148 C${x - 10},208 ${x - 6},282 ${x - 5},${bot} Q${x},${bot + 9} ${x + 5},${bot} C${x + 6},282 ${x + 10},208 ${x + 7},148 Z`}
+                    fill={i % 2 === 0 ? backFill : hair.root}
+                  />
+                  {Array.from({ length: 9 }, (_, k) => (
+                    <path
+                      key={k}
+                      d={`M${x - 6},${168 + k * 19} Q${x},${177 + k * 19} ${x + 6},${166 + k * 19}`}
+                      fill="none"
+                      stroke={hair.deep}
+                      strokeWidth="1.35"
+                      opacity="0.62"
+                    />
+                  ))}
+                </g>
+              );
+            })}
+          </g>
+        );
+      case 'dreads_curtos':
+        return (
+          <g>
+            {/* Short vibrant locs framing crown and ears */}
+            <path d="M122,164 C120,94 156,70 200,70 C244,70 280,94 278,164 Z" />
+            {[-82, -66, -50, -34, 34, 50, 66, 82].map((dx, i) => {
+              const x = 200 + dx;
+              const bot = 248 + (i % 3) * 16;
+              const flare = dx < 0 ? -10 : 10;
+              return (
+                <g key={i}>
+                  <path
+                    d={`M${x - 7},138 C${x - 9 + flare},182 ${x - 7 + flare * 0.6},218 ${x - 5 + flare * 0.4},${bot} Q${x + flare * 0.4},${bot + 9} ${x + 6 + flare * 0.4},${bot} C${x + 8 + flare * 0.6},218 ${x + 9 + flare},182 ${x + 7},138 Z`}
+                    fill={i % 2 === 0 ? backFill : hair.root}
+                  />
+                  <line x1={x - 4 + flare * 0.4} y1={194} x2={x + 5 + flare * 0.4} y2={198} stroke={hair.deep} strokeWidth="1.2" opacity="0.58" />
+                </g>
+              );
+            })}
+          </g>
+        );
+      case 'freeform_locs':
+        return (
+          <g>
+            {/* Organic sculptural freeform locs radiating with natural volume */}
+            <path d="M118,168 C114,96 154,66 200,66 C246,66 286,96 282,168 Z" />
+            {[
+              { sx: 132, sy: 92, ex: 74, ey: 144 },
+              { sx: 146, sy: 76, ex: 92, ey: 56 },
+              { sx: 176, sy: 68, ex: 158, ey: 24 },
+              { sx: 202, sy: 66, ex: 204, ey: 20 },
+              { sx: 226, sy: 68, ex: 246, ey: 26 },
+              { sx: 254, sy: 76, ex: 308, ey: 56 },
+              { sx: 268, sy: 92, ex: 326, ey: 144 },
+              { sx: 120, sy: 144, ex: 72, ey: 228 },
+              { sx: 280, sy: 144, ex: 328, ey: 228 },
+              { sx: 126, sy: 186, ex: 94, ey: 292 },
+              { sx: 274, sy: 186, ex: 306, ey: 292 },
+            ].map((l, idx) => (
+              <path
+                key={idx}
+                d={`M${l.sx},${l.sy} Q${(l.sx + l.ex) * 0.5 + (idx % 2 ? 10 : -10)},${(l.sy + l.ey) * 0.5} ${l.ex},${l.ey}`}
+                fill="none"
+                stroke={idx % 2 === 0 ? backFill : hair.root}
+                strokeWidth="16"
+                strokeLinecap="round"
+              />
+            ))}
+            {[
+              { sx: 132, sy: 92, ex: 74, ey: 144 },
+              { sx: 146, sy: 76, ex: 92, ey: 56 },
+              { sx: 176, sy: 68, ex: 158, ey: 24 },
+              { sx: 202, sy: 66, ex: 204, ey: 20 },
+              { sx: 226, sy: 68, ex: 246, ey: 26 },
+              { sx: 254, sy: 76, ex: 308, ey: 56 },
+              { sx: 268, sy: 92, ex: 326, ey: 144 },
+              { sx: 120, sy: 144, ex: 72, ey: 228 },
+              { sx: 280, sy: 144, ex: 328, ey: 228 },
+              { sx: 126, sy: 186, ex: 94, ey: 292 },
+              { sx: 274, sy: 186, ex: 306, ey: 292 },
+            ].map((l, idx) => (
+              <path
+                key={`o_${idx}`}
+                d={`M${l.sx},${l.sy} Q${(l.sx + l.ex) * 0.5 + (idx % 2 ? 10 : -10)},${(l.sy + l.ey) * 0.5} ${l.ex},${l.ey}`}
+                fill="none"
+                stroke={hair.deep}
+                strokeWidth="1.6"
+                strokeDasharray="4 7"
+                opacity="0.58"
+                strokeLinecap="round"
+              />
+            ))}
           </g>
         );
       case 'dreads':
@@ -142,7 +436,7 @@ export function renderHairBack(ctx: HairRenderCtx) {
             <path d="M120,164 C118,92 156,68 200,68 C244,68 282,92 280,164 Z" />
             {[-88, -72, -56, -40, 40, 56, 72, 88].map((dx, i) => {
               const x = 200 + dx;
-              const bot = 338 + (i % 3) * 26;
+              const bot = 338 + (i % 3) * 24;
               const curve = dx < 0 ? -12 : 12;
               return (
                 <g key={i}>
@@ -161,6 +455,55 @@ export function renderHairBack(ctx: HairRenderCtx) {
                 </g>
               );
             })}
+          </g>
+        );
+      case 'dreads_longos':
+        return (
+          <g>
+            <path d="M118,164 C116,92 154,68 200,68 C246,68 284,92 282,164 Z" />
+            {[-92, -76, -60, -44, 44, 60, 76, 92].map((dx, i) => {
+              const x = 200 + dx;
+              const curve = dx < 0 ? -10 : 10;
+              return (
+                <g key={i}>
+                  <path
+                    d={`M${x - 8},148 C${x - 10 + curve},240 ${x - 8},330 ${x - 6},416 L${x + 6},416 C${x + 8},330 ${x + 10 + curve},240 ${x + 8},148 Z`}
+                    fill={i % 2 === 0 ? backFill : hair.root}
+                  />
+                  {[190, 232, 274, 316, 358, 396].map((yy) => (
+                    <line key={yy} x1={x - 6} y1={yy} x2={x + 6} y2={yy + 4} stroke={hair.deep} strokeWidth="1.25" opacity="0.55" />
+                  ))}
+                  {(i === 0 || i === 5) && (
+                    <rect x={x - 7} y={326} width="14" height="6.5" rx="2" fill="#d4ad55" stroke={ink} strokeWidth="0.85" />
+                  )}
+                </g>
+              );
+            })}
+          </g>
+        );
+      case 'cacheado_curto':
+        return (
+          <g>
+            {/* Bouncy short curls hugging ears and nape */}
+            <path d="M116,166 C100,124 130,68 200,68 C270,68 300,124 284,166 C302,190 294,226 272,240 C268,260 250,270 232,268 L168,268 C150,270 132,260 128,240 C106,226 98,190 116,166 Z" />
+            <g fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.5} opacity="0.48" strokeLinecap="round">
+              <path d="M116,190 C106,204 114,222 130,220 M284,190 C294,204 286,222 270,220" />
+              <path d="M136,118 C126,130 132,146 146,144 M264,118 C274,130 268,146 254,144" />
+            </g>
+          </g>
+        );
+      case 'cacheado_volumoso':
+        return (
+          <g>
+            {/* Big dramatic 3C/4A voluminous cascading curls */}
+            <path d="M98,166 C76,116 116,52 200,52 C284,52 324,116 302,166 C336,196 332,246 308,274 C336,308 326,368 296,408 L104,408 C74,368 64,308 92,274 C68,246 64,196 98,166 Z" />
+            <g fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.6} opacity="0.48" strokeLinecap="round">
+              <path d="M96,196 C82,216 94,244 118,238 M304,196 C318,216 306,244 282,238" />
+              <path d="M92,296 C78,318 90,348 116,342 M308,296 C322,318 310,348 284,342" />
+            </g>
+            <g fill="none" stroke={hair.strandLight} strokeWidth="2.1" opacity="0.26" strokeLinecap="round">
+              <path d="M108,118 Q122,102 138,112 M262,112 Q278,102 292,118" />
+            </g>
           </g>
         );
       case 'trancas_box':
@@ -388,19 +731,32 @@ export function renderHairBack(ctx: HairRenderCtx) {
  * Rendered clipped inside the face silhouette!
  */
 export function renderBangsShadow(ctx: HairRenderCtx) {
-  const { c, skin, isHq } = ctx;
-  if (c.hairFront === 'nenhum' || c.hairFront === 'penteado_tras' || c.hairFront === 'buzz') {
+  const { c, skin, shadowScale } = ctx;
+  if (
+    c.hairFront === 'nenhum' ||
+    c.hairFront === 'penteado_tras' ||
+    c.hairFront === 'buzz' ||
+    c.hairFront === 'baby_hair' ||
+    c.hairFront === 'afro_linha' ||
+    c.hairFront === 'nago_frontal'
+  ) {
     return null;
   }
-  const op = isHq ? 0.56 : 0.34;
+  const op = Math.min(0.82, 0.24 * shadowScale);
+  if (op <= 0.01) return null;
   return (
-    <g transform={`translate(0,${c.hairOffsetY + 8})`} fill={skin.deepAO} opacity={op}>
+    <g transform={`translate(0,${c.hairOffsetY + 5})`} fill={skin.deepAO} opacity={op}>
       {c.hairFront === 'reta' || c.hairFront === 'hime' ? (
-        <path d="M128,116 L272,116 L270,158 Q200,164 130,158 Z" />
+        <path d="M126,76 L274,76 L268,162 C236,166 164,166 132,162 Z" />
       ) : c.hairFront === 'emo' ? (
-        <path d="M128,112 L272,112 L272,150 Q216,174 134,204 Z" />
+        <path d="M126,76 L274,76 L268,144 C220,164 178,194 140,214 C132,188 128,152 126,76 Z" />
+      ) : c.hairFront === 'cortina' || c.hairFront === 'cachos_cortina' || c.hairFront === 'meio' ? (
+        <>
+          <path d="M126,76 L200,76 L200,116 C182,134 162,158 134,174 L126,174 Z" />
+          <path d="M274,76 L200,76 L200,116 C218,134 238,158 266,174 L274,174 Z" />
+        </>
       ) : (
-        <path d="M128,112 L272,112 L268,164 Q236,154 214,142 Q200,162 186,142 Q164,154 132,164 Z" />
+        <path d="M126,76 L274,76 L266,158 C244,162 226,152 212,146 C200,160 188,160 176,146 C162,152 152,162 134,158 Z" />
       )}
     </g>
   );
@@ -555,6 +911,54 @@ export function renderHairSide(ctx: HairRenderCtx) {
           <path d="M122,168 Q128,160 134,168 M120,206 Q128,198 134,208 M278,168 Q272,160 266,168 M280,206 Q272,198 266,208" fill="none" stroke={hair.strandLight} strokeWidth="1.6" opacity="0.34" strokeLinecap="round" />
         </>
       )}
+      {c.hairSide === 'baby_hair_lat' && (
+        <g fill="none" stroke={hair.base} strokeLinecap="round">
+          <path d="M138,148 C136,160 144,168 148,164 C150,161 146,158 143,161" strokeWidth="2.4" />
+          <path d="M136,172 C136,184 144,192 148,188 C150,185 146,182 143,185" strokeWidth="2.2" />
+          <path d="M262,148 C264,160 256,168 252,164 C250,161 254,158 257,161" strokeWidth="2.4" />
+          <path d="M264,172 C264,184 256,192 252,188 C250,185 254,182 257,185" strokeWidth="2.2" />
+        </g>
+      )}
+      {c.hairSide === 'twists_lat' && (
+        <>
+          {[-64, -52, 52, 64].map((dx, i) => {
+            const x = 200 + dx;
+            const bot = 278 + (i % 2) * 20;
+            return (
+              <g key={dx}>
+                <path d={`M${x - 5},144 C${x - 7},196 ${x - 5},244 ${x - 4},${bot} Q${x},${bot + 7} ${x + 4},${bot} C${x + 5},244 ${x + 7},196 ${x + 5},144 Z`} />
+                {[170, 194, 218, 242, 264].map((yy) => (
+                  <path key={yy} d={`M${x - 4.5},${yy} Q${x},${yy + 7} ${x + 4.5},${yy - 1}`} fill="none" stroke={hair.deep} strokeWidth="1.2" opacity="0.62" />
+                ))}
+              </g>
+            );
+          })}
+        </>
+      )}
+      {c.hairSide === 'fulani_lat' && (
+        <>
+          {[-64, 64].map((dx) => {
+            const x = 200 + dx;
+            return (
+              <g key={dx}>
+                <path d={`M${x - 5},144 L${x - 4.5},284 Q${x},290 ${x + 4.5},284 L${x + 5},144 Z`} />
+                {[162, 180, 198, 216, 234, 252].map((yy) => (
+                  <path key={yy} d={`M${x - 4},${yy} L${x + 4},${yy + 7} M${x + 4},${yy} L${x - 4},${yy + 7}`} stroke={hair.deep} strokeWidth="0.95" opacity="0.6" />
+                ))}
+                <ellipse cx={x} cy={266} rx="6" ry="4.5" fill="#d4ad55" stroke={ink} strokeWidth="0.8" />
+                <ellipse cx={x} cy={277} rx="5.5" ry="4.5" fill="#f8fafc" stroke={ink} strokeWidth="0.8" />
+              </g>
+            );
+          })}
+        </>
+      )}
+      {c.hairSide === 'cachos_longos_lat' && (
+        <>
+          <path d="M138,142 C112,166 136,196 112,226 C98,248 128,274 114,306 C108,324 126,342 140,348 C146,322 132,302 142,276 C152,248 134,224 146,196 C152,174 144,158 150,148 Z" />
+          <path d="M262,142 C288,166 264,196 288,226 C302,248 272,274 286,306 C292,324 274,342 260,348 C254,322 268,302 258,276 C248,248 266,224 254,196 C248,174 256,158 250,148 Z" />
+          <path d="M122,196 C116,208 124,220 134,218 M120,264 C112,276 122,290 134,286 M278,196 C284,208 276,220 266,218 M280,264 C288,276 278,290 266,286" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.3} opacity="0.52" strokeLinecap="round" />
+        </>
+      )}
     </>
   );
 
@@ -603,13 +1007,27 @@ export function renderHairFront(ctx: HairRenderCtx) {
   const streakCol = c.hairStreakColor || secCol;
   const isSplit = mode === 'meio_a_meio' || streak === 'bicolor';
 
+  const isTexturedFront =
+    c.hairFront === 'buzz' ||
+    c.hairFront === 'afro_linha' ||
+    c.hairFront === 'baby_hair' ||
+    c.hairFront === 'sponge_frente' ||
+    c.hairFront === 'afro_franja' ||
+    c.hairFront === 'nago_frontal' ||
+    c.hairFront === 'fulani_frontal' ||
+    c.hairFront === 'twists_frente' ||
+    c.hairFront === 'box_braids_frente' ||
+    c.hairFront === 'dreads_frente';
+
   if (c.hairFront === 'buzz') {
     return (
       <g transform={`translate(0,${c.hairOffsetY})`}>
         <path
-          d="M134,160 C134,104 162,84 200,84 C238,84 266,104 266,160 C258,142 246,126 200,124 C154,126 142,142 134,160 Z"
+          d="M134,162 C133,104 160,82 200,82 C240,82 267,104 266,162 C260,142 252,128 242,124 C228,122 172,122 158,124 C148,128 140,142 134,162 Z"
           fill={hair.root}
-          opacity="0.88"
+          stroke={ink}
+          strokeWidth={sw * 0.5}
+          opacity="0.9"
         />
       </g>
     );
@@ -617,142 +1035,405 @@ export function renderHairFront(ctx: HairRenderCtx) {
 
   const renderCrownAndBangs = () => {
     switch (c.hairFront) {
-      case 'penteado_tras':
+      case 'afro_linha':
         return (
           <g>
-            <path d="M128,170 C123,100 156,70 200,68 C244,70 277,100 272,170 C264,146 254,132 242,126 C228,128 214,122 200,124 C186,122 172,128 158,126 C146,132 136,146 128,170 Z" />
-            <path d="M150,128 C158,100 174,82 192,74 M172,124 C178,98 189,78 198,71 M200,122 C200,98 200,78 200,69 M228,124 C222,98 211,78 202,71 M250,128 C242,100 226,82 208,74" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.35} opacity="0.52" />
-            <path d="M162,120 C168,98 181,82 194,75 M238,120 C232,98 219,82 206,75" fill="none" stroke={hair.strandLight} strokeWidth={swStrand * 1.1} opacity="0.34" />
+            {/* Clean sculpted Afro / Taper hairline with organic coiled upper crown */}
+            <path d="M132,164 C128,108 144,76 172,72 C184,66 216,66 228,72 C256,76 272,108 268,164 C262,142 254,126 244,122 C226,119 174,119 156,122 C146,126 138,142 132,164 Z" />
+            <g fill="none" stroke={hair.strandLight} strokeWidth="1.9" opacity="0.28" strokeLinecap="round">
+              <path d="M154,96 Q164,86 176,94 M190,86 Q200,78 210,86 M224,94 Q236,86 246,96" />
+              <path d="M146,116 Q156,108 166,114 M234,114 Q244,108 254,116" />
+            </g>
           </g>
         );
-      case 'reta':
+      case 'baby_hair':
         return (
           <g>
-            <path d="M126,166 C122,94 156,72 200,72 C244,72 278,94 274,166 L266,154 L236,157 L232,146 L224,158 L174,158 L168,146 L162,157 L134,154 Z" />
-            <path d="M158,108 L152,154 M186,104 L184,156 M214,104 L216,156 M242,108 L248,154" fill="none" stroke={hair.deep} strokeWidth={swStrand} opacity="0.45" />
+            {/* Sleek laid hairline with sculpted artistic baby hairs / edges */}
+            <path d="M132,160 C130,100 158,76 200,76 C242,76 270,100 268,160 C260,140 250,126 238,122 C222,120 178,120 162,122 C150,126 140,140 132,160 Z" />
+            {/* Swooping edges along forehead & temples */}
+            <g fill="none" stroke={hair.base} strokeLinecap="round">
+              <path d="M144,132 C148,146 160,148 166,140 C168,136 164,133 160,136" strokeWidth="3.2" />
+              <path d="M168,124 C174,138 188,140 194,132 C196,129 192,126 189,129" strokeWidth="2.8" />
+              <path d="M232,124 C226,138 212,140 206,132 C204,129 208,126 211,129" strokeWidth="2.8" />
+              <path d="M256,132 C252,146 240,148 234,140 C232,136 236,133 240,136" strokeWidth="3.2" />
+              <path d="M136,148 C138,162 146,166 150,160" strokeWidth="2.4" />
+              <path d="M264,148 C262,162 254,166 250,160" strokeWidth="2.4" />
+            </g>
+            <path d="M158,108 Q200,96 242,108" fill="none" stroke={hair.strandLight} strokeWidth="2" opacity="0.34" strokeLinecap="round" />
           </g>
         );
-      case 'cortina':
+      case 'sponge_frente':
         return (
           <g>
-            <path d="M124,174 C120,96 156,72 200,72 C244,72 280,96 276,174 C262,160 244,140 218,126 C210,122 204,116 200,108 C196,116 190,122 182,126 C156,140 138,160 124,174 Z" />
-            <path d="M200,106 C192,130 176,154 148,176 C154,154 166,136 184,122" fill={fill} />
-            <path d="M200,106 C208,130 224,154 252,176 C246,154 234,136 216,122" fill={fill} />
-            <path d="M196,94 C174,112 152,134 136,160 M204,94 C226,112 248,134 264,160" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.2} opacity="0.48" />
+            {/* Coiled sponge-twist front crown */}
+            <path d="M132,158 C124,132 128,104 142,92 C146,74 166,64 184,72 C194,58 212,58 220,72 C238,64 256,76 258,94 C272,106 276,132 268,158 C258,142 246,132 232,134 C222,124 208,124 200,134 C192,124 178,124 168,134 C154,132 142,142 132,158 Z" />
+            <g fill="none" stroke={hair.deep} strokeWidth="1.6" opacity="0.52" strokeLinecap="round">
+              <path d="M152,104 C156,94 168,94 170,104 M186,92 C190,82 204,82 206,92 M224,96 C228,86 240,86 242,96" />
+              <path d="M164,122 C168,114 178,114 180,122 M214,122 C218,114 228,114 230,122" />
+            </g>
           </g>
         );
-      case 'lateral_esq':
+      case 'afro_franja':
         return (
           <g>
-            <path d="M124,170 C122,94 156,72 200,72 C244,72 278,94 276,166 C264,146 246,130 224,124 C194,146 164,164 128,178 Z" />
-            <path d="M234,112 C204,132 174,150 144,166 M224,96 C190,114 160,134 136,156" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.2} opacity="0.48" />
+            {/* Textured 4C coiled afro bangs with soft natural cloud contour */}
+            <path d="M126,168 C118,122 136,78 172,72 C188,64 212,64 228,72 C264,78 282,122 274,168 C264,174 250,168 242,158 C232,168 214,168 206,156 C198,168 180,168 170,156 C160,168 138,174 126,168 Z" />
+            <g fill="none" stroke={hair.strandLight} strokeWidth="2" opacity="0.28" strokeLinecap="round">
+              <path d="M148,108 Q158,98 170,106 M190,94 Q202,84 214,94 M232,106 Q244,98 254,108" />
+              <path d="M142,144 Q152,134 162,142 M184,142 Q194,132 204,142 M226,142 Q236,134 246,144" />
+            </g>
           </g>
         );
-      case 'lateral_dir':
+      case 'nago_frontal':
         return (
           <g>
-            <path d="M124,166 C122,94 156,72 200,72 C244,72 278,94 276,170 L272,178 C236,164 206,146 176,124 C154,130 136,146 124,166 Z" />
-            <path d="M166,112 C196,132 226,150 256,166 M176,96 C210,114 240,134 264,156" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.2} opacity="0.48" />
+            {/* Clean cornrow / Tranças Nagô scalp rows sweeping back */}
+            <path d="M132,156 C132,100 160,76 200,76 C240,76 268,100 268,156 C258,138 246,126 200,124 C154,126 142,138 132,156 Z" fill={ctx.skin.midShade} stroke="none" opacity="0.55" />
+            {[-46, -28, -10, 10, 28, 46].map((dx, i) => {
+              const x = 200 + dx;
+              const startY = 124 + Math.abs(dx) * 0.28;
+              return (
+                <g key={dx}>
+                  <path
+                    d={`M${x - 6},${startY} C${x - 8},104 ${x - 6},84 ${x * 0.88 + 24},76 C${x * 0.88 + 30},76 ${x + 6},84 ${x + 6},${startY} C${x + 2},${startY + 4} ${x - 2},${startY + 4} ${x - 6},${startY} Z`}
+                    fill={i % 2 === 0 ? fill : hair.root}
+                  />
+                  {[0, 1, 2, 3].map((k) => {
+                    const yy = startY - 8 - k * 11;
+                    return (
+                      <path
+                        key={k}
+                        d={`M${x - 4},${yy} L${x},${yy - 5} L${x + 4},${yy}`}
+                        fill="none"
+                        stroke={hair.deep}
+                        strokeWidth="1.15"
+                        opacity="0.65"
+                      />
+                    );
+                  })}
+                </g>
+              );
+            })}
           </g>
         );
-      case 'desfiada':
+      case 'fulani_frontal':
         return (
           <g>
-            <path d="M124,170 C122,94 156,70 200,70 C244,70 278,94 276,170 L262,150 L254,170 L236,144 L224,168 L206,140 L196,169 L176,142 L162,168 L146,148 L136,170 Z" />
-            <path d="M174,104 L166,154 M200,100 L198,158 M228,104 L232,154" fill="none" stroke={hair.deep} strokeWidth={swStrand} opacity="0.45" />
+            {/* Fulani center cornrow + framing beaded front braids */}
+            <path d="M130,164 C128,98 158,74 200,74 C242,74 272,98 270,164 C260,142 248,128 232,124 C216,122 184,122 168,124 C152,128 140,142 130,164 Z" />
+            {/* Central Fulani braid with gold beads */}
+            <path d="M195,78 L195,152 Q200,158 205,152 L205,78 Z" fill={hair.root} />
+            {[94, 110, 126, 140].map((yy) => (
+              <path key={yy} d={`M196,${yy} L204,${yy + 6} M204,${yy} L196,${yy + 6}`} stroke={hair.deep} strokeWidth="1" opacity="0.65" />
+            ))}
+            <ellipse cx="200" cy="148" rx="5.5" ry="4.2" fill="#d4ad55" stroke={ink} strokeWidth="0.8" />
+            {/* Left & Right framing beaded braids */}
+            {[-54, 54].map((dx) => {
+              const x = 200 + dx;
+              return (
+                <g key={dx}>
+                  <path d={`M${x - 4.5},120 C${x - 6},152 ${x - 4},182 ${x + (dx < 0 ? 4 : -4)},204 C${x + (dx < 0 ? 9 : 1)},206 ${x + 5},182 ${x + 5},120 Z`} fill={fill} />
+                  <ellipse cx={x + (dx < 0 ? 1 : -1)} cy={186} rx="5.5" ry="4.2" fill="#d4ad55" stroke={ink} strokeWidth="0.8" />
+                  <ellipse cx={x + (dx < 0 ? 3 : -3)} cy={196} rx="5" ry="4.2" fill="#f8fafc" stroke={ink} strokeWidth="0.8" />
+                </g>
+              );
+            })}
           </g>
         );
-      case 'baguncada':
+      case 'twists_frente':
         return (
           <g>
-            <path d="M120,168 C114,96 154,66 200,66 C246,66 286,96 280,168 L266,146 L258,176 L242,148 L226,174 L212,138 L190,174 L178,142 L156,172 L146,144 L132,176 Z" />
-            <path d="M148,108 Q162,136 158,162 M198,92 Q196,134 192,164 M246,104 Q236,134 232,162" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.2} opacity="0.5" />
+            {/* Layered rope-twist bangs */}
+            <path d="M130,158 C128,96 158,72 200,72 C242,72 272,96 270,158 C246,134 154,134 130,158 Z" />
+            {[-48, -28, -10, 10, 28, 48].map((dx, i) => {
+              const x = 200 + dx;
+              const bot = 160 + (i % 3) * 12;
+              return (
+                <g key={dx}>
+                  <path
+                    d={`M${x - 6},106 C${x - 8},132 ${x - 6},${bot - 10} ${x - 4},${bot} Q${x},${bot + 7} ${x + 4},${bot} C${x + 6},${bot - 10} ${x + 8},132 ${x + 6},106 Z`}
+                    fill={i % 2 === 0 ? fill : hair.root}
+                  />
+                  {[122, 138, 152].map((yy) =>
+                    yy < bot ? (
+                      <path key={yy} d={`M${x - 5},${yy} Q${x},${yy + 6} ${x + 5},${yy - 1}`} fill="none" stroke={hair.deep} strokeWidth="1.2" opacity="0.6" />
+                    ) : null
+                  )}
+                </g>
+              );
+            })}
           </g>
         );
-      case 'repartida':
+      case 'box_braids_frente':
         return (
           <g>
-            <path d="M126,166 C122,96 158,72 200,78 C242,72 278,96 274,166 C254,148 228,134 200,118 C172,134 146,148 126,166 Z" />
-            <line x1="200" y1="80" x2="200" y2="118" stroke={hair.deep} strokeWidth={sw * 0.7} />
-          </g>
-        );
-      case 'mecha_central':
-        return (
-          <g>
-            <path d="M126,166 C122,96 156,72 200,72 C244,72 278,96 274,166 C258,140 236,124 212,122 C208,148 202,172 194,186 C190,162 190,140 190,122 C164,124 142,140 126,166 Z" />
-          </g>
-        );
-      case 'franja_pluma':
-        return (
-          <g>
-            <path d="M124,166 C122,94 156,70 200,70 C244,70 278,94 276,166 C260,152 248,148 238,162 C226,144 214,136 200,152 C186,136 174,144 162,162 C152,148 140,152 124,166 Z" />
-          </g>
-        );
-      case 'espetada':
-        return (
-          <path d="M118,166 C116,90 156,66 200,66 C244,66 284,90 282,166 L262,138 L248,176 L224,134 L202,182 L178,134 L152,176 L138,138 Z" />
-        );
-      case 'emo':
-        return (
-          <g>
-            <path d="M122,168 C122,90 158,68 200,68 C244,68 278,92 276,162 C258,140 238,128 214,128 C184,158 158,194 134,218 C124,200 122,184 122,168 Z" />
-            <path d="M222,102 C188,132 162,166 140,204 M200,92 C170,120 148,152 132,186" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.25} opacity="0.52" />
-          </g>
-        );
-      case 'topete':
-        return (
-          <g>
-            <path d="M128,164 C118,98 150,56 202,52 C254,48 286,92 272,164 C262,134 242,118 200,118 C164,118 142,132 128,164 Z" />
-            <path d="M150,116 C158,82 184,64 218,62 M176,114 C184,86 208,70 238,72" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.3} opacity="0.48" />
-          </g>
-        );
-      case 'cachinhos':
-        return (
-          <g>
-            <path d="M124,162 C118,96 154,68 200,68 C246,68 282,96 276,162 C264,174 244,170 238,154 C228,172 208,172 200,156 C192,172 172,172 162,154 C156,170 136,174 124,162 Z" />
-            <path d="M144,148 Q152,160 160,148 M182,148 Q190,160 198,148 M218,148 Q226,160 234,148" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.4} opacity="0.48" />
+            {/* Sleek box-braid front bangs with crisp weave & gold cuff accents */}
+            <path d="M130,158 C128,96 158,72 200,72 C242,72 272,96 270,158 C248,136 152,136 130,158 Z" />
+            {[-52, -34, -16, 4, 24, 44].map((dx, i) => {
+              const x = 200 + dx;
+              const bot = 164 + (i % 2) * 14 + (Math.abs(dx) > 40 ? 18 : 0);
+              return (
+                <g key={dx}>
+                  <path d={`M${x - 5},106 L${x - 5},${bot} Q${x},${bot + 6} ${x + 5},${bot} L${x + 5},106 Z`} fill={i % 2 === 0 ? fill : hair.root} />
+                  {[118, 132, 146, 160].map((yy) =>
+                    yy < bot - 6 ? (
+                      <path key={yy} d={`M${x - 4},${yy} L${x + 4},${yy + 6} M${x + 4},${yy} L${x - 4},${yy + 6}`} stroke={hair.deep} strokeWidth="0.95" opacity="0.62" />
+                    ) : null
+                  )}
+                  {(i === 1 || i === 4) && (
+                    <rect x={x - 5.5} y={bot - 16} width="11" height="4.8" rx="1.8" fill="#d4ad55" stroke={ink} strokeWidth="0.7" />
+                  )}
+                </g>
+              );
+            })}
           </g>
         );
       case 'dreads_frente':
         return (
           <g>
-            <path d="M126,154 C124,94 156,70 200,70 C244,70 276,94 274,154 C248,136 152,136 126,154 Z" />
-            {[-46, -24, -4, 18, 40].map((dx, i) => (
-              <path
-                key={dx}
-                d={`M${200 + dx - 7},114 C${200 + dx - 8},142 ${200 + dx - 5},${156 + (i % 3) * 14} ${200 + dx},${162 + (i % 3) * 14} C${200 + dx + 6},${156 + (i % 3) * 14} ${200 + dx + 7},142 ${200 + dx + 6},114 Z`}
-                fill={i % 2 === 0 ? fill : hair.root}
-              />
+            {/* Dimensional textured locs draped naturally across forehead */}
+            <path d="M128,158 C126,96 156,72 200,72 C244,72 274,96 272,158 C246,136 154,136 128,158 Z" />
+            {[-50, -30, -10, 12, 32, 50].map((dx, i) => {
+              const x = 200 + dx;
+              const bot = 162 + (i % 3) * 13 + (Math.abs(dx) > 42 ? 16 : 0);
+              const lean = dx * 0.14;
+              return (
+                <g key={dx}>
+                  <path
+                    d={`M${x - 6.5},106 C${x - 8 + lean},136 ${x - 6 + lean},${bot - 8} ${x - 4 + lean},${bot} Q${x + lean},${bot + 8} ${x + 5 + lean},${bot} C${x + 7 + lean},${bot - 8} ${x + 8 + lean},136 ${x + 6.5},106 Z`}
+                    fill={i % 2 === 0 ? fill : hair.root}
+                  />
+                  {[126, 146, 164].map((yy) =>
+                    yy < bot - 4 ? (
+                      <line key={yy} x1={x - 4 + lean} y1={yy} x2={x + 5 + lean} y2={yy + 3} stroke={hair.deep} strokeWidth="1.2" opacity="0.58" />
+                    ) : null
+                  )}
+                  {i === 2 && (
+                    <rect x={x - 6 + lean} y={bot - 18} width="12" height="5" rx="2" fill="#d4ad55" stroke={ink} strokeWidth="0.7" />
+                  )}
+                </g>
+              );
+            })}
+          </g>
+        );
+      case 'cachinhos':
+        return (
+          <g>
+            {/* Lively bouncy 3B/3C spiral curls across the forehead */}
+            <path d="M128,162 C124,96 156,72 200,72 C244,72 276,96 272,162 C258,144 238,136 200,136 C162,136 142,144 128,162 Z" />
+            {[
+              { x: 146, y: 148, r: 12 },
+              { x: 168, y: 154, r: 13 },
+              { x: 192, y: 156, r: 13 },
+              { x: 214, y: 154, r: 13 },
+              { x: 236, y: 152, r: 12 },
+              { x: 254, y: 146, r: 11 },
+            ].map((curl, idx) => (
+              <g key={idx}>
+                <path
+                  d={`M${curl.x - curl.r},${curl.y - 10} C${curl.x - curl.r - 4},${curl.y + 4} ${curl.x - 4},${curl.y + curl.r} ${curl.x + 2},${curl.y + curl.r - 2} C${curl.x + curl.r},${curl.y + curl.r - 4} ${curl.x + curl.r + 3},${curl.y} ${curl.x + curl.r - 2},${curl.y - 10} Z`}
+                  fill={idx % 2 === 0 ? fill : hair.root}
+                />
+                <path
+                  d={`M${curl.x - 4},${curl.y + 2} C${curl.x - 2},${curl.y + 8} ${curl.x + 5},${curl.y + 7} ${curl.x + 5},${curl.y + 1}`}
+                  fill="none"
+                  stroke={hair.deep}
+                  strokeWidth="1.35"
+                  opacity="0.56"
+                  strokeLinecap="round"
+                />
+              </g>
             ))}
+          </g>
+        );
+      case 'cachos_franja':
+        return (
+          <g>
+            {/* Full defined voluminous curly bangs framing brows */}
+            <path d="M122,168 C116,96 154,68 200,68 C246,68 284,96 278,168 C264,150 240,140 200,140 C160,140 136,150 122,168 Z" />
+            {[
+              { x: 138, y: 156, h: 24 },
+              { x: 160, y: 162, h: 26 },
+              { x: 184, y: 164, h: 24 },
+              { x: 208, y: 166, h: 26 },
+              { x: 232, y: 162, h: 24 },
+              { x: 256, y: 156, h: 24 },
+            ].map((cItem, idx) => (
+              <g key={idx}>
+                <path
+                  d={`M${cItem.x - 10},${cItem.y - 22} C${cItem.x - 18},${cItem.y - 6} ${cItem.x - 12},${cItem.y + cItem.h * 0.5} ${cItem.x},${cItem.y + cItem.h * 0.55} C${cItem.x + 12},${cItem.y + cItem.h * 0.5} ${cItem.x + 16},${cItem.y - 6} ${cItem.x + 10},${cItem.y - 22} Z`}
+                  fill={idx % 2 === 0 ? fill : hair.root}
+                />
+                <path
+                  d={`M${cItem.x - 5},${cItem.y - 4} C${cItem.x - 7},${cItem.y + 6} ${cItem.x + 5},${cItem.y + 8} ${cItem.x + 6},${cItem.y - 2}`}
+                  fill="none"
+                  stroke={hair.deep}
+                  strokeWidth="1.4"
+                  opacity="0.54"
+                  strokeLinecap="round"
+                />
+              </g>
+            ))}
+          </g>
+        );
+      case 'cachos_cortina':
+        return (
+          <g>
+            {/* Center-parted curly curtain tendrils framing both sides of the face */}
+            <path d="M126,172 C122,96 156,70 200,76 C244,70 278,96 274,172 C258,154 236,134 200,114 C164,134 142,154 126,172 Z" />
+            <path d="M196,108 C176,120 156,144 142,172 C132,188 144,200 154,190 C162,178 164,158 178,142 C188,132 194,122 198,114 Z" />
+            <path d="M204,108 C224,120 244,144 258,172 C268,188 256,200 246,190 C238,178 236,158 222,142 C212,132 206,122 202,114 Z" />
+            <path d="M150,162 C142,172 146,184 156,182 M250,162 C258,172 254,184 244,182" fill="none" stroke={hair.deep} strokeWidth="1.4" opacity="0.52" strokeLinecap="round" />
+          </g>
+        );
+      case 'penteado_tras':
+        return (
+          <g>
+            <path d="M130,168 C125,98 158,72 200,70 C242,72 275,98 270,168 C262,144 252,130 240,124 C226,126 214,120 200,122 C186,120 174,126 160,124 C148,130 138,144 130,168 Z" />
+            <path d="M152,126 C160,98 176,82 192,74 M174,122 C180,98 190,80 198,72 M200,120 C200,98 200,80 200,72 M226,122 C220,98 210,80 202,72 M248,126 C240,98 224,82 208,74" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.2} opacity="0.48" strokeLinecap="round" />
+          </g>
+        );
+      case 'reta':
+        return (
+          <g>
+            {/* Refined anime/editorial straight blunt bangs with subtle air-gaps & curved temple hug */}
+            <path d="M128,170 C124,96 156,72 200,72 C244,72 276,96 272,170 C266,158 260,152 252,150 C242,156 232,157 224,156 C221,148 218,142 216,136 C214,144 212,152 208,157 C198,158 190,158 182,156 C179,148 176,142 174,136 C172,144 170,152 166,156 C158,157 148,156 142,150 C136,154 132,160 128,170 Z" />
+            <path d="M156,104 C154,122 152,140 150,152 M186,98 C185,120 184,138 184,154 M214,98 C215,120 216,138 216,154 M244,104 C246,122 248,140 250,152" fill="none" stroke={hair.deep} strokeWidth={swStrand} opacity="0.38" strokeLinecap="round" />
+          </g>
+        );
+      case 'cortina':
+        return (
+          <g>
+            {/* Soft, fluid center-parted curtain bangs sweeping gracefully past the cheekbones */}
+            <path d="M128,172 C124,96 156,72 200,76 C244,72 276,96 272,172 C260,154 242,134 214,120 C206,116 202,110 200,104 C198,110 194,116 186,120 C158,134 140,154 128,172 Z" />
+            <path d="M199,102 C186,122 166,152 138,184 C134,174 138,158 148,142 C160,124 178,110 199,102 Z" fill={fill} />
+            <path d="M201,102 C214,122 234,152 262,184 C266,174 262,158 252,142 C240,124 222,110 201,102 Z" fill={fill} />
+            <path d="M194,102 C176,120 158,144 144,170 M206,102 C224,120 242,144 256,170" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.1} opacity="0.42" strokeLinecap="round" />
+          </g>
+        );
+      case 'lateral_esq':
+        return (
+          <g>
+            {/* Silky side-swept bangs curving smoothly left with tapered layers */}
+            <path d="M128,174 C124,96 156,72 200,72 C244,72 276,96 272,166 C262,148 248,132 230,124 C208,144 178,162 138,176 C134,176 130,175 128,174 Z" />
+            <path d="M236,110 C210,136 182,156 146,170 C166,166 196,154 224,132" fill={fill} />
+            <path d="M226,96 C196,118 166,138 140,162 M242,116 C220,134 196,150 170,162" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.1} opacity="0.44" strokeLinecap="round" />
+          </g>
+        );
+      case 'lateral_dir':
+        return (
+          <g>
+            {/* Silky side-swept bangs curving smoothly right with tapered layers */}
+            <path d="M128,166 C124,96 156,72 200,72 C244,72 276,96 272,174 C270,175 266,176 262,176 C222,162 192,144 170,124 C152,132 138,148 128,166 Z" />
+            <path d="M164,110 C190,136 218,156 254,170 C234,166 204,154 176,132" fill={fill} />
+            <path d="M174,96 C204,118 234,138 260,162 M158,116 C180,134 204,150 230,162" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.1} opacity="0.44" strokeLinecap="round" />
+          </g>
+        );
+      case 'desfiada':
+        return (
+          <g>
+            {/* Soft wispy feathered wolf bangs — curved tapered locks, zero sawtooth zig-zags */}
+            <path d="M128,170 C124,96 156,72 200,72 C244,72 276,96 272,170 C264,158 256,144 246,136 C244,150 238,162 232,168 C228,154 224,142 216,132 C214,148 208,162 200,168 C194,154 192,142 186,132 C180,146 174,158 166,166 C162,154 158,142 152,136 C144,146 136,158 128,170 Z" />
+            <path d="M166,102 C164,122 162,142 164,160 M198,96 C198,118 198,142 200,162 M232,102 C234,122 234,142 232,160" fill="none" stroke={hair.deep} strokeWidth={swStrand} opacity="0.42" strokeLinecap="round" />
+          </g>
+        );
+      case 'baguncada':
+        return (
+          <g>
+            {/* Tousled airy windswept locks with organic curved swoops */}
+            <path d="M124,168 C120,96 156,68 200,68 C244,68 280,96 276,168 C266,156 258,142 250,134 C248,152 240,166 230,172 C230,154 226,140 218,130 C212,148 202,164 190,170 C190,152 186,138 178,128 C170,144 160,158 148,166 C148,152 146,140 142,134 C136,146 130,158 124,168 Z" />
+            <path d="M154,104 C162,126 160,144 152,160 M196,94 C202,118 198,142 192,164 M242,102 C238,124 236,144 232,164" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.1} opacity="0.44" strokeLinecap="round" />
+          </g>
+        );
+      case 'repartida':
+        return (
+          <g>
+            {/* Sleek natural middle-parted bangs with delicate side curve */}
+            <path d="M128,168 C124,96 158,74 200,80 C242,74 276,96 272,168 C254,152 230,134 200,114 C170,134 146,152 128,168 Z" />
+            <path d="M200,80 L200,114" fill="none" stroke={hair.deep} strokeWidth={sw * 0.65} strokeLinecap="round" />
+            <path d="M188,104 C172,120 156,136 142,154 M212,104 C228,120 244,136 258,154" fill="none" stroke={hair.deep} strokeWidth={swStrand} opacity="0.4" strokeLinecap="round" />
+          </g>
+        );
+      case 'mecha_central':
+        return (
+          <g>
+            {/* Elegant parted crown with a single graceful tapered center lock */}
+            <path d="M128,166 C124,96 156,72 200,72 C244,72 276,96 272,166 C258,142 238,126 212,122 C210,146 204,168 196,184 C190,166 190,144 190,122 C162,126 142,142 128,166 Z" />
+            <path d="M201,106 C200,132 198,158 196,178" fill="none" stroke={hair.deep} strokeWidth={swStrand} opacity="0.42" strokeLinecap="round" />
+          </g>
+        );
+      case 'franja_pluma':
+        return (
+          <g>
+            {/* Feathered curved wisps sweeping outward softly */}
+            <path d="M126,168 C124,96 156,72 200,72 C244,72 276,96 274,168 C258,154 246,144 234,156 C224,142 214,132 200,148 C186,132 176,142 166,156 C154,144 142,154 126,168 Z" />
+            <path d="M196,102 C186,120 174,136 164,150 M204,102 C214,120 226,136 236,150" fill="none" stroke={hair.deep} strokeWidth={swStrand} opacity="0.4" strokeLinecap="round" />
+          </g>
+        );
+      case 'espetada':
+        return (
+          <g>
+            {/* Dynamic anime-styled swept curved spikes (organic tapered arcs, not blocky triangles) */}
+            <path d="M124,166 C120,94 156,68 200,68 C244,68 280,94 276,166 C266,152 258,140 248,132 C244,150 236,164 226,174 C224,154 220,138 212,126 C206,148 198,166 188,178 C184,156 182,140 176,128 C168,146 160,160 150,170 C148,154 146,140 142,132 C136,144 130,156 124,166 Z" />
+            <path d="M174,102 C170,126 162,148 152,164 M206,96 C202,124 196,150 188,172 M234,104 C232,128 230,148 226,166" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.1} opacity="0.44" strokeLinecap="round" />
+          </g>
+        );
+      case 'emo':
+        return (
+          <g>
+            {/* Long dramatic sweeping fringe softly veiling one eye */}
+            <path d="M124,170 C124,92 158,70 200,70 C244,70 276,94 274,162 C258,142 240,128 216,126 C188,154 162,188 136,214 C126,198 124,184 124,170 Z" />
+            <path d="M222,100 C190,130 164,164 140,204 M200,90 C172,118 150,150 134,186" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.15} opacity="0.48" strokeLinecap="round" />
+          </g>
+        );
+      case 'topete':
+        return (
+          <g>
+            {/* Sculpted lifted quiff / pompadour with graceful swept flow */}
+            <path d="M130,164 C120,98 152,58 202,54 C252,50 282,92 270,164 C260,136 240,120 200,120 C164,120 142,134 130,164 Z" />
+            <path d="M150,116 C160,84 186,66 218,64 M176,114 C186,88 210,72 238,74" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.2} opacity="0.44" strokeLinecap="round" />
           </g>
         );
       case 'hime':
         return (
           <g>
-            <path d="M122,164 C122,92 156,70 200,70 C244,70 278,92 278,164 L272,155 L238,156 L235,147 L231,156 L174,156 L170,148 L166,156 L128,155 Z" />
-            <path d="M152,102 L148,154 M170,96 L170,148 M192,94 L191,155 M212,94 L214,155 M235,98 L235,147 M252,104 L256,154" fill="none" stroke={hair.deep} strokeWidth={swStrand * 0.95} opacity="0.38" />
+            {/* Crisp Japanese Hime-cut straight fringe with delicate parting */}
+            <path d="M126,166 C124,94 156,72 200,72 C244,72 276,94 274,166 C268,158 262,154 254,154 C236,156 226,156 220,155 C218,148 216,142 214,138 C212,144 210,150 208,156 L174,156 C172,150 170,144 168,138 C166,144 164,150 162,155 C154,156 146,155 138,154 C132,156 128,160 126,166 Z" />
+            <path d="M152,102 L150,152 M186,96 L186,154 M214,96 L214,154 M248,102 L250,152" fill="none" stroke={hair.deep} strokeWidth={swStrand * 0.9} opacity="0.36" strokeLinecap="round" />
           </g>
         );
       case 'curta_v':
         return (
-          <path d="M126,156 C124,94 156,72 200,72 C244,72 276,94 274,156 L246,142 L200,174 L154,142 Z" />
+          <g>
+            {/* Soft tapered V-shape short fringe with curved side transitions */}
+            <path d="M128,162 C126,96 156,72 200,72 C244,72 274,96 272,162 C258,144 242,134 224,136 C214,148 206,160 200,168 C194,160 186,148 176,136 C158,134 142,144 128,162 Z" />
+            <path d="M180,104 C186,124 192,144 200,162 M220,104 C214,124 208,144 200,162" fill="none" stroke={hair.deep} strokeWidth={swStrand} opacity="0.38" strokeLinecap="round" />
+          </g>
         );
       case 'ondas':
         return (
           <g>
-            <path d="M124,168 C120,94 156,70 200,70 C244,70 280,94 276,168 C258,150 238,162 220,146 C206,132 194,132 180,146 C162,162 142,150 124,168 Z" />
-            <path d="M148,118 Q174,136 196,120 M252,118 Q226,136 204,120" fill="none" stroke={hair.deep} strokeWidth={swStrand} opacity="0.45" />
+            {/* Soft romantic wavy forehead locks */}
+            <path d="M126,168 C122,96 156,72 200,72 C244,72 278,96 274,168 C258,152 240,160 222,146 C208,134 192,134 178,146 C160,160 142,152 126,168 Z" />
+            <path d="M148,118 C166,134 182,134 196,120 M252,118 C234,134 218,134 204,120" fill="none" stroke={hair.deep} strokeWidth={swStrand} opacity="0.42" strokeLinecap="round" />
           </g>
         );
       case 'arco':
         return (
-          <path d="M126,170 C122,94 156,72 200,72 C244,72 278,94 274,170 Q200,118 126,170 Z" />
+          <g>
+            {/* Chic arched micro-bangs curving neatly above the brows */}
+            <path d="M128,166 C124,96 156,72 200,72 C244,72 276,96 272,166 C260,148 242,136 200,134 C158,136 140,148 128,166 Z" />
+            <path d="M168,104 C166,116 164,126 162,134 M200,98 L200,132 M232,104 C234,116 236,126 238,134" fill="none" stroke={hair.deep} strokeWidth={swStrand * 0.9} opacity="0.35" strokeLinecap="round" />
+          </g>
         );
       case 'mista':
       default:
         return (
           <g>
-            <path d="M122,170 C120,92 156,70 200,70 C244,70 280,92 278,166 L262,148 L244,170 L226,138 L194,178 L174,142 L144,186 Z" />
+            {/* Asymmetric layered sweeping locks with smooth curved flow */}
+            <path d="M126,172 C122,94 156,70 200,70 C244,70 278,94 274,164 C262,148 250,136 236,132 C230,148 220,160 208,166 C206,150 202,136 196,128 C184,148 166,168 140,184 C132,180 128,176 126,172 Z" />
+            <path d="M204,98 C186,124 168,150 146,174 M228,104 C224,126 218,144 210,160" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.1} opacity="0.44" strokeLinecap="round" />
           </g>
         );
     }
@@ -799,30 +1480,22 @@ export function renderHairFront(ctx: HairRenderCtx) {
         </g>
       )}
 
-      {/* Soft feathered multi-strand specular crown highlight (painterly hair cards) */}
-      {shineOpacity > 0.03 && (
-        <g stroke="none" opacity={shineOpacity * 0.48}>
+      {/* Soft feathered multi-strand specular crown highlight (skipped on coiled/braided textures) */}
+      {!isTexturedFront && shineOpacity > 0.03 && (
+        <g stroke="none" opacity={shineOpacity * 0.44}>
           <path
-            d="M152,115 C163,101 175,95 184,96 L179,104 C171,106 163,112 157,121 Z"
+            d="M154,113 C165,100 176,94 184,95 L180,103 C172,105 164,111 158,119 Z"
             fill={hair.shine}
           />
           <path
-            d="M187,96 C191,94 195,94 198,95 L195,103 C192,103 189,103 186,104 Z"
+            d="M188,95 C192,94 195,94 198,95 L195,102 C192,102 189,102 187,103 Z"
             fill={hair.brightSpec}
-            opacity="0.72"
+            opacity="0.7"
           />
           <path
-            d="M210,96 C220,96 232,101 244,114 L238,119 C229,110 219,105 210,104 Z"
+            d="M210,95 C220,95 231,100 242,112 L237,117 C228,108 219,104 210,103 Z"
             fill={hair.shine}
-            opacity="0.65"
-          />
-          <path
-            d="M161,108 C169,100 176,97 181,97 M189,96 C192,95 194,95 196,96 M218,98 C224,100 230,103 235,108"
-            fill="none"
-            stroke={hair.brightSpec}
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            opacity="0.58"
+            opacity="0.62"
           />
         </g>
       )}
@@ -832,9 +1505,9 @@ export function renderHairFront(ctx: HairRenderCtx) {
         <path
           d={
             rimSide > 0
-              ? 'M208,73 C242,76 268,98 274,136'
+              ? 'M208,73 C242,76 266,98 272,136'
               : rimSide < 0
-                ? 'M192,73 C158,76 132,98 126,136'
+                ? 'M192,73 C158,76 134,98 128,136'
                 : 'M158,76 C182,69 218,69 242,76'
           }
           fill="none"
@@ -924,6 +1597,17 @@ export function renderHairAhoge(ctx: HairRenderCtx) {
             )}
           </g>
         )}
+        {topStyle === 'afro_puff_topo' && (
+          <g fill={f} stroke={overrideFill ? 'none' : ink} strokeWidth={sw * 0.88}>
+            <path d="M200,12 C222,10 244,22 250,42 C264,54 256,78 234,82 L166,82 C144,78 136,54 150,42 C156,22 178,10 200,12 Z" />
+            {!overrideFill && (
+              <>
+                <path d="M166,78 Q200,70 234,78" fill="none" stroke={accent} strokeWidth="5.5" />
+                <path d="M174,40 Q190,28 206,36 M214,44 Q228,36 236,48" fill="none" stroke={hair.shine} strokeWidth="2.1" opacity="0.34" />
+              </>
+            )}
+          </g>
+        )}
         {topStyle === 'afro_puff_duplo' && (
           <g fill={f} stroke={overrideFill ? 'none' : ink} strokeWidth={sw * 0.88}>
             <path d="M122,52 C136,36 160,40 166,60 C176,74 166,96 146,100 C128,108 106,96 106,76 C98,62 108,46 122,52 Z" />
@@ -933,6 +1617,43 @@ export function renderHairAhoge(ctx: HairRenderCtx) {
                 <path d="M134,94 Q150,86 164,96 M266,94 Q250,86 236,96" fill="none" stroke={accent} strokeWidth="5" />
                 <path d="M122,68 Q134,58 144,68 M256,68 Q266,58 278,68" fill="none" stroke={hair.shine} strokeWidth="2" opacity="0.38" />
               </>
+            )}
+          </g>
+        )}
+        {topStyle === 'bantu_topo' && (
+          <g fill={f} stroke={overrideFill ? 'none' : ink} strokeWidth={sw * 0.8}>
+            {[
+              { x: 162, y: 64, r: 17 },
+              { x: 200, y: 54, r: 19 },
+              { x: 238, y: 64, r: 17 },
+            ].map((k, idx) => (
+              <g key={idx}>
+                <circle cx={k.x} cy={k.y} r={k.r} />
+                {!overrideFill && (
+                  <path
+                    d={`M${k.x - k.r * 0.5},${k.y + 1} C${k.x - k.r * 0.3},${k.y - k.r * 0.55} ${k.x + k.r * 0.5},${k.y - k.r * 0.4} ${k.x + k.r * 0.3},${k.y + 4}`}
+                    fill="none"
+                    stroke={hair.deep}
+                    strokeWidth="1.5"
+                    opacity="0.62"
+                  />
+                )}
+              </g>
+            ))}
+          </g>
+        )}
+        {topStyle === 'locs_pineapple' && (
+          <g fill={f} stroke={overrideFill ? 'none' : ink} strokeWidth={sw * 0.82}>
+            {[
+              'M192,72 C178,42 152,24 134,34 C144,44 162,56 184,74 Z',
+              'M198,70 C186,34 176,12 162,16 C168,32 178,52 192,72 Z',
+              'M202,70 C200,32 204,10 216,14 C216,32 212,52 206,72 Z',
+              'M208,72 C222,42 248,24 266,34 C256,44 238,56 216,74 Z',
+            ].map((d, idx) => (
+              <path key={idx} d={d} />
+            ))}
+            {!overrideFill && (
+              <path d="M174,74 Q200,66 226,74" fill="none" stroke={accent} strokeWidth="5.5" />
             )}
           </g>
         )}
