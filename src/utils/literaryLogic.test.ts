@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { ConlangDictionary, NoteBlock, VaultNote, WorldMap } from '../types/vault';
 import {
+  BOARD_CREATE_OPTION_VALUE,
   blocksToEditorHtml,
   buildMapBreadcrumbs,
   combineAffixesToWord,
@@ -11,7 +12,9 @@ import {
   computeTravelTimes,
   exportConlangToCsv,
   exportConlangToMarkdownTable,
+  isCreateBoardOption,
   lookupDictionaryEntry,
+  normalizeLiteraryNavigation,
   paginateBlocksForPreview,
   parseCsvToConlangEntries,
   parseMarkdownTableToConlangEntries,
@@ -253,5 +256,18 @@ test('page_break blocks serialize, paginate, and compile across Markdown, DOCX, 
 
   const docx = await compileChaptersToDocxBlob({ bookTitle: 'Livro', author: 'Autor', includeToc: false, chapters: [ch] });
   assert.ok(docx.size > 400);
+});
+
+test('BOARD_CREATE_OPTION_VALUE and normalizeLiteraryNavigation handle board select sentinel and characters inside WorldBuilding', () => {
+  assert.equal(isCreateBoardOption(BOARD_CREATE_OPTION_VALUE), true);
+  assert.equal(isCreateBoardOption('board_1'), false);
+
+  const fromChar = normalizeLiteraryNavigation('personagens', 'biblia');
+  assert.equal(fromChar.tool, 'worldbuilding');
+  assert.equal(fromChar.worldSubTab, 'personagens');
+
+  const fromWorld = normalizeLiteraryNavigation('worldbuilding', 'locais');
+  assert.equal(fromWorld.tool, 'worldbuilding');
+  assert.equal(fromWorld.worldSubTab, 'locais');
 });
 

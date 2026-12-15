@@ -12,6 +12,7 @@ import {
   AVATAR_HAIR_AHOGE,
   AVATAR_HAIR_BACK,
   AVATAR_HAIR_COLOR_MODES,
+  AVATAR_HAIR_FRONT,
   AVATAR_HAIR_SIDE,
   AVATAR_HYBRID_FANGS,
   AVATAR_HYBRID_HORNS,
@@ -54,9 +55,10 @@ test('cel-shading ramps expose distinct highlight, base, shadow, and harmonic co
 });
 
 test('4-layer hair, dual coloring, hybrid/fantasy catalog and skin palette are populated', () => {
-  assert.ok(AVATAR_HAIR_BACK.length >= 22);
-  assert.ok(AVATAR_HAIR_SIDE.length >= 16);
-  assert.ok(AVATAR_HAIR_AHOGE.length >= 12);
+  assert.ok(AVATAR_HAIR_BACK.length >= 50);
+  assert.ok(AVATAR_HAIR_FRONT.length >= 43);
+  assert.ok(AVATAR_HAIR_SIDE.length >= 30);
+  assert.ok(AVATAR_HAIR_AHOGE.length >= 26);
   assert.ok(AVATAR_HAIR_COLOR_MODES.length >= 5);
   assert.ok(AVATAR_EARS.length >= 15);
   assert.ok(AVATAR_HYBRID_HORNS.length >= 8);

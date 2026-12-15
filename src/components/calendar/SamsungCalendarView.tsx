@@ -564,7 +564,7 @@ export function SamsungCalendarView({
     <div className="h-full flex flex-col bg-transparent overflow-hidden select-none">
       {/* Samsung One UI-inspired top bar */}
       <div className="shrink-0 h-11 sm:h-12 px-3 sm:px-4 flex items-center justify-between gap-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-x-auto no-scrollbar">
-        <div className="flex items-center gap-2 relative">
+        <div className="flex items-center gap-1.5 relative shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -573,15 +573,15 @@ export function SamsungCalendarView({
             }}
             title="Escolher mês e ano"
             aria-label="Escolher mês e ano"
-            className="flex items-center gap-1.5 px-2 py-1 -ml-2 rounded-xl hover:bg-white/[0.05] transition-colors"
+            className="flex items-center gap-1.5 px-2 py-1 -ml-1 rounded-xl hover:bg-white/[0.05] transition-colors whitespace-nowrap shrink-0"
           >
-            <span className="font-editorial text-xl sm:text-2xl font-semibold tracking-tight text-[var(--cg-ink)]">
+            <span className="font-editorial text-lg sm:text-2xl font-semibold tracking-tight text-[var(--cg-ink)]">
               {MONTH_NAMES_PT[cursorMonth]}
             </span>
-            <span className="text-lg sm:text-xl font-normal text-[var(--cg-ink-muted)] tabular-nums">
+            <span className="text-base sm:text-xl font-normal text-[var(--cg-ink-muted)] tabular-nums">
               {cursorYear}
             </span>
-            <ChevronDown className="w-4 h-4 text-[var(--cg-ink-muted)]" />
+            <ChevronDown className="w-4 h-4 text-[var(--cg-ink-muted)] shrink-0" />
           </button>
 
           {monthPickerOpen && (
@@ -681,7 +681,7 @@ export function SamsungCalendarView({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           {/* Iconic Samsung-style Today badge icon displaying today's day number */}
           <button
             type="button"

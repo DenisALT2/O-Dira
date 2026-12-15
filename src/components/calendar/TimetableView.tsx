@@ -501,11 +501,11 @@ export function TimetableView({
         )}
 
         {/* Mon–Fri Schedule Grid */}
-        <div className="rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] overflow-x-auto">
-          <table className="w-full min-w-[740px] border-collapse table-fixed">
+        <div className="rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] overflow-x-auto no-scrollbar">
+          <table className="w-full min-w-[820px] border-collapse table-fixed">
             <thead>
               <tr className="border-b border-[var(--cg-border)]">
-                <th className="w-28 px-3 py-3 text-left text-[11px] font-medium text-[var(--cg-ink-muted)]">
+                <th className="w-24 sm:w-28 px-3 py-3 text-left text-[11px] font-medium text-[var(--cg-ink-muted)]">
                   Horário
                 </th>
                 {TIMETABLE_WEEKDAYS.map((wd) => {
@@ -513,16 +513,16 @@ export function TimetableView({
                   return (
                     <th
                       key={wd.id}
-                      className={`px-3 py-3 text-left text-xs font-semibold border-l border-white/[0.05] ${
+                      className={`px-2.5 sm:px-3 py-3 text-left text-xs font-semibold border-l border-white/[0.05] ${
                         isToday
                           ? 'text-[var(--cg-accent-text)] bg-[var(--cg-accent)]/[0.08]'
                           : 'text-[var(--cg-ink)]'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span>{wd.full}</span>
+                      <div className="flex items-center justify-between gap-1.5 min-w-0">
+                        <span className="truncate">{wd.full}</span>
                         {isToday && (
-                          <span className="px-1.5 py-0.5 rounded-full text-[9.5px] font-mono font-semibold bg-[var(--cg-accent)] text-white">
+                          <span className="px-1.5 py-0.5 rounded-md text-[9.5px] font-mono font-semibold bg-[var(--cg-accent)] text-white whitespace-nowrap shrink-0">
                             Hoje
                           </span>
                         )}
@@ -597,8 +597,8 @@ export function TimetableView({
                         >
                           <span>{slot.label || 'Intervalo'}</span>
                           {isSlotLiveNow && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]">
-                              <span className="w-1.5 h-1.5 rounded-full bg-[var(--cg-accent)] animate-pulse" />
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9.5px] font-semibold bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]">
+                              <span className="w-1.5 h-1.5 rounded-full bg-[var(--cg-accent)]" />
                               Agora
                             </span>
                           )}

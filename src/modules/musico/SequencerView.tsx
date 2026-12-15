@@ -333,18 +333,18 @@ export function SequencerView({
   const grid = patterns[activeSlot];
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-zinc-800 bg-zinc-950/80 p-3 text-zinc-100">
+    <div className="odira-surface-card odira-tab-enter flex flex-col gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-[var(--cg-ink)]">
       {/* Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <AccessibleTooltip content={isPlaying ? 'Parar batida' : 'Tocar batida'} side="bottom">
             <button
               type="button"
               onClick={togglePlay}
-              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium ${
+              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all active:scale-[0.97] cursor-pointer ${
                 isPlaying
-                  ? 'bg-rose-600 text-white hover:bg-rose-500'
-                  : 'bg-emerald-600 text-white hover:bg-emerald-500'
+                  ? 'bg-rose-500/90 text-white hover:bg-rose-500'
+                  : 'bg-[#34D399] text-zinc-950 hover:brightness-105'
               }`}
             >
               {isPlaying ? <Square className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
@@ -353,7 +353,7 @@ export function SequencerView({
           </AccessibleTooltip>
 
           {/* Pattern A / B / C / D */}
-          <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-900 p-0.5">
+          <div className="flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] p-0.5">
             {(['A', 'B', 'C', 'D'] as PatternSlot[]).map((slot) => (
               <AccessibleTooltip key={slot} content={`Selecionar ou alternar para o banco de batida Pattern ${slot}`} side="bottom">
                 <button
@@ -361,10 +361,10 @@ export function SequencerView({
                   onClick={() => setActiveSlot(slot)}
                   aria-label={`Pattern ${slot}`}
                   aria-pressed={activeSlot === slot}
-                  className={`rounded px-2 py-1 text-xs font-semibold transition ${
+                  className={`rounded px-2 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                     activeSlot === slot
                       ? 'bg-[#34D399] text-zinc-950'
-                      : 'text-zinc-400 hover:text-zinc-200'
+                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
                   }`}
                 >
                   {slot}
@@ -377,7 +377,7 @@ export function SequencerView({
             <select
               value={kit}
               onChange={(e) => setKit(e.target.value as DrumKitId)}
-              className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100"
+              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2 py-1.5 text-xs text-[var(--cg-ink)] focus:outline-none focus:border-[var(--accent-primary)]"
               aria-label="Kit de bateria"
             >
               {DRUM_KITS.map((k) => (
@@ -389,7 +389,7 @@ export function SequencerView({
           </AccessibleTooltip>
 
           <AccessibleTooltip content="Velocidade (batidas por minuto) do sequenciador rítmico" side="bottom">
-            <label className="flex items-center gap-1 text-[11px] text-zinc-400">
+            <label className="flex items-center gap-1 text-[11px] text-[var(--cg-ink-muted)]">
               BPM
               <input
                 type="number"
@@ -398,13 +398,13 @@ export function SequencerView({
                 value={bpm}
                 onChange={(e) => setBpm(Math.max(40, Math.min(240, Number(e.target.value) || 115)))}
                 aria-label="Andamento BPM do sequenciador"
-                className="w-14 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-xs text-zinc-100"
+                className="w-14 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-1.5 py-1 text-xs font-mono tabular-nums text-[var(--cg-ink)] focus:outline-none focus:border-[var(--accent-primary)]"
               />
             </label>
           </AccessibleTooltip>
 
           <AccessibleTooltip content="Atrasa levemente os passos pares para dar balanço e groove humano" side="bottom">
-            <label className="flex items-center gap-1.5 text-[11px] text-zinc-400">
+            <label className="flex items-center gap-1.5 text-[11px] text-[var(--cg-ink-muted)]">
               Swing {swing}%
               <input
                 type="range"
@@ -413,7 +413,7 @@ export function SequencerView({
                 value={swing}
                 onChange={(e) => setSwing(Number(e.target.value))}
                 aria-label="Quantidade de swing"
-                className="w-20 accent-emerald-400"
+                className="w-20 accent-[#34D399]"
               />
             </label>
           </AccessibleTooltip>
@@ -434,7 +434,7 @@ export function SequencerView({
                 onNotify?.(`Pattern ${activeSlot} copiado para ${nextSlot}.`);
               }}
               aria-label="Copiar Pattern atual para o próximo slot"
-              className="rounded-lg border border-zinc-700 bg-zinc-900 p-1.5 text-zinc-300 hover:bg-zinc-800"
+              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] p-1.5 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--hover-tint)] transition-colors cursor-pointer"
             >
               <Copy className="h-3.5 w-3.5" />
             </button>
@@ -447,7 +447,7 @@ export function SequencerView({
                 setPatterns((prev) => ({ ...prev, [activeSlot]: createEmptyGrid() }))
               }
               aria-label="Limpar Pattern atual"
-              className="rounded-lg border border-zinc-700 bg-zinc-900 p-1.5 text-zinc-300 hover:bg-zinc-800"
+              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] p-1.5 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--hover-tint)] transition-colors cursor-pointer"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
@@ -459,7 +459,7 @@ export function SequencerView({
               disabled={rendering}
               onClick={() => void handleRenderPatternWav(false)}
               aria-label="Exportar batida em WAV"
-              className="flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-xs text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+              className="flex items-center gap-1 rounded-lg border border-[#34D399]/40 bg-[#34D399]/12 px-2.5 py-1.5 text-xs text-[#34D399] hover:bg-[#34D399]/20 disabled:opacity-50 transition-colors cursor-pointer"
             >
               <Download className="h-3.5 w-3.5" />
               WAV
@@ -473,7 +473,7 @@ export function SequencerView({
                 disabled={rendering}
                 onClick={() => void handleRenderPatternWav(true)}
                 aria-label="Enviar batida para a DAW"
-                className="flex items-center gap-1 rounded-lg bg-[#34D399] px-2.5 py-1.5 text-xs font-semibold text-zinc-950 hover:brightness-105 disabled:opacity-50"
+                className="flex items-center gap-1 rounded-lg bg-[#34D399] px-2.5 py-1.5 text-xs font-semibold text-zinc-950 hover:brightness-105 disabled:opacity-50 transition-all active:scale-[0.97] cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" />
                 DAW
@@ -488,7 +488,7 @@ export function SequencerView({
         {pieces.map((piece, rowIdx) => (
           <div
             key={piece.id}
-            className="flex min-w-[740px] items-center gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/40 px-2 py-1.5"
+            className="flex min-w-[740px] items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)]/70 px-2 py-1.5"
           >
             <div className="flex w-44 shrink-0 items-center justify-between gap-1">
               <div className="flex items-center gap-1.5 truncate">

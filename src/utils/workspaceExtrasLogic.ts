@@ -10,6 +10,11 @@ import type {
   VisualPaintProject,
   VisualWorkspaceData,
 } from '../types/vault';
+import {
+  assignMissingSfxItemFolders,
+  createDefaultSfxFolders,
+  mergeDefaultSfxFolders,
+} from './musicLogic';
 
 function uid(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -195,7 +200,7 @@ export function createDefaultScene3D(name = 'Estudo de Pose 01'): Scene3DData {
         position: [0, 0, 0],
         rotation: [0, 0, 0],
         scale: [1, 1, 1],
-        color: '#5B0000',
+        color: '#D8C7B6',
         mass: {
           torso: 1,
           shoulders: 1,
@@ -304,22 +309,7 @@ export function createDefaultMusicData(): MusicWorkspaceData {
         createdAt: new Date().toISOString(),
       },
     ],
-    sfxFolders: [
-      {
-        id: uid('sf'),
-        name: 'Impactos & Ação',
-        parentId: null,
-        color: '#F59E0B',
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: uid('sf'),
-        name: 'Ambiência & Magia',
-        parentId: null,
-        color: '#38BDF8',
-        createdAt: new Date().toISOString(),
-      },
-    ],
+    sfxFolders: createDefaultSfxFolders(),
     sfxItems: [],
     activePlayerTrackId: null,
   };
@@ -328,12 +318,16 @@ export function createDefaultMusicData(): MusicWorkspaceData {
 export function normalizeMusicData(raw?: Partial<MusicWorkspaceData> | null): MusicWorkspaceData {
   const def = createDefaultMusicData();
   if (!raw || typeof raw !== 'object') return def;
+  const mergedFolders = mergeDefaultSfxFolders(
+    Array.isArray(raw.sfxFolders) ? raw.sfxFolders : def.sfxFolders
+  );
+  const rawItems = Array.isArray(raw.sfxItems) ? raw.sfxItems : [];
   return {
     albums: Array.isArray(raw.albums) && raw.albums.length > 0 ? raw.albums : def.albums,
     tracks: Array.isArray(raw.tracks) ? raw.tracks : [],
     playlists: Array.isArray(raw.playlists) && raw.playlists.length > 0 ? raw.playlists : def.playlists,
-    sfxFolders: Array.isArray(raw.sfxFolders) ? raw.sfxFolders : def.sfxFolders,
-    sfxItems: Array.isArray(raw.sfxItems) ? raw.sfxItems : [],
+    sfxFolders: mergedFolders,
+    sfxItems: assignMissingSfxItemFolders(rawItems, mergedFolders),
     activePlayerTrackId: raw.activePlayerTrackId || null,
   };
 }

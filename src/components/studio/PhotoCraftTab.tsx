@@ -1476,8 +1476,11 @@ export function PhotoCraftTab({
           )}
         </div>
 
-        {/* Bottom Artboard Viewport Zoom & Fit Bar */}
-        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 px-2 py-1 rounded-xl bg-[var(--cg-surface)]/95 border border-[var(--cg-border)] shadow-xl text-[11px] font-mono text-[var(--cg-ink-muted)]">
+        {/* Bottom Artboard Viewport Zoom & Fit Bar (Desktop only — hidden on mobile) */}
+        <div
+          data-testid="photo-zoom-bar"
+          className="hidden md:flex absolute bottom-3 left-1/2 -translate-x-1/2 z-20 items-center gap-1 px-2 py-1 rounded-xl bg-[var(--cg-surface)]/95 border border-[var(--cg-border)] shadow-xl text-[11px] font-mono text-[var(--cg-ink-muted)]"
+        >
           <AccessibleTooltip content="Diminuir zoom" side="top">
             <button
               type="button"
@@ -1657,8 +1660,14 @@ export function PhotoCraftTab({
         </div>
       </div>
 
-      {/* Desktop Right Inspector */}
-      <CollapsibleInspectorPanel title="Ajustes & Camadas" side="right" widthClass="w-72" storageKey="odira_panel_photo">
+      {/* Desktop Right Inspector (mobile uses inline drawer button — no duplicate bottom FAB) */}
+      <CollapsibleInspectorPanel
+        title="Ajustes & Camadas"
+        side="right"
+        widthClass="w-72"
+        storageKey="odira_panel_photo"
+        hideMobileTrigger
+      >
         <div className="p-3.5">{controlsPanel}</div>
       </CollapsibleInspectorPanel>
 

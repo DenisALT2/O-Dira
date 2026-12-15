@@ -6,7 +6,6 @@ import {
   Image as ImageIcon,
   LayoutGrid,
   PenTool,
-  SlidersHorizontal,
 } from 'lucide-react';
 import type {
   ArtModuleId,
@@ -20,13 +19,12 @@ import type {
   VisualSubTool,
   VisualWorkspaceData,
 } from '../../types/vault';
-import { cloneScene3D, pushVisualRecentFile } from '../../utils/visualLogic';
+import { cloneScene3D, detectVisualFormatMode, pushVisualRecentFile } from '../../utils/visualLogic';
 import { generateId } from '../../utils/vaultLogic';
 import { saveBlob } from '../../store/blobDb';
 import { GalleryView } from '../gallery/GalleryView';
 import { MoodBoardView } from './MoodBoardView';
 import { VisualNewView } from './VisualNewView';
-import { VisualEditView } from './VisualEditView';
 import { Visual3DView } from './Visual3DView';
 import { DynamicIcon } from '../IconRegistry';
 import { useCustomization } from '../CustomizationProvider';
@@ -74,16 +72,9 @@ const TOOL_CARDS: Array<{
   {
     id: 'novo',
     label: 'Novo',
-    desc: 'Pintura Pixel com triângulo cromático, Vetor SVG e escultura 2D de Personagem.',
+    desc: 'Pintura Pixel, Vetor SVG completo com ajustes e Personagem 2D.',
     accent: '#DC2626',
     icon: PenTool,
-  },
-  {
-    id: 'edicao',
-    label: 'Edição',
-    desc: 'Editor limpo para imagens raster e edição completa de vetores SVG.',
-    accent: '#EF4444',
-    icon: SlidersHorizontal,
   },
   {
     id: '3d',
@@ -134,11 +125,13 @@ export function VisualModuleView({
   onNotify,
   onMajorChange,
 }: VisualModuleViewProps) {
-  const [editItem, setEditItem] = useState<GalleryMediaItem | null>(null);
+  const [pixelGalleryItem, setPixelGalleryItem] = useState<GalleryMediaItem | null>(null);
+  const [vectorGalleryItem, setVectorGalleryItem] = useState<GalleryMediaItem | null>(null);
   const [dragCardId, setDragCardId] = useState<string | null>(null);
   const [dropCardId, setDropCardId] = useState<string | null>(null);
   const customization = useCustomization();
-  const activeTool = visualData.activeTool || 'inicio';
+  const activeTool =
+    visualData.activeTool === 'edicao' ? 'novo' : visualData.activeTool || 'inicio';
 
   const orderedToolCards = customization
     ? customization.orderItems('visual_home_cards', TOOL_CARDS, (c) => c.id)
@@ -209,12 +202,28 @@ export function VisualModuleView({
   };
 
   const handleOpenGalleryItemInEdit = (item: GalleryMediaItem) => {
-    setEditItem(item);
+    const mode = detectVisualFormatMode({ mimeType: item.mimeType, name: item.name });
+    if (mode === 'vector') {
+      setVectorGalleryItem(item);
+      onUpdateVisual((prev) => ({
+        ...prev,
+        activeTool: 'novo',
+        recentFiles: pushVisualRecentFile(prev.recentFiles, {
+          tool: 'novo',
+          targetId: item.id,
+          title: item.name,
+          mimeType: item.mimeType,
+          thumbUrl: item.thumbDataUrl,
+        }),
+      }));
+      return;
+    }
+    setPixelGalleryItem(item);
     onUpdateVisual((prev) => ({
       ...prev,
-      activeTool: 'edicao',
+      activeTool: 'novo',
       recentFiles: pushVisualRecentFile(prev.recentFiles, {
-        tool: 'edicao',
+        tool: 'novo',
         targetId: item.id,
         title: item.name,
         mimeType: item.mimeType,
@@ -249,44 +258,56 @@ export function VisualModuleView({
   return (
     <div className="h-full flex flex-col overflow-hidden bg-transparent">
       {/* Mobile-only Sub-Navigation (Desktop uses Sidebar to prevent duplication) */}
-      <div className="lg:hidden h-12 px-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2 overflow-x-auto no-scrollbar shrink-0">
-        <div className="flex items-center gap-1.5">
-          <AccessibleTooltip content="Início do Estúdio Visual" side="bottom">
-            <button
-              type="button"
-              onClick={() => setActiveTool('inicio')}
-              aria-label="Início do módulo Visual"
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                activeTool === 'inicio'
-                  ? 'bg-[#EF4444]/18 text-[#EF4444] border border-[#EF4444]/40'
-                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
-              }`}
-            >
-              <Home className="w-3.5 h-3.5" />
-              <span className="cg-legend">Início</span>
-            </button>
-          </AccessibleTooltip>
-          {orderedToolCards.map((card) => {
-            const Icon = card.icon;
-            return (
-              <AccessibleTooltip key={card.id} title={card.label} content={card.desc} side="bottom">
-                <button
-                  type="button"
-                  onClick={() => setActiveTool(card.id)}
-                  aria-label={card.label}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                    activeTool === card.id
-                      ? 'bg-[#EF4444]/18 text-[#EF4444] border border-[#EF4444]/40'
-                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span className="cg-legend">{card.label}</span>
-                </button>
-              </AccessibleTooltip>
-            );
-          })}
-          <ModuleFormatConverterButton domain="image" accentHex="#EF4444" onNotify={onNotify} compact />
+      <div
+        data-testid="mobile-visual-subnav"
+        className="md:hidden h-11 px-2.5 sm:px-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-1.5 shrink-0"
+      >
+        <div className="flex items-center justify-between sm:justify-start gap-1.5 w-full min-w-0">
+          <div className="flex items-center gap-1 min-w-0 flex-1 overflow-x-auto no-scrollbar">
+            <AccessibleTooltip content="Início do Estúdio Visual" side="bottom">
+              <button
+                type="button"
+                onClick={() => setActiveTool('inicio')}
+                aria-label="Início do módulo Visual"
+                className={`inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer shrink-0 ${
+                  activeTool === 'inicio'
+                    ? 'bg-[#EF4444]/18 text-[#EF4444] border border-[#EF4444]/40'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
+                }`}
+              >
+                <Home className="w-3.5 h-3.5 shrink-0" />
+                <span className={activeTool === 'inicio' ? 'cg-legend inline' : 'cg-legend hidden sm:inline'}>
+                  Início
+                </span>
+              </button>
+            </AccessibleTooltip>
+            {orderedToolCards.map((card) => {
+              const Icon = card.icon;
+              const isActive = activeTool === card.id;
+              return (
+                <AccessibleTooltip key={card.id} title={card.label} content={card.desc} side="bottom">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTool(card.id)}
+                    aria-label={card.label}
+                    className={`inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer shrink-0 ${
+                      isActive
+                        ? 'bg-[#EF4444]/18 text-[#EF4444] border border-[#EF4444]/40'
+                        : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span className={isActive ? 'cg-legend inline' : 'cg-legend hidden sm:inline'}>
+                      {card.label}
+                    </span>
+                  </button>
+                </AccessibleTooltip>
+              );
+            })}
+          </div>
+          <div className="shrink-0">
+            <ModuleFormatConverterButton domain="image" accentHex="#EF4444" onNotify={onNotify} compact />
+          </div>
         </div>
       </div>
 
@@ -319,8 +340,8 @@ export function VisualModuleView({
                 </div>
               </header>
 
-              {/* 5 Visual Tools Grid with Uniform Balanced Widget Sizes */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 items-stretch">
+              {/* 4 Visual Tools Grid with Uniform Balanced Widget Sizes */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
                 {orderedToolCards.map((card) => {
                   const cMeta = customization?.getElementMeta(`visual_card:${card.id}`, {
                     label: card.label,
@@ -443,17 +464,6 @@ export function VisualModuleView({
                             </svg>
                           )}
 
-                          {card.id === 'edicao' && (
-                            <svg viewBox="0 0 220 88" className="w-full h-full text-[#EF4444]" fill="none" aria-hidden="true">
-                              <path d="M18 72 Q54 70 78 44 T144 26 T202 18 L202 72 Z" fill="currentColor" opacity="0.16" />
-                              <path d="M18 72 Q54 70 78 44 T144 26 T202 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                              <line x1="22" y1="22" x2="90" y2="22" stroke="currentColor" strokeWidth="1.5" opacity="0.4" />
-                              <circle cx="62" cy="22" r="4.5" fill="currentColor" />
-                              <line x1="22" y1="36" x2="90" y2="36" stroke="#F87171" strokeWidth="1.5" opacity="0.5" />
-                              <circle cx="44" cy="36" r="4.5" fill="#F87171" />
-                            </svg>
-                          )}
-
                           {card.id === '3d' && (
                             <svg viewBox="0 0 220 88" className="w-full h-full text-[#EF4444]" fill="none" aria-hidden="true">
                               <polygon points="110,12 152,32 110,52 68,32" fill="currentColor" opacity="0.24" stroke="currentColor" strokeWidth="1.5" />
@@ -522,7 +532,7 @@ export function VisualModuleView({
                           if (rf.tool === 'edicao') {
                             const found = galleryData.items.find((i) => i.id === rf.targetId);
                             if (found) handleOpenGalleryItemInEdit(found);
-                            else setActiveTool('edicao');
+                            else setActiveTool('novo');
                           } else if (rf.tool === '3d') {
                             const found = galleryData.items.find((i) => i.id === rf.targetId);
                             if (found?.scene3dData) handleOpenGalleryItemIn3D(found);
@@ -637,6 +647,10 @@ export function VisualModuleView({
             avatars={avatars}
             characterNotes={characterNotes}
             galleryItems={galleryData.items}
+            initialVectorGalleryItem={vectorGalleryItem}
+            onConsumedVectorGalleryItem={() => setVectorGalleryItem(null)}
+            initialPixelGalleryItem={pixelGalleryItem}
+            onConsumedPixelGalleryItem={() => setPixelGalleryItem(null)}
             onUpdatePaintProject={(id, updater) =>
               onUpdateVisual((prev) => ({
                 ...prev,
@@ -682,15 +696,6 @@ export function VisualModuleView({
             onSaveAvatar={onSaveAvatar}
             onDeleteAvatar={onDeleteAvatar}
             onApplyToCharacterNote={onApplyToCharacterNote}
-            onSaveImageToGallery={(p) => saveImageToGallery(p)}
-            onNotify={onNotify}
-          />
-        )}
-
-        {activeTool === 'edicao' && (
-          <VisualEditView
-            galleryItems={galleryData.items}
-            initialGalleryItem={editItem}
             onSaveImageToGallery={(p) => saveImageToGallery(p)}
             onNotify={onNotify}
           />

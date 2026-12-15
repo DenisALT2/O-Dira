@@ -753,18 +753,18 @@ export function SettingsView({
           className={`grid gap-4 items-start ${
             isRightNav
               ? showNavLegends
-                ? 'lg:grid-cols-[1fr_224px]'
-                : 'lg:grid-cols-[1fr_56px]'
+                ? 'md:grid-cols-[1fr_224px]'
+                : 'md:grid-cols-[1fr_56px]'
               : showNavLegends
-                ? 'lg:grid-cols-[224px_1fr]'
-                : 'lg:grid-cols-[56px_1fr]'
+                ? 'md:grid-cols-[224px_1fr]'
+                : 'md:grid-cols-[56px_1fr]'
           }`}
         >
           {/* Sub-navigation matching app Sidebar */}
           <nav
             aria-label="Categorias de configurações"
-            className={`odira-glass-nav flex lg:flex-col gap-1 overflow-x-auto p-1.5 rounded-2xl bg-[var(--cg-sidebar)] border border-[var(--border-subtle)] shadow-[var(--surface-top-highlight)] lg:sticky lg:top-4 select-none odira-scroll ${
-              isRightNav ? 'lg:order-2' : ''
+            className={`odira-glass-nav flex md:flex-col gap-1 overflow-x-auto no-scrollbar p-1.5 rounded-2xl bg-[var(--cg-sidebar)] border border-[var(--border-subtle)] shadow-[var(--surface-top-highlight)] md:sticky md:top-4 select-none odira-scroll ${
+              isRightNav ? 'md:order-2' : ''
             }`}
           >
             {navTabs.map((item) => {
@@ -785,8 +785,8 @@ export function SettingsView({
                     className={`relative flex items-center ${
                       showNavLegends ? 'gap-2.5 px-2.5' : 'justify-center px-2'
                     } ${
-                      compactNav ? 'py-1 min-h-[30px]' : 'py-1.5 min-h-[34px]'
-                    } rounded-lg text-left transition-colors shrink-0 lg:w-full border cursor-pointer active:scale-[0.98] ${
+                      compactNav ? 'py-1.5 md:py-1 min-h-[36px] md:min-h-[30px]' : 'py-1.5 min-h-[36px] md:min-h-[34px]'
+                    } rounded-lg text-left transition-colors shrink-0 md:w-full border cursor-pointer active:scale-[0.98] ${
                       active
                         ? 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-primary)] font-semibold shadow-[var(--surface-top-highlight)]'
                         : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
@@ -795,13 +795,13 @@ export function SettingsView({
                     {active && (
                       <span
                         aria-hidden="true"
-                        className="hidden lg:block absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-4 rounded-r-full bg-[var(--accent-primary)]"
+                        className="hidden md:block absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-4 rounded-r-full bg-[var(--accent-primary)]"
                       />
                     )}
                     {active && (
                       <span
                         aria-hidden="true"
-                        className="lg:hidden absolute bottom-0 left-1/2 -translate-x-1/2 h-[2.5px] w-6 rounded-full bg-[var(--accent-primary)]"
+                        className="md:hidden absolute bottom-0 left-1/2 -translate-x-1/2 h-[2.5px] w-6 rounded-full bg-[var(--accent-primary)]"
                       />
                     )}
                     <Icon
@@ -819,7 +819,7 @@ export function SettingsView({
           </nav>
 
           {/* Active Category Panel */}
-          <div key={tab} className={`space-y-4 min-w-0 odira-tab-enter ${isRightNav ? 'lg:order-1' : ''}`}>
+          <div key={tab} className={`space-y-4 min-w-0 odira-tab-enter ${isRightNav ? 'md:order-1' : ''}`}>
             {tab === 'aparencia' && (
               <>
                 {/* Box 0: Perfil & Nome de exibição */}

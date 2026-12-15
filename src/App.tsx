@@ -298,7 +298,7 @@ function ODirãShell() {
             literaryTool={app.literaryTool}
             onSelectLiteraryTool={(tool) => {
               setShowBaseHub(false);
-              app.setLiteraryTool(tool);
+              app.handleSelectLiteraryTool(tool);
             }}
             libraryData={app.activeLibraryData}
             activeBookId={app.activeBookId}
@@ -644,7 +644,7 @@ function ODirãShell() {
                           }}
                           onOpenLiteraryTool={(tool) => {
                             setShowBaseHub(false);
-                            app.setLiteraryTool(tool);
+                            app.handleSelectLiteraryTool(tool);
                             app.ensureModuleAndOpen('literario');
                           }}
                           onOpenBook={(bookId) => {
@@ -737,7 +737,7 @@ function ODirãShell() {
                           sfxItems={app.activeMusicData.sfxItems}
                           crossLinks={app.vault.crossLinks || []}
                           firebaseUid={app.firebaseUser?.uid || null}
-                          onChangeLiteraryTool={app.setLiteraryTool}
+                          onChangeLiteraryTool={app.handleSelectLiteraryTool}
                           onChangeWorldSubTab={app.setWorldSubTab}
                           onSelectBook={app.setActiveBookId}
                           onSelectNote={app.setActiveNoteId}

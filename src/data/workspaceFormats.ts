@@ -37,7 +37,7 @@ export const ART_MODULES: ArtModuleMeta[] = [
   {
     id: 'visual',
     label: 'Visual',
-    subtitle: 'Galeria · MoodBoard · Novo · Edição · 3D',
+    subtitle: 'Galeria · MoodBoard · Novo · 3D',
     description:
       'Quadro branco, pintura em pixel ou vetor, criador de personagens e estúdio 3D com manequim articulado.',
     icon: Palette,

@@ -533,7 +533,7 @@ export function createMannequinInstance(
     position: [0, 0, 0],
     rotation: [0, 0, 0],
     scale: [1, 1, 1],
-    color: '#5B0000',
+    color: '#DFD7C8',
     mass: { torso: 1, shoulders: 1, arms: 1, legs: 1, hips: 1, head: 1 },
     showFacePoints: true,
     joints: structuredClone(MANNEQUIN_BODY_PRESETS.neutro),

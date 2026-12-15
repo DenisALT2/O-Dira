@@ -974,16 +974,6 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
                 </button>
                 <button
                   type="button"
-                  onClick={normalizePeak}
-                  title="Normalizar Ganho (-1 dBFS)"
-                  aria-label="Normalizar Ganho"
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[11px] font-medium text-[var(--cg-ink)] hover:border-[var(--cg-accent)] hover:text-[var(--cg-accent-text)] cursor-pointer"
-                >
-                  <Activity className="w-3.5 h-3.5 text-[#F472B6]" />
-                  <span className="hidden sm:inline">Normalizar Ganho</span>
-                </button>
-                <button
-                  type="button"
                   onClick={() => fileRef.current?.click()}
                   title="Trocar áudio"
                   aria-label="Trocar áudio"
@@ -1175,128 +1165,142 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
               </button>
             </div>
 
-            {/* Sliders Grid */}
-            <div className="grid sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] text-xs">
-              <label className="space-y-1">
-                <div className="flex justify-between text-[11px]">
-                  <span className="text-[var(--cg-ink-muted)]">Início</span>
-                  <span className="font-mono">{track.trimStart.toFixed(1)}s</span>
+            {/* Grouped Sliders Grid */}
+            <div className="grid md:grid-cols-2 gap-4 text-xs">
+              <div className="space-y-3 p-4 rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)]">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                  Cortes &amp; Fade
                 </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={Math.max(0, track.trimEnd - 0.1)}
-                  step={0.1}
-                  value={track.trimStart}
-                  onChange={(e) => updateTrack({ trimStart: Number(e.target.value) })}
-                  className="w-full accent-[var(--cg-accent)]"
-                />
-              </label>
-
-              <label className="space-y-1">
-                <div className="flex justify-between text-[11px]">
-                  <span className="text-[var(--cg-ink-muted)]">Fim</span>
-                  <span className="font-mono">{track.trimEnd.toFixed(1)}s</span>
-                </div>
-                <input
-                  type="range"
-                  min={Math.min(audioBuffer.duration, track.trimStart + 0.1)}
-                  max={audioBuffer.duration}
-                  step={0.1}
-                  value={track.trimEnd}
-                  onChange={(e) => updateTrack({ trimEnd: Number(e.target.value) })}
-                  className="w-full accent-[var(--cg-accent)]"
-                />
-              </label>
-
-              <label className="space-y-1">
-                <div className="flex justify-between text-[11px]">
-                  <span className="text-[var(--cg-ink-muted)]">Volume / Ganho</span>
-                  <span className="font-mono">{Math.round(track.gain * 100)}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={2.5}
-                  step={0.05}
-                  value={track.gain}
-                  onChange={(e) => updateTrack({ gain: Number(e.target.value) })}
-                  className="w-full accent-[var(--cg-accent)]"
-                />
-              </label>
-
-              <label className="space-y-1">
-                <div className="flex justify-between text-[11px]">
-                  <span className="text-[var(--cg-ink-muted)]">Pitch / Velocidade</span>
-                  <span className="font-mono">{track.speed.toFixed(2)}×</span>
-                </div>
-                <input
-                  type="range"
-                  min={0.5}
-                  max={2}
-                  step={0.05}
-                  value={track.speed}
-                  onChange={(e) => updateTrack({ speed: Number(e.target.value) })}
-                  className="w-full accent-[var(--cg-accent)]"
-                />
-              </label>
-
-              <label className="space-y-1">
-                <div className="flex justify-between text-[11px]">
-                  <span className="text-[var(--cg-ink-muted)]">Fade in</span>
-                  <span className="font-mono">{track.fadeIn.toFixed(1)}s</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={5}
-                  step={0.1}
-                  value={track.fadeIn}
-                  onChange={(e) => updateTrack({ fadeIn: Number(e.target.value) })}
-                  className="w-full accent-[var(--cg-accent)]"
-                />
-              </label>
-
-              <label className="space-y-1">
-                <div className="flex justify-between text-[11px]">
-                  <span className="text-[var(--cg-ink-muted)]">Fade out</span>
-                  <span className="font-mono">{track.fadeOut.toFixed(1)}s</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={5}
-                  step={0.1}
-                  value={track.fadeOut}
-                  onChange={(e) => updateTrack({ fadeOut: Number(e.target.value) })}
-                  className="w-full accent-[var(--cg-accent)]"
-                />
-              </label>
-
-              <div className="sm:col-span-2 grid grid-cols-3 gap-3 pt-2 border-t border-[var(--cg-border)]">
-                {(
-                  [
-                    ['Graves', 'eqLow'],
-                    ['Médios', 'eqMid'],
-                    ['Agudos', 'eqHigh'],
-                  ] as const
-                ).map(([lbl, key]) => (
-                  <label key={key} className="space-y-1">
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <label className="space-y-1">
                     <div className="flex justify-between text-[11px]">
-                      <span className="text-[var(--cg-ink-muted)]">{lbl}</span>
-                      <span className="font-mono">{track[key]} dB</span>
+                      <span className="text-[var(--cg-ink-muted)]">Início</span>
+                      <span className="font-mono tabular-nums">{track.trimStart.toFixed(1)}s</span>
                     </div>
                     <input
                       type="range"
-                      min={-12}
-                      max={12}
-                      step={1}
-                      value={track[key]}
-                      onChange={(e) => updateTrack({ [key]: Number(e.target.value) })}
+                      min={0}
+                      max={Math.max(0, track.trimEnd - 0.1)}
+                      step={0.1}
+                      value={track.trimStart}
+                      onChange={(e) => updateTrack({ trimStart: Number(e.target.value) })}
                       className="w-full accent-[var(--cg-accent)]"
                     />
                   </label>
-                ))}
+
+                  <label className="space-y-1">
+                    <div className="flex justify-between text-[11px]">
+                      <span className="text-[var(--cg-ink-muted)]">Fim</span>
+                      <span className="font-mono tabular-nums">{track.trimEnd.toFixed(1)}s</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={Math.min(audioBuffer.duration, track.trimStart + 0.1)}
+                      max={audioBuffer.duration}
+                      step={0.1}
+                      value={track.trimEnd}
+                      onChange={(e) => updateTrack({ trimEnd: Number(e.target.value) })}
+                      className="w-full accent-[var(--cg-accent)]"
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <div className="flex justify-between text-[11px]">
+                      <span className="text-[var(--cg-ink-muted)]">Fade in</span>
+                      <span className="font-mono tabular-nums">{track.fadeIn.toFixed(1)}s</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={5}
+                      step={0.1}
+                      value={track.fadeIn}
+                      onChange={(e) => updateTrack({ fadeIn: Number(e.target.value) })}
+                      className="w-full accent-[var(--cg-accent)]"
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <div className="flex justify-between text-[11px]">
+                      <span className="text-[var(--cg-ink-muted)]">Fade out</span>
+                      <span className="font-mono tabular-nums">{track.fadeOut.toFixed(1)}s</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={5}
+                      step={0.1}
+                      value={track.fadeOut}
+                      onChange={(e) => updateTrack({ fadeOut: Number(e.target.value) })}
+                      className="w-full accent-[var(--cg-accent)]"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="space-y-3 p-4 rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)]">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                  Ganho, Velocidade &amp; EQ
+                </div>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <label className="space-y-1">
+                    <div className="flex justify-between text-[11px]">
+                      <span className="text-[var(--cg-ink-muted)]">Volume / Ganho</span>
+                      <span className="font-mono tabular-nums">{Math.round(track.gain * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={2.5}
+                      step={0.05}
+                      value={track.gain}
+                      onChange={(e) => updateTrack({ gain: Number(e.target.value) })}
+                      className="w-full accent-[var(--cg-accent)]"
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <div className="flex justify-between text-[11px]">
+                      <span className="text-[var(--cg-ink-muted)]">Pitch / Velocidade</span>
+                      <span className="font-mono tabular-nums">{track.speed.toFixed(2)}×</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={2}
+                      step={0.05}
+                      value={track.speed}
+                      onChange={(e) => updateTrack({ speed: Number(e.target.value) })}
+                      className="w-full accent-[var(--cg-accent)]"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-3 gap-3 pt-2 border-t border-[var(--border-subtle)]">
+                  {(
+                    [
+                      ['Graves', 'eqLow'],
+                      ['Médios', 'eqMid'],
+                      ['Agudos', 'eqHigh'],
+                    ] as const
+                  ).map(([lbl, key]) => (
+                    <label key={key} className="space-y-1">
+                      <div className="flex justify-between text-[11px]">
+                        <span className="text-[var(--cg-ink-muted)]">{lbl}</span>
+                        <span className="font-mono tabular-nums">{track[key]} dB</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-12}
+                        max={12}
+                        step={1}
+                        value={track[key]}
+                        onChange={(e) => updateTrack({ [key]: Number(e.target.value) })}
+                        className="w-full accent-[var(--cg-accent)]"
+                      />
+                    </label>
+                  ))}
+                </div>
               </div>
             </div>
           </>

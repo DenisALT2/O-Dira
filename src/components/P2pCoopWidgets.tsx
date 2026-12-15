@@ -254,7 +254,7 @@ export function ListenPartyBar({ displayName }: { displayName: string }) {
   useEffect(() => () => leave(), [leave]);
 
   return (
-    <div className="inline-flex items-center gap-1.5">
+    <div className="relative inline-flex items-center gap-1.5 shrink-0">
       <AccessibleTooltip
         content="Sincronize a Vitrola em tempo real com amigos via P2P para ouvir os mesmos vinis juntos"
         side="bottom"
@@ -267,19 +267,21 @@ export function ListenPartyBar({ displayName }: { displayName: string }) {
           }}
           aria-expanded={open}
           aria-label="Abrir ou fechar Listen Party Ouvir Juntos"
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
+          className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap shrink-0 transition cursor-pointer ${
             activeCode
               ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-              : 'border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+              : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
           }`}
         >
-          <Headphones className="w-3.5 h-3.5" />
-          <span>{activeCode ? `Ouvindo (${peers.length})` : 'Ouvir Juntos'}</span>
+          <Headphones className="w-3.5 h-3.5 shrink-0" />
+          <span className={activeCode ? 'inline' : 'hidden sm:inline'}>
+            {activeCode ? `Ouvindo (${peers.length})` : 'Ouvir Juntos'}
+          </span>
         </button>
       </AccessibleTooltip>
 
       {open && (
-        <div className="flex items-center gap-1 bg-[var(--cg-surface)] border border-[var(--cg-border)] rounded-lg px-2 py-1">
+        <div className="absolute right-0 top-full mt-1.5 z-40 sm:static sm:mt-0 flex items-center gap-1 bg-[var(--cg-surface)] border border-[var(--cg-border)] rounded-xl px-2 py-1 shadow-lg sm:shadow-none">
           {activeCode ? (
             <>
               <span className="font-mono text-[10px] text-emerald-400">{activeCode}</span>
@@ -288,7 +290,7 @@ export function ListenPartyBar({ displayName }: { displayName: string }) {
                   type="button"
                   onClick={leave}
                   aria-label="Sair da sala Ouvir Juntos"
-                  className="text-[10px] text-rose-400 hover:underline ml-1"
+                  className="text-[10px] text-rose-400 hover:underline ml-1 whitespace-nowrap"
                 >
                   Sair
                 </button>
@@ -316,7 +318,7 @@ export function ListenPartyBar({ displayName }: { displayName: string }) {
                     void join(codeInput || createP2pRoomCode('listen'), !codeInput.trim())
                   }
                   aria-label={codeInput.trim() ? 'Entrar na sala Ouvir Juntos' : 'Criar sala Ouvir Juntos'}
-                  className="px-2 py-0.5 rounded bg-[var(--cg-accent)] text-white text-[10px] font-semibold"
+                  className="px-2 py-0.5 rounded bg-[var(--cg-accent)] text-white text-[10px] font-semibold whitespace-nowrap"
                 >
                   {codeInput.trim() ? 'Entrar' : 'Criar'}
                 </button>

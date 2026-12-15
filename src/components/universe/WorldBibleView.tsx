@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  ChevronDown,
+  ChevronRight,
   Flame,
   Folder,
   ImagePlus,
@@ -12,6 +14,7 @@ import {
   Search,
   Shield,
   Skull,
+  SlidersHorizontal,
   Sparkles,
   Tag,
   Trash2,
@@ -73,6 +76,8 @@ export function WorldBibleView({
   const [wikiOpen, setWikiOpen] = useState(false);
   const [dossierMode, setDossierMode] = useState(false);
   const [folderFilter, setFolderFilter] = useState<string>('all');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [fieldsOpen, setFieldsOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const coverRef = useRef<HTMLInputElement>(null);
@@ -280,83 +285,103 @@ export function WorldBibleView({
             </div>
           </div>
 
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--cg-ink-muted)]" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Buscar lore, tags..."
-              className="w-full pl-8 pr-2 py-1 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
-            />
-          </div>
-
-          <select
-            aria-label="Filtrar por pasta"
-            value={folderFilter}
-            onChange={(e) => setFolderFilter(e.target.value)}
-            className="w-full px-2 py-1 text-xs rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] focus:outline-none"
-          >
-            <option value="all">Todas as pastas</option>
-            <option value="none">Sem pasta</option>
-            {folderNames.map((f) => (
-              <option key={f} value={f}>
-                Pasta: {f}
-              </option>
-            ))}
-          </select>
-
-          {active && (
-            <div className="flex items-center gap-1.5">
-              <Folder className="w-3.5 h-3.5 shrink-0 text-[var(--cg-ink-muted)]" />
+          <div className="flex items-center gap-1.5">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--cg-ink-muted)]" />
               <input
                 type="text"
-                list="bible-folder-list"
-                value={active.folder || ''}
-                onChange={(e) => updateActive({ folder: e.target.value.trim() || undefined })}
-                placeholder="Pasta do verbete..."
-                aria-label="Pasta do verbete selecionado"
-                className="w-full px-2 py-1 text-[11px] rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Buscar lore, tags..."
+                className="w-full pl-8 pr-2 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
               />
-              <datalist id="bible-folder-list">
-                {folderNames.map((f) => (
-                  <option key={f} value={f} />
-                ))}
-              </datalist>
             </div>
-          )}
-
-          <div className="flex flex-wrap gap-1">
             <button
               type="button"
-              onClick={() => setCatFilter('all')}
-              className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors ${
-                catFilter === 'all'
-                  ? 'bg-[var(--cg-accent)] text-white'
-                  : 'bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-[var(--cg-border)]'
+              onClick={() => setFiltersOpen((v) => !v)}
+              aria-expanded={filtersOpen}
+              aria-label="Filtros e pastas"
+              title="Filtros e pastas"
+              className={`relative p-1.5 rounded-lg border transition-colors shrink-0 ${
+                filtersOpen || catFilter !== 'all' || folderFilter !== 'all'
+                  ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)]/50 text-[var(--cg-accent-text)]'
+                  : 'bg-[var(--cg-bg)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
               }`}
             >
-              Tudo
+              <SlidersHorizontal className="w-3.5 h-3.5" />
             </button>
-            {CATEGORIES.map((cat) => (
-              <AccessibleTooltip key={cat.id} content={cat.label} side="bottom">
+          </div>
+
+          {filtersOpen && (
+            <div className="space-y-2 pt-1">
+              <select
+                aria-label="Filtrar por pasta"
+                value={folderFilter}
+                onChange={(e) => setFolderFilter(e.target.value)}
+                className="w-full px-2 py-1 text-xs rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] focus:outline-none"
+              >
+                <option value="all">Todas as pastas</option>
+                <option value="none">Sem pasta</option>
+                {folderNames.map((f) => (
+                  <option key={f} value={f}>
+                    Pasta: {f}
+                  </option>
+                ))}
+              </select>
+
+              {active && (
+                <div className="flex items-center gap-1.5">
+                  <Folder className="w-3.5 h-3.5 shrink-0 text-[var(--cg-ink-muted)]" />
+                  <input
+                    type="text"
+                    list="bible-folder-list"
+                    value={active.folder || ''}
+                    onChange={(e) => updateActive({ folder: e.target.value.trim() || undefined })}
+                    placeholder="Pasta do verbete..."
+                    aria-label="Pasta do verbete selecionado"
+                    className="w-full px-2 py-1 text-[11px] rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+                  />
+                  <datalist id="bible-folder-list">
+                    {folderNames.map((f) => (
+                      <option key={f} value={f} />
+                    ))}
+                  </datalist>
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-1">
                 <button
                   type="button"
-                  onClick={() => setCatFilter(cat.id)}
+                  onClick={() => setCatFilter('all')}
                   className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors ${
-                    catFilter === cat.id
+                    catFilter === 'all'
                       ? 'bg-[var(--cg-accent)] text-white'
                       : 'bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-[var(--cg-border)]'
                   }`}
                 >
-                  {cat.shortLabel}
+                  Tudo
                 </button>
-              </AccessibleTooltip>
-            ))}
-          </div>
+                {CATEGORIES.map((cat) => (
+                  <AccessibleTooltip key={cat.id} content={cat.label} side="bottom">
+                    <button
+                      type="button"
+                      onClick={() => setCatFilter(cat.id)}
+                      className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors ${
+                        catFilter === cat.id
+                          ? 'bg-[var(--cg-accent)] text-white'
+                          : 'bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-[var(--cg-border)]'
+                      }`}
+                    >
+                      {cat.shortLabel}
+                    </button>
+                  </AccessibleTooltip>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
-        <div className="flex-1 overflow-y-auto p-1.5 space-y-1">
+        <div className={`flex-1 overflow-y-auto p-1.5 space-y-1 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
           {filtered.map((entry) => {
             const cat = CATEGORIES.find((c) => c.id === entry.category) || CATEGORIES[0];
             const Icon = cat.icon;
@@ -366,13 +391,26 @@ export function WorldBibleView({
                 key={entry.id}
                 type="button"
                 onClick={() => selectId(entry.id)}
-                className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors border ${
+                className={`w-full flex items-center gap-2.5 px-2 py-1.5 rounded-xl text-left transition-colors border ${
                   sel
                     ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)]/40 text-[var(--cg-ink)]'
                     : 'border-transparent text-[var(--cg-ink-muted)] hover:bg-white/[0.04] hover:text-[var(--cg-ink)]'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5 shrink-0" style={{ color: cat.accent }} />
+                {entry.coverImage ? (
+                  <img
+                    src={entry.coverImage}
+                    alt={entry.title}
+                    className="w-8 h-8 rounded-lg object-cover shrink-0 border border-white/10"
+                  />
+                ) : (
+                  <span
+                    className="w-8 h-8 rounded-lg shrink-0 flex items-center justify-center border border-white/5"
+                    style={{ backgroundColor: `${cat.accent}18` }}
+                  >
+                    <Icon className="w-4 h-4" style={{ color: cat.accent }} />
+                  </span>
+                )}
                 <div className="min-w-0 flex-1">
                   <div className="text-xs font-medium truncate">{entry.title || 'Sem título'}</div>
                   <div className="text-[10px] opacity-65 truncate">{cat.shortLabel}</div>
@@ -418,35 +456,52 @@ export function WorldBibleView({
           <div className="max-w-3xl mx-auto space-y-4">
             {/* Compact header / cover */}
             <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--cg-border)]">
-              <div className="flex-1 min-w-[220px] space-y-1.5">
-                <div className="flex items-center gap-2">
-                  <select
-                    aria-label="Categoria do verbete"
-                    value={active.category}
-                    onChange={(e) => updateActive({ category: e.target.value as WorldBibleCategory })}
-                    className="px-2 py-1 text-[11px] font-medium rounded-md bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
-                  >
-                    {CATEGORIES.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
+              <div className="flex items-start gap-3 flex-1 min-w-[220px]">
+                {(() => {
+                  const cat = CATEGORIES.find((c) => c.id === active.category) || CATEGORIES[0];
+                  const CatIcon = cat.icon;
+                  return (
+                    <span
+                      className="w-10 h-10 rounded-xl shrink-0 flex items-center justify-center border mt-0.5"
+                      style={{
+                        backgroundColor: `${cat.accent}18`,
+                        borderColor: `${cat.accent}35`,
+                      }}
+                    >
+                      <CatIcon className="w-5 h-5" style={{ color: cat.accent }} />
+                    </span>
+                  );
+                })()}
+                <div className="flex-1 min-w-0 space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <select
+                      aria-label="Categoria do verbete"
+                      value={active.category}
+                      onChange={(e) => updateActive({ category: e.target.value as WorldBibleCategory })}
+                      className="px-2 py-1 text-[11px] font-medium rounded-md bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+                    >
+                      {CATEGORIES.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={active.subtitle || ''}
+                      onChange={(e) => updateActive({ subtitle: e.target.value })}
+                      placeholder="Subtítulo / Epíteto..."
+                      className="flex-1 px-2 py-1 text-xs rounded-md bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+                    />
+                  </div>
                   <input
                     type="text"
-                    value={active.subtitle || ''}
-                    onChange={(e) => updateActive({ subtitle: e.target.value })}
-                    placeholder="Subtítulo / Epíteto..."
-                    className="flex-1 px-2 py-1 text-xs rounded-md bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+                    value={active.title}
+                    onChange={(e) => updateActive({ title: e.target.value })}
+                    placeholder="Título do verbete..."
+                    className="w-full bg-transparent text-2xl font-bold text-[var(--cg-ink)] focus:outline-none"
                   />
                 </div>
-                <input
-                  type="text"
-                  value={active.title}
-                  onChange={(e) => updateActive({ title: e.target.value })}
-                  placeholder="Título do verbete..."
-                  className="w-full bg-transparent text-2xl font-bold text-[var(--cg-ink)] focus:outline-none"
-                />
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
@@ -534,49 +589,64 @@ export function WorldBibleView({
               />
             </div>
 
-            {/* Custom Fields */}
-            <div className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-3 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                  Campos Estruturados
-                </span>
+            {/* Collapsible Custom Fields */}
+            <div className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-hidden">
+              <div className="flex items-center justify-between px-3 py-2">
                 <button
                   type="button"
-                  onClick={handleAddField}
+                  onClick={() => setFieldsOpen((v) => !v)}
+                  aria-expanded={fieldsOpen}
+                  className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                >
+                  {fieldsOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  )}
+                  <span>Campos Estruturados ({(active.fields || []).length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleAddField();
+                    setFieldsOpen(true);
+                  }}
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] text-[var(--cg-accent-text)] hover:bg-[var(--cg-accent-soft)] whitespace-nowrap shrink-0"
                 >
                   <Plus className="w-3 h-3" />
                   <span>Campo</span>
                 </button>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {(active.fields || []).map((field) => (
-                  <div key={field.id} className="flex items-center gap-1.5 bg-[var(--cg-bg)] px-2 py-1.5 rounded-lg border border-[var(--cg-border)]">
-                    <input
-                      type="text"
-                      value={field.label}
-                      onChange={(e) => handleUpdateField(field.id, { label: e.target.value })}
-                      placeholder="Rótulo"
-                      className="w-28 text-[11px] font-medium bg-transparent text-[var(--cg-ink-muted)] focus:text-[var(--cg-ink)] focus:outline-none border-r border-[var(--cg-border)] pr-1.5"
-                    />
-                    <input
-                      type="text"
-                      value={field.value}
-                      onChange={(e) => handleUpdateField(field.id, { value: e.target.value })}
-                      placeholder="Valor..."
-                      className="flex-1 min-w-0 text-xs bg-transparent text-[var(--cg-ink)] focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteField(field.id)}
-                      aria-label="Remover campo"
-                      className="text-[var(--cg-ink-muted)] hover:text-rose-400"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </div>
-                ))}
-              </div>
+              {fieldsOpen && (
+                <div className="px-3 pb-3 pt-1 border-t border-[var(--cg-border)] grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {(active.fields || []).map((field) => (
+                    <div key={field.id} className="flex items-center gap-1.5 bg-[var(--cg-bg)] px-2 py-1.5 rounded-lg border border-[var(--cg-border)]">
+                      <input
+                        type="text"
+                        value={field.label}
+                        onChange={(e) => handleUpdateField(field.id, { label: e.target.value })}
+                        placeholder="Rótulo"
+                        className="w-28 text-[11px] font-medium bg-transparent text-[var(--cg-ink-muted)] focus:text-[var(--cg-ink)] focus:outline-none border-r border-[var(--cg-border)] pr-1.5"
+                      />
+                      <input
+                        type="text"
+                        value={field.value}
+                        onChange={(e) => handleUpdateField(field.id, { value: e.target.value })}
+                        placeholder="Valor..."
+                        className="flex-1 min-w-0 text-xs bg-transparent text-[var(--cg-ink)] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteField(field.id)}
+                        aria-label="Remover campo"
+                        className="text-[var(--cg-ink-muted)] hover:text-rose-400"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Summary */}

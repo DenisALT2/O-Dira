@@ -1,6 +1,20 @@
 import { useTouchPinchPan } from '../../hooks/useTouchPinchPan';
 import { AccessibleTooltip, ChromaticTrianglePicker, CollapsibleInspectorPanel } from '../ui';
 import { ReferenceImagePopup } from '../visual/ReferenceImagePopup';
+import { MobileCompactToggleButton } from '../visual/MobileCompactToggleButton';
+import {
+  InspectorSiblingTabsHeader,
+  StudioAdjustmentsPanel,
+  type StudioInspectorTab,
+} from '../visual/StudioAdjustmentsPanel';
+import {
+  buildStudioAdjustFilterCss,
+  buildStudioAdjustTransformCss,
+  DEFAULT_STUDIO_ADJUST,
+  hasActiveStudioAdjustments,
+  mergeCssFilters,
+  type StudioAdjustState,
+} from '../../utils/visualToolsHelpers';
 import {
   useCallback,
   useEffect,
@@ -24,6 +38,8 @@ import {
   ArrowDownToLine,
   ArrowUp,
   ArrowUpToLine,
+  ChevronDown,
+  ChevronRight,
   Circle,
   Copy,
   Download,
@@ -41,6 +57,7 @@ import {
   Maximize2,
   Minus,
   MousePointer2,
+  PanelRightClose,
   PenLine,
   PenTool,
   PictureInPicture2,
@@ -63,6 +80,16 @@ import {
   adjustHexLightness,
   resolveKritaVectorShortcut,
 } from '../../utils/kritaShortcuts';
+import {
+  cycleMobileVectorGuideMode,
+  MOBILE_VECTOR_DRAW_TOOLS,
+  MOBILE_VECTOR_NAV_TOOLS,
+  MOBILE_VECTOR_SHAPE_TOOLS,
+  stepMobileToolGroup,
+  type MobileVectorDrawToolId,
+  type MobileVectorNavToolId,
+  type MobileVectorShapeToolId,
+} from '../../utils/pixelStudioHelpers';
 import type {
   GalleryMediaItem,
   StudioProject,
@@ -100,6 +127,11 @@ interface VectorCraftTabProps {
   onUpdate: (patch: Partial<StudioProject>) => void;
   onNotify: (msg: string) => void;
   galleryItems?: GalleryMediaItem[];
+  artboardFilterCss?: string;
+  artboardStrokePx?: number;
+  onHistoryControlsChange?: (
+    ctrl: { canUndo: boolean; canRedo: boolean; undo: () => void; redo: () => void } | null
+  ) => void;
 }
 
 type VTool = 'select' | 'pan' | 'pen' | 'freehand' | Exclude<StudioVectorKind, 'path'>;
@@ -313,9 +345,20 @@ function performBooleanOperation(
   return recomputePathBounds(result, simplified);
 }
 
-export function VectorCraftTab({ project, onUpdate, onNotify, galleryItems = [] }: VectorCraftTabProps) {
+export function VectorCraftTab({
+  project,
+  onUpdate,
+  onNotify,
+  galleryItems = [],
+  artboardFilterCss,
+  artboardStrokePx = 0,
+  onHistoryControlsChange,
+}: VectorCraftTabProps) {
   const { openMenu } = useContextMenu();
   const [tool, setTool] = useState<VTool>('select');
+  const [lastMobileNavTool, setLastMobileNavTool] = useState<MobileVectorNavToolId>('select');
+  const [lastMobileDrawTool, setLastMobileDrawTool] = useState<MobileVectorDrawToolId>('pen');
+  const [lastMobileShapeTool, setLastMobileShapeTool] = useState<MobileVectorShapeToolId>('rect');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [editingPathId, setEditingPathId] = useState<string | null>(null);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
@@ -329,7 +372,8 @@ export function VectorCraftTab({ project, onUpdate, onNotify, galleryItems = [] 
   const [showGrid, setShowGrid] = useState(false);
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [symmetryX, setSymmetryX] = useState(false);
-  const [refPopupOpen, setRefPopupOpen] = useState(false);
+  const [refSpawnSignal, setRefSpawnSignal] = useState(0);
+  const [refOpenCount, setRefOpenCount] = useState(0);
   const svgImportRef = useRef<HTMLInputElement>(null);
   const [alignRelativeTo, setAlignRelativeTo] = useState<'selection' | 'canvas'>('selection');
   const [zoom, setZoom] = useState(1);
@@ -339,7 +383,9 @@ export function VectorCraftTab({ project, onUpdate, onNotify, galleryItems = [] 
     onPan: (dx, dy) => setPan((p) => ({ x: p.x + dx, y: p.y + dy })),
   });
   const [spaceDown, setSpaceDown] = useState(false);
-  const [rightTab, setRightTab] = useState<'style' | 'layers'>('style');
+  const [inspectorTab, setInspectorTab] = useState<StudioInspectorTab>('colors');
+  const [studioAdjust, setStudioAdjust] = useState<StudioAdjustState>(() => ({ ...DEFAULT_STUDIO_ADJUST }));
+  const [styleOpen, setStyleOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [dragLayerId, setDragLayerId] = useState<string | null>(null);
   const [dropLayerId, setDropLayerId] = useState<string | null>(null);
@@ -499,6 +545,35 @@ export function VectorCraftTab({ project, onUpdate, onNotify, galleryItems = [] 
     setHistory((h) => [...h.slice(-39), shapesRef.current]);
     onUpdate({ vectorShapes: next });
   }, [future, onUpdate]);
+
+  const undoRef = useRef(undo);
+  undoRef.current = undo;
+  const redoRef = useRef(redo);
+  redoRef.current = redo;
+
+  useEffect(() => {
+    if (!onHistoryControlsChange) return;
+    onHistoryControlsChange({
+      canUndo: history.length > 0,
+      canRedo: future.length > 0,
+      undo: () => undoRef.current(),
+      redo: () => redoRef.current(),
+    });
+  }, [onHistoryControlsChange, history.length, future.length]);
+
+  useEffect(() => {
+    return () => {
+      onHistoryControlsChange?.(null);
+    };
+  }, [onHistoryControlsChange]);
+
+  const prevSelectedCountRef = useRef(0);
+  useEffect(() => {
+    if (selectedIds.length > 0 && prevSelectedCountRef.current === 0) {
+      setStyleOpen(true);
+    }
+    prevSelectedCountRef.current = selectedIds.length;
+  }, [selectedIds.length]);
 
   const [historyOpen, setHistoryOpen] = useState(false);
 
@@ -884,7 +959,7 @@ export function VectorCraftTab({ project, onUpdate, onNotify, galleryItems = [] 
             setShowGrid((v) => !v);
             break;
           case 'toggleRef':
-            setRefPopupOpen((v) => !v);
+            setRefSpawnSignal((n) => n + 1);
             break;
           case 'deselect':
             setSelectedIds([]);
@@ -1702,225 +1777,249 @@ export function VectorCraftTab({ project, onUpdate, onNotify, galleryItems = [] 
     { id: 'text', icon: Type, title: 'Texto (T)' },
   ];
 
-  const inspector = (
-    <div className="space-y-3.5 text-xs">
-      {/* Mini Style / Layers switcher */}
-      <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[#0E1116] border border-[var(--cg-border)]">
-        <button
-          type="button"
-          onClick={() => setRightTab('style')}
-          className={`flex items-center justify-center gap-1 py-1 rounded-md text-[11px] font-medium ${
-            rightTab === 'style'
-              ? 'bg-[var(--cg-surface)] text-[var(--cg-ink)] border border-[var(--cg-border)]'
-              : 'text-[var(--cg-ink-muted)] hover:text-white'
-          }`}
-        >
-          <SlidersHorizontal className="w-3 h-3" />
-          <span>Estilo</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setRightTab('layers')}
-          className={`flex items-center justify-center gap-1 py-1 rounded-md text-[11px] font-medium ${
-            rightTab === 'layers'
-              ? 'bg-[var(--cg-surface)] text-[var(--cg-ink)] border border-[var(--cg-border)]'
-              : 'text-[var(--cg-ink-muted)] hover:text-white'
-          }`}
-        >
-          <Layers className="w-3 h-3" />
-          <span>Camadas ({shapes.length})</span>
-        </button>
+  const vectorAdjustFilterCss = useMemo(
+    () => mergeCssFilters(artboardFilterCss, buildStudioAdjustFilterCss(studioAdjust)),
+    [artboardFilterCss, studioAdjust]
+  );
+  const vectorAdjustTransformCss = useMemo(
+    () => buildStudioAdjustTransformCss(studioAdjust),
+    [studioAdjust]
+  );
+
+  const renderVectorLayersBlock = () => (
+    <div
+      data-testid="vector-section-layers"
+      className="pt-2.5 border-t border-[var(--border-subtle)] space-y-2"
+    >
+      <div className="flex items-center justify-between">
+        <span className="font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5">
+          <Layers className="w-3.5 h-3.5 text-[var(--accent-primary)]" /> Camadas
+        </span>
+        <span className="text-[10px] font-mono text-[var(--cg-ink-muted)]">
+          {shapes.length} {shapes.length === 1 ? 'forma' : 'formas'}
+        </span>
       </div>
 
-      {rightTab === 'layers' ? (
-        <div className="space-y-1 max-h-[55vh] overflow-y-auto pr-0.5">
-          {shapes.length === 0 ? (
-            <div className="py-8 text-center text-[11px] font-mono text-[var(--cg-ink-muted)]">—</div>
-          ) : (
-            [...shapes].reverse().map((s) => {
-              const active = selectedIds.includes(s.id);
-              const isDrop = dropLayerId === s.id && dragLayerId !== s.id;
-              return (
-                <div
-                  key={s.id}
-                  draggable
-                  onDragStart={() => setDragLayerId(s.id)}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setDropLayerId(s.id);
-                  }}
-                  onDragLeave={() => setDropLayerId(null)}
-                  onDrop={(e) => handleLayerDrop(e, s.id)}
-                  onDragEnd={() => {
-                    setDragLayerId(null);
-                    setDropLayerId(null);
-                  }}
-                  onClick={(e) => {
-                    if (e.shiftKey) {
-                      setSelectedIds((prev) =>
-                        prev.includes(s.id) ? prev.filter((id) => id !== s.id) : [...prev, s.id]
-                      );
-                    } else {
-                      setSelectedIds([s.id]);
-                    }
-                  }}
-                  onDoubleClick={() => setRenamingLayerId(s.id)}
-                  onContextMenu={(e) => openShapeMenu(e, s)}
-                  className={`group flex items-center gap-1.5 px-2 py-1.5 rounded-md cursor-grab active:cursor-grabbing border ${
-                    isDrop
-                      ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)]/50'
-                      : active
-                      ? 'border-[var(--cg-accent)]/50 bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
-                      : 'border-transparent text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04]'
-                  }`}
-                >
-                  <span
-                    className="w-2.5 h-2.5 rounded-sm shrink-0 border border-white/20"
-                    style={{
-                      backgroundColor: s.fill && s.fill !== 'none' ? s.fill : s.stroke,
-                    }}
-                  />
-                  {renamingLayerId === s.id ? (
-                    <input
-                      autoFocus
-                      type="text"
-                      value={s.name}
-                      onChange={(e) => updateShape(s.id, { name: e.target.value })}
-                      onBlur={() => setRenamingLayerId(null)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === 'Escape') setRenamingLayerId(null);
-                      }}
-                      onClick={(e) => e.stopPropagation()}
-                      className="flex-1 min-w-0 bg-[#0E1116] px-1 rounded text-xs text-white focus:outline-none"
-                    />
-                  ) : (
-                    <span className={`truncate flex-1 ${s.visible === false ? 'opacity-40 line-through' : ''}`}>
-                      {s.name}
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      updateShape(s.id, { visible: s.visible === false }, true);
-                    }}
-                    title={s.visible === false ? 'Mostrar' : 'Ocultar'}
-                    aria-label="Alternar visibilidade"
-                    className={`p-0.5 hover:text-white ${s.visible === false ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
-                  >
-                    {s.visible === false ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      updateShape(s.id, { locked: !s.locked }, true);
-                    }}
-                    title={s.locked ? 'Destravar' : 'Travar'}
-                    aria-label="Alternar trava"
-                    className={`p-0.5 hover:text-white ${s.locked ? 'opacity-100 text-[#FBBF24]' : 'opacity-0 group-hover:opacity-100'}`}
-                  >
-                    {s.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
-                  </button>
-                </div>
-              );
-            })
-          )}
-        </div>
-      ) : (
-        <>
-          {/* Cor & Paleta com Triângulo Cromático */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-[11px] text-[var(--cg-ink-muted)]">
-              <span className="font-medium text-[var(--cg-ink)]">Cor &amp; Paleta</span>
-              <div className="flex items-center gap-1.5">
-                <AccessibleTooltip content="Alternar fundo transparente ou sólido" side="top">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onUpdate({
-                        bgColor: project.bgColor === 'transparent' ? '#FFFFFF' : 'transparent',
-                      })
-                    }
-                    className={`px-1.5 py-0.5 rounded border text-[10px] ${
-                      project.bgColor === 'transparent'
-                        ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                        : 'border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-white'
-                    }`}
-                  >
-                    {project.bgColor === 'transparent' ? 'Transp.' : 'Fundo'}
-                  </button>
-                </AccessibleTooltip>
-                <AccessibleTooltip content="Cor de fundo do artboard" side="top">
-                  <label className="flex items-center gap-1 cursor-pointer">
-                    <input
-                      type="color"
-                      aria-label="Cor de fundo do artboard"
-                      value={
-                        project.bgColor && project.bgColor !== 'transparent' && project.bgColor !== 'none'
-                          ? project.bgColor
-                          : '#FFFFFF'
-                      }
-                      onChange={(e) => onUpdate({ bgColor: e.target.value })}
-                      className="w-5 h-4 bg-transparent border-0 cursor-pointer"
-                    />
-                  </label>
-                </AccessibleTooltip>
-              </div>
-            </div>
-
-            <div className="flex justify-center py-1 rounded-xl bg-[#0B0F17] border border-[var(--cg-border)]">
-              <ChromaticTrianglePicker
-                color={activeColor}
-                size={156}
-                onChange={(hex) => {
-                  setActiveColor(hex);
-                  if (selectedIds.length > 0) {
-                    onUpdate({
-                      vectorShapes: shapesRef.current.map((s) => {
-                        if (!selectedIds.includes(s.id) || s.locked) return s;
-                        return s.kind === 'line' || (s.kind === 'path' && !s.closed)
-                          ? { ...s, stroke: hex }
-                          : { ...s, fill: hex };
-                      }),
-                    });
+      <div className="space-y-1.5 max-h-[34vh] overflow-y-auto pr-0.5">
+        {shapes.length === 0 ? (
+          <div className="py-4 text-center text-[11px] text-[var(--cg-ink-muted)] rounded-xl border border-dashed border-[var(--cg-border)]">
+            Nenhuma forma criada ainda
+          </div>
+        ) : (
+          [...shapes].reverse().map((s) => {
+            const active = selectedIds.includes(s.id);
+            const isDrop = dropLayerId === s.id && dragLayerId !== s.id;
+            return (
+              <div
+                key={s.id}
+                draggable
+                onDragStart={() => setDragLayerId(s.id)}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDropLayerId(s.id);
+                }}
+                onDragLeave={() => setDropLayerId(null)}
+                onDrop={(e) => handleLayerDrop(e, s.id)}
+                onDragEnd={() => {
+                  setDragLayerId(null);
+                  setDropLayerId(null);
+                }}
+                onClick={(e) => {
+                  if (e.shiftKey) {
+                    setSelectedIds((prev) =>
+                      prev.includes(s.id) ? prev.filter((id) => id !== s.id) : [...prev, s.id]
+                    );
+                  } else {
+                    setSelectedIds([s.id]);
                   }
                 }}
-              />
-            </div>
-
-            <div className="grid grid-cols-5 gap-2 w-fit mx-auto">
-              {project.vectorSwatches.map((hex) => (
-                <AccessibleTooltip key={hex} content={`Cor ${hex.toUpperCase()}`} side="top">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveColor(hex);
-                      if (selectedIds.length > 0) {
-                        commitShapes(
-                          shapesRef.current.map((s) => {
-                            if (!selectedIds.includes(s.id) || s.locked) return s;
-                            return s.kind === 'line' || (s.kind === 'path' && !s.closed)
-                              ? { ...s, stroke: hex }
-                              : { ...s, fill: hex };
-                          })
-                        );
-                      }
+                onDoubleClick={() => setRenamingLayerId(s.id)}
+                onContextMenu={(e) => openShapeMenu(e, s)}
+                className={`group flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl cursor-grab active:cursor-grabbing border transition-colors ${
+                  isDrop
+                    ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)]/50'
+                    : active
+                    ? 'border-[var(--cg-accent)]/50 bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                    : 'border-[var(--cg-border)]/60 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04]'
+                }`}
+              >
+                <span
+                  className="w-3 h-3 rounded-sm shrink-0 border border-white/25"
+                  style={{
+                    backgroundColor: s.fill && s.fill !== 'none' ? s.fill : s.stroke,
+                  }}
+                />
+                {renamingLayerId === s.id ? (
+                  <input
+                    autoFocus
+                    type="text"
+                    value={s.name}
+                    onChange={(e) => updateShape(s.id, { name: e.target.value })}
+                    onBlur={() => setRenamingLayerId(null)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === 'Escape') setRenamingLayerId(null);
                     }}
-                    aria-label={`Cor ${hex}`}
-                    className={`w-6 h-6 rounded-full border-2 transition-transform ${
-                      activeColor.toLowerCase() === hex.toLowerCase() ? 'border-white scale-110' : 'border-white/15'
-                    }`}
-                    style={{ backgroundColor: hex }}
+                    onClick={(e) => e.stopPropagation()}
+                    className="flex-1 min-w-0 bg-[#0E1116] px-1 rounded text-xs text-white focus:outline-none"
                   />
-                </AccessibleTooltip>
+                ) : (
+                  <span className={`truncate flex-1 ${s.visible === false ? 'opacity-40 line-through' : ''}`}>
+                    {s.name}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    updateShape(s.id, { visible: s.visible === false }, true);
+                  }}
+                  title={s.visible === false ? 'Mostrar' : 'Ocultar'}
+                  aria-label={`Alternar visibilidade de ${s.name}`}
+                  className={`p-0.5 hover:text-white cursor-pointer ${s.visible === false ? 'opacity-100' : 'opacity-60 group-hover:opacity-100'}`}
+                >
+                  {s.visible === false ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    updateShape(s.id, { locked: !s.locked }, true);
+                  }}
+                  title={s.locked ? 'Destravar' : 'Travar'}
+                  aria-label={`Alternar trava de ${s.name}`}
+                  className={`p-0.5 hover:text-white cursor-pointer ${s.locked ? 'opacity-100 text-[#FBBF24]' : 'opacity-60 group-hover:opacity-100'}`}
+                >
+                  {s.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                </button>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+
+  const renderInspector = (onCollapse: () => void, isMobile: boolean) => (
+    <div className="p-3 space-y-3 text-xs">
+      <InspectorSiblingTabsHeader
+        activeTab={inspectorTab}
+        onSelectTab={setInspectorTab}
+        onCollapse={onCollapse}
+        isMobile={isMobile}
+        hasActiveAdjustments={hasActiveStudioAdjustments(studioAdjust)}
+        testIdPrefix="vector"
+      />
+
+      {inspectorTab === 'adjustments' ? (
+        <StudioAdjustmentsPanel
+          value={studioAdjust}
+          onChange={setStudioAdjust}
+          layersSlot={renderVectorLayersBlock()}
+          testIdPrefix="vector"
+        />
+      ) : (
+      <>
+      {/* Cor & Paleta */}
+      <div data-testid="vector-section-color" className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-semibold text-[var(--text-primary)] truncate">
+            Cor &amp; Paleta
+          </span>
+          <span
+            className="w-4 h-4 rounded-full border border-white/60 shadow shrink-0"
+            style={{ backgroundColor: activeColor }}
+            title={`Cor ativa: ${activeColor.toUpperCase()}`}
+          />
+        </div>
+
+        <ChromaticTrianglePicker
+          color={activeColor}
+          size={212}
+          onChange={(hex) => {
+            setActiveColor(hex);
+            if (selectedIds.length > 0) {
+              onUpdate({
+                vectorShapes: shapesRef.current.map((s) => {
+                  if (!selectedIds.includes(s.id) || s.locked) return s;
+                  return s.kind === 'line' || (s.kind === 'path' && !s.closed)
+                    ? { ...s, stroke: hex }
+                    : { ...s, fill: hex };
+                }),
+              });
+            }
+          }}
+        />
+
+        {project.vectorSwatches.length > 0 && (
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <span className="text-[10px] text-[var(--text-secondary)] shrink-0">Paleta</span>
+            <div className="flex items-center gap-1 flex-wrap justify-end">
+              {project.vectorSwatches.map((hex) => (
+                <button
+                  key={hex}
+                  type="button"
+                  onClick={() => {
+                    setActiveColor(hex);
+                    if (selectedIds.length > 0) {
+                      commitShapes(
+                        shapesRef.current.map((s) => {
+                          if (!selectedIds.includes(s.id) || s.locked) return s;
+                          return s.kind === 'line' || (s.kind === 'path' && !s.closed)
+                            ? { ...s, stroke: hex }
+                            : { ...s, fill: hex };
+                        })
+                      );
+                    }
+                  }}
+                  title={hex.toUpperCase()}
+                  aria-label={`Cor ${hex}`}
+                  className={`w-4 h-4 rounded-full border transition-transform cursor-pointer ${
+                    activeColor.toLowerCase() === hex.toLowerCase()
+                      ? 'ring-1 ring-[var(--cg-accent)] scale-110 border-white'
+                      : 'border-white/20 hover:scale-110'
+                  }`}
+                  style={{ backgroundColor: hex }}
+                />
               ))}
             </div>
           </div>
+        )}
+      </div>
 
+      {/* Collapsible Estilo & Forma Section (mirrors Pixel Pincéis section) */}
+      <div
+        data-testid="vector-section-style"
+        className="space-y-2 pt-2.5 border-t border-[var(--border-subtle)]"
+      >
+        <button
+          type="button"
+          onClick={() => setStyleOpen((v) => !v)}
+          aria-expanded={styleOpen}
+          className="w-full flex items-center justify-between gap-1 font-semibold text-[var(--cg-ink)] hover:text-[var(--cg-accent)] transition-colors cursor-pointer"
+        >
+          <span className="flex items-center gap-1.5 min-w-0">
+            {styleOpen ? (
+              <ChevronDown className="w-3.5 h-3.5 text-[var(--cg-accent)] shrink-0" />
+            ) : (
+              <ChevronRight className="w-3.5 h-3.5 text-[var(--cg-accent)] shrink-0" />
+            )}
+            <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--cg-accent)] shrink-0" />
+            <span>Estilo</span>
+          </span>
+          <span className="px-1.5 py-0.5 rounded bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[10px] font-normal text-[var(--cg-ink-muted)] truncate max-w-[120px]">
+            {selected
+              ? selected.name
+              : selectedShapes.length > 1
+              ? `${selectedShapes.length} formas`
+              : 'Nenhuma'}
+          </span>
+        </button>
+
+        {styleOpen && (
+          <div className="space-y-3 pt-1">
           {/* Alignment toolbar (relative to canvas or selection) when 1+ selected */}
           {selectedShapes.length > 0 && (
-            <div className="pt-2.5 border-t border-[var(--cg-border)] space-y-2">
+            <div className="space-y-2">
               <div className="flex items-center justify-between text-[10px] text-[var(--cg-ink-muted)]">
                 <span className="font-semibold uppercase tracking-wider">Alinhar</span>
                 {selectedShapes.length >= 2 ? (
@@ -2443,20 +2542,87 @@ export function VectorCraftTab({ project, onUpdate, onNotify, galleryItems = [] 
               </label>
             </div>
           ) : (
-            <div className="py-5 text-center text-[11px] font-mono text-[var(--cg-ink-muted)] border-t border-[var(--cg-border)]">
-              {shapes.length} {shapes.length === 1 ? 'forma' : 'formas'}
+            <div className="py-2 text-center text-[11px] text-[var(--cg-ink-muted)]">
+              Selecione uma forma para editar estilo
             </div>
           )}
-        </>
-      )}
+          </div>
+        )}
+      </div>
 
-      <div className="pt-3 border-t border-[var(--cg-border)] space-y-1.5">
+      {/* Fundo da tela (mirrors Pixel background strip) */}
+      <div className="pt-2.5 border-t border-[var(--border-subtle)]">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-medium text-[var(--text-secondary)]">Fundo da tela</span>
+          <div className="flex items-center gap-1">
+            {(
+              [
+                { label: 'Transp.', value: 'transparent' },
+                { label: 'Branco', value: '#FFFFFF' },
+                { label: 'Escuro', value: '#0F172A' },
+              ] as const
+            ).map((opt) => {
+              const isCurrent =
+                opt.value === 'transparent'
+                  ? !project.bgColor || project.bgColor === 'transparent' || project.bgColor === 'none'
+                  : project.bgColor.toLowerCase() === opt.value.toLowerCase();
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => onUpdate({ bgColor: opt.value })}
+                  className={`px-1.5 py-0.5 rounded-md text-[10px] border transition-colors cursor-pointer ${
+                    isCurrent
+                      ? 'border-[var(--accent-primary)] bg-[var(--cg-accent-soft)] text-[var(--text-primary)] font-medium'
+                      : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+            <label
+              title="Cor personalizada do fundo"
+              className="relative w-5 h-5 rounded-md border border-[var(--border-subtle)] cursor-pointer overflow-hidden shrink-0"
+              style={
+                !project.bgColor || project.bgColor === 'transparent' || project.bgColor === 'none'
+                  ? {
+                      backgroundColor: '#E2E8F0',
+                      backgroundImage:
+                        'linear-gradient(45deg, #CBD5E1 25%, transparent 25%), linear-gradient(-45deg, #CBD5E1 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #CBD5E1 75%), linear-gradient(-45deg, transparent 75%, #CBD5E1 75%)',
+                      backgroundSize: '10px 10px',
+                      backgroundPosition: '0 0, 0 5px, 5px -5px, -5px 0px',
+                    }
+                  : { backgroundColor: project.bgColor }
+              }
+            >
+              <input
+                type="color"
+                aria-label="Cor de fundo do artboard"
+                value={
+                  project.bgColor && project.bgColor !== 'transparent' && project.bgColor !== 'none'
+                    ? project.bgColor
+                    : '#FFFFFF'
+                }
+                onChange={(e) => onUpdate({ bgColor: e.target.value })}
+                className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+              />
+            </label>
+          </div>
+        </div>
+      </div>
+
+      {/* Camadas directly visible on the right (mirrors Pixel Layers panel) */}
+      {renderVectorLayersBlock()}
+
+      {/* Export actions */}
+      <div className="pt-2.5 pb-4 border-t border-[var(--border-subtle)] space-y-1.5">
         <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
             onClick={handleExportSvg}
             title="Exportar vetor limpo .svg"
-            className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white font-medium"
+            className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white font-medium cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             <span>.SVG</span>
@@ -2465,7 +2631,7 @@ export function VectorCraftTab({ project, onUpdate, onNotify, galleryItems = [] 
             type="button"
             onClick={() => handleExportPng(true)}
             title="Exportar WebP com fundo transparente"
-            className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[#0E1116] border border-[var(--cg-accent)]/50 text-[var(--cg-accent-text)] hover:border-[var(--cg-accent)] font-medium"
+            className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[#0E1116] border border-[var(--cg-accent)]/50 text-[var(--cg-accent-text)] hover:border-[var(--cg-accent)] font-medium cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             <span>WebP Transp.</span>
@@ -2475,12 +2641,14 @@ export function VectorCraftTab({ project, onUpdate, onNotify, galleryItems = [] 
           type="button"
           onClick={() => handleExportPng(false)}
           title="Exportar WebP com cor de fundo"
-          className="w-full inline-flex items-center justify-center gap-1 py-1 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[11px] text-[var(--cg-ink-muted)] hover:text-white"
+          className="w-full inline-flex items-center justify-center gap-1 py-1 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[11px] text-[var(--cg-ink-muted)] hover:text-white cursor-pointer"
         >
           <Download className="w-3 h-3" />
           <span>WebP com fundo</span>
         </button>
       </div>
+      </>
+      )}
     </div>
   );
 
@@ -2491,14 +2659,542 @@ export function VectorCraftTab({ project, onUpdate, onNotify, galleryItems = [] 
       ? 'cursor-default'
       : 'cursor-crosshair';
 
+  const selectVectorTool = (id: VTool) => {
+    if ((MOBILE_VECTOR_NAV_TOOLS as readonly string[]).includes(id)) {
+      setLastMobileNavTool(id as MobileVectorNavToolId);
+    } else if ((MOBILE_VECTOR_DRAW_TOOLS as readonly string[]).includes(id)) {
+      setLastMobileDrawTool(id as MobileVectorDrawToolId);
+    } else if ((MOBILE_VECTOR_SHAPE_TOOLS as readonly string[]).includes(id)) {
+      setLastMobileShapeTool(id as MobileVectorShapeToolId);
+    }
+    if (tool === 'pen' && penPoints.length >= 2 && id !== 'pen') {
+      finishPenPath(false);
+    }
+    setTool(id);
+    if (id !== 'select') setEditingPathId(null);
+  };
+
+  const handleMobileNavToggle = () => {
+    selectVectorTool(stepMobileToolGroup(tool, lastMobileNavTool, MOBILE_VECTOR_NAV_TOOLS));
+  };
+
+  const handleMobileDrawToggle = () => {
+    selectVectorTool(stepMobileToolGroup(tool, lastMobileDrawTool, MOBILE_VECTOR_DRAW_TOOLS));
+  };
+
+  const handleMobileShapeToggle = () => {
+    selectVectorTool(stepMobileToolGroup(tool, lastMobileShapeTool, MOBILE_VECTOR_SHAPE_TOOLS));
+  };
+
+  const handleMobileVectorGuideToggle = () => {
+    const next = cycleMobileVectorGuideMode({ symmetryX, showGrid, snapEnabled });
+    setSymmetryX(next.symmetryX);
+    setShowGrid(next.showGrid);
+    setSnapEnabled(next.snapEnabled);
+  };
+
   return (
-    <div className="flex-1 flex min-h-0 overflow-hidden relative select-none">
+    <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden relative select-none">
+      {/* Left Vertical Toolbar on Desktop / Compact Grouped Thumb Bar on Mobile (Pixel UI style) */}
+      <aside
+        data-testid="vector-tool-sidebar"
+        className="order-2 md:order-none w-full md:w-14 shrink-0 border-t md:border-t-0 md:border-r border-[var(--cg-border)] bg-[var(--cg-surface)] px-2.5 py-1.5 md:p-2 flex flex-row md:flex-col items-center md:overflow-x-hidden md:overflow-y-auto no-scrollbar"
+      >
+        {/* Mobile-only compact bottom thumb bar (mirrors Pixel bottom bar) */}
+        {(() => {
+          const navActive = (MOBILE_VECTOR_NAV_TOOLS as readonly string[]).includes(tool);
+          const activeNav: MobileVectorNavToolId = navActive
+            ? (tool as MobileVectorNavToolId)
+            : lastMobileNavTool;
+          const NavIcon = activeNav === 'pan' ? Hand : MousePointer2;
+          const navLabel = activeNav === 'pan' ? 'Mover tela' : 'Selecionar';
+
+          const drawActive = (MOBILE_VECTOR_DRAW_TOOLS as readonly string[]).includes(tool);
+          const activeDraw: MobileVectorDrawToolId = drawActive
+            ? (tool as MobileVectorDrawToolId)
+            : lastMobileDrawTool;
+          const DrawIcon =
+            activeDraw === 'pen' ? PenTool : activeDraw === 'freehand' ? PenLine : Type;
+          const drawLabel =
+            activeDraw === 'pen'
+              ? 'Caneta Bézier'
+              : activeDraw === 'freehand'
+              ? 'Mão livre'
+              : 'Texto';
+
+          const shapeActive = (MOBILE_VECTOR_SHAPE_TOOLS as readonly string[]).includes(tool);
+          const activeShape: MobileVectorShapeToolId = shapeActive
+            ? (tool as MobileVectorShapeToolId)
+            : lastMobileShapeTool;
+          const ShapeIcon =
+            activeShape === 'rect'
+              ? Square
+              : activeShape === 'ellipse'
+              ? Circle
+              : activeShape === 'star'
+              ? Star
+              : activeShape === 'polygon'
+              ? Hexagon
+              : Minus;
+          const shapeLabel =
+            activeShape === 'rect'
+              ? 'Retângulo'
+              : activeShape === 'ellipse'
+              ? 'Elipse'
+              : activeShape === 'star'
+              ? 'Estrela'
+              : activeShape === 'polygon'
+              ? 'Polígono'
+              : 'Linha';
+
+          const guidesActive = symmetryX || showGrid || snapEnabled;
+          const GuideIcon = symmetryX ? FlipHorizontal2 : showGrid ? Grid3X3 : Magnet;
+          const guideLabel =
+            symmetryX && showGrid
+              ? 'Simetria + Grade'
+              : symmetryX
+              ? 'Simetria horizontal'
+              : showGrid
+              ? 'Grade + Alinhamento'
+              : snapEnabled
+              ? 'Alinhamento magnético'
+              : 'Desativado';
+
+          return (
+            <div
+              data-testid="mobile-vector-bottombar"
+              className="flex md:hidden w-full items-center justify-between gap-1.5"
+            >
+              <div className="flex items-center gap-1 shrink-0">
+                <MobileCompactToggleButton
+                  testId="mobile-vector-nav-toggle"
+                  ariaLabel={`Navegação vetorial (atual: ${navLabel}) — toque para alternar, segure para listar`}
+                  title={navLabel}
+                  active={navActive}
+                  icon={NavIcon}
+                  onTap={handleMobileNavToggle}
+                  options={[
+                    {
+                      id: 'select',
+                      label: 'Selecionar',
+                      icon: MousePointer2,
+                      active: tool === 'select',
+                      onSelect: () => selectVectorTool('select'),
+                    },
+                    {
+                      id: 'pan',
+                      label: 'Mover tela',
+                      icon: Hand,
+                      active: tool === 'pan',
+                      onSelect: () => selectVectorTool('pan'),
+                    },
+                  ]}
+                />
+
+                <MobileCompactToggleButton
+                  testId="mobile-vector-draw-toggle"
+                  ariaLabel={`Desenho vetorial (atual: ${drawLabel}) — toque para alternar, segure para listar`}
+                  title={drawLabel}
+                  active={drawActive}
+                  icon={DrawIcon}
+                  onTap={handleMobileDrawToggle}
+                  options={[
+                    {
+                      id: 'pen',
+                      label: 'Caneta Bézier',
+                      icon: PenTool,
+                      active: tool === 'pen',
+                      onSelect: () => selectVectorTool('pen'),
+                    },
+                    {
+                      id: 'freehand',
+                      label: 'Mão livre',
+                      icon: PenLine,
+                      active: tool === 'freehand',
+                      onSelect: () => selectVectorTool('freehand'),
+                    },
+                    {
+                      id: 'text',
+                      label: 'Texto',
+                      icon: Type,
+                      active: tool === 'text',
+                      onSelect: () => selectVectorTool('text'),
+                    },
+                  ]}
+                />
+
+                <MobileCompactToggleButton
+                  testId="mobile-vector-shape-toggle"
+                  ariaLabel={`Formas vetoriais (atual: ${shapeLabel}) — toque para alternar, segure para listar`}
+                  title={shapeLabel}
+                  active={shapeActive}
+                  icon={ShapeIcon}
+                  onTap={handleMobileShapeToggle}
+                  options={[
+                    {
+                      id: 'rect',
+                      label: 'Retângulo',
+                      icon: Square,
+                      active: tool === 'rect',
+                      onSelect: () => selectVectorTool('rect'),
+                    },
+                    {
+                      id: 'ellipse',
+                      label: 'Elipse',
+                      icon: Circle,
+                      active: tool === 'ellipse',
+                      onSelect: () => selectVectorTool('ellipse'),
+                    },
+                    {
+                      id: 'star',
+                      label: 'Estrela',
+                      icon: Star,
+                      active: tool === 'star',
+                      onSelect: () => selectVectorTool('star'),
+                    },
+                    {
+                      id: 'polygon',
+                      label: 'Polígono',
+                      icon: Hexagon,
+                      active: tool === 'polygon',
+                      onSelect: () => selectVectorTool('polygon'),
+                    },
+                    {
+                      id: 'line',
+                      label: 'Linha',
+                      icon: Minus,
+                      active: tool === 'line',
+                      onSelect: () => selectVectorTool('line'),
+                    },
+                  ]}
+                />
+
+                <div className="w-px h-5 bg-[var(--cg-border)] mx-0.5 shrink-0" />
+
+                <MobileCompactToggleButton
+                  testId="mobile-vector-guides-toggle"
+                  ariaLabel={`Guias vetoriais (atual: ${guideLabel}) — toque para alternar, segure para listar`}
+                  title={`Guias: ${guideLabel}`}
+                  active={symmetryX || showGrid}
+                  activeStyle="soft"
+                  icon={GuideIcon}
+                  iconClassName="w-[17px] h-[17px]"
+                  onTap={handleMobileVectorGuideToggle}
+                  options={[
+                    {
+                      id: 'snap',
+                      label: 'Alinhamento',
+                      icon: Magnet,
+                      active: !symmetryX && !showGrid && snapEnabled,
+                      onSelect: () => {
+                        setSymmetryX(false);
+                        setShowGrid(false);
+                        setSnapEnabled(true);
+                      },
+                    },
+                    {
+                      id: 'grid',
+                      label: 'Grade',
+                      icon: Grid3X3,
+                      active: !symmetryX && showGrid,
+                      onSelect: () => {
+                        setSymmetryX(false);
+                        setShowGrid(true);
+                        setSnapEnabled(true);
+                      },
+                    },
+                    {
+                      id: 'sym',
+                      label: 'Simetria X',
+                      icon: FlipHorizontal2,
+                      active: symmetryX && !showGrid,
+                      onSelect: () => {
+                        setSymmetryX(true);
+                        setShowGrid(false);
+                        setSnapEnabled(true);
+                      },
+                    },
+                    {
+                      id: 'symGrid',
+                      label: 'Simetria + Grade',
+                      icon: FlipHorizontal2,
+                      active: symmetryX && showGrid,
+                      onSelect: () => {
+                        setSymmetryX(true);
+                        setShowGrid(true);
+                        setSnapEnabled(true);
+                      },
+                    },
+                    {
+                      id: 'off',
+                      label: 'Desativado',
+                      icon: X,
+                      active: !guidesActive,
+                      onSelect: () => {
+                        setSymmetryX(false);
+                        setShowGrid(false);
+                        setSnapEnabled(false);
+                      },
+                    },
+                  ]}
+                />
+
+                <button
+                  type="button"
+                  onClick={() => setRefSpawnSignal((n) => n + 1)}
+                  aria-label="Abrir imagem de referência"
+                  aria-pressed={refOpenCount > 0}
+                  title="Abrir imagem de referência (pode abrir várias)"
+                  className={`relative w-9 h-10 inline-flex items-center justify-center rounded-xl transition-colors shrink-0 cursor-pointer ${
+                    refOpenCount > 0
+                      ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  }`}
+                >
+                  <PictureInPicture2 className="w-[18px] h-[18px]" />
+                  {refOpenCount > 1 && (
+                    <span className="absolute top-1 right-1 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[var(--cg-accent)] text-white text-[9px] font-bold flex items-center justify-center leading-none">
+                      {refOpenCount}
+                    </span>
+                  )}
+                </button>
+              </div>
+
+              {/* Highlighted Focal Action: Vector Inspector & Layers (Right-aligned for mobile thumb) */}
+              <button
+                type="button"
+                data-testid="mobile-vector-inspector-btn"
+                onClick={() => setDrawerOpen(true)}
+                aria-label="Abrir Inspetor Vetorial e Camadas"
+                title="Estilo, cores e camadas"
+                className="inline-flex items-center justify-center gap-2 px-4 h-11 rounded-2xl bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white font-semibold text-xs shadow-lg shadow-[var(--cg-accent)]/35 ring-1 ring-white/25 transition active:scale-[0.97] cursor-pointer shrink-0"
+              >
+                <Layers className="w-4 h-4 shrink-0" />
+                <span
+                  className="w-2.5 h-2.5 rounded-full border border-white/80 shrink-0"
+                  style={{ backgroundColor: activeColor }}
+                />
+              </button>
+            </div>
+          );
+        })()}
+
+        {/* Desktop-only full left vertical toolbar (mirrors Pixel left sidebar) */}
+        <div className="hidden md:flex flex-col items-center gap-1 w-full flex-1">
+          {TOOLS.map(({ id, icon: Icon, title }) => (
+            <AccessibleTooltip key={id} content={title} side="right">
+              <button
+                type="button"
+                aria-label={title}
+                aria-pressed={tool === id}
+                onClick={() => selectVectorTool(id)}
+                onDoubleClick={() => {
+                  if (id !== 'select' && id !== 'pan' && id !== 'pen' && id !== 'freehand') {
+                    addQuickShape(id);
+                  }
+                }}
+                className={`p-2 rounded-xl transition-colors shrink-0 cursor-pointer ${
+                  tool === id
+                    ? 'bg-[var(--cg-accent)] text-white'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+              </button>
+            </AccessibleTooltip>
+          ))}
+
+          <div className="w-6 h-px bg-[var(--cg-border)] my-0.5 shrink-0" />
+
+          <AccessibleTooltip content={symmetryX ? 'Simetria horizontal ativa (M)' : 'Ativar simetria horizontal (M)'} side="right">
+            <button
+              type="button"
+              onClick={() => setSymmetryX((v) => !v)}
+              aria-label="Simetria horizontal (M)"
+              aria-pressed={symmetryX}
+              className={`p-2 rounded-xl shrink-0 cursor-pointer ${
+                symmetryX
+                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+              }`}
+            >
+              <FlipHorizontal2 className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content={showGrid ? 'Ocultar grade (W)' : 'Exibir grade (W)'} side="right">
+            <button
+              type="button"
+              onClick={() => setShowGrid((v) => !v)}
+              aria-label="Alternar grade (W)"
+              aria-pressed={showGrid}
+              className={`p-2 rounded-xl shrink-0 cursor-pointer ${
+                showGrid
+                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+              }`}
+            >
+              <Grid3X3 className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content={snapEnabled ? 'Alinhamento magnético ativo' : 'Ativar alinhamento magnético'} side="right">
+            <button
+              type="button"
+              onClick={() => setSnapEnabled((v) => !v)}
+              aria-label="Alternar alinhamento magnético"
+              aria-pressed={snapEnabled}
+              className={`p-2 rounded-xl shrink-0 cursor-pointer ${
+                snapEnabled
+                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+              }`}
+            >
+              <Magnet className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Importar arquivo .SVG" side="right">
+            <button
+              type="button"
+              onClick={() => svgImportRef.current?.click()}
+              aria-label="Importar SVG"
+              className="p-2 rounded-xl text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] shrink-0 cursor-pointer"
+            >
+              <Upload className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Abrir imagem de referência (pode abrir várias)" side="right">
+            <button
+              type="button"
+              onClick={() => setRefSpawnSignal((n) => n + 1)}
+              aria-label="Imagem de referência da Galeria"
+              aria-pressed={refOpenCount > 0}
+              className={`relative p-2 rounded-xl shrink-0 cursor-pointer ${
+                refOpenCount > 0
+                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+              }`}
+            >
+              <PictureInPicture2 className="w-4 h-4" />
+              {refOpenCount > 1 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[var(--cg-accent)] text-white text-[9px] font-bold flex items-center justify-center leading-none">
+                  {refOpenCount}
+                </span>
+              )}
+            </button>
+          </AccessibleTooltip>
+
+          <div className="w-6 h-px bg-[var(--cg-border)] my-0.5 shrink-0" />
+
+          <AccessibleTooltip content="Desfazer (Ctrl+Z)" side="right">
+            <button
+              type="button"
+              disabled={history.length === 0}
+              onClick={undo}
+              aria-label="Desfazer"
+              className="p-2 rounded-xl text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-35 shrink-0 cursor-pointer"
+            >
+              <Undo2 className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Refazer (Ctrl+Shift+Z)" side="right">
+            <button
+              type="button"
+              disabled={future.length === 0}
+              onClick={redo}
+              aria-label="Refazer (Ctrl+Shift+Z)"
+              className="p-2 rounded-xl text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-35 shrink-0 cursor-pointer"
+            >
+              <Redo2 className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content={`Histórico vetorial (${history.length + 1}/${history.length + future.length + 1})`} side="right">
+            <button
+              type="button"
+              onClick={() => setHistoryOpen((v) => !v)}
+              aria-label="Histórico vetorial"
+              aria-pressed={historyOpen}
+              className={`p-2 rounded-xl shrink-0 transition-colors cursor-pointer ${
+                historyOpen
+                  ? 'bg-[var(--cg-accent)] text-white'
+                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
+              }`}
+            >
+              <History className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
+
+          {/* Zoom Controls anchored at bottom of left sidebar (desktop only) */}
+          <div
+            data-testid="vector-sidebar-zoom-controls"
+            className="mt-auto pt-2 border-t border-[var(--cg-border)] flex flex-col items-center gap-0.5 shrink-0"
+          >
+            <AccessibleTooltip content="Aumentar zoom" side="right">
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(5, +(z * 1.15).toFixed(2)))}
+                aria-label="Aumentar zoom"
+                className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] cursor-pointer"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Ajustar à tela (Ctrl+0)" side="right">
+              <button
+                type="button"
+                onClick={() => {
+                  setZoom(1);
+                  setPan({ x: 0, y: 0 });
+                }}
+                aria-label="Porcentagem de zoom"
+                className="px-1 py-0.5 rounded-md text-[10px] font-mono tabular-nums text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] cursor-pointer leading-none"
+              >
+                {Math.round(fitSize.scale * zoom * 100)}%
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Diminuir zoom" side="right">
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.max(0.25, +(z / 1.15).toFixed(2)))}
+                aria-label="Diminuir zoom"
+                className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] cursor-pointer"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Ajustar à tela (Ctrl+0)" side="right">
+              <button
+                type="button"
+                onClick={() => {
+                  setZoom(1);
+                  setPan({ x: 0, y: 0 });
+                }}
+                aria-label="Ajustar à tela"
+                className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] cursor-pointer"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+              </button>
+            </AccessibleTooltip>
+          </div>
+        </div>
+
+        <input
+          ref={svgImportRef}
+          type="file"
+          accept=".svg,image/svg+xml"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) void handleImportSvgFile(f);
+            e.target.value = '';
+          }}
+        />
+      </aside>
+
       {/* Center Interactive SVG Stage */}
       <div
         ref={stageRef}
         onContextMenu={openCanvasMenu}
         {...pinchPanHandlers}
-          onWheel={(e) => {
+        onWheel={(e) => {
           e.preventDefault();
           const host = artboardHostRef.current ?? stageRef.current;
           if (!host) return;
@@ -2516,178 +3212,11 @@ export function VectorCraftTab({ project, onUpdate, onNotify, galleryItems = [] 
           setZoom(nextZoom);
           setPan({ x: Math.round(nextPan.x), y: Math.round(nextPan.y) });
         }}
-        className="flex-1 flex flex-col items-center justify-between p-3 sm:p-4 bg-[#090C10] relative overflow-hidden"
+        className="flex-1 flex flex-col items-center justify-center p-2 sm:p-4 bg-[#090C10] relative overflow-hidden min-w-0 min-h-0"
       >
-        {/* Top floating vector tool dock */}
-        <div className="z-10 flex items-center gap-0.5 p-1 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-border)] shadow-lg overflow-x-auto max-w-full">
-          {TOOLS.map(({ id, icon: Icon, title }) => (
-            <AccessibleTooltip key={id} content={title} side="bottom">
-              <button
-                type="button"
-                aria-label={title}
-                onClick={() => {
-                  if (tool === 'pen' && penPoints.length >= 2 && id !== 'pen') {
-                    finishPenPath(false);
-                  }
-                  setTool(id);
-                  if (id !== 'select') setEditingPathId(null);
-                }}
-                onDoubleClick={() => {
-                  if (id !== 'select' && id !== 'pan' && id !== 'pen' && id !== 'freehand') {
-                    addQuickShape(id);
-                  }
-                }}
-                className={`p-2 rounded-lg transition-colors shrink-0 ${
-                  tool === id
-                    ? 'bg-[var(--cg-accent)] text-white'
-                    : 'text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.05]'
-                }`}
-              >
-                <Icon className="w-4 h-4" />
-              </button>
-            </AccessibleTooltip>
-          ))}
-
-          <div className="w-px h-5 bg-[var(--cg-border)] mx-0.5 shrink-0" />
-
-          <AccessibleTooltip content="Desfazer (Ctrl+Z)" side="bottom">
-            <button
-              type="button"
-              disabled={history.length === 0}
-              onClick={undo}
-              aria-label="Desfazer"
-              className="p-2 rounded-lg text-[var(--cg-ink-muted)] hover:text-white disabled:opacity-30 shrink-0"
-            >
-              <Undo2 className="w-3.5 h-3.5" />
-            </button>
-          </AccessibleTooltip>
-          <AccessibleTooltip content="Refazer (Ctrl+Shift+Z)" side="bottom">
-            <button
-              type="button"
-              disabled={future.length === 0}
-              onClick={redo}
-              aria-label="Refazer (Ctrl+Shift+Z)"
-              className="p-2 rounded-lg text-[var(--cg-ink-muted)] hover:text-white disabled:opacity-30 shrink-0"
-            >
-              <Redo2 className="w-3.5 h-3.5" />
-            </button>
-          </AccessibleTooltip>
-          <AccessibleTooltip content="Histórico vetorial" side="bottom">
-            <button
-              type="button"
-              onClick={() => setHistoryOpen((v) => !v)}
-              aria-label="Histórico vetorial"
-              className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-lg text-[10px] font-mono tabular-nums shrink-0 transition-colors ${
-                historyOpen
-                  ? 'bg-[var(--cg-accent)] text-white'
-                  : 'text-[var(--cg-ink-muted)] hover:text-white hover:bg-white/[0.05]'
-              }`}
-            >
-              <History className="w-3 h-3" />
-              <span>
-                {history.length + 1}/{history.length + future.length + 1}
-              </span>
-            </button>
-          </AccessibleTooltip>
-
-          <div className="w-px h-5 bg-[var(--cg-border)] mx-0.5 shrink-0 hidden sm:block" />
-
-          <AccessibleTooltip content={symmetryX ? 'Simetria horizontal ativa (M)' : 'Ativar simetria horizontal (M)'} side="bottom">
-            <button
-              type="button"
-              onClick={() => setSymmetryX((v) => !v)}
-              aria-label="Simetria horizontal (M)"
-              aria-pressed={symmetryX}
-              className={`hidden sm:inline-flex p-2 rounded-lg shrink-0 ${
-                symmetryX
-                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                  : 'text-[var(--cg-ink-muted)] hover:text-white'
-              }`}
-            >
-              <FlipHorizontal2 className="w-3.5 h-3.5" />
-            </button>
-          </AccessibleTooltip>
-          <AccessibleTooltip content={showGrid ? 'Ocultar grade (W)' : 'Exibir grade (W)'} side="bottom">
-            <button
-              type="button"
-              onClick={() => setShowGrid((v) => !v)}
-              aria-label="Alternar grade (W)"
-              aria-pressed={showGrid}
-              className={`hidden sm:inline-flex p-2 rounded-lg shrink-0 ${
-                showGrid
-                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                  : 'text-[var(--cg-ink-muted)] hover:text-white'
-              }`}
-            >
-              <Grid3X3 className="w-3.5 h-3.5" />
-            </button>
-          </AccessibleTooltip>
-          <AccessibleTooltip content={snapEnabled ? 'Alinhamento magnético ativo' : 'Ativar alinhamento magnético'} side="bottom">
-            <button
-              type="button"
-              onClick={() => setSnapEnabled((v) => !v)}
-              aria-label="Alternar alinhamento magnético"
-              aria-pressed={snapEnabled}
-              className={`hidden sm:inline-flex p-2 rounded-lg shrink-0 ${
-                snapEnabled
-                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                  : 'text-[var(--cg-ink-muted)] hover:text-white'
-              }`}
-            >
-              <Magnet className="w-3.5 h-3.5" />
-            </button>
-          </AccessibleTooltip>
-          <AccessibleTooltip content="Importar arquivo .SVG" side="bottom">
-            <button
-              type="button"
-              onClick={() => svgImportRef.current?.click()}
-              aria-label="Importar SVG"
-              className="hidden sm:inline-flex p-2 rounded-lg text-[var(--cg-ink-muted)] hover:text-white shrink-0"
-            >
-              <Upload className="w-3.5 h-3.5" />
-            </button>
-          </AccessibleTooltip>
-          <input
-            ref={svgImportRef}
-            type="file"
-            accept=".svg,image/svg+xml"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) void handleImportSvgFile(f);
-              e.target.value = '';
-            }}
-          />
-          <AccessibleTooltip content="Imagem de referência da Galeria" side="bottom">
-            <button
-              type="button"
-              onClick={() => setRefPopupOpen((v) => !v)}
-              aria-label="Imagem de referência da Galeria"
-              aria-pressed={refPopupOpen}
-              className={`p-2 rounded-lg shrink-0 ${
-                refPopupOpen
-                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                  : 'text-[var(--cg-ink-muted)] hover:text-white'
-              }`}
-            >
-              <PictureInPicture2 className="w-3.5 h-3.5" />
-            </button>
-          </AccessibleTooltip>
-          <AccessibleTooltip content="Abrir inspetor" side="bottom">
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(true)}
-              aria-label="Propriedades"
-              className="md:hidden p-2 rounded-lg text-[var(--cg-accent-text)] shrink-0"
-            >
-              <SlidersHorizontal className="w-4 h-4" />
-            </button>
-          </AccessibleTooltip>
-        </div>
-
         {/* Compact Visual History Popover */}
         {historyOpen && (
-          <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 w-52 max-h-60 overflow-y-auto rounded-xl border border-[var(--cg-border)] bg-[#0F172A]/95 backdrop-blur-md shadow-2xl p-1.5 space-y-0.5">
+          <div className="absolute top-3 left-3 z-30 w-52 max-h-60 overflow-y-auto rounded-xl border border-[var(--cg-border)] bg-[#0F172A]/95 backdrop-blur-md shadow-2xl p-1.5 space-y-0.5">
             <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8] flex items-center justify-between">
               <span>Histórico Vetorial</span>
               <span className="font-mono">
@@ -2778,13 +3307,18 @@ export function VectorCraftTab({ project, onUpdate, onNotify, galleryItems = [] 
           className="flex-1 w-full flex items-center justify-center overflow-hidden min-h-0 my-1"
         >
           <div
+            data-testid="vector-artboard-frame"
             style={{
               width: `${fitSize.w}px`,
               height: `${fitSize.h}px`,
-              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})${vectorAdjustTransformCss ? ` ${vectorAdjustTransformCss}` : ''}`,
               transformOrigin: 'center center',
-              border: '1.5px solid rgba(255, 255, 255, 0.34)',
+              border:
+                artboardStrokePx > 0
+                  ? `${artboardStrokePx}px solid rgba(255, 255, 255, 0.85)`
+                  : '1.5px solid rgba(255, 255, 255, 0.34)',
               boxShadow: '0 22px 60px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(15, 23, 42, 0.9)',
+              filter: vectorAdjustFilterCss !== 'none' ? vectorAdjustFilterCss : undefined,
               ...(!project.bgColor || project.bgColor === 'transparent' || project.bgColor === 'none'
                 ? {
                     backgroundColor: '#E2E8F0',
@@ -2797,6 +3331,15 @@ export function VectorCraftTab({ project, onUpdate, onNotify, galleryItems = [] 
             }}
             className="relative shrink-0 rounded-md overflow-visible"
           >
+            {studioAdjust.vignette > 0 && !studioAdjust.compareOriginal && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 rounded-md z-10"
+                style={{
+                  background: `radial-gradient(circle, rgba(0,0,0,0) 45%, rgba(0,0,0,${(studioAdjust.vignette / 100) * 0.82}) 100%)`,
+                }}
+              />
+            )}
             <svg
               ref={svgRef}
               width={fitSize.w}
@@ -3478,86 +4021,25 @@ export function VectorCraftTab({ project, onUpdate, onNotify, galleryItems = [] 
           </div>
         </div>
 
-        {/* Bottom compact zoom & selection bar */}
-        <div className="z-10 flex items-center gap-2 text-[11px] font-mono text-[var(--cg-ink-muted)]">
-          <div className="flex items-center gap-1 px-2 py-1 rounded-xl bg-[var(--cg-surface)]/95 border border-[var(--cg-border)] shadow-lg">
-            <AccessibleTooltip content="Diminuir zoom" side="top">
-              <button
-                type="button"
-                onClick={() => setZoom((z) => Math.max(0.25, +(z / 1.15).toFixed(2)))}
-                aria-label="Diminuir zoom"
-                className="p-1 rounded hover:text-white hover:bg-white/[0.06]"
-              >
-                <ZoomOut className="w-3.5 h-3.5" />
-              </button>
-            </AccessibleTooltip>
-            <span className="px-1.5 tabular-nums text-[var(--cg-ink)]">
-              {Math.round(fitSize.scale * zoom * 100)}%
-            </span>
-            <AccessibleTooltip content="Aumentar zoom" side="top">
-              <button
-                type="button"
-                onClick={() => setZoom((z) => Math.min(5, +(z * 1.15).toFixed(2)))}
-                aria-label="Aumentar zoom"
-                className="p-1 rounded hover:text-white hover:bg-white/[0.06]"
-              >
-                <ZoomIn className="w-3.5 h-3.5" />
-              </button>
-            </AccessibleTooltip>
-            <AccessibleTooltip content="Ajustar à tela (Ctrl+0)" side="top">
-              <button
-                type="button"
-                onClick={() => {
-                  setZoom(1);
-                  setPan({ x: 0, y: 0 });
-                }}
-                aria-label="Ajustar à tela"
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[10px] font-sans text-[var(--cg-ink)]"
-              >
-                <Maximize2 className="w-3 h-3" />
-                <span>Ajustar</span>
-              </button>
-            </AccessibleTooltip>
-            <span className="hidden sm:inline text-[10px] opacity-65 px-1">
-              {project.width}×{project.height}
-            </span>
-          </div>
-          {selectedIds.length > 0 && (
-            <span className="hidden sm:inline tabular-nums">
-              {selectedIds.length} sel.
-            </span>
-          )}
-        </div>
       </div>
 
-      {/* Desktop inspector */}
-      <CollapsibleInspectorPanel title="Inspetor Vetorial" side="right" widthClass="w-72" storageKey="odira_panel_vector"><div className="p-3.5">
-        {inspector}
-      </div></CollapsibleInspectorPanel>
-
-      {/* Mobile slide-up inspector */}
-      {drawerOpen && (
-        <div
-          className="md:hidden fixed inset-0 z-40 bg-black/50 flex items-end"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setDrawerOpen(false);
-          }}
-        >
-          <div className="w-full max-h-[75vh] overflow-y-auto bg-[var(--cg-surface)] border-t border-[var(--cg-border)] rounded-t-2xl p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold">VectorCraft</span>
-              <button type="button" onClick={() => setDrawerOpen(false)} aria-label="Fechar">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            {inspector}
-          </div>
-        </div>
-      )}
+      {/* Right Inspector: Color & Palette first (with inline collapse button), then Estilo, Background, Camadas */}
+      <CollapsibleInspectorPanel
+        title="Painel vetorial"
+        side="right"
+        widthClass="w-76"
+        storageKey="odira_panel_vector"
+        hideMobileTrigger
+        hideHeader
+        mobileOpen={drawerOpen}
+        onMobileOpenChange={setDrawerOpen}
+      >
+        {({ onCollapse, isMobile }) => renderInspector(onCollapse, isMobile)}
+      </CollapsibleInspectorPanel>
 
       <ReferenceImagePopup
-        open={refPopupOpen}
-        onClose={() => setRefPopupOpen(false)}
+        spawnSignal={refSpawnSignal}
+        onOpenCountChange={setRefOpenCount}
         galleryItems={galleryItems}
       />
     </div>

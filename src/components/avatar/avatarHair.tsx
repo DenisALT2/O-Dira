@@ -39,86 +39,185 @@ export function renderHairBack(ctx: HairRenderCtx) {
 
   const renderShape = () => {
     switch (c.hairBack) {
+      case 'raspado_redondo':
+        return (
+          <g>
+            <path d="M132,166 C130,104 160,76 200,76 C240,76 270,104 268,166 L256,216 C238,224 162,224 144,216 Z" fill={hair.root} />
+            <path d="M148,202 Q200,214 252,202" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.3} opacity="0.48" strokeLinecap="round" />
+          </g>
+        );
       case 'curto':
         return (
           <g>
-            <path d="M124,174 C120,104 156,74 200,74 C244,74 280,104 276,174 C274,208 264,230 248,240 L152,240 C136,230 126,208 124,174 Z" />
-            <path d="M138,236 L146,252 L160,238 M262,236 L254,252 L240,238" fill={hair.deep} stroke="none" />
+            <path d="M122,174 C118,100 156,70 200,70 C244,70 282,100 278,174 C276,208 266,232 250,242 L236,234 L224,244 L176,244 L164,234 L150,242 C134,232 124,208 122,174 Z" />
+            <path d="M136,226 C140,238 148,244 158,244 M264,226 C260,238 252,244 242,244" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.4} opacity="0.52" strokeLinecap="round" />
+          </g>
+        );
+      case 'pixie_baguncado':
+        return (
+          <g>
+            <path d="M122,170 C114,122 138,70 200,68 C262,70 286,122 278,170 L294,190 L272,204 L282,226 L254,224 L244,246 L216,232 L200,248 L184,232 L156,246 L146,224 L118,226 L128,204 L106,190 Z" />
+            <path d="M132,188 L118,208 M268,188 L282,208 M160,218 L152,238 M240,218 L248,238" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.2} opacity="0.52" strokeLinecap="round" />
+          </g>
+        );
+      case 'pixie_espetado':
+        return (
+          <g>
+            <path d="M126,166 L98,144 L126,128 L108,94 L148,96 L168,52 L200,72 L232,52 L252,96 L292,94 L274,128 L302,144 L274,166 L262,222 L238,214 L224,236 L200,218 L176,236 L162,214 L138,222 Z" />
+            <path d="M168,62 L180,96 M232,62 L220,96" fill="none" stroke={hair.deep} strokeWidth={swStrand} opacity="0.48" strokeLinecap="round" />
           </g>
         );
       case 'undercut':
         return (
           <g>
             <path d="M130,178 C128,108 160,78 200,78 C240,78 272,108 270,178 L256,222 L144,222 Z" fill={hair.root} />
-            <path d="M126,154 C122,96 158,72 200,72 C242,72 278,96 274,154 C260,144 244,142 200,142 C156,142 140,144 126,154 Z" fill={backFill} />
+            <path d="M124,152 C120,94 156,70 200,70 C244,70 280,94 276,152 C262,142 244,138 200,138 C156,138 138,142 124,152 Z" fill={backFill} />
           </g>
         );
       case 'bob':
         return (
           <g>
-            <path d="M118,176 C116,96 154,72 200,72 C246,72 284,96 282,176 C286,236 270,276 238,284 C216,288 184,288 162,284 C130,276 114,236 118,176 Z" />
-            <path d="M130,224 C128,256 140,274 158,280 M270,224 C272,256 260,274 242,280" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.4} opacity="0.6" />
+            <path d="M116,174 C114,94 154,68 200,68 C246,68 286,94 284,174 C290,234 274,276 240,284 C216,288 184,288 160,284 C126,276 110,234 116,174 Z" />
+            <path d="M128,220 C126,254 138,274 158,280 M272,220 C274,254 262,274 242,280" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.4} opacity="0.56" strokeLinecap="round" />
+          </g>
+        );
+      case 'chanel_arredondado':
+        return (
+          <g>
+            <path d="M114,172 C110,92 152,66 200,66 C248,66 290,92 286,172 C292,226 276,266 244,274 C218,280 182,280 156,274 C124,266 108,226 114,172 Z" />
+            <path d="M132,232 C142,258 160,268 184,272 M268,232 C258,258 240,268 216,272" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.4} opacity="0.52" strokeLinecap="round" />
+          </g>
+        );
+      case 'chanel_pontas':
+        return (
+          <g>
+            <path d="M120,170 C116,92 154,68 200,68 C246,68 284,92 280,170 C284,218 298,252 322,262 C302,278 276,278 256,264 L244,276 L156,276 L144,264 C124,278 98,278 78,262 C102,252 116,218 120,170 Z" />
+            <path d="M126,210 C122,238 110,256 96,262 M274,210 C278,238 290,256 304,262" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.35} opacity="0.52" strokeLinecap="round" />
+          </g>
+        );
+      case 'shag_curto':
+        return (
+          <g>
+            <path d="M116,170 C110,94 152,66 200,66 C248,66 290,94 284,170 L306,208 L286,222 L302,256 L270,254 L262,284 L232,266 L200,286 L168,266 L138,284 L130,254 L98,256 L114,222 L94,208 Z" />
+            <path d="M122,196 L108,214 M278,196 L292,214 M134,244 L118,254 M266,244 L282,254" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.2} opacity="0.5" strokeLinecap="round" />
           </g>
         );
       case 'ondulado_curto':
         return (
           <g>
-            <path d="M116,174 C112,96 154,70 200,70 C246,70 288,96 284,174 C296,204 282,232 288,258 C272,276 254,286 236,280 C216,290 184,290 164,280 C146,286 128,276 112,258 C118,232 104,204 116,174 Z" />
-            <path d="M124,198 Q116,226 130,256 M276,198 Q284,226 270,256" fill="none" stroke={hair.strandLight} strokeWidth={swStrand * 1.2} opacity="0.32" />
+            <path d="M124,154 C120,90 156,66 200,66 C244,66 280,90 276,154 C300,178 320,214 312,246 C306,256 296,262 288,262 L296,272 C280,280 264,278 254,268 L250,282 C236,284 224,280 214,270 L200,278 L186,270 C176,280 164,284 150,282 L146,268 C136,278 120,280 104,272 L112,262 C104,262 94,256 88,246 C80,214 100,178 124,154 Z" />
+            <path d="M124,178 C108,208 110,238 124,260 M276,178 C292,208 290,238 276,260" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.4} opacity="0.54" strokeLinecap="round" />
+            <path d="M140,234 C136,252 142,264 152,268 M260,234 C264,252 258,264 248,268" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.1} opacity="0.42" strokeLinecap="round" />
+          </g>
+        );
+      case 'ondulado_medio':
+        return (
+          <g>
+            <path d="M114,170 C110,90 150,66 200,66 C250,66 290,90 286,170 C306,216 288,252 302,292 C310,318 294,344 268,354 L244,338 L222,356 L178,356 L156,338 L132,354 C106,344 90,318 98,292 C112,252 94,216 114,170 Z" />
+            <path d="M122,206 C108,242 126,276 110,316 M278,206 C292,242 274,276 290,316" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.4} opacity="0.5" strokeLinecap="round" />
+            <path d="M118,246 C116,266 124,284 116,304 M282,246 C284,266 276,284 284,304" fill="none" stroke={hair.strandLight} strokeWidth={swStrand * 1.6} opacity="0.28" strokeLinecap="round" />
           </g>
         );
       case 'medio':
         return (
           <g>
-            <path d="M114,172 C112,94 152,70 200,70 C248,70 288,94 286,172 C298,242 296,304 268,334 L250,322 L238,342 L162,342 L150,322 L132,334 C104,304 102,242 114,172 Z" />
-            <path d="M126,210 C120,264 122,302 138,326 M274,210 C280,264 278,302 262,326" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.3} opacity="0.55" />
+            <path d="M112,172 C110,92 150,68 200,68 C250,68 290,92 288,172 C300,242 296,308 268,338 L250,326 L238,346 L162,346 L150,326 L132,338 C104,308 100,242 112,172 Z" />
+            <path d="M124,210 C118,266 120,304 136,330 M276,210 C282,266 280,304 264,330" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.35} opacity="0.54" strokeLinecap="round" />
+          </g>
+        );
+      case 'repicado_medio':
+        return (
+          <g>
+            <path d="M114,170 C110,92 152,68 200,68 C248,68 290,92 286,170 L300,256 L282,266 L290,326 L262,316 L248,354 L224,338 L200,362 L176,338 L152,354 L138,316 L110,326 L118,266 L100,256 Z" />
+            <path d="M126,226 L116,308 M274,226 L284,308 M150,270 L144,334 M250,270 L256,334" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.15} opacity="0.5" strokeLinecap="round" />
           </g>
         );
       case 'mullet':
         return (
           <g>
-            <path d="M120,168 C116,96 156,72 200,72 C244,72 284,96 280,168 C276,200 286,232 296,264 L276,272 L292,326 L262,312 L252,356 L226,336 L200,362 L174,336 L148,356 L138,312 L108,326 L124,272 L104,264 C114,232 124,200 120,168 Z" />
-            <path d="M132,262 L120,314 M268,262 L280,314 M158,284 L152,340 M242,284 L248,340" fill="none" stroke={hair.deep} strokeWidth={swStrand} opacity="0.55" />
+            <path d="M120,168 C116,94 156,68 200,68 C244,68 284,94 280,168 C276,202 288,234 298,266 L278,274 L294,330 L264,316 L252,360 L226,340 L200,368 L174,340 L148,360 L136,316 L106,330 L122,274 L102,266 C112,234 124,202 120,168 Z" />
+            <path d="M132,262 L120,318 M268,262 L280,318 M158,288 L152,344 M242,288 L248,344" fill="none" stroke={hair.deep} strokeWidth={swStrand} opacity="0.55" strokeLinecap="round" />
           </g>
         );
       case 'wolfcut':
         return (
           <g>
-            <path d="M114,166 C110,92 152,68 200,68 C248,68 290,92 286,166 L310,234 L284,244 L304,302 L274,296 L284,344 L246,326 L236,358 L164,358 L154,326 L116,344 L126,296 L96,302 L116,244 L90,234 Z" />
-            <path d="M116,196 L104,232 M284,196 L296,232 M126,258 L112,296 M274,258 L288,296" fill="none" stroke={hair.strandLight} strokeWidth={swStrand * 1.1} opacity="0.35" />
+            <path d="M112,166 C108,90 152,66 200,66 C248,66 292,90 288,166 L312,236 L286,246 L306,306 L274,298 L286,348 L248,330 L236,364 L164,364 L152,330 L114,348 L126,298 L94,306 L114,246 L88,236 Z" />
+            <path d="M116,196 L102,234 M284,196 L298,234 M126,260 L110,298 M274,260 L290,298" fill="none" stroke={hair.strandLight} strokeWidth={swStrand * 1.15} opacity="0.34" strokeLinecap="round" />
           </g>
         );
       case 'longo_liso':
         return (
           <g>
-            <path d="M114,168 C112,90 150,68 200,68 C250,68 288,90 286,168 C296,248 308,334 304,414 L96,414 C92,334 104,248 114,168 Z" />
-            <path d="M126,188 C118,266 114,344 112,412 M144,218 C138,286 134,352 132,412 M274,188 C282,266 286,344 288,412 M256,218 C262,286 266,352 268,412" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.15} opacity="0.48" />
+            <path d="M114,168 C112,88 150,66 200,66 C250,66 288,88 286,168 C298,248 310,336 306,418 L94,418 C90,336 102,248 114,168 Z" />
+            <path d="M126,188 C118,268 114,346 112,414 M144,218 C138,288 134,354 132,414 M274,188 C282,268 286,346 288,414 M256,218 C262,288 266,354 268,414" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.15} opacity="0.48" strokeLinecap="round" />
           </g>
         );
       case 'longo_camadas':
         return (
           <g>
-            <path d="M112,168 C108,88 150,66 200,66 C250,66 292,88 288,168 C302,226 306,274 294,308 L308,320 C306,358 298,392 286,416 L114,416 C102,392 94,358 92,320 L106,308 C94,274 98,226 112,168 Z" />
-            <path d="M108,248 C100,282 104,312 118,336 M292,248 C300,282 296,312 282,336 M124,292 C116,336 120,378 134,412 M276,292 C284,336 280,378 266,412" fill="none" stroke={hair.strandLight} strokeWidth={swStrand * 1.25} opacity="0.34" />
+            <path d="M110,168 C106,86 150,64 200,64 C250,64 294,86 290,168 C304,226 308,276 296,310 L310,324 C306,360 298,394 286,418 L114,418 C102,394 94,360 90,324 L104,310 C92,276 96,226 110,168 Z" />
+            <path d="M108,248 C100,282 104,312 118,336 M292,248 C300,282 296,312 282,336 M124,292 C116,336 120,378 134,414 M276,292 C284,336 280,378 266,414" fill="none" stroke={hair.strandLight} strokeWidth={swStrand * 1.25} opacity="0.34" strokeLinecap="round" />
+          </g>
+        );
+      case 'longo_v':
+        return (
+          <g>
+            <path d="M114,168 C112,88 150,66 200,66 C250,66 288,88 286,168 C294,242 290,326 272,382 L200,432 L128,382 C110,326 106,242 114,168 Z" />
+            <path d="M132,248 C134,308 148,364 176,406 M268,248 C266,308 252,364 224,406" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.2} opacity="0.48" strokeLinecap="round" />
           </g>
         );
       case 'longo_ondulado':
         return (
           <g>
-            <path d="M110,170 C106,90 148,66 200,66 C252,66 294,90 290,170 C308,218 284,254 304,302 C318,336 312,378 298,416 L102,416 C88,378 82,336 96,302 C116,254 92,218 110,170 Z" />
-            <path d="M122,196 C106,236 126,272 108,318 C98,348 104,382 116,414 M278,196 C294,236 274,272 292,318 C302,348 296,382 284,414" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.4} opacity="0.48" />
-            <path d="M114,226 C110,248 120,268 112,294 M286,226 C290,248 280,268 288,294" fill="none" stroke={hair.strandLight} strokeWidth={swStrand * 1.8} opacity="0.28" strokeLinecap="round" />
+            <path d="M108,170 C104,88 148,64 200,64 C252,64 296,88 292,170 C310,218 286,256 306,304 C320,338 314,380 298,418 L102,418 C86,380 80,338 94,304 C114,256 90,218 108,170 Z" />
+            <path d="M120,196 C104,236 124,274 106,320 C96,350 102,384 114,416 M280,196 C296,236 276,274 294,320 C304,350 298,384 286,416" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.4} opacity="0.48" strokeLinecap="round" />
+            <path d="M112,226 C108,248 118,268 110,294 M288,226 C292,248 282,268 290,294" fill="none" stroke={hair.strandLight} strokeWidth={swStrand * 1.8} opacity="0.28" strokeLinecap="round" />
           </g>
         );
       case 'cachos':
         return (
           <g>
-            <path d="M108,166 C90,124 126,64 200,64 C274,64 310,124 292,166 C320,196 312,238 292,258 C316,288 304,334 274,352 C282,378 266,400 244,404 L156,404 C134,400 118,378 126,352 C96,334 84,288 108,258 C88,238 80,196 108,166 Z" />
+            <path d="M106,166 C88,122 126,62 200,62 C274,62 312,122 294,166 C322,196 314,240 292,260 C318,290 306,336 276,354 C284,380 268,402 246,406 L154,406 C132,402 116,380 124,354 C94,336 82,290 108,260 C86,240 78,196 106,166 Z" />
             <g fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.6} opacity="0.5" strokeLinecap="round">
               <path d="M108,202 C96,216 106,238 124,234" />
               <path d="M112,282 C98,298 108,324 130,318" />
               <path d="M292,202 C304,216 294,238 276,234" />
               <path d="M288,282 C302,298 292,324 270,318" />
+            </g>
+          </g>
+        );
+      case 'cacheado_ombro':
+        return (
+          <g>
+            <path d="M108,166 C92,120 128,64 200,64 C272,64 308,120 292,166 C318,194 316,236 296,262 C308,290 294,324 266,336 L134,336 C106,324 92,290 104,262 C84,236 82,194 108,166 Z" />
+            <g fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.5} opacity="0.48" strokeLinecap="round">
+              <path d="M108,198 C94,218 108,242 128,236 M292,198 C306,218 292,242 272,236" />
+              <path d="M116,278 C108,298 124,316 142,312 M284,278 C292,298 276,316 258,312" />
+            </g>
+          </g>
+        );
+      case 'cachos_cascata':
+        return (
+          <g>
+            <path d="M106,168 C90,118 128,60 200,60 C272,60 310,118 294,168 C324,198 318,244 294,270 C324,304 318,354 292,382 C312,406 296,428 268,428 L132,428 C104,428 88,406 108,382 C82,354 76,304 106,270 C82,244 76,198 106,168 Z" />
+            <g fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.55} opacity="0.5" strokeLinecap="round">
+              <path d="M104,214 C92,232 104,254 124,248 M296,214 C308,232 296,254 276,248" />
+              <path d="M98,314 C86,336 102,360 124,352 M302,314 C314,336 298,360 276,352" />
+            </g>
+            <g fill="none" stroke={hair.strandLight} strokeWidth={swStrand * 1.4} opacity="0.28" strokeLinecap="round">
+              <path d="M114,274 Q124,264 134,276 M266,276 Q276,264 286,274" />
+            </g>
+          </g>
+        );
+      case 'afro_definido':
+        return (
+          <g>
+            <path d="M200,44 C228,40 254,50 268,68 C294,76 312,102 310,134 C324,158 320,192 302,216 C302,242 282,262 256,266 L144,266 C118,262 98,242 98,216 C80,192 76,158 90,134 C88,102 106,76 132,68 C146,50 172,40 200,44 Z" />
+            <g fill="none" stroke={hair.strandLight} strokeWidth="2.3" opacity="0.28" strokeLinecap="round">
+              <path d="M124,102 C130,86 146,84 152,98 M176,68 C186,54 206,54 214,68 M242,84 C254,74 270,82 272,98" />
+              <path d="M100,158 C102,142 118,140 124,154 M276,154 C282,140 298,142 300,158" />
+              <path d="M108,212 C114,198 128,198 134,212 M266,212 C272,198 286,198 292,212" />
             </g>
           </g>
         );
@@ -595,6 +694,27 @@ export function renderHairBack(ctx: HairRenderCtx) {
             <path d="M124,170 C122,96 156,74 200,74 C244,74 278,96 276,170 L256,246 L144,246 Z" />
           </g>
         );
+      case 'trancas_duplas_longas':
+        return (
+          <g>
+            <path d="M122,166 C120,94 156,70 200,70 C244,70 280,94 278,166 L262,248 L138,248 Z" />
+            {[-76, 76].map((dx, side) => {
+              const x = 200 + dx;
+              return (
+                <g key={dx}>
+                  {[196, 224, 252, 280, 308, 336, 364].map((yy, k) => (
+                    <g key={yy}>
+                      <ellipse cx={x + (side === 0 ? -4 : 4) + (k % 2 === 0 ? -2 : 2)} cy={yy} rx="12" ry="15" fill={k % 2 === 0 ? backFill : hair.root} />
+                      <path d={`M${x - 9},${yy - 4} Q${x},${yy + 6} ${x + 9},${yy - 4}`} fill="none" stroke={hair.deep} strokeWidth="1.2" opacity="0.55" />
+                    </g>
+                  ))}
+                  <rect x={x - 9} y="376" width="18" height="6" rx="2.5" fill={c.outfitAccent || '#d4ad55'} stroke={ink} strokeWidth={sw * 0.6} />
+                  <path d={`M${x - 7},382 L${x + 7},382 L${x},416 Z`} />
+                </g>
+              );
+            })}
+          </g>
+        );
       case 'tranca_longa':
         return (
           <g>
@@ -735,6 +855,8 @@ export function renderBangsShadow(ctx: HairRenderCtx) {
   if (
     c.hairFront === 'nenhum' ||
     c.hairFront === 'penteado_tras' ||
+    c.hairFront === 'entradas_marcadas' ||
+    c.hairFront === 'topete_baguncado' ||
     c.hairFront === 'buzz' ||
     c.hairFront === 'baby_hair' ||
     c.hairFront === 'afro_linha' ||
@@ -746,11 +868,11 @@ export function renderBangsShadow(ctx: HairRenderCtx) {
   if (op <= 0.01) return null;
   return (
     <g transform={`translate(0,${c.hairOffsetY + 5})`} fill={skin.deepAO} opacity={op}>
-      {c.hairFront === 'reta' || c.hairFront === 'hime' ? (
+      {c.hairFront === 'reta' || c.hairFront === 'hime' || c.hairFront === 'franja_rala' ? (
         <path d="M126,76 L274,76 L268,162 C236,166 164,166 132,162 Z" />
-      ) : c.hairFront === 'emo' ? (
+      ) : c.hairFront === 'emo' || c.hairFront === 'franja_lateral_suave' ? (
         <path d="M126,76 L274,76 L268,144 C220,164 178,194 140,214 C132,188 128,152 126,76 Z" />
-      ) : c.hairFront === 'cortina' || c.hairFront === 'cachos_cortina' || c.hairFront === 'meio' ? (
+      ) : c.hairFront === 'cortina' || c.hairFront === 'cortina_curta' || c.hairFront === 'cachos_cortina' || c.hairFront === 'repartida' || c.hairFront === 'franja_ondulada_longa' || c.hairFront === 'dupla_ponta' ? (
         <>
           <path d="M126,76 L200,76 L200,116 C182,134 162,158 134,174 L126,174 Z" />
           <path d="M274,76 L200,76 L200,116 C218,134 238,158 266,174 L274,174 Z" />
@@ -892,8 +1014,8 @@ export function renderHairSide(ctx: HairRenderCtx) {
       )}
       {c.hairSide === 'pluma' && (
         <>
-          <path d="M138,142 C112,176 114,218 128,242 L116,240 C122,262 132,276 144,284 C140,244 138,196 150,156 Z" />
-          <path d="M262,142 C288,176 286,218 272,242 L284,240 C278,262 268,276 256,284 C260,244 262,196 250,156 Z" />
+          <path d="M136,136 C122,158 118,188 124,214 C132,212 136,196 138,176 C140,164 146,154 152,148 Z" />
+          <path d="M264,136 C278,158 282,188 276,214 C268,212 264,196 262,176 C260,164 254,154 248,148 Z" />
         </>
       )}
       {c.hairSide === 'undercut_raspado' && (
@@ -959,6 +1081,75 @@ export function renderHairSide(ctx: HairRenderCtx) {
           <path d="M122,196 C116,208 124,220 134,218 M120,264 C112,276 122,290 134,286 M278,196 C284,208 276,220 266,218 M280,264 C288,276 278,290 266,286" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.3} opacity="0.52" strokeLinecap="round" />
         </>
       )}
+      {c.hairSide === 'tranca_dupla_contas' && (
+        <>
+          {[-64, -52, 52, 64].map((dx, i) => {
+            const x = 200 + dx;
+            const bot = 286 + (i % 2) * 18;
+            return (
+              <g key={dx}>
+                <path d={`M${x - 5.5},142 L${x - 4.5},${bot} Q${x},${bot + 6} ${x + 4.5},${bot} L${x + 5.5},142 Z`} />
+                {[162, 182, 202, 222, 242, 262].map((yy) => (
+                  <path key={yy} d={`M${x - 4.5},${yy} L${x + 4.5},${yy + 7} M${x + 4.5},${yy} L${x - 4.5},${yy + 7}`} stroke={hair.deep} strokeWidth="0.95" opacity="0.6" />
+                ))}
+                <ellipse cx={x} cy={bot - 16} rx="6" ry="4.5" fill="#d4ad55" stroke={ink} strokeWidth="0.8" />
+                <ellipse cx={x} cy={bot - 6} rx="5.5" ry="4.2" fill="#f8fafc" stroke={ink} strokeWidth="0.8" />
+              </g>
+            );
+          })}
+        </>
+      )}
+      {c.hairSide === 'espiral_lateral' && (
+        <>
+          <path d="M138,142 C118,162 110,192 126,212 C110,236 116,272 134,292 C118,314 128,338 142,342 C146,322 136,304 146,282 C152,258 134,234 144,208 C148,186 142,166 150,150 Z" />
+          <path d="M262,142 C282,162 290,192 274,212 C290,236 284,272 266,292 C282,314 272,338 258,342 C254,322 264,304 254,282 C248,258 266,234 256,208 C252,186 258,166 250,150 Z" />
+          <path d="M126,184 C118,196 126,208 136,204 M124,254 C116,268 124,282 136,276 M274,184 C282,196 274,208 264,204 M276,254 C284,268 276,282 264,276" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.35} opacity="0.54" strokeLinecap="round" />
+        </>
+      )}
+      {c.hairSide === 'ponta_virada' && (
+        <>
+          <path d="M138,144 C126,174 120,206 104,224 C122,226 138,208 148,162 Z" />
+          <path d="M262,144 C274,174 280,206 296,224 C278,226 262,208 252,162 Z" />
+        </>
+      )}
+      {c.hairSide === 'mecha_grossa_curva' && (
+        <>
+          <path d="M138,138 C110,168 106,216 122,258 C128,274 140,286 148,288 C144,258 136,224 146,186 C150,168 152,154 156,144 Z" />
+          <path d="M262,138 C290,168 294,216 278,258 C272,274 260,286 252,288 C256,258 264,224 254,186 C250,168 248,154 244,144 Z" />
+          <path d="M128,176 C120,206 124,242 136,272 M272,176 C280,206 276,242 264,272" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.3} opacity="0.48" strokeLinecap="round" />
+        </>
+      )}
+      {c.hairSide === 'fio_fino_curto' && (
+        <>
+          <path d="M140,146 C132,168 134,192 142,204 C144,186 144,168 150,154 Z" />
+          <path d="M260,146 C268,168 266,192 258,204 C256,186 256,168 250,154 Z" />
+        </>
+      )}
+      {c.hairSide === 'hime_curto' && (
+        <>
+          <path d="M124,142 L146,142 L146,204 L126,204 Z" />
+          <path d="M254,142 L276,142 L274,204 L254,204 Z" />
+          <path d="M135,152 L135,198 M265,152 L265,198" fill="none" stroke={hair.deep} strokeWidth={swStrand} opacity="0.45" />
+        </>
+      )}
+      {c.hairSide === 'assimetrico_unico_longo' && (
+        <>
+          <path d="M138,140 C114,196 116,274 140,344 C146,294 140,218 150,154 Z" />
+          <path d="M130,186 C122,238 124,290 136,330" fill="none" stroke={hair.deep} strokeWidth={swStrand} opacity="0.48" />
+        </>
+      )}
+      {c.hairSide === 'mecha_listrada' && (
+        <>
+          <path d="M138,140 C118,196 118,274 138,334 C144,286 140,214 150,156 Z" />
+          <path d="M262,140 C282,196 282,274 262,334 C256,286 260,214 250,156 Z" />
+          {[178, 206, 234, 262, 290].map((yy) => (
+            <g key={yy} stroke={c.hairSecondaryColor || hair.shine} strokeWidth="5" opacity="0.88" strokeLinecap="round">
+              <line x1="127" y1={yy} x2="140" y2={yy + 2} />
+              <line x1="273" y1={yy} x2="260" y2={yy + 2} />
+            </g>
+          ))}
+        </>
+      )}
     </>
   );
 
@@ -1002,7 +1193,7 @@ export function renderHairFront(ctx: HairRenderCtx) {
   const ink = hair.ink;
   const swFront = sw * 0.94;
   const swStrand = Math.max(0.5, sw * 0.36);
-  const shineOpacity = (c.hairShine ?? 0.65) * (isHq ? 0.9 : 0.78);
+  const shineOpacity = (c.hairShine ?? 0) * (isHq ? 0.9 : 0.78);
   const streak = c.hairStreak || 'nenhum';
   const streakCol = c.hairStreakColor || secCol;
   const isSplit = mode === 'meio_a_meio' || streak === 'bicolor';
@@ -1305,11 +1496,9 @@ export function renderHairFront(ctx: HairRenderCtx) {
       case 'cortina':
         return (
           <g>
-            {/* Soft, fluid center-parted curtain bangs sweeping gracefully past the cheekbones */}
-            <path d="M128,172 C124,96 156,72 200,76 C244,72 276,96 272,172 C260,154 242,134 214,120 C206,116 202,110 200,104 C198,110 194,116 186,120 C158,134 140,154 128,172 Z" />
-            <path d="M199,102 C186,122 166,152 138,184 C134,174 138,158 148,142 C160,124 178,110 199,102 Z" fill={fill} />
-            <path d="M201,102 C214,122 234,152 262,184 C266,174 262,158 252,142 C240,124 222,110 201,102 Z" fill={fill} />
-            <path d="M194,102 C176,120 158,144 144,170 M206,102 C224,120 242,144 256,170" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.1} opacity="0.42" strokeLinecap="round" />
+            {/* Rounded Maddel_art center-parted curtain bangs with clean crown V-notch & soft temple frame */}
+            <path d="M118,170 C112,116 144,72 184,76 C192,77 197,83 200,90 C203,83 208,77 216,76 C256,72 288,116 282,170 C274,174 264,170 256,162 C236,144 214,124 200,104 C186,124 164,144 144,162 C136,170 126,174 118,170 Z" />
+            <path d="M188,106 C172,126 156,144 138,158 M212,106 C228,126 244,144 262,158" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.15} opacity="0.44" strokeLinecap="round" />
           </g>
         );
       case 'lateral_esq':
@@ -1425,6 +1614,115 @@ export function renderHairFront(ctx: HairRenderCtx) {
             {/* Chic arched micro-bangs curving neatly above the brows */}
             <path d="M128,166 C124,96 156,72 200,72 C244,72 276,96 272,166 C260,148 242,136 200,134 C158,136 140,148 128,166 Z" />
             <path d="M168,104 C166,116 164,126 162,134 M200,98 L200,132 M232,104 C234,116 236,126 238,134" fill="none" stroke={hair.deep} strokeWidth={swStrand * 0.9} opacity="0.35" strokeLinecap="round" />
+          </g>
+        );
+      case 'tranca_tiara':
+        return (
+          <g>
+            <path d="M128,162 C126,96 158,72 200,72 C242,72 274,96 272,162 C258,136 238,120 200,118 C162,120 142,136 128,162 Z" />
+            {[146, 164, 182, 200, 218, 236, 254].map((xx, idx) => (
+              <ellipse
+                key={xx}
+                cx={xx}
+                cy={118 - Math.sin((idx / 6) * Math.PI) * 14}
+                rx="11.5"
+                ry="8"
+                transform={`rotate(${(idx - 3) * 7} ${xx} ${118 - Math.sin((idx / 6) * Math.PI) * 14})`}
+                fill={idx % 2 === 0 ? fill : hair.root}
+              />
+            ))}
+          </g>
+        );
+      case 'locs_curtos_frente':
+        return (
+          <g>
+            <path d="M130,156 C128,96 158,72 200,72 C242,72 272,96 270,156 C246,136 154,136 130,156 Z" />
+            {[-48, -30, -12, 8, 26, 46].map((dx, i) => {
+              const x = 200 + dx;
+              const bot = 148 + (i % 3) * 10;
+              return (
+                <g key={dx}>
+                  <path d={`M${x - 7},102 C${x - 9},124 ${x - 7},${bot - 6} ${x - 4},${bot} Q${x},${bot + 6} ${x + 4},${bot} C${x + 7},${bot - 6} ${x + 9},124 ${x + 7},102 Z`} fill={i % 2 === 0 ? fill : hair.root} />
+                  <line x1={x - 4} y1={bot - 14} x2={x + 4} y2={bot - 11} stroke={hair.deep} strokeWidth="1.2" opacity="0.56" />
+                </g>
+              );
+            })}
+          </g>
+        );
+      case 'franja_enrolada':
+        return (
+          <g>
+            <path d="M128,164 C124,96 156,72 200,72 C244,72 276,96 272,164 C254,144 234,136 200,136 C166,136 146,144 128,164 Z" />
+            {[
+              { x: 154, y: 146 },
+              { x: 184, y: 150 },
+              { x: 216, y: 150 },
+              { x: 246, y: 146 },
+            ].map((cPos, idx) => (
+              <g key={idx}>
+                <path
+                  d={`M${cPos.x - 10},120 C${cPos.x - 14},142 ${cPos.x - 12},${cPos.y + 12} ${cPos.x},${cPos.y + 14} C${cPos.x + 12},${cPos.y + 12} ${cPos.x + 14},142 ${cPos.x + 10},120 Z`}
+                  fill={idx % 2 === 0 ? fill : hair.root}
+                />
+                <path d={`M${cPos.x - 5},${cPos.y + 2} C${cPos.x - 3},${cPos.y + 9} ${cPos.x + 5},${cPos.y + 9} ${cPos.x + 5},${cPos.y + 2}`} fill="none" stroke={hair.deep} strokeWidth="1.35" opacity="0.56" strokeLinecap="round" />
+              </g>
+            ))}
+          </g>
+        );
+      case 'cortina_curta':
+        return (
+          <g>
+            <path d="M124,164 C120,98 156,72 194,76 C198,78 200,82 200,88 C200,82 202,78 206,76 C244,72 280,98 276,164 C264,148 242,134 200,114 C158,134 136,148 124,164 Z" />
+            <path d="M192,106 C176,122 158,136 140,148 M208,106 C224,122 242,136 260,148" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.1} opacity="0.42" strokeLinecap="round" />
+          </g>
+        );
+      case 'topete_baguncado':
+        return (
+          <g>
+            <path d="M128,162 C118,104 146,60 184,56 L196,68 L212,48 L226,64 C260,64 282,98 272,162 C258,134 236,118 200,120 C164,118 142,134 128,162 Z" />
+            <path d="M156,112 C166,86 184,68 206,62 M224,114 C232,90 242,74 252,72" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.15} opacity="0.44" strokeLinecap="round" />
+          </g>
+        );
+      case 'franja_lateral_suave':
+        return (
+          <g>
+            <path d="M124,174 C120,96 156,70 200,70 C244,70 280,96 276,170 C266,154 252,138 234,126 C216,148 184,168 136,184 C128,180 124,178 124,174 Z" />
+            <path d="M236,102 C208,128 176,154 142,174 M248,118 C224,142 198,162 168,176" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.2} opacity="0.46" strokeLinecap="round" />
+          </g>
+        );
+      case 'franja_ondulada_longa':
+        return (
+          <g>
+            <path d="M118,196 C112,118 144,72 192,76 C197,77 200,83 200,88 C200,83 203,77 208,76 C256,72 288,118 282,196 C268,198 258,186 248,168 C236,146 218,126 200,104 C182,126 164,146 152,168 C142,186 132,198 118,196 Z" />
+            <path d="M186,108 C166,134 156,162 136,188 M214,108 C234,134 244,162 264,188" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.25} opacity="0.44" strokeLinecap="round" />
+          </g>
+        );
+      case 'entradas_marcadas':
+        return (
+          <g>
+            <path d="M130,164 C126,96 158,72 200,72 C242,72 274,96 270,164 C264,144 256,128 242,114 C230,106 218,118 200,136 C182,118 170,106 158,114 C144,128 136,144 130,164 Z" />
+            <path d="M174,104 C182,90 190,82 198,76 M226,104 C218,90 210,82 202,76" fill="none" stroke={hair.deep} strokeWidth={swStrand} opacity="0.42" strokeLinecap="round" />
+          </g>
+        );
+      case 'franja_coracao':
+        return (
+          <g>
+            <path d="M124,168 C120,96 154,72 200,76 C246,72 280,96 276,168 C264,152 246,136 226,134 C212,146 204,158 200,168 C196,158 188,146 174,134 C154,136 136,152 124,168 Z" />
+            <path d="M176,102 C184,124 192,144 200,162 M224,102 C216,124 208,144 200,162" fill="none" stroke={hair.deep} strokeWidth={swStrand} opacity="0.4" strokeLinecap="round" />
+          </g>
+        );
+      case 'franja_rala':
+        return (
+          <g>
+            <path d="M128,166 C126,96 156,72 200,72 C244,72 274,96 272,166 C264,148 256,134 246,128 L244,154 L236,130 C228,136 222,146 218,158 L212,130 C206,138 202,148 200,160 C198,148 194,138 188,130 L182,158 C178,146 172,136 164,130 L156,154 L154,128 C144,134 136,148 128,166 Z" />
+            <path d="M170,104 L166,144 M200,98 L200,154 M230,104 L234,144" fill="none" stroke={hair.deep} strokeWidth={swStrand * 0.9} opacity="0.36" strokeLinecap="round" />
+          </g>
+        );
+      case 'dupla_ponta':
+        return (
+          <g>
+            <path d="M126,166 C122,94 156,72 200,74 C244,72 278,94 274,166 C260,146 244,130 222,124 C228,150 232,174 242,196 C224,186 212,162 206,132 L200,118 L194,132 C188,162 176,186 158,196 C168,174 172,150 178,124 C156,130 140,146 126,166 Z" />
+            <path d="M186,112 C180,142 174,168 164,188 M214,112 C220,142 226,168 236,188" fill="none" stroke={hair.deep} strokeWidth={swStrand * 1.1} opacity="0.44" strokeLinecap="round" />
           </g>
         );
       case 'mista':
@@ -1669,6 +1967,139 @@ export function renderHairAhoge(ctx: HairRenderCtx) {
                 transform={`rotate(${(i - 3) * 8} ${xx} ${80 - Math.sin((i / 6) * Math.PI) * 14})`}
               />
             ))}
+          </g>
+        )}
+        {topStyle === 'coques_trancados' && (
+          <g fill={f} stroke={overrideFill ? 'none' : ink} strokeWidth={sw * 0.85}>
+            {[134, 266].map((cxBun) => (
+              <g key={cxBun}>
+                <circle cx={cxBun} cy="78" r="27" />
+                {!overrideFill && (
+                  <>
+                    <path d={`M${cxBun - 14},74 Q${cxBun},58 ${cxBun + 14},74 M${cxBun - 16},84 Q${cxBun},72 ${cxBun + 16},84`} fill="none" stroke={hair.deep} strokeWidth="2.1" opacity="0.58" />
+                    <path d={`M${cxBun - 16},96 Q${cxBun},88 ${cxBun + 16},96`} fill="none" stroke={accent} strokeWidth="4.2" />
+                  </>
+                )}
+              </g>
+            ))}
+          </g>
+        )}
+        {topStyle === 'trancas_maria_chiquinha' && (
+          <g fill={f} stroke={overrideFill ? 'none' : ink} strokeWidth={sw * 0.82}>
+            {[-1, 1].map((side) => {
+              const bx = side < 0 ? 112 : 288;
+              return (
+                <g key={side}>
+                  <path d={`M${side < 0 ? 132 : 268},112 C${bx - side * 14},118 ${bx},142 ${bx},172`} fill="none" stroke={overrideFill ? f : ink} strokeWidth="12" strokeLinecap="round" />
+                  {[174, 200, 226, 252, 278].map((yy, k) => (
+                    <ellipse key={yy} cx={bx + (k % 2 === 0 ? -3 : 3)} cy={yy} rx="11" ry="14" fill={k % 2 === 0 ? f : hair.root} />
+                  ))}
+                  <path d={`M${bx - 7},292 L${bx + 7},292 L${bx},320 Z`} />
+                  {!overrideFill && (
+                    <circle cx={side < 0 ? 124 : 276} cy="118" r="7.5" fill={accent} stroke={ink} strokeWidth={sw * 0.6} />
+                  )}
+                </g>
+              );
+            })}
+          </g>
+        )}
+        {topStyle === 'trancao_baixo' && (
+          <g fill={f} stroke={overrideFill ? 'none' : ink} strokeWidth={sw * 0.85}>
+            {[246, 276, 306, 336, 366].map((yy, k) => (
+              <g key={yy}>
+                <ellipse cx={274 + (k % 2 === 0 ? -5 : 5)} cy={yy} rx={17 - k * 1.1} ry={17} fill={k % 2 === 0 ? f : hair.root} />
+                {!overrideFill && (
+                  <path d={`M262,${yy - 5} Q274,${yy + 7} 286,${yy - 5}`} fill="none" stroke={hair.deep} strokeWidth="1.4" opacity="0.58" />
+                )}
+              </g>
+            ))}
+            <path d="M266,382 L284,382 L275,416 Z" />
+            {!overrideFill && (
+              <rect x="263" y="376" width="24" height="7" rx="3" fill={accent} stroke={ink} strokeWidth={sw * 0.6} />
+            )}
+          </g>
+        )}
+        {topStyle === 'maria_chiquinha_cacheada' && (
+          <g fill={f} stroke={overrideFill ? 'none' : ink} strokeWidth={sw * 0.86}>
+            {[-1, 1].map((side) => {
+              const bx = side < 0 ? 96 : 304;
+              return (
+                <g key={side}>
+                  <path d={`M${bx},${96} C${bx + side * 38},92 ${bx + side * 52},142 ${bx + side * 42},186 C${bx + side * 58},214 ${bx + side * 44},262 ${bx + side * 14},274 C${bx - side * 14},262 ${bx - side * 18},220 ${bx - side * 8},184 C${bx - side * 18},148 ${bx - side * 14},104 ${bx},${96} Z`} />
+                  {!overrideFill && (
+                    <>
+                      <path d={`M${bx + side * 14},148 C${bx + side * 26},162 ${bx + side * 18},182 ${bx + side * 6},178`} fill="none" stroke={hair.deep} strokeWidth="1.7" opacity="0.52" />
+                      <circle cx={side < 0 ? 124 : 276} cy="112" r="8" fill={accent} stroke={ink} strokeWidth={sw * 0.6} />
+                    </>
+                  )}
+                </g>
+              );
+            })}
+          </g>
+        )}
+        {topStyle === 'coroa_desfiada' && (
+          <g fill={f} stroke={overrideFill ? 'none' : ink} strokeWidth={sw * 0.8}>
+            <path d="M138,108 C126,76 146,42 178,44 L190,56 L202,34 L218,54 C244,40 272,68 262,108 C242,88 158,88 138,108 Z" />
+            {!overrideFill && (
+              <path d="M168,78 L178,52 M202,76 L202,44 M232,78 L222,52" fill="none" stroke={hair.deep} strokeWidth="1.5" opacity="0.46" />
+            )}
+          </g>
+        )}
+        {topStyle === 'coque_lateral' && (
+          <g fill={f} stroke={overrideFill ? 'none' : ink} strokeWidth={sw * 0.85}>
+            <circle cx="272" cy="84" r="30" />
+            {!overrideFill && (
+              <>
+                <path d="M256,74 Q272,58 288,74 M254,90 Q272,78 290,90" fill="none" stroke={hair.shine} strokeWidth="2.2" opacity="0.48" />
+                <path d="M250,98 Q266,90 282,102" fill="none" stroke={accent} strokeWidth="4.5" />
+              </>
+            )}
+          </g>
+        )}
+        {topStyle === 'rabo_alto_topo' && (
+          <g fill={f} stroke={overrideFill ? 'none' : ink} strokeWidth={sw * 0.85}>
+            <path d="M212,68 C262,28 336,78 342,202 C346,248 336,286 318,312 C304,274 304,218 294,166 C284,116 254,84 214,84 Z" />
+            {!overrideFill && (
+              <>
+                <path d="M244,72 C294,82 324,158 318,274" fill="none" stroke={hair.deep} strokeWidth="1.8" opacity="0.5" />
+                <ellipse cx="222" cy="72" rx="10" ry="13" transform="rotate(-24 222 72)" fill={accent} stroke={ink} strokeWidth={sw * 0.65} />
+              </>
+            )}
+          </g>
+        )}
+        {topStyle === 'rabo_lateral_topo' && (
+          <g fill={f} stroke={overrideFill ? 'none' : ink} strokeWidth={sw * 0.85}>
+            <path d="M258,128 C312,134 344,196 332,304 C326,342 308,370 286,384 C276,342 284,284 280,236 C276,192 264,164 248,148 Z" />
+            {!overrideFill && (
+              <>
+                <path d="M276,158 C308,196 314,264 300,350" fill="none" stroke={hair.deep} strokeWidth="1.8" opacity="0.5" />
+                <ellipse cx="264" cy="140" rx="9.5" ry="13" transform="rotate(18 264 140)" fill={accent} stroke={ink} strokeWidth={sw * 0.65} />
+              </>
+            )}
+          </g>
+        )}
+        {topStyle === 'rabo_baixo_topo' && (
+          <g fill={f} stroke={overrideFill ? 'none' : ink} strokeWidth={sw * 0.85}>
+            <path d="M262,226 C306,244 324,316 306,396 L256,396 C268,342 264,290 244,252 Z" />
+            {!overrideFill && (
+              <>
+                <path d="M272,254 C294,288 298,340 284,388" fill="none" stroke={hair.deep} strokeWidth="1.7" opacity="0.5" />
+                <rect x="248" y="230" width="20" height="8" rx="3.5" transform="rotate(20 258 234)" fill={accent} stroke={ink} strokeWidth={sw * 0.6} />
+              </>
+            )}
+          </g>
+        )}
+        {topStyle === 'maria_chiquinha_alta' && (
+          <g fill={f} stroke={overrideFill ? 'none' : ink} strokeWidth={sw * 0.86}>
+            <path d="M126,104 C62,102 36,194 62,334 C88,314 96,254 102,196 C106,156 116,130 132,118 Z" />
+            <path d="M274,104 C338,102 364,194 338,334 C312,314 304,254 298,196 C294,156 284,130 268,118 Z" />
+            {!overrideFill && (
+              <>
+                <path d="M100,136 C74,186 68,256 76,314 M300,136 C326,186 332,256 324,314" fill="none" stroke={hair.deep} strokeWidth="1.8" opacity="0.48" />
+                <circle cx="122" cy="112" r="8.5" fill={accent} stroke={ink} strokeWidth={sw * 0.65} />
+                <circle cx="278" cy="112" r="8.5" fill={accent} stroke={ink} strokeWidth={sw * 0.65} />
+              </>
+            )}
           </g>
         )}
       </>

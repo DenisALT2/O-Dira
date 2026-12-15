@@ -109,6 +109,7 @@ import {
 } from '../services/driveService';
 import { resolveBackgroundStyles, resolveWorkspaceBackground } from '../utils/customizationLogic';
 import { generateId, serializeNoteToMarkdown, todayIsoDate } from '../utils/vaultLogic';
+import { normalizeLiteraryNavigation } from '../utils/literaryLogic';
 import { resolveEffectiveDisplayName } from '../utils/mediaConvert';
 import { createQuickNoteItem } from '../utils/reorderLogic';
 import {
@@ -1408,6 +1409,17 @@ export function useVaultApp() {
     [handleUpdateVisual]
   );
 
+  const handleSelectLiteraryTool = useCallback(
+    (tool: LiterarySubTool) => {
+      const normalized = normalizeLiteraryNavigation(tool, worldSubTab);
+      setLiteraryTool(normalized.tool);
+      if (normalized.worldSubTab !== worldSubTab) {
+        setWorldSubTab(normalized.worldSubTab);
+      }
+    },
+    [worldSubTab]
+  );
+
   useEffect(() => {
     if (activeVisualData.activeTool && activeVisualData.activeTool !== visualTool) {
       setVisualTool(activeVisualData.activeTool);
@@ -1416,16 +1428,37 @@ export function useVaultApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSpaceId]);
 
-  // Note & Avatar handlers
+  // Note & Avatar handlers (shared atomically between Visual and Literary Character Studio)
   const handleSaveAvatar = useCallback(
     (avatar: CharacterAvatar, isNew: boolean) => {
       updateVault(
-        (prev) => ({
-          ...prev,
-          characterAvatars: isNew
-            ? [...(prev.characterAvatars || []), avatar]
-            : (prev.characterAvatars || []).map((a) => (a.id === avatar.id ? avatar : a)),
-        }),
+        (prev) => {
+          const exists = (prev.characterAvatars || []).some((a) => a.id === avatar.id);
+          const nextAvatars =
+            isNew && !exists
+              ? [...(prev.characterAvatars || []), avatar]
+              : (prev.characterAvatars || []).map((a) => (a.id === avatar.id ? avatar : a));
+          const now = new Date().toISOString();
+          const nextNotes = avatar.linkedNoteId
+            ? prev.notes.map((n) =>
+                n.id === avatar.linkedNoteId
+                  ? {
+                      ...n,
+                      avatarId: avatar.id,
+                      ...(avatar.previewDataUrl
+                        ? { coverImage: avatar.previewDataUrl, customAvatarUrl: undefined }
+                        : {}),
+                      updatedAt: now,
+                    }
+                  : n
+              )
+            : prev.notes;
+          return {
+            ...prev,
+            characterAvatars: nextAvatars,
+            notes: nextNotes,
+          };
+        },
         true
       );
     },
@@ -1438,6 +1471,9 @@ export function useVaultApp() {
         (prev) => ({
           ...prev,
           characterAvatars: (prev.characterAvatars || []).filter((a) => a.id !== id),
+          notes: prev.notes.map((n) =>
+            n.avatarId === id ? { ...n, avatarId: undefined, updatedAt: new Date().toISOString() } : n
+          ),
         }),
         true
       );
@@ -1447,19 +1483,23 @@ export function useVaultApp() {
 
   const handleApplyAvatarToNote = useCallback(
     (noteId: string, previewDataUrl: string, avatarId?: string) => {
-      updateVault((prev) => ({
-        ...prev,
-        notes: prev.notes.map((n) =>
-          n.id === noteId
-            ? {
-                ...n,
-                coverImage: previewDataUrl,
-                avatarId: avatarId || n.avatarId,
-                updatedAt: new Date().toISOString(),
-              }
-            : n
-        ),
-      }));
+      updateVault(
+        (prev) => ({
+          ...prev,
+          notes: prev.notes.map((n) =>
+            n.id === noteId
+              ? {
+                  ...n,
+                  coverImage: previewDataUrl,
+                  avatarId: avatarId || n.avatarId,
+                  customAvatarUrl: undefined,
+                  updatedAt: new Date().toISOString(),
+                }
+              : n
+          ),
+        }),
+        true
+      );
       showNotice('Aparência aplicada à ficha do personagem.');
     },
     [updateVault, showNotice]
@@ -2239,6 +2279,7 @@ export function useVaultApp() {
     handleSelectVisualTool,
     literaryTool,
     setLiteraryTool,
+    handleSelectLiteraryTool,
     activeBookId,
     setActiveBookId,
     activeNoteId,

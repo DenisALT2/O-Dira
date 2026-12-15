@@ -6,8 +6,6 @@ import {
   GitBranch,
   Globe,
   Plus,
-  Sparkles,
-  User,
 } from 'lucide-react';
 import type {
   CharacterAvatar,
@@ -82,6 +80,7 @@ export function LiteraryHomeView({
 
   const worldTotal =
     bibleEntries.length +
+    characters.length +
     maps.length +
     events.length +
     conlangDictionaries.reduce((acc, d) => acc + d.entries.length, 0);
@@ -278,58 +277,16 @@ export function LiteraryHomeView({
           aria-label="Abrir WorldBuilding"
           className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#F59E0B]/60 overflow-hidden text-left transition-all cursor-pointer flex flex-col"
         >
-          <div className="h-32 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-3 flex items-center justify-center overflow-hidden">
-            <svg viewBox="0 0 220 96" className="w-full h-full text-[#F59E0B]" fill="none" aria-hidden="true">
-              <path d="M14 70 Q58 26 106 54 T206 32" stroke="currentColor" strokeWidth="1.6" strokeDasharray="4 4" opacity="0.55" />
-              <circle cx="48" cy="46" r="14" fill="currentColor" opacity="0.14" stroke="currentColor" strokeWidth="1.3" />
-              <circle cx="48" cy="46" r="3" fill="currentColor" />
-              <circle cx="114" cy="56" r="20" fill="currentColor" opacity="0.1" stroke="currentColor" strokeWidth="1.3" />
-              <path d="M114 40 L118 56 L114 72 L110 56 Z" fill="currentColor" opacity="0.7" />
-              <circle cx="176" cy="36" r="11" fill="currentColor" opacity="0.18" stroke="currentColor" strokeWidth="1.3" />
-              <circle cx="176" cy="36" r="2.5" fill="currentColor" />
-            </svg>
-          </div>
-          <div className="p-3.5 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#F59E0B]/15 text-[#F59E0B] flex items-center justify-center shrink-0">
-                <Globe className="w-4 h-4" />
-              </span>
-              <div className="min-w-0">
-                <div className="text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#F59E0B] transition-colors truncate">
-                  WorldBuilding
-                </div>
-                <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
-                  Bíblia, mapas, línguas e eras
-                </div>
-              </div>
-            </div>
-            <span className="text-xs font-mono tabular-nums text-[var(--cg-ink-muted)] shrink-0">
-              {worldTotal}
-            </span>
-          </div>
-        </button>
-      ),
-    },
-    {
-      id: 'personagens',
-      label: 'Personagens',
-      node: (
-        <button
-          type="button"
-          onClick={() => jump('personagens')}
-          aria-label="Abrir Personagens"
-          className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#F59E0B]/60 overflow-hidden text-left transition-all cursor-pointer flex flex-col"
-        >
           <div className="h-32 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-3 flex items-center justify-center gap-3 overflow-hidden">
             {characters.length > 0 ? (
-              characters.slice(0, 4).map((ch) => {
+              characters.slice(0, 3).map((ch) => {
                 const av = avatars.find((a) => a.id === ch.avatarId) || null;
                 const imgSrc = ch.coverImage || av?.previewDataUrl;
                 return (
                   <div key={ch.id} className="flex flex-col items-center gap-1 w-14 shrink-0">
                     <div className="w-12 h-12 rounded-2xl border border-[#F59E0B]/35 bg-[var(--cg-surface)] overflow-hidden flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
                       {imgSrc ? (
-                        <img src={imgSrc} alt={ch.title} className="w-full h-full object-cover" />
+                        <img src={imgSrc} alt={ch.title} className="w-full h-full object-cover object-top" />
                       ) : (
                         <span className="text-sm font-bold text-[#F59E0B]">
                           {(ch.title || 'P').slice(0, 2).toUpperCase()}
@@ -343,34 +300,33 @@ export function LiteraryHomeView({
                 );
               })
             ) : (
-              <div className="flex items-center gap-3 opacity-80">
-                {[0, 1, 2].map((n) => (
-                  <div
-                    key={n}
-                    className="w-12 h-12 rounded-2xl border border-[#F59E0B]/30 bg-[#F59E0B]/10 flex items-center justify-center text-[#F59E0B]"
-                  >
-                    <User className="w-5 h-5" />
-                  </div>
-                ))}
-              </div>
+              <svg viewBox="0 0 220 96" className="w-full h-full text-[#F59E0B]" fill="none" aria-hidden="true">
+                <path d="M14 70 Q58 26 106 54 T206 32" stroke="currentColor" strokeWidth="1.6" strokeDasharray="4 4" opacity="0.55" />
+                <circle cx="48" cy="46" r="14" fill="currentColor" opacity="0.14" stroke="currentColor" strokeWidth="1.3" />
+                <circle cx="48" cy="46" r="3" fill="currentColor" />
+                <circle cx="114" cy="56" r="20" fill="currentColor" opacity="0.1" stroke="currentColor" strokeWidth="1.3" />
+                <path d="M114 40 L118 56 L114 72 L110 56 Z" fill="currentColor" opacity="0.7" />
+                <circle cx="176" cy="36" r="11" fill="currentColor" opacity="0.18" stroke="currentColor" strokeWidth="1.3" />
+                <circle cx="176" cy="36" r="2.5" fill="currentColor" />
+              </svg>
             )}
           </div>
           <div className="p-3.5 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               <span className="w-9 h-9 rounded-xl bg-[#F59E0B]/15 text-[#F59E0B] flex items-center justify-center shrink-0">
-                <User className="w-4 h-4" />
+                <Globe className="w-4 h-4" />
               </span>
               <div className="min-w-0">
                 <div className="text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#F59E0B] transition-colors truncate">
-                  Personagens
+                  WorldBuilding
                 </div>
                 <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
-                  Fichas, arcos, poderes e relações
+                  Bíblia, personagens, mapas, línguas e eras
                 </div>
               </div>
             </div>
             <span className="text-xs font-mono tabular-nums text-[var(--cg-ink-muted)] shrink-0">
-              {characters.length}
+              {worldTotal}
             </span>
           </div>
         </button>
@@ -417,8 +373,8 @@ export function LiteraryHomeView({
           </div>
         </header>
 
-        {/* Grade visual das 6 ferramentas literárias */}
-        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+        {/* Grade visual das ferramentas literárias */}
+        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
           {orderedToolItems.map((item) => (
             <ReorderableItem
               key={item.id}

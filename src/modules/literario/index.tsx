@@ -33,9 +33,6 @@ const WorldBuildingView = lazy(() =>
     default: m.WorldBuildingView,
   }))
 );
-const CharactersView = lazy(() =>
-  import('../../components/universe/CharactersView').then((m) => ({ default: m.CharactersView }))
-);
 const MoodBoardView = lazy(() =>
   import('../../components/visual/MoodBoardView').then((m) => ({ default: m.MoodBoardView }))
 );
@@ -241,18 +238,22 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
         />
       )}
 
-      {literaryTool === 'worldbuilding' && (
+      {(literaryTool === 'worldbuilding' || literaryTool === 'personagens') && (
         <WorldBuildingView
-          activeSubTab={worldSubTab}
+          activeSubTab={literaryTool === 'personagens' ? 'personagens' : worldSubTab}
           onChangeSubTab={onChangeWorldSubTab}
           universe={universe}
           notes={notes}
+          avatars={avatars}
           events={events}
           maps={maps}
           locations={locations}
           bibleEntries={bibleEntries}
           conlangDictionaries={conlangDictionaries}
           galleryItems={galleryItems}
+          moodboards={moodboards}
+          scenes3d={scenes3d}
+          crossLinks={crossLinks}
           darkMode={darkMode}
           settings={settings}
           onSaveEvent={onSaveEvent}
@@ -262,6 +263,12 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
             onSelectNote(nid);
             onChangeLiteraryTool('documentos');
           }}
+          onCreateCharacterNote={onCreateCharacterNote}
+          onUpdateNote={onUpdateNote}
+          onDeleteNote={onDeleteNote}
+          onSaveAvatar={onSaveAvatar}
+          onDeleteAvatar={onDeleteAvatar}
+          onApplyAvatarToNote={onApplyAvatarToNote}
           onCreateLinkedNote={onCreateLinkedNote}
           onCreateMap={onCreateMap}
           onUpdateMap={onUpdateMap}
@@ -273,56 +280,6 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
           onDeleteBibleEntry={onDeleteBibleEntry}
           onSaveConlangDict={onSaveConlangDict}
           onDeleteConlangDict={onDeleteConlangDict}
-          onNotify={onNotify}
-        />
-      )}
-
-      {literaryTool === 'personagens' && (
-        <CharactersView
-          universeId={universe.id}
-          notes={notes}
-          avatars={avatars}
-          locations={locations}
-          bibleEntries={bibleEntries}
-          galleryItems={galleryItems}
-          moodboards={moodboards}
-          scenes3d={scenes3d}
-          crossLinks={crossLinks}
-          onSelectNote={(nid) => {
-            onSelectNote(nid);
-            onChangeLiteraryTool('documentos');
-          }}
-          onCreateCharacter={() => {
-            const now = new Date().toISOString();
-            const created: VaultNote = {
-              id: generateId('note'),
-              universeId: universe.id,
-              title: `Personagem ${notes.filter((n) => n.type === 'personagem').length + 1}`,
-              aliases: [],
-              type: 'personagem',
-              supertags: [],
-              summary: '',
-              editorMode: 'documento',
-              blocks: [{ id: generateId('b'), type: 'paragraph', content: '', indent: 0 }],
-              properties: {
-                status: 'rascunho',
-                mundoNome: universe.name,
-                importancia: 3,
-                custom: {},
-              },
-              snapshots: [],
-              createdAt: now,
-              updatedAt: now,
-            };
-            onCreateCharacterNote(created);
-            return created;
-          }}
-          onUpdateNote={onUpdateNote}
-          onDeleteNote={onDeleteNote}
-          onSaveAvatar={onSaveAvatar}
-          onDeleteAvatar={onDeleteAvatar}
-          onApplyAvatarToNote={onApplyAvatarToNote}
-          onSaveBibleEntry={onSaveBibleEntry}
           onNotify={onNotify}
         />
       )}

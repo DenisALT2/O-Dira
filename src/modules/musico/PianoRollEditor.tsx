@@ -291,18 +291,18 @@ export function PianoRollEditor({
   };
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-zinc-800 bg-zinc-950/80 p-3 text-zinc-100">
+    <div className="odira-surface-card odira-tab-enter flex flex-col gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-[var(--cg-ink)]">
       {/* Compact Header Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-2">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <AccessibleTooltip content={isPlaying ? 'Parar loop' : 'Tocar loop'} side="bottom">
             <button
               type="button"
               onClick={togglePlayback}
-              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all active:scale-[0.97] cursor-pointer ${
                 isPlaying
-                  ? 'bg-rose-600 text-white hover:bg-rose-500'
-                  : 'bg-emerald-600 text-white hover:bg-emerald-500'
+                  ? 'bg-rose-500/90 text-white hover:bg-rose-500'
+                  : 'bg-[#34D399] text-zinc-950 hover:brightness-105'
               }`}
             >
               {isPlaying ? <Square className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
@@ -314,7 +314,7 @@ export function PianoRollEditor({
             <select
               value={synthParams.presetId}
               onChange={(e) => handlePresetChange(e.target.value as SynthPresetId)}
-              className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100"
+              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2 py-1.5 text-xs text-[var(--cg-ink)] focus:outline-none focus:border-[var(--accent-primary)]"
               aria-label="Preset do sintetizador"
             >
               {SYNTH_PRESET_LIST.map((p) => (
@@ -329,7 +329,7 @@ export function PianoRollEditor({
             <select
               value={rootPitchClass}
               onChange={(e) => setRootPitchClass(Number(e.target.value))}
-              className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100"
+              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2 py-1.5 text-xs text-[var(--cg-ink)] focus:outline-none focus:border-[var(--accent-primary)]"
               aria-label="Tônica da escala"
             >
               {ROOT_NOTES.map((r, idx) => (
@@ -344,7 +344,7 @@ export function PianoRollEditor({
             <select
               value={scaleId}
               onChange={(e) => setScaleId(e.target.value as ScaleId)}
-              className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100"
+              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2 py-1.5 text-xs text-[var(--cg-ink)] focus:outline-none focus:border-[var(--accent-primary)]"
               aria-label="Escala musical"
             >
               {(Object.keys(SCALES) as ScaleId[]).map((id) => (
@@ -359,7 +359,7 @@ export function PianoRollEditor({
             <select
               value={chordStamp}
               onChange={(e) => setChordStamp(e.target.value as ChordStampId)}
-              className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100"
+              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2 py-1.5 text-xs text-[var(--cg-ink)] focus:outline-none focus:border-[var(--accent-primary)]"
               aria-label="Carimbo de acorde"
             >
               {(Object.keys(CHORD_STAMPS) as ChordStampId[]).map((id) => (
@@ -371,7 +371,7 @@ export function PianoRollEditor({
           </AccessibleTooltip>
 
           <AccessibleTooltip content="Velocidade (batidas por minuto) da reprodução do Piano-Roll" side="bottom">
-            <label className="flex items-center gap-1 text-[11px] text-zinc-400">
+            <label className="flex items-center gap-1 text-[11px] text-[var(--cg-ink-muted)]">
               BPM
               <input
                 type="number"
@@ -380,19 +380,19 @@ export function PianoRollEditor({
                 value={bpm}
                 onChange={(e) => setBpm(Math.max(40, Math.min(240, Number(e.target.value) || 120)))}
                 aria-label="Andamento BPM do Piano-Roll"
-                className="w-14 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-xs text-zinc-100"
+                className="w-14 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-1.5 py-1 text-xs font-mono tabular-nums text-[var(--cg-ink)] focus:outline-none focus:border-[var(--accent-primary)]"
               />
             </label>
           </AccessibleTooltip>
 
           <AccessibleTooltip content="Duração padrão das novas notas inseridas na grade" side="bottom">
-            <label className="flex items-center gap-1 text-[11px] text-zinc-400">
+            <label className="flex items-center gap-1 text-[11px] text-[var(--cg-ink-muted)]">
               Dur
               <select
                 value={noteLengthSteps}
                 onChange={(e) => setNoteLengthSteps(Number(e.target.value))}
                 aria-label="Duração das notas"
-                className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-xs text-zinc-100"
+                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-1.5 py-1 text-xs text-[var(--cg-ink)] focus:outline-none focus:border-[var(--accent-primary)]"
               >
                 <option value={1}>1/16</option>
                 <option value={2}>1/8</option>
@@ -413,10 +413,10 @@ export function PianoRollEditor({
               onClick={() => setKeyboardEnabled((v) => !v)}
               aria-label="Alternar teclado do computador"
               aria-pressed={keyboardEnabled}
-              className={`flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs ${
+              className={`flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs transition-colors cursor-pointer ${
                 keyboardEnabled
-                  ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-200'
-                  : 'border-zinc-700 bg-zinc-900 text-zinc-400'
+                  ? 'border-[#34D399]/60 bg-[#34D399]/18 text-[#34D399] font-medium'
+                  : 'border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
               }`}
             >
               <Keyboard className="h-3.5 w-3.5" />
@@ -429,7 +429,7 @@ export function PianoRollEditor({
               type="button"
               onClick={() => setNotes([])}
               aria-label="Limpar todas as notas"
-              className="rounded-lg border border-zinc-700 bg-zinc-900 p-1.5 text-zinc-300 hover:bg-zinc-800"
+              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] p-1.5 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--hover-tint)] transition-colors cursor-pointer"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
@@ -441,7 +441,7 @@ export function PianoRollEditor({
               disabled={rendering}
               onClick={() => void handleRenderWav(false)}
               aria-label="Exportar Piano-Roll em WAV"
-              className="flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-xs text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+              className="flex items-center gap-1 rounded-lg border border-[#34D399]/40 bg-[#34D399]/12 px-2.5 py-1.5 text-xs text-[#34D399] hover:bg-[#34D399]/20 disabled:opacity-50 transition-colors cursor-pointer"
             >
               <Download className="h-3.5 w-3.5" />
               WAV
@@ -455,7 +455,7 @@ export function PianoRollEditor({
                 disabled={rendering}
                 onClick={() => void handleRenderWav(true)}
                 aria-label="Enviar melodia para a DAW"
-                className="flex items-center gap-1 rounded-lg bg-[#34D399] px-2.5 py-1.5 text-xs font-semibold text-zinc-950 hover:brightness-105 disabled:opacity-50"
+                className="flex items-center gap-1 rounded-lg bg-[#34D399] px-2.5 py-1.5 text-xs font-semibold text-zinc-950 hover:brightness-105 disabled:opacity-50 transition-all active:scale-[0.97] cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" />
                 DAW
@@ -466,7 +466,7 @@ export function PianoRollEditor({
       </div>
 
       {/* Synth ADSR + Filter + Vibrato Strip */}
-      <div className="grid grid-cols-2 gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 p-2 text-[11px] sm:grid-cols-4 lg:grid-cols-8">
+      <div className="grid grid-cols-2 gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] p-2.5 text-[11px] sm:grid-cols-4 lg:grid-cols-8">
         <AccessibleTooltip content="Tempo de ataque até a nota atingir o volume máximo após ser tocada" side="bottom">
           <label className="flex flex-col gap-0.5">
             <span className="text-zinc-400">Attack {synthParams.attack.toFixed(2)}s</span>

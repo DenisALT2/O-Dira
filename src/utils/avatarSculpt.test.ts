@@ -18,24 +18,32 @@ import {
   computeShadowScale,
   getMirrorPartId,
   resolveModeTargetKey,
+  SCULPT_PART_LIST,
 } from './avatarSculpt';
 
-test('createDefaultAvatarConfig produces a minimal bare neutral mannequin', () => {
+test('createDefaultAvatarConfig produces the illustrated Picrew default portrait', () => {
   const cfg = createDefaultAvatarConfig();
   assert.equal(cfg.outfit, 'nenhum');
+  assert.equal(cfg.collar, 'nenhum');
+  assert.equal(cfg.backdrop, 'pergaminho');
   assert.equal(cfg.hairBack, 'nenhum');
   assert.equal(cfg.hairFront, 'nenhum');
   assert.equal(cfg.hairSide, 'nenhum');
+  assert.equal(cfg.hairTop, 'nenhum');
+  assert.equal(cfg.eyes, 'realista');
+  assert.equal(cfg.eyebrows, 'suave');
+  assert.equal(cfg.nose, 'traco');
+  assert.equal(cfg.mouth, 'meio_sorriso');
+  assert.equal(cfg.skinColor, '#fcf0e8');
   assert.equal(cfg.glasses, 'nenhum');
   assert.equal(cfg.headgear, 'nenhum');
   assert.equal(cfg.earrings, 'nenhum');
   assert.equal(cfg.necklace, 'nenhum');
-  assert.equal(cfg.collar, 'nenhum');
   assert.equal(cfg.blushIntensity, 0);
   assert.equal(cfg.rimLight, false);
   assert.equal(cfg.pose, 'neutro');
-  assert.equal(cfg.outlineWidth, 1.6);
-  assert.equal(cfg.shadowIntensity, 0.45);
+  assert.equal(cfg.outlineWidth, 2.2);
+  assert.equal(cfg.shadowIntensity, 0.42);
 });
 
 test('computeLineStrokeWidth and computeShadowScale support zero and upper clamp', () => {
@@ -189,4 +197,13 @@ test('hair catalog organizes all styles by type and length with Black culture st
   assert.ok(frontIds.includes('afro_franja'));
   assert.ok(frontIds.includes('cortina'));
 });
+
+test('arm and hand sculpt parts are not present in SCULPT_PART_LIST', () => {
+  const ids = new Set<string>(['arm_left', 'arm_right', 'hand_left', 'hand_right']);
+  assert.equal(
+    SCULPT_PART_LIST.some((p) => ids.has(p.id)),
+    false
+  );
+});
+
 

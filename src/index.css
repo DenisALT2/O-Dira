@@ -357,6 +357,17 @@ input[type="range"].odira-range:focus-visible {
   outline-offset: 3px;
   border-radius: 4px;
 }
+input[type="range"].odira-range.odira-range-compact {
+  --slider-track-size: 3px;
+  --slider-thumb-size: 11px;
+  block-size: 14px;
+}
+input[type="range"].odira-range.odira-range-compact::-webkit-slider-thumb {
+  border-width: 1.5px;
+}
+input[type="range"].odira-range.odira-range-compact::-moz-range-thumb {
+  border-width: 1.5px;
+}
 
 /* Canvas background patterns (switchable from Settings) */
 .board-grid-light {

@@ -1,4 +1,4 @@
-import type { SfxIconId } from '../types/vault';
+import type { MusicSubTool, SfxAudioItem, SfxFolder, SfxIconId } from '../types/vault';
 import { encodePcmToWav } from './craftLogic';
 
 export interface SfxIconMeta {
@@ -907,3 +907,138 @@ export function extractYouTubeEmbedUrl(rawUrl: string): string | null {
     return null;
   }
 }
+
+export interface DefaultSfxFolderSpec {
+  id: string;
+  category: OnlineSfxCategory;
+  name: string;
+  color: string;
+}
+
+export const DEFAULT_SFX_FOLDER_SPECS: DefaultSfxFolderSpec[] = [
+  { id: 'sf_cat_impactos', category: 'Impactos', name: 'Impactos', color: '#EF4444' },
+  { id: 'sf_cat_combate', category: 'Combate', name: 'Combate', color: '#F97316' },
+  { id: 'sf_cat_magia', category: 'Magia', name: 'Magia', color: '#C084FC' },
+  { id: 'sf_cat_natureza', category: 'Natureza', name: 'Natureza', color: '#0EA5E9' },
+  { id: 'sf_cat_interface', category: 'Interface', name: 'Interface', color: '#34D399' },
+  { id: 'sf_cat_atmosfera', category: 'Atmosfera', name: 'Atmosfera', color: '#38BDF8' },
+  { id: 'sf_cat_scifi', category: 'Sci-Fi', name: 'Sci-Fi', color: '#22D3EE' },
+];
+
+export function createDefaultSfxFolders(createdAt = new Date().toISOString()): SfxFolder[] {
+  return DEFAULT_SFX_FOLDER_SPECS.map((spec) => ({
+    id: spec.id,
+    name: spec.name,
+    parentId: null,
+    color: spec.color,
+    createdAt,
+  }));
+}
+
+function normalizeFolderKey(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+/**
+ * Ensures all 7 canonical SFX category folders exist alongside any custom user folders.
+ */
+export function mergeDefaultSfxFolders(
+  existingFolders?: SfxFolder[] | null,
+  createdAt = new Date().toISOString()
+): SfxFolder[] {
+  const existing = Array.isArray(existingFolders) ? existingFolders : [];
+  const defaults = createDefaultSfxFolders(createdAt);
+  const byKey = new Map<string, SfxFolder>();
+
+  const result: SfxFolder[] = [];
+  for (const spec of defaults) {
+    const match = existing.find(
+      (f) => f.id === spec.id || normalizeFolderKey(f.name) === normalizeFolderKey(spec.name)
+    );
+    const chosen = match || spec;
+    result.push(chosen);
+    byKey.set(chosen.id, chosen);
+    byKey.set(normalizeFolderKey(chosen.name), chosen);
+  }
+
+  for (const folder of existing) {
+    if (byKey.has(folder.id) || byKey.has(normalizeFolderKey(folder.name))) continue;
+    result.push(folder);
+    byKey.set(folder.id, folder);
+  }
+
+  return result;
+}
+
+export function resolveSfxFolderIdForCategory(
+  category: string | undefined,
+  folders: SfxFolder[]
+): string | null {
+  if (folders.length === 0) return null;
+  if (!category) return folders[0]?.id ?? null;
+
+  const targetKey = normalizeFolderKey(category);
+  const directSpec = DEFAULT_SFX_FOLDER_SPECS.find(
+    (s) => normalizeFolderKey(s.category) === targetKey || normalizeFolderKey(s.name) === targetKey
+  );
+  if (directSpec) {
+    const byId = folders.find((f) => f.id === directSpec.id);
+    if (byId) return byId.id;
+  }
+
+  const byName = folders.find((f) => normalizeFolderKey(f.name) === targetKey);
+  if (byName) return byName.id;
+
+  const partial = folders.find((f) => {
+    const fKey = normalizeFolderKey(f.name);
+    return fKey.includes(targetKey) || targetKey.includes(fKey);
+  });
+  if (partial) return partial.id;
+
+  return folders[0]?.id ?? null;
+}
+
+export interface CatalogSfxAssignedItem extends OnlineSfxCatalogItem {
+  folderId: string;
+}
+
+/**
+ * Returns every pre-existing online/procedural SFX catalog item pre-assigned to a matching folder.
+ */
+export function getCatalogSfxWithFolders(folders: SfxFolder[]): CatalogSfxAssignedItem[] {
+  const resolvedFolders = mergeDefaultSfxFolders(folders);
+  return SFX_ONLINE_CATALOG.map((item) => ({
+    ...item,
+    folderId:
+      resolveSfxFolderIdForCategory(item.category, resolvedFolders) ??
+      resolvedFolders[0]?.id ??
+      'sf_cat_impactos',
+  }));
+}
+
+/**
+ * Ensures pre-existing saved SFX items without a valid folderId are automatically placed into a matching folder.
+ */
+export function assignMissingSfxItemFolders(
+  items: SfxAudioItem[],
+  folders: SfxFolder[]
+): SfxAudioItem[] {
+  const resolvedFolders = mergeDefaultSfxFolders(folders);
+  const validFolderIds = new Set(resolvedFolders.map((f) => f.id));
+  return items.map((item) => {
+    if (item.folderId && validFolderIds.has(item.folderId)) return item;
+    return {
+      ...item,
+      folderId: resolveSfxFolderIdForCategory(item.category, resolvedFolders),
+    };
+  });
+}
+
+export function normalizeMusicSubTool(tool: MusicSubTool): MusicSubTool {
+  return tool === 'sfx_pasta' ? 'banco_sfx' : tool;
+}
+

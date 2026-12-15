@@ -13,12 +13,12 @@ export function renderBackdrop(ctx: AccRenderCtx, transparent: boolean) {
   const { c, uid } = ctx;
   if (transparent || c.backdrop === 'transparente') return null;
 
-  const bx = 32;
-  const by = 16;
-  const bw = 256;
-  const bh = 256;
+  const bx = 64;
+  const by = 12;
+  const bw = 192;
+  const bh = 192;
   const cx = bx + bw / 2; // 160
-  const cy = by + bh / 2;
+  const cy = by + bh / 2; // 108
   const sx = bw / 400;
   const sy = bh / 400;
 
@@ -124,10 +124,8 @@ export function renderBackdrop(ctx: AccRenderCtx, transparent: boolean) {
         </g>
       )}
       {c.backdrop === 'pergaminho' && (
-        <g>
-          <rect x={bx} y={by} width={bw} height={bh} fill="#d4c3a3" opacity="0.22" />
-          <rect x={bx + 12} y={by + 12} width={bw - 24} height={bh - 24} fill="none" stroke="#8c7250" strokeWidth="1.4" opacity="0.45" />
-          <circle cx={cx} cy={cy} r={Math.min(bw, bh) * 0.4} fill="none" stroke="#8c7250" strokeWidth="0.9" strokeDasharray="3 5" opacity="0.4" />
+        <g pointerEvents="none">
+          <rect x={bx} y={by} width={bw} height={bh} fill="#EFE7D8" opacity="0.24" />
         </g>
       )}
       {c.backdrop === 'neon_cidade' && (
@@ -208,8 +206,8 @@ export function renderBackdrop(ctx: AccRenderCtx, transparent: boolean) {
           ))}
         </g>
       )}
-      {/* Subtle studio depth vignette covering full frame */}
-      {c.backdrop !== 'solido' && (
+      {/* Subtle studio depth vignette covering dark/moody frames (never flat paper pergaminho) */}
+      {c.backdrop !== 'solido' && c.backdrop !== 'pergaminho' && (
         <rect x={bx} y={by} width={bw} height={bh} fill={`url(#vig_${uid})`} opacity="0.42" />
       )}
     </g>
@@ -610,6 +608,110 @@ export function renderHeadgear(ctx: AccRenderCtx) {
           <line x1="256" y1="122" x2="234" y2="136" />
         </g>
       )}
+      {c.headgear === 'touca_pompom' && (
+        <g>
+          <circle cx="200" cy="40" r="14" fill={mat.deep} />
+          <path d="M122,126 C122,68 158,48 200,48 C242,48 278,68 278,126 Z" fill={mat.base} />
+          <rect x="118" y="106" width="164" height="22" rx="9" fill={mat.shade} />
+          {[-44, -22, 0, 22, 44].map((dx) => (
+            <line key={dx} x1={200 + dx} y1="54" x2={200 + dx * 1.15} y2="124" stroke={mat.deep} strokeWidth="1.4" opacity="0.45" />
+          ))}
+        </g>
+      )}
+      {c.headgear === 'ushanka' && (
+        <g>
+          <path d="M124,112 C122,64 156,48 200,48 C244,48 278,64 276,112 Z" fill={mat.deep} />
+          <path d="M116,112 L114,202 Q126,210 138,200 L142,118 Z M284,112 L286,202 Q274,210 262,200 L258,118 Z" fill={mat.base} />
+          <rect x="134" y="68" width="132" height="36" rx="10" fill={mat.highlight} />
+        </g>
+      )}
+      {c.headgear === 'boina_jornaleiro' && (
+        <g>
+          <path d="M118,118 C118,74 156,56 200,56 C244,56 282,74 282,118 Z" fill={mat.base} />
+          <path d="M128,114 Q200,98 272,114 Q248,130 200,126 Q152,130 128,114 Z" fill={mat.shade} />
+        </g>
+      )}
+      {c.headgear === 'quepe_plano' && (
+        <g>
+          <path d="M126,114 C128,74 162,60 200,60 C238,60 272,74 274,114 Z" fill={mat.base} />
+          <path d="M124,104 Q200,92 276,104 L274,116 Q200,104 126,116 Z" fill={mat.deep} />
+        </g>
+      )}
+      {c.headgear === 'chapeu_palha' && (
+        <g>
+          <ellipse cx="200" cy="116" rx="116" ry="18" fill={mat.shade} />
+          <path d="M148,112 C152,72 172,58 200,58 C228,58 248,72 252,112 Q200,120 148,112 Z" fill={mat.base} />
+          <path d="M149,104 Q200,114 251,104" fill="none" stroke={mat.ink} strokeWidth="4" />
+        </g>
+      )}
+      {c.headgear === 'bone_6painel' && (
+        <g>
+          <path d="M124,120 C124,72 158,54 200,54 C242,54 276,72 276,120 Z" fill={mat.base} />
+          <path d="M124,118 Q200,98 276,118 Q242,134 200,128 Q158,134 124,118 Z" fill={mat.shade} />
+          <circle cx="200" cy="54" r="4" fill={mat.highlight} />
+        </g>
+      )}
+      {(c.headgear === 'hijab' || c.headgear === 'hijab_justo') && (
+        <g>
+          <path d="M118,176 C116,96 154,64 200,64 C246,64 284,96 282,176 C284,224 276,262 248,278 Q200,296 152,278 C124,262 116,224 118,176 Z" fill={mat.base} />
+          <path d="M140,174 C140,114 166,88 200,88 C234,88 260,114 260,174 C260,214 236,244 200,246 C164,244 140,214 140,174 Z" fill="none" stroke={mat.ink} strokeWidth={sw * 0.75} />
+          {c.headgear === 'hijab' && (
+            <path d="M138,250 Q200,276 262,250" fill="none" stroke={mat.deep} strokeWidth="2.4" opacity="0.6" />
+          )}
+        </g>
+      )}
+      {c.headgear === 'flor_lateral' && (
+        <g transform="translate(262,130)">
+          <ellipse cx="-14" cy="-8" rx="9" ry="4.5" transform="rotate(-24 -14 -8)" fill="#4d6b3c" />
+          <ellipse cx="12" cy="8" rx="9" ry="4.5" transform="rotate(24 12 8)" fill="#4d6b3c" />
+          <circle cx="-9" cy="0" r="7.5" fill={mat.base} />
+          <circle cx="9" cy="0" r="7.5" fill={mat.base} />
+          <circle cx="0" cy="-9" r="7.5" fill={mat.base} />
+          <circle cx="0" cy="9" r="7.5" fill={mat.base} />
+          <circle cx="0" cy="0" r="5" fill="#e8a738" />
+        </g>
+      )}
+      {c.headgear === 'faixa_larga' && (
+        <path d="M126,124 Q200,90 274,124 L276,144 Q200,110 124,144 Z" fill={mat.base} />
+      )}
+      {c.headgear === 'lacinhos_duplos' && (
+        <g fill={mat.base}>
+          <polygon points="122,138 134,144 122,150" />
+          <polygon points="146,138 134,144 146,150" />
+          <polygon points="278,138 266,144 278,150" />
+          <polygon points="254,138 266,144 254,150" />
+        </g>
+      )}
+      {c.headgear === 'broto_flor' && (
+        <g>
+          <path d="M200,72 Q208,46 220,38" fill="none" stroke="#4d6b3c" strokeWidth="3.5" strokeLinecap="round" />
+          <ellipse cx="192" cy="54" rx="11" ry="5" transform="rotate(-24 192 54)" fill="#6f8752" />
+          <circle cx="222" cy="36" r="10" fill={mat.highlight} />
+          <circle cx="222" cy="36" r="4" fill="#e8a738" />
+        </g>
+      )}
+      {c.headgear === 'cogumelo' && (
+        <g>
+          <path d="M114,116 C128,60 272,60 286,116 Q200,130 114,116 Z" fill="#c94635" />
+          <path d="M126,114 Q200,124 274,114" fill="none" stroke={mat.base} strokeWidth="8" />
+          <ellipse cx="164" cy="84" rx="12" ry="7" fill={mat.highlight} stroke="none" />
+          <ellipse cx="228" cy="88" rx="14" ry="8" fill={mat.highlight} stroke="none" />
+          <circle cx="196" cy="72" r="7" fill={mat.highlight} stroke="none" />
+        </g>
+      )}
+      {c.headgear === 'fitas_laterais' && (
+        <g stroke={mat.ink} strokeWidth={sw * 0.72} fill={mat.base}>
+          <path d="M126,144 C112,174 114,202 122,222 L128,218 C122,198 122,174 134,148 Z" />
+          <path d="M274,144 C288,174 286,202 278,222 L272,218 C278,198 278,174 266,148 Z" />
+        </g>
+      )}
+      {c.headgear === 'laco_largo' && (
+        <g fill={mat.base}>
+          <path d="M200,82 C158,52 128,58 134,88 C142,108 174,102 200,86 Z" />
+          <path d="M200,82 C242,52 272,58 266,88 C258,108 226,102 200,86 Z" />
+          <rect x="192" y="75" width="16" height="14" rx="4" fill={mat.highlight} />
+        </g>
+      )}
     </g>
   );
 }
@@ -617,10 +719,10 @@ export function renderHeadgear(ctx: AccRenderCtx) {
 /** Atmospheric foreground effects fitting both 320×640 full-body and 256×256 bust frames */
 export function renderEffect(ctx: AccRenderCtx) {
   const { c, uid } = ctx;
-  const bx = 32;
-  const by = 16;
-  const bw = 256;
-  const bh = 256;
+  const bx = 64;
+  const by = 12;
+  const bw = 192;
+  const bh = 192;
   const sx = bw / 400;
   const sy = bh / 400;
 
@@ -749,100 +851,100 @@ export function renderEffect(ctx: AccRenderCtx) {
 /** Portrait frames, speech bubbles, and nameplates aligned to unified viewBox bounds */
 export function renderFrameAndText(ctx: AccRenderCtx) {
   const { c, name } = ctx;
-  const bx = 32;
-  const by = 16;
-  const bw = 256;
-  const bh = 256;
+  const bx = 64;
+  const by = 12;
+  const bw = 192;
+  const bh = 192;
   const cx = bx + bw / 2; // 160
-  const cy = by + bh / 2; // 144 bust
+  const cy = by + bh / 2; // 108
 
   return (
     <g pointerEvents="none">
       {c.speechBubble && c.speechBubble.trim() && (
-        <g transform={`translate(${bx + bw * 0.7},${by + 32})`}>
-          <rect x="-48" y="-16" width="96" height="24" rx="10" fill="#f8fafc" stroke="#1e293b" strokeWidth="1.3" />
-          <polygon points="-16,8 -24,18 -6,8" fill="#f8fafc" stroke="#1e293b" strokeWidth="1.1" />
-          <text x="0" y="-1" textAnchor="middle" fill="#0f172a" fontSize="8.5" fontWeight="600" fontFamily="sans-serif">
+        <g transform={`translate(${bx + bw * 0.68},${by + 22})`}>
+          <rect x="-38" y="-12" width="76" height="19" rx="8" fill="#f8fafc" stroke="#1e293b" strokeWidth="1" />
+          <polygon points="-12,7 -18,14 -4,7" fill="#f8fafc" stroke="#1e293b" strokeWidth="0.9" />
+          <text x="0" y="0" textAnchor="middle" fill="#0f172a" fontSize="6.5" fontWeight="600" fontFamily="sans-serif">
             {c.speechBubble.slice(0, 22)}
           </text>
         </g>
       )}
 
       {c.nameplate && name && name.trim() && (
-        <g transform={`translate(${cx},${by + bh - 22})`}>
-          <rect x="-78" y="-12" width="156" height="22" rx="5" fill="#0b0f17" fillOpacity="0.82" stroke="#d4ad55" strokeWidth="1" />
-          <text x="0" y="2.5" textAnchor="middle" fill="#f8fafc" fontSize="9.5" fontWeight="600" letterSpacing="0.6" fontFamily="Georgia, serif">
+        <g transform={`translate(${cx},${by + bh - 16})`}>
+          <rect x="-56" y="-9" width="112" height="17" rx="4" fill="#0b0f17" fillOpacity="0.82" stroke="#d4ad55" strokeWidth="0.85" />
+          <text x="0" y="2" textAnchor="middle" fill="#f8fafc" fontSize="7.2" fontWeight="600" letterSpacing="0.5" fontFamily="Georgia, serif">
             {name.slice(0, 24)}
           </text>
         </g>
       )}
 
       {c.frame === 'fina' && (
-        <rect x={bx + 7} y={by + 7} width={bw - 14} height={bh - 14} rx="8" fill="none" stroke="#ffffff" strokeOpacity="0.28" strokeWidth="1.2" />
+        <rect x={bx + 5} y={by + 5} width={bw - 10} height={bh - 10} rx="6" fill="none" stroke="#ffffff" strokeOpacity="0.28" strokeWidth="1" />
       )}
       {c.frame === 'retrato_ouro' && (
         <g fill="none">
-          <rect x={bx + 7} y={by + 7} width={bw - 14} height={bh - 14} rx="5" stroke="#d4ad55" strokeWidth="1.8" opacity="0.78" />
-          <rect x={bx + 11} y={by + 11} width={bw - 22} height={bh - 22} rx="2.5" stroke="#d4ad55" strokeWidth="0.7" opacity="0.45" />
+          <rect x={bx + 5} y={by + 5} width={bw - 10} height={bh - 10} rx="4" stroke="#d4ad55" strokeWidth="1.4" opacity="0.78" />
+          <rect x={bx + 8} y={by + 8} width={bw - 16} height={bh - 16} rx="2" stroke="#d4ad55" strokeWidth="0.6" opacity="0.45" />
           {[
-            [bx + 11, by + 11],
-            [bx + bw - 11, by + 11],
-            [bx + 11, by + bh - 11],
-            [bx + bw - 11, by + bh - 11],
+            [bx + 8, by + 8],
+            [bx + bw - 8, by + 8],
+            [bx + 8, by + bh - 8],
+            [bx + bw - 8, by + bh - 8],
           ].map(([x, y], i) => (
-            <circle key={i} cx={x} cy={y} r="2.6" fill="#d4ad55" opacity="0.85" />
+            <circle key={i} cx={x} cy={y} r="2" fill="#d4ad55" opacity="0.85" />
           ))}
         </g>
       )}
       {c.frame === 'carta' && (
         <g fill="none" stroke="#d4ad55">
-          <rect x={bx + 8} y={by + 8} width={bw - 16} height={bh - 16} rx="12" strokeWidth="1.9" opacity="0.8" />
-          <rect x={bx + 14} y={by + 14} width={bw - 28} height={bh - 28} rx="8" strokeWidth="0.8" strokeDasharray="4 3" opacity="0.55" />
-          <polygon points={`${cx},${by + 4} ${cx + 6},${by + 10} ${cx},${by + 16} ${cx - 6},${by + 10}`} fill="#d4ad55" stroke="none" />
+          <rect x={bx + 6} y={by + 6} width={bw - 12} height={bh - 12} rx="9" strokeWidth="1.5" opacity="0.8" />
+          <rect x={bx + 10} y={by + 10} width={bw - 20} height={bh - 20} rx="6" strokeWidth="0.7" strokeDasharray="3 2.5" opacity="0.55" />
+          <polygon points={`${cx},${by + 3} ${cx + 4.5},${by + 7.5} ${cx},${by + 12} ${cx - 4.5},${by + 7.5}`} fill="#d4ad55" stroke="none" />
         </g>
       )}
       {c.frame === 'cantos' && (
-        <g stroke="#d4ad55" strokeWidth="2" fill="none" strokeLinecap="round" opacity="0.85">
-          <path d={`M${bx + 11},${by + 36} L${bx + 11},${by + 11} L${bx + 36},${by + 11}`} />
-          <path d={`M${bx + bw - 36},${by + 11} L${bx + bw - 11},${by + 11} L${bx + bw - 11},${by + 36}`} />
-          <path d={`M${bx + 11},${by + bh - 36} L${bx + 11},${by + bh - 11} L${bx + 36},${by + bh - 11}`} />
-          <path d={`M${bx + bw - 36},${by + bh - 11} L${bx + bw - 11},${by + bh - 11} L${bx + bw - 11},${by + bh - 36}`} />
+        <g stroke="#d4ad55" strokeWidth="1.6" fill="none" strokeLinecap="round" opacity="0.85">
+          <path d={`M${bx + 8},${by + 26} L${bx + 8},${by + 8} L${bx + 26},${by + 8}`} />
+          <path d={`M${bx + bw - 26},${by + 8} L${bx + bw - 8},${by + 8} L${bx + bw - 8},${by + 26}`} />
+          <path d={`M${bx + 8},${by + bh - 26} L${bx + 8},${by + bh - 8} L${bx + 26},${by + bh - 8}`} />
+          <path d={`M${bx + bw - 26},${by + bh - 8} L${bx + bw - 8},${by + bh - 8} L${bx + bw - 8},${by + bh - 26}`} />
         </g>
       )}
       {c.frame === 'moldura_rpg' && (
         <g fill="none">
-          <circle cx={cx} cy={cy} r="120" stroke="#1e2432" strokeWidth="12" />
-          <circle cx={cx} cy={cy} r="122" stroke="#d4ad55" strokeWidth="2.2" />
-          <circle cx={cx} cy={cy} r="113" stroke="#d4ad55" strokeWidth="1.2" opacity="0.8" />
+          <circle cx={cx} cy={cy} r="82" stroke="#1e2432" strokeWidth="8.5" />
+          <circle cx={cx} cy={cy} r="83.5" stroke="#d4ad55" strokeWidth="1.6" />
+          <circle cx={cx} cy={cy} r="77.5" stroke="#d4ad55" strokeWidth="0.9" opacity="0.8" />
         </g>
       )}
       {c.frame === 'circular' && (
         <g fill="none">
-          <circle cx={cx} cy={cy} r="118" stroke="#d4ad55" strokeWidth="2.4" opacity="0.85" />
-          <circle cx={cx} cy={cy} r="113" stroke="#ffffff" strokeOpacity="0.3" strokeWidth="0.9" />
+          <circle cx={cx} cy={cy} r="81" stroke="#d4ad55" strokeWidth="1.8" opacity="0.85" />
+          <circle cx={cx} cy={cy} r="77.5" stroke="#ffffff" strokeOpacity="0.3" strokeWidth="0.7" />
         </g>
       )}
       {c.frame === 'cinema' && (
         <g fill="#050608">
-          <rect x={bx} y={by} width={bw} height={22} />
-          <rect x={bx} y={by + bh - 22} width={bw} height={22} />
+          <rect x={bx} y={by} width={bw} height={15} />
+          <rect x={bx} y={by + bh - 15} width={bw} height={15} />
         </g>
       )}
       {c.frame === 'hq' && (
         <g fill="none">
-          <rect x={bx + 6} y={by + 6} width={bw - 12} height={bh - 12} stroke="#09090b" strokeWidth="6" />
-          <rect x={bx + 10} y={by + 10} width={bw - 20} height={bh - 20} stroke="#f8fafc" strokeWidth="1.2" opacity="0.7" />
+          <rect x={bx + 4} y={by + 4} width={bw - 8} height={bh - 8} stroke="#09090b" strokeWidth="4.5" />
+          <rect x={bx + 7} y={by + 7} width={bw - 14} height={bh - 14} stroke="#f8fafc" strokeWidth="0.9" opacity="0.7" />
         </g>
       )}
       {c.frame === 'polaroid' && (
         <g>
           <path
-            d={`M${bx},${by} H${bx + bw} V${by + bh} H${bx} Z M${bx + 12},${by + 12} V${by + bh - 42} H${bx + bw - 12} V${by + 12} Z`}
+            d={`M${bx},${by} H${bx + bw} V${by + bh} H${bx} Z M${bx + 8},${by + 8} V${by + bh - 30} H${bx + bw - 8} V${by + 8} Z`}
             fill="#f2efe9"
             fillRule="evenodd"
           />
           {name && (
-            <text x={cx} y={by + bh - 16} textAnchor="middle" fill="#1e293b" fontSize="11" fontWeight="600" fontFamily="Georgia, serif">
+            <text x={cx} y={by + bh - 12} textAnchor="middle" fill="#1e293b" fontSize="8" fontWeight="600" fontFamily="Georgia, serif">
               {name.slice(0, 26)}
             </text>
           )}

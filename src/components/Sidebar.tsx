@@ -146,7 +146,6 @@ const VISUAL_NAV: Array<{ id: VisualSubTool; label: string; icon: typeof Home }>
   { id: 'galeria', label: 'Galeria', icon: ImageIcon },
   { id: 'moodboard', label: 'MoodBoard', icon: Grid2x2 },
   { id: 'novo', label: 'Novo', icon: PenLine },
-  { id: 'edicao', label: 'Edição', icon: SlidersHorizontal },
   { id: '3d', label: '3D', icon: Box },
 ];
 
@@ -156,15 +155,13 @@ const LITERARY_NAV: Array<{ id: LiterarySubTool; label: string; icon: typeof Boo
   { id: 'documentos', label: 'Documentos & Livros', icon: FileText },
   { id: 'mapa_mental', label: 'Mapa Mental', icon: GitBranch },
   { id: 'worldbuilding', label: 'WorldBuilding', icon: Globe },
-  { id: 'personagens', label: 'Personagens', icon: User },
 ];
 
 const MUSIC_NAV: Array<{ id: MusicSubTool; label: string; icon: typeof Music }> = [
   { id: 'inicio', label: 'Início', icon: Home },
   { id: 'estudio', label: 'Estúdio', icon: AudioLines },
   { id: 'albuns', label: 'Vitrola & Vinis', icon: Disc },
-  { id: 'banco_sfx', label: 'Banco de SFX Online', icon: Volume2 },
-  { id: 'sfx_pasta', label: 'Pastas de SFX', icon: Folder },
+  { id: 'banco_sfx', label: 'Banco & Pastas SFX', icon: Folder },
 ];
 
 const CINEMATIC_NAV: Array<{
@@ -1155,11 +1152,14 @@ export function Sidebar({
                     {MUSIC_NAV.map(({ id, label, icon: Icon }) => {
                       const cMeta = customization?.getElementMeta(`sb_mus:${id}`, { label });
                       if (cMeta?.hidden) return null;
-                      const active = !isChatOpen && !isSettingsOpen && musicTool === id;
+                      const active =
+                        !isChatOpen &&
+                        !isSettingsOpen &&
+                        (musicTool === id || (id === 'banco_sfx' && musicTool === 'sfx_pasta'));
                       const count =
                         id === 'albuns'
                           ? musicData?.albums.length || 0
-                          : id === 'sfx_pasta'
+                          : id === 'banco_sfx'
                           ? musicData?.sfxItems.length || 0
                           : 0;
                       return (

@@ -420,36 +420,39 @@ export function CasualGamesView({
       <div
         data-custom-id="cas:header"
         data-custom-label="Cabeçalho Casual"
-        className="flex items-center justify-between gap-2 px-2.5 sm:px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] shrink-0 overflow-x-auto no-scrollbar"
+        className="h-11 sm:h-12 flex items-center justify-between gap-2 px-2.5 sm:px-4 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] shrink-0"
       >
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           {!showHub ? (
             <AccessibleTooltip content="Voltar à Sala de Jogos (Início)" side="bottom">
               <button
                 type="button"
                 onClick={() => setShowHub(true)}
                 aria-label="Voltar à Sala de Jogos"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[#A78BFA]/60 transition-colors cursor-pointer shrink-0"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[#A78BFA]/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span className="cg-legend">Início · Jogos</span>
+                <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                <span className="cg-legend hidden sm:inline">Início · Jogos</span>
+                <span className="cg-legend sm:hidden">Jogos</span>
               </button>
             </AccessibleTooltip>
           ) : (
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--cg-ink)]">
-              <Home className="w-3.5 h-3.5 text-[#A78BFA]" />
-              <span className="tabular-nums">Sala de Jogos ({GAME_LIST.length})</span>
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--cg-ink)] whitespace-nowrap shrink-0">
+              <Home className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
+              <span className="tabular-nums">
+                <span className="hidden sm:inline">Sala de </span>Jogos ({GAME_LIST.length})
+              </span>
             </div>
           )}
 
           {!showHub && (
-            <div className="hidden lg:flex items-center gap-2 text-xs font-semibold text-[var(--cg-ink)]">
-              <activeGameMeta.icon className="w-3.5 h-3.5 text-[#A78BFA]" />
+            <div className="hidden md:flex items-center gap-2 text-xs font-semibold text-[var(--cg-ink)] whitespace-nowrap shrink-0">
+              <activeGameMeta.icon className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
               <span>{activeGameMeta.label}</span>
             </div>
           )}
 
-          <div className="flex lg:hidden items-center gap-1 overflow-x-auto">
+          <div className="flex md:hidden flex-1 min-w-0 items-center gap-1 overflow-x-auto no-scrollbar">
             {GAME_LIST.map(({ id, label, desc, icon: Icon }) => {
               const active = !showHub && activeGame === id;
               return (
@@ -458,13 +461,13 @@ export function CasualGamesView({
                     type="button"
                     onClick={() => openGame(id)}
                     aria-label={label}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-xl whitespace-nowrap transition-colors cursor-pointer ${
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-xl whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                       active
                         ? 'bg-[#A78BFA]/18 text-[#A78BFA]'
                         : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
                     }`}
                   >
-                    <Icon className="w-3.5 h-3.5" />
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
                     <span className="cg-legend">{label}</span>
                   </button>
                 </AccessibleTooltip>
@@ -482,9 +485,9 @@ export function CasualGamesView({
               data-custom-id="cas:invite"
               data-custom-label="Convidar"
               data-custom-icon="message-circle"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs font-medium text-[#A78BFA] hover:border-[#A78BFA]/60 shrink-0 transition-colors cursor-pointer active:scale-[0.97]"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs font-medium text-[#A78BFA] hover:border-[#A78BFA]/60 whitespace-nowrap shrink-0 transition-colors cursor-pointer active:scale-[0.97]"
             >
-              <MessageCircle className="w-3.5 h-3.5" />
+              <MessageCircle className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline cg-legend">Desafiar no Chat</span>
             </button>
           </AccessibleTooltip>

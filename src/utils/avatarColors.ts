@@ -138,7 +138,7 @@ export function shiftColor(hex: string, dHue: number, dSat: number, dLight: numb
  */
 export function deriveColoredLineArt(
   baseHex: string,
-  outlineTint = '#2b1e28',
+  outlineTint = '#2d1c14',
   opts?: { darkness?: number; satBoost?: number; tintMix?: number }
 ): string {
   const hsl = rgbToHsl(parseHex(baseHex));
@@ -195,7 +195,7 @@ export interface SkinRamp {
 export function deriveSkinRamp(
   skinHex: string,
   explicitShade?: string,
-  outlineBase = '#2b1e28'
+  outlineBase = '#2d1c14'
 ): SkinRamp {
   const hsl = rgbToHsl(parseHex(skinHex));
   const isWarmSkin = hsl.h < 65 || hsl.h > 315;
@@ -206,14 +206,14 @@ export function deriveSkinRamp(
 
   // Crisp cel-shaded primary shadow (under chin, under bangs, neck, ears)
   const autoMid = isWarmSkin
-    ? shiftColor(skinHex, -9, 14, hsl.l < 30 ? -9 : -13)
+    ? shiftColor(skinHex, -8, 15, hsl.l < 30 ? -9 : -14)
     : isFantasyCool
       ? shiftColor(skinHex, 10, 12, hsl.l < 30 ? -9 : -13)
       : shiftColor(skinHex, -4, 6, -12);
 
   const midShade =
     explicitShade && explicitShade.startsWith('#') && explicitShade.length >= 4
-      ? mixHex(explicitShade, autoMid, 0.35)
+      ? mixHex(explicitShade, autoMid, 0.2)
       : autoMid;
 
   // Deep cel-shadow (neck hollow, ear cavity, deepest chin shadow)
@@ -226,7 +226,7 @@ export function deriveSkinRamp(
 
   // Subtle blush/terminator subsurface tint
   const subsurface = isWarmSkin
-    ? mixHex(skinHex, '#d96b6b', hsl.l < 42 ? 0.24 : 0.2)
+    ? mixHex(skinHex, '#ea8c6b', hsl.l < 42 ? 0.26 : 0.22)
     : mixHex(skinHex, '#9d6be0', 0.2);
 
   const innerEar = mixHex(subsurface, midShade, 0.45);
@@ -236,11 +236,11 @@ export function deriveSkinRamp(
     : mixHex(skinHex, '#7e63ad', 0.35);
   const lipShadow = shiftColor(lipNatural, -6, 10, -18);
 
-  // Colored line-art derived from skin tone (rich sienna/terracotta/plum/slate — never flat black)
+  // Colored line-art derived from skin tone mixed gently with espresso ink
   const ink = deriveColoredLineArt(skinHex, outlineBase, {
-    darkness: hsl.l > 72 ? 42 : hsl.l > 45 ? 34 : 24,
-    satBoost: isWarmSkin ? 18 : 14,
-    tintMix: 0.12,
+    darkness: hsl.l > 72 ? 46 : hsl.l > 45 ? 38 : 26,
+    satBoost: isWarmSkin ? 16 : 14,
+    tintMix: 0.32,
   });
 
   return {
@@ -279,7 +279,7 @@ export interface HairRamp {
 export function deriveHairRamp(
   hairHex: string,
   tipHex?: string,
-  outlineBase = '#1d1626'
+  outlineBase = '#2d1c14'
 ): HairRamp {
   const hsl = rgbToHsl(parseHex(hairHex));
   const isVeryDark = hsl.l < 22;
@@ -287,14 +287,14 @@ export function deriveHairRamp(
 
   const highlight = shiftColor(hairHex, 7, isVeryDark ? 10 : -6, isVeryDark ? 20 : isVeryLight ? 9 : 16);
   const specular = shiftColor(hairHex, 10, isVeryDark ? 6 : -14, isVeryDark ? 34 : isVeryLight ? 14 : 28);
-  const midShade = shiftColor(hairHex, -9, isVeryDark ? 6 : 12, isVeryDark ? -6 : -15);
-  const deepShade = shiftColor(hairHex, -14, isVeryDark ? 6 : 14, isVeryDark ? -11 : -26);
+  const midShade = shiftColor(hairHex, -7, isVeryDark ? 6 : 8, isVeryDark ? -6 : -15);
+  const deepShade = shiftColor(hairHex, -12, isVeryDark ? 6 : 12, isVeryDark ? -11 : -26);
 
-  // Harmonic colored line-art derived from hair color
+  // Harmonic colored line-art derived from hair color with warm espresso ground
   const ink = deriveColoredLineArt(hairHex, outlineBase, {
-    darkness: isVeryLight ? 44 : isVeryDark ? 12 : 32,
-    satBoost: 16,
-    tintMix: 0.14,
+    darkness: isVeryLight ? 48 : isVeryDark ? 12 : 36,
+    satBoost: 14,
+    tintMix: 0.34,
   });
 
   const tip = tipHex && tipHex.startsWith('#') ? tipHex : shiftColor(hairHex, 12, 10, 12);
@@ -325,18 +325,20 @@ export interface MaterialRamp {
   ink: string;
 }
 
-export function deriveMaterialRamp(hex: string, outlineBase = '#1a1824'): MaterialRamp {
+export function deriveMaterialRamp(hex: string, outlineBase = '#2d1c14'): MaterialRamp {
   const hsl = rgbToHsl(parseHex(hex));
   const isVeryDark = hsl.l < 20;
   const isVeryLight = hsl.l > 80;
 
-  const highlight = shiftColor(hex, 5, -4, isVeryDark ? 16 : isVeryLight ? 8 : 14);
-  const shade = shiftColor(hex, -7, 10, isVeryDark ? -6 : -14);
-  const deep = shiftColor(hex, -12, 12, isVeryDark ? -11 : -24);
+  const highlight = shiftColor(hex, 4, -4, isVeryDark ? 16 : isVeryLight ? 6 : 14);
+  const shade = isVeryLight
+    ? shiftColor(hex, -8, -14, -20)
+    : shiftColor(hex, -7, 8, isVeryDark ? -6 : -15);
+  const deep = shiftColor(hex, -12, 10, isVeryDark ? -11 : -26);
   const ink = deriveColoredLineArt(hex, outlineBase, {
-    darkness: isVeryLight ? 44 : isVeryDark ? 10 : 34,
-    satBoost: 14,
-    tintMix: 0.14,
+    darkness: isVeryLight ? 52 : isVeryDark ? 10 : 38,
+    satBoost: 10,
+    tintMix: 0.38,
   });
 
   return { base: hex, highlight, shade, deep, ink };

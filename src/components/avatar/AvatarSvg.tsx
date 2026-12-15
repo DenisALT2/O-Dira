@@ -23,7 +23,6 @@ import {
 import {
   renderBackAccessory,
   renderBodyAndOutfit,
-  renderHandProp,
   getBodyContourPaths,
   type OutfitRenderCtx,
 } from './avatarOutfit';
@@ -78,26 +77,26 @@ interface AvatarSvgProps {
  */
 const AVATAR_ANCHORS = {
   cx: 160,
-  crownY: 48,
-  browY: 92,
-  eyeY: 104,
+  crownY: 39,
+  browY: 86,
+  eyeY: 98,
   eyeHalfSpan: 16,
-  earLx: 125,
-  earRx: 195,
-  noseY: 122,
-  mouthY: 135,
-  chinY: 150,
-  neckTopY: 146,
-  neckBottomY: 174,
-  shoulderY: 178,
-  headPivotY: 104,
-  bodyPivotY: 186,
-  bustViewBox: '32 16 256 256',
+  earLx: 125.5,
+  earRx: 194.5,
+  noseY: 119,
+  mouthY: 132,
+  chinY: 147,
+  neckTopY: 143,
+  neckBottomY: 169,
+  shoulderY: 174,
+  headPivotY: 98,
+  bodyPivotY: 182,
+  bustViewBox: '64 12 192 192',
   cartoonStrokeWidth: 1.75,
 } as const;
 
 /** Maps legacy 200-centered cranium/face space (temples 136..264, eyeY=180, crown=94, chin=256) onto 160-centered 320×640 space */
-const HEAD_SUBMODULE_XF = 'translate(160,104) scale(0.55,0.625) translate(-200,-180)';
+const HEAD_SUBMODULE_XF = 'translate(160,98) scale(0.56,0.635) translate(-200,-180)';
 
 interface FaceLineOffsets {
   top?: { dx?: number; dy?: number };
@@ -116,22 +115,23 @@ function buildFaceGeometry(
   const jw = jawDelta * 0.55;
   const fl = lengthDelta * 0.62;
 
-  let templeW = 35;
-  let cheekW = 35;
-  let cheekY = 113;
-  let jawW = 27 + jw;
-  let jawY = 133 + fl * 0.45;
-  let chinW = 10.5 + jw * 0.45;
+  let templeW = 35.5;
+  let cheekW = 34.8;
+  let cheekY = 110;
+  let jawW = 24.2 + jw;
+  let jawY = 131 + fl * 0.45;
+  let chinW = 8.8 + jw * 0.42;
   let chinY = AVATAR_ANCHORS.chinY + fl;
 
   switch (shape) {
     case 'suave':
-      cheekW = 34.5;
-      cheekY = 114;
-      jawW = 26 + jw;
-      jawY = 133 + fl * 0.45;
-      chinW = 9.5 + jw * 0.4;
-      chinY = 150 + fl;
+      templeW = 35.5;
+      cheekW = 34.6;
+      cheekY = 110;
+      jawW = 23.8 + jw;
+      jawY = 130.5 + fl * 0.45;
+      chinW = 8.2 + jw * 0.4;
+      chinY = 147.5 + fl;
       break;
     case 'anime':
       templeW = 34.5;
@@ -257,12 +257,12 @@ function buildFaceGeometry(
   const chinDy = lines?.chin?.dy ?? 0;
 
   const topX = cx + topDx;
-  const topY = 48 + topDy;
+  const topY = AVATAR_ANCHORS.crownY + topDy;
 
   const lxT = cx - templeW + leftDx * 0.55;
-  const lyT = 92 + leftDy * 0.4;
+  const lyT = 88 + leftDy * 0.4;
   const rxT = cx + templeW + rightDx * 0.55;
-  const ryT = 92 + rightDy * 0.4;
+  const ryT = 88 + rightDy * 0.4;
 
   const lxC = cx - cheekW + leftDx;
   const lyC = cheekY + leftDy;
@@ -280,26 +280,26 @@ function buildFaceGeometry(
   const ryCh = chinY - 0.6 + chinDy + rightDy * 0.18;
   const chinMidY = chinY + 1 + chinDy;
 
-  const topCtrlLY = 60 + topDy * 0.55 + leftDy * 0.2;
-  const topCtrlRY = 60 + topDy * 0.55 + rightDy * 0.2;
+  const topCtrlLY = 52 + topDy * 0.55 + leftDy * 0.2;
+  const topCtrlRY = 52 + topDy * 0.55 + rightDy * 0.2;
 
   const fullPath = [
     `M ${lxT},${lyT}`,
-    `C ${lxT},${topCtrlLY} ${topX - templeW * 0.56},${topY} ${topX},${topY}`,
-    `C ${topX + templeW * 0.56},${topY} ${rxT},${topCtrlRY} ${rxT},${ryT}`,
-    `C ${rxT},${ryT + 9} ${rxC},${ryC - 5} ${rxC},${ryC}`,
-    `C ${rxC},${ryC + 8} ${rxJ + 2.5},${ryJ - 5.5} ${rxJ},${ryJ}`,
-    `C ${rxJ - 2.8},${ryJ + 8} ${rxCh + 6.2},${ryCh - 0.6} ${rxCh},${ryCh}`,
+    `C ${lxT},${topCtrlLY} ${topX - templeW * 0.58},${topY} ${topX},${topY}`,
+    `C ${topX + templeW * 0.58},${topY} ${rxT},${topCtrlRY} ${rxT},${ryT}`,
+    `C ${rxT},${ryT + 8} ${rxC + 0.4},${ryC - 5} ${rxC},${ryC}`,
+    `C ${rxC - 0.6},${ryC + 6.5} ${rxJ + 1.2},${ryJ - 6.5} ${rxJ},${ryJ}`,
+    `C ${rxJ - 2.4},${ryJ + 7.5} ${rxCh + 5.8},${ryCh - 0.5} ${rxCh},${ryCh}`,
     `C ${cx + chinDx + chinW * 0.45},${chinMidY} ${cx + chinDx - chinW * 0.45},${chinMidY} ${lxCh},${lyCh}`,
-    `C ${lxCh - 6.2},${lyCh - 0.6} ${lxJ + 2.8},${lyJ + 8} ${lxJ},${lyJ}`,
-    `C ${lxJ - 2.5},${lyJ - 5.5} ${lxC},${lyC + 8} ${lxC},${lyC}`,
-    `C ${lxC},${lyC - 5} ${lxT},${lyT + 9} ${lxT},${lyT} Z`,
+    `C ${lxCh - 5.8},${lyCh - 0.5} ${lxJ + 2.4},${lyJ + 7.5} ${lxJ},${lyJ}`,
+    `C ${lxJ - 1.2},${lyJ - 6.5} ${lxC + 0.6},${lyC + 6.5} ${lxC},${lyC}`,
+    `C ${lxC - 0.4},${lyC - 5} ${lxT},${lyT + 8} ${lxT},${lyT} Z`,
   ].join(' ');
 
-  const segTop = `M ${lxT},${lyT} C ${lxT},${topCtrlLY} ${topX - templeW * 0.56},${topY} ${topX},${topY} C ${topX + templeW * 0.56},${topY} ${rxT},${topCtrlRY} ${rxT},${ryT}`;
-  const segRight = `M ${rxT},${ryT} C ${rxT},${ryT + 9} ${rxC},${ryC - 5} ${rxC},${ryC} C ${rxC},${ryC + 8} ${rxJ + 2.5},${ryJ - 5.5} ${rxJ},${ryJ} C ${rxJ - 2.8},${ryJ + 8} ${rxCh + 6.2},${ryCh - 0.6} ${rxCh},${ryCh}`;
+  const segTop = `M ${lxT},${lyT} C ${lxT},${topCtrlLY} ${topX - templeW * 0.58},${topY} ${topX},${topY} C ${topX + templeW * 0.58},${topY} ${rxT},${topCtrlRY} ${rxT},${ryT}`;
+  const segRight = `M ${rxT},${ryT} C ${rxT},${ryT + 8} ${rxC + 0.4},${ryC - 5} ${rxC},${ryC} C ${rxC - 0.6},${ryC + 6.5} ${rxJ + 1.2},${ryJ - 6.5} ${rxJ},${ryJ} C ${rxJ - 2.4},${ryJ + 7.5} ${rxCh + 5.8},${ryCh - 0.5} ${rxCh},${ryCh}`;
   const segChin = `M ${rxCh},${ryCh} C ${cx + chinDx + chinW * 0.45},${chinMidY} ${cx + chinDx - chinW * 0.45},${chinMidY} ${lxCh},${lyCh}`;
-  const segLeft = `M ${lxCh},${lyCh} C ${lxCh - 6.2},${lyCh - 0.6} ${lxJ + 2.8},${lyJ + 8} ${lxJ},${lyJ} C ${lxJ - 2.5},${lyJ - 5.5} ${lxC},${lyC + 8} ${lxC},${lyC} C ${lxC},${lyC - 5} ${lxT},${lyT + 9} ${lxT},${lyT}`;
+  const segLeft = `M ${lxCh},${lyCh} C ${lxCh - 5.8},${lyCh - 0.5} ${lxJ + 2.4},${lyJ + 7.5} ${lxJ},${lyJ} C ${lxJ - 1.2},${lyJ - 6.5} ${lxC + 0.6},${lyC + 6.5} ${lxC},${lyC} C ${lxC - 0.4},${lyC - 5} ${lxT},${lyT + 8} ${lxT},${lyT}`;
 
   return {
     fullPath,
@@ -344,14 +344,16 @@ function getEyeSpec(style: string, side: 'left' | 'right') {
 
   switch (style) {
     case 'brilhante':
-      w = 9.8;
-      topH = 6.6;
-      botH = 4.6;
+      w = 9.4;
+      topH = 4.6;
+      botH = 3.2;
       outerY = -0.5;
-      lashThick = 1.9;
-      irisR = 5.1;
-      irisY = 0.25;
-      creaseGap = 2.8;
+      lashThick = 1.65;
+      wingLen = 1.1;
+      wingLift = 0.65;
+      irisR = 4.75;
+      irisY = -0.25;
+      creaseGap = 2.4;
       extraLashes = true;
       break;
     case 'suave':
@@ -476,17 +478,17 @@ function getEyeSpec(style: string, side: 'left' | 'right') {
       creaseGap = 2.9;
       break;
     case 'meigo':
-      w = 9.3;
-      topH = 6.1;
-      botH = 4.3;
-      innerY = 0.35;
-      outerY = 0.6;
-      lashThick = 1.75;
-      wingLen = 2.0;
-      wingLift = 0.5;
-      irisR = 4.9;
-      irisY = 0.25;
-      extraLashes = true;
+      w = 9.1;
+      topH = 4.5;
+      botH = 3.1;
+      innerY = 0.55;
+      outerY = 0.0;
+      lashThick = 1.6;
+      wingLen = 0.75;
+      wingLift = 0.35;
+      irisR = 4.7;
+      irisY = -0.2;
+      extraLashes = false;
       break;
     case 'cilios':
       w = 9.7;
@@ -581,17 +583,19 @@ function getEyeSpec(style: string, side: 'left' | 'right') {
       lowerLash = 0.72;
       break;
     case 'picrew_doce':
-      w = 9.5;
-      topH = 6.2;
-      botH = 4.5;
-      innerY = 0.4;
-      outerY = 0.35;
-      lashThick = 1.85;
-      wingLen = 2.2;
-      wingLift = 0.7;
-      irisR = 5.0;
-      irisY = 0.25;
-      extraLashes = true;
+      w = 9.2;
+      topH = 4.35;
+      botH = 3.0;
+      innerY = 0.8;
+      outerY = -0.65;
+      lashThick = 1.75;
+      wingLen = 0.55;
+      wingLift = 0.35;
+      irisR = 4.7;
+      irisY = -0.35;
+      creaseGap = 2.3;
+      lowerLash = 0.9;
+      extraLashes = false;
       break;
     case 'olho_clinico':
       w = 9.5;
@@ -619,26 +623,40 @@ function getEyeSpec(style: string, side: 'left' | 'right') {
       creaseGap = 2.6;
       break;
     case 'realista':
+      w = 9.2;
+      topH = 4.25;
+      botH = 3.05;
+      innerY = 0.7;
+      outerY = -0.35;
+      lashThick = 1.6;
+      wingLen = 1.05;
+      wingLift = 0.45;
+      irisR = 4.0;
+      irisY = -0.1;
+      creaseGap = 2.4;
+      lowerLash = 0.92;
+      break;
     case 'piscando':
     default:
       break;
   }
 
+  // Stylize proportions into expressive, clean cartoonish eye shapes matching the cel-shaded character
   return {
     mode: 'open' as const,
-    w,
-    topH,
-    botH,
-    innerY,
-    outerY,
-    lashThick,
-    wingLen,
-    wingLift,
-    irisR,
-    irisY,
-    lidDrop,
-    creaseGap,
-    lowerLash,
+    w: +(w * 1.06).toFixed(2),
+    topH: +(topH * 1.28).toFixed(2),
+    botH: +(botH * 1.24).toFixed(2),
+    innerY: +(innerY * 0.85).toFixed(2),
+    outerY: +(outerY * 0.92).toFixed(2),
+    lashThick: +(lashThick * 1.32).toFixed(2),
+    wingLen: +(wingLen * 1.08).toFixed(2),
+    wingLift: +(wingLift * 1.05).toFixed(2),
+    irisR: +(irisR * 1.2).toFixed(2),
+    irisY: +(irisY + 0.15).toFixed(2),
+    lidDrop: +(lidDrop * 0.9).toFixed(2),
+    creaseGap: +(creaseGap * 1.05).toFixed(2),
+    lowerLash: Math.min(0.62, lowerLash * 0.88),
     extraLashes,
     darkSclera,
   };
@@ -824,6 +842,7 @@ export function AvatarSvg({
     rimOpacity,
     isHq,
     shadowScale,
+    hidden,
   };
 
   const accCtx: AccRenderCtx = {
@@ -870,19 +889,19 @@ export function AvatarSvg({
         {e === 'humano' && (
           <g>
             <path
-              d="M126,102 C119,98 114.5,104 115.5,114 C116.5,121 119,125.5 123.5,124.8 C125.5,124.2 126.5,121 127,118 Z"
+              d="M126.5,96 C119.5,92 115,98 116,108 C117,115.5 119.5,120.5 124,119.5 C126,119 127,115.5 127.5,112.5 Z"
               fill={skin.base}
               stroke={skin.ink}
-              strokeWidth={sw * 0.9}
+              strokeWidth={sw * 0.92}
               strokeLinejoin="round"
             />
             <path
-              d="M124.5,105.5 C120.5,104 118,108 118.5,114 C119,118.5 121.5,121.5 124.5,120.5 Z"
+              d="M125,99.5 C121,98 118.5,102 119,108 C119.5,112.5 122,115.5 125,114.5 Z"
               fill={skin.innerEar}
-              opacity="0.72"
+              opacity="0.78"
             />
             <path
-              d="M124,108 C121,107.5 119.5,110.5 120.5,114.5 C121,117 123,117.5 124.5,116.5"
+              d="M124.5,102 C121.5,101.5 120,104.5 121,108.5 C121.5,111 123.5,111.5 125,110.5"
               fill="none"
               stroke={skin.deepAO}
               strokeWidth={Math.max(0.75, sw * 0.55)}
@@ -1012,21 +1031,21 @@ export function AvatarSvg({
     );
   };
 
-  // --- Crisp Cel-Shaded Face Planes (driven by shadowScale slider) ---
+  // --- Warm Illustrated Face Shading & Soft Airbrushed Picrew Blush ---
   const renderFaceShading = () => {
-    const shOpacity = clamp(0.32 * shadowScale, 0, 0.92);
-    const sssOpacity = clamp(0.16 * shadowScale, 0, 0.48);
-    const orbitalOp = clamp(0.28 * shadowScale, 0, 0.85);
-    const jawAoOp = clamp(0.18 * shadowScale, 0, 0.65);
+    const shOpacity = clamp((isHq ? 0.3 : 0.16) * shadowScale, 0, 0.72);
+    const sssOpacity = clamp((isHq ? 0.14 : 0.08) * shadowScale, 0, 0.36);
+    const jawAoOp = clamp(0.14 * shadowScale, 0, 0.5);
     const isLeftKey = light.x < 0;
     const isRightKey = light.x > 0;
     const isTopKey = c.lightDir === 'topo';
     const isBottomKey = c.lightDir === 'baixo';
+    const blushBaseOp = clamp((c.blushIntensity ?? 0) * 1.12, 0, 0.92);
 
     return (
       <g clipPath={`url(#faceClip_${uid})`} pointerEvents="none">
-        {/* Crisp lateral directional cel-shading band + subtle SSS terminator */}
-        {isLeftKey && (
+        {/* Soft lateral directional cel-shading band */}
+        {isLeftKey && shadowScale > 0.05 && (
           <>
             <path
               d="M181,48 C190,74 191,108 183,132 C176,144 164,151 151,158 L205,158 L205,48 Z"
@@ -1038,10 +1057,9 @@ export function AvatarSvg({
               fill={skin.midShade}
               opacity={shOpacity}
             />
-            <ellipse cx="140" cy="115" rx="9" ry="4.5" fill={skin.highlight} opacity={clamp(0.3 * shadowScale, 0, 0.45)} />
           </>
         )}
-        {isRightKey && (
+        {isRightKey && shadowScale > 0.05 && (
           <>
             <path
               d="M139,48 C130,74 129,108 137,132 C144,144 156,151 169,158 L115,158 L115,48 Z"
@@ -1053,86 +1071,71 @@ export function AvatarSvg({
               fill={skin.midShade}
               opacity={shOpacity}
             />
-            <ellipse cx="180" cy="115" rx="9" ry="4.5" fill={skin.highlight} opacity={clamp(0.3 * shadowScale, 0, 0.45)} />
           </>
         )}
-        {isTopKey && (
-          <>
-            <path
-              d="M114,127 Q160,139 206,127 L206,160 L114,160 Z"
-              fill={skin.midShade}
-              opacity={shOpacity * 0.72}
-            />
-            <ellipse cx="160" cy="80" rx="22" ry="8" fill={skin.highlight} opacity={clamp(0.3 * shadowScale, 0, 0.42)} />
-          </>
+        {isTopKey && shadowScale > 0.05 && (
+          <path
+            d="M114,127 Q160,139 206,127 L206,160 L114,160 Z"
+            fill={skin.midShade}
+            opacity={shOpacity * 0.65}
+          />
         )}
-        {isBottomKey && (
-          <>
-            <path
-              d="M114,46 L206,46 L206,99 Q160,87 114,99 Z"
-              fill={skin.deepAO}
-              opacity={shOpacity * 0.75}
-            />
-            <ellipse cx="160" cy="142" rx="16" ry="6" fill={skin.highlight} opacity={clamp(0.3 * shadowScale, 0, 0.42)} />
-          </>
+        {isBottomKey && shadowScale > 0.05 && (
+          <path
+            d="M114,46 L206,46 L206,99 Q160,87 114,99 Z"
+            fill={skin.deepAO}
+            opacity={shOpacity * 0.7}
+          />
         )}
 
-        {/* Crisp forehead cel highlight */}
-        {!isBottomKey && shadowScale > 0.05 && (
+        {/* Forehead glossy highlight only in HQ style */}
+        {isHq && !isBottomKey && shadowScale > 0.05 && (
           <ellipse
             cx={isLeftKey ? 152 : isRightKey ? 168 : 160}
             cy="81"
             rx="14"
             ry="5"
             fill={skin.highlight}
-            opacity={clamp(0.24 * shadowScale, 0, 0.36)}
+            opacity={clamp(0.2 * shadowScale, 0, 0.3)}
           />
         )}
 
-        {/* Crisp orbital shadow arcs above upper eyelids */}
+        {/* Subtle lower-jaw ambient occlusion rim */}
         <path
-          d={`M${eyeLx - 9.5},${eyeY - 7} Q${eyeLx},${eyeY - 10.5} ${eyeLx + 9},${eyeY - 6} Q${eyeLx},${eyeY - 7.8} ${eyeLx - 9.5},${eyeY - 7} Z`}
-          fill={skin.midShade}
-          opacity={orbitalOp}
-        />
-        <path
-          d={`M${eyeRx - 9},${eyeY - 6} Q${eyeRx},${eyeY - 10.5} ${eyeRx + 9.5},${eyeY - 7} Q${eyeRx},${eyeY - 7.8} ${eyeRx - 9},${eyeY - 6} Z`}
-          fill={skin.midShade}
-          opacity={orbitalOp}
-        />
-
-        {/* Crisp lower-jaw ambient occlusion rim */}
-        <path
-          d={`M125,${chinBottomY - 6} Q160,${chinBottomY + 5} 195,${chinBottomY - 6} L195,${chinBottomY + 10} L125,${chinBottomY + 10} Z`}
+          d={`M125,${chinBottomY - 5} Q160,${chinBottomY + 4.5} 195,${chinBottomY - 5} L195,${chinBottomY + 10} L125,${chinBottomY + 10} Z`}
           fill={skin.deepAO}
           opacity={jawAoOp}
         />
 
-        {/* Clean stylized cel-blush (sharp translucent pills + anime blush strokes) */}
+        {/* Soft airbrushed radial coral-peach cheek & nose-bridge blush (Maddel_art signature) */}
         {(c.blushIntensity ?? 0) > 0 && (
-          <g opacity={clamp(c.blushIntensity * 0.75, 0, 0.72)}>
-            <ellipse cx={eyeLx - 2.2} cy={eyeY + 11.5} rx="8.5" ry="4" fill={c.blushColor || '#d96b6b'} opacity="0.32" />
-            <ellipse cx={eyeRx + 2.2} cy={eyeY + 11.5} rx="8.5" ry="4" fill={c.blushColor || '#d96b6b'} opacity="0.32" />
-            {c.blushIntensity > 0.35 && (
-              <g stroke={c.blushColor || '#d96b6b'} strokeWidth="0.9" opacity="0.45" strokeLinecap="round">
-                <line x1={eyeLx - 5.5} y1={eyeY + 10} x2={eyeLx - 3.2} y2={eyeY + 13} />
-                <line x1={eyeLx - 2} y1={eyeY + 10} x2={eyeLx + 0.3} y2={eyeY + 13} />
-                <line x1={eyeRx + 2} y1={eyeY + 10} x2={eyeRx - 0.3} y2={eyeY + 13} />
-                <line x1={eyeRx + 5.5} y1={eyeY + 10} x2={eyeRx + 3.2} y2={eyeY + 13} />
-              </g>
-            )}
+          <g opacity={blushBaseOp}>
+            <ellipse
+              cx={eyeLx - 1.5}
+              cy={eyeY + 12}
+              rx="15"
+              ry="8.8"
+              fill={`url(#blushRadial_${uid})`}
+            />
+            <ellipse
+              cx={eyeRx + 1.5}
+              cy={eyeY + 12}
+              rx="15"
+              ry="8.8"
+              fill={`url(#blushRadial_${uid})`}
+            />
           </g>
         )}
 
-        {/* Nose-bridge blush when faceDetail === 'rubor_nariz' */}
+        {/* Soft diffused nose-bridge warmth when faceDetail === 'rubor_nariz' */}
         {c.faceDetail === 'rubor_nariz' && (
           <ellipse
             cx={cx}
-            cy={noseY - 2.5}
-            rx="8.5"
-            ry="3.6"
-            fill={c.blushColor || '#d96b6b'}
-            opacity="0.38"
+            cy={noseY - 4}
+            rx="15.5"
+            ry="7.5"
+            fill={`url(#blushRadial_${uid})`}
+            opacity={clamp(Math.max(0.62, blushBaseOp * 0.95), 0.5, 0.92)}
           />
         )}
 
@@ -1460,7 +1463,7 @@ export function AvatarSvg({
     const iris = isLeft ? leftIris : rightIris;
     const rot = isLeft ? eyeTilt : -eyeTilt;
     const spec = getEyeSpec(c.eyes, side);
-    const lashInk = mixHex(c.outlineColor || '#16141f', '#0d0c14', 0.65);
+    const lashInk = mixHex(c.outlineColor || '#2D1C14', '#1E110B', 0.42);
 
     if (spec.mode === 'closed' || spec.mode === 'wink') {
       const smileCurve = spec.mode === 'wink' ? -1.8 : 2.3;
@@ -1537,29 +1540,31 @@ export function AvatarSvg({
 
     const ox = -w * dir;
     const ix = w * dir;
+    // Smooth single-arch wide rounded-almond cartoon eye aperture (no pointed peak)
     const aperturePath = [
       `M ${ox},${outerY}`,
-      `C ${-w * 0.58 * dir},${-topH} ${w * 0.28 * dir},${-topH * 1.04} ${ix},${innerY}`,
-      `C ${w * 0.45 * dir},${botH * 0.96} ${-w * 0.45 * dir},${botH * 1.02} ${ox},${outerY} Z`,
+      `C ${-w * 0.56 * dir},${-topH * 1.22} ${w * 0.48 * dir},${-topH * 1.22} ${ix},${innerY}`,
+      `C ${w * 0.56 * dir},${botH * 1.08} ${-w * 0.54 * dir},${botH * 1.12} ${ox},${outerY} Z`,
     ].join(' ');
 
+    // Smooth, even-curved tapered upper lash contour wrapping seamlessly from outer wing to inner corner
     const upperLashPath = [
       `M ${ox - wingLen * dir},${outerY - wingLift}`,
-      `C ${ox - wingLen * 0.35 * dir},${outerY - wingLift * 0.2} ${-w * 0.62 * dir},${-topH - lashThick * 1.1} ${w * 0.06 * dir},${-topH - lashThick * 0.72}`,
-      `C ${w * 0.52 * dir},${-topH * 0.52 - lashThick * 0.25} ${ix + 0.4 * dir},${innerY - 0.3} ${ix},${innerY + 0.3}`,
-      `C ${w * 0.28 * dir},${-topH * 0.96} ${-w * 0.55 * dir},${-topH * 0.92} ${ox},${outerY + 0.35}`,
-      `C ${ox - wingLen * 0.35 * dir},${outerY + 0.12} ${ox - wingLen * 0.72 * dir},${outerY - wingLift * 0.55} ${ox - wingLen * dir},${outerY - wingLift} Z`,
+      `C ${-w * 0.58 * dir},${-topH * 1.24 - lashThick * 1.05} ${w * 0.48 * dir},${-topH * 1.24 - lashThick * 0.85} ${ix + 0.35 * dir},${innerY - 0.15}`,
+      `L ${ix},${innerY + 0.35}`,
+      `C ${w * 0.46 * dir},${-topH * 1.16} ${-w * 0.54 * dir},${-topH * 1.14} ${ox},${outerY + 0.35}`,
+      `Z`,
     ].join(' ');
 
     const clipId = isLeft ? `eyeClipL_${uid}` : `eyeClipR_${uid}`;
     const irisGradId = isLeft ? `irisGradL_${uid}` : `irisGradR_${uid}`;
     const ixPos = gazeShift.x;
     const iyPos = irisY + gazeShift.y;
-    const pr = irisR * 0.44;
+    const pr = irisR * 0.48;
     const isPaleBlind = c.pupil === 'nenhum';
 
     const renderPupil = () => {
-      const pCol = darkSclera ? iris.causticCore : '#0b0e17';
+      const pCol = darkSclera ? iris.causticCore : '#0d101c';
       switch (c.pupil) {
         case 'nenhum':
           return <circle cx="0" cy="0" r={pr * 0.9} fill="#e8edf5" opacity="0.55" />;
@@ -1726,12 +1731,12 @@ export function AvatarSvg({
           );
         case 'padrao':
         default:
-          return <circle cx="0" cy="0" r={pr * 0.95} fill={pCol} />;
+          return <circle cx="0" cy="0" r={pr * 0.96} fill={pCol} />;
       }
     };
 
-    const catchX = light.catchX * irisR * 0.95;
-    const catchY = light.catchY * irisR * 0.88;
+    const catchX = light.catchX * irisR * 0.78;
+    const catchY = light.catchY * irisR * 0.72;
 
     return (
       <g transform={`translate(${ecx},${eyeY}) rotate(${rot}) scale(${eyeScale})`}>
@@ -1739,140 +1744,104 @@ export function AvatarSvg({
           <clipPath id={clipId}>
             <path d={aperturePath} />
           </clipPath>
-          <radialGradient id={irisGradId} cx="50%" cy="56%" r="54%">
-            <stop offset="0%" stopColor={iris.base} />
-            <stop offset="58%" stopColor={iris.base} />
-            <stop offset="84%" stopColor={iris.upperShadow} />
-            <stop offset="100%" stopColor={iris.limbal} />
-          </radialGradient>
+          <linearGradient id={irisGradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={iris.upperShadow} />
+            <stop offset="48%" stopColor={iris.base} />
+            <stop offset="100%" stopColor={iris.caustic} />
+          </linearGradient>
         </defs>
 
-        <path
-          d={`M${-w * 0.72 * dir},${botH + 1.4} Q0,${botH + 2.5} ${w * 0.65 * dir},${botH + 1.1}`}
-          fill="none"
-          stroke={skin.midShade}
-          strokeWidth="0.7"
-          opacity="0.34"
-          strokeLinecap="round"
-        />
-
         <g clipPath={`url(#${clipId})`}>
-          <path d={aperturePath} fill={darkSclera ? '#121622' : '#f6f3ee'} />
-          {!darkSclera && (
-            <>
-              <ellipse cx={ox} cy={0} rx={w * 0.42} ry={topH + botH} fill="#b8b2b6" opacity="0.32" />
-              <ellipse cx={ix} cy={innerY} rx={w * 0.34} ry={topH + botH} fill="#c9b4b0" opacity="0.28" />
-              <ellipse cx={ix - 0.7 * dir} cy={innerY} rx="1.5" ry="1.0" fill="#d9938e" opacity="0.62" />
-            </>
-          )}
+          {/* Warm ivory paper sclera matching Picrew aesthetic */}
+          <path d={aperturePath} fill={darkSclera ? '#141824' : '#F2EAD9'} />
 
+          {/* Matte 2-tone cel iris with crisp circular catchlights */}
           <g transform={`translate(${ixPos},${iyPos})`}>
-            <circle cx="0" cy="0" r={irisR + 0.35} fill={isPaleBlind ? '#9aa5b4' : iris.limbal} />
+            {/* Espresso iris outline rim */}
+            <circle cx="0" cy="0" r={irisR + 0.55} fill={isPaleBlind ? '#8d99aa' : iris.limbal} />
+            {/* Clean iris fill */}
             <circle
               cx="0"
               cy="0"
-              r={irisR - 0.3}
-              fill={isPaleBlind ? '#cfd7e3' : `url(#${irisGradId})`}
+              r={irisR - 0.35}
+              fill={isPaleBlind ? '#d2dae6' : c.renderStyle === 'anime_nitido' ? `url(#${irisGradId})` : iris.base}
             />
-            {!isPaleBlind && (
-              <g stroke={iris.caustic} strokeWidth="0.38" opacity="0.32">
-                {Array.from({ length: 12 }, (_, i) => {
-                  const a = (i * Math.PI) / 6;
-                  return (
-                    <line
-                      key={i}
-                      x1={Math.cos(a) * (pr * 0.9)}
-                      y1={Math.sin(a) * (pr * 0.9)}
-                      x2={Math.cos(a) * (irisR - 0.65)}
-                      y2={Math.sin(a) * (irisR - 0.65)}
-                    />
-                  );
-                })}
-              </g>
+            {/* Lower crescent shine only when hairShine > 0.25 or anime_nitido */}
+            {!isPaleBlind && (c.renderStyle === 'anime_nitido' || (c.hairShine ?? 0) > 0.25) && (
+              <path
+                d={`M${-irisR * 0.64},${irisR * 0.18} A${irisR * 0.7},${irisR * 0.68} 0 0 0 ${irisR * 0.64},${irisR * 0.18} Q0,${irisR * 0.56} ${-irisR * 0.64},${irisR * 0.18} Z`}
+                fill={iris.causticCore}
+                opacity="0.58"
+              />
             )}
-            {!isPaleBlind && (
-              <>
-                <path
-                  d={`M${-irisR * 0.68},${irisR * 0.14} A${irisR * 0.74},${irisR * 0.72} 0 0 0 ${irisR * 0.68},${irisR * 0.14} Q0,${irisR * 0.62} ${-irisR * 0.68},${irisR * 0.14} Z`}
-                  fill={iris.caustic}
-                  opacity="0.72"
-                />
-                <path
-                  d={`M${-irisR * 0.42},${irisR * 0.46} Q0,${irisR * 0.78} ${irisR * 0.42},${irisR * 0.46}`}
-                  fill="none"
-                  stroke={iris.causticCore}
-                  strokeWidth="0.75"
-                  strokeLinecap="round"
-                  opacity="0.75"
-                />
-              </>
-            )}
+            {/* Clean cel top iris shadow band */}
             <ellipse
               cx="0"
-              cy={-irisR * 0.64}
-              rx={irisR * 1.1}
-              ry={irisR * 0.66}
-              fill={isPaleBlind ? '#7c8798' : iris.limbal}
-              opacity="0.56"
+              cy={-irisR * 0.62}
+              rx={irisR * 1.05}
+              ry={irisR * 0.56}
+              fill={isPaleBlind ? '#7c8798' : iris.upperShadow}
+              opacity="0.58"
             />
             {renderPupil()}
-            {/* Razor-sharp cel eye specular catchlights */}
-            <ellipse
-              cx={catchX}
-              cy={catchY}
-              rx={c.pupil === 'brilho' ? 1.65 : 1.38}
-              ry={c.pupil === 'brilho' ? 1.38 : 1.12}
-              transform={`rotate(-18 ${catchX} ${catchY})`}
+            {/* Two crisp circular cartoon specular catchlights (Maddel_art signature) */}
+            <circle
+              cx={catchX * 0.85}
+              cy={catchY * 0.78}
+              r={c.pupil === 'brilho' ? 2.55 : 2.25}
               fill="#ffffff"
-              opacity={isPaleBlind ? 0.65 : 1}
+              opacity={isPaleBlind ? 0.7 : 1}
             />
             <circle
-              cx={-catchX * 0.68}
-              cy={Math.max(1.1, -catchY * 0.8)}
-              r={c.pupil === 'brilho' ? 0.88 : 0.7}
+              cx={-catchX * 0.72}
+              cy={Math.max(1.35, -catchY * 0.82)}
+              r={c.pupil === 'brilho' ? 1.2 : 1.0}
               fill="#ffffff"
-              opacity={isPaleBlind ? 0.5 : 0.96}
+              opacity={isPaleBlind ? 0.55 : 0.98}
             />
           </g>
 
-          {/* Upper eyelid cast shadow */}
+          {/* Subtle warm upper eyelid shadow band */}
           <path
-            d={`M${ox - 1.8 * dir},${outerY - 1.8} C${-w * 0.5 * dir},${-topH + 1.9 + lidDrop} ${w * 0.3 * dir},${-topH + 2.0 + lidDrop} ${ix + 1.8 * dir},${innerY - 0.6} L${ix + 1.8 * dir},${-topH - 5} L${ox - 1.8 * dir},${-topH - 5} Z`}
-            fill={darkSclera ? '#05070d' : '#1f1b2e'}
-            opacity={darkSclera ? 0.6 : 0.24}
+            d={`M${ox - 1.8 * dir},${outerY - 1.6} C${-w * 0.55 * dir},${-topH + 2.1 + lidDrop} ${w * 0.35 * dir},${-topH + 2.2 + lidDrop} ${ix + 1.8 * dir},${innerY - 0.5} L${ix + 1.8 * dir},${-topH - 6} L${ox - 1.8 * dir},${-topH - 6} Z`}
+            fill={darkSclera ? '#05070d' : lashInk}
+            opacity={darkSclera ? 0.55 : 0.14}
           />
         </g>
 
+        {/* Crisp lower lid line closing smoothly across the bottom */}
         <path
-          d={`M${ox},${outerY + 0.2} C${-w * 0.48 * dir},${botH * 1.0} ${w * 0.22 * dir},${botH * 0.96} ${w * 0.66 * dir},${botH * 0.56}`}
+          d={`M${ox},${outerY + 0.2} C${-w * 0.54 * dir},${botH * 1.12} ${w * 0.56 * dir},${botH * 1.08} ${ix},${innerY}`}
           fill="none"
           stroke={lashInk}
-          strokeWidth={Math.max(0.55, sw * 0.56)}
-          opacity={lowerLash}
+          strokeWidth={Math.max(1.15, sw * 0.68)}
+          opacity={Math.max(0.86, lowerLash)}
           strokeLinecap="round"
         />
 
+        {/* Bold stylized upper lash */}
         <path d={upperLashPath} fill={lashInk} />
 
         {extraLashes && (
           <g stroke={lashInk} strokeLinecap="round">
             <path
-              d={`M${ox - 0.9 * dir},${outerY - 1.3} L${ox - (wingLen + 1.3) * dir},${outerY - wingLift - 1.4}`}
-              strokeWidth="0.85"
+              d={`M${ox - 0.9 * dir},${outerY - 1.3} L${ox - (wingLen + 1.5) * dir},${outerY - wingLift - 1.6}`}
+              strokeWidth="1.05"
             />
             <path
-              d={`M${-w * 0.78 * dir},${-topH * 0.58} L${(-w * 0.78 - 2.1) * dir},${-topH * 0.58 - 1.7}`}
-              strokeWidth="0.7"
+              d={`M${-w * 0.78 * dir},${-topH * 0.62} L${(-w * 0.78 - 2.3) * dir},${-topH * 0.62 - 1.8}`}
+              strokeWidth="0.9"
             />
           </g>
         )}
 
+        {/* Delicate inner-top cartoon eyelid fold */}
         <path
-          d={`M${-w * 0.82 * dir},${outerY - creaseGap * 0.58} C${-w * 0.42 * dir},${-topH - creaseGap} ${w * 0.26 * dir},${-topH - creaseGap * 0.92} ${w * 0.84 * dir},${innerY - creaseGap * 0.72}`}
+          d={`M${-w * 0.36 * dir},${-topH - creaseGap * 0.56} Q${w * 0.14 * dir},${-topH - creaseGap * 0.96} ${w * 0.6 * dir},${innerY - creaseGap * 0.74}`}
           fill="none"
           stroke={skin.ink}
-          strokeWidth={sw === 0 ? 0 : Math.max(0.45, sw * 0.36)}
-          opacity={clamp(0.46 * Math.max(0.35, shadowScale), 0, 0.85)}
+          strokeWidth={sw === 0 ? 0 : Math.max(0.6, sw * 0.38)}
+          opacity={clamp(0.46 * Math.max(0.35, shadowScale), 0, 0.72)}
           strokeLinecap="round"
         />
       </g>
@@ -1990,7 +1959,7 @@ export function AvatarSvg({
     );
   };
 
-  // --- 3D-Plane Noses (scaled ~0.58x around cx=160, noseY=122) ---
+  // --- Tapered Painterly Line-Art Noses (consistent warm ink & crisp cel shadow) ---
   const renderNose = () => {
     const n = c.nose;
     if (n === 'nenhum') return null;
@@ -1998,126 +1967,126 @@ export function AvatarSvg({
     const shCol = skin.midShade;
     const aoCol = skin.deepAO;
     const hiCol = skin.highlight;
-    const ink = skin.ink;
-    const lineSw = Math.max(0.65, sw * 0.45);
+    const noseInk = mixHex(skin.ink, skin.deepAO, 0.22);
+    const lineSw = Math.max(1.1, sw * 0.72);
+    const shOp = clamp(0.46 * Math.max(0.55, shadowScale), 0.24, 0.72);
 
     return (
-      <g transform={`translate(${cx},${noseY}) scale(${noseScale * 0.6})`} strokeLinecap="round" strokeLinejoin="round">
+      <g transform={`translate(${cx},${noseY}) scale(${noseScale * 0.62})`} strokeLinecap="round" strokeLinejoin="round">
         {n === 'ponto' && (
           <>
-            <ellipse cx={s * 1.2} cy="0.5" rx="3.2" ry="1.8" fill={shCol} opacity="0.45" />
-            <circle cx={-s * 0.8} cy="-1.2" r="1.4" fill={hiCol} opacity="0.72" />
-            <path d="M-2.2,0.5 Q0,1.8 2.2,0.5" fill="none" stroke={ink} strokeWidth={lineSw} opacity="0.75" />
+            <path d={`M0,-5 L${s * 3.2},1.2 L0,3.2 Z`} fill={shCol} opacity={shOp * 0.78} />
+            <path d={`M-2.2,0.8 Q0,2.6 2.2,0.8`} fill="none" stroke={noseInk} strokeWidth={lineSw * 1.05} />
+            <circle cx={-s * 0.9} cy="-1.4" r="1.2" fill={hiCol} opacity="0.68" />
           </>
         )}
         {n === 'traco' && (
           <>
-            <path d={`M0,-22 L${s * 3.8},-1 L0,2 Z`} fill={shCol} opacity="0.34" />
-            <path d={`M${-s * 0.5},-20 L${-s * 1},-2`} stroke={hiCol} strokeWidth="1.3" opacity="0.58" />
-            <path d={`M${s * 1.2},-4 Q${s * 2.5},0 0,1.6`} fill="none" stroke={ink} strokeWidth={lineSw} opacity="0.72" />
+            {/* Signature Maddel_art tapered vertical bridge + soft cel shadow + curved tip hook */}
+            <path d={`M${-s * 1.2},-24 L${s * 2.6},-1.8 C${s * 3.8},2.2 -1.2,4.4 -3.2,2.6 C-1.4,1.2 ${-s * 0.8},-9 ${-s * 1.2},-24 Z`} fill={shCol} opacity={shOp * 0.76} />
+            <path
+              d={`M${s * 0.8},-23.5 C${s * 1.6},-13 ${s * 2.4},-4.5 ${s * 2.1},0.2 C${s * 1.8},2.6 ${-s * 0.8},3.6 ${-s * 2.4},2.7`}
+              fill="none"
+              stroke={noseInk}
+              strokeWidth={lineSw * 1.18}
+            />
+            <path d={`M${s * 1.1},-15 C${s * 1.9},-8 ${s * 2.6},-2.2 ${s * 2.1},0.6`} fill="none" stroke={noseInk} strokeWidth={lineSw * 0.55} opacity="0.65" />
           </>
         )}
         {n === 'sombra' && (
           <>
-            <path d={`M0,-24 C${s * 1.5},-14 ${s * 5.2},-6 ${s * 6.2},0 C${s * 3},3.2 ${-s * 3},3.2 ${-s * 4.5},1 C${-s * 1.5},-1 0,-12 0,-24 Z`} fill={shCol} opacity="0.46" />
-            <path d={`M${-s * 1.2},-18 L${-s * 1.4},-4`} stroke={hiCol} strokeWidth="1.8" opacity="0.58" />
-            <ellipse cx={-s * 1} cy="-2.2" rx="2.4" ry="1.5" fill={hiCol} opacity="0.65" />
+            <path d={`M${s * 0.4},-24 C${s * 1.8},-13 ${s * 4.8},-5 ${s * 5.6},0.4 C${s * 2.6},3.8 ${-s * 2.2},3.8 ${-s * 4.2},1.2 C-1,-0.5 ${s * 0.2},-12 ${s * 0.4},-24 Z`} fill={shCol} opacity={shOp * 0.95} />
+            <path d={`M${s * 1.6},-16 Q${s * 3.6},-4 ${s * 4.2},0.8 Q0,3.2 ${-s * 2.8},1.4`} fill="none" stroke={noseInk} strokeWidth={lineSw * 0.92} opacity="0.88" />
+            <path d={`M${-s * 1.1},-19 L${-s * 1.2},-3`} stroke={hiCol} strokeWidth="1.5" opacity="0.58" />
           </>
         )}
         {n === 'botao' && (
           <>
-            <path d={`M${-s * 0.5},-18 L${s * 4.5},-3 C${s * 6},2 0,4.5 -5,1.8 C-4,-2 0,-8 ${-s * 0.5},-18 Z`} fill={shCol} opacity="0.32" />
-            <path d="M-6.2,1.2 C-3.2,4.6 3.2,4.6 6.2,1.2 C3.4,2.8 -3.4,2.8 -6.2,1.2 Z" fill={aoCol} opacity="0.4" />
-            <ellipse cx="-3.6" cy="1.2" rx="1.6" ry="0.85" fill={ink} opacity="0.62" />
-            <ellipse cx="3.6" cy="1.2" rx="1.6" ry="0.85" fill={ink} opacity="0.62" />
-            <ellipse cx={-s * 0.8} cy="-2.2" rx="2.6" ry="1.8" fill={hiCol} opacity="0.72" />
-            <path d="M-2.2,2.4 Q0,3.4 2.2,2.4" fill="none" stroke={ink} strokeWidth={lineSw * 0.9} opacity="0.58" />
+            <path d={`M${-s * 0.6},-16 L${s * 4.2},-2.5 C${s * 5.8},2.4 0,4.8 -4.8,1.8 C-3.6,-1.8 0,-8 ${-s * 0.6},-16 Z`} fill={shCol} opacity={shOp * 0.82} />
+            <path d="M-5.8,0.8 C-3.2,4.4 3.2,4.4 5.8,0.8" fill="none" stroke={noseInk} strokeWidth={lineSw * 1.05} />
+            <path d="M-4.6,0.4 Q-3.6,-1.6 -1.8,-1.2 M4.6,0.4 Q3.6,-1.6 1.8,-1.2" fill="none" stroke={noseInk} strokeWidth={lineSw * 0.72} opacity="0.72" />
+            <ellipse cx={-s * 0.8} cy="-2.2" rx="2.2" ry="1.4" fill={hiCol} opacity="0.7" />
           </>
         )}
         {n === 'suave' && (
           <>
-            <path d={`M${s * 0.4},-25 C${s * 2.2},-14 ${s * 4.8},-5 ${s * 6.5},0.5 C${s * 3.5},4.2 -3.5,4.2 -5.2,1.2 C-2,2.2 ${s * 2},1.2 ${s * 0.4},-25 Z`} fill={shCol} opacity="0.34" />
-            <path d={`M${-s * 1},-22 L${-s * 1.2},-4`} stroke={hiCol} strokeWidth="1.7" opacity="0.55" />
-            <ellipse cx={-s * 0.8} cy="-2.4" rx="2.3" ry="1.5" fill={hiCol} opacity="0.7" />
-            <path d="M-4.6,1.1 Q-3.2,2.2 -1.9,1.3 M1.9,1.3 Q3.2,2.2 4.6,1.1" fill="none" stroke={ink} strokeWidth={lineSw} opacity="0.68" />
+            <path d={`M${s * 0.4},-23 C${s * 2.0},-12 ${s * 4.4},-4 ${s * 5.8},0.6 C${s * 3.0},4.0 -3.0,4.0 -4.8,1.2 C-1.8,2.0 ${s * 1.8},0.8 ${s * 0.4},-23 Z`} fill={shCol} opacity={shOp * 0.82} />
+            <path d={`M${s * 1.4},-19 Q${s * 2.6},-6 ${s * 2.2},0.4 Q0,3.2 -2.8,1.4`} fill="none" stroke={noseInk} strokeWidth={lineSw * 0.96} />
+            <path d="M-5.2,0.8 Q-3.8,2.4 -2.2,1.6 M2.2,1.6 Q3.8,2.4 5.2,0.8" fill="none" stroke={noseInk} strokeWidth={lineSw * 0.88} />
           </>
         )}
         {n === 'fino' && (
           <>
-            <path d={`M${s * 0.3},-28 L${s * 4.2},-1.5 L${s * 5.2},1.5 C${s * 2},4 -2,4 -4,1.6 L0,0.4 Z`} fill={shCol} opacity="0.42" />
-            <path d={`M${-s * 0.8},-25 L${-s * 0.9},-3`} stroke={hiCol} strokeWidth="1.5" opacity="0.65" />
-            <path d={`M${s * 1.2},-24 L${s * 2.8},-4 Q${s * 3.8},0 0,2.8`} fill="none" stroke={ink} strokeWidth={lineSw * 0.92} opacity="0.58" />
+            <path d={`M${s * 0.2},-27 L${s * 3.8},-1.5 L${s * 4.4},1.8 C${s * 1.6},4.2 -1.6,4.2 -3.4,1.8 L0,0.2 Z`} fill={shCol} opacity={shOp * 0.9} />
+            <path d={`M${s * 1.0},-25 L${s * 2.6},-2.2 Q${s * 3.0},1.4 -1.6,2.8`} fill="none" stroke={noseInk} strokeWidth={lineSw * 1.05} />
+            <path d={`M${-s * 0.9},-23 L${-s * 1.0},-3`} stroke={hiCol} strokeWidth="1.4" opacity="0.62" />
           </>
         )}
         {n === 'curvo' && (
           <>
-            <path d={`M${s * 0.5},-23 C${s * 2},-12 ${s * 5.2},-6 ${s * 6.8},-1.2 C${s * 4},3.2 -4,3.2 -5.6,0.2 Z`} fill={shCol} opacity="0.38" />
-            <path d="M-5.5,0.6 Q0,3.8 5.5,0.6 Q0,1.6 -5.5,0.6 Z" fill={aoCol} opacity="0.42" />
-            <ellipse cx="-3.6" cy="0.6" rx="1.6" ry="0.9" fill={ink} opacity="0.65" />
-            <ellipse cx="3.6" cy="0.6" rx="1.6" ry="0.9" fill={ink} opacity="0.65" />
+            <path d={`M${s * 0.4},-22 C${s * 1.8},-11 ${s * 4.8},-5 ${s * 6.0},-0.8 C${s * 3.4},3.2 -3.4,3.2 -5.0,0.4 Z`} fill={shCol} opacity={shOp * 0.85} />
+            <path d={`M${s * 1.2},-20 Q${s * 2.2},-8 ${s * 4.4},-1.6 C${s * 4.8},1.6 0,3.8 -3.6,1.8`} fill="none" stroke={noseInk} strokeWidth={lineSw * 1.05} />
+            <path d="M-4.6,0.4 Q-3.4,1.8 -2.0,1.2" fill="none" stroke={noseInk} strokeWidth={lineSw * 0.85} />
           </>
         )}
         {n === 'aquilino' && (
           <>
-            <path d={`M${s * 0.2},-28 C${s * 3.8},-19 ${s * 4.5},-11 ${s * 6.4},-1 L0,5.2 L-5,1.2 C-2,0 ${s * 0.2},-14 ${s * 0.2},-28 Z`} fill={shCol} opacity="0.48" />
-            <path d={`M${s * 1.2},-25 Q${s * 4.2},-16 ${s * 3.4},-4 L${s * 1.2},3.2 Q0,4.5 ${-s * 2.2},2.4`} fill="none" stroke={ink} strokeWidth={lineSw} opacity="0.72" />
+            <path d={`M${s * 0.2},-27 C${s * 3.8},-18 ${s * 4.2},-10 ${s * 6.0},-0.8 L0,4.8 L-4.5,1.2 C-1.8,0 ${s * 0.2},-13 ${s * 0.2},-27 Z`} fill={shCol} opacity={shOp * 0.95} />
+            <path d={`M${s * 1.0},-25 C${s * 4.2},-16 ${s * 4.0},-7 ${s * 2.8},-1.2 C${s * 2.2},2.2 0,4.2 ${-s * 2.8},2.2`} fill="none" stroke={noseInk} strokeWidth={lineSw * 1.08} />
+            <path d={`M${-s * 3.4},1.2 Q${-s * 4.6},-0.4 ${-s * 2.6},-1.2`} fill="none" stroke={noseInk} strokeWidth={lineSw * 0.78} />
           </>
         )}
         {n === 'romano' && (
           <>
-            <path d={`M${s * 0.6},-29 L${s * 6.2},-12 L${s * 7.8},0.5 C${s * 4.2},4.8 -4.2,4.8 -7.2,1.2 C-3.2,2.2 ${s * 1.2},-10 ${s * 0.6},-29 Z`} fill={shCol} opacity="0.48" />
-            <path d="M-7.5,0.6 C-3.8,4.6 3.8,4.6 7.5,0.6 C3.6,2.8 -3.6,2.8 -7.5,0.6 Z" fill={aoCol} opacity="0.4" />
-            <ellipse cx="-4.3" cy="1.1" rx="1.9" ry="0.88" fill={ink} opacity="0.68" />
-            <ellipse cx="4.3" cy="1.1" rx="1.9" ry="0.88" fill={ink} opacity="0.68" />
+            <path d={`M${s * 0.6},-28 L${s * 5.6},-12 L${s * 7.2},0.5 C${s * 3.8},4.6 -3.8,4.6 -6.6,1.2 C-2.8,2.0 ${s * 1.2},-10 ${s * 0.6},-28 Z`} fill={shCol} opacity={shOp * 0.94} />
+            <path d={`M${s * 1.2},-25 L${s * 3.8},-11 L${s * 4.4},-0.4 Q0,4.4 -4.6,1.6`} fill="none" stroke={noseInk} strokeWidth={lineSw * 1.08} />
+            <path d="M-6.4,0.6 Q-4.6,2.2 -3.0,1.4 M3.0,1.4 Q4.6,2.2 6.4,0.6" fill="none" stroke={noseInk} strokeWidth={lineSw * 0.88} />
           </>
         )}
         {n === 'largo' && (
           <>
-            <path d={`M${s * 1.2},-24 C${s * 3.8},-13 ${s * 7.8},-5 ${s * 10.2},0.5 C${s * 5.2},5.0 -5.2,5.0 -9.6,0.8 C-4,2.8 ${s * 1.2},-8 ${s * 1.2},-24 Z`} fill={shCol} opacity="0.42" />
-            <path d="M-10.2,0.6 C-5.4,5.4 5.4,5.4 10.2,0.6 C5.2,3.4 -5.2,3.4 -10.2,0.6 Z" fill={aoCol} opacity="0.44" />
-            <ellipse cx="-5.5" cy="1.2" rx="2.4" ry="1.0" fill={ink} opacity="0.7" />
-            <ellipse cx="5.5" cy="1.2" rx="2.4" ry="1.0" fill={ink} opacity="0.7" />
+            <path d={`M${s * 1.0},-23 C${s * 3.4},-12 ${s * 7.2},-4 ${s * 9.2},0.6 C${s * 4.8},4.8 -4.8,4.8 -8.8,0.8 C-3.6,2.6 ${s * 1.0},-8 ${s * 1.0},-23 Z`} fill={shCol} opacity={shOp * 0.88} />
+            <path d={`M${s * 1.6},-20 Q${s * 3.2},-8 ${s * 4.8},-0.6`} fill="none" stroke={noseInk} strokeWidth={lineSw * 0.9} opacity="0.78" />
+            <path d="M-8.8,0.4 C-6.4,-2.2 -4.0,-1.8 -2.8,0.2 M8.8,0.4 C6.4,-2.2 4.0,-1.8 2.8,0.2" fill="none" stroke={noseInk} strokeWidth={lineSw * 0.95} />
+            <path d="M-6.8,1.8 Q0,4.6 6.8,1.8" fill="none" stroke={noseInk} strokeWidth={lineSw * 1.05} />
           </>
         )}
         {n === 'classico' && (
           <>
             <path
-              d={`M${s * 0.4},-26 C${s * 2.4},-14 ${s * 5.4},-5 ${s * 7.2},0.6 C${s * 3.8},4.2 -3.8,4.2 -6.2,1.2 C-2.4,2.5 ${s * 2.0},0.8 ${s * 0.4},-26 Z`}
+              d={`M${s * 0.4},-25 C${s * 2.2},-13 ${s * 4.8},-4 ${s * 6.4},0.6 C${s * 3.4},4.0 -3.4,4.0 -5.6,1.0 C-2.2,2.2 ${s * 1.8},0.6 ${s * 0.4},-25 Z`}
               fill={shCol}
-              opacity={clamp(0.38 * shadowScale, 0, 0.88)}
+              opacity={shOp * 0.88}
             />
-            <path
-              d="M-6.2,1.0 C-3.0,4.2 3.0,4.2 6.2,1.0 C2.9,2.5 -2.9,2.5 -6.2,1.0 Z"
-              fill={aoCol}
-              opacity="0.42"
-            />
-            <path d={`M${-s * 1.0},-23 L${-s * 1.2},-4`} stroke={hiCol} strokeWidth="1.8" opacity="0.58" />
-            <ellipse cx={-s * 0.8} cy="-2.2" rx="2.4" ry="1.5" fill={hiCol} opacity="0.76" />
-            <ellipse cx="-3.8" cy="1.1" rx="1.75" ry="0.82" fill={ink} opacity="0.68" />
-            <ellipse cx="3.8" cy="1.1" rx="1.75" ry="0.82" fill={ink} opacity="0.68" />
+            <path d={`M${s * 1.0},-23 C${s * 1.8},-12 ${s * 2.8},-4 ${s * 2.4},0.4 Q0,3.6 -3.2,1.6`} fill="none" stroke={noseInk} strokeWidth={lineSw * 1.08} />
+            <path d="M-5.4,0.8 Q-4.0,2.2 -2.6,1.4 M2.6,1.4 Q4.0,2.2 5.4,0.8" fill="none" stroke={noseInk} strokeWidth={lineSw * 0.88} />
+            <path d={`M${-s * 1.0},-21 L${-s * 1.1},-3`} stroke={hiCol} strokeWidth="1.4" opacity="0.58" />
           </>
         )}
         {n === 'anime_sombra' && (
           <>
-            <polygon points={`0,-10 ${s * 4.5},1 0,3.2`} fill={shCol} opacity="0.6" />
-            <path d={`M${s * 1.6},-5 L${s * 3.4},1 L0,2.2`} fill="none" stroke={ink} strokeWidth={lineSw * 0.85} opacity="0.72" />
+            <polygon points={`${-s * 0.4},-12 ${s * 4.4},0.8 0,3.4`} fill={shCol} opacity={shOp} />
+            <path d={`M${s * 1.4},-8 L${s * 3.6},0.8 L-0.8,2.6`} fill="none" stroke={noseInk} strokeWidth={lineSw * 1.02} />
           </>
         )}
         {n === 'gacha_min' && (
-          <path d={`M${-s * 1.2},-2 L${s * 1.8},1 L0,2.2`} fill="none" stroke={ink} strokeWidth={lineSw * 0.9} opacity="0.78" />
+          <>
+            <path d={`M${-s * 0.8},-3 L${s * 1.6},0.8 L0,2.2`} fill={shCol} opacity={shOp * 0.72} />
+            <path d={`M${-s * 0.8},-3.2 L${s * 1.8},0.8 L-0.8,2.2`} fill="none" stroke={noseInk} strokeWidth={lineSw * 1.05} />
+          </>
         )}
         {n === 'sculpt_largo' && (
           <>
-            <path d={`M${s * 1.0},-26 L${s * 9.2},0.4 C${s * 4.8},4.8 -4.8,4.8 -8.8,0.8 L-2,-24 Z`} fill={shCol} opacity="0.44" />
-            <ellipse cx="-5.2" cy="1.1" rx="2.3" ry="0.95" fill={ink} opacity="0.68" />
-            <ellipse cx="5.2" cy="1.1" rx="2.3" ry="0.95" fill={ink} opacity="0.68" />
-            <ellipse cx="0" cy="-2.2" rx="2.8" ry="1.6" fill={hiCol} opacity="0.65" />
+            <path d={`M${s * 1.0},-25 L${s * 8.4},0.4 C${s * 4.4},4.6 -4.4,4.6 -8.0,0.8 L-1.6,-23 Z`} fill={shCol} opacity={shOp * 0.92} />
+            <path d={`M${s * 1.4},-22 L${s * 3.4},-4 L${s * 4.2},0.8`} fill="none" stroke={noseInk} strokeWidth={lineSw * 0.95} opacity="0.82" />
+            <path d="M-7.8,0.6 C-5.4,3.8 5.4,3.8 7.8,0.6" fill="none" stroke={noseInk} strokeWidth={lineSw * 1.05} />
+            <path d="M-8.0,0.4 Q-5.8,-2.0 -3.8,-0.6 M8.0,0.4 Q5.8,-2.0 3.8,-0.6" fill="none" stroke={noseInk} strokeWidth={lineSw * 0.82} />
           </>
         )}
         {n === 'pontudo' && (
           <>
-            <path d={`M0,-24 L${s * 5.8},-0.5 L0,3.8 Z`} fill={shCol} opacity="0.48" />
-            <path d={`M${s * 0.8},-22 L${s * 5.2},-0.5 L-1.2,2.8`} fill="none" stroke={ink} strokeWidth={lineSw * 0.95} opacity="0.76" />
+            <path d={`M0,-24 L${s * 5.6},-0.4 L0,3.6 Z`} fill={shCol} opacity={shOp * 0.95} />
+            <path d={`M${s * 0.6},-22.5 L${s * 5.2},-0.4 L-1.6,2.8`} fill="none" stroke={noseInk} strokeWidth={lineSw * 1.1} />
           </>
         )}
       </g>
@@ -2257,19 +2226,23 @@ export function AvatarSvg({
     );
   };
 
-  // --- Sculpted Lips & Mouths ---
+  // --- Sculpted Lips & Minimal Ink Mouths ---
   const renderMouth = () => {
     const m = c.mouth;
     const isStrongLip = m === 'batom' || m === 'sereno_labios';
-    const upperOp = isStrongLip ? 0.94 : clamp(0.45 + lipIntensity * 0.5, 0.35, 0.94);
-    const lowerOp = isStrongLip ? 0.88 : clamp(0.38 + lipIntensity * 0.48, 0.28, 0.88);
-    const glossOp = isStrongLip ? 0.72 : clamp(0.22 + lipIntensity * 0.42, 0.16, 0.65);
+    const hasTintedLips = isStrongLip || lipIntensity > 0.22;
+    const upperOp = isStrongLip ? 0.94 : hasTintedLips ? clamp(lipIntensity * 0.92, 0.16, 0.92) : 0;
+    const lowerOp = isStrongLip ? 0.88 : hasTintedLips ? clamp(lipIntensity * 0.86, 0.14, 0.86) : 0;
+    const glossOp = isStrongLip ? 0.65 : hasTintedLips && lipIntensity > 0.42 ? clamp((lipIntensity - 0.35) * 0.72, 0, 0.55) : 0;
 
     const underShadow = (w: number, y = 7.4) => (
       <path
-        d={`M${-w},${y} Q0,${y + 2.8} ${w},${y} Q0,${y + 0.9} ${-w},${y} Z`}
-        fill={skin.deepAO}
-        opacity="0.34"
+        d={`M${-w},${y} Q0,${y + 2.2} ${w},${y}`}
+        fill="none"
+        stroke={skin.subsurface}
+        strokeWidth="1.25"
+        strokeLinecap="round"
+        opacity={hasTintedLips ? 0.65 : 0.48}
       />
     );
 
@@ -2283,34 +2256,38 @@ export function AvatarSvg({
       lH: number
     ) => (
       <g>
-        {underShadow((rx - lx) * 0.28, midY + lH + 2.2)}
-        <path
-          d={`M${lx},${ly} C${lx * 0.48},${midY - uH * 1.15} ${lx * 0.16},${midY - uH * 1.05} 0,${midY - uH * 0.65} C${rx * 0.16},${midY - uH * 1.05} ${rx * 0.48},${midY - uH * 1.15} ${rx},${ry} Q0,${midY + 0.8} ${lx},${ly} Z`}
-          fill={lipUpper}
-          opacity={upperOp}
-        />
-        <path
-          d={`M${lx * 0.86},${ly + 0.4} Q0,${midY + 0.8} ${rx * 0.86},${ry + 0.4} C${rx * 0.48},${midY + lH * 1.1} ${lx * 0.48},${midY + lH * 1.1} ${lx * 0.86},${ly + 0.4} Z`}
-          fill={lipLower}
-          opacity={lowerOp}
-        />
-        <ellipse
-          cx={light.x < 0 ? -2.2 : light.x > 0 ? 2.2 : 0}
-          cy={midY + lH * 0.56}
-          rx={Math.max(2.6, (rx - lx) * 0.14)}
-          ry={Math.max(0.85, lH * 0.24)}
-          fill={lipGloss}
-          opacity={glossOp}
-        />
+        {underShadow((rx - lx) * 0.22, midY + lH + 1.8)}
+        {upperOp > 0.01 && (
+          <path
+            d={`M${lx},${ly} C${lx * 0.48},${midY - uH * 1.15} ${lx * 0.16},${midY - uH * 1.05} 0,${midY - uH * 0.65} C${rx * 0.16},${midY - uH * 1.05} ${rx * 0.48},${midY - uH * 1.15} ${rx},${ry} Q0,${midY + 0.8} ${lx},${ly} Z`}
+            fill={lipUpper}
+            opacity={upperOp}
+          />
+        )}
+        {lowerOp > 0.01 && (
+          <path
+            d={`M${lx * 0.86},${ly + 0.4} Q0,${midY + 0.8} ${rx * 0.86},${ry + 0.4} C${rx * 0.48},${midY + lH * 1.1} ${lx * 0.48},${midY + lH * 1.1} ${lx * 0.86},${ly + 0.4} Z`}
+            fill={lipLower}
+            opacity={lowerOp}
+          />
+        )}
+        {glossOp > 0.01 && (
+          <ellipse
+            cx={light.x < 0 ? -2.2 : light.x > 0 ? 2.2 : 0}
+            cy={midY + lH * 0.56}
+            rx={Math.max(2.6, (rx - lx) * 0.14)}
+            ry={Math.max(0.85, lH * 0.24)}
+            fill={lipGloss}
+            opacity={glossOp}
+          />
+        )}
         <path
           d={`M${lx},${ly} Q${lx * 0.35},${midY + 0.5} 0,${midY + 0.9} Q${rx * 0.35},${midY + 0.5} ${rx},${ry}`}
           fill="none"
-          stroke={lipLine}
-          strokeWidth={Math.max(0.95, sw * 0.72)}
+          stroke={hasTintedLips ? lipLine : skin.ink}
+          strokeWidth={Math.max(1.15, sw * 0.82)}
           strokeLinecap="round"
         />
-        <circle cx={lx} cy={ly} r="1.05" fill={lipLine} opacity="0.72" />
-        <circle cx={rx} cy={ry} r="1.05" fill={lipLine} opacity="0.72" />
       </g>
     );
 
@@ -2713,7 +2690,7 @@ export function AvatarSvg({
     }
   };
 
-  const camCy = 144;
+  const camCy = 112;
 
   // Camera + pose transform chain
   const cameraTransform = [
@@ -2882,16 +2859,16 @@ export function AvatarSvg({
     const op = clamp(layer.opacity ?? 1, 0.05, 1);
     return (
       <g
-        transform={`translate(${cx}, ${144 + dy}) scale(${sc}) translate(${-cx}, -144)`}
+        transform={`translate(${cx}, ${112 + dy}) scale(${sc}) translate(${-cx}, -112)`}
         opacity={op}
         pointerEvents="none"
       >
         <image
           href={layer.dataUrl}
-          x={32}
-          y={16}
-          width={256}
-          height={256}
+          x={72}
+          y={24}
+          width={176}
+          height={176}
           preserveAspectRatio="xMidYMid meet"
           filter={`url(#tintLayer_${uid}_${slot})`}
         />
@@ -2919,8 +2896,19 @@ export function AvatarSvg({
           <stop offset="100%" stopColor="#040509" stopOpacity="0.82" />
         </radialGradient>
 
+        <radialGradient id={`blushRadial_${uid}`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor={c.blushColor || '#EA8C6B'} stopOpacity="0.68" />
+          <stop offset="58%" stopColor={c.blushColor || '#EA8C6B'} stopOpacity="0.28" />
+          <stop offset="100%" stopColor={c.blushColor || '#EA8C6B'} stopOpacity="0" />
+        </radialGradient>
+
         <filter id={`softBlur_${uid}`} x="-25%" y="-25%" width="150%" height="150%">
           <feGaussianBlur stdDeviation="6.5" />
+        </filter>
+
+        <filter id={`inkBrush_${uid}`} x="-4%" y="-4%" width="108%" height="108%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="2" seed="3" result="noise" />
+          <feDisplacementMap in="SourceGraphic" in2="noise" scale="0.65" xChannelSelector="R" yChannelSelector="G" />
         </filter>
 
         <linearGradient
@@ -2983,7 +2971,7 @@ export function AvatarSvg({
           <rect x="200" y="-120" width="300" height="700" />
         </clipPath>
         <clipPath id={`clipCircle_${uid}`}>
-          <circle cx="160" cy="144" r="118" />
+          <circle cx="160" cy="112" r="81" />
         </clipPath>
 
         {customSlots.map((slot) => {
@@ -3008,21 +2996,25 @@ export function AvatarSvg({
 
       <g clipPath={isCircleFrame ? `url(#clipCircle_${uid})` : undefined}>
         {/* 1. Atmospheric backdrop */}
-        {!hidden.backdrop && renderBackdrop(accCtx, transparent)}
+        {!hidden.backdrop && (
+          <g data-export-part="backdrop" data-export-backdrop="true">
+            {renderBackdrop(accCtx, transparent)}
+          </g>
+        )}
         {renderCustomPicrewLayer('fundo')}
 
         {/* 2. Character camera & pose root */}
         <g transform={cameraTransform}>
           <g transform={poseMeta.body || undefined}>
             {/* Back accessories & bust-framed hybrid shoulder wings/plumes/flames */}
-            <g transform={xfAccessories}>
+            <g data-export-part="back_accessory" transform={xfAccessories}>
               {!hidden.back_accessory && renderBackAccessory(outfitCtx)}
               {!hidden.hybrid_wings && renderHybridShoulderWings(hybridCtx)}
             </g>
 
             {/* Back hair mass (Layer 1: Traseiro) */}
             {!hidden.hair_back && (
-              <g transform={headTransform}>
+              <g data-export-part="hair_back" transform={headTransform}>
                 <g transform={scHair}>
                   <g transform={xfHair}>
                     <g transform={scHairBack}>
@@ -3039,35 +3031,16 @@ export function AvatarSvg({
             {!hidden.body && (
               <g transform={bodyScaleTransform}>
                 {renderBodyAndOutfit(outfitCtx)}
-                {/* Crisp cel-shading cast shadow under chin, subtle clavicle accents & garment folds */}
+                {/* Subtle jaw rim occlusion (primary soft neck shadow & clavicles are drawn inside renderBodyAndOutfit) */}
                 <g pointerEvents="none">
                   <path
-                    d={`M146,${AVATAR_ANCHORS.neckTopY + 1} Q160,${chinBottomY + 13} 174,${AVATAR_ANCHORS.neckTopY + 1} C173,${AVATAR_ANCHORS.neckTopY + 11.5} 167,${AVATAR_ANCHORS.neckTopY + 16} 160,${AVATAR_ANCHORS.neckTopY + 17.5} C153,${AVATAR_ANCHORS.neckTopY + 16} 147,${AVATAR_ANCHORS.neckTopY + 11.5} 146,${AVATAR_ANCHORS.neckTopY + 1} Z`}
-                    fill={skin.deepShade}
-                    opacity={clamp(0.42 * shadowScale, 0, 0.92)}
+                    data-export-part="body_skin"
+                    d={`M147,${AVATAR_ANCHORS.neckTopY + 1} Q${cx},${chinBottomY + 5} 173,${AVATAR_ANCHORS.neckTopY + 1} C171,${AVATAR_ANCHORS.neckTopY + 6} 166,${AVATAR_ANCHORS.neckTopY + 8.5} 160,${AVATAR_ANCHORS.neckTopY + 9.5} C154,${AVATAR_ANCHORS.neckTopY + 8.5} 149,${AVATAR_ANCHORS.neckTopY + 6} 147,${AVATAR_ANCHORS.neckTopY + 1} Z`}
+                    fill={skin.midShade}
+                    opacity={clamp(0.24 * shadowScale, 0, 0.48)}
                   />
-                  {/* Subtle anatomical clavicle strokes & collarbone highlight */}
-                  <path
-                    d="M140,175 Q150,178.5 156,177.2 M180,175 Q170,178.5 164,177.2"
-                    fill="none"
-                    stroke={skin.ink}
-                    strokeWidth={sw === 0 ? 0 : Math.max(0.6, sw * 0.48)}
-                    strokeLinecap="round"
-                    opacity="0.46"
-                  />
-                  {!hidden.outfit && c.outfit !== 'nenhum' && (
-                    <path
-                      d="M128,204 Q138,216 134,234 M192,204 Q182,216 186,234"
-                      fill="none"
-                      stroke={outfit.deep}
-                      strokeWidth={sw === 0 ? 0 : Math.max(0.8, sw * 0.72)}
-                      strokeLinecap="round"
-                      opacity={clamp(0.32 * shadowScale, 0, 0.75)}
-                    />
-                  )}
                 </g>
                 {renderCustomPicrewLayer('corpo')}
-                {renderCustomPicrewLayer('roupa')}
                 {/* Independent Left & Right Shoulder/Neck Contour Lines */}
                 {sculptInteractive?.enabled && (
                   <g
@@ -3086,12 +3059,12 @@ export function AvatarSvg({
               {/* Independent Left & Right Side Ears, extra hybrid ears & earrings */}
               <g transform={scEars}>
                 {!hidden.ears && (
-                  <>
+                  <g data-export-part="ears">
                     <g transform={scEarLeft}>
                       {renderSideEars('left')}
                       {renderContourHit(
                         'ear_left',
-                        'M125,100 C118,98 114,107 116,116 C118,123 123,125 127,122',
+                        'M125.5,94 C118.5,92 114.5,101 116.5,110 C118.5,117 123.5,119 127.5,116',
                         11
                       )}
                     </g>
@@ -3099,15 +3072,17 @@ export function AvatarSvg({
                       {renderSideEars('right')}
                       {renderContourHit(
                         'ear_right',
-                        'M195,100 C202,98 206,107 204,116 C202,123 197,125 193,122',
+                        'M194.5,94 C201.5,92 205.5,101 203.5,110 C201.5,117 196.5,119 192.5,116',
                         11
                       )}
                     </g>
-                  </>
+                  </g>
                 )}
-                {!hidden.hybrid_ears && renderHybridExtraEars(hybridCtx)}
+                {!hidden.hybrid_ears && (
+                  <g data-export-part="ears">{renderHybridExtraEars(hybridCtx)}</g>
+                )}
                 {!hidden.earrings && (
-                  <g transform={fineAccXf}>
+                  <g data-export-part="earrings" transform={fineAccXf}>
                     <g transform={xfAccessories}>
                       <g transform={HEAD_SUBMODULE_XF}>{renderEarrings(headAccCtx)}</g>
                     </g>
@@ -3118,7 +3093,7 @@ export function AvatarSvg({
               {/* Sculpted head base + face details */}
               <g transform={scFace}>
                 {!hidden.face && (
-                  <>
+                  <g data-export-part="head_base">
                     <path
                       d={facePath}
                       fill={skin.base}
@@ -3128,13 +3103,17 @@ export function AvatarSvg({
                       strokeLinejoin="round"
                     />
                     {renderFaceShading()}
-                  </>
+                  </g>
                 )}
-                {!hidden.age_detail && renderAgeDetails()}
-                {!hidden.makeup && renderMakeup()}
-                {!hidden.face_mark && renderFaceMarks()}
-                {!hidden.face_detail && renderFaceDetails()}
-                {!hidden.hybrid_marks && renderHybridMarks(hybridCtx)}
+                {!hidden.age_detail && (
+                  <g data-export-part="head_base">{renderAgeDetails()}</g>
+                )}
+                <g data-export-part="face_marks">
+                  {!hidden.makeup && renderMakeup()}
+                  {!hidden.face_mark && renderFaceMarks()}
+                  {!hidden.face_detail && renderFaceDetails()}
+                  {!hidden.hybrid_marks && renderHybridMarks(hybridCtx)}
+                </g>
                 {/* Independent Per-Line Face Contour Hit Paths (plus full-face area in move/rotate modes) */}
                 {!hidden.face && sculptInteractive?.enabled && (
                   <g data-sculpt-ui="true">
@@ -3161,7 +3140,7 @@ export function AvatarSvg({
 
               {/* Independent Left & Right Eyes */}
               {!hidden.eyes && (
-                <g transform={scEyes}>
+                <g data-export-part="eyes" transform={scEyes}>
                   <g transform={xfEyes}>
                     <g transform={scEyeLeft}>
                       {renderEye('left')}
@@ -3187,7 +3166,7 @@ export function AvatarSvg({
 
               {/* Independent Left & Right Eyebrows */}
               {!hidden.eyebrows && (
-                <g transform={scBrows}>
+                <g data-export-part="eyebrows" transform={scBrows}>
                   <g transform={scBrowLeft}>
                     {renderEyebrows('left')}
                     {(() => {
@@ -3209,7 +3188,7 @@ export function AvatarSvg({
 
               {/* 3D-plane nose */}
               {!hidden.nose && (
-                <g transform={scNose}>
+                <g data-export-part="nose" transform={scNose}>
                   {renderNose()}
                   {(() => {
                     const nh = 9 * noseScale;
@@ -3222,13 +3201,13 @@ export function AvatarSvg({
 
               {/* Facial hair */}
               {!hidden.facial_hair && (
-                <g transform={scFace}>
+                <g data-export-part="facial_hair" transform={scFace}>
                   {renderFacialHair()}
                 </g>
               )}
 
               {/* Sculpted lips, mouth & combinable hybrid fangs */}
-              <g transform={scMouth}>
+              <g data-export-part="mouth" transform={scMouth}>
                 <g transform={xfMouth}>
                   {!hidden.mouth && renderMouth()}
                   {!hidden.hybrid_fangs && renderHybridFangs(c, mouthY, mouthScale * 0.58, mouthTilt, lipLine)}
@@ -3242,7 +3221,7 @@ export function AvatarSvg({
 
               {/* Face-framing side hair (Layer 2: Mechas Laterais) */}
               {!hidden.hair_side && (
-                <g transform={scHair}>
+                <g data-export-part="hair_side" transform={scHair}>
                   <g transform={xfHair}>
                     <g transform={scHairSide}>
                       <g transform={xfHairSide} {...hairLayerInteractiveProps('hair_side', c.hairSide !== 'nenhum')}>
@@ -3255,7 +3234,7 @@ export function AvatarSvg({
 
               {/* Glasses / visor / eyepatch / mask */}
               {!hidden.glasses && (
-                <g transform={fineAccXf}>
+                <g data-export-part="glasses" transform={fineAccXf}>
                   <g transform={xfGlasses}>
                     <g transform={HEAD_SUBMODULE_XF}>{renderGlasses(headAccCtx)}</g>
                   </g>
@@ -3264,7 +3243,7 @@ export function AvatarSvg({
 
               {/* Front hair & crown shine (Layer 3: Franja) */}
               {!hidden.hair_front && (
-                <g transform={scHair}>
+                <g data-export-part="hair_front" transform={scHair}>
                   <g transform={xfHair}>
                     <g transform={scHairFront}>
                       <g transform={xfHairFront} {...hairLayerInteractiveProps('hair_front', c.hairFront !== 'nenhum')}>
@@ -3277,7 +3256,7 @@ export function AvatarSvg({
 
               {/* Layer 4: Top / Buns / Puffs / Ahoge */}
               {!hidden.hair_top && (
-                <g transform={scHair}>
+                <g data-export-part="hair_top" transform={scHair}>
                   <g transform={xfHair}>
                     <g transform={scHairTop}>
                       <g
@@ -3296,7 +3275,7 @@ export function AvatarSvg({
 
               {/* Crown-mounted animal ears */}
               {!hidden.ears && (
-                <g transform={scEars}>
+                <g data-export-part="ears" transform={scEars}>
                   <g transform={HEAD_SUBMODULE_XF}>{renderAnimalEars(hairCtx)}</g>
                 </g>
               )}
@@ -3306,14 +3285,14 @@ export function AvatarSvg({
 
               {/* Combinable hybrid horns, antlers, astral halo & crowns */}
               {!hidden.hybrid_horns && (
-                <g transform={fineAccXf}>
+                <g data-export-part="hybrid_horns" transform={fineAccXf}>
                   <g transform={xfAccessories}>{renderHybridHorns(hybridCtx)}</g>
                 </g>
               )}
 
               {/* Headgear */}
               {!hidden.headgear && (
-                <g transform={fineAccXf}>
+                <g data-export-part="headgear" transform={fineAccXf}>
                   <g transform={xfHeadgear}>
                     <g transform={HEAD_SUBMODULE_XF}>{renderHeadgear(headAccCtx)}</g>
                   </g>
@@ -3322,22 +3301,19 @@ export function AvatarSvg({
 
               {renderCustomPicrewLayer('acessorios')}
             </g>
-
-            {/* Foreground hand props / held weapons anchored to right hand */}
-            {!hidden.hand_prop && (
-              <g transform={bodyScaleTransform}>
-                <g transform={xfAccessories}>{renderHandProp(outfitCtx)}</g>
-              </g>
-            )}
           </g>
         </g>
 
         {/* 3. Foreground atmospheric effects */}
-        {!hidden.effect && renderEffect(accCtx)}
+        {!hidden.effect && (
+          <g data-export-part="effect">{renderEffect(accCtx)}</g>
+        )}
       </g>
 
       {/* 4. Frames, nameplate & speech bubble */}
-      {!hidden.frame && renderFrameAndText(accCtx)}
+      {!hidden.frame && (
+        <g data-export-part="frame">{renderFrameAndText(accCtx)}</g>
+      )}
     </svg>
   );
 }

@@ -13,8 +13,6 @@ import {
   Copy,
   Crosshair,
   Download,
-  Eye,
-  EyeOff,
   Film,
   FlipHorizontal2,
   Grid2x2,
@@ -58,7 +56,6 @@ import {
   areDeformsClose,
   computeHeadFacialLandmarks,
   computePelvisYForDeform,
-  DEFAULT_MANNEQUIN_COLOR,
   DEFAULT_MANNEQUIN_DEFORM,
   DEFORM_ZONE_LABELS,
   deformToLegacyMass,
@@ -68,11 +65,6 @@ import {
   resolveMannequinDeform,
   type DeformZoneId,
 } from '../../utils/mannequinDeform';
-import {
-  makeAnatomicalLoft,
-  makeSculptedFootGeo,
-  makeSculptedHumanHeadGeo,
-} from '../../utils/mannequinSculptGeometry';
 import {
   ANIMATION_PRESETS_3D,
   bakeProceduralPresetToKeyframes,
@@ -86,6 +78,7 @@ import {
 import { generateId } from '../../utils/vaultLogic';
 import { AccessibleTooltip, CollapsibleInspectorPanel } from '../ui';
 import { downloadImageAsWebp } from '../../utils/mediaConvert';
+import { MobileCompactToggleButton } from './MobileCompactToggleButton';
 
 interface Visual3DViewProps {
   sceneData: Scene3DData;
@@ -309,28 +302,6 @@ function createLightSourceIndicator(): {
   const rayLine = new THREE.Line(rayGeo, rayMat);
   group.add(rayLine);
 
-  // Vertical elevation drop line to studio floor so 3D azimuth angle is immediately legible
-  const dropPositions = new Float32Array([0, 2, 2, 0, 0.01, 2]);
-  const dropGeo = new THREE.BufferGeometry();
-  dropGeo.setAttribute('position', new THREE.BufferAttribute(dropPositions, 3));
-  const dropMat = new THREE.LineBasicMaterial({
-    color: '#94A3B8',
-    transparent: true,
-    opacity: 0.32,
-  });
-  const dropLine = new THREE.Line(dropGeo, dropMat);
-  group.add(dropLine);
-
-  const floorMarkerMat = new THREE.MeshBasicMaterial({
-    color: '#FDE68A',
-    transparent: true,
-    opacity: 0.5,
-    side: THREE.DoubleSide,
-  });
-  const floorMarker = new THREE.Mesh(new THREE.RingGeometry(0.055, 0.085, 20), floorMarkerMat);
-  floorMarker.rotation.x = -Math.PI / 2;
-  group.add(floorMarker);
-
   const target = new THREE.Vector3(0, 1.12, 0);
   const pos = new THREE.Vector3();
   const dir = new THREE.Vector3();
@@ -361,20 +332,12 @@ function createLightSourceIndicator(): {
     rayAttr.setXYZ(1, endPt.x, endPt.y, endPt.z);
     rayAttr.needsUpdate = true;
 
-    const dropAttr = dropGeo.getAttribute('position') as THREE.BufferAttribute;
-    dropAttr.setXYZ(0, pos.x, pos.y - 0.1, pos.z);
-    dropAttr.setXYZ(1, pos.x, 0.01, pos.z);
-    dropAttr.needsUpdate = true;
-
-    floorMarker.position.set(pos.x, 0.008, pos.z);
-
     const col = new THREE.Color(kelvinToHex(kelvin));
     coreMat.color.copy(col);
     glowMat.color.copy(col);
     haloMat.color.copy(col);
     coneMat.color.copy(col);
     rayMat.color.copy(col);
-    floorMarkerMat.color.copy(col);
   };
 
   return { group, update };
@@ -451,43 +414,32 @@ function getClayBumpTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-let cachedContactShadowTexture: THREE.CanvasTexture | null = null;
-function getContactShadowTexture(): THREE.CanvasTexture {
-  if (cachedContactShadowTexture) return cachedContactShadowTexture;
-  const size = 256;
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const ctx = c.getContext('2d');
-  if (ctx) {
-    const g = ctx.createRadialGradient(size / 2, size / 2, 10, size / 2, size / 2, size / 2);
-    g.addColorStop(0, 'rgba(0, 0, 0, 0.72)');
-    g.addColorStop(0.38, 'rgba(0, 0, 0, 0.36)');
-    g.addColorStop(0.72, 'rgba(0, 0, 0, 0.10)');
-    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, size, size);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  cachedContactShadowTexture = tex;
-  return tex;
-}
-
 function disposeSharedTextures() {
   if (cachedClayBumpTexture) {
     cachedClayBumpTexture.dispose();
     cachedClayBumpTexture = null;
   }
-  if (cachedContactShadowTexture) {
-    cachedContactShadowTexture.dispose();
-    cachedContactShadowTexture = null;
+}
+
+function makeSculptedLathe(
+  pts: Array<[number, number]>,
+  segments = 24,
+  scaleX = 1,
+  scaleZ = 1
+): THREE.LatheGeometry {
+  const vecs = pts.map(([r, y]) => new THREE.Vector2(Math.max(0.001, r), y));
+  const geo = new THREE.LatheGeometry(vecs, segments);
+  if (scaleX !== 1 || scaleZ !== 1) {
+    geo.scale(scaleX, 1, scaleZ);
   }
+  geo.computeVertexNormals();
+  return geo;
 }
 
 /**
- * Fluid Stylized Human Studio Mannequin (~1.80m tall, zero breasts).
- * Uses asymmetric anatomical lofting, integrated sculpted head/nose/jaw planes,
- * S-curved torso/spine/calves, and luminance-adaptive #5B0000 oxblood studio clay shading.
+ * Sleek Matte Ivory/Cream Studio Mannequin (~1.80m tall, zero breasts).
+ * Uses sculpted elliptical lathe geometry, recessed dark-slate facial points
+ * (eyes, nose, mouth), and neutral articulated studio finish (#DFD7C8).
  */
 function buildMannequinObject(inst: Scene3DModelInstance): THREE.Group {
   const root = new THREE.Group();
@@ -495,61 +447,45 @@ function buildMannequinObject(inst: Scene3DModelInstance): THREE.Group {
   const deform = resolveMannequinDeform(inst);
   const segScales = getEffectiveSegmentScales(deform);
   const basePelvisY = computePelvisYForDeform(deform);
-  const showFacePoints = inst.showFacePoints !== false;
   const joints = inst.joints || MANNEQUIN_BODY_PRESETS.neutro;
-  const segs = 28;
+  const showFacePoints = inst.showFacePoints !== false;
+  const segs = 26;
   const clayBump = getClayBumpTexture();
 
-  // Default oxblood red (#5B0000) unless user explicitly picks another clay color
-  const rawUpper = (inst.color || '').toUpperCase();
-  const isLegacyAutoDefault =
+  // Warm matte studio ivory/cream (#DFD7C8) matching the reference mannequin aesthetic
+  const bodyColor =
     !inst.color ||
-    rawUpper === '#D8C7B6' ||
-    rawUpper === '#ECE6DC' ||
-    rawUpper === '#EAE4DA' ||
-    rawUpper === '#DFD7C8';
-  const bodyColor = isLegacyAutoDefault ? DEFAULT_MANNEQUIN_COLOR : inst.color;
+    inst.color.toUpperCase() === '#D8C7B6' ||
+    inst.color.toUpperCase() === '#ECE6DC' ||
+    inst.color.toUpperCase() === '#EAE4DA'
+      ? '#DFD7C8'
+      : inst.color;
 
-  const baseColorObj = new THREE.Color(bodyColor);
-  const luminance =
-    0.2126 * baseColorObj.r + 0.7152 * baseColorObj.g + 0.0722 * baseColorObj.b;
-  const isDarkClay = luminance < 0.24;
-
-  // True rich oxblood clay shading (#5B0000) without bright white/pink sheen washout
   const mat = new THREE.MeshStandardMaterial({
     color: bodyColor,
-    roughness: isDarkClay ? 0.56 : 0.68,
-    metalness: isDarkClay ? 0.03 : 0.02,
-    envMapIntensity: isDarkClay ? 0.42 : 0.9,
+    roughness: 0.78,
+    metalness: 0.01,
     bumpMap: clayBump,
-    bumpScale: 0.00035,
+    bumpScale: 0.0004,
   });
 
-  // Subtle tonal internal cores & hairline articulated seams derived from the active clay color
-  const jointColor = isDarkClay
-    ? baseColorObj.clone().multiplyScalar(0.72)
-    : baseColorObj.clone().multiplyScalar(0.9);
-  const seamColor = isDarkClay
-    ? baseColorObj.clone().multiplyScalar(0.42)
-    : baseColorObj.clone().multiplyScalar(0.75);
-
+  // Subtle tonal internal cores & hairline articulated seams
   const jointMat = new THREE.MeshStandardMaterial({
-    color: jointColor,
-    roughness: 0.58,
-    metalness: 0.04,
+    color: '#CFC5B2',
+    roughness: 0.72,
+    metalness: 0.02,
   });
 
   const seamMat = new THREE.MeshStandardMaterial({
-    color: seamColor,
-    roughness: 0.55,
-    metalness: 0.05,
+    color: '#A99F8E',
+    roughness: 0.65,
+    metalness: 0.02,
   });
 
-  // Crisp delicate studio landmark points (ivory on dark #5B0000, dark ink on light clay)
   const facePointMat = new THREE.MeshStandardMaterial({
-    color: isDarkClay ? '#EDE4DA' : '#2B313B',
-    roughness: 0.36,
-    metalness: 0.06,
+    color: '#2B313B',
+    roughness: 0.45,
+    metalness: 0.08,
   });
 
   const applyJoint = (obj: THREE.Object3D, key: string) => {
@@ -574,179 +510,199 @@ function buildMannequinObject(inst: Scene3DModelInstance): THREE.Group {
   const legsW = deform.legsThickness;
   const legsLen = segScales.legLength;
 
-  // Fluid human pelvis with natural iliac crest, gentle lower abdomen, and sculpted gluteal curve
-  const pelvisGeo = makeAnatomicalLoft(
+  // Sculpted Pelvis & Hips (smooth ergonomic transition into thigh sockets)
+  const pelvisGeo = makeSculptedLathe(
     [
-      { y: -0.098, rx: 0.004, rzFront: 0.004, rzBack: 0.004, cz: -0.003 },
-      { y: -0.084, rx: 0.054 * hipsW, rzFront: 0.05, rzBack: 0.058, cz: -0.005 },
-      { y: -0.056, rx: 0.1 * hipsW, rzFront: 0.066, rzBack: 0.086, cz: -0.006, centerGroove: 0.04 },
-      { y: -0.02, rx: 0.121 * hipsW, rzFront: 0.071, rzBack: 0.095, cz: -0.006, centerGroove: 0.05, squareness: 0.04 },
-      { y: 0.018, rx: 0.122 * hipsW, rzFront: 0.07, rzBack: 0.086, cz: -0.002, centerGroove: 0.04, squareness: 0.05 },
-      { y: 0.05, rx: 0.111 * hipsW, rzFront: 0.067, rzBack: 0.075, cz: 0.001, centerGroove: 0.04 },
-      { y: 0.075, rx: 0.098 * waistW, rzFront: 0.063, rzBack: 0.066, cz: 0.003, centerGroove: 0.03 },
-      { y: 0.079, rx: 0.094 * waistW, rzFront: 0.06, rzBack: 0.063, cz: 0.003 },
-      { y: 0.082, rx: 0.004, rzFront: 0.004, rzBack: 0.004, cz: 0.003 },
+      [0.012, -0.092],
+      [0.056 * hipsW, -0.082],
+      [0.104 * hipsW, -0.056],
+      [0.123 * hipsW, -0.022],
+      [0.125 * hipsW, 0.012],
+      [0.114 * hipsW, 0.044],
+      [0.098 * waistW, 0.072],
+      [0.094 * waistW, 0.077],
     ],
-    segs
+    segs,
+    1.0,
+    0.72
   );
   const pelvisMesh = new THREE.Mesh(pelvisGeo, mat);
   tagMesh(pelvisMesh, inst.id, 'spine', 'Pélvis');
   pelvisPivot.add(pelvisMesh);
 
-  // Razor-thin waist articulation seam following the natural waist contour
+  // Clean horizontal waist articulation seam
   const waistSeam = new THREE.Mesh(
-    withComputedNormals(new THREE.TorusGeometry(0.097 * waistW, 0.001, 8, segs)),
+    withComputedNormals(new THREE.TorusGeometry(0.097 * waistW, 0.0012, 8, segs)),
     seamMat
   );
   waistSeam.rotation.x = Math.PI / 2;
-  waistSeam.scale.set(1.0, 0.66, 1);
-  waistSeam.position.set(0, 0.078, 0.003);
+  waistSeam.scale.set(1.0, 0.72, 1);
+  waistSeam.position.set(0, 0.077, 0);
   tagMesh(waistSeam, inst.id, 'spine', 'Cintura');
   pelvisPivot.add(waistSeam);
 
-  // Spine -> Natural S-Curve Neutral Torso (completely flat front, zero breasts) -> Neck -> Sculpted Head
+  // Spine -> Neutral Sculpted Torso (zero breasts, smooth flat chest) -> Neck -> Head
   const spineGroup = new THREE.Group();
-  spineGroup.position.set(0, 0.078, 0);
+  spineGroup.position.set(0, 0.077, 0);
   applyJoint(spineGroup, 'spine');
   pelvisPivot.add(spineGroup);
 
-  // Subtle internal waist ball prevents visible gaps during extreme torso twists/bends
   const waistCoreSphere = new THREE.Mesh(
-    withComputedNormals(new THREE.SphereGeometry(0.056 * waistW, 16, 12)),
+    withComputedNormals(new THREE.SphereGeometry(0.068 * waistW, 18, 12)),
     jointMat
   );
-  waistCoreSphere.scale.set(1.0, 0.72, 0.64);
+  waistCoreSphere.scale.set(1.0, 0.7, 0.72);
   tagMesh(waistCoreSphere, inst.id, 'spine', 'Lombar / Cintura');
   spineGroup.add(waistCoreSphere);
 
-  // Sleek organic human ribcage & torso S-curve (graceful taper, flat neutral chest without breasts)
-  const ribMidW = waistW * 0.44 + torsoW * 0.56;
-  const chestTopW = torsoW * 0.45 + shouldersW * 0.55;
-  const torsoGeo = makeAnatomicalLoft(
+  // Unified flat-chest sculptural torso
+  const ribMidW = waistW * 0.45 + torsoW * 0.55;
+  const chestTopW = torsoW * 0.48 + shouldersW * 0.52;
+  const torsoGeo = makeSculptedLathe(
     [
-      { y: -0.005, rx: 0.004, rzFront: 0.004, rzBack: 0.004, cz: 0.003 },
-      { y: -0.002, rx: 0.093 * waistW, rzFront: 0.059, rzBack: 0.062, cz: 0.003 },
-      { y: 0.004, rx: 0.097 * waistW, rzFront: 0.063, rzBack: 0.066, cz: 0.003, centerGroove: 0.03 },
-      { y: 0.056 * torsoLen, rx: 0.095 * waistW, rzFront: 0.063, rzBack: 0.065, cz: 0.009, centerGroove: 0.04 },
-      { y: 0.128 * torsoLen, rx: 0.105 * ribMidW, rzFront: 0.071, rzBack: 0.075, cz: 0.008, centerGroove: 0.05, squareness: 0.05 },
-      { y: 0.212 * torsoLen, rx: 0.12 * ribMidW, rzFront: 0.076, rzBack: 0.084, cz: 0.002, centerGroove: 0.06, squareness: 0.08 },
-      { y: 0.295 * torsoLen, rx: 0.137 * chestTopW, rzFront: 0.078, rzBack: 0.09, cz: -0.003, centerGroove: 0.06, squareness: 0.1 },
-      { y: 0.348 * torsoLen, rx: 0.143 * shouldersW, rzFront: 0.072, rzBack: 0.082, cz: -0.005, centerGroove: 0.05, squareness: 0.09 },
-      { y: 0.384 * torsoLen, rx: 0.118 * shouldersW, rzFront: 0.064, rzBack: 0.073, cz: -0.006, centerGroove: 0.03 },
-      { y: 0.412 * torsoLen, rx: 0.08 * shouldersW, rzFront: 0.056, rzBack: 0.061, cz: -0.005 },
-      { y: 0.432 * torsoLen, rx: 0.053 * torsoW, rzFront: 0.048, rzBack: 0.051, cz: -0.004 },
-      { y: 0.44 * torsoLen, rx: 0.004, rzFront: 0.004, rzBack: 0.004, cz: -0.004 },
+      [0.094 * waistW, 0.002],
+      [0.098 * waistW, 0.012],
+      [0.094 * waistW, 0.06 * torsoLen],
+      [0.104 * ribMidW, 0.135 * torsoLen],
+      [0.119 * ribMidW, 0.215 * torsoLen],
+      [0.137 * chestTopW, 0.295 * torsoLen],
+      [0.145 * shouldersW, 0.345 * torsoLen],
+      [0.122 * shouldersW, 0.382 * torsoLen],
+      [0.08 * shouldersW, 0.412 * torsoLen],
+      [0.052 * torsoW, 0.43 * torsoLen],
     ],
-    segs
+    segs,
+    1.0,
+    0.69
   );
   const chestMesh = new THREE.Mesh(torsoGeo, mat);
   tagMesh(chestMesh, inst.id, 'spine', 'Tórax');
   spineGroup.add(chestMesh);
 
-  // Organic S-curved human neck tapering seamlessly UP INSIDE the skull base (zero protruding neck shelf)
+  // Neck -> Sculpted Head
   const neckGroup = new THREE.Group();
   neckGroup.position.set(0, 0.425 * torsoLen, 0);
   applyJoint(neckGroup, 'neck');
   spineGroup.add(neckGroup);
 
-  const neckGeo = makeAnatomicalLoft(
+  const neckGeo = makeSculptedLathe(
     [
-      { y: -0.02, rx: 0.06, rzFront: 0.054, rzBack: 0.055, cz: -0.004 },
-      { y: 0.006, rx: 0.049, rzFront: 0.045, rzBack: 0.047, cz: -0.002 },
-      { y: 0.034, rx: 0.041, rzFront: 0.041, rzBack: 0.043, cz: 0.001 },
-      { y: 0.062, rx: 0.0385, rzFront: 0.04, rzBack: 0.042, cz: 0.003 },
-      { y: 0.086, rx: 0.032, rzFront: 0.034, rzBack: 0.036, cz: 0.003 },
-      { y: 0.1, rx: 0.004, rzFront: 0.004, rzBack: 0.004, cz: 0.003 },
+      [0.058, -0.016],
+      [0.047, 0.008],
+      [0.041, 0.04],
+      [0.039, 0.072],
+      [0.042, 0.092],
     ],
-    segs
+    segs,
+    0.96,
+    0.96
   );
   const neckMesh = new THREE.Mesh(neckGeo, mat);
   tagMesh(neckMesh, inst.id, 'neck', 'Pescoço');
   neckGroup.add(neckMesh);
 
   const neckSeam = new THREE.Mesh(
-    withComputedNormals(new THREE.TorusGeometry(0.048, 0.001, 8, segs)),
+    withComputedNormals(new THREE.TorusGeometry(0.046, 0.001, 8, segs)),
     seamMat
   );
   neckSeam.rotation.x = Math.PI / 2;
-  neckSeam.scale.set(1.0, 0.96, 1);
-  neckSeam.position.set(0, 0.006, -0.002);
+  neckSeam.position.set(0, 0.008, 0);
   tagMesh(neckSeam, inst.id, 'neck', 'Base do Pescoço');
   neckGroup.add(neckSeam);
 
   const headX = segScales.headX;
   const headY = segScales.headY;
   const headZ = segScales.headZ;
-  const headAvg = (headX + headY + headZ) / 3;
   const lm = computeHeadFacialLandmarks(headX, headY, headZ);
 
-  // Seamless sculpted stylized human head with cranium, orbital brow planes, cheekbones, nose ridge, and jawline
-  const headGeo = makeSculptedHumanHeadGeo(34, 28);
+  // Smooth unified studio mannequin head (continuous from cranium down through tapered jaw/chin)
+  const headGeo = makeSculptedLathe(
+    [
+      [0.002, -0.108],
+      [0.02, -0.102],
+      [0.04, -0.086],
+      [0.056, -0.064],
+      [0.068, -0.038],
+      [0.075, -0.014],
+      [0.077, 0.008],
+      [0.076, 0.032],
+      [0.071, 0.056],
+      [0.06, 0.078],
+      [0.044, 0.095],
+      [0.022, 0.107],
+      [0.002, 0.111],
+    ],
+    32,
+    0.87 * headX,
+    1.04 * headZ
+  );
+  headGeo.scale(1, headY, 1);
   const headMesh = new THREE.Mesh(headGeo, mat);
-  headMesh.scale.set(headX, headY, headZ);
-  headMesh.position.set(0, lm.headCenterY, 0.006);
+  headMesh.position.set(0, lm.headCenterY, 0.008);
   tagMesh(headMesh, inst.id, 'neck', 'Cabeça');
   neckGroup.add(headMesh);
 
-  // Delicate facial landmark points: Left Eye, Right Eye, Nose, and Mouth (flush on sculpted face)
+  // Subtle nose bridge matching classic abstract studio mannequins
+  const noseBridge = new THREE.Mesh(
+    withComputedNormals(new THREE.CapsuleGeometry(0.0072 * headX, 0.025 * headY, 4, 10)),
+    mat
+  );
+  noseBridge.position.set(...lm.noseRidgePos);
+  noseBridge.rotation.x = -0.22;
+  tagMesh(noseBridge, inst.id, 'neck', 'Nariz');
+  neckGroup.add(noseBridge);
+
+  // Minimalist Facial Landmark Points (Eyes, Nose, Mouth)
   if (showFacePoints) {
-    const leftEyePoint = new THREE.Mesh(
-      withComputedNormals(new THREE.SphereGeometry(lm.pointRadius * 1.08, 14, 12)),
-      facePointMat
-    );
-    leftEyePoint.scale.set(1.0, 1.0, 0.62);
+    const ptR = lm.pointRadius;
+    const eyeGeo = withComputedNormals(new THREE.SphereGeometry(ptR, 12, 10));
+
+    const leftEyePoint = new THREE.Mesh(eyeGeo, facePointMat);
     leftEyePoint.position.set(...lm.leftEyePos);
+    leftEyePoint.scale.set(1.05, 0.85, 0.55);
     tagMesh(leftEyePoint, inst.id, 'neck', 'Olho Esquerdo');
     neckGroup.add(leftEyePoint);
 
-    const rightEyePoint = new THREE.Mesh(
-      withComputedNormals(new THREE.SphereGeometry(lm.pointRadius * 1.08, 14, 12)),
-      facePointMat
-    );
-    rightEyePoint.scale.set(1.0, 1.0, 0.62);
+    const rightEyePoint = new THREE.Mesh(eyeGeo, facePointMat);
     rightEyePoint.position.set(...lm.rightEyePos);
+    rightEyePoint.scale.set(1.05, 0.85, 0.55);
     tagMesh(rightEyePoint, inst.id, 'neck', 'Olho Direito');
     neckGroup.add(rightEyePoint);
 
     const nosePoint = new THREE.Mesh(
-      withComputedNormals(new THREE.SphereGeometry(lm.pointRadius * 0.88, 12, 10)),
+      withComputedNormals(new THREE.SphereGeometry(ptR * 0.92, 12, 10)),
       facePointMat
     );
-    nosePoint.scale.set(1.0, 1.0, 0.7);
     nosePoint.position.set(...lm.nosePointPos);
+    nosePoint.scale.set(1.0, 0.9, 0.65);
     tagMesh(nosePoint, inst.id, 'neck', 'Ponto do Nariz');
     neckGroup.add(nosePoint);
 
     const mouthPoint = new THREE.Mesh(
-      withComputedNormals(new THREE.SphereGeometry(lm.pointRadius * 0.94, 12, 10)),
+      withComputedNormals(new THREE.SphereGeometry(ptR * 0.96, 12, 10)),
       facePointMat
     );
-    mouthPoint.scale.set(1.25, 0.8, 0.65);
     mouthPoint.position.set(...lm.mouthPointPos);
+    mouthPoint.scale.set(1.45, 0.72, 0.55);
     tagMesh(mouthPoint, inst.id, 'neck', 'Ponto da Boca');
     neckGroup.add(mouthPoint);
   }
 
-  // Subtle sculpted stylized human ears
-  const leftEar = new THREE.Mesh(
-    withComputedNormals(new THREE.SphereGeometry(0.013 * headAvg, 12, 10)),
-    mat
-  );
-  leftEar.scale.set(0.32, 1.18, 0.62);
+  // Subtle tucked ears so profile silhouettes read cleanly
+  const earGeo = withComputedNormals(new THREE.SphereGeometry(0.013, 10, 10));
+  const leftEar = new THREE.Mesh(earGeo, mat);
+  leftEar.scale.set(0.32 * headX, 1.35 * headY, 0.72 * headZ);
   leftEar.position.set(...lm.earLeftPos);
-  tagMesh(leftEar, inst.id, 'neck', 'Orelha');
+  tagMesh(leftEar, inst.id, 'neck', 'Orelha Esquerda');
   neckGroup.add(leftEar);
 
-  const rightEar = new THREE.Mesh(
-    withComputedNormals(new THREE.SphereGeometry(0.013 * headAvg, 12, 10)),
-    mat
-  );
-  rightEar.scale.set(0.32, 1.18, 0.62);
+  const rightEar = new THREE.Mesh(earGeo, mat);
+  rightEar.scale.set(0.32 * headX, 1.35 * headY, 0.72 * headZ);
   rightEar.position.set(...lm.earRightPos);
-  tagMesh(rightEar, inst.id, 'neck', 'Orelha');
+  tagMesh(rightEar, inst.id, 'neck', 'Orelha Direita');
   neckGroup.add(rightEar);
 
-  // Fluid Stylized Human Arms with deltoid-bicep-forearm contours and articulated hands
+  // Arms & Articulated Hands
   const buildArm = (side: 'left' | 'right') => {
     const sign = side === 'left' ? 1 : -1;
     const shoulderKey = side === 'left' ? 'leftShoulder' : 'rightShoulder';
@@ -756,7 +712,7 @@ function buildMannequinObject(inst: Scene3DModelInstance): THREE.Group {
     const fingers = side === 'left' ? inst.leftFingers : inst.rightFingers;
 
     const shoulderPivot = new THREE.Group();
-    shoulderPivot.position.set(sign * 0.138 * shouldersW, 0.344 * torsoLen, -0.004);
+    shoulderPivot.position.set(sign * 0.141 * shouldersW, 0.342 * torsoLen, 0);
     applyJoint(shoulderPivot, shoulderKey);
     spineGroup.add(shoulderPivot);
 
@@ -765,13 +721,13 @@ function buildMannequinObject(inst: Scene3DModelInstance): THREE.Group {
       withComputedNormals(new THREE.SphereGeometry(0.036 * armsW, 18, 14)),
       mat
     );
-    shoulderCap.scale.set(0.92, 0.94, 0.92);
+    shoulderCap.scale.set(0.92, 0.96, 0.92);
     shoulderCap.position.set(sign * 0.005, -0.002, 0);
     tagMesh(shoulderCap, inst.id, shoulderKey, `Ombro ${sideLabel}`);
     shoulderPivot.add(shoulderCap);
 
     const shoulderSeam = new THREE.Mesh(
-      withComputedNormals(new THREE.TorusGeometry(0.0345 * armsW, 0.001, 8, segs)),
+      withComputedNormals(new THREE.TorusGeometry(0.035 * armsW, 0.001, 8, segs)),
       seamMat
     );
     shoulderSeam.rotation.y = Math.PI / 2;
@@ -780,17 +736,17 @@ function buildMannequinObject(inst: Scene3DModelInstance): THREE.Group {
     tagMesh(shoulderSeam, inst.id, shoulderKey, `Ombro ${sideLabel}`);
     shoulderPivot.add(shoulderSeam);
 
-    // Fluid human upper arm: deltoid swell -> bicep/tricep curve -> sleek elbow taper
-    const upperArmGeo = makeAnatomicalLoft(
+    const upperArmGeo = makeSculptedLathe(
       [
-        { y: -0.296 * armsLen, rx: 0.0245 * armsW, rzFront: 0.024 * armsW, rzBack: 0.024 * armsW },
-        { y: -0.24 * armsLen, rx: 0.0275 * armsW, rzFront: 0.028 * armsW, rzBack: 0.029 * armsW, cz: 0.001 },
-        { y: -0.155 * armsLen, rx: 0.032 * armsW, rzFront: 0.034 * armsW, rzBack: 0.035 * armsW, cz: 0.002 },
-        { y: -0.075 * armsLen, rx: 0.036 * armsW, rzFront: 0.037 * armsW, rzBack: 0.036 * armsW, cz: 0.001 },
-        { y: -0.02 * armsLen, rx: 0.0375 * armsW, rzFront: 0.036 * armsW, rzBack: 0.036 * armsW },
-        { y: 0.003, rx: 0.032 * armsW, rzFront: 0.031 * armsW, rzBack: 0.031 * armsW },
+        [0.025 * armsW, -0.295 * armsLen],
+        [0.029 * armsW, -0.22 * armsLen],
+        [0.035 * armsW, -0.11 * armsLen],
+        [0.037 * armsW, -0.02 * armsLen],
+        [0.032 * armsW, 0.002],
       ],
-      segs
+      segs,
+      0.95,
+      1.0
     );
     const upperArm = new THREE.Mesh(upperArmGeo, mat);
     upperArm.position.set(sign * 0.005, 0, 0);
@@ -818,17 +774,17 @@ function buildMannequinObject(inst: Scene3DModelInstance): THREE.Group {
     tagMesh(elbowSeam, inst.id, elbowKey, `Cotovelo ${sideLabel}`);
     elbowPivot.add(elbowSeam);
 
-    // Anatomical forearm: brachioradialis muscle flare tapering into slender oval wrist
-    const forearmGeo = makeAnatomicalLoft(
+    const forearmGeo = makeSculptedLathe(
       [
-        { y: -0.265 * armsLen, rx: 0.0175 * armsW, rzFront: 0.019 * armsW, rzBack: 0.019 * armsW },
-        { y: -0.21 * armsLen, rx: 0.0205 * armsW, rzFront: 0.022 * armsW, rzBack: 0.022 * armsW },
-        { y: -0.125 * armsLen, rx: 0.0265 * armsW, rzFront: 0.0285 * armsW, rzBack: 0.029 * armsW, cz: 0.002 },
-        { y: -0.055 * armsLen, rx: 0.029 * armsW, rzFront: 0.0315 * armsW, rzBack: 0.031 * armsW, cz: 0.002 },
-        { y: -0.015 * armsLen, rx: 0.0265 * armsW, rzFront: 0.0275 * armsW, rzBack: 0.0275 * armsW },
-        { y: 0.002, rx: 0.0235 * armsW, rzFront: 0.024 * armsW, rzBack: 0.024 * armsW },
+        [0.018 * armsW, -0.265 * armsLen],
+        [0.022 * armsW, -0.19 * armsLen],
+        [0.029 * armsW, -0.095 * armsLen],
+        [0.03 * armsW, -0.035 * armsLen],
+        [0.024 * armsW, 0.0],
       ],
-      segs
+      segs,
+      0.94,
+      1.02
     );
     const forearm = new THREE.Mesh(forearmGeo, mat);
     tagMesh(forearm, inst.id, elbowKey, `Antebraço ${sideLabel}`);
@@ -855,16 +811,17 @@ function buildMannequinObject(inst: Scene3DModelInstance): THREE.Group {
     wristSeam.scale.set(0.95, 1.08, 1);
     wristPivot.add(wristSeam);
 
-    // Sculpted anatomical mannequin palm (wider across knuckles, thinner palm thickness)
-    const palmGeo = makeAnatomicalLoft(
+    const palmGeo = makeSculptedLathe(
       [
-        { y: -0.078, rx: 0.004, rzFront: 0.004, rzBack: 0.004 },
-        { y: -0.072, rx: 0.0095, rzFront: 0.028, rzBack: 0.027, squareness: 0.14 },
-        { y: -0.044, rx: 0.0115, rzFront: 0.031, rzBack: 0.029, squareness: 0.12 },
-        { y: -0.018, rx: 0.0125, rzFront: 0.026, rzBack: 0.023 },
-        { y: 0.0, rx: 0.0155 * armsW, rzFront: 0.019 * armsW, rzBack: 0.019 * armsW },
+        [0.006, -0.078],
+        [0.029, -0.07],
+        [0.032, -0.042],
+        [0.026, -0.015],
+        [0.018, 0.0],
       ],
-      18
+      18,
+      0.38,
+      1.0
     );
     const palm = new THREE.Mesh(palmGeo, mat);
     tagMesh(palm, inst.id, wristKey, `Mão ${sideLabel}`);
@@ -930,7 +887,7 @@ function buildMannequinObject(inst: Scene3DModelInstance): THREE.Group {
   buildArm('left');
   buildArm('right');
 
-  // Fluid Stylized Human Legs with quadriceps/calf muscle sweep & sculpted feet (soles flush at y = 0.000m)
+  // Legs & Sculpted Grounded Feet (soles flush at y = 0.000m)
   const buildLeg = (side: 'left' | 'right') => {
     const sign = side === 'left' ? 1 : -1;
     const hipKey = side === 'left' ? 'leftHip' : 'rightHip';
@@ -939,30 +896,31 @@ function buildMannequinObject(inst: Scene3DModelInstance): THREE.Group {
     const sideLabel = side === 'left' ? 'Esquerdo' : 'Direito';
 
     const hipPivot = new THREE.Group();
-    hipPivot.position.set(sign * 0.075 * hipsW, -0.015, 0);
+    hipPivot.position.set(sign * 0.076 * hipsW, -0.015, 0);
     applyJoint(hipPivot, hipKey);
     pelvisPivot.add(hipPivot);
 
-    // Seamless hip sphere blending organically into the pelvis hip socket
+    // Seamless hip sphere blending naturally into pelvis hip socket
     const hipSphere = new THREE.Mesh(
-      withComputedNormals(new THREE.SphereGeometry(0.059 * legsW, 18, 14)),
+      withComputedNormals(new THREE.SphereGeometry(0.06 * legsW, 18, 14)),
       mat
     );
-    hipSphere.scale.set(0.95, 1.04, 1.0);
+    hipSphere.scale.set(0.95, 1.05, 0.98);
     tagMesh(hipSphere, inst.id, hipKey, `Quadril ${sideLabel}`);
     hipPivot.add(hipSphere);
 
-    // Fluid sculpted human thigh: high outer hip sweep, quadriceps front curve, gentle knee taper
-    const thighGeo = makeAnatomicalLoft(
+    const thighGeo = makeSculptedLathe(
       [
-        { y: -0.445 * legsLen, rx: 0.041 * legsW, rzFront: 0.042 * legsW, rzBack: 0.04 * legsW, cx: 0 },
-        { y: -0.35 * legsLen, rx: 0.048 * legsW, rzFront: 0.051 * legsW, rzBack: 0.049 * legsW, cx: sign * 0.001, cz: 0.003 },
-        { y: -0.21 * legsLen, rx: 0.06 * legsW, rzFront: 0.066 * legsW, rzBack: 0.064 * legsW, cx: sign * 0.003, cz: 0.005 },
-        { y: -0.08 * legsLen, rx: 0.068 * legsW, rzFront: 0.073 * legsW, rzBack: 0.075 * legsW, cx: sign * 0.005, cz: 0.002 },
-        { y: -0.015 * legsLen, rx: 0.067 * legsW, rzFront: 0.071 * legsW, rzBack: 0.074 * legsW, cx: sign * 0.005 },
-        { y: 0.02, rx: 0.056 * legsW, rzFront: 0.058 * legsW, rzBack: 0.062 * legsW, cx: sign * 0.003 },
+        [0.042 * legsW, -0.445 * legsLen],
+        [0.048 * legsW, -0.35 * legsLen],
+        [0.06 * legsW, -0.21 * legsLen],
+        [0.069 * legsW, -0.08 * legsLen],
+        [0.066 * legsW, -0.015 * legsLen],
+        [0.056 * legsW, 0.015],
       ],
-      segs
+      segs,
+      0.95,
+      1.04
     );
     const thigh = new THREE.Mesh(thighGeo, mat);
     tagMesh(thigh, inst.id, hipKey, `Coxa ${sideLabel}`);
@@ -991,17 +949,18 @@ function buildMannequinObject(inst: Scene3DModelInstance): THREE.Group {
     tagMesh(kneeSeam, inst.id, kneeKey, `Joelho ${sideLabel}`);
     kneePivot.add(kneeSeam);
 
-    // Sculpted human calf: gastrocnemius curve sweeping posteriorly into slender Achilles & ankle
-    const shinGeo = makeAnatomicalLoft(
+    const shinGeo = makeSculptedLathe(
       [
-        { y: -0.422 * legsLen, rx: 0.0265 * legsW, rzFront: 0.027 * legsW, rzBack: 0.028 * legsW, cz: 0 },
-        { y: -0.34 * legsLen, rx: 0.029 * legsW, rzFront: 0.03 * legsW, rzBack: 0.034 * legsW, cz: -0.003 },
-        { y: -0.23 * legsLen, rx: 0.039 * legsW, rzFront: 0.035 * legsW, rzBack: 0.052 * legsW, cz: -0.008 },
-        { y: -0.135 * legsLen, rx: 0.0475 * legsW, rzFront: 0.038 * legsW, rzBack: 0.059 * legsW, cz: -0.009, cx: sign * -0.002 },
-        { y: -0.055 * legsLen, rx: 0.043 * legsW, rzFront: 0.039 * legsW, rzBack: 0.046 * legsW, cz: -0.003 },
-        { y: 0.012, rx: 0.04 * legsW, rzFront: 0.041 * legsW, rzBack: 0.04 * legsW, cz: 0 },
+        [0.027 * legsW, -0.422 * legsLen],
+        [0.03 * legsW, -0.34 * legsLen],
+        [0.042 * legsW, -0.22 * legsLen],
+        [0.049 * legsW, -0.125 * legsLen],
+        [0.045 * legsW, -0.05 * legsLen],
+        [0.041 * legsW, 0.008],
       ],
-      segs
+      segs,
+      0.92,
+      1.04
     );
     const shin = new THREE.Mesh(shinGeo, mat);
     tagMesh(shin, inst.id, kneeKey, `Canela ${sideLabel}`);
@@ -1029,15 +988,58 @@ function buildMannequinObject(inst: Scene3DModelInstance): THREE.Group {
     tagMesh(ankleSeam, inst.id, ankleKey, `Tornozelo ${sideLabel}`);
     anklePivot.add(ankleSeam);
 
-    // Seamless sculpted anatomical foot (bottom flush at y = -0.078m => world y = 0.000m)
-    const footGeo = makeSculptedFootGeo(legsW, 24);
-    const footMesh = new THREE.Mesh(footGeo, mat);
-    tagMesh(footMesh, inst.id, ankleKey, `Pé ${sideLabel}`);
-    anklePivot.add(footMesh);
+    // Sculpted ground-flush foot (bottoms at -0.078m in anklePivot => world y = 0.000m)
+    const footGroup = new THREE.Group();
+
+    const heel = new THREE.Mesh(
+      withComputedNormals(new THREE.SphereGeometry(0.03, 14, 12)),
+      mat
+    );
+    heel.scale.set(0.9 * legsW, 0.85, 1.15);
+    heel.position.set(0, -0.052, -0.012);
+    tagMesh(heel, inst.id, ankleKey, `Pé ${sideLabel}`);
+    footGroup.add(heel);
+
+    const ankleBridge = new THREE.Mesh(
+      withComputedNormals(new THREE.CylinderGeometry(0.024 * legsW, 0.027 * legsW, 0.052, 16)),
+      mat
+    );
+    ankleBridge.position.set(0, -0.026, -0.002);
+    tagMesh(ankleBridge, inst.id, ankleKey, `Pé ${sideLabel}`);
+    footGroup.add(ankleBridge);
+
+    const instep = new THREE.Mesh(
+      withComputedNormals(new THREE.CapsuleGeometry(0.026, 0.068, 6, 12)),
+      mat
+    );
+    instep.rotation.x = Math.PI / 2 + 0.24;
+    instep.scale.set(1.0 * legsW, 1.0, 0.72);
+    instep.position.set(0, -0.048, 0.042);
+    tagMesh(instep, inst.id, ankleKey, `Pé ${sideLabel}`);
+    footGroup.add(instep);
+
+    const forefoot = new THREE.Mesh(
+      withComputedNormals(new THREE.SphereGeometry(0.033, 16, 12)),
+      mat
+    );
+    forefoot.scale.set(1.02 * legsW, 0.42, 1.88);
+    forefoot.position.set(0, -0.064, 0.088);
+    tagMesh(forefoot, inst.id, ankleKey, `Pé ${sideLabel}`);
+    footGroup.add(forefoot);
+
+    anklePivot.add(footGroup);
   };
 
   buildLeg('left');
   buildLeg('right');
+
+  // Enable self-shadowing solely on the mannequin meshes (no floor or grid receives shadows)
+  root.traverse((obj) => {
+    if ((obj as THREE.Mesh).isMesh) {
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    }
+  });
 
   return root;
 }
@@ -1060,6 +1062,7 @@ export function Visual3DView({
 
   const [studioMode, setStudioMode] = useState<StudioMode>('pose');
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('pose');
+  const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
   const [webglError, setWebglError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [directPoseActive, setDirectPoseActive] = useState(true);
@@ -1269,7 +1272,6 @@ export function Visual3DView({
   const getProtectedTextures = useCallback((): Set<THREE.Texture> => {
     const protectedTex = new Set<THREE.Texture>();
     if (cachedClayBumpTexture) protectedTex.add(cachedClayBumpTexture);
-    if (cachedContactShadowTexture) protectedTex.add(cachedContactShadowTexture);
     return protectedTex;
   }, []);
 
@@ -1280,7 +1282,6 @@ export function Visual3DView({
       color: inst.color,
       mass: deformToLegacyMass(normDeform),
       deform: normDeform,
-      showFacePoints: inst.showFacePoints !== false,
       leftFingers: inst.leftFingers,
       rightFingers: inst.rightFingers,
     });
@@ -1521,7 +1522,8 @@ export function Visual3DView({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.1;
-    renderer.shadowMap.enabled = false;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setSize(container.clientWidth || 640, container.clientHeight || 480);
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
@@ -1559,43 +1561,8 @@ export function Visual3DView({
     controls.addEventListener('change', handleControlsChange);
     controlsRef.current = controls;
 
-    // Studio Turntable Disc + Radial Contact Shadow + Subtle Reference Grid
-    const floorMat = new THREE.MeshStandardMaterial({
-      color: '#151B26',
-      roughness: 0.88,
-      metalness: 0.05,
-    });
-    const floorDisc = new THREE.Mesh(
-      withComputedNormals(new THREE.CylinderGeometry(3.4, 3.6, 0.03, 28)),
-      floorMat
-    );
-    floorDisc.position.set(0, -0.02, 0);
-    scene.add(floorDisc);
-
-    const floorRim = new THREE.Mesh(
-      withComputedNormals(new THREE.TorusGeometry(3.4, 0.011, 8, 36)),
-      new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.35, metalness: 0.65 })
-    );
-    floorRim.rotation.x = Math.PI / 2;
-    floorRim.position.set(0, -0.004, 0);
-    scene.add(floorRim);
-
-    const contactShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.45, 1.45),
-      new THREE.MeshBasicMaterial({
-        map: getContactShadowTexture(),
-        transparent: true,
-        depthWrite: false,
-        opacity: 0.76,
-      })
-    );
-    contactShadow.rotation.x = -Math.PI / 2;
-    contactShadow.position.set(0, 0.003, 0);
-    scene.add(contactShadow);
-
-    const grid = new THREE.GridHelper(10, 20, '#334155', '#1B2332');
-    grid.position.y = 0.001;
-    scene.add(grid);
+    // Clean Void Studio Backdrop — no floor disc, no contact shadow plane, no grid helper.
+    // Shadows project exclusively onto the mannequin itself (self-shadowing).
 
     // 3-Point Studio Lighting Rig
     const hemi = new THREE.HemisphereLight('#DCEBFF', '#1A1F2B', 0.48);
@@ -1605,6 +1572,20 @@ export function Visual3DView({
       kelvinToHex(sceneData.keyLightTemp ?? 5500),
       sceneData.lightIntensity || 1.5
     );
+    dirLight.castShadow = true;
+    const shadowRes = isSoftware ? 512 : 2048;
+    dirLight.shadow.mapSize.set(shadowRes, shadowRes);
+    dirLight.shadow.camera.near = 1.0;
+    dirLight.shadow.camera.far = 14;
+    dirLight.shadow.camera.left = -1.6;
+    dirLight.shadow.camera.right = 1.6;
+    dirLight.shadow.camera.top = 2.2;
+    dirLight.shadow.camera.bottom = -0.3;
+    dirLight.shadow.bias = -0.0005;
+    dirLight.shadow.normalBias = 0.025;
+    dirLight.shadow.radius = 2.5;
+    dirLight.target.position.set(0, 0.95, 0);
+    scene.add(dirLight.target);
     scene.add(dirLight);
     dirLightRef.current = dirLight;
 
@@ -2628,17 +2609,18 @@ export function Visual3DView({
     }
   };
 
-  const handleSaveToGallery = async (downloadOnly = false) => {
+  const handleSaveToGallery = async (downloadOnly = false, kindOverride?: TechnicalExportKind) => {
     const renderer = rendererRef.current;
     if (!renderer) return;
+    const activeKind = kindOverride ?? exportKind;
     setSaving(true);
     try {
-      const blob = await renderTechnicalBlob(downloadOnly ? exportKind : 'png');
+      const blob = await renderTechnicalBlob(downloadOnly ? activeKind : 'png');
       if (!blob) return;
 
       if (downloadOnly) {
-        await downloadImageAsWebp(`${sceneData.name || 'referencia-3d'}_${exportKind}`, blob);
-        onNotify(`Exportação 3D (${exportKind.toUpperCase()}) concluída.`);
+        await downloadImageAsWebp(`${sceneData.name || 'referencia-3d'}_${activeKind}`, blob);
+        onNotify(`Exportação 3D (${activeKind.toUpperCase()}) concluída.`);
         return;
       }
 
@@ -2814,8 +2796,195 @@ export function Visual3DView({
 
   return (
     <div className="h-full flex flex-col overflow-hidden bg-transparent">
-      {/* Clean Visual Top Toolbar (Icon-First + Tooltips) */}
-      <div className="px-3 py-1.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+      {/* Mobile Ultra-Compact Single-Line Top Bar */}
+      <div
+        data-testid="mobile-3d-topbar"
+        className="md:hidden px-2 py-1 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-1 shrink-0"
+      >
+        <div className="flex items-center gap-1 min-w-0 flex-1">
+          <MobileCompactToggleButton
+            testId="mobile-3d-mode-toggle"
+            ariaLabel="Modo 3D (toque alterna Pose/Deformar/Animação · segure lista)"
+            title={studioMode === 'pose' ? 'Pose' : studioMode === 'deformar' ? 'Deformar' : 'Animação'}
+            active
+            activeStyle="soft"
+            widthClass="w-8"
+            heightClass="h-8"
+            iconClassName="w-3.5 h-3.5"
+            icon={
+              studioMode === 'deformar'
+                ? Maximize2
+                : studioMode === 'animacao'
+                  ? Clapperboard
+                  : PersonStanding
+            }
+            onTap={() =>
+              switchStudioMode(
+                studioMode === 'pose'
+                  ? 'deformar'
+                  : studioMode === 'deformar'
+                    ? 'animacao'
+                    : 'pose'
+              )
+            }
+            options={[
+              {
+                id: 'pose',
+                label: 'Pose',
+                icon: PersonStanding,
+                active: studioMode === 'pose',
+                onSelect: () => switchStudioMode('pose'),
+              },
+              {
+                id: 'deformar',
+                label: 'Deformar',
+                icon: Maximize2,
+                active: studioMode === 'deformar',
+                onSelect: () => switchStudioMode('deformar'),
+              },
+              {
+                id: 'animacao',
+                label: 'Animação',
+                icon: Clapperboard,
+                active: studioMode === 'animacao',
+                onSelect: () => switchStudioMode('animacao'),
+              },
+            ]}
+          />
+
+          <MobileCompactToggleButton
+            testId="mobile-3d-tools-toggle"
+            ariaLabel="Controles 3D (toque alterna Gizmo · segure ferramentas)"
+            title="Ferramentas 3D"
+            active={gizmoVisible || directPoseActive || showLightRef}
+            activeStyle="outline"
+            widthClass="w-8"
+            heightClass="h-8"
+            iconClassName="w-3.5 h-3.5"
+            icon={directPoseActive ? Crosshair : Compass}
+            onTap={() => setGizmoVisible((v) => !v)}
+            options={[
+              {
+                id: 'reset-cam',
+                label: 'Centralizar câmera',
+                icon: RotateCcw,
+                active: false,
+                onSelect: () => {
+                  resetCamera();
+                  onNotify('Câmera centralizada (R).');
+                },
+              },
+              {
+                id: 'gizmo',
+                label: 'Gizmo 3D',
+                icon: Compass,
+                active: gizmoVisible,
+                onSelect: () => setGizmoVisible((v) => !v),
+              },
+              {
+                id: 'mirror',
+                label: 'Espelhar pose',
+                icon: FlipHorizontal2,
+                active: false,
+                onSelect: () => {
+                  if (heroModel) mirrorSelectedPose('swap');
+                },
+              },
+              {
+                id: 'direct-pose',
+                label: 'Pose Direta',
+                icon: Crosshair,
+                active: directPoseActive,
+                onSelect: () => setDirectPoseActive((v) => !v),
+              },
+              {
+                id: 'kinematics',
+                label: kinematicsMode === 'ik' ? 'Cinemática: IK' : 'Cinemática: FK',
+                icon: Move,
+                active: kinematicsMode === 'ik',
+                onSelect: () => setKinematicsMode((m) => (m === 'fk' ? 'ik' : 'fk')),
+              },
+              {
+                id: 'light-ref',
+                label: 'Luz principal',
+                icon: Lightbulb,
+                active: showLightRef,
+                onSelect: () => setShowLightRef((v) => !v),
+              },
+            ]}
+          />
+
+          <input
+            type="text"
+            value={sceneData.name}
+            onChange={(e) => onUpdateScene({ ...sceneData, name: e.target.value })}
+            aria-label="Nome da cena 3D"
+            className="flex-1 min-w-0 max-w-[116px] h-8 px-2 text-[11px] font-semibold rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] truncate"
+          />
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <MobileCompactToggleButton
+            testId="mobile-3d-export-toggle"
+            ariaLabel={`Baixar 3D (${exportKind.toUpperCase()}) · segure para escolher mapa`}
+            title={`Exportar (${exportKind.toUpperCase()})`}
+            active={false}
+            widthClass="w-8"
+            heightClass="h-8"
+            iconClassName="w-3.5 h-3.5"
+            icon={Download}
+            onTap={() => {
+              if (!saving) void handleSaveToGallery(true);
+            }}
+            options={(['png', 'openpose', 'depth', 'normal', 'canny'] as const).map((kind) => ({
+              id: kind,
+              label:
+                kind === 'png'
+                  ? 'PNG'
+                  : kind === 'openpose'
+                    ? 'OpenPose'
+                    : kind === 'depth'
+                      ? 'Depth'
+                      : kind === 'normal'
+                        ? 'Normal'
+                        : 'Canny',
+              icon: Download,
+              active: exportKind === kind,
+              onSelect: () => {
+                setExportKind(kind);
+                if (!saving) void handleSaveToGallery(true, kind);
+              },
+            }))}
+          />
+
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void handleSaveToGallery(false)}
+            aria-label="Salvar cena 3D na Galeria"
+            className="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-black font-semibold disabled:opacity-50"
+          >
+            <Save className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            data-testid="mobile-3d-inspector-btn"
+            onClick={() => setMobileInspectorOpen(true)}
+            aria-label="Abrir painel Estúdio 3D"
+            className={`w-8 h-8 inline-flex items-center justify-center rounded-lg border transition-colors ${
+              mobileInspectorOpen
+                ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)]'
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Desktop Clean Visual Top Toolbar (Icon-First + Tooltips) */}
+      <div className="hidden md:flex px-3 py-1.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex flex-wrap items-center gap-1.5">
           <input
             type="text"
@@ -3074,10 +3243,171 @@ export function Visual3DView({
           {studioMode === 'animacao' && (
             <div
               data-testid="visual-3d-anim-dock"
-              className="shrink-0 bg-[#0B0F17] border-t border-[var(--cg-border)] px-3 py-2.5 text-[11px] text-white space-y-2"
+              className="shrink-0 bg-[#0B0F17] border-t border-[var(--cg-border)] px-2 sm:px-3 py-1.5 sm:py-2.5 text-[11px] text-white space-y-1.5 sm:space-y-2"
             >
-              {/* Transport & Keyframe Action Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              {/* Mobile Ultra-Compact Single-Row Transport & Keyframe Bar */}
+              <div
+                data-testid="mobile-3d-anim-bar"
+                className="flex md:hidden items-center justify-between gap-1"
+              >
+                <div className="flex items-center gap-1 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAnimPlaying(false);
+                      animDirRef.current = 1;
+                      scrubToTime(0, true);
+                    }}
+                    aria-label="Voltar ao início"
+                    className="w-7 h-7 inline-flex items-center justify-center rounded-md border border-white/15 bg-white/5 text-white/80 shrink-0"
+                  >
+                    <SkipBack className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="mobile-anim-play-btn"
+                    onClick={() => setAnimPlaying((p) => !p)}
+                    disabled={!activeClipPreset && animKeyframes.length < 2}
+                    aria-label={animPlaying ? 'Pausar animação' : 'Reproduzir animação'}
+                    className="h-7 px-2 inline-flex items-center justify-center rounded-md bg-[var(--cg-accent)] text-black disabled:opacity-40 shrink-0"
+                  >
+                    {animPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                  </button>
+                  <MobileCompactToggleButton
+                    testId="mobile-3d-anim-playback-toggle"
+                    ariaLabel="Navegação e reprodução (toque alterna Loop · segure opções)"
+                    title="Reprodução"
+                    active={animLoop || animPingPong}
+                    activeStyle="soft"
+                    widthClass="w-7"
+                    heightClass="h-7"
+                    iconClassName="w-3 h-3"
+                    icon={animPingPong ? ArrowLeftRight : Repeat}
+                    onTap={() => setAnimLoop((v) => !v)}
+                    options={[
+                      {
+                        id: 'prev-kf',
+                        label: 'Keyframe anterior',
+                        icon: ChevronLeft,
+                        active: false,
+                        onSelect: () => jumpKeyframe(-1),
+                      },
+                      {
+                        id: 'next-kf',
+                        label: 'Próximo keyframe',
+                        icon: ChevronRight,
+                        active: false,
+                        onSelect: () => jumpKeyframe(1),
+                      },
+                      {
+                        id: 'stop',
+                        label: 'Parar e zerar',
+                        icon: Square,
+                        active: false,
+                        onSelect: () => {
+                          setAnimPlaying(false);
+                          animDirRef.current = 1;
+                          scrubToTime(0, true);
+                        },
+                      },
+                      {
+                        id: 'loop',
+                        label: 'Repetição (Loop)',
+                        icon: Repeat,
+                        active: animLoop,
+                        onSelect: () => setAnimLoop((v) => !v),
+                      },
+                      {
+                        id: 'pingpong',
+                        label: 'Vai-e-Volta',
+                        icon: ArrowLeftRight,
+                        active: animPingPong,
+                        onSelect: () => setAnimPingPong((v) => !v),
+                      },
+                      {
+                        id: 'speed',
+                        label: `Velocidade (${animSpeed}×)`,
+                        icon: Play,
+                        active: animSpeed !== 1,
+                        onSelect: () => {
+                          const idx = SPEED_OPTIONS.indexOf(animSpeed as (typeof SPEED_OPTIONS)[number]);
+                          setAnimSpeed(SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.length]);
+                        },
+                      },
+                    ]}
+                  />
+                  <span className="font-mono text-[10px] text-white/75 tabular-nums whitespace-nowrap pl-0.5">
+                    {animTime.toFixed(1)}/{effectiveDuration.toFixed(1)}s
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleAddKeyframe}
+                    aria-label="Adicionar Keyframe"
+                    className="h-7 px-1.5 inline-flex items-center gap-0.5 rounded-md bg-[var(--cg-accent)] text-black font-bold text-[10px] shrink-0"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>KF</span>
+                  </button>
+                  <MobileCompactToggleButton
+                    testId="mobile-3d-anim-kf-toggle"
+                    ariaLabel="Ações de keyframe e exportação (toque atualiza KF · segure opções)"
+                    title="Keyframes e exportação"
+                    active={animRecording}
+                    activeStyle="outline"
+                    widthClass="w-7"
+                    heightClass="h-7"
+                    iconClassName="w-3 h-3"
+                    icon={RefreshCw}
+                    onTap={() => {
+                      if (selectedKfId) handleUpdateSelectedKeyframe();
+                      else handleAddKeyframe();
+                    }}
+                    options={[
+                      {
+                        id: 'update-kf',
+                        label: 'Atualizar Keyframe',
+                        icon: RefreshCw,
+                        active: false,
+                        onSelect: handleUpdateSelectedKeyframe,
+                      },
+                      {
+                        id: 'dup-kf',
+                        label: 'Duplicar Keyframe',
+                        icon: Copy,
+                        active: false,
+                        onSelect: handleDuplicateSelectedKeyframe,
+                      },
+                      {
+                        id: 'del-kf',
+                        label: 'Excluir Keyframe',
+                        icon: Trash2,
+                        active: false,
+                        onSelect: handleDeleteSelectedKeyframe,
+                      },
+                      {
+                        id: 'spritesheet',
+                        label: 'Sprite Sheet WebP',
+                        icon: Grid2x2,
+                        active: false,
+                        onSelect: () => void handleExportSpriteSheet(),
+                      },
+                      {
+                        id: 'webm',
+                        label: animRecording ? 'Gravando .webm...' : 'Gravar vídeo .webm',
+                        icon: Video,
+                        active: animRecording,
+                        onSelect: handleExportWebm,
+                      },
+                    ]}
+                  />
+                </div>
+              </div>
+
+              {/* Desktop Transport & Keyframe Action Bar */}
+              <div className="hidden md:flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1">
                   <AccessibleTooltip content="Voltar ao início (0.0s)">
                     <button
@@ -3299,7 +3629,7 @@ export function Visual3DView({
                   onPointerMove={handleTrackPointerMove}
                   onPointerUp={handleTrackPointerUp}
                   onPointerCancel={handleTrackPointerUp}
-                  className="relative h-9 rounded-lg bg-[#141A26] border border-white/12 cursor-ew-resize select-none overflow-visible"
+                  className="relative h-7 md:h-9 rounded-lg bg-[#141A26] border border-white/12 cursor-ew-resize select-none overflow-visible"
                 >
                   {/* Subtle vertical grid guides */}
                   {rulerTicks.slice(1, -1).map((tk, idx) => (
@@ -3341,7 +3671,7 @@ export function Visual3DView({
                             }}
                             aria-label={`Keyframe ${kf.label}`}
                             style={{ left: `${pct}%` }}
-                            className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rotate-45 rounded-[2px] border transition-transform hover:scale-125 cursor-grab active:cursor-grabbing ${
+                            className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 md:w-3.5 md:h-3.5 rotate-45 rounded-[2px] border transition-transform hover:scale-125 cursor-grab active:cursor-grabbing ${
                               isSel
                                 ? 'bg-amber-400 border-white shadow-[0_0_8px_rgba(251,191,36,0.9)] z-20 scale-110'
                                 : 'bg-cyan-400 border-[#0B0F17] z-10'
@@ -3356,7 +3686,7 @@ export function Visual3DView({
                     className="absolute top-0 bottom-0 w-0.5 bg-[var(--cg-accent)] pointer-events-none z-30"
                     style={{ left: `${Math.min(100, (animTime / effectiveDuration) * 100)}%` }}
                   >
-                    <div className="w-2.5 h-2.5 -ml-[4px] -mt-1 rounded-full bg-[var(--cg-accent)] border border-black shadow" />
+                    <div className="w-2 h-2 md:w-2.5 md:h-2.5 -ml-[3px] md:-ml-[4px] -mt-1 rounded-full bg-[var(--cg-accent)] border border-black shadow" />
                   </div>
                 </div>
               </div>
@@ -3364,14 +3694,17 @@ export function Visual3DView({
           )}
         </div>
 
-        {/* Right Collapsible Inspector (Compact & Visual) */}
+        {/* Right Collapsible Inspector (Compact & Visual — mobile uses topbar trigger, zero floating FAB overlap) */}
         <CollapsibleInspectorPanel
           title="Estúdio 3D"
           side="right"
           widthClass="w-72"
           storageKey="odira_panel_3d"
+          hideMobileTrigger
+          mobileOpen={mobileInspectorOpen}
+          onMobileOpenChange={setMobileInspectorOpen}
         >
-          <div className="flex flex-col h-full text-xs">
+          <div className="flex flex-col h-full text-[11px] md:text-xs">
             {/* Visual Icon Tabs with Tooltips */}
             <div className="grid grid-cols-4 border-b border-[var(--cg-border)] bg-[var(--cg-surface-soft)]">
               {(
@@ -3392,7 +3725,7 @@ export function Visual3DView({
                       }
                     }}
                     aria-label={label}
-                    className={`py-2.5 flex items-center justify-center transition-colors ${
+                    className={`py-1.5 md:py-2.5 flex items-center justify-center transition-colors ${
                       inspectorTab === id
                         ? 'bg-[var(--cg-surface)] text-[var(--cg-accent)] border-b-2 border-[var(--cg-accent)]'
                         : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
@@ -3956,7 +4289,7 @@ export function Visual3DView({
                       </div>
                     </div>
 
-                    {/* Global Height, Facial Points Toggle & Clay Color */}
+                    {/* Global Height & Clay Color */}
                     <div className="pt-2 border-t border-[var(--cg-border)] space-y-2">
                       <div className="flex items-center gap-2 h-5">
                         <span className="w-14 text-[11px] text-[var(--cg-ink-muted)]">Estatura</span>
@@ -3976,25 +4309,21 @@ export function Visual3DView({
                       </div>
 
                       <div className="flex items-center justify-between">
-                        <span className="text-[11px] text-[var(--cg-ink-muted)]">Olhos, nariz e boca</span>
+                        <span className="text-[11px] text-[var(--cg-ink-muted)]">Pontos Faciais</span>
                         <button
                           type="button"
                           data-testid="toggle-face-points-btn"
                           onClick={() =>
-                            updateModel(heroModel.id, (m) => ({
-                              ...m,
-                              showFacePoints: !(m.showFacePoints !== false),
-                            }))
+                            updateModel(heroModel.id, (m) => ({ ...m, showFacePoints: !facePointsOn }))
                           }
-                          aria-label={facePointsOn ? 'Ocultar pontos faciais' : 'Mostrar pontos faciais'}
-                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-medium transition-colors ${
+                          aria-label="Olhos, nariz e boca"
+                          className={`px-2 py-0.5 rounded border text-[10px] font-medium transition-colors ${
                             facePointsOn
-                              ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
-                              : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)]'
+                              ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)] text-[var(--cg-accent)]'
+                              : 'bg-[var(--cg-surface-soft)] border-[var(--cg-border)] text-[var(--cg-ink-muted)]'
                           }`}
                         >
-                          {facePointsOn ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-                          <span>{facePointsOn ? 'Visível' : 'Oculto'}</span>
+                          {facePointsOn ? 'Visível' : 'Oculto'}
                         </button>
                       </div>
 
@@ -4002,7 +4331,7 @@ export function Visual3DView({
                         <span className="text-[11px] text-[var(--cg-ink-muted)]">Cor da argila</span>
                         <input
                           type="color"
-                          value={heroModel.color || DEFAULT_MANNEQUIN_COLOR}
+                          value={heroModel.color || '#DFD7C8'}
                           onChange={(e) =>
                             updateModel(heroModel.id, (m) => ({ ...m, color: e.target.value }))
                           }

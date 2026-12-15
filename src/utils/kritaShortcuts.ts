@@ -5,10 +5,9 @@ export type KritaPixelTool =
   | 'eraser'
   | 'pipette'
   | 'fill'
-  | 'colorize'
   | 'lasso'
-  | 'marquee'
-  | 'wand';
+  | 'wand'
+  | 'transform';
 
 export type KritaVectorTool =
   | 'select'
@@ -43,7 +42,6 @@ export type KritaPixelAction =
   | { type: 'swapColor' }
   | { type: 'resetColor' }
   | { type: 'prevPreset' }
-  | { type: 'toggleWrap' }
   | { type: 'cycleSymmetry' }
   | { type: 'cycleAssistant' }
   | { type: 'toggleTimeline' }
@@ -112,9 +110,6 @@ export function resolveKritaPixelShortcut(ev: KeyEventLike): KritaPixelAction | 
     if (key === 'y' && !shift) {
       return { type: 'redo' };
     }
-    if (key === 'r' && !shift) {
-      return { type: 'tool', tool: 'marquee' };
-    }
     if (key === 'a' && shift) {
       return { type: 'deselect' };
     }
@@ -132,6 +127,9 @@ export function resolveKritaPixelShortcut(ev: KeyEventLike): KritaPixelAction | 
     }
     if (key === 'j' && !shift) {
       return { type: 'duplicateLayer' };
+    }
+    if (key === 't' && !shift) {
+      return { type: 'tool', tool: 'transform' };
     }
     return null;
   }
@@ -164,12 +162,12 @@ export function resolveKritaPixelShortcut(ev: KeyEventLike): KritaPixelAction | 
       return { type: 'tool', tool: 'pipette' };
     case 'f':
       return { type: 'tool', tool: 'fill' };
-    case 'g':
-      return { type: 'tool', tool: 'colorize' };
     case 's':
       return { type: 'tool', tool: 'lasso' };
     case 'q':
       return { type: 'tool', tool: 'wand' };
+    case 'v':
+      return { type: 'tool', tool: 'transform' };
     case 'i':
       return { type: 'brushOpacity', delta: -0.1 };
     case 'o':
@@ -182,8 +180,6 @@ export function resolveKritaPixelShortcut(ev: KeyEventLike): KritaPixelAction | 
       return { type: 'swapColor' };
     case 'd':
       return { type: 'resetColor' };
-    case 'w':
-      return { type: 'toggleWrap' };
     case 'm':
       return { type: 'cycleSymmetry' };
     case 'h':

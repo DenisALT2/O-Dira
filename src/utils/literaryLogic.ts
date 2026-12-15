@@ -5,9 +5,11 @@ import type {
   ConlangCustomColumn,
   ConlangDictionary,
   ConlangEntry,
+  LiterarySubTool,
   MapCustomLayer,
   NoteBlock,
   VaultNote,
+  WorldBuildingSubTab,
   WorldMap,
 } from '../types/vault';
 import { escapeXml } from './craftLogic';
@@ -1408,3 +1410,28 @@ export function buildMapBreadcrumbs(maps: WorldMap[], currentMapId: string): Wor
 
   return chain;
 }
+
+// --- 6. Board Creation Option & Literary Navigation Normalization ---
+
+export const BOARD_CREATE_OPTION_VALUE = '__create_board__';
+
+export function isCreateBoardOption(value: string): boolean {
+  return value === BOARD_CREATE_OPTION_VALUE;
+}
+
+export function normalizeLiteraryNavigation(
+  tool: LiterarySubTool,
+  currentWorldSubTab: WorldBuildingSubTab
+): { tool: Exclude<LiterarySubTool, 'personagens'>; worldSubTab: WorldBuildingSubTab } {
+  if (tool === 'personagens') {
+    return {
+      tool: 'worldbuilding',
+      worldSubTab: 'personagens',
+    };
+  }
+  return {
+    tool,
+    worldSubTab: currentWorldSubTab,
+  };
+}
+

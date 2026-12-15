@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { hexToHsv, hsvToHex } from '../../utils/visualLogic';
 
 export interface ChromaticTrianglePickerProps {
   color: string;
   onChange: (hex: string) => void;
+  onCommit?: (hex: string) => void;
   size?: number;
   swatches?: string[];
   compact?: boolean;
   label?: string;
+  hideNativePicker?: boolean;
 }
 
 const DEFAULT_SWATCHES = [
@@ -60,7 +62,6 @@ function barycentricCoords(
 }
 
 function clampBarycentric(u: number, v: number, w: number) {
-  // Project onto simplex u>=0, v>=0, w>=0, u+v+w=1
   let nu = Math.max(0, u);
   let nv = Math.max(0, v);
   let nw = Math.max(0, w);
@@ -79,27 +80,23 @@ function clampBarycentric(u: number, v: number, w: number) {
 export function ChromaticTrianglePicker({
   color,
   onChange,
-  size = 168,
+  onCommit,
+  size = 216,
   swatches = DEFAULT_SWATCHES,
   compact = false,
   label,
+  hideNativePicker = false,
 }: ChromaticTrianglePickerProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dragModeRef = useRef<'ring' | 'tri' | null>(null);
+  const lastEmittedHexRef = useRef<string>(color.toLowerCase());
   const hsvRef = useRef(hexToHsv(color));
+  const [hexDraft, setHexDraft] = useState(color.toUpperCase());
 
-  // Sync hue carefully so white/black/grey doesn't snap hue to 0 while dragging
-  const parsed = hexToHsv(color);
-  if (parsed.s > 0.02 && parsed.v > 0.02) {
-    hsvRef.current = parsed;
-  } else {
-    hsvRef.current = { h: hsvRef.current.h, s: parsed.s, v: parsed.v };
-  }
-
-  const ringWidth = Math.max(14, Math.round(size * 0.115));
-  const outerR = size / 2 - 4;
+  const ringWidth = Math.max(15, Math.round(size * 0.095));
+  const outerR = size / 2 - 3;
   const innerR = outerR - ringWidth;
-  const triR = innerR - 4;
+  const triR = innerR - 2;
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -121,12 +118,12 @@ export function ChromaticTrianglePicker({
     const cy = size / 2;
     const { h, s, v } = hsvRef.current;
 
-    // 1. Hue Ring
-    const steps = 180;
+    // 1. Smooth Hue Ring
+    const steps = 240;
     const midR = (outerR + innerR) / 2;
     for (let i = 0; i < steps; i++) {
       const deg0 = (i / steps) * 360;
-      const deg1 = ((i + 1.35) / steps) * 360;
+      const deg1 = ((i + 1.4) / steps) * 360;
       const rad0 = ((deg0 - 90) * Math.PI) / 180;
       const rad1 = ((deg1 - 90) * Math.PI) / 180;
       ctx.beginPath();
@@ -136,7 +133,6 @@ export function ChromaticTrianglePicker({
       ctx.stroke();
     }
 
-    // Subtle crisp borders around ring
     ctx.beginPath();
     ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
     ctx.strokeStyle = 'rgba(255,255,255,0.12)';
@@ -152,7 +148,6 @@ export function ChromaticTrianglePicker({
     // 2. Inscribed Chromatic Triangle (hue, white, black)
     const verts = getTriangleVertices(cx, cy, triR, h);
 
-    // Draw triangle pixel-accurately onto an offscreen/imageData or layered gradients
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(verts.hue.x, verts.hue.y);
@@ -161,11 +156,9 @@ export function ChromaticTrianglePicker({
     ctx.closePath();
     ctx.clip();
 
-    // Base fill: pure hue
     ctx.fillStyle = hsvToHex(h, 1, 1);
     ctx.fillRect(cx - triR - 2, cy - triR - 2, (triR + 2) * 2, (triR + 2) * 2);
 
-    // White gradient from white vertex to opposite edge midpoint
     const oppWhiteX = (verts.hue.x + verts.black.x) / 2;
     const oppWhiteY = (verts.hue.y + verts.black.y) / 2;
     const gWhite = ctx.createLinearGradient(verts.white.x, verts.white.y, oppWhiteX, oppWhiteY);
@@ -174,7 +167,6 @@ export function ChromaticTrianglePicker({
     ctx.fillStyle = gWhite;
     ctx.fillRect(cx - triR - 2, cy - triR - 2, (triR + 2) * 2, (triR + 2) * 2);
 
-    // Black gradient from black vertex to opposite edge midpoint
     const oppBlackX = (verts.hue.x + verts.white.x) / 2;
     const oppBlackY = (verts.hue.y + verts.white.y) / 2;
     const gBlack = ctx.createLinearGradient(verts.black.x, verts.black.y, oppBlackX, oppBlackY);
@@ -185,7 +177,6 @@ export function ChromaticTrianglePicker({
 
     ctx.restore();
 
-    // Crisp triangle stroke
     ctx.beginPath();
     ctx.moveTo(verts.hue.x, verts.hue.y);
     ctx.lineTo(verts.white.x, verts.white.y);
@@ -200,7 +191,7 @@ export function ChromaticTrianglePicker({
     const hx = cx + Math.cos(hRad) * midR;
     const hy = cy + Math.sin(hRad) * midR;
     ctx.beginPath();
-    ctx.arc(hx, hy, ringWidth * 0.44, 0, Math.PI * 2);
+    ctx.arc(hx, hy, ringWidth * 0.43, 0, Math.PI * 2);
     ctx.fillStyle = hsvToHex(h, 1, 1);
     ctx.fill();
     ctx.lineWidth = 2;
@@ -208,7 +199,6 @@ export function ChromaticTrianglePicker({
     ctx.stroke();
 
     // 4. SV indicator inside triangle
-    // Barycentric mapping: u = v*s (pure hue), w_white = v*(1-s), w_black = 1-v
     const u = v * s;
     const wWhite = v * (1 - s);
     const wBlack = 1 - v;
@@ -231,7 +221,21 @@ export function ChromaticTrianglePicker({
     ctx.restore();
   }, [innerR, outerR, ringWidth, size, triR]);
 
+  // Sync external color changes ONLY when not dragging and not echoing our own emitted hex
   useEffect(() => {
+    setHexDraft(color.toUpperCase());
+    const norm = color.toLowerCase();
+    if (dragModeRef.current !== null || norm === lastEmittedHexRef.current) {
+      draw();
+      return;
+    }
+    const parsed = hexToHsv(color);
+    if (parsed.s > 0.015 && parsed.v > 0.015) {
+      hsvRef.current = parsed;
+    } else {
+      hsvRef.current = { h: hsvRef.current.h, s: parsed.s, v: parsed.v };
+    }
+    lastEmittedHexRef.current = norm;
     draw();
   }, [color, draw]);
 
@@ -248,20 +252,31 @@ export function ChromaticTrianglePicker({
       let deg = (Math.atan2(y - cy, x - cx) * 180) / Math.PI + 90;
       if (deg < 0) deg += 360;
       hsvRef.current = { ...hsvRef.current, h: deg };
-      onChange(hsvToHex(deg, hsvRef.current.s, hsvRef.current.v));
+      const nextHex = hsvToHex(deg, hsvRef.current.s, hsvRef.current.v);
+      const norm = nextHex.toLowerCase();
       draw();
+      if (norm !== lastEmittedHexRef.current) {
+        lastEmittedHexRef.current = norm;
+        onChange(nextHex);
+      }
       return;
     }
 
-    const verts = getTriangleVertices(cx, cy, triR, hsvRef.current.h);
+    // Lock hue strictly while dragging inside the triangle so vertices never tremble
+    const lockedH = hsvRef.current.h;
+    const verts = getTriangleVertices(cx, cy, triR, lockedH);
     const raw = barycentricCoords(x, y, verts.hue, verts.white, verts.black);
     const clamped = clampBarycentric(raw.u, raw.v, raw.w);
-    // u = v*s, v_white = v*(1-s), w_black = 1-v
     const nextV = Math.max(0, Math.min(1, 1 - clamped.w));
     const nextS = nextV > 1e-4 ? Math.max(0, Math.min(1, clamped.u / nextV)) : 0;
-    hsvRef.current = { h: hsvRef.current.h, s: nextS, v: nextV };
-    onChange(hsvToHex(hsvRef.current.h, nextS, nextV));
+    hsvRef.current = { h: lockedH, s: nextS, v: nextV };
+    const nextHex = hsvToHex(lockedH, nextS, nextV);
+    const norm = nextHex.toLowerCase();
     draw();
+    if (norm !== lastEmittedHexRef.current) {
+      lastEmittedHexRef.current = norm;
+      onChange(nextHex);
+    }
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -291,6 +306,19 @@ export function ChromaticTrianglePicker({
     } catch {
       // noop
     }
+    onCommit?.(lastEmittedHexRef.current.toUpperCase());
+  };
+
+  const commitHexDraft = (rawValue: string) => {
+    const raw = rawValue.trim();
+    if (/^#?[0-9a-fA-F]{6}$/.test(raw)) {
+      const next = (raw.startsWith('#') ? raw : `#${raw}`).toUpperCase();
+      onChange(next);
+      onCommit?.(next);
+      setHexDraft(next);
+    } else {
+      setHexDraft(color.toUpperCase());
+    }
   };
 
   return (
@@ -314,48 +342,73 @@ export function ChromaticTrianglePicker({
           className="cursor-crosshair select-none touch-none block"
         />
 
+        {/* Single clean swatch + hex input */}
         <div className="w-full flex items-center gap-1.5">
-          <span
-            className="w-6 h-6 rounded-md border border-white/20 shrink-0 shadow-inner"
-            style={{ backgroundColor: color }}
-            title={color.toUpperCase()}
-          />
+          {hideNativePicker ? (
+            <div
+              aria-hidden="true"
+              className="w-6 h-6 rounded-md border border-white/25 shrink-0 shadow-inner"
+              style={{ backgroundColor: color }}
+            />
+          ) : (
+            <label
+              title="Abrir seletor de cor do sistema"
+              className="relative w-6 h-6 rounded-md border border-white/25 shrink-0 shadow-inner cursor-pointer overflow-hidden hover:border-white/50 transition-colors"
+              style={{ backgroundColor: color }}
+            >
+              <input
+                type="color"
+                value={/^#[0-9a-fA-F]{6}$/.test(color) ? color : '#3B82F6'}
+                onChange={(e) => {
+                  const next = e.target.value.toUpperCase();
+                  onChange(next);
+                  onCommit?.(next);
+                }}
+                aria-label="Seletor nativo de cor"
+                className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+              />
+            </label>
+          )}
           <input
             type="text"
-            value={color.toUpperCase()}
+            value={hexDraft}
             onChange={(e) => {
-              const raw = e.target.value.trim();
-              if (/^#?[0-9a-fA-F]{6}$/.test(raw)) {
-                onChange(raw.startsWith('#') ? raw : `#${raw}`);
+              const v = e.target.value.toUpperCase();
+              setHexDraft(v);
+              if (/^#?[0-9A-F]{6}$/.test(v.trim())) {
+                const normalized = v.trim().startsWith('#') ? v.trim() : `#${v.trim()}`;
+                onChange(normalized);
+              }
+            }}
+            onBlur={() => commitHexDraft(hexDraft)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                commitHexDraft(hexDraft);
+                e.currentTarget.blur();
               }
             }}
             aria-label="Código hexadecimal da cor"
-            className="flex-1 min-w-0 px-2 py-1 rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[11px] font-mono text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
-          />
-          <input
-            type="color"
-            value={/^#[0-9a-fA-F]{6}$/.test(color) ? color : '#3B82F6'}
-            onChange={(e) => onChange(e.target.value)}
-            aria-label="Seletor nativo de cor"
-            title="Seletor nativo"
-            className="w-6 h-6 rounded cursor-pointer bg-transparent border border-[var(--cg-border)] shrink-0"
+            className="flex-1 min-w-0 h-6 px-2 rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[11px] font-mono tabular-nums text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
           />
         </div>
       </div>
 
       {!compact && swatches.length > 0 && (
-        <div className="grid grid-cols-7 gap-1 pt-0.5">
+        <div className="grid grid-cols-7 gap-1">
           {swatches.map((sw) => {
             const active = sw.toLowerCase() === color.toLowerCase();
             return (
               <button
                 key={sw}
                 type="button"
-                onClick={() => onChange(sw)}
+                onClick={() => {
+                  onChange(sw);
+                  onCommit?.(sw);
+                }}
                 aria-label={`Cor ${sw}`}
                 title={sw}
                 style={{ backgroundColor: sw }}
-                className={`h-4 rounded border transition-transform ${
+                className={`h-3.5 rounded-[4px] border transition-transform cursor-pointer ${
                   active
                     ? 'border-white scale-110 ring-1 ring-[var(--cg-accent)]'
                     : 'border-white/15 hover:scale-105'

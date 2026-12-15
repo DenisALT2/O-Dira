@@ -1,13 +1,14 @@
 import { AccessibleTooltip, ChromaticTrianglePicker, CollapsibleInspectorPanel } from '../ui';
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowDown,
   ArrowLeft,
   ArrowLeftRight,
   ArrowRight,
   ArrowUp,
-  BoxSelect,
   Brush,
+  Check,
   ChevronDown,
   ChevronRight,
   Compass,
@@ -18,15 +19,19 @@ import {
   EyeOff,
   Film,
   FlipHorizontal2,
+  FlipVertical2,
   Folder,
   FolderOpen,
   FolderPlus,
-  Grid,
+  Frame,
+  Grid2x2,
   Lasso,
   Layers,
   Lock,
   Maximize2,
+  Move,
   PaintBucket,
+  PanelRightClose,
   Pause,
   PenTool,
   PictureInPicture2,
@@ -35,13 +40,15 @@ import {
   Plus,
   Redo2,
   Repeat,
+  RotateCcw,
+  RotateCw,
   Save,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Undo2,
   Unlock,
   Upload,
-  Wand2,
   WandSparkles,
   X,
   ZoomIn,
@@ -58,6 +65,17 @@ import type {
 } from '../../types/vault';
 import { countTotalAvatarOptions } from '../../utils/avatarCatalog';
 import { createStudioProject, serializeVectorShapesToSvg } from '../../utils/craftLogic';
+import {
+  buildNonDestructiveFilterCss,
+  buildStudioAdjustFilterCss,
+  buildStudioAdjustTransformCss,
+  computeKritaBrushPreviewPx,
+  DEFAULT_STUDIO_ADJUST,
+  hasActiveStudioAdjustments,
+  parseSvgStringToVectorShapes,
+  type StudioAdjustState,
+} from '../../utils/visualToolsHelpers';
+import { getBlob, triggerBlobDownload } from '../../store/blobDb';
 import { generateId } from '../../utils/vaultLogic';
 import { downloadImageAsWebp } from '../../utils/mediaConvert';
 import {
@@ -73,9 +91,42 @@ import {
   stepBrushOpacity,
   stepBrushSize,
 } from '../../utils/kritaShortcuts';
+import {
+  applyTransformToSelection,
+  applyTransformToStrokes,
+  computeHandleTransformDrag,
+  computeTransformBounds,
+  createInitialTransformState,
+  getTransformOverlayGeometry,
+  hitTestTransformHandle,
+  isTransformIdentity,
+  normalizeAngleDeg,
+  partitionTransformStrokes,
+  type PixelTransformState,
+  type TransformHandleId,
+} from '../../utils/pixelTransform';
+import {
+  cycleCreationMode,
+  cycleMobileGuideMode,
+  isNearPolygonStart,
+  MOBILE_PAINT_TOOLS,
+  MOBILE_SELECT_TOOLS,
+  popPolygonalLassoVertex,
+  pushRecentColor,
+  stepMobileToolGroup,
+  stepPolygonalLasso,
+  type MobilePaintToolId,
+  type MobileSelectToolId,
+} from '../../utils/pixelStudioHelpers';
 import { VectorCraftTab } from '../studio/VectorCraftTab';
 import { CharacterStudioView } from '../avatar/CharacterStudioView';
 import { ReferenceImagePopup } from './ReferenceImagePopup';
+import { MobileCompactToggleButton } from './MobileCompactToggleButton';
+import {
+  InspectorSiblingTabsHeader,
+  StudioAdjustmentsPanel,
+  type StudioInspectorTab,
+} from './StudioAdjustmentsPanel';
 
 type NewCreationMode = 'pixel' | 'vector' | 'personagem';
 type PixelTool =
@@ -83,10 +134,9 @@ type PixelTool =
   | 'eraser'
   | 'pipette'
   | 'fill'
-  | 'colorize'
   | 'lasso'
-  | 'marquee'
-  | 'wand';
+  | 'wand'
+  | 'transform';
 type SymmetryMode = 'none' | 'mirrorX' | 'mirrorXY' | 'radial6';
 type AssistantMode = 'none' | 'persp1' | 'persp2' | 'parallel' | 'ellipse';
 
@@ -114,6 +164,10 @@ interface VisualNewViewProps {
   avatars: CharacterAvatar[];
   characterNotes: VaultNote[];
   galleryItems?: GalleryMediaItem[];
+  initialVectorGalleryItem?: GalleryMediaItem | null;
+  onConsumedVectorGalleryItem?: () => void;
+  initialPixelGalleryItem?: GalleryMediaItem | null;
+  onConsumedPixelGalleryItem?: () => void;
   onUpdatePaintProject: (id: string, updater: (p: VisualPaintProject) => VisualPaintProject) => void;
   onCreatePaintProject: (mode: 'pixel' | 'vector', width: number, height: number, name: string) => string;
   onSelectPaintProject: (id: string) => void;
@@ -238,6 +292,80 @@ function applySelectionClip(ctx: CanvasRenderingContext2D, sel: PixelSelection) 
   ctx.clip();
 }
 
+function drawTransformedFillLayer(
+  targetCtx: CanvasRenderingContext2D,
+  sourceData: ImageData,
+  state: PixelTransformState,
+  selection: PixelSelection | null
+) {
+  const { width, height } = sourceData;
+  const srcCanvas = document.createElement('canvas');
+  srcCanvas.width = width;
+  srcCanvas.height = height;
+  const sctx = srcCanvas.getContext('2d');
+  if (!sctx) return;
+  sctx.putImageData(sourceData, 0, 0);
+
+  const cx = state.originBounds.x + state.originBounds.w / 2;
+  const cy = state.originBounds.y + state.originBounds.h / 2;
+  const rad = (state.rotationDeg * Math.PI) / 180;
+
+  if (selection) {
+    // Draw untouched fill outside the selection
+    const baseCanvas = document.createElement('canvas');
+    baseCanvas.width = width;
+    baseCanvas.height = height;
+    const bctx = baseCanvas.getContext('2d');
+    if (bctx) {
+      bctx.drawImage(srcCanvas, 0, 0);
+      bctx.save();
+      applySelectionClip(bctx, selection);
+      bctx.clearRect(0, 0, width, height);
+      bctx.restore();
+      targetCtx.drawImage(baseCanvas, 0, 0);
+    }
+
+    // Isolate moving piece inside the selection
+    const pieceCanvas = document.createElement('canvas');
+    pieceCanvas.width = width;
+    pieceCanvas.height = height;
+    const pctx = pieceCanvas.getContext('2d');
+    if (pctx) {
+      pctx.save();
+      applySelectionClip(pctx, selection);
+      pctx.drawImage(srcCanvas, 0, 0);
+      pctx.restore();
+
+      targetCtx.save();
+      targetCtx.translate(cx + state.tx, cy + state.ty);
+      targetCtx.rotate(rad);
+      targetCtx.scale(state.scaleX, state.scaleY);
+      targetCtx.translate(-cx, -cy);
+      targetCtx.drawImage(pieceCanvas, 0, 0);
+      targetCtx.restore();
+    }
+    return;
+  }
+
+  targetCtx.save();
+  targetCtx.translate(cx + state.tx, cy + state.ty);
+  targetCtx.rotate(rad);
+  targetCtx.scale(state.scaleX, state.scaleY);
+  targetCtx.translate(-cx, -cy);
+  targetCtx.drawImage(srcCanvas, 0, 0);
+  targetCtx.restore();
+}
+
+function getTransformCursor(handle: TransformHandleId | null): string {
+  if (!handle) return 'default';
+  if (handle === 'move') return 'move';
+  if (handle === 'rotate') return 'grab';
+  if (handle === 'nw' || handle === 'se') return 'nwse-resize';
+  if (handle === 'ne' || handle === 'sw') return 'nesw-resize';
+  if (handle === 'n' || handle === 's') return 'ns-resize';
+  return 'ew-resize';
+}
+
 function FrameThumb({
   layers,
   width,
@@ -301,6 +429,10 @@ export function VisualNewView({
   avatars,
   characterNotes,
   galleryItems = [],
+  initialVectorGalleryItem = null,
+  onConsumedVectorGalleryItem,
+  initialPixelGalleryItem = null,
+  onConsumedPixelGalleryItem,
   onUpdatePaintProject,
   onCreatePaintProject,
   onSelectPaintProject,
@@ -319,9 +451,12 @@ export function VisualNewView({
     activeProj?.mode === 'vector' ? 'vector' : 'pixel'
   );
   const [pixelTool, setPixelTool] = useState<PixelTool>('brush');
+  const [lastMobilePaintTool, setLastMobilePaintTool] = useState<MobilePaintToolId>('brush');
+  const [lastMobileSelectTool, setLastMobileSelectTool] = useState<MobileSelectToolId>('lasso');
   const [kritaPresetId, setKritaPresetId] = useState<KritaBrushPresetId>('hard_round');
   const [brushesOpen, setBrushesOpen] = useState(false); // Collapsible, collapsed by default!
-  const [refPopupOpen, setRefPopupOpen] = useState(false);
+  const [refSpawnSignal, setRefSpawnSignal] = useState(0);
+  const [refOpenCount, setRefOpenCount] = useState(0);
 
   const [color, setColor] = useState('#3B82F6');
   const [secondaryColor, setSecondaryColor] = useState('#FFFFFF');
@@ -333,14 +468,61 @@ export function VisualNewView({
   const [smoothingEnabled, setSmoothingEnabled] = useState(true);
   const [symmetryMode, setSymmetryMode] = useState<SymmetryMode>('none');
   const [assistantMode, setAssistantMode] = useState<AssistantMode>('none');
-  const [wrapAround, setWrapAround] = useState(false);
   const [recentColors, setRecentColors] = useState<string[]>(() => KRITA_PALETTE.slice(0, 6));
   const [customBrushes, setCustomBrushes] = useState<CustomBrushPreset[]>([]);
   const [popupPalette, setPopupPalette] = useState<{ x: number; y: number } | null>(null);
+  const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
+  const [pixelInspectorTab, setPixelInspectorTab] = useState<StudioInspectorTab>('colors');
+  const [pixelStudioAdjust, setPixelStudioAdjust] = useState<StudioAdjustState>(() => ({
+    ...DEFAULT_STUDIO_ADJUST,
+  }));
+  const brushPreviewRef = useRef<HTMLDivElement>(null);
+  const [vectorHistoryCtrl, setVectorHistoryCtrl] = useState<{
+    canUndo: boolean;
+    canRedo: boolean;
+    undo: () => void;
+    redo: () => void;
+  } | null>(null);
 
-  // Selection state (Lasso / Marquee / Magic Wand)
+  // Transferred Vector Editing Tools (Abrir SVG, Filtros não-destrutivos, Exportação multi-formato)
+  const [vecToolsOpen, setVecToolsOpen] = useState(false);
+  const [vecGalleryPickerOpen, setVecGalleryPickerOpen] = useState(false);
+  const [vecAdjContrast, setVecAdjContrast] = useState(100);
+  const [vecAdjHue, setVecAdjHue] = useState(0);
+  const [vecAdjSaturate, setVecAdjSaturate] = useState(100);
+  const [vecAdjSepia, setVecAdjSepia] = useState(0);
+  const [vecLayerShadow, setVecLayerShadow] = useState(0);
+  const [vecLayerStroke, setVecLayerStroke] = useState(0);
+  const [vecExportFmt, setVecExportFmt] = useState<'svg' | 'webp' | 'png' | 'jpeg' | 'json' | 'pdf'>('svg');
+  const vecSvgFileRef = useRef<HTMLInputElement>(null);
+
+  const vecFilterCss = useMemo(
+    () =>
+      buildNonDestructiveFilterCss({
+        contrast: vecAdjContrast,
+        hue: vecAdjHue,
+        saturate: vecAdjSaturate,
+        sepia: vecAdjSepia,
+        shadow: vecLayerShadow,
+      }),
+    [vecAdjContrast, vecAdjHue, vecAdjSaturate, vecAdjSepia, vecLayerShadow]
+  );
+  const vecHasFilters = vecFilterCss !== 'none' || vecLayerStroke > 0;
+
+  // Selection state (Polygonal Lasso / Magic Wand)
   const [selection, setSelection] = useState<PixelSelection | null>(null);
   const [liveSelectionDraft, setLiveSelectionDraft] = useState<PixelSelection | null>(null);
+  const [lassoHoverPt, setLassoHoverPt] = useState<{ x: number; y: number } | null>(null);
+
+  // Transform tool state (Move, Scale, Rotate, Flip)
+  const [transformState, setTransformState] = useState<PixelTransformState | null>(null);
+  const [transformTargetIds, setTransformTargetIds] = useState<Set<string> | null>(null);
+  const [hoveredTransformHandle, setHoveredTransformHandle] = useState<TransformHandleId | null>(null);
+  const transformDragRef = useRef<{
+    handle: TransformHandleId;
+    startPointer: { x: number; y: number };
+    startState: PixelTransformState;
+  } | null>(null);
 
   // Enhanced 2D Animation Timeline + Onion Skin
   const [timelineOpen, setTimelineOpen] = useState(false);
@@ -382,6 +564,13 @@ export function VisualNewView({
     clientY: number;
     origPan: { x: number; y: number };
   } | null>(null);
+  const touchPinchRef = useRef<{
+    startDist: number;
+    startZoom: number;
+    startMidX: number;
+    startMidY: number;
+    origPan: { x: number; y: number };
+  } | null>(null);
 
   const activeBrushMeta = useMemo(
     () => KRITA_BRUSH_PRESETS.find((p) => p.id === kritaPresetId) || KRITA_BRUSH_PRESETS[0],
@@ -415,10 +604,51 @@ export function VisualNewView({
         viewportHeight: pixelHostSize.h,
         artboardWidth: activeProj?.width ?? 1200,
         artboardHeight: activeProj?.height ?? 900,
-        fillRatio: 0.8,
+        fillRatio: pixelHostSize.w < 540 ? 0.94 : 0.84,
       }),
     [pixelHostSize.w, pixelHostSize.h, activeProj?.width, activeProj?.height]
   );
+
+  const pixelAdjustFilterCss = useMemo(
+    () => buildStudioAdjustFilterCss(pixelStudioAdjust),
+    [pixelStudioAdjust]
+  );
+  const pixelAdjustTransformCss = useMemo(
+    () => buildStudioAdjustTransformCss(pixelStudioAdjust),
+    [pixelStudioAdjust]
+  );
+  const showKritaBrushPreview =
+    mode === 'pixel' &&
+    (pixelTool === 'brush' || pixelTool === 'eraser') &&
+    !spaceDown &&
+    !popupPalette;
+  const brushPreviewPx = useMemo(
+    () =>
+      computeKritaBrushPreviewPx({
+        brushSize,
+        displayWidth: pixelFit.width,
+        canvasWidth: activeProj?.width ?? 1200,
+        zoom: pixelZoom,
+      }),
+    [brushSize, pixelFit.width, activeProj?.width, pixelZoom]
+  );
+
+  const updateBrushPreviewPos = useCallback((clientX: number, clientY: number, visible: boolean) => {
+    const el = brushPreviewRef.current;
+    const stage = pixelStageRef.current;
+    if (!el || !stage) return;
+    if (!visible) {
+      el.style.opacity = '0';
+      el.setAttribute('data-visible', 'false');
+      return;
+    }
+    const rect = stage.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    el.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
+    el.style.opacity = '1';
+    el.setAttribute('data-visible', 'true');
+  }, []);
 
   const resetPixelViewport = useCallback(() => {
     setPixelZoom(1);
@@ -429,7 +659,151 @@ export function VisualNewView({
     resetPixelViewport();
     setSelection(null);
     setLiveSelectionDraft(null);
+    setLassoHoverPt(null);
+    setTransformState(null);
+    setTransformTargetIds(null);
+    setHoveredTransformHandle(null);
+    transformDragRef.current = null;
   }, [activeProj?.id, activeProj?.width, activeProj?.height, resetPixelViewport]);
+
+  const startTransformSession = useCallback(
+    (layerIdOverride?: string) => {
+      if (!activeProj) return;
+      const targetLayerId = layerIdOverride ?? activeLayerId;
+      const curLayer = activeProj.layers.find((l) => l.id === targetLayerId);
+      if (!curLayer || curLayer.isGroup || curLayer.locked) {
+        onNotify('Selecione uma camada desbloqueada para transformar.');
+        setTransformState(null);
+        setTransformTargetIds(null);
+        return;
+      }
+      const fillData = fillLayers[curLayer.id];
+      const bounds = computeTransformBounds({
+        strokes: curLayer.strokes,
+        selection,
+        fillImageData: fillData,
+        canvasWidth: activeProj.width,
+        canvasHeight: activeProj.height,
+      });
+      if (!bounds) {
+        setTransformState(null);
+        setTransformTargetIds(null);
+        return;
+      }
+      const { targetIds } = partitionTransformStrokes(curLayer.strokes, selection);
+      setTransformTargetIds(targetIds);
+      setTransformState(createInitialTransformState(bounds, false));
+      setHoveredTransformHandle(null);
+      transformDragRef.current = null;
+    },
+    [activeLayerId, activeProj, fillLayers, onNotify, selection]
+  );
+
+  const commitTransform = useCallback(
+    (nextTool?: PixelTool, silent = false) => {
+      if (transformState && activeProj && !isTransformIdentity(transformState)) {
+        setHistory((h) => [...h.slice(-24), structuredClone(activeProj.layers)]);
+        setFuture([]);
+        const snapshotState = transformState;
+        const snapshotIds = transformTargetIds ?? undefined;
+        onUpdatePaintProject(activeProj.id, (p) => ({
+          ...p,
+          layers: p.layers.map((l) =>
+            l.id === activeLayerId && !l.isGroup
+              ? { ...l, strokes: applyTransformToStrokes(l.strokes, snapshotState, snapshotIds) }
+              : l
+          ),
+          updatedAt: new Date().toISOString(),
+        }));
+
+        const existingFill = fillLayers[activeLayerId];
+        if (existingFill) {
+          const outCanvas = document.createElement('canvas');
+          outCanvas.width = existingFill.width;
+          outCanvas.height = existingFill.height;
+          const outCtx = outCanvas.getContext('2d');
+          if (outCtx) {
+            drawTransformedFillLayer(outCtx, existingFill, snapshotState, selection);
+            const nextFill = outCtx.getImageData(0, 0, existingFill.width, existingFill.height);
+            setFillLayers((prev) => ({ ...prev, [activeLayerId]: nextFill }));
+          }
+        }
+
+        if (selection) {
+          setSelection(applyTransformToSelection(selection, snapshotState));
+        }
+        if (!silent) {
+          onNotify('Transformação aplicada.');
+        }
+      }
+      setTransformState(null);
+      setTransformTargetIds(null);
+      setHoveredTransformHandle(null);
+      transformDragRef.current = null;
+      if (nextTool) {
+        setPixelTool(nextTool);
+      }
+    },
+    [
+      activeLayerId,
+      activeProj,
+      fillLayers,
+      onNotify,
+      onUpdatePaintProject,
+      selection,
+      transformState,
+      transformTargetIds,
+    ]
+  );
+
+  const cancelTransform = useCallback((nextTool: PixelTool = 'brush') => {
+    setTransformState(null);
+    setTransformTargetIds(null);
+    setHoveredTransformHandle(null);
+    transformDragRef.current = null;
+    setPixelTool(nextTool);
+  }, []);
+
+  const selectPixelTool = useCallback(
+    (nextTool: PixelTool) => {
+      if ((MOBILE_PAINT_TOOLS as readonly string[]).includes(nextTool)) {
+        setLastMobilePaintTool(nextTool as MobilePaintToolId);
+      } else if ((MOBILE_SELECT_TOOLS as readonly string[]).includes(nextTool)) {
+        setLastMobileSelectTool(nextTool as MobileSelectToolId);
+      }
+      if (nextTool !== 'lasso') {
+        setLiveSelectionDraft(null);
+        setLassoHoverPt(null);
+      }
+      if (nextTool === 'transform') {
+        setPixelTool('transform');
+        startTransformSession();
+        return;
+      }
+      if (pixelTool === 'transform') {
+        commitTransform(nextTool, true);
+        return;
+      }
+      setPixelTool(nextTool);
+    },
+    [commitTransform, pixelTool, startTransformSession]
+  );
+
+  const handleMobilePaintToggle = useCallback(() => {
+    const next = stepMobileToolGroup(pixelTool, lastMobilePaintTool, MOBILE_PAINT_TOOLS);
+    selectPixelTool(next);
+  }, [lastMobilePaintTool, pixelTool, selectPixelTool]);
+
+  const handleMobileSelectToggle = useCallback(() => {
+    const next = stepMobileToolGroup(pixelTool, lastMobileSelectTool, MOBILE_SELECT_TOOLS);
+    selectPixelTool(next);
+  }, [lastMobileSelectTool, pixelTool, selectPixelTool]);
+
+  const handleMobileGuideToggle = useCallback(() => {
+    const next = cycleMobileGuideMode({ symmetry: symmetryMode, assistant: assistantMode });
+    setSymmetryMode(next.symmetry);
+    setAssistantMode(next.assistant);
+  }, [assistantMode, symmetryMode]);
 
   const clearInsideSelection = useCallback(() => {
     if (!activeProj || !selection) return;
@@ -457,19 +831,34 @@ export function VisualNewView({
       const preset = KRITA_BRUSH_PRESETS.find((p) => p.id === nextId);
       setKritaPresetId(nextId);
       if (preset) setBrushFlow(preset.flow);
-      setPixelTool('brush');
+      selectPixelTool('brush');
       if (nextId === 'airbrush_soft' || nextId === 'scatter_stars') {
         setBrushSize(24);
       } else if (nextId === 'ink_pen' || nextId === 'pixel_crisp') {
         setBrushSize(4);
       }
     },
-    [kritaPresetId]
+    [kritaPresetId, selectPixelTool]
   );
+
+  // Re-initialize transform bounds if the user switches layers while Transform tool is active
+  const prevTransformLayerRef = useRef(activeLayerId);
+  useEffect(() => {
+    if (prevTransformLayerRef.current !== activeLayerId) {
+      prevTransformLayerRef.current = activeLayerId;
+      if (pixelTool === 'transform') {
+        startTransformSession(activeLayerId);
+      }
+    }
+  }, [activeLayerId, pixelTool, startTransformSession]);
+
+  const commitRecentColor = useCallback((hex: string) => {
+    setRecentColors((prev) => pushRecentColor(prev, hex, 8));
+  }, []);
 
   const selectColorWithHistory = useCallback((hex: string) => {
     setColor(hex);
-    setRecentColors((prev) => [hex, ...prev.filter((c) => c.toLowerCase() !== hex.toLowerCase())].slice(0, 8));
+    setRecentColors((prev) => pushRecentColor(prev, hex, 8));
   }, []);
 
   useEffect(() => {
@@ -595,23 +984,12 @@ export function VisualNewView({
         includeLive?: boolean;
         tintColor?: string;
         alphaScale?: number;
-        applyWrap?: boolean;
       }
     ) => {
       const groupById = new Map<string, VisualPaintLayer>();
       for (const l of layers) {
         if (l.isGroup) groupById.set(l.id, l);
       }
-
-      const offsets: Array<[number, number]> = options?.applyWrap
-        ? [
-            [0, 0],
-            [-width, 0],
-            [width, 0],
-            [0, -height],
-            [0, height],
-          ]
-        : [[0, 0]];
 
       // Paint bottom-to-top or top-to-bottom consistently
       for (const layer of layers) {
@@ -626,16 +1004,30 @@ export function VisualNewView({
         const octx = off.getContext('2d');
         if (!octx) continue;
 
+        const isLiveTransformingLayer = Boolean(
+          options?.includeLive &&
+            pixelTool === 'transform' &&
+            transformState &&
+            layer.id === activeLayerId
+        );
+
         if (!options?.tintColor) {
           const filled = fillLayers[layer.id];
           if (filled) {
-            octx.putImageData(filled, 0, 0);
+            if (isLiveTransformingLayer && transformState) {
+              drawTransformedFillLayer(octx, filled, transformState, selection);
+            } else {
+              octx.putImageData(filled, 0, 0);
+            }
           }
         }
 
         const effectiveOpacity = brushOpacity * (brushFlow / 100);
-        // Zero-lag live symmetry: render primary + all symmetry mirrors immediately during live stroke!
-        let strokes = layer.strokes;
+        // Zero-lag live symmetry or live transform preview
+        let strokes =
+          isLiveTransformingLayer && transformState
+            ? applyTransformToStrokes(layer.strokes, transformState, transformTargetIds ?? undefined)
+            : layer.strokes;
         if (
           options?.includeLive &&
           layer.id === activeLayerId &&
@@ -651,6 +1043,7 @@ export function VisualNewView({
             color,
             size: brushSize,
             opacity: effectiveOpacity,
+            alphaLocked: Boolean(layer.alphaLocked),
             points: s.points,
           }));
           strokes = [...layer.strokes, ...liveStrokes];
@@ -662,7 +1055,8 @@ export function VisualNewView({
           strokeColor: string,
           size: number,
           presetId?: KritaBrushPresetId,
-          isEraser = false
+          isEraser = false,
+          preserveComposite = false
         ) => {
           const p0 = pts[0];
           const pLast = pts[pts.length - 1];
@@ -749,7 +1143,7 @@ export function VisualNewView({
           }
 
           if (presetId === 'airbrush_soft' || presetId === 'glow_fx' || presetId === 'smudge') {
-            if (presetId === 'glow_fx') {
+            if (presetId === 'glow_fx' && !preserveComposite) {
               targetCtx.globalCompositeOperation = 'lighter';
             }
             const r = Math.max(2, size * (presetId === 'glow_fx' ? 1.2 : 0.96));
@@ -873,62 +1267,61 @@ export function VisualNewView({
           }
         };
 
-        for (const [ox, oy] of offsets) {
+        for (const st of strokes) {
+          if (st.points.length < 1) continue;
           octx.save();
-          octx.translate(ox, oy);
-          for (const st of strokes) {
-            if (st.points.length < 1) continue;
-            octx.save();
-            if (options?.includeLive && st.id.startsWith('live_') && selection) {
-              applySelectionClip(octx, selection);
-            }
-            octx.globalAlpha = st.opacity;
-            octx.lineCap = 'round';
-            octx.lineJoin = 'round';
-            octx.lineWidth = st.size;
-            const isEraser = st.tool === 'eraser';
-            const strokeColor = isEraser ? 'rgba(0,0,0,1)' : options?.tintColor || st.color;
-            if (isEraser) {
-              octx.globalCompositeOperation = 'destination-out';
-            }
-            octx.strokeStyle = strokeColor;
-            octx.fillStyle = strokeColor;
+          if (options?.includeLive && st.id.startsWith('live_') && selection) {
+            applySelectionClip(octx, selection);
+          }
+          octx.globalAlpha = st.opacity;
+          octx.lineCap = 'round';
+          octx.lineJoin = 'round';
+          octx.lineWidth = st.size;
+          const isEraser = st.tool === 'eraser';
+          const isAlphaLocked = !isEraser && Boolean(st.alphaLocked);
+          const strokeColor = isEraser ? 'rgba(0,0,0,1)' : options?.tintColor || st.color;
+          if (isEraser) {
+            octx.globalCompositeOperation = 'destination-out';
+          } else if (isAlphaLocked) {
+            octx.globalCompositeOperation = 'source-atop';
+          }
+          octx.strokeStyle = strokeColor;
+          octx.fillStyle = strokeColor;
 
-            // Legacy saved shapes remain readable
-            const p0 = st.points[0];
-            const pLast = st.points[st.points.length - 1];
-            if (st.tool === 'line') {
-              octx.beginPath();
-              octx.moveTo(p0.x, p0.y);
-              octx.lineTo(pLast.x, pLast.y);
-              octx.stroke();
-            } else if (st.tool === 'rect') {
-              octx.strokeRect(p0.x, p0.y, pLast.x - p0.x, pLast.y - p0.y);
-            } else if (st.tool === 'circle') {
-              const rx = Math.abs(pLast.x - p0.x) / 2;
-              const ry = Math.abs(pLast.y - p0.y) / 2;
-              octx.beginPath();
-              octx.ellipse(
-                (p0.x + pLast.x) / 2,
-                (p0.y + pLast.y) / 2,
-                Math.max(1, rx),
-                Math.max(1, ry),
-                0,
-                0,
-                Math.PI * 2
-              );
-              octx.stroke();
-            } else {
-              renderFreehandBrush(
-                octx,
-                st.points,
-                strokeColor,
-                st.size,
-                options?.tintColor ? 'hard_round' : st.brushPreset,
-                isEraser
-              );
-            }
-            octx.restore();
+          // Legacy saved shapes remain readable
+          const p0 = st.points[0];
+          const pLast = st.points[st.points.length - 1];
+          if (st.tool === 'line') {
+            octx.beginPath();
+            octx.moveTo(p0.x, p0.y);
+            octx.lineTo(pLast.x, pLast.y);
+            octx.stroke();
+          } else if (st.tool === 'rect') {
+            octx.strokeRect(p0.x, p0.y, pLast.x - p0.x, pLast.y - p0.y);
+          } else if (st.tool === 'circle') {
+            const rx = Math.abs(pLast.x - p0.x) / 2;
+            const ry = Math.abs(pLast.y - p0.y) / 2;
+            octx.beginPath();
+            octx.ellipse(
+              (p0.x + pLast.x) / 2,
+              (p0.y + pLast.y) / 2,
+              Math.max(1, rx),
+              Math.max(1, ry),
+              0,
+              0,
+              Math.PI * 2
+            );
+            octx.stroke();
+          } else {
+            renderFreehandBrush(
+              octx,
+              st.points,
+              strokeColor,
+              st.size,
+              options?.tintColor ? 'hard_round' : st.brushPreset,
+              isEraser,
+              isAlphaLocked
+            );
           }
           octx.restore();
         }
@@ -955,6 +1348,8 @@ export function VisualNewView({
       pixelTool,
       selection,
       symmetryMode,
+      transformState,
+      transformTargetIds,
     ]
   );
 
@@ -983,57 +1378,169 @@ export function VisualNewView({
           drawLayerStack(ctx, animFrames[activeFrameIdx - 1].layers, canvas.width, canvas.height, {
             tintColor: '#EF4444',
             alphaScale: osAlpha,
-            applyWrap: wrapAround,
           });
         }
         if (activeFrameIdx < animFrames.length - 1 && animFrames[activeFrameIdx + 1]) {
           drawLayerStack(ctx, animFrames[activeFrameIdx + 1].layers, canvas.width, canvas.height, {
             tintColor: '#06B6D4',
             alphaScale: osAlpha,
-            applyWrap: wrapAround,
           });
         }
       }
 
       drawLayerStack(ctx, activeProj.layers, canvas.width, canvas.height, {
         includeLive: !skipGuides,
-        applyWrap: wrapAround,
       });
 
       if (skipGuides) return;
 
-      // Active or Draft Selection Overlay (Marching Ants)
+      // Active Selection or Polygonal Lasso Draft Overlay
       const activeSel = liveSelectionDraft || selection;
-      if (activeSel) {
+      if (activeSel && !(pixelTool === 'transform' && transformState)) {
+        const viewScale = Math.max(0.05, pixelFit.scale * pixelZoom);
+        const inv = 1 / viewScale;
         ctx.save();
-        ctx.beginPath();
-        if (activeSel.kind === 'rect') {
-          ctx.rect(activeSel.x, activeSel.y, activeSel.w, activeSel.h);
-        } else if (activeSel.points.length >= 2) {
-          ctx.moveTo(activeSel.points[0].x, activeSel.points[0].y);
-          for (let i = 1; i < activeSel.points.length; i++) {
-            ctx.lineTo(activeSel.points[i].x, activeSel.points[i].y);
+        if (liveSelectionDraft && liveSelectionDraft.kind === 'polygon') {
+          const pts = liveSelectionDraft.points;
+          const closeR = 14 * inv;
+          const snappingStart = Boolean(
+            lassoHoverPt && isNearPolygonStart(pts, lassoHoverPt, closeR)
+          );
+          if (pts.length >= 2) {
+            ctx.beginPath();
+            ctx.moveTo(pts[0].x, pts[0].y);
+            for (let i = 1; i < pts.length; i++) {
+              ctx.lineTo(pts[i].x, pts[i].y);
+            }
+            ctx.lineWidth = 2 * inv;
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.stroke();
+            ctx.lineWidth = 1.25 * inv;
+            ctx.strokeStyle = '#3B82F6';
+            ctx.stroke();
           }
-          if (!liveSelectionDraft) ctx.closePath();
+          // Rubber-band segment to cursor
+          if (pts.length >= 1 && lassoHoverPt) {
+            const last = pts[pts.length - 1];
+            const target = snappingStart ? pts[0] : lassoHoverPt;
+            ctx.beginPath();
+            ctx.moveTo(last.x, last.y);
+            ctx.lineTo(target.x, target.y);
+            ctx.lineWidth = 1.6 * inv;
+            ctx.setLineDash([5 * inv, 4 * inv]);
+            ctx.strokeStyle = snappingStart ? '#10B981' : '#FFFFFF';
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+          // Vertex dots
+          pts.forEach((p, idx) => {
+            const isFirst = idx === 0;
+            const r = (isFirst && snappingStart ? 6.5 : isFirst ? 4.8 : 3.4) * inv;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+            ctx.fillStyle = isFirst && snappingStart ? '#10B981' : '#FFFFFF';
+            ctx.fill();
+            ctx.lineWidth = 1.5 * inv;
+            ctx.strokeStyle = isFirst ? '#10B981' : '#2563EB';
+            ctx.stroke();
+          });
+        } else {
+          ctx.beginPath();
+          if (activeSel.kind === 'rect') {
+            ctx.rect(activeSel.x, activeSel.y, activeSel.w, activeSel.h);
+          } else if (activeSel.points.length >= 2) {
+            ctx.moveTo(activeSel.points[0].x, activeSel.points[0].y);
+            for (let i = 1; i < activeSel.points.length; i++) {
+              ctx.lineTo(activeSel.points[i].x, activeSel.points[i].y);
+            }
+            ctx.closePath();
+          }
+          ctx.fillStyle = 'rgba(59, 130, 246, 0.12)';
+          ctx.fill();
+          ctx.lineWidth = Math.max(1.2, 1.5 * inv);
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.setLineDash([6 * inv, 4 * inv]);
+          ctx.stroke();
+          ctx.strokeStyle = '#3B82F6';
+          ctx.lineDashOffset = 5 * inv;
+          ctx.stroke();
         }
-        ctx.fillStyle = 'rgba(59, 130, 246, 0.12)';
-        ctx.fill();
-        ctx.lineWidth = Math.max(1.2, activeProj.width / 480);
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.setLineDash([6, 4]);
-        ctx.stroke();
-        ctx.strokeStyle = '#3B82F6';
-        ctx.lineDashOffset = 5;
-        ctx.stroke();
         ctx.restore();
       }
 
-      if (wrapAround) {
+      // Interactive Transform Tool Overlay (Oriented Bounding Box + 8 Scale Handles + Rotate Handle)
+      if (pixelTool === 'transform' && transformState) {
+        const viewScale = Math.max(0.05, pixelFit.scale * pixelZoom);
+        const inv = 1 / viewScale;
+        const rotateOffset = 28 * inv;
+        const geom = getTransformOverlayGeometry(transformState, rotateOffset);
+        const { nw, ne, se, sw } = geom.corners;
+
         ctx.save();
-        ctx.strokeStyle = 'rgba(16,185,129,0.55)';
-        ctx.setLineDash([10, 6]);
-        ctx.lineWidth = 2;
-        ctx.strokeRect(1, 1, canvas.width - 2, canvas.height - 2);
+        // Oriented bounding box with crisp dual-contrast stroke
+        ctx.beginPath();
+        ctx.moveTo(nw.x, nw.y);
+        ctx.lineTo(ne.x, ne.y);
+        ctx.lineTo(se.x, se.y);
+        ctx.lineTo(sw.x, sw.y);
+        ctx.closePath();
+        ctx.lineWidth = 2.2 * inv;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+        ctx.stroke();
+        ctx.lineWidth = 1.25 * inv;
+        ctx.strokeStyle = '#2563EB';
+        ctx.stroke();
+
+        // Subtle pivot center crosshair
+        const crossR = 5 * inv;
+        ctx.beginPath();
+        ctx.moveTo(geom.center.x - crossR, geom.center.y);
+        ctx.lineTo(geom.center.x + crossR, geom.center.y);
+        ctx.moveTo(geom.center.x, geom.center.y - crossR);
+        ctx.lineTo(geom.center.x, geom.center.y + crossR);
+        ctx.lineWidth = 1.4 * inv;
+        ctx.strokeStyle = 'rgba(37, 99, 235, 0.85)';
+        ctx.stroke();
+
+        // Rotate stem & handle
+        ctx.beginPath();
+        ctx.moveTo(geom.rotateStemStart.x, geom.rotateStemStart.y);
+        ctx.lineTo(geom.handles.rotate.x, geom.handles.rotate.y);
+        ctx.lineWidth = 1.5 * inv;
+        ctx.strokeStyle = '#2563EB';
+        ctx.stroke();
+
+        const rotR = 5.5 * inv;
+        ctx.beginPath();
+        ctx.arc(geom.handles.rotate.x, geom.handles.rotate.y, rotR, 0, Math.PI * 2);
+        ctx.fillStyle = hoveredTransformHandle === 'rotate' ? '#2563EB' : '#FFFFFF';
+        ctx.fill();
+        ctx.lineWidth = 1.6 * inv;
+        ctx.strokeStyle = '#2563EB';
+        ctx.stroke();
+
+        // 8 square resize handles
+        const hSize = 8.5 * inv;
+        const halfH = hSize / 2;
+        const boxHandles: Array<Exclude<TransformHandleId, 'move' | 'rotate'>> = [
+          'nw',
+          'n',
+          'ne',
+          'e',
+          'se',
+          's',
+          'sw',
+          'w',
+        ];
+        for (const hid of boxHandles) {
+          const hp = geom.handles[hid];
+          const isHot = hoveredTransformHandle === hid;
+          ctx.fillStyle = isHot ? '#2563EB' : '#FFFFFF';
+          ctx.strokeStyle = '#2563EB';
+          ctx.lineWidth = 1.5 * inv;
+          ctx.fillRect(hp.x - halfH, hp.y - halfH, hSize, hSize);
+          ctx.strokeRect(hp.x - halfH, hp.y - halfH, hSize, hSize);
+        }
         ctx.restore();
       }
 
@@ -1127,13 +1634,18 @@ export function VisualNewView({
       animPlaying,
       assistantMode,
       drawLayerStack,
+      hoveredTransformHandle,
+      lassoHoverPt,
       liveSelectionDraft,
       onionOpacity,
       onionSkin,
+      pixelFit.scale,
+      pixelTool,
+      pixelZoom,
       selection,
       symmetryMode,
       timelineOpen,
-      wrapAround,
+      transformState,
     ]
   );
 
@@ -1148,6 +1660,16 @@ export function VisualNewView({
     return {
       x: Math.round(((e.clientX - rect.left) / rect.width) * canvas.width),
       y: Math.round(((e.clientY - rect.top) / rect.height) * canvas.height),
+    };
+  };
+
+  const toCanvasPtFloat = (e: PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return { x: 0, y: 0 };
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * canvas.width,
+      y: ((e.clientY - rect.top) / rect.height) * canvas.height,
     };
   };
 
@@ -1188,15 +1710,43 @@ export function VisualNewView({
 
     const pt = toCanvasPt(e);
 
-    // Selection Tools: Lasso, Marquee, Magic Wand
-    if (pixelTool === 'lasso') {
-      setLiveSelectionDraft({ kind: 'polygon', points: [pt] });
-      e.currentTarget.setPointerCapture(e.pointerId);
+    // Transform Tool: hit-test handles or interior to move/scale/rotate
+    if (pixelTool === 'transform') {
+      if (!transformState) return;
+      const ptFloat = toCanvasPtFloat(e);
+      const viewScale = Math.max(0.05, pixelFit.scale * pixelZoom);
+      const hit = hitTestTransformHandle(ptFloat, transformState, 14 / viewScale, 28 / viewScale);
+      if (hit) {
+        transformDragRef.current = {
+          handle: hit,
+          startPointer: ptFloat,
+          startState: { ...transformState },
+        };
+        setHoveredTransformHandle(hit);
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }
       return;
     }
-    if (pixelTool === 'marquee') {
-      setLiveSelectionDraft({ kind: 'rect', x: pt.x, y: pt.y, w: 0, h: 0 });
-      e.currentTarget.setPointerCapture(e.pointerId);
+
+    // Selection Tools: Polygonal Lasso & Magic Wand
+    if (pixelTool === 'lasso') {
+      const viewScale = Math.max(0.05, pixelFit.scale * pixelZoom);
+      const closeR = 14 / viewScale;
+      if (liveSelectionDraft && liveSelectionDraft.kind === 'polygon') {
+        const res = stepPolygonalLasso(liveSelectionDraft.points, pt, closeR);
+        if (res.closed) {
+          setSelection({ kind: 'polygon', points: res.points });
+          setLiveSelectionDraft(null);
+          setLassoHoverPt(null);
+        } else {
+          setLiveSelectionDraft({ kind: 'polygon', points: res.points });
+          setLassoHoverPt(pt);
+        }
+      } else {
+        setSelection(null);
+        setLiveSelectionDraft({ kind: 'polygon', points: [pt] });
+        setLassoHoverPt(pt);
+      }
       return;
     }
     if (pixelTool === 'wand') {
@@ -1276,7 +1826,7 @@ export function VisualNewView({
       return;
     }
 
-    if (pixelTool === 'fill' || pixelTool === 'colorize') {
+    if (pixelTool === 'fill') {
       const canvas = canvasRef.current;
       if (!canvas) return;
       renderPixelCanvas(true);
@@ -1284,8 +1834,28 @@ export function VisualNewView({
       if (!ctx) return;
       const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
       const { data, width, height } = imgData;
-      const startIdx =
-        (Math.max(0, Math.min(height - 1, pt.y)) * width + Math.max(0, Math.min(width - 1, pt.x))) * 4;
+
+      // If active layer is alpha-locked, build an alpha mask from the active layer only
+      let layerAlphaData: Uint8ClampedArray | null = null;
+      if (curLayer.alphaLocked) {
+        const maskCanvas = document.createElement('canvas');
+        maskCanvas.width = width;
+        maskCanvas.height = height;
+        const mctx = maskCanvas.getContext('2d');
+        if (mctx) {
+          drawLayerStack(mctx, [curLayer], width, height, { includeLive: false });
+          layerAlphaData = mctx.getImageData(0, 0, width, height).data;
+        }
+      }
+
+      const sx = Math.max(0, Math.min(width - 1, pt.x));
+      const sy = Math.max(0, Math.min(height - 1, pt.y));
+      const startIdx = (sy * width + sx) * 4;
+      if (layerAlphaData && layerAlphaData[startIdx + 3] === 0) {
+        renderPixelCanvas(false);
+        return;
+      }
+
       const sr = data[startIdx];
       const sg = data[startIdx + 1];
       const sb = data[startIdx + 2];
@@ -1295,10 +1865,15 @@ export function VisualNewView({
       const tb = parseInt(hex.slice(4, 6), 16) || 0;
       if (Math.abs(sr - tr) < 6 && Math.abs(sg - tg) < 6 && Math.abs(sb - tb) < 6) return;
 
-      const isColorize = pixelTool === 'colorize';
-      const tolerance = isColorize ? 58 : 28;
+      const tolerance = 28;
       const visited = new Uint8Array(width * height);
-      const stack = [pt.x, pt.y];
+      const stack = [sx, sy];
+      const existingFill = fillLayers[activeLayerId];
+      const outData = existingFill
+        ? new ImageData(new Uint8ClampedArray(existingFill.data), width, height)
+        : new ImageData(width, height);
+      const out = outData.data;
+
       while (stack.length > 0) {
         const cy = stack.pop()!;
         const cx = stack.pop()!;
@@ -1307,25 +1882,22 @@ export function VisualNewView({
         const pos = cy * width + cx;
         if (visited[pos]) continue;
         const i = pos * 4;
-        if (isColorize) {
-          const lum = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
-          if (lum < 72) continue;
-        }
+        if (layerAlphaData && layerAlphaData[i + 3] === 0) continue;
         if (
           Math.abs(data[i] - sr) <= tolerance &&
           Math.abs(data[i + 1] - sg) <= tolerance &&
           Math.abs(data[i + 2] - sb) <= tolerance
         ) {
           visited[pos] = 1;
-          data[i] = tr;
-          data[i + 1] = tg;
-          data[i + 2] = tb;
-          data[i + 3] = Math.round(brushOpacity * 255);
+          out[i] = tr;
+          out[i + 1] = tg;
+          out[i + 2] = tb;
+          out[i + 3] = Math.round(brushOpacity * 255);
           stack.push(cx + 1, cy, cx - 1, cy, cx, cy + 1, cx, cy - 1);
         }
       }
-      setFillLayers((prev) => ({ ...prev, [activeLayerId]: imgData }));
-      onNotify(isColorize ? 'Colorize Mask aplicado respeitando a lineart.' : 'Área preenchida.');
+      setFillLayers((prev) => ({ ...prev, [activeLayerId]: outData }));
+      onNotify('Área preenchida.');
       return;
     }
 
@@ -1343,22 +1915,31 @@ export function VisualNewView({
       });
       return;
     }
-    if (liveSelectionDraft) {
-      const pt = toCanvasPt(e);
-      if (liveSelectionDraft.kind === 'polygon') {
-        setLiveSelectionDraft({
-          kind: 'polygon',
-          points: [...liveSelectionDraft.points, pt],
-        });
-      } else {
-        setLiveSelectionDraft({
-          kind: 'rect',
-          x: liveSelectionDraft.x,
-          y: liveSelectionDraft.y,
-          w: pt.x - liveSelectionDraft.x,
-          h: pt.y - liveSelectionDraft.y,
-        });
+    if (transformDragRef.current) {
+      const ptFloat = toCanvasPtFloat(e);
+      const drag = transformDragRef.current;
+      const next = computeHandleTransformDrag({
+        startState: drag.startState,
+        handle: drag.handle,
+        startPointer: drag.startPointer,
+        currentPointer: ptFloat,
+        shiftKey: e.shiftKey,
+        altKey: e.altKey,
+      });
+      setTransformState(next);
+      return;
+    }
+    if (pixelTool === 'transform' && transformState) {
+      const ptFloat = toCanvasPtFloat(e);
+      const viewScale = Math.max(0.05, pixelFit.scale * pixelZoom);
+      const hit = hitTestTransformHandle(ptFloat, transformState, 14 / viewScale, 28 / viewScale);
+      if (hit !== hoveredTransformHandle) {
+        setHoveredTransformHandle(hit);
       }
+      return;
+    }
+    if (pixelTool === 'lasso' && liveSelectionDraft?.kind === 'polygon') {
+      setLassoHoverPt(toCanvasPt(e));
       return;
     }
     if (!livePoints || livePoints.length === 0) return;
@@ -1376,25 +1957,11 @@ export function VisualNewView({
       pixelPanDragRef.current = null;
       return;
     }
-    if (liveSelectionDraft) {
-      if (liveSelectionDraft.kind === 'polygon') {
-        if (liveSelectionDraft.points.length >= 3) {
-          setSelection(liveSelectionDraft);
-        } else {
-          setSelection(null);
-        }
-      } else {
-        const nx = liveSelectionDraft.w < 0 ? liveSelectionDraft.x + liveSelectionDraft.w : liveSelectionDraft.x;
-        const ny = liveSelectionDraft.h < 0 ? liveSelectionDraft.y + liveSelectionDraft.h : liveSelectionDraft.y;
-        const nw = Math.abs(liveSelectionDraft.w);
-        const nh = Math.abs(liveSelectionDraft.h);
-        if (nw >= 4 && nh >= 4) {
-          setSelection({ kind: 'rect', x: nx, y: ny, w: nw, h: nh });
-        } else {
-          setSelection(null);
-        }
-      }
-      setLiveSelectionDraft(null);
+    if (transformDragRef.current) {
+      transformDragRef.current = null;
+      return;
+    }
+    if (pixelTool === 'lasso' && liveSelectionDraft?.kind === 'polygon') {
       return;
     }
     if (!activeProj || !livePoints || livePoints.length === 0) {
@@ -1402,21 +1969,16 @@ export function VisualNewView({
       return;
     }
     pushHistory();
+    const curLayer = activeProj.layers.find((l) => l.id === activeLayerId);
     const stTool: 'brush' | 'eraser' = pixelTool === 'eraser' ? 'eraser' : 'brush';
     const rawFinal =
       smoothingEnabled && stTool === 'brush' && livePoints.length > 2
         ? smoothStrokePoints(livePoints, 1)
         : livePoints;
-    const wrappedPoints = wrapAround
-      ? rawFinal.map((p) => ({
-          x: ((p.x % activeProj.width) + activeProj.width) % activeProj.width,
-          y: ((p.y % activeProj.height) + activeProj.height) % activeProj.height,
-        }))
-      : rawFinal;
 
     const finalPoints = selection
-      ? wrappedPoints.filter((p) => pointInSelection(p, selection))
-      : wrappedPoints;
+      ? rawFinal.filter((p) => pointInSelection(p, selection))
+      : rawFinal;
 
     if (finalPoints.length === 0) {
       setLivePoints(null);
@@ -1432,6 +1994,7 @@ export function VisualNewView({
       color,
       size: brushSize,
       opacity: effectiveOpacity,
+      alphaLocked: stTool === 'brush' ? Boolean(curLayer?.alphaLocked) : false,
       points: s.points,
     }));
 
@@ -1449,11 +2012,47 @@ export function VisualNewView({
     const canvas = canvasRef.current;
     if (!canvas || !activeProj) return;
     renderPixelCanvas(true);
-    const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/png'));
+
+    let exportCanvas: HTMLCanvasElement = canvas;
+    if (hasActiveStudioAdjustments(pixelStudioAdjust) && !pixelStudioAdjust.compareOriginal) {
+      const rot = ((pixelStudioAdjust.rotate % 360) + 360) % 360;
+      const swap = rot === 90 || rot === 270;
+      const out = document.createElement('canvas');
+      out.width = swap ? canvas.height : canvas.width;
+      out.height = swap ? canvas.width : canvas.height;
+      const octx = out.getContext('2d');
+      if (octx) {
+        octx.save();
+        if (pixelAdjustFilterCss !== 'none') octx.filter = pixelAdjustFilterCss;
+        octx.translate(out.width / 2, out.height / 2);
+        if (rot !== 0) octx.rotate((rot * Math.PI) / 180);
+        octx.scale(pixelStudioAdjust.flipH ? -1 : 1, pixelStudioAdjust.flipV ? -1 : 1);
+        octx.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+        octx.restore();
+        if (pixelStudioAdjust.vignette > 0) {
+          const rad = Math.max(out.width, out.height) * 0.72;
+          const grad = octx.createRadialGradient(
+            out.width / 2,
+            out.height / 2,
+            rad * 0.35,
+            out.width / 2,
+            out.height / 2,
+            rad
+          );
+          grad.addColorStop(0, 'rgba(0,0,0,0)');
+          grad.addColorStop(1, `rgba(0,0,0,${(pixelStudioAdjust.vignette / 100) * 0.82})`);
+          octx.fillStyle = grad;
+          octx.fillRect(0, 0, out.width, out.height);
+        }
+        exportCanvas = out;
+      }
+    }
+
+    const blob = await new Promise<Blob | null>((res) => exportCanvas.toBlob(res, 'image/png'));
     renderPixelCanvas(false);
     if (!blob) return;
     if (downloadToo) {
-      await downloadImageAsWebp(activeProj.name, canvas);
+      await downloadImageAsWebp(activeProj.name, exportCanvas);
       onNotify('Imagem exportada em WebP!');
       return;
     }
@@ -1461,8 +2060,8 @@ export function VisualNewView({
       name: `${activeProj.name}.png`,
       blob,
       mimeType: 'image/png',
-      width: activeProj.width,
-      height: activeProj.height,
+      width: exportCanvas.width,
+      height: exportCanvas.height,
       categories: ['Pintura Pixel'],
     });
   };
@@ -1487,7 +2086,7 @@ export function VisualNewView({
         tctx.fillStyle = activeProj.bgColor;
         tctx.fillRect(0, 0, temp.width, temp.height);
       }
-      drawLayerStack(tctx, fr.layers, temp.width, temp.height, { applyWrap: wrapAround });
+      drawLayerStack(tctx, fr.layers, temp.width, temp.height);
       sctx.drawImage(temp, idx * activeProj.width, 0);
     });
     await downloadImageAsWebp(`${activeProj.name}_spritesheet_${animFrames.length}f`, sheet);
@@ -1524,6 +2123,210 @@ export function VisualNewView({
       height: activeProj.height,
       categories: ['Vetor SVG'],
     });
+  };
+
+  const applyParsedSvgToVector = useCallback(
+    (title: string, svgText: string) => {
+      if (!activeProj) return;
+      const parsed = parseSvgStringToVectorShapes(svgText);
+      const cleanName = title.replace(/\.svg$/i, '') || activeProj.name;
+      onUpdatePaintProject(activeProj.id, (p) => ({
+        ...p,
+        name: cleanName,
+        mode: 'vector',
+        width: parsed.width,
+        height: parsed.height,
+        bgColor: parsed.bgColor,
+        vectorShapes: parsed.shapes,
+        updatedAt: new Date().toISOString(),
+      }));
+      setMode('vector');
+      onNotify(`SVG "${title}" carregado no Vetor (${parsed.shapes.length} forma(s)).`);
+    },
+    [activeProj, onNotify, onUpdatePaintProject]
+  );
+
+  const handleVectorOpenSvgFile = async (file: File) => {
+    const text = await file.text();
+    applyParsedSvgToVector(file.name, text);
+    setVecToolsOpen(false);
+  };
+
+  const handleVectorOpenGalleryItem = useCallback(
+    async (item: GalleryMediaItem) => {
+      const blob = await getBlob(item.blobId);
+      if (!blob) {
+        onNotify('Não foi possível ler o arquivo SVG da Galeria.');
+        return;
+      }
+      const text = await blob.text();
+      applyParsedSvgToVector(item.name, text);
+      setVecGalleryPickerOpen(false);
+      setVecToolsOpen(false);
+    },
+    [applyParsedSvgToVector, onNotify]
+  );
+
+  const handleImportRasterToPixel = useCallback(
+    async (blob: Blob, title: string) => {
+      if (!activeProj) return;
+      const url = URL.createObjectURL(blob);
+      try {
+        const img = await new Promise<HTMLImageElement>((res, rej) => {
+          const el = new Image();
+          el.onload = () => res(el);
+          el.onerror = rej;
+          el.src = url;
+        });
+        const targetLayer =
+          activeProj.layers.find((l) => l.id === activeLayerId && !l.isGroup) ||
+          activeProj.layers.find((l) => !l.isGroup);
+        if (!targetLayer) return;
+        const off = document.createElement('canvas');
+        off.width = activeProj.width;
+        off.height = activeProj.height;
+        const ctx = off.getContext('2d');
+        if (!ctx) return;
+        const existing = fillLayers[targetLayer.id];
+        if (existing && existing.width === activeProj.width && existing.height === activeProj.height) {
+          ctx.putImageData(existing, 0, 0);
+        }
+        const scale = Math.min(
+          activeProj.width / Math.max(1, img.naturalWidth),
+          activeProj.height / Math.max(1, img.naturalHeight)
+        );
+        const dw = img.naturalWidth * scale;
+        const dh = img.naturalHeight * scale;
+        const dx = (activeProj.width - dw) / 2;
+        const dy = (activeProj.height - dh) / 2;
+        ctx.drawImage(img, dx, dy, dw, dh);
+        const nextData = ctx.getImageData(0, 0, activeProj.width, activeProj.height);
+        setFillLayers((prev) => ({ ...prev, [targetLayer.id]: nextData }));
+        setMode('pixel');
+        setPixelInspectorTab('adjustments');
+        onNotify(`"${title}" carregado no estúdio Pixel!`);
+      } catch {
+        onNotify('Não foi possível importar esta imagem.');
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    },
+    [activeLayerId, activeProj, fillLayers, onNotify]
+  );
+
+  useEffect(() => {
+    if (!initialVectorGalleryItem) return;
+    void handleVectorOpenGalleryItem(initialVectorGalleryItem).finally(() => {
+      onConsumedVectorGalleryItem?.();
+    });
+  }, [initialVectorGalleryItem, handleVectorOpenGalleryItem, onConsumedVectorGalleryItem]);
+
+  useEffect(() => {
+    if (!initialPixelGalleryItem) return;
+    void (async () => {
+      const blob = await getBlob(initialPixelGalleryItem.blobId);
+      if (blob) {
+        await handleImportRasterToPixel(blob, initialPixelGalleryItem.name);
+      } else {
+        onNotify('Não foi possível abrir a imagem da Galeria.');
+      }
+    })().finally(() => {
+      onConsumedPixelGalleryItem?.();
+    });
+  }, [initialPixelGalleryItem, handleImportRasterToPixel, onConsumedPixelGalleryItem, onNotify]);
+
+  useEffect(() => {
+    if (mode !== 'vector') setVecToolsOpen(false);
+  }, [mode]);
+
+  useEffect(() => {
+    if (!vecToolsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setVecToolsOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [vecToolsOpen]);
+
+  const handleVectorMultiFormatExport = async (fmtOverride?: typeof vecExportFmt) => {
+    if (!activeProj) return;
+    const activeFmt = fmtOverride ?? vecExportFmt;
+    const baseName = (activeProj.name || 'vetor-odira').replace(/\.[^.]+$/, '');
+    const svg = serializeVectorShapesToSvg(
+      activeProj.vectorShapes,
+      activeProj.width,
+      activeProj.height,
+      activeProj.bgColor
+    );
+
+    if (activeFmt === 'svg') {
+      triggerBlobDownload(`${baseName}.svg`, new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+      onNotify('Vetor exportado em SVG.');
+      return;
+    }
+    if (activeFmt === 'json') {
+      const blob = new Blob(
+        [
+          JSON.stringify(
+            {
+              project: activeProj,
+              adjustments: {
+                vecAdjContrast,
+                vecAdjHue,
+                vecAdjSaturate,
+                vecAdjSepia,
+                vecLayerShadow,
+                vecLayerStroke,
+              },
+            },
+            null,
+            2
+          ),
+        ],
+        { type: 'application/json' }
+      );
+      triggerBlobDownload(`${baseName}.json`, blob);
+      onNotify('Projeto vetorial exportado em JSON.');
+      return;
+    }
+    if (activeFmt === 'pdf') {
+      window.print();
+      onNotify('Janela de impressão/PDF aberta.');
+      return;
+    }
+
+    // Rasterize SVG -> Canvas applying non-destructive filters & border
+    const svgBlob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(svgBlob);
+    try {
+      const img = await new Promise<HTMLImageElement>((res, rej) => {
+        const el = new Image();
+        el.onload = () => res(el);
+        el.onerror = rej;
+        el.src = url;
+      });
+      const out = document.createElement('canvas');
+      out.width = Math.max(1, activeProj.width);
+      out.height = Math.max(1, activeProj.height);
+      const ctx = out.getContext('2d');
+      if (!ctx) return;
+      ctx.filter = vecFilterCss;
+      ctx.drawImage(img, 0, 0, out.width, out.height);
+      if (vecLayerStroke > 0) {
+        ctx.filter = 'none';
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = vecLayerStroke * 2;
+        ctx.strokeRect(0, 0, out.width, out.height);
+      }
+      const mime = activeFmt === 'jpeg' ? 'image/jpeg' : activeFmt === 'webp' ? 'image/webp' : 'image/png';
+      const blob = await new Promise<Blob | null>((r) => out.toBlob(r, mime, 0.92));
+      if (blob) {
+        triggerBlobDownload(`${baseName}.${activeFmt}`, blob);
+        onNotify(`Vetor exportado em ${activeFmt.toUpperCase()}.`);
+      }
+    } finally {
+      URL.revokeObjectURL(url);
+    }
   };
 
   const layerGroups = useMemo(
@@ -1612,6 +2415,63 @@ export function VisualNewView({
       return;
     }
 
+    if (pixelTool === 'transform') {
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
+        return;
+      }
+      if (e.key === 'Enter' && transformState) {
+        e.preventDefault();
+        commitTransform('brush');
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        cancelTransform('brush');
+        return;
+      }
+      if (
+        transformState &&
+        (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+      ) {
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 1;
+        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        setTransformState((prev) => (prev ? { ...prev, tx: prev.tx + dx, ty: prev.ty + dy } : prev));
+        return;
+      }
+    }
+
+    if (liveSelectionDraft && liveSelectionDraft.kind === 'polygon') {
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
+        return;
+      }
+      if (e.key === 'Enter' && liveSelectionDraft.points.length >= 3) {
+        e.preventDefault();
+        setSelection(liveSelectionDraft);
+        setLiveSelectionDraft(null);
+        setLassoHoverPt(null);
+        return;
+      }
+      if (e.key === 'Backspace') {
+        e.preventDefault();
+        const nextPts = popPolygonalLassoVertex(liveSelectionDraft.points);
+        if (nextPts.length === 0) {
+          setLiveSelectionDraft(null);
+          setLassoHoverPt(null);
+        } else {
+          setLiveSelectionDraft({ kind: 'polygon', points: nextPts });
+        }
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setLiveSelectionDraft(null);
+        setLassoHoverPt(null);
+        return;
+      }
+    }
+
     const action = resolveKritaPixelShortcut({
       key: e.key,
       code: e.code,
@@ -1632,10 +2492,10 @@ export function VisualNewView({
 
     switch (action.type) {
       case 'tool':
-        setPixelTool(action.tool);
+        selectPixelTool(action.tool);
         break;
       case 'toggleEraser':
-        setPixelTool((curr) => (curr === 'eraser' ? 'brush' : 'eraser'));
+        selectPixelTool(pixelTool === 'eraser' ? 'brush' : 'eraser');
         break;
       case 'brushSize':
         setBrushSize((s) => stepBrushSize(s, action.direction));
@@ -1658,9 +2518,6 @@ export function VisualNewView({
         break;
       case 'prevPreset':
         selectBrushPreset(prevPresetIdRef.current);
-        break;
-      case 'toggleWrap':
-        setWrapAround((v) => !v);
         break;
       case 'cycleSymmetry':
         setSymmetryMode((v) =>
@@ -1690,7 +2547,7 @@ export function VisualNewView({
         setTimelineOpen((v) => !v);
         break;
       case 'toggleRef':
-        setRefPopupOpen((v) => !v);
+        setRefSpawnSignal((n) => n + 1);
         break;
       case 'undo':
         undo();
@@ -1748,9 +2605,42 @@ export function VisualNewView({
   return (
     <div className="h-full flex flex-col overflow-hidden bg-transparent">
       {/* Unified Mode & Project Bar */}
-      <div className="px-3.5 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)]">
+      <div
+        data-testid="visual-new-topbar"
+        className="px-2 sm:px-3.5 py-1.5 sm:py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-nowrap sm:flex-wrap items-center justify-between gap-1.5 sm:gap-2 shrink-0"
+      >
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          {/* Mobile: Single always-selected icon button that cycles Pixel -> Vetor -> Personagem */}
+          <button
+            type="button"
+            data-testid="mobile-mode-toggle"
+            onClick={() => setMode((prev) => cycleCreationMode(prev))}
+            aria-label={`Alternar modo (atual: ${
+              mode === 'pixel' ? 'Pixel' : mode === 'vector' ? 'Vetor' : 'Personagem'
+            })`}
+            aria-pressed={true}
+            title={`Modo: ${
+              mode === 'pixel' ? 'Pixel' : mode === 'vector' ? 'Vetor' : 'Personagem'
+            } — toque para alternar`}
+            className={`sm:hidden w-8 h-8 inline-flex items-center justify-center rounded-lg border transition cursor-pointer shrink-0 ${
+              mode === 'pixel'
+                ? 'bg-[#EF4444]/18 text-[#EF4444] border-[#EF4444]/45'
+                : mode === 'vector'
+                ? 'bg-[#10B981]/18 text-[#10B981] border-[#10B981]/45'
+                : 'bg-[#F59E0B]/18 text-[#F59E0B] border-[#F59E0B]/45'
+            }`}
+          >
+            {mode === 'pixel' ? (
+              <Brush className="w-4 h-4" />
+            ) : mode === 'vector' ? (
+              <PenTool className="w-4 h-4" />
+            ) : (
+              <Sparkles className="w-4 h-4" />
+            )}
+          </button>
+
+          {/* Desktop / Tablet: Full segmented mode switcher */}
+          <div className="hidden sm:flex items-center gap-1 p-1 rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)]">
             <AccessibleTooltip content="Pintura digital e animação quadro a quadro" side="bottom">
               <button
                 type="button"
@@ -1797,15 +2687,72 @@ export function VisualNewView({
               </button>
             </AccessibleTooltip>
           </div>
+
+          {/* Mobile only: Undo / Redo moved from bottom toolbar to top bar (Pixel & Vetor) */}
+          {(mode === 'pixel' || mode === 'vector') && activeProj && (
+            <div className="md:hidden flex items-center gap-0.5 pl-1 ml-0.5 border-l border-[var(--cg-border)] shrink-0">
+              <button
+                type="button"
+                data-testid="mobile-undo-btn"
+                disabled={mode === 'pixel' ? history.length === 0 : !vectorHistoryCtrl?.canUndo}
+                onClick={() => {
+                  if (mode === 'pixel') undo();
+                  else vectorHistoryCtrl?.undo();
+                }}
+                aria-label="Desfazer"
+                title="Desfazer"
+                className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] disabled:opacity-35 transition cursor-pointer shrink-0"
+              >
+                <Undo2 className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                data-testid="mobile-redo-btn"
+                disabled={mode === 'pixel' ? future.length === 0 : !vectorHistoryCtrl?.canRedo}
+                onClick={() => {
+                  if (mode === 'pixel') redo();
+                  else vectorHistoryCtrl?.redo();
+                }}
+                aria-label="Refazer"
+                title="Refazer"
+                className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] disabled:opacity-35 transition cursor-pointer shrink-0"
+              >
+                <Redo2 className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </div>
 
         {mode !== 'personagem' && activeProj && (
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
+            {/* Mobile: Compact canvas-icon select trigger */}
+            <label
+              data-testid="mobile-canvas-select-wrap"
+              title={`Tela: ${activeProj.name} (${activeProj.width}×${activeProj.height})`}
+              className="sm:hidden relative inline-flex items-center gap-0.5 px-2 h-8 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer shrink-0"
+            >
+              <Frame className="w-3.5 h-3.5 text-[var(--cg-ink-muted)] shrink-0" />
+              <ChevronDown className="w-3 h-3 text-[var(--cg-ink-muted)] shrink-0" />
+              <select
+                value={activeProj.id}
+                onChange={(e) => onSelectPaintProject(e.target.value)}
+                aria-label="Selecionar tela"
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+              >
+                {paintProjects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.width}×{p.height})
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {/* Desktop / Tablet: Full project select */}
             <select
               value={activeProj.id}
               onChange={(e) => onSelectPaintProject(e.target.value)}
               aria-label="Projeto de desenho"
-              className="px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+              className="hidden sm:block px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] max-w-[210px] truncate"
             >
               {paintProjects.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -1813,12 +2760,13 @@ export function VisualNewView({
                 </option>
               ))}
             </select>
+
             <AccessibleTooltip content="Criar novo quadro de arte" side="bottom">
               <button
                 type="button"
                 onClick={() => setCreateOpen(true)}
                 aria-label="Criar novo quadro"
-                className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                className="w-8 h-8 sm:w-auto sm:h-auto sm:p-1.5 inline-flex items-center justify-center rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
@@ -1831,7 +2779,7 @@ export function VisualNewView({
                     type="button"
                     onClick={() => void handleExportPixelToGallery(true)}
                     aria-label="Baixar imagem WebP"
-                    className="p-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                    className="w-8 h-8 sm:w-auto sm:h-auto sm:p-1.5 inline-flex items-center justify-center rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer shrink-0"
                   >
                     <Download className="w-3.5 h-3.5" />
                   </button>
@@ -1841,25 +2789,58 @@ export function VisualNewView({
                     type="button"
                     onClick={() => void handleExportPixelToGallery(false)}
                     aria-label="Salvar na Galeria"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white"
+                    className="inline-flex items-center justify-center gap-1.5 w-8 h-8 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 text-xs font-medium rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white cursor-pointer shrink-0"
                   >
                     <Save className="w-3.5 h-3.5" />
-                    <span className="cg-legend">Salvar</span>
+                    <span className="cg-legend hidden sm:inline">Salvar</span>
                   </button>
                 </AccessibleTooltip>
               </>
             ) : (
-              <AccessibleTooltip content="Salvar vetor SVG na Galeria" side="bottom">
-                <button
-                  type="button"
-                  onClick={() => void handleSaveVectorToGallery()}
-                  aria-label="Salvar SVG na Galeria"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white"
+              <>
+                <input
+                  ref={vecSvgFileRef}
+                  type="file"
+                  accept=".svg,image/svg+xml"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void handleVectorOpenSvgFile(f);
+                    e.target.value = '';
+                  }}
+                />
+                <AccessibleTooltip
+                  content="Ferramentas de Edição SVG (abrir, filtros e exportação)"
+                  side="bottom"
                 >
-                  <Save className="w-3.5 h-3.5" />
-                  <span className="cg-legend">Salvar SVG</span>
-                </button>
-              </AccessibleTooltip>
+                  <button
+                    type="button"
+                    data-testid="vector-edit-tools-btn"
+                    onClick={() => setVecToolsOpen((v) => !v)}
+                    aria-label="Ferramentas de edição vetorial"
+                    aria-expanded={vecToolsOpen}
+                    className={`inline-flex items-center justify-center gap-1.5 w-8 h-8 sm:w-auto sm:h-auto sm:px-2.5 sm:py-1.5 text-xs font-medium rounded-lg border transition cursor-pointer shrink-0 ${
+                      vecToolsOpen || vecHasFilters
+                        ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                        : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]'
+                    }`}
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <span className="cg-legend hidden sm:inline">Edição SVG</span>
+                  </button>
+                </AccessibleTooltip>
+                <AccessibleTooltip content="Salvar vetor SVG na Galeria" side="bottom">
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveVectorToGallery()}
+                    aria-label="Salvar SVG na Galeria"
+                    className="inline-flex items-center justify-center gap-1.5 w-8 h-8 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 text-xs font-medium rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white cursor-pointer shrink-0"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span className="cg-legend hidden sm:inline">Salvar SVG</span>
+                  </button>
+                </AccessibleTooltip>
+              </>
             )}
           </div>
         )}
@@ -1867,236 +2848,755 @@ export function VisualNewView({
 
       {/* Pixel Mode */}
       {mode === 'pixel' && activeProj && (
-        <div className="flex-1 flex min-h-0 overflow-hidden">
-          {/* Left Tools (Krita shortcuts in tooltips & aria-pressed states) */}
-          <aside className="w-14 shrink-0 border-r border-[var(--cg-border)] bg-[var(--cg-surface)] p-2 flex flex-col items-center gap-1.5 overflow-y-auto">
-            {[
-              { id: 'brush' as const, icon: Brush, label: 'Pincel (B)' },
-              { id: 'eraser' as const, icon: Eraser, label: 'Borracha (E)' },
-              { id: 'pipette' as const, icon: Pipette, label: 'Conta-gotas (P / Alt+Clique)' },
-              { id: 'fill' as const, icon: PaintBucket, label: 'Balde de tinta (F)' },
-              { id: 'colorize' as const, icon: Wand2, label: 'Colorize Mask (G)' },
-            ].map((t) => {
-              const Icon = t.icon;
-              return (
-                <AccessibleTooltip key={t.id} content={t.label} side="right">
-                  <button
-                    type="button"
-                    aria-label={t.label}
-                    aria-pressed={pixelTool === t.id}
-                    onClick={() => setPixelTool(t.id)}
-                    className={`p-2 rounded-xl transition-colors ${
-                      pixelTool === t.id
-                        ? 'bg-[var(--cg-accent)] text-white'
-                        : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" />
-                  </button>
-                </AccessibleTooltip>
-              );
-            })}
+        <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
+          {/* Left Tools on Desktop / Compact Grouped Thumb Bar on Mobile */}
+          <aside
+            data-testid="pixel-tool-sidebar"
+            className="order-2 md:order-none w-full md:w-14 shrink-0 border-t md:border-t-0 md:border-r border-[var(--cg-border)] bg-[var(--cg-surface)] px-2.5 py-1.5 md:p-2 flex flex-row md:flex-col items-center md:overflow-x-hidden md:overflow-y-auto no-scrollbar"
+          >
+            {/* Mobile-only compact bottom thumb bar */}
+            {(() => {
+              const paintGroupActive = (MOBILE_PAINT_TOOLS as readonly string[]).includes(pixelTool);
+              const activePaintTool: MobilePaintToolId = paintGroupActive
+                ? (pixelTool as MobilePaintToolId)
+                : lastMobilePaintTool;
+              const PaintIcon =
+                activePaintTool === 'brush'
+                  ? Brush
+                  : activePaintTool === 'eraser'
+                  ? Eraser
+                  : activePaintTool === 'pipette'
+                  ? Pipette
+                  : PaintBucket;
+              const paintLabel =
+                activePaintTool === 'brush'
+                  ? 'Lápis / Pincel'
+                  : activePaintTool === 'eraser'
+                  ? 'Borracha'
+                  : activePaintTool === 'pipette'
+                  ? 'Conta-gotas'
+                  : 'Balde de tinta';
 
-            <div className="w-6 border-t border-[var(--cg-border)] my-0.5" />
+              const selectGroupActive = (MOBILE_SELECT_TOOLS as readonly string[]).includes(pixelTool);
+              const activeSelectTool: MobileSelectToolId = selectGroupActive
+                ? (pixelTool as MobileSelectToolId)
+                : lastMobileSelectTool;
+              const SelectIcon =
+                activeSelectTool === 'lasso'
+                  ? Lasso
+                  : activeSelectTool === 'wand'
+                  ? WandSparkles
+                  : Move;
+              const selectLabel =
+                activeSelectTool === 'lasso'
+                  ? 'Laço Poligonal'
+                  : activeSelectTool === 'wand'
+                  ? 'Varinha Mágica'
+                  : 'Transformar';
 
-            {/* Selection Tools */}
-            {[
-              { id: 'lasso' as const, icon: Lasso, label: 'Seleção de Laço (S)' },
-              { id: 'marquee' as const, icon: BoxSelect, label: 'Seleção Retangular (Ctrl+R)' },
-              { id: 'wand' as const, icon: WandSparkles, label: 'Varinha Mágica (Q)' },
-            ].map((t) => {
-              const Icon = t.icon;
-              return (
-                <AccessibleTooltip key={t.id} content={t.label} side="right">
-                  <button
-                    type="button"
-                    aria-label={t.label}
-                    aria-pressed={pixelTool === t.id}
-                    onClick={() => setPixelTool(t.id)}
-                    className={`p-2 rounded-xl transition-colors ${
-                      pixelTool === t.id
-                        ? 'bg-[var(--cg-accent)] text-white'
-                        : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" />
-                  </button>
-                </AccessibleTooltip>
-              );
-            })}
-
-            <div className="w-6 border-t border-[var(--cg-border)] my-0.5" />
-
-            <AccessibleTooltip
-              content={`Simetria instantânea (M): ${
-                symmetryMode === 'none'
-                  ? 'Desativada'
-                  : symmetryMode === 'mirrorX'
+              const guidesActive = symmetryMode !== 'none' || assistantMode !== 'none';
+              const GuideIcon = symmetryMode !== 'none' ? FlipHorizontal2 : Compass;
+              const guideLabel =
+                symmetryMode === 'mirrorX'
                   ? 'Espelho X'
                   : symmetryMode === 'mirrorXY'
                   ? 'Espelho X+Y'
-                  : 'Mandala 6 eixos'
-              }`}
-              side="right"
-            >
-              <button
-                type="button"
-                aria-label="Alternar simetria (M)"
-                aria-pressed={symmetryMode !== 'none'}
-                onClick={() =>
-                  setSymmetryMode((v) =>
-                    v === 'none'
-                      ? 'mirrorX'
-                      : v === 'mirrorX'
-                      ? 'mirrorXY'
-                      : v === 'mirrorXY'
-                      ? 'radial6'
-                      : 'none'
-                  )
-                }
-                className={`p-2 rounded-xl ${
-                  symmetryMode !== 'none'
-                    ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
-                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  : symmetryMode === 'radial6'
+                  ? 'Mandala 6 eixos'
+                  : assistantMode === 'persp1'
+                  ? 'Perspectiva 1 ponto'
+                  : assistantMode === 'persp2'
+                  ? 'Perspectiva 2 pontos'
+                  : assistantMode === 'parallel'
+                  ? 'Régua paralela'
+                  : assistantMode === 'ellipse'
+                  ? 'Assistente Elipse'
+                  : 'Desativado';
+
+              return (
+                <div
+                  data-testid="mobile-pixel-bottombar"
+                  className="flex md:hidden w-full items-center justify-between gap-2"
+                >
+                  <div className="flex items-center gap-1 shrink-0">
+                    {/* Toggle 1: Lápis + Borracha + Conta-gotas + Balde (toque alterna, segure abre menu) */}
+                    <MobileCompactToggleButton
+                      testId="mobile-paint-toggle"
+                      ariaLabel={`Ferramentas de pintura (atual: ${paintLabel}) — toque para alternar, segure para listar`}
+                      title={paintLabel}
+                      active={paintGroupActive}
+                      icon={PaintIcon}
+                      onTap={handleMobilePaintToggle}
+                      options={[
+                        {
+                          id: 'brush',
+                          label: 'Lápis / Pincel',
+                          icon: Brush,
+                          active: pixelTool === 'brush',
+                          onSelect: () => selectPixelTool('brush'),
+                        },
+                        {
+                          id: 'eraser',
+                          label: 'Borracha',
+                          icon: Eraser,
+                          active: pixelTool === 'eraser',
+                          onSelect: () => selectPixelTool('eraser'),
+                        },
+                        {
+                          id: 'pipette',
+                          label: 'Conta-gotas',
+                          icon: Pipette,
+                          active: pixelTool === 'pipette',
+                          onSelect: () => selectPixelTool('pipette'),
+                        },
+                        {
+                          id: 'fill',
+                          label: 'Balde de tinta',
+                          icon: PaintBucket,
+                          active: pixelTool === 'fill',
+                          onSelect: () => selectPixelTool('fill'),
+                        },
+                      ]}
+                    />
+
+                    {/* Toggle 2: Laço + Varinha + Transformar (toque alterna, segure abre menu) */}
+                    <MobileCompactToggleButton
+                      testId="mobile-select-toggle"
+                      ariaLabel={`Seleção e transformar (atual: ${selectLabel}) — toque para alternar, segure para listar`}
+                      title={selectLabel}
+                      active={selectGroupActive}
+                      icon={SelectIcon}
+                      onTap={handleMobileSelectToggle}
+                      options={[
+                        {
+                          id: 'lasso',
+                          label: 'Laço Poligonal',
+                          icon: Lasso,
+                          active: pixelTool === 'lasso',
+                          onSelect: () => selectPixelTool('lasso'),
+                        },
+                        {
+                          id: 'wand',
+                          label: 'Varinha Mágica',
+                          icon: WandSparkles,
+                          active: pixelTool === 'wand',
+                          onSelect: () => selectPixelTool('wand'),
+                        },
+                        {
+                          id: 'transform',
+                          label: 'Transformar',
+                          icon: Move,
+                          active: pixelTool === 'transform',
+                          onSelect: () => selectPixelTool('transform'),
+                        },
+                      ]}
+                    />
+
+                    <div className="w-px h-5 bg-[var(--cg-border)] mx-0.5 shrink-0" />
+
+                    {/* Toggle 3: Réguas (Simetria) + Assistentes unificados (toque alterna, segure abre menu) */}
+                    <MobileCompactToggleButton
+                      testId="mobile-guides-toggle"
+                      ariaLabel={`Réguas e assistentes (atual: ${guideLabel}) — toque para alternar, segure para listar`}
+                      title={`Réguas e assistentes: ${guideLabel}`}
+                      active={guidesActive}
+                      activeStyle="soft"
+                      icon={GuideIcon}
+                      onTap={handleMobileGuideToggle}
+                      options={[
+                        {
+                          id: 'none',
+                          label: 'Desativado',
+                          icon: X,
+                          active: symmetryMode === 'none' && assistantMode === 'none',
+                          onSelect: () => {
+                            setSymmetryMode('none');
+                            setAssistantMode('none');
+                          },
+                        },
+                        {
+                          id: 'mirrorX',
+                          label: 'Espelho X',
+                          icon: FlipHorizontal2,
+                          active: symmetryMode === 'mirrorX',
+                          onSelect: () => {
+                            setSymmetryMode('mirrorX');
+                            setAssistantMode('none');
+                          },
+                        },
+                        {
+                          id: 'mirrorXY',
+                          label: 'Espelho X+Y',
+                          icon: FlipHorizontal2,
+                          active: symmetryMode === 'mirrorXY',
+                          onSelect: () => {
+                            setSymmetryMode('mirrorXY');
+                            setAssistantMode('none');
+                          },
+                        },
+                        {
+                          id: 'radial6',
+                          label: 'Mandala 6 eixos',
+                          icon: FlipHorizontal2,
+                          active: symmetryMode === 'radial6',
+                          onSelect: () => {
+                            setSymmetryMode('radial6');
+                            setAssistantMode('none');
+                          },
+                        },
+                        {
+                          id: 'persp1',
+                          label: 'Perspectiva 1pt',
+                          icon: Compass,
+                          active: assistantMode === 'persp1',
+                          onSelect: () => {
+                            setSymmetryMode('none');
+                            setAssistantMode('persp1');
+                          },
+                        },
+                        {
+                          id: 'persp2',
+                          label: 'Perspectiva 2pts',
+                          icon: Compass,
+                          active: assistantMode === 'persp2',
+                          onSelect: () => {
+                            setSymmetryMode('none');
+                            setAssistantMode('persp2');
+                          },
+                        },
+                        {
+                          id: 'parallel',
+                          label: 'Régua paralela',
+                          icon: Compass,
+                          active: assistantMode === 'parallel',
+                          onSelect: () => {
+                            setSymmetryMode('none');
+                            setAssistantMode('parallel');
+                          },
+                        },
+                        {
+                          id: 'ellipse',
+                          label: 'Elipse',
+                          icon: Compass,
+                          active: assistantMode === 'ellipse',
+                          onSelect: () => {
+                            setSymmetryMode('none');
+                            setAssistantMode('ellipse');
+                          },
+                        },
+                      ]}
+                    />
+
+                    <button
+                      type="button"
+                      aria-label="Animação por quadros"
+                      aria-pressed={timelineOpen}
+                      title="Animação por quadros"
+                      onClick={() => setTimelineOpen((v) => !v)}
+                      className={`w-9 h-10 inline-flex items-center justify-center rounded-xl transition-colors shrink-0 cursor-pointer ${
+                        timelineOpen
+                          ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                          : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                      }`}
+                    >
+                      <Film className="w-[18px] h-[18px]" />
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="Abrir imagem de referência"
+                      aria-pressed={refOpenCount > 0}
+                      title="Abrir imagem de referência (pode abrir várias)"
+                      onClick={() => setRefSpawnSignal((n) => n + 1)}
+                      className={`relative w-9 h-10 inline-flex items-center justify-center rounded-xl transition-colors shrink-0 cursor-pointer ${
+                        refOpenCount > 0
+                          ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                          : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                      }`}
+                    >
+                      <PictureInPicture2 className="w-[18px] h-[18px]" />
+                      {refOpenCount > 1 && (
+                        <span className="absolute top-1 right-1 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[var(--cg-accent)] text-white text-[9px] font-bold flex items-center justify-center leading-none">
+                          {refOpenCount}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Highlighted Focal Action: Camadas / Inspector Drawer (Right-aligned for mobile thumb) */}
+                  <button
+                    type="button"
+                    data-testid="mobile-layers-btn"
+                    onClick={() => setMobileInspectorOpen(true)}
+                    aria-label="Abrir Camadas e Pincéis"
+                    title="Camadas, cores e pincéis"
+                    className="inline-flex items-center justify-center gap-2 px-4 h-11 rounded-2xl bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white font-semibold text-xs shadow-lg shadow-[var(--cg-accent)]/35 ring-1 ring-white/25 transition active:scale-[0.97] cursor-pointer shrink-0"
+                  >
+                    <Layers className="w-4 h-4 shrink-0" />
+                    <span
+                      className="w-2.5 h-2.5 rounded-full border border-white/80 shrink-0"
+                      style={{ backgroundColor: color }}
+                    />
+                  </button>
+                </div>
+              );
+            })()}
+
+            {/* Desktop-only full left vertical toolbar (untouched) */}
+            <div className="hidden md:flex flex-col items-center gap-1.5 w-full flex-1">
+              {[
+                { id: 'brush' as const, icon: Brush, label: 'Pincel (B)' },
+                { id: 'eraser' as const, icon: Eraser, label: 'Borracha (E)' },
+                { id: 'pipette' as const, icon: Pipette, label: 'Conta-gotas (P / Alt+Clique)' },
+                { id: 'fill' as const, icon: PaintBucket, label: 'Balde de tinta (F)' },
+              ].map((t) => {
+                const Icon = t.icon;
+                return (
+                  <AccessibleTooltip key={t.id} content={t.label} side="right">
+                    <button
+                      type="button"
+                      aria-label={t.label}
+                      aria-pressed={pixelTool === t.id}
+                      onClick={() => selectPixelTool(t.id)}
+                      className={`p-2 rounded-xl transition-colors shrink-0 cursor-pointer ${
+                        pixelTool === t.id
+                          ? 'bg-[var(--cg-accent)] text-white'
+                          : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4" />
+                    </button>
+                  </AccessibleTooltip>
+                );
+              })}
+
+              <div className="w-6 h-px bg-[var(--cg-border)] my-0.5 shrink-0" />
+
+              {/* Selection & Transform Tools */}
+              {[
+                { id: 'lasso' as const, icon: Lasso, label: 'Laço Poligonal (S)' },
+                { id: 'wand' as const, icon: WandSparkles, label: 'Varinha Mágica (Q)' },
+                { id: 'transform' as const, icon: Move, label: 'Transformar (V / Ctrl+T)' },
+              ].map((t) => {
+                const Icon = t.icon;
+                return (
+                  <AccessibleTooltip key={t.id} content={t.label} side="right">
+                    <button
+                      type="button"
+                      aria-label={t.label}
+                      aria-pressed={pixelTool === t.id}
+                      onClick={() => selectPixelTool(t.id)}
+                      className={`p-2 rounded-xl transition-colors shrink-0 cursor-pointer ${
+                        pixelTool === t.id
+                          ? 'bg-[var(--cg-accent)] text-white'
+                          : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4" />
+                    </button>
+                  </AccessibleTooltip>
+                );
+              })}
+
+              <div className="w-6 h-px bg-[var(--cg-border)] my-0.5 shrink-0" />
+
+              <AccessibleTooltip
+                content={`Simetria instantânea (M): ${
+                  symmetryMode === 'none'
+                    ? 'Desativada'
+                    : symmetryMode === 'mirrorX'
+                    ? 'Espelho X'
+                    : symmetryMode === 'mirrorXY'
+                    ? 'Espelho X+Y'
+                    : 'Mandala 6 eixos'
                 }`}
+                side="right"
               >
-                <FlipHorizontal2 className="w-4 h-4" />
-              </button>
-            </AccessibleTooltip>
+                <button
+                  type="button"
+                  aria-label="Alternar simetria (M)"
+                  aria-pressed={symmetryMode !== 'none'}
+                  onClick={() =>
+                    setSymmetryMode((v) =>
+                      v === 'none'
+                        ? 'mirrorX'
+                        : v === 'mirrorX'
+                        ? 'mirrorXY'
+                        : v === 'mirrorXY'
+                        ? 'radial6'
+                        : 'none'
+                    )
+                  }
+                  className={`p-2 rounded-xl shrink-0 cursor-pointer ${
+                    symmetryMode !== 'none'
+                      ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  }`}
+                >
+                  <FlipHorizontal2 className="w-4 h-4" />
+                </button>
+              </AccessibleTooltip>
 
-            <AccessibleTooltip
-              content={`Assistentes e Réguas (H): ${assistantMode === 'none' ? 'Desativado' : assistantMode}`}
-              side="right"
-            >
-              <button
-                type="button"
-                aria-label="Alternar assistente de perspectiva e réguas (H)"
-                aria-pressed={assistantMode !== 'none'}
-                onClick={() =>
-                  setAssistantMode((v) =>
-                    v === 'none'
-                      ? 'persp1'
-                      : v === 'persp1'
-                      ? 'persp2'
-                      : v === 'persp2'
-                      ? 'parallel'
-                      : v === 'parallel'
-                      ? 'ellipse'
-                      : 'none'
-                  )
-                }
-                className={`p-2 rounded-xl ${
-                  assistantMode !== 'none'
-                    ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
-                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                }`}
+              <AccessibleTooltip
+                content={`Assistentes e Réguas (H): ${assistantMode === 'none' ? 'Desativado' : assistantMode}`}
+                side="right"
               >
-                <Compass className="w-4 h-4" />
-              </button>
-            </AccessibleTooltip>
+                <button
+                  type="button"
+                  aria-label="Alternar assistente de perspectiva e réguas (H)"
+                  aria-pressed={assistantMode !== 'none'}
+                  onClick={() =>
+                    setAssistantMode((v) =>
+                      v === 'none'
+                        ? 'persp1'
+                        : v === 'persp1'
+                        ? 'persp2'
+                        : v === 'persp2'
+                        ? 'parallel'
+                        : v === 'parallel'
+                        ? 'ellipse'
+                        : 'none'
+                    )
+                  }
+                  className={`p-2 rounded-xl shrink-0 cursor-pointer ${
+                    assistantMode !== 'none'
+                      ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  }`}
+                >
+                  <Compass className="w-4 h-4" />
+                </button>
+              </AccessibleTooltip>
 
-            <AccessibleTooltip
-              content={wrapAround ? 'Textura contínua ativada (W)' : 'Ativar modo Wrap-Around contínuo (W)'}
-              side="right"
-            >
-              <button
-                type="button"
-                aria-label="Modo Wrap-Around (W)"
-                aria-pressed={wrapAround}
-                onClick={() => setWrapAround((v) => !v)}
-                className={`p-2 rounded-xl ${
-                  wrapAround
-                    ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
-                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                }`}
-              >
-                <Grid className="w-4 h-4" />
-              </button>
-            </AccessibleTooltip>
+              <AccessibleTooltip content="Linha do tempo de animação por quadros (T)" side="right">
+                <button
+                  type="button"
+                  aria-label="Animação por quadros (T)"
+                  aria-pressed={timelineOpen}
+                  onClick={() => setTimelineOpen((v) => !v)}
+                  className={`p-2 rounded-xl shrink-0 cursor-pointer ${
+                    timelineOpen
+                      ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  }`}
+                >
+                  <Film className="w-4 h-4" />
+                </button>
+              </AccessibleTooltip>
 
-            <AccessibleTooltip content="Linha do tempo de animação por quadros (T)" side="right">
-              <button
-                type="button"
-                aria-label="Animação por quadros (T)"
-                aria-pressed={timelineOpen}
-                onClick={() => setTimelineOpen((v) => !v)}
-                className={`p-2 rounded-xl ${
-                  timelineOpen
-                    ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
-                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                }`}
-              >
-                <Film className="w-4 h-4" />
-              </button>
-            </AccessibleTooltip>
+              {/* Multi-window Reference Image Pop-up Trigger */}
+              <AccessibleTooltip content="Abrir imagem de referência (R · pode abrir várias)" side="right">
+                <button
+                  type="button"
+                  aria-label="Imagens de referência (R)"
+                  aria-pressed={refOpenCount > 0}
+                  onClick={() => setRefSpawnSignal((n) => n + 1)}
+                  className={`relative p-2 rounded-xl shrink-0 cursor-pointer ${
+                    refOpenCount > 0
+                      ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  }`}
+                >
+                  <PictureInPicture2 className="w-4 h-4" />
+                  {refOpenCount > 1 && (
+                    <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[var(--cg-accent)] text-white text-[9px] font-bold flex items-center justify-center leading-none">
+                      {refOpenCount}
+                    </span>
+                  )}
+                </button>
+              </AccessibleTooltip>
 
-            {/* Discreet Reference Image Pop-up Toggle */}
-            <AccessibleTooltip content="Imagem de referência da Galeria (R)" side="right">
-              <button
-                type="button"
-                aria-label="Imagem de referência da Galeria (R)"
-                aria-pressed={refPopupOpen}
-                onClick={() => setRefPopupOpen((v) => !v)}
-                className={`p-2 rounded-xl ${
-                  refPopupOpen
-                    ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
-                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                }`}
-              >
-                <PictureInPicture2 className="w-4 h-4" />
-              </button>
-            </AccessibleTooltip>
+              <div className="w-6 h-px bg-[var(--cg-border)] my-0.5 shrink-0" />
 
-            <div className="w-6 border-t border-[var(--cg-border)] my-0.5" />
+              <AccessibleTooltip content="Desfazer traço (Ctrl+Z)" side="right">
+                <button
+                  type="button"
+                  disabled={history.length === 0}
+                  onClick={undo}
+                  aria-label="Desfazer (Ctrl+Z)"
+                  className="p-2 rounded-xl text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-35 shrink-0 cursor-pointer"
+                >
+                  <Undo2 className="w-4 h-4" />
+                </button>
+              </AccessibleTooltip>
+              <AccessibleTooltip content="Refazer traço (Ctrl+Shift+Z)" side="right">
+                <button
+                  type="button"
+                  disabled={future.length === 0}
+                  onClick={redo}
+                  aria-label="Refazer (Ctrl+Shift+Z)"
+                  className="p-2 rounded-xl text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-35 shrink-0 cursor-pointer"
+                >
+                  <Redo2 className="w-4 h-4" />
+                </button>
+              </AccessibleTooltip>
 
-            <AccessibleTooltip content="Desfazer traço (Ctrl+Z)" side="right">
-              <button
-                type="button"
-                disabled={history.length === 0}
-                onClick={undo}
-                aria-label="Desfazer (Ctrl+Z)"
-                className="p-2 rounded-xl text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-35"
+              {/* Zoom Controls anchored at bottom of left sidebar (desktop only) */}
+              <div
+                data-testid="sidebar-zoom-controls"
+                className="mt-auto pt-2 border-t border-[var(--cg-border)] flex flex-col items-center gap-0.5 shrink-0"
               >
-                <Undo2 className="w-4 h-4" />
-              </button>
-            </AccessibleTooltip>
-            <AccessibleTooltip content="Refazer traço (Ctrl+Shift+Z)" side="right">
-              <button
-                type="button"
-                disabled={future.length === 0}
-                onClick={redo}
-                aria-label="Refazer (Ctrl+Shift+Z)"
-                className="p-2 rounded-xl text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-35"
-              >
-                <Redo2 className="w-4 h-4" />
-              </button>
-            </AccessibleTooltip>
+                <AccessibleTooltip content="Aumentar zoom (+)" side="right">
+                  <button
+                    type="button"
+                    onClick={() => setPixelZoom((z) => Math.min(6, +(z * 1.15).toFixed(2)))}
+                    aria-label="Aumentar zoom (+)"
+                    className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] cursor-pointer"
+                  >
+                    <ZoomIn className="w-3.5 h-3.5" />
+                  </button>
+                </AccessibleTooltip>
+                <AccessibleTooltip content="Zoom 100% (1)" side="right">
+                  <button
+                    type="button"
+                    onClick={setZoomTo100}
+                    aria-label="Zoom 100% (1)"
+                    className="px-1 py-0.5 rounded-md text-[10px] font-mono tabular-nums text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] cursor-pointer leading-none"
+                  >
+                    {Math.round(pixelFit.scale * pixelZoom * 100)}%
+                  </button>
+                </AccessibleTooltip>
+                <AccessibleTooltip content="Diminuir zoom (-)" side="right">
+                  <button
+                    type="button"
+                    onClick={() => setPixelZoom((z) => Math.max(0.2, +(z / 1.15).toFixed(2)))}
+                    aria-label="Diminuir zoom (-)"
+                    className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] cursor-pointer"
+                  >
+                    <ZoomOut className="w-3.5 h-3.5" />
+                  </button>
+                </AccessibleTooltip>
+                <AccessibleTooltip content="Ajustar à tela (2 / Ctrl+0)" side="right">
+                  <button
+                    type="button"
+                    onClick={resetPixelViewport}
+                    aria-label="Ajustar à tela (2)"
+                    className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] cursor-pointer"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  </button>
+                </AccessibleTooltip>
+              </div>
+            </div>
           </aside>
 
           {/* Canvas Center + Enhanced Frame Animation Dock */}
           <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden bg-[#0A0E14] relative">
             <ReferenceImagePopup
-              open={refPopupOpen}
-              onClose={() => setRefPopupOpen(false)}
+              spawnSignal={refSpawnSignal}
+              onOpenCountChange={setRefOpenCount}
               galleryItems={galleryItems}
             />
 
+            {/* Floating Transform Control Bar (contextual, only while Transform tool is active) */}
+            {pixelTool === 'transform' && (
+              <div
+                data-testid="pixel-transform-bar"
+                className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--cg-surface)]/95 border border-[var(--cg-accent)]/50 shadow-xl text-[11px] max-w-[95%] overflow-x-auto no-scrollbar"
+              >
+                {transformState ? (
+                  <>
+                    <span className="font-mono tabular-nums text-[var(--cg-ink)] whitespace-nowrap px-1">
+                      {Math.round(transformState.originBounds.w * Math.abs(transformState.scaleX))}×
+                      {Math.round(transformState.originBounds.h * Math.abs(transformState.scaleY))}
+                      {' · '}
+                      {Math.round(normalizeAngleDeg(transformState.rotationDeg))}°
+                    </span>
+                    <div className="w-px h-3.5 bg-[var(--cg-border)] shrink-0" />
+                    <AccessibleTooltip
+                      content={transformState.lockAspect ? 'Proporção travada' : 'Travar proporção (Shift)'}
+                      side="bottom"
+                    >
+                      <button
+                        type="button"
+                        aria-label="Travar proporção"
+                        aria-pressed={transformState.lockAspect}
+                        onClick={() =>
+                          setTransformState((prev) =>
+                            prev ? { ...prev, lockAspect: !prev.lockAspect } : prev
+                          )
+                        }
+                        className={`p-1 rounded-md transition-colors cursor-pointer ${
+                          transformState.lockAspect
+                            ? 'bg-[var(--cg-accent)]/20 text-[var(--cg-accent)]'
+                            : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/10'
+                        }`}
+                      >
+                        {transformState.lockAspect ? (
+                          <Lock className="w-3.5 h-3.5" />
+                        ) : (
+                          <Unlock className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </AccessibleTooltip>
+                    <AccessibleTooltip content="Espelhar horizontal" side="bottom">
+                      <button
+                        type="button"
+                        aria-label="Espelhar horizontal"
+                        onClick={() =>
+                          setTransformState((prev) =>
+                            prev ? { ...prev, scaleX: -prev.scaleX } : prev
+                          )
+                        }
+                        className="p-1 rounded-md text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/10 cursor-pointer"
+                      >
+                        <FlipHorizontal2 className="w-3.5 h-3.5" />
+                      </button>
+                    </AccessibleTooltip>
+                    <AccessibleTooltip content="Espelhar vertical" side="bottom">
+                      <button
+                        type="button"
+                        aria-label="Espelhar vertical"
+                        onClick={() =>
+                          setTransformState((prev) =>
+                            prev ? { ...prev, scaleY: -prev.scaleY } : prev
+                          )
+                        }
+                        className="p-1 rounded-md text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/10 cursor-pointer"
+                      >
+                        <FlipVertical2 className="w-3.5 h-3.5" />
+                      </button>
+                    </AccessibleTooltip>
+                    <AccessibleTooltip content="Girar 90° sentido horário" side="bottom">
+                      <button
+                        type="button"
+                        aria-label="Girar 90 graus"
+                        onClick={() =>
+                          setTransformState((prev) =>
+                            prev
+                              ? { ...prev, rotationDeg: normalizeAngleDeg(prev.rotationDeg + 90) }
+                              : prev
+                          )
+                        }
+                        className="p-1 rounded-md text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/10 cursor-pointer"
+                      >
+                        <RotateCw className="w-3.5 h-3.5" />
+                      </button>
+                    </AccessibleTooltip>
+                    <AccessibleTooltip content="Resetar transformação" side="bottom">
+                      <button
+                        type="button"
+                        aria-label="Resetar transformação"
+                        onClick={() =>
+                          setTransformState((prev) =>
+                            prev
+                              ? createInitialTransformState(prev.originBounds, prev.lockAspect)
+                              : prev
+                          )
+                        }
+                        className="p-1 rounded-md text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/10 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                      </button>
+                    </AccessibleTooltip>
+                    <div className="w-px h-3.5 bg-[var(--cg-border)] shrink-0" />
+                    <button
+                      type="button"
+                      onClick={() => cancelTransform('brush')}
+                      className="px-2 py-0.5 rounded-md bg-white/10 text-[var(--cg-ink)] hover:bg-white/20 whitespace-nowrap cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => commitTransform('brush')}
+                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-[var(--cg-accent)] text-white hover:brightness-110 font-medium whitespace-nowrap cursor-pointer"
+                    >
+                      <Check className="w-3 h-3" />
+                      <span>Aplicar</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-[var(--cg-ink-muted)] whitespace-nowrap">
+                      Camada vazia — desenhe algo primeiro para transformar
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => cancelTransform('brush')}
+                      className="px-2 py-0.5 rounded-md bg-white/10 text-[var(--cg-ink)] hover:bg-white/20 whitespace-nowrap cursor-pointer"
+                    >
+                      Voltar ao Pincel
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* Floating Polygonal Lasso Draft Bar */}
+            {liveSelectionDraft && liveSelectionDraft.kind === 'polygon' && pixelTool === 'lasso' && (
+              <div
+                data-testid="pixel-lasso-draft-bar"
+                className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--cg-surface)]/95 border border-[var(--cg-accent)]/50 shadow-xl text-[11px] max-w-[95%] overflow-x-auto no-scrollbar"
+              >
+                <span className="text-[var(--cg-ink)] font-medium whitespace-nowrap">
+                  Laço Poligonal · {liveSelectionDraft.points.length} pt
+                </span>
+                {liveSelectionDraft.points.length >= 3 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelection(liveSelectionDraft);
+                      setLiveSelectionDraft(null);
+                      setLassoHoverPt(null);
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--cg-accent)] text-white hover:brightness-110 font-medium whitespace-nowrap cursor-pointer"
+                  >
+                    <Check className="w-3 h-3" />
+                    <span>Fechar</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextPts = popPolygonalLassoVertex(liveSelectionDraft.points);
+                    if (nextPts.length === 0) {
+                      setLiveSelectionDraft(null);
+                      setLassoHoverPt(null);
+                    } else {
+                      setLiveSelectionDraft({ kind: 'polygon', points: nextPts });
+                    }
+                  }}
+                  className="px-2 py-0.5 rounded bg-white/10 text-[var(--cg-ink)] hover:bg-white/20 whitespace-nowrap cursor-pointer"
+                >
+                  Voltar ponto
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLiveSelectionDraft(null);
+                    setLassoHoverPt(null);
+                  }}
+                  className="px-2 py-0.5 rounded bg-white/10 text-[var(--cg-ink-muted)] hover:text-white whitespace-nowrap cursor-pointer"
+                >
+                  Cancelar
+                </button>
+              </div>
+            )}
+
             {/* Floating Active Selection Action Bar */}
-            {selection && (
-              <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--cg-surface)]/95 border border-[var(--cg-accent)]/50 shadow-xl text-[11px]">
-                <span className="text-[var(--cg-accent-text)] font-semibold">Seleção ativa</span>
-                <span className="text-[var(--cg-ink-muted)]">· Pintura recortada dentro</span>
+            {selection && !liveSelectionDraft && pixelTool !== 'transform' && (
+              <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--cg-surface)]/95 border border-[var(--cg-accent)]/50 shadow-xl text-[11px] max-w-[95%] overflow-x-auto no-scrollbar">
+                <span className="text-[var(--cg-accent-text)] font-semibold whitespace-nowrap">Seleção ativa</span>
+                <button
+                  type="button"
+                  onClick={() => selectPixelTool('transform')}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--cg-accent)]/18 text-[var(--cg-accent)] hover:bg-[var(--cg-accent)]/28 font-medium whitespace-nowrap cursor-pointer"
+                >
+                  <Move className="w-3 h-3" />
+                  <span>Transformar</span>
+                </button>
                 <button
                   type="button"
                   onClick={clearInsideSelection}
-                  className="px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 font-medium"
+                  className="px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 font-medium whitespace-nowrap cursor-pointer"
                 >
                   Limpar área
                 </button>
                 <button
                   type="button"
                   onClick={() => setSelection(null)}
-                  className="px-2 py-0.5 rounded bg-white/10 text-[var(--cg-ink)] hover:bg-white/20"
+                  className="px-2 py-0.5 rounded bg-white/10 text-[var(--cg-ink)] hover:bg-white/20 whitespace-nowrap cursor-pointer"
                 >
                   Desmarcar
                 </button>
@@ -2123,6 +3623,42 @@ export function VisualNewView({
                 setPixelZoom(nextZoom);
                 setPixelPan({ x: Math.round(nextPan.x), y: Math.round(nextPan.y) });
               }}
+              onTouchStart={(e) => {
+                if (e.touches.length === 2) {
+                  const [t0, t1] = [e.touches[0], e.touches[1]];
+                  touchPinchRef.current = {
+                    startDist: Math.max(10, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY)),
+                    startZoom: pixelZoom,
+                    startMidX: (t0.clientX + t1.clientX) / 2,
+                    startMidY: (t0.clientY + t1.clientY) / 2,
+                    origPan: { ...pixelPan },
+                  };
+                  setLivePoints(null);
+                }
+              }}
+              onTouchMove={(e) => {
+                if (e.touches.length === 2 && touchPinchRef.current) {
+                  const [t0, t1] = [e.touches[0], e.touches[1]];
+                  const dist = Math.max(10, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
+                  const midX = (t0.clientX + t1.clientX) / 2;
+                  const midY = (t0.clientY + t1.clientY) / 2;
+                  const pinch = touchPinchRef.current;
+                  const nextZoom = Math.max(
+                    0.2,
+                    Math.min(6, Number((pinch.startZoom * (dist / pinch.startDist)).toFixed(3)))
+                  );
+                  setPixelZoom(nextZoom);
+                  setPixelPan({
+                    x: Math.round(pinch.origPan.x + (midX - pinch.startMidX)),
+                    y: Math.round(pinch.origPan.y + (midY - pinch.startMidY)),
+                  });
+                }
+              }}
+              onTouchEnd={(e) => {
+                if (e.touches.length < 2) {
+                  touchPinchRef.current = null;
+                }
+              }}
               onPointerDown={(e) => {
                 if ((spaceDown || e.button === 1) && e.target === e.currentTarget) {
                   e.preventDefault();
@@ -2145,18 +3681,23 @@ export function VisualNewView({
               onPointerUp={() => {
                 pixelPanDragRef.current = null;
               }}
-              className={`flex-1 flex items-center justify-center overflow-hidden relative select-none ${
+              onPointerLeave={() => {
+                updateBrushPreviewPos(0, 0, false);
+              }}
+              className={`flex-1 flex items-center justify-center overflow-hidden relative select-none touch-none ${
                 spaceDown ? 'cursor-grab active:cursor-grabbing' : ''
               }`}
             >
               <div
+                data-testid="pixel-canvas-stage-frame"
                 style={{
                   width: `${pixelFit.width}px`,
                   height: `${pixelFit.height}px`,
-                  transform: `translate(${pixelPan.x}px, ${pixelPan.y}px) scale(${pixelZoom})`,
+                  transform: `translate(${pixelPan.x}px, ${pixelPan.y}px) scale(${pixelZoom})${pixelAdjustTransformCss ? ` ${pixelAdjustTransformCss}` : ''}`,
                   transformOrigin: 'center center',
                   border: '1.5px solid rgba(255, 255, 255, 0.34)',
                   boxShadow: '0 22px 60px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(15, 23, 42, 0.9)',
+                  filter: pixelAdjustFilterCss !== 'none' ? pixelAdjustFilterCss : undefined,
                   ...(!activeProj.bgColor ||
                   activeProj.bgColor === 'transparent' ||
                   activeProj.bgColor === 'none'
@@ -2167,11 +3708,49 @@ export function VisualNewView({
               >
                 <canvas
                   ref={canvasRef}
-                  onPointerDown={handleCanvasPointerDown}
-                  onPointerMove={handleCanvasPointerMove}
+                  data-testid="pixel-paint-canvas"
+                  data-pixel-tool={pixelTool}
+                  data-transform-active={pixelTool === 'transform' && transformState ? 'true' : 'false'}
+                  data-transform-angle={transformState ? Math.round(normalizeAngleDeg(transformState.rotationDeg)) : 0}
+                  data-transform-tx={transformState ? Math.round(transformState.tx) : 0}
+                  data-transform-ty={transformState ? Math.round(transformState.ty) : 0}
+                  onPointerEnter={(e) => {
+                    if (showKritaBrushPreview && e.pointerType !== 'touch') {
+                      updateBrushPreviewPos(e.clientX, e.clientY, true);
+                    }
+                  }}
+                  onPointerDown={(e) => {
+                    if (showKritaBrushPreview && e.pointerType !== 'touch') {
+                      updateBrushPreviewPos(e.clientX, e.clientY, true);
+                    }
+                    handleCanvasPointerDown(e);
+                  }}
+                  onPointerMove={(e) => {
+                    if (showKritaBrushPreview && e.pointerType !== 'touch') {
+                      updateBrushPreviewPos(e.clientX, e.clientY, true);
+                    } else {
+                      updateBrushPreviewPos(0, 0, false);
+                    }
+                    handleCanvasPointerMove(e);
+                  }}
                   onPointerUp={handleCanvasPointerUp}
+                  onPointerLeave={() => {
+                    updateBrushPreviewPos(0, 0, false);
+                  }}
+                  onDoubleClick={() => {
+                    if (
+                      pixelTool === 'lasso' &&
+                      liveSelectionDraft?.kind === 'polygon' &&
+                      liveSelectionDraft.points.length >= 3
+                    ) {
+                      setSelection(liveSelectionDraft);
+                      setLiveSelectionDraft(null);
+                      setLassoHoverPt(null);
+                    }
+                  }}
                   onContextMenu={(e) => {
                     e.preventDefault();
+                    updateBrushPreviewPos(0, 0, false);
                     const rect = pixelStageRef.current?.getBoundingClientRect();
                     const rx = rect ? e.clientX - rect.left : e.clientX;
                     const ry = rect ? e.clientY - rect.top : e.clientY;
@@ -2181,83 +3760,59 @@ export function VisualNewView({
                     width: '100%',
                     height: '100%',
                     imageRendering: activeProj.width <= 128 ? 'pixelated' : 'auto',
+                    cursor: spaceDown
+                      ? undefined
+                      : pixelTool === 'transform'
+                      ? getTransformCursor(hoveredTransformHandle)
+                      : showKritaBrushPreview
+                      ? 'none'
+                      : 'crosshair',
                   }}
                   className={`block touch-none ${
-                    spaceDown ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
+                    spaceDown ? 'cursor-grab active:cursor-grabbing' : ''
                   }`}
                 />
+                {pixelStudioAdjust.vignette > 0 && !pixelStudioAdjust.compareOriginal && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-md"
+                    style={{
+                      background: `radial-gradient(circle, rgba(0,0,0,0) 45%, rgba(0,0,0,${(pixelStudioAdjust.vignette / 100) * 0.82}) 100%)`,
+                    }}
+                  />
+                )}
               </div>
 
-              {/* Bottom-Center Zoom & Artboard Capsule */}
-              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 px-2 py-1 rounded-full bg-[var(--bg-surface-elevated)]/95 border border-[var(--border-subtle)] shadow-[var(--shadow-elevated)] text-[11px] font-mono text-[var(--text-secondary)] backdrop-blur-md">
-                <AccessibleTooltip content="Diminuir zoom (-)" side="top">
-                  <button
-                    type="button"
-                    onClick={() => setPixelZoom((z) => Math.max(0.2, +(z / 1.15).toFixed(2)))}
-                    aria-label="Diminuir zoom (-)"
-                    className="w-6 h-6 flex items-center justify-center rounded-full hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] cursor-pointer"
-                  >
-                    <ZoomOut className="w-3.5 h-3.5" />
-                  </button>
-                </AccessibleTooltip>
-                <AccessibleTooltip content="Zoom 100% (1)" side="top">
-                  <button
-                    type="button"
-                    onClick={setZoomTo100}
-                    aria-label="Zoom 100% (1)"
-                    className="px-1.5 tabular-nums font-medium text-[var(--text-primary)] min-w-[44px] text-center rounded-full hover:bg-[var(--hover-tint)] cursor-pointer"
-                  >
-                    {Math.round(pixelFit.scale * pixelZoom * 100)}%
-                  </button>
-                </AccessibleTooltip>
-                <AccessibleTooltip content="Aumentar zoom (+)" side="top">
-                  <button
-                    type="button"
-                    onClick={() => setPixelZoom((z) => Math.min(6, +(z * 1.15).toFixed(2)))}
-                    aria-label="Aumentar zoom (+)"
-                    className="w-6 h-6 flex items-center justify-center rounded-full hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] cursor-pointer"
-                  >
-                    <ZoomIn className="w-3.5 h-3.5" />
-                  </button>
-                </AccessibleTooltip>
-                <div className="w-px h-3.5 bg-[var(--border-subtle)] mx-0.5" />
-                <AccessibleTooltip content="Ajustar prancheta à tela (2 / Ctrl+0)" side="top">
-                  <button
-                    type="button"
-                    onClick={resetPixelViewport}
-                    aria-label="Ajustar à tela (2)"
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full hover:bg-[var(--hover-tint)] text-[11px] font-sans font-medium text-[var(--text-primary)] cursor-pointer"
-                  >
-                    <Maximize2 className="w-3 h-3" />
-                    <span>Ajustar</span>
-                  </button>
-                </AccessibleTooltip>
-                <span className="hidden sm:inline text-[10px] tabular-nums opacity-70 px-1">
-                  {activeProj.width}×{activeProj.height}
-                </span>
-                <div className="w-px h-3.5 bg-[var(--border-subtle)]" />
-                <AccessibleTooltip content="Alternar fundo da prancheta" side="top">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const nextBg =
-                        !activeProj.bgColor || activeProj.bgColor === 'transparent'
-                          ? '#FFFFFF'
-                          : activeProj.bgColor.toUpperCase() === '#FFFFFF'
-                          ? '#18202C'
-                          : 'transparent';
-                      onUpdatePaintProject(activeProj.id, (p) => ({ ...p, bgColor: nextBg }));
-                    }}
-                    aria-label="Alternar fundo da prancheta"
-                    className="px-2 py-0.5 rounded-full hover:bg-[var(--hover-tint)] text-[11px] font-sans font-medium text-[var(--text-primary)] cursor-pointer"
-                  >
-                    {!activeProj.bgColor || activeProj.bgColor === 'transparent'
-                      ? 'Transp.'
-                      : activeProj.bgColor.toUpperCase() === '#FFFFFF'
-                      ? 'Claro'
-                      : 'Escuro'}
-                  </button>
-                </AccessibleTooltip>
+              {/* Krita-style Live Brush Thickness Outline Preview */}
+              <div
+                ref={brushPreviewRef}
+                data-testid="pixel-brush-preview"
+                data-visible="false"
+                data-diameter={brushPreviewPx}
+                data-shape={kritaPresetId === 'pixel_crisp' && pixelTool === 'brush' ? 'square' : 'circle'}
+                aria-hidden="true"
+                className={`pointer-events-none absolute left-0 top-0 z-30 flex items-center justify-center ${
+                  kritaPresetId === 'pixel_crisp' && pixelTool === 'brush'
+                    ? 'rounded-[1px]'
+                    : 'rounded-full'
+                }`}
+                style={{
+                  width: `${brushPreviewPx}px`,
+                  height: `${brushPreviewPx}px`,
+                  opacity: 0,
+                  border:
+                    pixelTool === 'eraser'
+                      ? '1px dashed rgba(255, 255, 255, 0.95)'
+                      : '1px solid rgba(255, 255, 255, 0.92)',
+                  boxShadow:
+                    '0 0 0 1px rgba(0, 0, 0, 0.72), inset 0 0 0 1px rgba(0, 0, 0, 0.52)',
+                  willChange: 'transform',
+                }}
+              >
+                <span
+                  className="w-[3px] h-[3px] rounded-full bg-white"
+                  style={{ boxShadow: '0 0 0 1px rgba(0, 0, 0, 0.8)' }}
+                />
               </div>
 
               {/* Floating Right-Click Pop-up Palette */}
@@ -2300,7 +3855,7 @@ export function VisualNewView({
                         onClick={() => {
                           setKritaPresetId(p.id);
                           setBrushFlow(p.flow);
-                          setPixelTool('brush');
+                          selectPixelTool('brush');
                           setPopupPalette(null);
                         }}
                         className={`px-2 py-0.5 rounded text-[10px] border ${
@@ -2501,16 +4056,264 @@ export function VisualNewView({
             )}
           </div>
 
-          {/* Right Inspector: Collapsible Pincéis, Clean Sliders, Chromatic Triangle, Layer Groups */}
+          {/* Right Inspector: Color & Palette first (with inline collapse button), then Pincéis, Background, Layers */}
           <CollapsibleInspectorPanel
-            title="Pincéis & Camadas"
+            title="Painel de desenho"
             side="right"
-            widthClass="w-80"
+            widthClass="w-76"
             storageKey="odira_panel_pixel"
+            hideMobileTrigger
+            hideHeader
+            mobileOpen={mobileInspectorOpen}
+            onMobileOpenChange={setMobileInspectorOpen}
           >
-            <div className="p-3.5 space-y-4 text-xs">
-              {/* Collapsible Brushes Section (collapsed by default) */}
-              <div className="space-y-2">
+            {({ onCollapse, isMobile }) => {
+              const pixelLayersNode = (
+                <div
+                  data-testid="pixel-section-layers"
+                  className="pt-2.5 pb-6 border-t border-[var(--border-subtle)] space-y-2"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5">
+                      <Layers className="w-3.5 h-3.5 text-[var(--accent-primary)]" /> Camadas
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <AccessibleTooltip content="Criar grupo de camadas (Ctrl+G)" side="top">
+                        <button
+                          type="button"
+                          onClick={addNewLayerGroup}
+                          aria-label="Criar grupo de camadas (Ctrl+G)"
+                          className="w-7 h-7 flex items-center justify-center rounded-lg bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] text-[var(--text-primary)] cursor-pointer"
+                        >
+                          <FolderPlus className="w-3.5 h-3.5" />
+                        </button>
+                      </AccessibleTooltip>
+                      <AccessibleTooltip content="Adicionar nova camada (Insert)" side="top">
+                        <button
+                          type="button"
+                          onClick={addNewPaintLayer}
+                          aria-label="Adicionar nova camada (Insert)"
+                          className="w-7 h-7 flex items-center justify-center rounded-lg bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] text-[var(--text-primary)] cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </AccessibleTooltip>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    {activeProj.layers.map((layer) => {
+                      const isActive = layer.id === activeLayerId;
+                      if (layer.isGroup) {
+                        return (
+                          <div
+                            key={`adj-grp-${layer.id}`}
+                            className="p-2 rounded-xl border border-[var(--cg-accent)]/35 bg-[var(--cg-accent-soft)]/50 flex items-center justify-between gap-1.5"
+                          >
+                            <span className="truncate text-[11px] font-semibold text-[var(--cg-ink)]">
+                              {layer.name}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={layer.visible ? 'Ocultar grupo' : 'Mostrar grupo'}
+                              onClick={() =>
+                                onUpdatePaintProject(activeProj.id, (p) => ({
+                                  ...p,
+                                  layers: p.layers.map((l) =>
+                                    l.id === layer.id ? { ...l, visible: !l.visible } : l
+                                  ),
+                                }))
+                              }
+                              className="p-0.5 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+                            >
+                              {layer.visible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3 opacity-45" />}
+                            </button>
+                          </div>
+                        );
+                      }
+                      return (
+                        <div
+                          key={`adj-lyr-${layer.id}`}
+                          onClick={() => setActiveLayerId(layer.id)}
+                          className={`p-2 rounded-xl border cursor-pointer space-y-1.5 transition-all ${
+                            layer.groupId ? 'ml-4' : ''
+                          } ${
+                            isActive
+                              ? 'border-[var(--accent-primary)] bg-[var(--cg-accent-soft)] shadow-sm'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/70 hover:border-[var(--accent-primary)]/40'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="truncate font-medium text-[var(--text-primary)] text-[11px]">
+                              {layer.name}
+                            </span>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <span className="font-mono text-[10px] text-[var(--cg-ink-muted)]">
+                                {Math.round(layer.opacity * 100)}%
+                              </span>
+                              <button
+                                type="button"
+                                aria-label={layer.visible ? 'Ocultar camada' : 'Mostrar camada'}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onUpdatePaintProject(activeProj.id, (p) => ({
+                                    ...p,
+                                    layers: p.layers.map((l) =>
+                                      l.id === layer.id ? { ...l, visible: !l.visible } : l
+                                    ),
+                                  }));
+                                }}
+                                className="p-0.5 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+                              >
+                                {layer.visible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3 opacity-45" />}
+                              </button>
+                            </div>
+                          </div>
+                          {isActive && (
+                            <div className="space-y-1.5 pt-1 border-t border-[var(--cg-border)] text-[10px]">
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-[var(--cg-ink-muted)]">Mescla</span>
+                                <select
+                                  value={layer.blendMode || 'source-over'}
+                                  onChange={(e) => {
+                                    const bMode = e.target.value as GlobalCompositeOperation;
+                                    onUpdatePaintProject(activeProj.id, (p) => ({
+                                      ...p,
+                                      layers: p.layers.map((l) =>
+                                        l.id === layer.id ? { ...l, blendMode: bMode } : l
+                                      ),
+                                    }));
+                                  }}
+                                  className="px-1.5 py-0.5 rounded bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)] text-[10px]"
+                                >
+                                  <option value="source-over">Normal</option>
+                                  <option value="multiply">Multiplicar</option>
+                                  <option value="screen">Tela</option>
+                                  <option value="overlay">Sobrepor</option>
+                                  <option value="lighter">Mais Claro</option>
+                                  <option value="darken">Escurecer</option>
+                                </select>
+                              </div>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[var(--cg-ink-muted)] shrink-0">Opacidade</span>
+                                <input
+                                  type="range"
+                                  min={0}
+                                  max={100}
+                                  value={Math.round(layer.opacity * 100)}
+                                  onChange={(e) => {
+                                    const val = Number(e.target.value) / 100;
+                                    onUpdatePaintProject(activeProj.id, (p) => ({
+                                      ...p,
+                                      layers: p.layers.map((l) =>
+                                        l.id === layer.id ? { ...l, opacity: val } : l
+                                      ),
+                                    }));
+                                  }}
+                                  style={{
+                                    ['--slider-progress' as string]: `${Math.round(layer.opacity * 100)}%`,
+                                  }}
+                                  aria-label={`Opacidade de ${layer.name}`}
+                                  className="odira-range odira-range-compact flex-1"
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+
+              return (
+            <div className="p-3 space-y-3 text-xs">
+              <InspectorSiblingTabsHeader
+                activeTab={pixelInspectorTab}
+                onSelectTab={setPixelInspectorTab}
+                onCollapse={onCollapse}
+                isMobile={isMobile}
+                hasActiveAdjustments={hasActiveStudioAdjustments(pixelStudioAdjust)}
+                testIdPrefix="pixel"
+              />
+
+              {pixelInspectorTab === 'adjustments' ? (
+                <StudioAdjustmentsPanel
+                  value={pixelStudioAdjust}
+                  onChange={setPixelStudioAdjust}
+                  layersSlot={pixelLayersNode}
+                  onImportImageFile={(file) => void handleImportRasterToPixel(file, file.name)}
+                  testIdPrefix="pixel"
+                />
+              ) : (
+              <>
+              {/* Streamlined Color & Palette Section */}
+              <div data-testid="pixel-section-color" className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[var(--text-primary)] truncate">
+                    Cor &amp; Paleta
+                  </span>
+                  <AccessibleTooltip content="Trocar cor primária e secundária (X) · Resetar (D)" side="top">
+                    <button
+                      type="button"
+                      aria-label="Trocar cor primária e secundária (X)"
+                      onClick={() => {
+                        const prev = color;
+                        selectColorWithHistory(secondaryColor);
+                        setSecondaryColor(prev);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded-md border border-[var(--border-subtle)] hover:border-[var(--accent-primary)]/50 bg-[var(--bg-surface-elevated)]/60 cursor-pointer transition-colors shrink-0"
+                    >
+                      <span className="relative w-5 h-3.5 block">
+                        <span
+                          className="absolute right-0 bottom-0 w-2.5 h-2.5 rounded-full border border-white/30"
+                          style={{ backgroundColor: secondaryColor }}
+                        />
+                        <span
+                          className="absolute left-0 top-0 w-3 h-3 rounded-full border border-white shadow"
+                          style={{ backgroundColor: color }}
+                        />
+                      </span>
+                      <ArrowLeftRight className="w-2.5 h-2.5 text-[var(--text-secondary)]" />
+                    </button>
+                  </AccessibleTooltip>
+                </div>
+
+                <ChromaticTrianglePicker
+                  color={color}
+                  onChange={setColor}
+                  onCommit={commitRecentColor}
+                  size={212}
+                />
+
+                {recentColors.length > 0 && (
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <span className="text-[10px] text-[var(--text-secondary)] shrink-0">Recentes</span>
+                    <div className="flex items-center gap-1 flex-wrap justify-end">
+                      {recentColors.map((hex) => (
+                        <button
+                          key={`rec-sw-${hex}`}
+                          type="button"
+                          aria-label={`Cor recente ${hex}`}
+                          title={hex}
+                          onClick={() => selectColorWithHistory(hex)}
+                          className={`w-4 h-4 rounded-full border transition-transform cursor-pointer ${
+                            color.toLowerCase() === hex.toLowerCase()
+                              ? 'ring-1 ring-[var(--cg-accent)] scale-110 border-white'
+                              : 'border-white/20 hover:scale-110'
+                          }`}
+                          style={{ backgroundColor: hex }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Collapsible Brushes Section & Compact 2x2 Sliders (below Cor & Paleta) */}
+              <div
+                data-testid="pixel-section-brushes"
+                className="space-y-2 pt-2.5 border-t border-[var(--border-subtle)]"
+              >
                 <div className="flex items-center justify-between gap-1">
                   <button
                     type="button"
@@ -2600,161 +4403,157 @@ export function VisualNewView({
                     ))}
                   </div>
                 )}
-              </div>
 
-              {/* Clean Sliders (no parentheses) */}
-              <div className="space-y-2.5 pt-2 border-t border-[var(--cg-border)]">
-                <div className="space-y-1">
-                  <label className="flex justify-between text-[var(--cg-ink-muted)]">
-                    <span>Espessura</span>
-                    <span className="font-mono tabular-nums">{brushSize}px</span>
-                  </label>
-                  <input
-                    type="range"
-                    min={1}
-                    max={96}
-                    value={brushSize}
-                    onChange={(e) => setBrushSize(Number(e.target.value))}
-                    className="w-full accent-[var(--cg-accent)]"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="flex justify-between text-[var(--cg-ink-muted)]">
-                    <span>Fluxo de Tinta</span>
-                    <span className="font-mono tabular-nums">{brushFlow}%</span>
-                  </label>
-                  <input
-                    type="range"
-                    min={5}
-                    max={100}
-                    value={brushFlow}
-                    onChange={(e) => setBrushFlow(Number(e.target.value))}
-                    onDoubleClick={() => setBrushFlow(85)}
-                    style={{ ['--slider-progress' as string]: `${((brushFlow - 5) / 95) * 100}%` }}
-                    className="odira-range"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="flex justify-between text-[var(--text-secondary)]">
-                    <span>Opacidade do Traço</span>
-                    <span className="font-mono tabular-nums text-[var(--text-primary)]">
-                      {Math.round(brushOpacity * 100)}%
-                    </span>
-                  </label>
-                  <input
-                    type="range"
-                    min={10}
-                    max={100}
-                    value={Math.round(brushOpacity * 100)}
-                    onChange={(e) => setBrushOpacity(Number(e.target.value) / 100)}
-                    onDoubleClick={() => setBrushOpacity(1)}
-                    style={{
-                      ['--slider-progress' as string]: `${((Math.round(brushOpacity * 100) - 10) / 90) * 100}%`,
-                    }}
-                    className="odira-range"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="flex justify-between text-[var(--text-secondary)]">
-                    <span>Estabilizador</span>
-                    <span className="font-mono tabular-nums text-[var(--text-primary)]">
-                      {stabilizerPercent}%
-                    </span>
-                  </label>
-                  <input
-                    type="range"
-                    min={0}
-                    max={85}
-                    value={stabilizerPercent}
-                    onChange={(e) => setStabilizerPercent(Number(e.target.value))}
-                    onDoubleClick={() => setStabilizerPercent(30)}
-                    style={{ ['--slider-progress' as string]: `${(stabilizerPercent / 85) * 100}%` }}
-                    className="odira-range"
-                  />
-                </div>
-
-                <label className="flex items-center gap-2 cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
-                  <input
-                    type="checkbox"
-                    checked={smoothingEnabled}
-                    onChange={(e) => setSmoothingEnabled(e.target.checked)}
-                    className="rounded border-[var(--border-subtle)] accent-[var(--accent-primary)]"
-                  />
-                  <span>Suavização Inteligente</span>
-                </label>
-              </div>
-
-              {/* Embedded Chromatic Triangle Color Picker */}
-              <div className="space-y-2.5 pt-2.5 border-t border-[var(--border-subtle)]">
-                <div className="font-semibold text-[var(--text-primary)] flex items-center justify-between">
-                  <span>Cor & Paleta</span>
-                  <div className="flex items-center gap-1.5">
-                    <AccessibleTooltip content="Trocar cor primária e secundária (X) · Resetar (D) · Escurecer/Clarear (K/L)" side="top">
-                      <button
-                        type="button"
-                        aria-label="Trocar cor primária e secundária (X)"
-                        onClick={() => {
-                          const prev = color;
-                          selectColorWithHistory(secondaryColor);
-                          setSecondaryColor(prev);
-                        }}
-                        className="relative w-6 h-4 cursor-pointer"
-                      >
-                        <span
-                          className="absolute right-0 bottom-0 w-3 h-3 rounded-full border border-white/30"
-                          style={{ backgroundColor: secondaryColor }}
-                        />
-                        <span
-                          className="absolute left-0 top-0 w-3.5 h-3.5 rounded-full border border-white shadow"
-                          style={{ backgroundColor: color }}
-                        />
-                      </button>
-                    </AccessibleTooltip>
-                    <span className="font-mono tabular-nums text-[10px] text-[var(--text-secondary)] uppercase">
-                      {color}
-                    </span>
-                  </div>
-                </div>
-                <ChromaticTrianglePicker
-                  color={color}
-                  onChange={selectColorWithHistory}
-                  size={172}
-                />
-                {recentColors.length > 0 && (
-                  <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                    {recentColors.map((hex) => (
-                      <button
-                        key={`rec-sw-${hex}`}
-                        type="button"
-                        aria-label={`Cor recente ${hex}`}
-                        onClick={() => selectColorWithHistory(hex)}
-                        className={`w-5 h-5 rounded-full border transition-transform ${
-                          color.toLowerCase() === hex.toLowerCase()
-                            ? 'ring-2 ring-[var(--cg-accent)] scale-110 border-white'
-                            : 'border-white/20 hover:scale-110'
-                        }`}
-                        style={{ backgroundColor: hex }}
+                {/* Compact Unified Sliders (2x2 Grid) */}
+                <div data-testid="pixel-brush-sliders" className="space-y-2 pt-1">
+                  <div className="grid grid-cols-2 gap-x-2.5 gap-y-2">
+                    <div className="space-y-0.5">
+                      <label className="flex justify-between text-[11px] text-[var(--text-secondary)]">
+                        <span>Espessura</span>
+                        <span className="font-mono tabular-nums text-[var(--text-primary)]">{brushSize}px</span>
+                      </label>
+                      <input
+                        type="range"
+                        min={1}
+                        max={96}
+                        value={brushSize}
+                        onChange={(e) => setBrushSize(Number(e.target.value))}
+                        onDoubleClick={() => setBrushSize(8)}
+                        style={{ ['--slider-progress' as string]: `${((brushSize - 1) / 95) * 100}%` }}
+                        aria-label="Espessura do pincel"
+                        className="odira-range odira-range-compact"
                       />
-                    ))}
+                    </div>
+
+                    <div className="space-y-0.5">
+                      <label className="flex justify-between text-[11px] text-[var(--text-secondary)]">
+                        <span>Fluxo</span>
+                        <span className="font-mono tabular-nums text-[var(--text-primary)]">{brushFlow}%</span>
+                      </label>
+                      <input
+                        type="range"
+                        min={5}
+                        max={100}
+                        value={brushFlow}
+                        onChange={(e) => setBrushFlow(Number(e.target.value))}
+                        onDoubleClick={() => setBrushFlow(100)}
+                        style={{ ['--slider-progress' as string]: `${((brushFlow - 5) / 95) * 100}%` }}
+                        aria-label="Fluxo de tinta"
+                        className="odira-range odira-range-compact"
+                      />
+                    </div>
+
+                    <div className="space-y-0.5">
+                      <label className="flex justify-between text-[11px] text-[var(--text-secondary)]">
+                        <span>Opacidade</span>
+                        <span className="font-mono tabular-nums text-[var(--text-primary)]">
+                          {Math.round(brushOpacity * 100)}%
+                        </span>
+                      </label>
+                      <input
+                        type="range"
+                        min={10}
+                        max={100}
+                        value={Math.round(brushOpacity * 100)}
+                        onChange={(e) => setBrushOpacity(Number(e.target.value) / 100)}
+                        onDoubleClick={() => setBrushOpacity(1)}
+                        style={{
+                          ['--slider-progress' as string]: `${((Math.round(brushOpacity * 100) - 10) / 90) * 100}%`,
+                        }}
+                        aria-label="Opacidade do traço"
+                        className="odira-range odira-range-compact"
+                      />
+                    </div>
+
+                    <div className="space-y-0.5">
+                      <label className="flex justify-between text-[11px] text-[var(--text-secondary)]">
+                        <span>Estabilizador</span>
+                        <span className="font-mono tabular-nums text-[var(--text-primary)]">
+                          {stabilizerPercent}%
+                        </span>
+                      </label>
+                      <input
+                        type="range"
+                        min={0}
+                        max={85}
+                        value={stabilizerPercent}
+                        onChange={(e) => setStabilizerPercent(Number(e.target.value))}
+                        onDoubleClick={() => setStabilizerPercent(25)}
+                        style={{ ['--slider-progress' as string]: `${(stabilizerPercent / 85) * 100}%` }}
+                        aria-label="Estabilizador"
+                        className="odira-range odira-range-compact"
+                      />
+                    </div>
                   </div>
-                )}
+
+                  <label className="flex items-center gap-2 pt-0.5 cursor-pointer text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                    <input
+                      type="checkbox"
+                      checked={smoothingEnabled}
+                      onChange={(e) => setSmoothingEnabled(e.target.checked)}
+                      className="w-3.5 h-3.5 rounded border-[var(--border-subtle)] accent-[var(--accent-primary)]"
+                    />
+                    <span>Suavização inteligente</span>
+                  </label>
+                </div>
               </div>
 
-              <div className="space-y-1.5 pt-2.5 border-t border-[var(--border-subtle)]">
-                <label className="flex items-center justify-between text-[var(--text-secondary)]">
-                  <span>Fundo da tela</span>
-                  <input
-                    type="color"
-                    value={/^#[0-9a-f]{6}$/i.test(activeProj.bgColor) ? activeProj.bgColor : '#FFFFFF'}
-                    onChange={(e) =>
-                      onUpdatePaintProject(activeProj.id, (p) => ({ ...p, bgColor: e.target.value }))
-                    }
-                    className="w-7 h-6 rounded cursor-pointer border border-[var(--border-subtle)]"
-                  />
-                </label>
+              {/* Clean Canvas Background Section */}
+              <div className="pt-2.5 border-t border-[var(--border-subtle)]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-[var(--text-secondary)] shrink-0">
+                    Fundo
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {(
+                      [
+                        { label: 'Transp.', value: 'transparent' },
+                        { label: 'Claro', value: '#FFFFFF' },
+                        { label: 'Escuro', value: '#18202C' },
+                      ] as const
+                    ).map((opt) => {
+                      const isCurrent =
+                        opt.value === 'transparent'
+                          ? !activeProj.bgColor || activeProj.bgColor === 'transparent' || activeProj.bgColor === 'none'
+                          : activeProj.bgColor?.toUpperCase() === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() =>
+                            onUpdatePaintProject(activeProj.id, (p) => ({ ...p, bgColor: opt.value }))
+                          }
+                          className={`px-1.5 py-0.5 rounded-md text-[10px] border transition-colors cursor-pointer ${
+                            isCurrent
+                              ? 'border-[var(--accent-primary)] bg-[var(--cg-accent-soft)] text-[var(--text-primary)] font-medium'
+                              : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                    <label
+                      title="Cor personalizada do fundo"
+                      className="relative w-5 h-5 rounded-md border border-[var(--border-subtle)] cursor-pointer overflow-hidden shrink-0"
+                      style={
+                        !activeProj.bgColor || activeProj.bgColor === 'transparent' || activeProj.bgColor === 'none'
+                          ? CHECKERBOARD_STYLE
+                          : { backgroundColor: activeProj.bgColor }
+                      }
+                    >
+                      <input
+                        type="color"
+                        aria-label="Cor de fundo da tela"
+                        value={/^#[0-9a-f]{6}$/i.test(activeProj.bgColor) ? activeProj.bgColor : '#FFFFFF'}
+                        onChange={(e) =>
+                          onUpdatePaintProject(activeProj.id, (p) => ({ ...p, bgColor: e.target.value }))
+                        }
+                        className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                      />
+                    </label>
+                  </div>
+                </div>
               </div>
 
               {/* Layers & Layer Groups Panel */}
@@ -2875,7 +4674,7 @@ export function VisualNewView({
                       <div
                         key={layer.id}
                         onClick={() => setActiveLayerId(layer.id)}
-                        className={`p-2.5 rounded-xl border cursor-pointer space-y-2 transition-all ${
+                        className={`p-2 rounded-xl border cursor-pointer space-y-1.5 transition-all ${
                           layer.groupId ? 'ml-4' : ''
                         } ${
                           isActive
@@ -2883,10 +4682,10 @@ export function VisualNewView({
                             : 'border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/70 hover:border-[var(--accent-primary)]/40'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center justify-between gap-1.5">
                           <div className="flex items-center gap-2 min-w-0">
                             <span
-                              className="w-7 h-7 rounded-md border border-[var(--border-subtle)] shrink-0 flex items-center justify-center text-[9px] font-mono tabular-nums text-[var(--text-secondary)]"
+                              className="w-6 h-6 rounded-md border border-[var(--border-subtle)] shrink-0 flex items-center justify-center text-[9px] font-mono tabular-nums text-[var(--text-secondary)]"
                               style={CHECKERBOARD_STYLE}
                               title={`${layer.strokes.length} traço(s)`}
                             >
@@ -2902,7 +4701,7 @@ export function VisualNewView({
                               {layer.name}
                             </span>
                           </div>
-                          <div className="flex items-center gap-1 shrink-0">
+                          <div className="flex items-center gap-0.5 shrink-0">
                             {idx > 0 && (
                               <AccessibleTooltip content="Subir camada" side="top">
                                 <button
@@ -2970,6 +4769,33 @@ export function VisualNewView({
                                 <Copy className="w-3 h-3" />
                               </button>
                             </AccessibleTooltip>
+                            <AccessibleTooltip
+                              content={layer.alphaLocked ? 'Alpha bloqueado (pinta apenas nos pixels existentes)' : 'Bloquear alpha'}
+                              side="top"
+                            >
+                              <button
+                                type="button"
+                                aria-label={layer.alphaLocked ? 'Desbloquear alpha da camada' : 'Bloquear alpha da camada'}
+                                aria-pressed={Boolean(layer.alphaLocked)}
+                                data-testid={`layer-alpha-lock-${layer.id}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onUpdatePaintProject(activeProj.id, (p) => ({
+                                    ...p,
+                                    layers: p.layers.map((l) =>
+                                      l.id === layer.id ? { ...l, alphaLocked: !l.alphaLocked } : l
+                                    ),
+                                  }));
+                                }}
+                                className={`p-0.5 rounded transition-colors cursor-pointer ${
+                                  layer.alphaLocked
+                                    ? 'text-[var(--cg-accent)] bg-[var(--cg-accent)]/15'
+                                    : 'text-[var(--cg-ink-muted)] opacity-55 hover:opacity-100 hover:text-[var(--cg-ink)]'
+                                }`}
+                              >
+                                <Grid2x2 className="w-3 h-3" />
+                              </button>
+                            </AccessibleTooltip>
                             <AccessibleTooltip content={layer.locked ? 'Desbloquear' : 'Bloquear'} side="top">
                               <button
                                 type="button"
@@ -2983,7 +4809,7 @@ export function VisualNewView({
                                     ),
                                   }));
                                 }}
-                                className="p-0.5 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                                className="p-0.5 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
                               >
                                 {layer.locked ? (
                                   <Lock className="w-3 h-3 text-amber-500" />
@@ -3086,7 +4912,7 @@ export function VisualNewView({
                               </div>
                             )}
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-[var(--cg-ink-muted)]">Opacidade</span>
+                              <span className="text-[var(--cg-ink-muted)] shrink-0">Opacidade</span>
                               <input
                                 type="range"
                                 min={0}
@@ -3101,9 +4927,13 @@ export function VisualNewView({
                                     ),
                                   }));
                                 }}
-                                className="w-24 accent-[var(--cg-accent)]"
+                                style={{
+                                  ['--slider-progress' as string]: `${Math.round(layer.opacity * 100)}%`,
+                                }}
+                                aria-label={`Opacidade de ${layer.name}`}
+                                className="odira-range odira-range-compact flex-1"
                               />
-                              <span className="font-mono text-[10px] w-7 text-right">
+                              <span className="font-mono tabular-nums text-[10px] w-7 text-right">
                                 {Math.round(layer.opacity * 100)}%
                               </span>
                             </div>
@@ -3114,7 +4944,11 @@ export function VisualNewView({
                   })}
                 </div>
               </div>
+              </>
+              )}
             </div>
+              );
+            }}
           </CollapsibleInspectorPanel>
         </div>
       )}
@@ -3124,6 +4958,8 @@ export function VisualNewView({
           <VectorCraftTab
             project={vectorProjectAdapter}
             galleryItems={galleryItems}
+            artboardFilterCss={vecFilterCss}
+            artboardStrokePx={vecLayerStroke}
             onUpdate={(patch) => {
               onUpdatePaintProject(activeProj.id, (p) => ({
                 ...p,
@@ -3133,9 +4969,283 @@ export function VisualNewView({
               }));
             }}
             onNotify={onNotify}
+            onHistoryControlsChange={setVectorHistoryCtrl}
           />
         </div>
       )}
+
+      {/* Compiled Vector Editing Tools Popover (Abrir SVG, Filtros, Exportação multi-formato) */}
+      {vecToolsOpen &&
+        mode === 'vector' &&
+        activeProj &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[9980]"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setVecToolsOpen(false);
+            }}
+          >
+            <div
+              data-testid="vector-edit-tools-popover"
+              role="dialog"
+              aria-label="Ferramentas de edição vetorial"
+              className="fixed right-3 top-14 sm:right-5 sm:top-16 w-[min(320px,calc(100vw-24px))] rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] shadow-2xl p-3.5 space-y-3.5 text-xs z-[9981] max-h-[82dvh] overflow-y-auto"
+            >
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--cg-border)]">
+                <span className="font-semibold text-[var(--cg-ink)] flex items-center gap-1.5">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--cg-accent-text)]" />
+                  Edição SVG
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setVecToolsOpen(false)}
+                  aria-label="Fechar ferramentas de edição SVG"
+                  className="p-1 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/5 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* 1. Abrir SVG */}
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                  Abrir vetor
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => vecSvgFileRef.current?.click()}
+                    className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5 shrink-0" />
+                    <span>Arquivo .SVG</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVecToolsOpen(false);
+                      setVecGalleryPickerOpen(true);
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition cursor-pointer"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5 shrink-0" />
+                    <span>Da Galeria</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* 2. Filtros não-destrutivos */}
+              <div className="space-y-2 pt-2 border-t border-[var(--cg-border)]">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                    Filtros não-destrutivos
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVecAdjContrast(100);
+                      setVecAdjHue(0);
+                      setVecAdjSaturate(100);
+                      setVecAdjSepia(0);
+                      setVecLayerShadow(0);
+                      setVecLayerStroke(0);
+                    }}
+                    aria-label="Zerar filtros vetoriais"
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] text-[var(--cg-accent-text)] hover:bg-white/10 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    Zerar
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-[11px] text-[var(--cg-ink-muted)]">
+                  <label className="space-y-0.5">
+                    <div className="flex justify-between">
+                      <span>Contraste</span>
+                      <span className="font-mono">{vecAdjContrast}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={50}
+                      max={180}
+                      value={vecAdjContrast}
+                      onChange={(e) => setVecAdjContrast(Number(e.target.value))}
+                      className="w-full accent-[var(--cg-accent)]"
+                    />
+                  </label>
+                  <label className="space-y-0.5">
+                    <div className="flex justify-between">
+                      <span>Matiz</span>
+                      <span className="font-mono">{vecAdjHue}°</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-180}
+                      max={180}
+                      value={vecAdjHue}
+                      onChange={(e) => setVecAdjHue(Number(e.target.value))}
+                      className="w-full accent-[var(--cg-accent)]"
+                    />
+                  </label>
+                  <label className="space-y-0.5">
+                    <div className="flex justify-between">
+                      <span>Saturação</span>
+                      <span className="font-mono">{vecAdjSaturate}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={200}
+                      value={vecAdjSaturate}
+                      onChange={(e) => setVecAdjSaturate(Number(e.target.value))}
+                      className="w-full accent-[var(--cg-accent)]"
+                    />
+                  </label>
+                  <label className="space-y-0.5">
+                    <div className="flex justify-between">
+                      <span>Sépia</span>
+                      <span className="font-mono">{vecAdjSepia}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={vecAdjSepia}
+                      onChange={(e) => setVecAdjSepia(Number(e.target.value))}
+                      className="w-full accent-[var(--cg-accent)]"
+                    />
+                  </label>
+                  <label className="space-y-0.5">
+                    <div className="flex justify-between">
+                      <span>Sombra</span>
+                      <span className="font-mono">{vecLayerShadow}px</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={24}
+                      value={vecLayerShadow}
+                      onChange={(e) => setVecLayerShadow(Number(e.target.value))}
+                      className="w-full accent-[var(--cg-accent)]"
+                    />
+                  </label>
+                  <label className="space-y-0.5">
+                    <div className="flex justify-between">
+                      <span>Borda</span>
+                      <span className="font-mono">{vecLayerStroke}px</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={12}
+                      value={vecLayerStroke}
+                      onChange={(e) => setVecLayerStroke(Number(e.target.value))}
+                      className="w-full accent-[var(--cg-accent)]"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* 3. Exportação multi-formato */}
+              <div className="space-y-1.5 pt-2 border-t border-[var(--cg-border)]">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                  Exportar vetor
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={vecExportFmt}
+                    onChange={(e) => setVecExportFmt(e.target.value as typeof vecExportFmt)}
+                    aria-label="Formato de exportação vetorial"
+                    className="flex-1 px-2.5 py-2 text-[11px] font-mono rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] uppercase focus:outline-none focus:border-[var(--cg-accent)]"
+                  >
+                    <option value="svg">SVG</option>
+                    <option value="webp">WebP</option>
+                    <option value="png">PNG</option>
+                    <option value="jpeg">JPEG</option>
+                    <option value="json">JSON</option>
+                    <option value="pdf">PDF</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => void handleVectorMultiFormatExport()}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white font-semibold cursor-pointer shrink-0"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Baixar</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* SVG Gallery Picker Modal for Novo -> Vetor */}
+      {vecGalleryPickerOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[9985] bg-black/75 flex items-center justify-center p-4"
+            onClick={() => setVecGalleryPickerOpen(false)}
+          >
+            <div
+              className="w-full max-w-xl max-h-[80vh] flex flex-col rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-4 py-3 border-b border-[var(--cg-border)] flex items-center justify-between">
+                <span className="text-sm font-semibold text-[var(--cg-ink)]">
+                  Abrir SVG da Galeria
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setVecGalleryPickerOpen(false)}
+                  className="text-xs text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+                >
+                  Fechar
+                </button>
+              </div>
+              <div className="p-4 overflow-y-auto grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+                {(() => {
+                  const svgItems = galleryItems.filter(
+                    (i) => i.mimeType?.includes('svg') || /\.svg$/i.test(i.name)
+                  );
+                  if (svgItems.length === 0) {
+                    return (
+                      <div className="col-span-full py-10 text-center text-xs text-[var(--cg-ink-muted)]">
+                        Nenhum arquivo .SVG encontrado na Galeria ainda.
+                      </div>
+                    );
+                  }
+                  return svgItems.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => void handleVectorOpenGalleryItem(item)}
+                      className="group relative aspect-square rounded-xl overflow-hidden border border-[var(--cg-border)] hover:border-[var(--cg-accent)] bg-black/20 cursor-pointer"
+                    >
+                      {item.thumbDataUrl ? (
+                        <img
+                          src={item.thumbDataUrl}
+                          alt={item.name}
+                          className="w-full h-full object-contain p-1"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-xs text-[var(--cg-ink-muted)] px-1 text-center">
+                          {item.name}
+                        </div>
+                      )}
+                      <div className="absolute inset-x-0 bottom-0 bg-black/75 px-2 py-1 text-[10px] text-white truncate">
+                        {item.name}
+                      </div>
+                    </button>
+                  ));
+                })()}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {mode === 'personagem' && (
         <div className="flex-1 min-h-0 flex flex-col">

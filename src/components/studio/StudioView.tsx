@@ -176,16 +176,16 @@ export function StudioView({
   return (
     <div className="h-full flex flex-col overflow-hidden bg-transparent">
       {/* Top unified bar */}
-      <div className="min-h-11 py-1.5 px-2.5 sm:px-4 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap md:flex-nowrap items-center justify-between gap-2 shrink-0">
+      <div className="h-11 md:h-12 px-2.5 sm:px-4 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2 overflow-x-auto no-scrollbar shrink-0">
         {/* Project switcher + actions */}
-        <div className="flex items-center gap-1.5 min-w-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <select
             value={activeProject.id}
             onChange={(e) =>
               onUpdateData((prev) => ({ ...prev, activeProjectId: e.target.value }))
             }
             aria-label="Projeto"
-            className="px-2.5 py-1.5 text-xs rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] max-w-[125px] sm:max-w-[180px]"
+            className="px-2 py-1 text-xs rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] max-w-[105px] sm:max-w-[180px]"
           >
             {data.projects.map((p) => (
               <option key={p.id} value={p.id}>
@@ -198,7 +198,7 @@ export function StudioView({
               type="button"
               onClick={() => handleNewProject()}
               aria-label="Novo projeto"
-              className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] transition cursor-pointer"
+              className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] transition cursor-pointer shrink-0"
             >
               <Plus className="w-4 h-4" />
             </button>
@@ -208,7 +208,7 @@ export function StudioView({
               type="button"
               onClick={handleDuplicate}
               aria-label="Duplicar projeto"
-              className="hidden sm:inline-flex p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] transition cursor-pointer"
+              className="hidden sm:inline-flex p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] transition cursor-pointer shrink-0"
             >
               <Copy className="w-4 h-4" />
             </button>
@@ -219,7 +219,7 @@ export function StudioView({
                 type="button"
                 onClick={() => void handleDelete()}
                 aria-label="Excluir projeto"
-                className="hidden sm:inline-flex p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer"
+                className="hidden sm:inline-flex p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer shrink-0"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -227,40 +227,41 @@ export function StudioView({
           )}
         </div>
 
-        {/* Desktop tab switcher */}
+        {/* Mobile inline sub-tab switcher (Sidebar handles md+ navigation) */}
         <div
           role="tablist"
           aria-label="Ferramentas do Estúdio"
-          className="hidden md:flex items-center gap-1 p-1 rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)]"
+          className="md:hidden flex items-center gap-1 p-0.5 rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] shrink-0"
         >
-          {STUDIO_TABS.map(({ id, icon: Icon, title }) => {
+          {STUDIO_TABS.map(({ id, icon: Icon }) => {
             const active = activeProject.activeTab === id;
+            const shortLabel = id === 'film' ? 'Vídeo' : STUDIO_TAB_LABELS[id];
             return (
-              <AccessibleTooltip key={id} content={title} side="bottom">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => {
-                    playUiSound('switch');
-                    updateActive({ activeTab: id });
-                  }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                    active
-                      ? 'bg-[#F472B6]/18 text-[#F472B6] border border-[#F472B6]/45'
-                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-transparent'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span>{STUDIO_TAB_LABELS[id]}</span>
-                </button>
-              </AccessibleTooltip>
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                aria-label={shortLabel}
+                onClick={() => {
+                  playUiSound('switch');
+                  updateActive({ activeTab: id });
+                }}
+                className={`inline-flex items-center justify-center gap-1 py-1 px-2 text-[11px] font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  active
+                    ? 'bg-[#F472B6]/18 text-[#F472B6] border border-[#F472B6]/45'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-transparent'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span className={active ? 'inline' : 'hidden sm:inline'}>{shortLabel}</span>
+              </button>
             );
           })}
         </div>
 
         {/* Aspect ratio + Format Converter */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0 ml-auto">
           {activeProject.activeTab === 'film' && (
             <AccessibleTooltip content="Proporção do canvas" side="bottom">
               <select
@@ -271,7 +272,7 @@ export function StudioView({
                   updateActive({ aspect, width: dim.width, height: dim.height });
                 }}
                 aria-label="Proporção do canvas"
-                className="px-2 py-1.5 text-[11px] font-mono rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                className="px-2 py-1 text-[11px] font-mono rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
               >
                 {ASPECTS.map((a) => (
                   <option key={a} value={a}>
@@ -287,38 +288,6 @@ export function StudioView({
             compact
             onNotify={onNotify}
           />
-        </div>
-
-        {/* Mobile inline sub-tab switcher (replaces bottom dock) */}
-        <div
-          role="tablist"
-          aria-label="Ferramentas do Estúdio (Mobile)"
-          className="md:hidden w-full grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)]"
-        >
-          {STUDIO_TABS.map(({ id, icon: Icon }) => {
-            const active = activeProject.activeTab === id;
-            const shortLabel = id === 'film' ? 'Vídeo' : STUDIO_TAB_LABELS[id];
-            return (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => {
-                  playUiSound('switch');
-                  updateActive({ activeTab: id });
-                }}
-                className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                  active
-                    ? 'bg-[#F472B6]/18 text-[#F472B6] border border-[#F472B6]/45'
-                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-transparent'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span>{shortLabel}</span>
-              </button>
-            );
-          })}
         </div>
       </div>
 

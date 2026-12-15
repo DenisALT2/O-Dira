@@ -7,7 +7,6 @@ import {
   Play,
   Radio,
   Volume2,
-  Wand2,
 } from 'lucide-react';
 import type { MusicAlbum, MusicSubTool, MusicWorkspaceData } from '../../types/vault';
 import { playUiSound } from '../../services/uiSoundService';
@@ -53,26 +52,29 @@ export function MusicHomeView({
             type="button"
             onClick={() => jump('estudio')}
             aria-label="Abrir Estúdio DAW, Piano-Roll e Sequenciador"
-            className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#34D399]/60 overflow-hidden text-left transition-all cursor-pointer flex flex-col"
+            className="odira-surface-card odira-card-interactive group w-full h-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#34D399]/60 overflow-hidden text-left transition-all cursor-pointer flex flex-col"
           >
             <div className="h-32 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-4 flex flex-col justify-center gap-2">
               <div className="flex items-end justify-between gap-1 h-14 px-1">
                 {[32, 74, 52, 92, 64, 86, 40, 78, 58, 96, 46, 68, 82, 44].map((pct, idx) => (
                   <span
                     key={idx}
-                    className="flex-1 rounded-full bg-[#34D399]/75 group-hover:bg-[#34D399] transition-all"
-                    style={{ height: `${pct}%` }}
+                    className="flex-1 rounded-full bg-[#34D399]/75 group-hover:bg-[#34D399] transition-transform duration-300 group-hover:scale-y-110 origin-bottom"
+                    style={{
+                      height: `${pct}%`,
+                      transitionDelay: `${(idx % 5) * 28}ms`,
+                    }}
                   />
                 ))}
               </div>
               <div className="flex items-center gap-1.5">
-                <span className="h-1.5 flex-1 rounded-full bg-[#34D399]/40" />
+                <span className="h-1.5 flex-1 rounded-full bg-[#34D399]/40 group-hover:bg-[#34D399]/65 transition-colors" />
                 <span className="h-1.5 w-8 rounded-full bg-[#6EE7B7]/50" />
                 <span className="h-1.5 w-12 rounded-full bg-[#10B981]/50" />
               </div>
             </div>
             <div className="p-3.5 flex items-center gap-2.5">
-              <span className="w-9 h-9 rounded-xl bg-[#34D399]/15 text-[#34D399] flex items-center justify-center shrink-0">
+              <span className="w-9 h-9 rounded-xl bg-[#34D399]/15 text-[#34D399] flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105">
                 <AudioLines className="w-4 h-4" />
               </span>
               <div className="min-w-0">
@@ -80,7 +82,7 @@ export function MusicHomeView({
                   Estúdio
                 </div>
                 <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
-                  DAW, Piano-Roll e Drum
+                  DAW, Piano-Roll e Bateria
                 </div>
               </div>
             </div>
@@ -100,11 +102,11 @@ export function MusicHomeView({
             type="button"
             onClick={() => jump('albuns')}
             aria-label="Abrir Vitrola e Vinis"
-            className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#34D399]/60 overflow-hidden text-left transition-all cursor-pointer flex flex-col"
+            className="odira-surface-card odira-card-interactive group w-full h-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#34D399]/60 overflow-hidden text-left transition-all cursor-pointer flex flex-col"
           >
             <div className="h-32 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-3 flex items-center justify-center">
               <div className="relative flex items-center">
-                <div className="w-20 h-20 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-hidden shadow-md relative z-10 flex items-center justify-center">
+                <div className="w-20 h-20 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-hidden shadow-md relative z-10 flex items-center justify-center transition-transform duration-300 group-hover:-translate-x-1">
                   {data.albums[0]?.coverUrl ? (
                     <img
                       src={data.albums[0].coverUrl}
@@ -116,7 +118,7 @@ export function MusicHomeView({
                   )}
                 </div>
                 <div
-                  className={`-ml-8 w-20 h-20 rounded-full border border-zinc-700/70 flex items-center justify-center shadow-lg transition-transform duration-300 group-hover:translate-x-2 ${
+                  className={`-ml-8 w-20 h-20 rounded-full border border-zinc-700/70 flex items-center justify-center shadow-lg transition-transform duration-300 group-hover:translate-x-2.5 group-hover:rotate-12 ${
                     isPlaying ? 'odira-vinyl-spin' : ''
                   }`}
                   style={{
@@ -133,7 +135,7 @@ export function MusicHomeView({
             </div>
             <div className="p-3.5 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-[#34D399]/15 text-[#34D399] flex items-center justify-center shrink-0">
+                <span className="w-9 h-9 rounded-xl bg-[#34D399]/15 text-[#34D399] flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105">
                   <Disc3 className="w-4 h-4" />
                 </span>
                 <div className="min-w-0">
@@ -155,69 +157,20 @@ export function MusicHomeView({
     },
     {
       id: 'banco_sfx',
-      label: 'Banco de SFX',
+      label: 'Banco & Pastas SFX',
       node: (
         <AccessibleTooltip
-          content="Gerar efeitos sonoros via sintetizador procedural ou abrir portais CC0 gratuitos"
+          content="Explorar efeitos por pastas, gerar áudio procedural e acessar portais CC0"
           side="bottom"
         >
           <button
             type="button"
             onClick={() => jump('banco_sfx')}
-            aria-label="Abrir Banco de SFX Online"
-            className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#34D399]/60 overflow-hidden text-left transition-all cursor-pointer flex flex-col"
+            aria-label="Abrir Banco e Pastas de SFX"
+            className="odira-surface-card odira-card-interactive group w-full h-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#34D399]/60 overflow-hidden text-left transition-all cursor-pointer flex flex-col"
           >
             <div className="h-32 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-4 flex items-center justify-center">
-              <div className="grid grid-cols-4 gap-2 w-full max-w-[180px]">
-                {Array.from({ length: 8 }).map((_, idx) => (
-                  <div
-                    key={idx}
-                    className="aspect-square rounded-lg border border-[#34D399]/30 transition-transform group-hover:scale-105"
-                    style={{
-                      backgroundColor:
-                        idx % 3 === 0
-                          ? 'rgba(52, 211, 153, 0.28)'
-                          : idx % 2 === 0
-                            ? 'rgba(52, 211, 153, 0.14)'
-                            : 'rgba(52, 211, 153, 0.08)',
-                    }}
-                  />
-                ))}
-              </div>
-            </div>
-            <div className="p-3.5 flex items-center gap-2.5">
-              <span className="w-9 h-9 rounded-xl bg-[#34D399]/15 text-[#34D399] flex items-center justify-center shrink-0">
-                <Wand2 className="w-4 h-4" />
-              </span>
-              <div className="min-w-0">
-                <div className="text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#34D399] transition-colors truncate">
-                  Banco de SFX
-                </div>
-                <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
-                  Sintetizador e portais CC0
-                </div>
-              </div>
-            </div>
-          </button>
-        </AccessibleTooltip>
-      ),
-    },
-    {
-      id: 'sfx_pasta',
-      label: 'Pastas de SFX',
-      node: (
-        <AccessibleTooltip
-          content="Organizar seus efeitos sonoros salvos por pastas de projeto"
-          side="bottom"
-        >
-          <button
-            type="button"
-            onClick={() => jump('sfx_pasta')}
-            aria-label="Abrir Pastas de SFX"
-            className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#34D399]/60 overflow-hidden text-left transition-all cursor-pointer flex flex-col"
-          >
-            <div className="h-32 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-4 flex items-center justify-center">
-              <svg viewBox="0 0 180 86" className="w-40 h-20 text-[#34D399]" fill="none" aria-hidden="true">
+              <svg viewBox="0 0 180 86" className="w-40 h-20 text-[#34D399] transition-transform duration-300 group-hover:scale-105" fill="none" aria-hidden="true">
                 <rect x="26" y="14" width="128" height="58" rx="10" fill="currentColor" opacity="0.1" stroke="currentColor" strokeWidth="1.3" />
                 <path d="M26 28 H68 L78 18 H154" stroke="currentColor" strokeWidth="1.4" opacity="0.65" />
                 <path d="M52 50 Q66 36 80 50 T108 50 T132 50" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
@@ -225,20 +178,20 @@ export function MusicHomeView({
             </div>
             <div className="p-3.5 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-[#34D399]/15 text-[#34D399] flex items-center justify-center shrink-0">
+                <span className="w-9 h-9 rounded-xl bg-[#34D399]/15 text-[#34D399] flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105">
                   <Folder className="w-4 h-4" />
                 </span>
                 <div className="min-w-0">
                   <div className="text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#34D399] transition-colors truncate">
-                    Pastas de SFX
+                    Banco &amp; Pastas SFX
                   </div>
                   <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
-                    Sua biblioteca sonora
+                    Pastas organizadas e portais CC0
                   </div>
                 </div>
               </div>
               <span className="text-xs font-mono tabular-nums text-[var(--cg-ink-muted)]">
-                {data.sfxItems.length}
+                {data.sfxFolders.length}p
               </span>
             </div>
           </button>
@@ -261,7 +214,7 @@ export function MusicHomeView({
             Estúdio <span className="text-[#34D399]">Musical</span>
           </h1>
           <p className="text-xs sm:text-sm text-[var(--cg-ink-muted)] font-mono tabular-nums">
-            {data.albums.length} vinis · {data.tracks.length} faixas · {data.sfxItems.length} efeitos sonoros
+            {data.albums.length} vinis · {data.tracks.length} faixas · {data.sfxItems.length} efeitos salvos
           </p>
         </div>
 
@@ -310,8 +263,8 @@ export function MusicHomeView({
         </div>
       </header>
 
-      {/* 4 cards visuais principais */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+      {/* 3 cards visuais principais (Estúdio, Vitrola & Vinis, Banco & Pastas SFX) */}
+      <section className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         {orderedMusicCards.map((card) => (
           <ReorderableItem
             key={card.id}

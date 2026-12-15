@@ -406,7 +406,7 @@ export function StudiesHubView({
   return (
     <div className="h-full flex flex-col bg-transparent">
       {/* Visual top subtab bar */}
-      <div className="px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+      <div className="h-11 sm:h-12 px-2.5 sm:px-4 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
         {SUBTABS.map(({ id, label, accent, icon: Icon }) => {
           const active = !flashcardsMode && subTab === id;
           const count =
@@ -426,14 +426,14 @@ export function StudiesHubView({
                 setFlashcardsMode(false);
                 onSelectSubTab(id);
               }}
-              className={`inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 active
                   ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)]/55 text-[var(--cg-accent-text)]'
                   : 'bg-transparent border-transparent text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
               }`}
             >
               <span
-                className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0"
+                className="w-5 h-5 rounded-md flex items-center justify-center shrink-0"
                 style={{
                   backgroundColor: active ? `${accent}26` : `${accent}14`,
                   color: accent,
@@ -459,14 +459,14 @@ export function StudiesHubView({
             setFlipped(false);
             setShowHint(false);
           }}
-          className={`inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap cursor-pointer ${
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             flashcardsMode
               ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)]/55 text-[var(--cg-accent-text)]'
               : 'bg-transparent border-transparent text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
           }`}
         >
           <span
-            className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0"
+            className="w-5 h-5 rounded-md flex items-center justify-center shrink-0"
             style={{
               backgroundColor: flashcardsMode ? 'rgba(56, 189, 248, 0.24)' : 'rgba(56, 189, 248, 0.14)',
               color: '#38BDF8',

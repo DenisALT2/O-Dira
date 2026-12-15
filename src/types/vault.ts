@@ -496,7 +496,7 @@ export type LegacyWorkspaceKind =
   | 'arkanyamon';
 
 export type ArchiveSection = 'arq_inicio' | 'arq_biblioteca' | 'arq_museu';
-export type WorldBuildingSubTab = 'biblia' | 'dicionario' | 'mapas' | 'locais' | 'cronologia';
+export type WorldBuildingSubTab = 'biblia' | 'personagens' | 'dicionario' | 'mapas' | 'locais' | 'cronologia';
 export type StudySubTab = 'horarios' | 'professores' | 'materiais' | 'lousa';
 
 export type VisualSubTool = 'inicio' | 'galeria' | 'moodboard' | 'novo' | 'edicao' | '3d';
@@ -525,7 +525,7 @@ export type CasualGameId =
 
 // --- Visual Module (Galeria, MoodBoard Milanote, Novo Px/Vetor/Personagem, Edição, 3D) ---
 
-export type MoodCardKind = 'note' | 'column' | 'image' | 'link' | 'todo' | 'board' | 'heading';
+export type MoodCardKind = 'note' | 'column' | 'image' | 'link' | 'todo' | 'board' | 'heading' | 'color';
 
 export interface MoodCard {
   id: string;
@@ -618,6 +618,7 @@ export interface VisualPaintLayer {
   name: string;
   visible: boolean;
   locked?: boolean;
+  alphaLocked?: boolean;
   opacity: number;
   blendMode?: GlobalCompositeOperation;
   isGroup?: boolean;
@@ -631,6 +632,7 @@ export interface VisualPaintLayer {
     color: string;
     size: number;
     opacity: number;
+    alphaLocked?: boolean;
     hardness?: number;
     flow?: number;
     spacing?: number;
@@ -1468,6 +1470,22 @@ export interface CharacterAvatarConfig {
   accessoryOffsetY?: number;
   accessoryScale?: number;
   accessoryTilt?: number;
+  armPoseLeft?: string;
+  armPoseRight?: string;
+  handPoseLeft?: string;
+  handPoseRight?: string;
+  armSleeves?: string;
+  gloves?: string;
+  glovesColor?: string;
+  wristAccessory?: string;
+  wristAccessoryColor?: string;
+  nailStyle?: string;
+  nailColor?: string;
+  armDetail?: string;
+  armDetailColor?: string;
+  handPropSide?: 'direita' | 'esquerda' | 'ambas';
+  armThickness?: number;
+  armLength?: number;
   customPicrewLayers?: Record<
     string,
     {

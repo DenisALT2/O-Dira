@@ -1347,9 +1347,9 @@ export function BaseHubView({
                   type="button"
                   onClick={() => {
                     playUiSound('switch');
-                    onOpenMusicTool('sfx_pasta');
+                    onOpenMusicTool('banco_sfx');
                   }}
-                  aria-label="Abrir Pastas SFX"
+                  aria-label="Abrir Banco e Pastas SFX"
                   className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[#34D399]/60 hover:bg-[var(--hover-tint)] px-3 py-2 flex items-center justify-between gap-1.5 transition cursor-pointer"
                 >
                   <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--cg-ink)]">

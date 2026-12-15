@@ -12,6 +12,7 @@ import {
   Box,
   Calendar,
   Camera,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -75,6 +76,7 @@ import { formatBytesPt } from '../../utils/formatters';
 import { generateId } from '../../utils/vaultLogic';
 import { MediaImportModal } from '../MediaImportModal';
 import { AccessibleTooltip } from '../ui';
+import { MobileCompactToggleButton } from '../visual/MobileCompactToggleButton';
 
 export type GalleryTab = 'midia' | 'pessoas' | 'arvore';
 
@@ -694,8 +696,124 @@ export function GalleryView({
         }}
       />
 
-      {/* Museu: Galerias Strip */}
-      <div className="px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)]/60 flex items-center gap-1.5 overflow-x-auto shrink-0">
+      {/* Mobile Collapsed Single Top Bar: Galerias + Folder Breadcrumb */}
+      <div
+        data-testid="mobile-gallery-header"
+        className="md:hidden h-11 px-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)]/80 flex items-center gap-1.5 shrink-0"
+      >
+        {creatingGallery ? (
+          <input
+            type="text"
+            autoFocus
+            value={newGalleryName}
+            onChange={(e) => setNewGalleryName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleCreateGallery();
+              if (e.key === 'Escape') {
+                setCreatingGallery(false);
+                setNewGalleryName('');
+              }
+            }}
+            onBlur={handleCreateGallery}
+            placeholder="Nome da galeria..."
+            className="flex-1 min-w-0 px-2 py-1 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-accent)] text-[var(--cg-ink)] focus:outline-none"
+          />
+        ) : (
+          <>
+            <label className="relative inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/35 text-[11px] font-medium max-w-[148px] shrink-0 cursor-pointer">
+              <span className="truncate">
+                {activeGalleryId === null
+                  ? `Galerias (${data.items.length})`
+                  : `${galleries.find((g) => g.id === activeGalleryId)?.name || 'Galeria'} (${data.items.filter((i) => i.galleryId === activeGalleryId).length})`}
+              </span>
+              <ChevronDown className="w-3 h-3 shrink-0 opacity-80" />
+              <select
+                value={activeGalleryId ?? '__all__'}
+                onChange={(e) =>
+                  setActiveGalleryId(e.target.value === '__all__' ? null : e.target.value)
+                }
+                aria-label="Selecionar galeria"
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+              >
+                <option value="__all__">Todas as galerias ({data.items.length})</option>
+                {galleries.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name} ({data.items.filter((i) => i.galleryId === g.id).length})
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <button
+              type="button"
+              onClick={() => setCreatingGallery(true)}
+              aria-label="Nova galeria"
+              className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.06] shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+
+            {activeGalleryId !== null && (
+              <button
+                type="button"
+                onClick={() => handleDeleteGallery(activeGalleryId)}
+                aria-label="Remover galeria atual"
+                className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-rose-400 shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+
+            {tab === 'midia' && (
+              <>
+                <span className="w-px h-4 bg-[var(--cg-border)] shrink-0" />
+                <div className="flex-1 min-w-0 flex items-center gap-0.5 text-[11px] overflow-x-auto no-scrollbar">
+                  <button
+                    type="button"
+                    onClick={() => setCurrentFolderId(null)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      const iid = e.dataTransfer.getData('application/x-gallery-item');
+                      const fid = e.dataTransfer.getData('application/x-gallery-folder');
+                      if (iid) handleMoveItemToFolder(iid, null);
+                      if (fid) handleMoveFolder(fid, null);
+                    }}
+                    className={`px-1.5 py-0.5 rounded whitespace-nowrap ${
+                      currentFolderId === null
+                        ? 'text-[var(--cg-ink)] font-medium'
+                        : 'text-[var(--cg-ink-muted)]'
+                    }`}
+                  >
+                    Raiz
+                  </button>
+                  {breadcrumb.map((f) => (
+                    <div key={f.id} className="inline-flex items-center gap-0.5 shrink-0">
+                      <ChevronRight className="w-3 h-3 text-[var(--cg-ink-muted)]" />
+                      <button
+                        type="button"
+                        onClick={() => setCurrentFolderId(f.id)}
+                        className={`px-1.5 py-0.5 rounded whitespace-nowrap ${
+                          f.id === currentFolderId
+                            ? 'text-[var(--cg-ink)] font-medium'
+                            : 'text-[var(--cg-ink-muted)]'
+                        }`}
+                      >
+                        {f.name}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <span className="font-mono text-[10px] tabular-nums text-[var(--cg-ink-muted)] shrink-0">
+                  {visibleItems.length}
+                </span>
+              </>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Desktop Museu: Galerias Strip */}
+      <div className="hidden md:flex px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)]/60 items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
         <button
           type="button"
           onClick={() => setActiveGalleryId(null)}
@@ -763,8 +881,8 @@ export function GalleryView({
         )}
       </div>
 
-      {/* Top Navigation & Controls */}
-      <div className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center gap-2 shrink-0">
+      {/* Desktop Top Navigation & Controls */}
+      <div className="hidden md:flex px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex-wrap items-center gap-2 shrink-0">
         {/* Sub-mode switcher: Fotos (raiz), Pessoas, Árvore */}
         <div className="flex items-center bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] rounded-lg p-0.5">
           <button
@@ -1002,8 +1120,8 @@ export function GalleryView({
       {/* TAB 1: MEDIA & NESTED FOLDERS */}
       {tab === 'midia' && (
         <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-          {/* Folder Breadcrumb */}
-          <div className="px-4 py-2 border-b border-[var(--cg-border)]/70 flex items-center gap-1 text-xs overflow-x-auto shrink-0 bg-[var(--cg-surface)]/40">
+          {/* Desktop Folder Breadcrumb (collapsed into mobile-gallery-header on < md) */}
+          <div className="hidden md:flex px-4 py-2 border-b border-[var(--cg-border)]/70 items-center gap-1 text-xs overflow-x-auto shrink-0 bg-[var(--cg-surface)]/40">
             <button
               type="button"
               onClick={() => setCurrentFolderId(null)}
@@ -1729,6 +1847,232 @@ export function GalleryView({
           }
         }}
       />
+
+      {/* Mobile Compact Bottom Bar (Thumb-Friendly) */}
+      <div
+        data-testid="mobile-gallery-bottombar"
+        className="md:hidden px-2.5 py-1.5 border-t border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center gap-1.5 shrink-0"
+      >
+        <MobileCompactToggleButton
+          testId="mobile-gallery-tab-toggle"
+          ariaLabel="Alternar aba da Galeria (toque alterna · segure lista)"
+          title={tab === 'midia' ? 'Mídia' : tab === 'pessoas' ? 'Pessoas' : 'Árvore'}
+          active
+          activeStyle="soft"
+          widthClass="w-9"
+          heightClass="h-9"
+          iconClassName="w-4 h-4"
+          icon={tab === 'pessoas' ? Users : tab === 'arvore' ? Trees : ImageIcon}
+          onTap={() => setTab(tab === 'midia' ? 'pessoas' : tab === 'pessoas' ? 'arvore' : 'midia')}
+          options={[
+            {
+              id: 'midia',
+              label: 'Mídia',
+              icon: ImageIcon,
+              active: tab === 'midia',
+              onSelect: () => setTab('midia'),
+            },
+            {
+              id: 'pessoas',
+              label: 'Pessoas',
+              icon: Users,
+              active: tab === 'pessoas',
+              onSelect: () => setTab('pessoas'),
+            },
+            {
+              id: 'arvore',
+              label: 'Árvore',
+              icon: Trees,
+              active: tab === 'arvore',
+              onSelect: () => setTab('arvore'),
+            },
+          ]}
+        />
+
+        {tab === 'midia' && (
+          <>
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--cg-ink-muted)]" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Buscar..."
+                aria-label="Buscar fotos e vídeos"
+                className="w-full h-9 pl-8 pr-2.5 text-xs rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+              />
+            </div>
+
+            <MobileCompactToggleButton
+              testId="mobile-gallery-filter-toggle"
+              ariaLabel="Visualização e filtros (toque alterna visualização · segure filtros)"
+              title="Visualização e filtros"
+              active={kindFilter !== 'all' || personFilter !== 'all'}
+              activeStyle="outline"
+              widthClass="w-9"
+              heightClass="h-9"
+              iconClassName="w-4 h-4"
+              icon={viewMode === 'timeline' ? Calendar : viewMode === 'list' ? List : LayoutGrid}
+              onTap={() =>
+                onUpdateData((prev) => ({
+                  ...prev,
+                  viewMode:
+                    viewMode === 'grid'
+                      ? 'timeline'
+                      : viewMode === 'timeline'
+                        ? 'list'
+                        : 'grid',
+                }))
+              }
+              options={[
+                {
+                  id: 'view-grid',
+                  label: 'Grade',
+                  icon: LayoutGrid,
+                  active: viewMode === 'grid',
+                  onSelect: () => onUpdateData((prev) => ({ ...prev, viewMode: 'grid' })),
+                },
+                {
+                  id: 'view-timeline',
+                  label: 'Linha do tempo',
+                  icon: Calendar,
+                  active: viewMode === 'timeline',
+                  onSelect: () => onUpdateData((prev) => ({ ...prev, viewMode: 'timeline' })),
+                },
+                {
+                  id: 'view-list',
+                  label: 'Lista',
+                  icon: List,
+                  active: viewMode === 'list',
+                  onSelect: () => onUpdateData((prev) => ({ ...prev, viewMode: 'list' })),
+                },
+                {
+                  id: 'kind-all',
+                  label: 'Tudo',
+                  icon: SlidersHorizontal,
+                  active: kindFilter === 'all',
+                  onSelect: () => setKindFilter('all'),
+                },
+                {
+                  id: 'kind-image',
+                  label: 'Fotos',
+                  icon: ImageIcon,
+                  active: kindFilter === 'image',
+                  onSelect: () => setKindFilter('image'),
+                },
+                {
+                  id: 'kind-video',
+                  label: 'Vídeos',
+                  icon: Film,
+                  active: kindFilter === 'video',
+                  onSelect: () => setKindFilter('video'),
+                },
+              ]}
+            />
+
+            <MobileCompactToggleButton
+              testId="mobile-gallery-add-toggle"
+              ariaLabel="Enviar ou importar mídia (toque envia · segure opções)"
+              title="Enviar ou importar"
+              active
+              activeStyle="solid"
+              widthClass="w-9"
+              heightClass="h-9"
+              iconClassName="w-4 h-4"
+              icon={Upload}
+              onTap={() => fileInputRef.current?.click()}
+              options={[
+                {
+                  id: 'upload-files',
+                  label: 'Enviar arquivos',
+                  icon: Upload,
+                  active: false,
+                  onSelect: () => fileInputRef.current?.click(),
+                },
+                {
+                  id: 'upload-folder',
+                  label: 'Enviar pasta',
+                  icon: Folder,
+                  active: false,
+                  onSelect: () => folderInputRef.current?.click(),
+                },
+                {
+                  id: 'new-folder',
+                  label: 'Nova pasta',
+                  icon: FolderPlus,
+                  active: false,
+                  onSelect: () => setNewFolderOpen(true),
+                },
+                {
+                  id: 'google-photos',
+                  label: 'Google Photos',
+                  icon: Camera,
+                  active: false,
+                  onSelect: () => {
+                    setMediaModalInitialTab('google_photos');
+                    setMediaModalOpen(true);
+                  },
+                },
+                {
+                  id: 'pinterest-url',
+                  label: 'URL / Pinterest',
+                  icon: Link2,
+                  active: false,
+                  onSelect: () => {
+                    setMediaModalInitialTab('pinterest');
+                    setMediaModalOpen(true);
+                  },
+                },
+              ]}
+            />
+          </>
+        )}
+
+        {tab === 'pessoas' && (
+          <>
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--cg-ink-muted)]" />
+              <input
+                type="text"
+                value={peopleQuery}
+                onChange={(e) => setPeopleQuery(e.target.value)}
+                placeholder="Filtrar pessoas..."
+                aria-label="Filtrar pessoas ou famílias"
+                className="w-full h-9 pl-8 pr-2.5 text-xs rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setEditingPerson({
+                  id: generateId('person'),
+                  name: '',
+                  epithet: '',
+                  house: '',
+                  birthYear: '',
+                  deathYear: '',
+                  status: 'vivo',
+                  generation: 0,
+                  x: 160 + (data.people.length % 5) * 210,
+                  y: 120 + Math.floor(data.people.length / 5) * 160,
+                  color: PERSON_COLORS[data.people.length % PERSON_COLORS.length],
+                  notes: '',
+                })
+              }
+              aria-label="Nova pessoa"
+              className="w-9 h-9 inline-flex items-center justify-center rounded-xl bg-[var(--cg-accent)] text-white cursor-pointer shrink-0"
+            >
+              <UserPlus className="w-4 h-4" />
+            </button>
+          </>
+        )}
+
+        {tab === 'arvore' && (
+          <span className="text-xs font-medium text-[var(--cg-ink-muted)] truncate">
+            Árvore genealógica
+          </span>
+        )}
+      </div>
     </div>
   );
 }
@@ -1828,7 +2172,10 @@ function GalleryLightbox({
 }) {
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [infoOpen, setInfoOpen] = useState(true);
+  const [infoOpen, setInfoOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+  );
+  const touchStartXRef = useRef<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -1891,29 +2238,33 @@ function GalleryLightbox({
     }
   };
 
+  const isQuarterRotated = ((item.rotation || 0) % 180) !== 0;
+
   return (
     <div className="fixed inset-0 z-50 bg-black/92 backdrop-blur-sm flex flex-col">
-      <div className="h-12 px-4 flex items-center justify-between border-b border-white/10 text-white shrink-0">
-        <span className="text-xs font-medium truncate max-w-md">{item.name}</span>
-        <div className="flex items-center gap-1.5">
+      <div className="h-12 px-2.5 sm:px-4 flex items-center justify-between gap-2 border-b border-white/10 text-white shrink-0">
+        <span className="text-xs font-medium truncate min-w-0 flex-1">{item.name}</span>
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           {onOpenIn3D && (
             <button
               type="button"
               onClick={onOpenIn3D}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EF4444] hover:bg-[#DC2626] text-white text-[11px] font-medium"
+              aria-label="Abrir em 3D"
+              className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 sm:py-1 rounded-lg bg-[#EF4444] hover:bg-[#DC2626] text-white text-[11px] font-medium cursor-pointer"
             >
               <Box className="w-3.5 h-3.5" />
-              <span>Abrir em 3D</span>
+              <span className="hidden sm:inline">Abrir em 3D</span>
             </button>
           )}
           {onEditInVisual && item.kind === 'image' && (
             <button
               type="button"
               onClick={onEditInVisual}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-medium"
+              aria-label="Editar imagem"
+              className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 sm:py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-medium cursor-pointer"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>Edição</span>
+              <span className="hidden sm:inline">Editar</span>
             </button>
           )}
           {item.kind === 'image' && (
@@ -1945,7 +2296,12 @@ function GalleryLightbox({
               type="button"
               onClick={() => setInfoOpen((v) => !v)}
               aria-label="Alternar painel de detalhes"
-              className="p-1.5 rounded-lg hover:bg-white/10 cursor-pointer"
+              aria-pressed={infoOpen}
+              className={`p-1.5 rounded-lg cursor-pointer transition-colors ${
+                infoOpen
+                  ? 'bg-white/15 text-[var(--cg-accent-text)]'
+                  : 'hover:bg-white/10'
+              }`}
             >
               <Tag className="w-4 h-4" />
             </button>
@@ -1973,13 +2329,29 @@ function GalleryLightbox({
         </div>
       </div>
 
-      <div className="flex-1 flex min-h-0 overflow-hidden">
-        <div className="flex-1 relative flex items-center justify-center p-4 overflow-hidden">
+      <div className="flex-1 flex min-h-0 overflow-hidden relative">
+        <div
+          className="flex-1 min-w-0 min-h-0 relative flex items-center justify-center p-2 sm:p-4 overflow-hidden"
+          onTouchStart={(e) => {
+            touchStartXRef.current = e.touches[0]?.clientX ?? null;
+          }}
+          onTouchEnd={(e) => {
+            const startX = touchStartXRef.current;
+            touchStartXRef.current = null;
+            if (startX === null) return;
+            const endX = e.changedTouches[0]?.clientX;
+            if (typeof endX !== 'number') return;
+            const dx = endX - startX;
+            if (dx > 52 && hasPrev) onPrev();
+            else if (dx < -52 && hasNext) onNext();
+          }}
+        >
           {hasPrev && (
             <button
               type="button"
               onClick={onPrev}
-              className="absolute left-3 z-10 p-2.5 rounded-full bg-black/60 text-white hover:bg-black/85"
+              aria-label="Foto anterior"
+              className="absolute left-2 sm:left-3 z-10 p-2 sm:p-2.5 rounded-full bg-black/60 text-white hover:bg-black/85 cursor-pointer"
             >
               <ChevronLeft className="w-5 h-5" />
             </button>
@@ -1995,6 +2367,7 @@ function GalleryLightbox({
               src={objectUrl}
               controls
               autoPlay
+              playsInline
               className="max-w-full max-h-full rounded-lg shadow-2xl"
             />
           ) : (
@@ -2002,14 +2375,19 @@ function GalleryLightbox({
               src={objectUrl}
               alt={item.name}
               style={item.rotation ? { transform: `rotate(${item.rotation}deg)` } : undefined}
-              className="max-w-full max-h-full object-contain rounded-lg transition-transform"
+              className={`${
+                isQuarterRotated
+                  ? 'max-w-[min(100%,68vh)] max-h-[min(100%,88vw)] md:max-h-[min(100%,58vw)]'
+                  : 'max-w-full max-h-full'
+              } object-contain rounded-lg transition-transform select-none`}
             />
           )}
           {hasNext && (
             <button
               type="button"
               onClick={onNext}
-              className="absolute right-3 z-10 p-2.5 rounded-full bg-black/60 text-white hover:bg-black/85"
+              aria-label="Próxima foto"
+              className="absolute right-2 sm:right-3 z-10 p-2 sm:p-2.5 rounded-full bg-black/60 text-white hover:bg-black/85 cursor-pointer"
             >
               <ChevronRight className="w-5 h-5" />
             </button>
@@ -2017,7 +2395,18 @@ function GalleryLightbox({
         </div>
 
         {infoOpen && (
-          <aside className="w-80 shrink-0 border-l border-white/10 bg-[#11151d] p-4 overflow-y-auto space-y-3.5 text-xs text-[var(--cg-ink)]">
+          <aside className="fixed inset-x-0 bottom-0 max-h-[65vh] z-20 border-t border-white/15 rounded-t-2xl shadow-2xl md:static md:w-80 md:max-h-none md:border-t-0 md:border-l md:rounded-none md:shadow-none shrink-0 bg-[#11151d] p-4 overflow-y-auto space-y-3.5 text-xs text-[var(--cg-ink)]">
+            <div className="md:hidden flex items-center justify-between pb-2 border-b border-white/10">
+              <span className="text-xs font-semibold text-white">Detalhes</span>
+              <button
+                type="button"
+                onClick={() => setInfoOpen(false)}
+                aria-label="Fechar detalhes"
+                className="p-1 rounded-lg text-white/70 hover:text-white hover:bg-white/10"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
             <div className="space-y-1">
               <label className="text-[11px] text-[var(--cg-ink-muted)] block">Nome do arquivo</label>
               <input

@@ -20,6 +20,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Eraser,
   ExternalLink,
   FolderKanban,
   Frame,
@@ -28,8 +29,10 @@ import {
   Heading2,
   History,
   ImagePlus,
+  LayoutGrid,
   Maximize2,
   MousePointer2,
+  Palette,
   PenTool,
   Plus,
   StickyNote,
@@ -40,6 +43,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { MobileCompactToggleButton } from './MobileCompactToggleButton';
 import type {
   ArtModuleId,
   GalleryMediaItem,
@@ -52,8 +56,16 @@ import type {
 } from '../../types/vault';
 import { ART_MODULES } from '../../data/workspaceFormats';
 import { findMoodBoardPath } from '../../utils/visualLogic';
+import { BOARD_CREATE_OPTION_VALUE, isCreateBoardOption } from '../../utils/literaryLogic';
 import { generateId } from '../../utils/vaultLogic';
 import { parseExternalMoodPaste } from '../../utils/moodboardPaste';
+import {
+  COLOR_NOTE_PRESETS,
+  doesPointHitStroke,
+  getContrastInkForHex,
+  MOODBOARD_DRAW_SWATCHES,
+  normalizeHexColor,
+} from '../../utils/visualToolsHelpers';
 import { MediaImportModal } from '../MediaImportModal';
 import { useContextMenu, type ContextMenuEntry } from '../ContextMenu';
 
@@ -95,7 +107,7 @@ const FRAME_TONES = [
 
 const SIDES: MoodCardSide[] = ['top', 'right', 'bottom', 'left'];
 
-type ToolMode = 'select' | 'draw';
+type ToolMode = 'select' | 'draw' | 'eraser';
 
 interface SnapGuideLine {
   axis: 'x' | 'y';
@@ -116,6 +128,7 @@ function estimateCardHeight(card: MoodCard): number {
   if (card.collapsed) return 38;
   if (card.height) return card.height;
   if (card.kind === 'heading') return 46;
+  if (card.kind === 'color') return 172;
   if (card.kind === 'image') return 220;
   if (card.kind === 'todo') return 110 + (card.todos?.length || 0) * 26;
   if (card.tableData) return Math.max(150, 72 + (card.tableData.rows.length + 1) * 30);
@@ -217,9 +230,15 @@ export function MoodBoardView({
 
   const [mediaOpen, setMediaOpen] = useState(false);
   const [galleryPickerOpen, setGalleryPickerOpen] = useState(false);
-  const [drawColor, setDrawColor] = useState('#60A5FA');
+  const [drawColor, setDrawColor] = useState('#38BDF8');
+  const [drawSwatchesOpen, setDrawSwatchesOpen] = useState(false);
+  const erasingSessionRef = useRef<{ active: boolean; erasedAny: boolean }>({
+    active: false,
+    erasedAny: false,
+  });
   const [liveStroke, setLiveStroke] = useState<Array<{ x: number; y: number }> | null>(null);
-  const [newBoardName, setNewBoardName] = useState('');
+  const [createBoardModalOpen, setCreateBoardModalOpen] = useState(false);
+  const [createBoardDraftName, setCreateBoardDraftName] = useState('');
   const [snapGuides, setSnapGuides] = useState<SnapGuideLine[]>([]);
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(
     null
@@ -389,6 +408,7 @@ export function MoodBoardView({
         nestedBoardId = onCreateBoard(extra?.title || 'Sub-quadro', activeBoard.id);
       }
 
+      const defaultColorHex = extra?.color ?? (kind === 'color' ? '#EF4444' : '#1A202C');
       const card: MoodCard = {
         id: generateId('mc'),
         kind,
@@ -396,12 +416,20 @@ export function MoodBoardView({
         y: extra?.y ?? baseY,
         width:
           extra?.width ??
-          (extra?.tableData ? Math.min(540, Math.max(280, extra.tableData.headers.length * 110)) : kind === 'heading' ? 300 : 250),
+          (extra?.tableData
+            ? Math.min(540, Math.max(280, extra.tableData.headers.length * 110))
+            : kind === 'heading'
+            ? 300
+            : kind === 'color'
+            ? 216
+            : 250),
         height: extra?.height,
         title:
           extra?.title ??
           (kind === 'note'
             ? 'Nova nota'
+            : kind === 'color'
+            ? 'Cor'
             : kind === 'image'
             ? 'Referência visual'
             : kind === 'todo'
@@ -409,8 +437,14 @@ export function MoodBoardView({
             : kind === 'board'
             ? 'Sub-quadro'
             : 'Título'),
-        content: extra?.content ?? (kind === 'note' && !extra?.tableData ? 'Escreva ideias, listas ou notas...' : ''),
-        color: extra?.color ?? '#1A202C',
+        content:
+          extra?.content ??
+          (kind === 'color'
+            ? normalizeHexColor(defaultColorHex)
+            : kind === 'note' && !extra?.tableData
+            ? 'Escreva ideias, listas ou notas...'
+            : ''),
+        color: kind === 'color' ? normalizeHexColor(defaultColorHex) : defaultColorHex,
         imageUrl: extra?.imageUrl,
         linkUrl: extra?.linkUrl,
         tableData: extra?.tableData,
@@ -1073,6 +1107,12 @@ export function MoodBoardView({
       onSelect: () => addCard('note', { x: coords.x, y: coords.y }),
     },
     {
+      id: 'ctx-add-color',
+      label: 'Cor (#HEX)',
+      icon: <Palette className="w-3.5 h-3.5" />,
+      onSelect: () => addCard('color', { x: coords.x, y: coords.y }),
+    },
+    {
       id: 'ctx-add-todo',
       label: 'Checklist',
       icon: <CheckSquare className="w-3.5 h-3.5" />,
@@ -1200,6 +1240,26 @@ export function MoodBoardView({
     if (tool === 'draw') {
       const pt = toCanvasCoords(e.clientX, e.clientY);
       setLiveStroke([pt]);
+      setDrawSwatchesOpen(false);
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
+
+    if (tool === 'eraser') {
+      const pt = toCanvasCoords(e.clientX, e.clientY);
+      const radius = 16 / Math.max(0.25, zoom);
+      const hitIds = activeBoard.strokes
+        .filter((st) => doesPointHitStroke(st.points, pt, radius))
+        .map((st) => st.id);
+      erasingSessionRef.current = { active: true, erasedAny: hitIds.length > 0 };
+      if (hitIds.length > 0) {
+        const hitSet = new Set(hitIds);
+        onUpdateBoard(activeBoard.id, (b) => ({
+          ...b,
+          strokes: b.strokes.filter((st) => !hitSet.has(st.id)),
+          updatedAt: new Date().toISOString(),
+        }));
+      }
       e.currentTarget.setPointerCapture(e.pointerId);
       return;
     }
@@ -1263,6 +1323,24 @@ export function MoodBoardView({
     if (tool === 'draw' && liveStroke) {
       const pt = toCanvasCoords(e.clientX, e.clientY);
       setLiveStroke((prev) => (prev ? [...prev, pt] : [pt]));
+      return;
+    }
+
+    if (tool === 'eraser' && erasingSessionRef.current.active) {
+      const pt = toCanvasCoords(e.clientX, e.clientY);
+      const radius = 16 / Math.max(0.25, zoom);
+      const hitIds = activeBoard.strokes
+        .filter((st) => doesPointHitStroke(st.points, pt, radius))
+        .map((st) => st.id);
+      if (hitIds.length > 0) {
+        erasingSessionRef.current.erasedAny = true;
+        const hitSet = new Set(hitIds);
+        onUpdateBoard(activeBoard.id, (b) => ({
+          ...b,
+          strokes: b.strokes.filter((st) => !hitSet.has(st.id)),
+          updatedAt: new Date().toISOString(),
+        }));
+      }
       return;
     }
 
@@ -1474,7 +1552,26 @@ export function MoodBoardView({
       return;
     }
 
-    if (tool === 'draw' && liveStroke && liveStroke.length >= 2) {
+    if (tool === 'eraser' && erasingSessionRef.current.active) {
+      const didErase = erasingSessionRef.current.erasedAny;
+      erasingSessionRef.current = { active: false, erasedAny: false };
+      if (didErase) {
+        const entry: MoodHistoryEntry = {
+          id: generateId('mh'),
+          label: 'Apagar traço',
+          timestamp: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+          cards: activeBoard.cards,
+          frames: activeBoard.frames || [],
+          connectors: activeBoard.connectors,
+          strokes: activeBoard.strokes,
+        };
+        setHistoryEntries((prev) => {
+          const sliced = prev.slice(0, Math.max(0, historyCursor + 1));
+          return [...sliced.slice(-29), entry];
+        });
+        setHistoryCursor((prev) => Math.min(29, Math.max(0, prev + 1)));
+      }
+    } else if (tool === 'draw' && liveStroke && liveStroke.length >= 2) {
       const stroke = { id: generateId('st'), color: drawColor, width: 3, points: liveStroke };
       applyBoardMutation('Traço livre', (b) => ({
         ...b,
@@ -1538,7 +1635,7 @@ export function MoodBoardView({
     if (targetEl.closest('[data-color-popover]') || targetEl.closest('[data-side-dot]')) return;
     const tag = targetEl.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || tag === 'A') return;
-    if (spaceDown || tool === 'draw') return;
+    if (spaceDown || tool === 'draw' || tool === 'eraser') return;
     e.stopPropagation();
 
     // If click-to-connect is armed, clicking another card immediately finishes the arrow
@@ -1591,7 +1688,7 @@ export function MoodBoardView({
     if (targetEl.closest('[data-color-popover]')) return;
     const tag = targetEl.tagName;
     if (tag === 'INPUT' || tag === 'BUTTON') return;
-    if (spaceDown || tool === 'draw') return;
+    if (spaceDown || tool === 'draw' || tool === 'eraser') return;
     e.stopPropagation();
 
     setColorPickerTarget(null);
@@ -1648,8 +1745,271 @@ export function MoodBoardView({
         showBar={coopOpen}
       />
 
-      {/* Top Bar */}
-      <div className="px-2.5 sm:px-4 py-1.5 min-h-[2.75rem] sm:min-h-[3rem] border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+      {/* Mobile Compact Single-Line Top Bar */}
+      <div
+        data-testid="mobile-moodboard-topbar"
+        className="md:hidden px-2.5 py-1.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-1.5 shrink-0"
+      >
+        <div className="flex items-center gap-1.5 min-w-0 flex-1">
+          {breadcrumbs.length > 1 && (
+            <button
+              type="button"
+              onClick={() => onSelectBoard(breadcrumbs[breadcrumbs.length - 2].id)}
+              aria-label="Voltar ao quadro anterior"
+              className="w-9 h-9 inline-flex items-center justify-center rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+          )}
+
+          <label className="relative flex-1 min-w-0 max-w-[205px] h-9 inline-flex items-center gap-1.5 px-2.5 rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-xs text-[var(--cg-ink)] cursor-pointer">
+            <LayoutGrid className="w-3.5 h-3.5 text-[var(--cg-ink-muted)] shrink-0" />
+            <span className="truncate font-medium flex-1">{activeBoard.name}</span>
+            <ChevronDown className="w-3 h-3 text-[var(--cg-ink-muted)] shrink-0" />
+            <select
+              value={activeBoard.id}
+              onChange={(e) => {
+                if (isCreateBoardOption(e.target.value)) {
+                  setCreateBoardDraftName('');
+                  setCreateBoardModalOpen(true);
+                  return;
+                }
+                onSelectBoard(e.target.value);
+              }}
+              aria-label={boardTitle === 'Mapa Mental' ? 'Selecionar mapa mental' : 'Selecionar quadro'}
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+            >
+              {boards.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+              <option value={BOARD_CREATE_OPTION_VALUE}>
+                {boardTitle === 'Mapa Mental' ? '+ Novo mapa...' : '+ Novo quadro...'}
+              </option>
+            </select>
+          </label>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={undoBoard}
+            disabled={historyCursor <= 0}
+            aria-label="Voltar última ação"
+            className="w-9 h-9 inline-flex items-center justify-center rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-35 shrink-0"
+          >
+            <History className="w-4 h-4" />
+          </button>
+
+          {tool === 'draw' && (
+            <div className="relative shrink-0" data-color-popover>
+              <button
+                type="button"
+                data-testid="mobile-draw-color-btn"
+                onClick={() => setDrawSwatchesOpen((v) => !v)}
+                aria-label="Escolher cor do traço"
+                className="w-8 h-8 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] inline-flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <span
+                  className="w-4 h-4 rounded-full ring-1 ring-white/40"
+                  style={{ backgroundColor: drawColor }}
+                />
+              </button>
+              {drawSwatchesOpen && (
+                <div
+                  data-testid="mobile-draw-color-swatches"
+                  className="absolute right-0 top-full mt-1.5 z-50 p-1.5 rounded-xl bg-[#111622] border border-white/15 shadow-2xl grid grid-cols-4 gap-1.5"
+                >
+                  {MOODBOARD_DRAW_SWATCHES.map((sw) => (
+                    <button
+                      key={sw.hex}
+                      type="button"
+                      title={sw.label}
+                      aria-label={`Cor ${sw.label}`}
+                      onClick={() => {
+                        setDrawColor(sw.hex);
+                        setDrawSwatchesOpen(false);
+                      }}
+                      className={`w-5 h-5 rounded-full border-2 cursor-pointer transition-transform ${
+                        drawColor.toUpperCase() === sw.hex
+                          ? 'border-white scale-110'
+                          : 'border-white/25'
+                      }`}
+                      style={{ backgroundColor: sw.hex }}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          <MobileCompactToggleButton
+            testId="mobile-moodboard-tools-toggle"
+            ariaLabel="Ferramentas do quadro (toque alterna Normal/Desenho/Borracha · segure ações)"
+            title={tool === 'draw' ? 'Desenho' : tool === 'eraser' ? 'Borracha' : 'Normal'}
+            active={tool === 'draw' || tool === 'eraser' || coopOpen}
+            activeStyle={tool === 'draw' || tool === 'eraser' ? 'solid' : 'outline'}
+            widthClass="w-9"
+            heightClass="h-9"
+            iconClassName="w-4 h-4"
+            icon={tool === 'draw' ? PenTool : tool === 'eraser' ? Eraser : MousePointer2}
+            onTap={() => {
+              setTool((prev) =>
+                prev === 'select' ? 'draw' : prev === 'draw' ? 'eraser' : 'select'
+              );
+              setPendingConnect(null);
+              setLiveConnector(null);
+              setDrawSwatchesOpen(false);
+            }}
+            options={[
+              {
+                id: 'select',
+                label: 'Modo Normal',
+                icon: MousePointer2,
+                active: tool === 'select',
+                onSelect: () => {
+                  setTool('select');
+                  setPendingConnect(null);
+                  setLiveConnector(null);
+                  setDrawSwatchesOpen(false);
+                },
+              },
+              {
+                id: 'draw',
+                label: 'Traço livre',
+                icon: PenTool,
+                active: tool === 'draw',
+                onSelect: () => {
+                  setTool('draw');
+                  setPendingConnect(null);
+                  setLiveConnector(null);
+                },
+              },
+              {
+                id: 'eraser',
+                label: 'Borracha',
+                icon: Eraser,
+                active: tool === 'eraser',
+                onSelect: () => {
+                  setTool('eraser');
+                  setPendingConnect(null);
+                  setLiveConnector(null);
+                  setDrawSwatchesOpen(false);
+                },
+              },
+              {
+                id: 'fit',
+                label: 'Ajustar visão',
+                icon: Maximize2,
+                active: false,
+                onSelect: fitBoardView,
+              },
+              {
+                id: 'coop',
+                label: coopOpen ? 'Ocultar Co-op' : 'Sala Co-op P2P',
+                icon: Users,
+                active: coopOpen,
+                onSelect: () => setCoopOpen((v) => !v),
+              },
+              ...(activeBoard.strokes.length > 0
+                ? [
+                    {
+                      id: 'clear-strokes',
+                      label: 'Limpar traços',
+                      icon: Trash2,
+                      active: false,
+                      onSelect: () =>
+                        applyBoardMutation('Limpar traços', (b) => ({
+                          ...b,
+                          strokes: [],
+                          updatedAt: new Date().toISOString(),
+                        })),
+                    },
+                  ]
+                : []),
+              ...(boards.length > 1
+                ? [
+                    {
+                      id: 'delete-board',
+                      label: 'Excluir quadro',
+                      icon: Trash2,
+                      active: false,
+                      onSelect: () => onDeleteBoard(activeBoard.id),
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        </div>
+      </div>
+
+      {/* Mobile Contextual Strip for Multi-Selection or Selected Connector */}
+      {(selectedCardIds.length >= 2 || selectedConnector) && (
+        <div className="md:hidden px-2.5 py-1.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface-soft)] flex items-center justify-between gap-2 overflow-x-auto no-scrollbar shrink-0 text-xs">
+          {selectedCardIds.length >= 2 ? (
+            <>
+              <span className="font-medium text-[var(--cg-accent-text)] whitespace-nowrap">
+                {selectedCardIds.length} selecionados
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => groupSelectionIntoFrame()}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--cg-accent)] text-white text-[11px]"
+                >
+                  <Group className="w-3 h-3" />
+                  <span>Agrupar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={removeSelectedCards}
+                  aria-label="Excluir selecionados"
+                  className="p-1 text-[#FCA5A5] hover:text-white"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </>
+          ) : selectedConnector ? (
+            <>
+              <input
+                type="text"
+                value={selectedConnector.label || ''}
+                onChange={(e) =>
+                  updateConnector(selectedConnector.id, (cn) => ({ ...cn, label: e.target.value }))
+                }
+                placeholder="Rótulo da seta..."
+                aria-label="Rótulo do conector"
+                className="flex-1 min-w-[90px] bg-transparent text-xs text-[var(--cg-ink)] outline-none"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  updateConnector(selectedConnector.id, (cn) => ({
+                    ...cn,
+                    curve: cn.curve === 'curved' ? 'straight' : 'curved',
+                  }))
+                }
+                className="px-2 py-0.5 rounded border border-[var(--cg-border)] text-[10px] text-[var(--cg-ink)] shrink-0"
+              >
+                {selectedConnector.curve === 'curved' ? 'Curva' : 'Reta'}
+              </button>
+              <button
+                type="button"
+                onClick={() => removeConnector(selectedConnector.id)}
+                aria-label="Excluir conector"
+                className="p-1 text-[#FCA5A5] shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </>
+          ) : null}
+        </div>
+      )}
+
+      {/* Desktop Top Bar */}
+      <div className="hidden md:flex px-4 py-1.5 min-h-[3rem] border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 max-w-full">
           {breadcrumbs.length > 1 && (
             <AccessibleTooltip content="Voltar ao quadro anterior" side="bottom">
@@ -1663,65 +2023,30 @@ export function MoodBoardView({
               </button>
             </AccessibleTooltip>
           )}
-          <div className="hidden sm:flex items-center gap-1 text-xs overflow-x-auto no-scrollbar">
-            {breadcrumbs.map((b, idx) => (
-              <div key={b.id} className="flex items-center gap-1 shrink-0">
-                {idx > 0 && <ChevronRight className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />}
-                <button
-                  type="button"
-                  onClick={() => onSelectBoard(b.id)}
-                  className={`px-2 py-1 rounded-md font-medium ${
-                    b.id === activeBoard.id
-                      ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                  }`}
-                >
-                  {b.name}
-                </button>
-              </div>
-            ))}
-          </div>
 
           <select
             value={activeBoard.id}
-            onChange={(e) => onSelectBoard(e.target.value)}
-            aria-label="Selecionar quadro"
-            className="sm:ml-1 px-2 py-1 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] max-w-[170px] sm:max-w-none truncate"
+            onChange={(e) => {
+              if (isCreateBoardOption(e.target.value)) {
+                setCreateBoardDraftName('');
+                setCreateBoardModalOpen(true);
+                return;
+              }
+              onSelectBoard(e.target.value);
+            }}
+            aria-label={boardTitle === 'Mapa Mental' ? 'Selecionar mapa mental' : 'Selecionar quadro'}
+            data-testid="board-selector"
+            className="px-2.5 py-1.5 text-xs font-medium rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] max-w-[240px] truncate cursor-pointer focus:outline-none focus:border-[var(--cg-accent)]"
           >
             {boards.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
               </option>
             ))}
+            <option value={BOARD_CREATE_OPTION_VALUE}>
+              {boardTitle === 'Mapa Mental' ? '+ Novo mapa...' : '+ Novo quadro...'}
+            </option>
           </select>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!newBoardName.trim()) return;
-              const id = onCreateBoard(newBoardName.trim(), null);
-              onSelectBoard(id);
-              setNewBoardName('');
-            }}
-            className="hidden md:flex items-center gap-1"
-          >
-            <input
-              type="text"
-              value={newBoardName}
-              onChange={(e) => setNewBoardName(e.target.value)}
-              placeholder="Novo quadro..."
-              className="w-28 px-2 py-1 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-            />
-            <AccessibleTooltip content="Criar novo quadro" side="bottom">
-              <button
-                type="submit"
-                aria-label="Criar quadro"
-                className="p-1.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[var(--cg-ink)]"
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
-            </AccessibleTooltip>
-          </form>
 
           {boards.length > 1 && (
             <AccessibleTooltip content="Excluir quadro atual" side="bottom">
@@ -1862,53 +2187,97 @@ export function MoodBoardView({
             </button>
           </AccessibleTooltip>
 
-          {/* Single toggle between Normal and Desenho */}
-          <AccessibleTooltip
-            content={
-              tool === 'draw'
-                ? 'Modo Desenho ativo · Clique para voltar ao modo Normal'
-                : 'Modo Normal ativo · Clique para desenhar traço livre'
-            }
-            side="bottom"
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setTool((prev) => (prev === 'select' ? 'draw' : 'select'));
-                setPendingConnect(null);
-                setLiveConnector(null);
-              }}
-              aria-label={tool === 'draw' ? 'Alternar para modo normal' : 'Alternar para modo desenho'}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors ${
-                tool === 'draw'
-                  ? 'bg-[var(--cg-accent)] border-[var(--cg-accent)] text-white shadow-sm'
-                  : 'bg-[var(--cg-surface-soft)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-              }`}
-            >
-              {tool === 'draw' ? (
-                <>
-                  <PenTool className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Desenho</span>
-                </>
-              ) : (
-                <>
-                  <MousePointer2 className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Normal</span>
-                </>
-              )}
-            </button>
-          </AccessibleTooltip>
+          {/* Tool Mode: Normal / Desenho / Borracha */}
+          <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)]">
+            <AccessibleTooltip content="Modo Normal (selecionar e mover)" side="bottom">
+              <button
+                type="button"
+                onClick={() => {
+                  setTool('select');
+                  setPendingConnect(null);
+                  setLiveConnector(null);
+                }}
+                aria-label="Modo normal"
+                aria-pressed={tool === 'select'}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                  tool === 'select'
+                    ? 'bg-[var(--cg-accent)] text-white shadow-sm'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                <MousePointer2 className="w-3.5 h-3.5" />
+                <span className="hidden xl:inline">Normal</span>
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Desenhar traço livre" side="bottom">
+              <button
+                type="button"
+                data-testid="moodboard-draw-btn"
+                onClick={() => {
+                  setTool((prev) => (prev === 'draw' ? 'select' : 'draw'));
+                  setPendingConnect(null);
+                  setLiveConnector(null);
+                }}
+                aria-label="Modo desenho"
+                aria-pressed={tool === 'draw'}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                  tool === 'draw'
+                    ? 'bg-[var(--cg-accent)] text-white shadow-sm'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                <PenTool className="w-3.5 h-3.5" />
+                <span className="hidden xl:inline">Desenho</span>
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Borracha de traços livres" side="bottom">
+              <button
+                type="button"
+                data-testid="moodboard-eraser-btn"
+                onClick={() => {
+                  setTool((prev) => (prev === 'eraser' ? 'select' : 'eraser'));
+                  setPendingConnect(null);
+                  setLiveConnector(null);
+                }}
+                aria-label="Borracha de traços"
+                aria-pressed={tool === 'eraser'}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                  tool === 'eraser'
+                    ? 'bg-[var(--cg-accent)] text-white shadow-sm'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                <Eraser className="w-3.5 h-3.5" />
+                <span className="hidden xl:inline">Borracha</span>
+              </button>
+            </AccessibleTooltip>
+          </div>
 
           {tool === 'draw' && (
-            <AccessibleTooltip content="Cor do traço livre" side="bottom">
-              <input
-                type="color"
-                value={drawColor}
-                onChange={(e) => setDrawColor(e.target.value)}
-                aria-label="Cor do traço"
-                className="w-7 h-7 rounded cursor-pointer bg-transparent border-0"
-              />
-            </AccessibleTooltip>
+            <div
+              data-testid="moodboard-draw-swatches"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)]"
+              role="radiogroup"
+              aria-label="Seleção de cores do traço"
+            >
+              {MOODBOARD_DRAW_SWATCHES.map((sw) => (
+                <button
+                  key={sw.hex}
+                  type="button"
+                  title={sw.label}
+                  aria-label={`Cor ${sw.label}`}
+                  aria-checked={drawColor.toUpperCase() === sw.hex}
+                  role="radio"
+                  onClick={() => setDrawColor(sw.hex)}
+                  className={`w-4 h-4 rounded-full border-2 transition-transform cursor-pointer ${
+                    drawColor.toUpperCase() === sw.hex
+                      ? 'border-white scale-115 shadow-sm'
+                      : 'border-white/20 hover:scale-110'
+                  }`}
+                  style={{ backgroundColor: sw.hex }}
+                />
+              ))}
+            </div>
           )}
 
           {activeBoard.strokes.length > 0 && (
@@ -2004,7 +2373,7 @@ export function MoodBoardView({
           className={`flex-1 relative overflow-hidden select-none bg-[#0D1117] ${
             spaceDown
               ? 'cursor-grab'
-              : tool === 'draw'
+              : tool === 'draw' || tool === 'eraser'
               ? 'cursor-crosshair'
               : 'cursor-default'
           }`}
@@ -2043,6 +2412,7 @@ export function MoodBoardView({
                 </div>
                 {[
                   { kind: 'note' as const, icon: StickyNote, label: 'Nota' },
+                  { kind: 'color' as const, icon: Palette, label: 'Cor (#HEX)' },
                   { kind: 'todo' as const, icon: CheckSquare, label: 'Checklist' },
                   { kind: 'heading' as const, icon: Heading2, label: 'Título' },
                   { kind: 'board' as const, icon: FolderKanban, label: 'Sub-quadro' },
@@ -2196,21 +2566,12 @@ export function MoodBoardView({
                               updateFrame(frame.id, (f) => ({ ...f, color: tone.id }));
                               setColorPickerTarget(null);
                             }}
-                            className={`w-5 h-5 rounded-full border-2 ${
+                            className={`w-5 h-5 rounded-full border-2 cursor-pointer ${
                               frame.color === tone.id ? 'border-white scale-110' : 'border-white/20'
                             }`}
                             style={{ backgroundColor: tone.id }}
                           />
                         ))}
-                        <input
-                          type="color"
-                          aria-label="Cor personalizada do grupo"
-                          value={frame.color}
-                          onChange={(e) =>
-                            updateFrame(frame.id, (f) => ({ ...f, color: e.target.value }))
-                          }
-                          className="w-5 h-5 rounded-full cursor-pointer bg-transparent border border-white/25"
-                        />
                       </div>
                     )}
                   </div>
@@ -2612,7 +2973,7 @@ export function MoodBoardView({
                                   updateCard(card.id, (c) => ({ ...c, color: tone.id }));
                                   setColorPickerTarget(null);
                                 }}
-                                className={`w-5 h-5 rounded-full border-2 ${
+                                className={`w-5 h-5 rounded-full border-2 cursor-pointer ${
                                   card.color === tone.id
                                     ? 'border-white scale-110'
                                     : 'border-white/20'
@@ -2620,15 +2981,6 @@ export function MoodBoardView({
                                 style={{ backgroundColor: tone.id }}
                               />
                             ))}
-                            <input
-                              type="color"
-                              aria-label="Cor personalizada do cartão"
-                              value={card.color || '#1A202C'}
-                              onChange={(e) =>
-                                updateCard(card.id, (c) => ({ ...c, color: e.target.value }))
-                              }
-                              className="w-5 h-5 rounded-full cursor-pointer bg-transparent border border-white/25"
-                            />
                           </div>
                         )}
 
@@ -2670,6 +3022,99 @@ export function MoodBoardView({
 
                       {!card.collapsed && (
                         <div className="p-2.5 flex-1 flex flex-col min-h-0">
+                          {card.kind === 'color' && (() => {
+                            const swatchHex = normalizeHexColor(card.color || card.content || '#EF4444');
+                            const ink = getContrastInkForHex(swatchHex);
+                            return (
+                              <div
+                                data-testid="mood-color-note-body"
+                                className="space-y-2"
+                                onPointerDown={(e) => e.stopPropagation()}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void navigator.clipboard?.writeText(swatchHex);
+                                    onNotify(`Código ${swatchHex} copiado!`);
+                                  }}
+                                  title="Clique para copiar o código HEX"
+                                  className="w-full h-20 rounded-lg border border-white/15 flex items-end justify-between p-2 transition hover:brightness-105 cursor-pointer"
+                                  style={{ backgroundColor: swatchHex, color: ink }}
+                                >
+                                  <span className="font-mono text-xs font-bold tracking-wider uppercase">
+                                    {swatchHex}
+                                  </span>
+                                  <Copy className="w-3.5 h-3.5 opacity-80" />
+                                </button>
+
+                                <div className="flex items-center gap-1.5">
+                                  <input
+                                    type="text"
+                                    value={card.content || swatchHex}
+                                    onChange={(e) => {
+                                      const raw = e.target.value;
+                                      const cleaned = raw.trim().replace(/^#/, '');
+                                      const validHex =
+                                        /^[0-9a-fA-F]{3}$/.test(cleaned) ||
+                                        /^[0-9a-fA-F]{6}$/.test(cleaned);
+                                      updateCard(card.id, (c) => ({
+                                        ...c,
+                                        content: raw,
+                                        color: validHex ? normalizeHexColor(raw, c.color) : c.color,
+                                      }));
+                                    }}
+                                    onBlur={() => {
+                                      const norm = normalizeHexColor(card.content || card.color || '#EF4444');
+                                      updateCard(card.id, (c) => ({
+                                        ...c,
+                                        content: norm,
+                                        color: norm,
+                                      }));
+                                    }}
+                                    aria-label="Código hexadecimal da cor"
+                                    placeholder="#EF4444"
+                                    className="flex-1 min-w-0 px-2 py-1 rounded-lg bg-black/30 border border-white/10 font-mono text-[11px] uppercase text-white outline-none focus:border-[var(--cg-accent)]"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      void navigator.clipboard?.writeText(swatchHex);
+                                      onNotify(`Código ${swatchHex} copiado!`);
+                                    }}
+                                    aria-label="Copiar código da cor"
+                                    className="px-2 py-1 rounded-lg bg-black/30 border border-white/10 text-[11px] text-white/80 hover:text-white cursor-pointer"
+                                  >
+                                    <Copy className="w-3 h-3" />
+                                  </button>
+                                </div>
+
+                                <div className="flex items-center justify-between gap-1 pt-0.5">
+                                  {COLOR_NOTE_PRESETS.map((hex) => (
+                                    <button
+                                      key={hex}
+                                      type="button"
+                                      title={hex}
+                                      aria-label={`Selecionar cor ${hex}`}
+                                      onClick={() =>
+                                        updateCard(card.id, (c) => ({
+                                          ...c,
+                                          color: hex,
+                                          content: hex,
+                                        }))
+                                      }
+                                      className={`w-4 h-4 rounded-full border cursor-pointer transition-transform ${
+                                        swatchHex === hex
+                                          ? 'border-white scale-115'
+                                          : 'border-white/25 hover:scale-110'
+                                      }`}
+                                      style={{ backgroundColor: hex }}
+                                    />
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })()}
+
                           {card.kind === 'image' && card.imageUrl && sanitizeAssetUrl(card.imageUrl) && (
                             <img
                               src={sanitizeAssetUrl(card.imageUrl)}
@@ -2935,6 +3380,81 @@ export function MoodBoardView({
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {createBoardModalOpen && (
+        <div
+          data-testid="create-board-modal"
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setCreateBoardModalOpen(false)}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const isMindMap = boardTitle === 'Mapa Mental';
+              const fallback = isMindMap
+                ? `Mapa Mental ${boards.length + 1}`
+                : `Quadro ${boards.length + 1}`;
+              const clean = createBoardDraftName.trim() || fallback;
+              const id = onCreateBoard(clean, null);
+              onSelectBoard(id);
+              setCreateBoardModalOpen(false);
+              setCreateBoardDraftName('');
+              onNotify(`${isMindMap ? 'Novo mapa mental' : 'Novo quadro'} "${clean}" criado.`);
+            }}
+            className="w-full max-w-sm rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] shadow-2xl overflow-hidden"
+          >
+            <div className="px-4 py-3 border-b border-[var(--cg-border)] flex items-center justify-between">
+              <span className="text-sm font-semibold text-[var(--cg-ink)]">
+                {boardTitle === 'Mapa Mental' ? 'Novo Mapa Mental' : 'Novo Quadro'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setCreateBoardModalOpen(false)}
+                aria-label="Fechar"
+                className="p-1 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 space-y-3">
+              <label className="block space-y-1.5">
+                <span className="text-xs text-[var(--cg-ink-muted)]">
+                  {boardTitle === 'Mapa Mental' ? 'Nome do mapa mental' : 'Nome do quadro'}
+                </span>
+                <input
+                  type="text"
+                  autoFocus
+                  value={createBoardDraftName}
+                  onChange={(e) => setCreateBoardDraftName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') setCreateBoardModalOpen(false);
+                  }}
+                  placeholder={
+                    boardTitle === 'Mapa Mental' ? 'Ex.: Núcleo de Conflitos' : 'Ex.: Paleta & Clima'
+                  }
+                  className="w-full px-3 py-2 text-sm rounded-xl bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+                />
+              </label>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setCreateBoardModalOpen(false)}
+                  className="px-3 py-1.5 rounded-xl border border-[var(--cg-border)] text-xs font-medium text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] whitespace-nowrap shrink-0"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-3.5 py-1.5 rounded-xl bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium whitespace-nowrap shrink-0"
+                >
+                  Criar
+                </button>
+              </div>
+            </div>
+          </form>
         </div>
       )}
 

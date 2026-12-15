@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
+  ArrowLeft,
   Check,
+  ChevronDown,
   Copy,
   Dices,
   Download,
@@ -12,7 +14,7 @@ import {
   Glasses,
   Hand,
   Image as ImageIcon,
-  LayoutGrid,
+  Layers,
   Link2,
   Lock,
   Move,
@@ -21,7 +23,6 @@ import {
   RotateCcw,
   RotateCw,
   Save,
-  Shirt,
   Smile,
   Sparkles,
   Trash2,
@@ -29,6 +30,8 @@ import {
   Unlock,
   Upload,
   User,
+  Users,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -60,7 +63,6 @@ import {
   AVATAR_HAIR_FRONT,
   AVATAR_HAIR_SIDE,
   AVATAR_HAIR_STREAKS,
-  AVATAR_HAND_PROPS,
   AVATAR_HEADGEAR,
   AVATAR_HYBRID_FANGS,
   AVATAR_HYBRID_HORNS,
@@ -73,7 +75,6 @@ import {
   AVATAR_NOSES,
   AVATAR_OUTFITS,
   AVATAR_PUPILS,
-  AVATAR_STYLE_PRESETS,
   countTotalAvatarOptions,
   createDefaultAvatarConfig,
   EXPRESSION_PRESETS,
@@ -94,21 +95,28 @@ import {
   type HairTypeCategory,
 } from '../../utils/avatarCatalog';
 import {
+  AVATAR_EXPORT_GROUP_LABELS,
+  buildIsolatedPartSvgElement,
+  getActiveExportParts,
+  sanitizePartSlug,
+  type AvatarExportPartGroup,
+} from '../../utils/avatarPartExport';
+import {
   applyLineartDragDeform,
   applyModeMoveDrag,
   applyModeRotateDrag,
   applyMoveArrowStep,
   getMirrorPartId,
   resolveModeTargetKey,
-  SCULPT_PART_LIST,
   type SculptPartId,
   type SculptToolMode,
 } from '../../utils/avatarSculpt';
+import { mixHex } from '../../utils/avatarColors';
 import { generateId } from '../../utils/vaultLogic';
 import { triggerFileDownload } from '../../store/vaultDb';
-import { AccessibleTooltip } from '../ui';
+import { AccessibleTooltip, ChromaticTrianglePicker } from '../ui';
 import { AvatarSvg } from './AvatarSvg';
-import { ColorWheelPicker } from './ColorWheelPicker';
+import { MobileCompactToggleButton } from '../visual/MobileCompactToggleButton';
 import { downloadImageAsWebp, svgElementToWebpBlob } from '../../utils/mediaConvert';
 
 interface CharacterStudioViewProps {
@@ -125,7 +133,7 @@ interface CharacterStudioViewProps {
   onNotify: (msg: string) => void;
 }
 
-type StudioTab = AvatarCategoryKey | 'presets';
+type StudioTab = AvatarCategoryKey;
 
 function HairTabIcon({ className }: { className?: string }) {
   return (
@@ -156,10 +164,8 @@ const TABS: Array<{
   { id: 'hibrido', label: 'Híbrido & Fantasia', renderIcon: (c) => <Feather className={c} /> },
   { id: 'rosto', label: 'Rosto', renderIcon: (c) => <Smile className={c} /> },
   { id: 'detalhes', label: 'Detalhes', renderIcon: (c) => <Sparkles className={c} /> },
-  { id: 'roupa', label: 'Roupas', renderIcon: (c) => <Shirt className={c} /> },
-  { id: 'acessorios', label: 'Acessórios', renderIcon: (c) => <Glasses className={c} /> },
+  { id: 'acessorios', label: 'Roupas & Acessórios', renderIcon: (c) => <Glasses className={c} /> },
   { id: 'cena', label: 'Cena', renderIcon: (c) => <ImageIcon className={c} /> },
-  { id: 'presets', label: 'Presets', renderIcon: (c) => <LayoutGrid className={c} /> },
 ];
 
 type LayerTargetKey =
@@ -169,7 +175,7 @@ type LayerTargetKey =
   | 'cabelo_topo';
 
 type HairLayerPartId = 'hair_back' | 'hair_side' | 'hair_front' | 'hair_top';
-type HairEditorSubTab = HairLayerPartId | 'cor';
+type HairEditorSubTab = HairLayerPartId;
 
 const HAIR_LAYER_TABS: Array<{
   id: HairLayerPartId;
@@ -210,9 +216,6 @@ const HARMONIC_PALETTES: HarmonicPalette[] = [
       eyebrowColor: '#1d2247',
       eyeColorLeft: '#469ad4',
       eyeColorRight: '#9c68d4',
-      outfitColor: '#1d2432',
-      outfitAccent: '#d4ad55',
-      collarColor: '#262b5c',
       rimLightColor: '#7dd3fc',
       backdropColorA: '#0f1422',
       backdropColorB: '#263459',
@@ -231,9 +234,6 @@ const HARMONIC_PALETTES: HarmonicPalette[] = [
       eyebrowColor: '#5e341e',
       eyeColorLeft: '#d9a441',
       eyeColorRight: '#b87d32',
-      outfitColor: '#4f3222',
-      outfitAccent: '#d4ad55',
-      collarColor: '#b34232',
       rimLightColor: '#fde68a',
       backdropColorA: '#22170e',
       backdropColorB: '#6e4621',
@@ -252,9 +252,6 @@ const HARMONIC_PALETTES: HarmonicPalette[] = [
       eyebrowColor: '#14403c',
       eyeColorLeft: '#2d8a64',
       eyeColorRight: '#34d399',
-      outfitColor: '#163024',
-      outfitAccent: '#b88332',
-      collarColor: '#1f4d3a',
       rimLightColor: '#86efac',
       backdropColorA: '#0c1d18',
       backdropColorB: '#1f4d3a',
@@ -273,9 +270,6 @@ const HARMONIC_PALETTES: HarmonicPalette[] = [
       eyebrowColor: '#14151a',
       eyeColorLeft: '#22d3ee',
       eyeColorRight: '#f472b6',
-      outfitColor: '#0f172a',
-      outfitAccent: '#ec4899',
-      collarColor: '#1e3a6e',
       rimLightColor: '#22d3ee',
       backdropColorA: '#090b18',
       backdropColorB: '#3b154c',
@@ -294,9 +288,6 @@ const HARMONIC_PALETTES: HarmonicPalette[] = [
       eyebrowColor: '#be4b7a',
       eyeColorLeft: '#9c68d4',
       eyeColorRight: '#c75b91',
-      outfitColor: '#f0ede6',
-      outfitAccent: '#be4b7a',
-      collarColor: '#6e2448',
       rimLightColor: '#fda4af',
       backdropColorA: '#261425',
       backdropColorB: '#6a3055',
@@ -315,9 +306,6 @@ const HARMONIC_PALETTES: HarmonicPalette[] = [
       eyebrowColor: '#14151a',
       eyeColorLeft: '#b5282e',
       eyeColorRight: '#e11d48',
-      outfitColor: '#12151e',
-      outfitAccent: '#8f242c',
-      collarColor: '#611922',
       rimLightColor: '#fb7185',
       backdropColorA: '#14090d',
       backdropColorB: '#4a121b',
@@ -336,9 +324,6 @@ const HARMONIC_PALETTES: HarmonicPalette[] = [
       eyebrowColor: '#8b95a5',
       eyeColorLeft: '#3165b8',
       eyeColorRight: '#38bdf8',
-      outfitColor: '#2f394a',
-      outfitAccent: '#7dd3fc',
-      collarColor: '#1b496b',
       rimLightColor: '#93c5fd',
       backdropColorA: '#0b1628',
       backdropColorB: '#284a70',
@@ -357,9 +342,6 @@ const HARMONIC_PALETTES: HarmonicPalette[] = [
       eyebrowColor: '#242329',
       eyeColorLeft: '#facc15',
       eyeColorRight: '#d9a441',
-      outfitColor: '#361217',
-      outfitAccent: '#d4ad55',
-      collarColor: '#995224',
       rimLightColor: '#fdba74',
       backdropColorA: '#1c0f0c',
       backdropColorB: '#5d2b18',
@@ -370,9 +352,9 @@ const HARMONIC_PALETTES: HarmonicPalette[] = [
 async function rasterizeSvgToPngDataUrl(svgEl: SVGSVGElement, size = 1024): Promise<string> {
   const clone = svgEl.cloneNode(true) as SVGSVGElement;
   clone.querySelectorAll('[data-sculpt-ui="true"]').forEach((node) => node.remove());
-  const vb = (svgEl.getAttribute('viewBox') || '32 16 256 256').split(/\s+/).map(Number);
-  const vbW = vb[2] || 256;
-  const vbH = vb[3] || 256;
+  const vb = (svgEl.getAttribute('viewBox') || '72 24 176 176').split(/\s+/).map(Number);
+  const vbW = vb[2] || 176;
+  const vbH = vb[3] || 176;
   const scale = size / Math.max(vbW, vbH);
   const outW = Math.round(vbW * scale);
   const outH = Math.round(vbH * scale);
@@ -444,10 +426,13 @@ export function CharacterStudioView({
   const [hairLengthFilter, setHairLengthFilter] = useState<HairLengthCategory | 'todos'>('todos');
   const [locks, setLocks] = useState<Partial<Record<AvatarCategoryKey, boolean>>>({});
   const [transparentExport, setTransparentExport] = useState(false);
+  const [partsModalOpen, setPartsModalOpen] = useState(false);
+  const [partsTightCrop, setPartsTightCrop] = useState(true);
+  const [exportingAllParts, setExportingAllParts] = useState(false);
   const [sculptTool, setSculptTool] = useState<SculptToolMode>('deform');
+  const [mobileSavedOpen, setMobileSavedOpen] = useState(false);
   const [activeSculptPart, setActiveSculptPart] = useState<SculptPartId | null>(null);
   const [hoveredSculptPart, setHoveredSculptPart] = useState<SculptPartId | null>(null);
-  const [shiftHeld, setShiftHeld] = useState(false);
   const sculptDragRef = useRef<{
     mode: SculptToolMode;
     part: SculptPartId;
@@ -464,19 +449,17 @@ export function CharacterStudioView({
   const totalOptions = useMemo(() => countTotalAvatarOptions(), []);
   const previewColors = useMemo(
     () => ({
-      skin: config.skinColor || '#e8bc96',
-      hair: config.hairColor || '#262b5c',
-      eye: config.eyeColorLeft || '#469ad4',
-      outfit: config.outfitColor || '#1d2432',
-      accent: config.outfitAccent || '#d4ad55',
-      ink: config.outlineColor || '#181826',
+      skin: config.skinColor || '#F0C6A0',
+      hair: config.hairColor || '#9E5631',
+      eye: config.eyeColorLeft || '#8A4E2D',
+      accent: config.headgearColor || '#EFE6D4',
+      ink: config.outlineColor || '#2D1C14',
     }),
     [
       config.skinColor,
       config.hairColor,
       config.eyeColorLeft,
-      config.outfitColor,
-      config.outfitAccent,
+      config.headgearColor,
       config.outlineColor,
     ]
   );
@@ -532,11 +515,6 @@ export function CharacterStudioView({
     });
   };
 
-  const applyHarmonicPalette = (palette: HarmonicPalette) => {
-    patch(palette.patch);
-    onNotify(`Paleta harmônica "${palette.label}" aplicada.`);
-  };
-
   const randomizeSmart = () => {
     const pal = HARMONIC_PALETTES[Math.floor(Math.random() * HARMONIC_PALETTES.length)];
     const randomized = randomizeAvatarConfig(config, locks);
@@ -555,13 +533,6 @@ export function CharacterStudioView({
             eyebrowColor: pal.patch.eyebrowColor || randomized.eyebrowColor,
             eyeColorLeft: pal.patch.eyeColorLeft || randomized.eyeColorLeft,
             eyeColorRight: pal.patch.eyeColorRight || randomized.eyeColorRight,
-          }
-        : {}),
-      ...(!locks.roupa
-        ? {
-            outfitColor: pal.patch.outfitColor || randomized.outfitColor,
-            outfitAccent: pal.patch.outfitAccent || randomized.outfitAccent,
-            collarColor: pal.patch.collarColor || randomized.collarColor,
           }
         : {}),
       ...(!locks.cena
@@ -590,18 +561,40 @@ export function CharacterStudioView({
     setConfig(history[ni]);
   }, [histIdx, history]);
 
+  const lastSyncedUpdatedAtRef = useRef<string | undefined>(initialAvatar?.updatedAt);
+
   // Reset editor when switching universes
   useEffect(() => {
-    const first = avatars[0] || null;
+    const first =
+      avatars.find((a) => initialAvatarId && a.id === initialAvatarId) ||
+      avatars.find((a) => initialLinkedNoteId && a.linkedNoteId === initialLinkedNoteId) ||
+      (initialLinkedNoteId ? null : avatars[0] || null);
     const cfg = first?.config ? normalizeAvatarConfig(first.config) : createDefaultAvatarConfig();
     setSelectedId(first?.id || null);
-    setName(first?.name || 'Novo Personagem');
-    setLinkedNoteId(first?.linkedNoteId || '');
+    setName(first?.name || initialCharacterName || 'Novo Personagem');
+    setLinkedNoteId(first?.linkedNoteId || initialLinkedNoteId || '');
     setConfig(cfg);
     setHistory([cfg]);
     setHistIdx(0);
+    lastSyncedUpdatedAtRef.current = first?.updatedAt;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [universeId]);
+
+  // Keep studio synchronized when the same avatar is edited in Literary <-> Visual modes
+  useEffect(() => {
+    if (!selectedId) return;
+    const latest = avatars.find((a) => a.id === selectedId);
+    if (!latest) return;
+    if (latest.updatedAt && latest.updatedAt !== lastSyncedUpdatedAtRef.current) {
+      lastSyncedUpdatedAtRef.current = latest.updatedAt;
+      const cfg = normalizeAvatarConfig(latest.config);
+      setName(latest.name);
+      setLinkedNoteId(latest.linkedNoteId || '');
+      setConfig(cfg);
+      setHistory([cfg]);
+      setHistIdx(0);
+    }
+  }, [avatars, selectedId]);
 
   const loadAvatar = (av: CharacterAvatar) => {
     const cfg = normalizeAvatarConfig(av.config);
@@ -611,6 +604,7 @@ export function CharacterStudioView({
     setConfig(cfg);
     setHistory([cfg]);
     setHistIdx(0);
+    lastSyncedUpdatedAtRef.current = av.updatedAt;
   };
 
   const handleNewAvatar = () => {
@@ -645,10 +639,11 @@ export function CharacterStudioView({
       createdAt: existing?.createdAt || now,
       updatedAt: now,
     };
+    lastSyncedUpdatedAtRef.current = now;
     onSaveAvatar(avatar, !existing);
     setSelectedId(avatar.id);
     if (linkedNoteId && previewDataUrl) {
-      onApplyToCharacterNote(linkedNoteId, previewDataUrl);
+      onApplyToCharacterNote(linkedNoteId, previewDataUrl, avatar.id);
       onNotify(`Avatar "${avatar.name}" salvo e aplicado à ficha.`);
     } else {
       onNotify(`Avatar "${avatar.name}" salvo.`);
@@ -691,25 +686,16 @@ export function CharacterStudioView({
         const dy = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
         patch(applyMoveArrowStep(activeSculptPart, dx, dy, 2.5, config, e.shiftKey));
       }
-      if (e.key === 'Shift') setShiftHeld(true);
     };
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key === 'Shift' || !e.shiftKey) setShiftHeld(false);
-    };
-    const onBlur = () => setShiftHeld(false);
     window.addEventListener('keydown', onKey);
-    window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('keydown', onKey);
-      window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', onBlur);
     };
   }, [undo, redo, activeSculptPart, config]);
 
-  const [quickWheelTarget, setQuickWheelTarget] = useState<
-    null | 'pele' | 'cabelo' | 'olhos' | 'roupa1' | 'roupa2'
-  >(null);
+  const [openInlinePicker, setOpenInlinePicker] = useState<string | null>(null);
+  const toggleInlinePicker = (key: string) =>
+    setOpenInlinePicker((prev) => (prev === key ? null : key));
 
   const handleExportPng = async () => {
     if (!svgRef.current) return;
@@ -736,6 +722,56 @@ export function CharacterStudioView({
       'image/svg+xml;charset=utf-8'
     );
     onNotify('SVG exportado.');
+  };
+
+  const handleExportSinglePart = async (
+    partId: string,
+    partLabel: string,
+    format: 'webp' | 'svg',
+    silent = false
+  ) => {
+    if (!svgRef.current) return false;
+    const isolated = buildIsolatedPartSvgElement(svgRef.current, partId, {
+      tightCrop: partsTightCrop,
+      size: 1024,
+    });
+    if (!isolated) {
+      if (!silent) onNotify(`A parte "${partLabel}" não possui elementos visíveis.`);
+      return false;
+    }
+    const base = `${sanitizePartSlug(name.trim() || 'personagem')}-${sanitizePartSlug(partLabel)}`;
+    try {
+      if (format === 'svg') {
+        const xml = new XMLSerializer().serializeToString(isolated);
+        triggerFileDownload(`${base}.svg`, xml, 'image/svg+xml;charset=utf-8');
+        if (!silent) onNotify(`SVG de "${partLabel}" exportado.`);
+        return true;
+      }
+      const webpBlob = await svgElementToWebpBlob(isolated, 1024, 1024);
+      await downloadImageAsWebp(base, webpBlob);
+      if (!silent) onNotify(`WebP de "${partLabel}" exportado.`);
+      return true;
+    } catch {
+      if (!silent) onNotify(`Falha ao exportar "${partLabel}".`);
+      return false;
+    }
+  };
+
+  const handleExportAllParts = async (format: 'webp' | 'svg') => {
+    const active = getActiveExportParts(config);
+    if (active.length === 0 || exportingAllParts) return;
+    setExportingAllParts(true);
+    let count = 0;
+    try {
+      for (const part of active) {
+        const ok = await handleExportSinglePart(part.id, part.label, format, true);
+        if (ok) count++;
+        await new Promise((r) => setTimeout(r, 70));
+      }
+      onNotify(`${count} parte(s) exportada(s) em ${format.toUpperCase()}.`);
+    } finally {
+      setExportingAllParts(false);
+    }
   };
 
   const handleExportJson = () => {
@@ -780,7 +816,7 @@ export function CharacterStudioView({
     if (isCloseup) {
       patch({ zoom: 1, offsetY: 0 });
     } else {
-      patch({ zoom: 1.32, offsetY: 16 });
+      patch({ zoom: 1.28, offsetY: 8 });
     }
   };
 
@@ -788,17 +824,17 @@ export function CharacterStudioView({
 
   const clientToBustSvg = (clientX: number, clientY: number) => {
     const el = svgRef.current;
-    if (!el) return { x: 160, y: 144 };
+    if (!el) return { x: 160, y: 112 };
     const rect = el.getBoundingClientRect();
     const nx = (clientX - rect.left) / Math.max(1, rect.width);
     const ny = (clientY - rect.top) / Math.max(1, rect.height);
-    // Bust viewBox is '32 16 256 256' (respect flipX & zoom)
-    const rawX = 32 + nx * 256;
-    const rawY = 16 + ny * 256;
+    // Bust portrait viewBox is '72 24 176 176' (respect flipX & zoom)
+    const rawX = 72 + nx * 176;
+    const rawY = 24 + ny * 176;
     const zoom = config.zoom ?? 1;
     const camY = (config.offsetY ?? 0) * 0.62;
     const ux = 160 + ((rawX - 160) / zoom) * (config.flipX ? -1 : 1);
-    const uy = 144 + (rawY - 144 - camY) / zoom;
+    const uy = 112 + (rawY - 112 - camY) / zoom;
     return { x: ux, y: uy };
   };
 
@@ -812,9 +848,7 @@ export function CharacterStudioView({
 
   const selectHairSubTab = (next: HairEditorSubTab) => {
     setHairEditorSubTab(next);
-    if (next !== 'cor') {
-      setActiveSculptPart(isHairLayerEquipped(next) ? next : null);
-    }
+    setActiveSculptPart(isHairLayerEquipped(next) ? next : null);
   };
 
   const resetSculptPart = (partId: SculptPartId, mirror = false) => {
@@ -857,7 +891,6 @@ export function CharacterStudioView({
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     const pt = clientToBustSvg(e.clientX, e.clientY);
     setActiveSculptPart(partId);
-    setShiftHeld(e.shiftKey);
     sculptDragRef.current = {
       mode: sculptTool,
       part: partId,
@@ -880,7 +913,6 @@ export function CharacterStudioView({
     const dyPx = e.clientY - drag.startClientY;
     if (!drag.moved && Math.hypot(dxPx, dyPx) < 3) return;
     drag.moved = true;
-    if (e.shiftKey !== shiftHeld) setShiftHeld(e.shiftKey);
 
     const pt = clientToBustSvg(e.clientX, e.clientY);
     const dx = pt.x - drag.startSvgX;
@@ -923,21 +955,35 @@ export function CharacterStudioView({
     sculptDragRef.current = null;
   };
 
-  const activeZoneMeta = SCULPT_PART_LIST.find((z) => z.id === (hoveredSculptPart || activeSculptPart));
-
   return (
     <div className="h-full flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden bg-transparent pb-20 lg:pb-0">
       {/* Left: Enlarged Live Bust Stage + Saved Avatars */}
-      <div className="lg:w-[50%] xl:w-[52%] flex flex-col border-b lg:border-b-0 lg:border-r border-[var(--cg-border)] bg-[var(--cg-surface)]/40 shrink-0 min-w-0">
-        {/* Top bar */}
-        <div className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center gap-1.5">
+      <div className="lg:w-[52%] xl:w-[54%] flex flex-col border-b lg:border-b-0 lg:border-r border-[var(--cg-border)] bg-[var(--cg-surface)]/40 shrink-0 min-w-0">
+        {/* Top bar — single clean line on mobile (like Pixel/Vetor) */}
+        <div
+          data-testid="char-studio-topbar"
+          className="px-2.5 sm:px-4 py-1.5 sm:py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center gap-1 sm:gap-1.5 flex-nowrap"
+        >
+          {onCloseStudio && (
+            <AccessibleTooltip content="Voltar à ficha do personagem" side="bottom">
+              <button
+                type="button"
+                onClick={onCloseStudio}
+                aria-label="Voltar à ficha"
+                className="w-8 h-8 sm:w-auto sm:h-auto sm:px-2.5 sm:py-1.5 inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--cg-border)] text-xs text-[var(--cg-ink-muted)] hover:text-white shrink-0 cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Voltar à ficha</span>
+              </button>
+            </AccessibleTooltip>
+          )}
           <input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Nome do personagem"
             aria-label="Nome do personagem"
-            className="flex-1 min-w-0 px-2.5 py-1.5 text-sm font-medium rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+            className="flex-1 min-w-0 h-8 sm:h-auto px-2 sm:px-2.5 py-1 sm:py-1.5 text-xs sm:text-sm font-medium rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
           />
           <AccessibleTooltip content="Desfazer (Ctrl+Z)" side="bottom">
             <button
@@ -945,7 +991,7 @@ export function CharacterStudioView({
               onClick={undo}
               disabled={histIdx <= 0}
               aria-label="Desfazer"
-              className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] disabled:opacity-30 transition-colors"
+              className="w-8 h-8 sm:w-auto sm:h-auto sm:p-1.5 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] disabled:opacity-30 transition-colors shrink-0 cursor-pointer"
             >
               <Undo2 className="w-4 h-4" />
             </button>
@@ -956,62 +1002,97 @@ export function CharacterStudioView({
               onClick={redo}
               disabled={histIdx >= history.length - 1}
               aria-label="Refazer"
-              className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] disabled:opacity-30 transition-colors"
+              className="w-8 h-8 sm:w-auto sm:h-auto sm:p-1.5 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] disabled:opacity-30 transition-colors shrink-0 cursor-pointer"
             >
               <Redo2 className="w-4 h-4" />
             </button>
           </AccessibleTooltip>
-          <AccessibleTooltip content="Aleatorizar (respeita travas)" side="bottom">
-            <button
-              type="button"
-              onClick={() => commitConfig(randomizeAvatarConfig(config, locks))}
-              aria-label="Aleatorizar personagem"
-              className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors"
-            >
-              <Dices className="w-4 h-4" />
-            </button>
-          </AccessibleTooltip>
-          <AccessibleTooltip content="Gerar paleta harmônica" side="bottom">
-            <button
-              type="button"
-              onClick={randomizeSmart}
-              aria-label="Aleatorizar harmônico"
-              className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-accent-text)] hover:border-[var(--cg-accent)] transition-colors"
-            >
-              <Sparkles className="w-4 h-4" />
-            </button>
-          </AccessibleTooltip>
+
+          {/* Mobile compact randomizer/reset toggle (tap = aleatorizar, segure = menu) */}
+          <div className="md:hidden shrink-0">
+            <MobileCompactToggleButton
+              testId="mobile-char-random-toggle"
+              ariaLabel="Aleatorizar personagem — toque para sortear, segure para opções"
+              title="Aleatorizar"
+              active={false}
+              widthClass="w-8"
+              icon={Dices}
+              iconClassName="w-4 h-4"
+              onTap={() => commitConfig(randomizeAvatarConfig(config, locks))}
+              options={[
+                {
+                  id: 'random',
+                  label: 'Aleatorizar',
+                  icon: Dices,
+                  active: false,
+                  onSelect: () => commitConfig(randomizeAvatarConfig(config, locks)),
+                },
+                {
+                  id: 'harmonic',
+                  label: 'Paleta harmônica',
+                  icon: Sparkles,
+                  active: false,
+                  onSelect: randomizeSmart,
+                },
+                {
+                  id: 'reset',
+                  label: 'Restaurar padrão',
+                  icon: RotateCcw,
+                  active: false,
+                  onSelect: () => commitConfig(createDefaultAvatarConfig()),
+                },
+              ]}
+            />
+          </div>
+
+          {/* Desktop separate randomizer buttons */}
+          <div className="hidden md:flex items-center gap-1.5 shrink-0">
+            <AccessibleTooltip content="Aleatorizar (respeita travas)" side="bottom">
+              <button
+                type="button"
+                onClick={() => commitConfig(randomizeAvatarConfig(config, locks))}
+                aria-label="Aleatorizar personagem"
+                className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors cursor-pointer"
+              >
+                <Dices className="w-4 h-4" />
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Gerar paleta harmônica" side="bottom">
+              <button
+                type="button"
+                onClick={randomizeSmart}
+                aria-label="Aleatorizar harmônico"
+                className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-accent-text)] hover:border-[var(--cg-accent)] transition-colors cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4" />
+              </button>
+            </AccessibleTooltip>
+          </div>
+
           <AccessibleTooltip content="Salvar personagem (Ctrl+S)" side="bottom">
             <button
               type="button"
               onClick={() => void handleSave()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium transition-colors shrink-0"
+              aria-label="Salvar personagem"
+              className="inline-flex items-center justify-center gap-1.5 w-8 h-8 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium transition-colors shrink-0 cursor-pointer"
             >
               <Save className="w-3.5 h-3.5" />
-              <span>Salvar</span>
+              <span className="hidden sm:inline">Salvar</span>
             </button>
           </AccessibleTooltip>
-          {onCloseStudio && (
-            <button
-              type="button"
-              onClick={onCloseStudio}
-              className="px-2.5 py-1.5 rounded-lg border border-[var(--cg-border)] text-xs text-[var(--cg-ink-muted)] hover:text-white shrink-0"
-            >
-              Voltar à ficha
-            </button>
-          )}
         </div>
 
         {/* Enlarged Interactive Bust Preview Stage */}
-        <div className="flex-1 flex flex-col items-center justify-center p-3 sm:p-4 gap-2.5 min-h-[320px]">
+        <div className="flex-1 flex flex-col items-center justify-center p-2 sm:p-3 gap-2 min-h-[280px] lg:min-h-[360px]">
           <div
+            data-testid="char-preview-box"
             onPointerMove={handleBustPointerMove}
             onPointerUp={handleBustPointerUp}
             onPointerCancel={handleBustPointerUp}
             onPointerDown={(e) => {
               if (e.target === e.currentTarget) setActiveSculptPart(null);
             }}
-            className={`w-full max-w-[300px] sm:max-w-[380px] lg:max-w-[460px] aspect-square rounded-2xl overflow-hidden border border-[var(--cg-border)] shadow-2xl relative touch-none select-none ${
+            className={`w-full max-w-[336px] sm:max-w-[430px] lg:max-w-[520px] xl:max-w-[560px] aspect-square rounded-2xl overflow-hidden border border-[var(--cg-border)] shadow-2xl relative touch-none select-none ${
               isTransparent
                 ? 'bg-[repeating-conic-gradient(#1f2430_0%_25%,#141821_0%_50%)] bg-[length:16px_16px]'
                 : 'bg-[var(--cg-bg)]'
@@ -1028,18 +1109,65 @@ export function CharacterStudioView({
                 toolMode: sculptTool,
                 activePart: activeSculptPart,
                 hoveredPart: hoveredSculptPart,
-                soloHairLayer:
-                  tab === 'cabelo' && hairEditorSubTab !== 'cor' ? hairEditorSubTab : null,
+                soloHairLayer: tab === 'cabelo' ? hairEditorSubTab : null,
                 onHoverPart: setHoveredSculptPart,
                 onLineartPointerDown: handleLineartPointerDown,
               }}
             />
 
-            {/* Top-left fixed 3-mode vertical tool strip: Deformar (Mão), Mover, Rotacionar */}
+            {/* Mobile compact single sculpt-mode toggle (top-left) */}
+            <div className="md:hidden absolute top-2 left-2">
+              <MobileCompactToggleButton
+                testId="mobile-char-sculpt-toggle"
+                ariaLabel={`Modo de escultura (atual: ${sculptTool}) — toque para alternar, segure para listar`}
+                title={
+                  sculptTool === 'deform'
+                    ? 'Deformar'
+                    : sculptTool === 'move'
+                    ? 'Mover'
+                    : 'Rotacionar'
+                }
+                active
+                widthClass="w-8"
+                inactiveClassName="bg-black/65 border-white/15 text-white hover:bg-black/80"
+                icon={sculptTool === 'move' ? Move : sculptTool === 'rotate' ? RotateCw : Hand}
+                iconClassName="w-3.5 h-3.5"
+                onTap={() =>
+                  setSculptTool((cur) =>
+                    cur === 'deform' ? 'move' : cur === 'move' ? 'rotate' : 'deform'
+                  )
+                }
+                options={[
+                  {
+                    id: 'deform',
+                    label: 'Deformar',
+                    icon: Hand,
+                    active: sculptTool === 'deform',
+                    onSelect: () => setSculptTool('deform'),
+                  },
+                  {
+                    id: 'move',
+                    label: 'Mover',
+                    icon: Move,
+                    active: sculptTool === 'move',
+                    onSelect: () => setSculptTool('move'),
+                  },
+                  {
+                    id: 'rotate',
+                    label: 'Rotacionar',
+                    icon: RotateCw,
+                    active: sculptTool === 'rotate',
+                    onSelect: () => setSculptTool('rotate'),
+                  },
+                ]}
+              />
+            </div>
+
+            {/* Desktop top-left fixed 3-mode vertical tool strip: Deformar (Mão), Mover, Rotacionar */}
             <div
               role="toolbar"
               aria-label="Modos de edição direta no busto"
-              className="absolute top-2.5 left-2.5 flex flex-col items-center gap-1"
+              className="hidden md:flex absolute top-2.5 left-2.5 flex-col items-center gap-1"
             >
               <AccessibleTooltip
                 content="Modo deformar · Puxe cada linha para moldar (Shift espelha)"
@@ -1099,8 +1227,47 @@ export function CharacterStudioView({
               </AccessibleTooltip>
             </div>
 
-            {/* Subtle floating quick-camera controls */}
-            <div className="absolute top-2.5 right-2.5 flex items-center gap-1">
+            {/* Mobile compact view toggle (top-right) */}
+            <div className="md:hidden absolute top-2 right-2">
+              <MobileCompactToggleButton
+                testId="mobile-char-view-toggle"
+                ariaLabel="Visualização do retrato — toque para aproximar, segure para opções"
+                title={isCloseup ? 'Afastar' : 'Close-up'}
+                active={Boolean(config.flipX || isCloseup || transparentExport)}
+                activeStyle="soft"
+                widthClass="w-8"
+                inactiveClassName="bg-black/65 border-white/15 text-white hover:bg-black/80"
+                icon={isCloseup ? ZoomOut : ZoomIn}
+                iconClassName="w-3.5 h-3.5"
+                onTap={toggleCloseup}
+                options={[
+                  {
+                    id: 'closeup',
+                    label: isCloseup ? 'Voltar ao busto' : 'Close-up rosto',
+                    icon: isCloseup ? ZoomOut : ZoomIn,
+                    active: isCloseup,
+                    onSelect: toggleCloseup,
+                  },
+                  {
+                    id: 'flip',
+                    label: 'Espelhar retrato',
+                    icon: FlipHorizontal2,
+                    active: Boolean(config.flipX),
+                    onSelect: () => patch({ flipX: !config.flipX }),
+                  },
+                  {
+                    id: 'transp',
+                    label: 'Fundo transparente',
+                    icon: ImageIcon,
+                    active: transparentExport,
+                    onSelect: () => setTransparentExport((v) => !v),
+                  },
+                ]}
+              />
+            </div>
+
+            {/* Desktop floating quick-camera controls */}
+            <div className="hidden md:flex absolute top-2.5 right-2.5 items-center gap-1">
               <AccessibleTooltip content={config.flipX ? 'Desespelhar retrato' : 'Espelhar retrato'} side="bottom">
                 <button
                   type="button"
@@ -1131,60 +1298,143 @@ export function CharacterStudioView({
               </AccessibleTooltip>
             </div>
 
-            {/* Compact bottom sculpt bar */}
-            <div className="absolute bottom-2 inset-x-2 flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-[#0B0F17]/85 border border-white/10 text-[10px] text-white/85 pointer-events-auto">
-              <span className="truncate">
-                {activeZoneMeta ? (() => {
-                  const targetKey = resolveModeTargetKey(activeZoneMeta.id, sculptTool);
-                  const displayLabel =
-                    targetKey === 'head'
-                      ? 'Cabeça / Rosto'
-                      : targetKey === 'body'
-                      ? 'Corpo / Ombros'
-                      : activeZoneMeta.label;
-                  const modeHint =
-                    sculptTool === 'move'
-                      ? 'Mover posição'
-                      : sculptTool === 'rotate'
-                      ? 'Rotacionar'
-                      : 'Deformar linha';
-                  return (
-                    <>
-                      <strong className="text-white">{displayLabel}</strong>
-                      <span className="opacity-70">
-                        {targetKey === activeZoneMeta.id && activeZoneMeta.mirrorId
-                          ? shiftHeld
-                            ? ` · ${modeHint} · Espelhando par (Shift)`
-                            : ` · ${modeHint} · Shift espelha`
-                          : ` · ${modeHint}`}
-                      </span>
-                    </>
-                  );
-                })() : sculptTool === 'move' ? (
-                  'Mover · Arraste qualquer parte para reposicionar (Shift espelha)'
-                ) : sculptTool === 'rotate' ? (
-                  'Rotacionar · Arraste qualquer parte para girar (Shift espelha)'
-                ) : (
-                  'Deformar · Puxe cada linha livremente (Shift espelha)'
-                )}
-              </span>
-              {activeSculptPart && (
+            {activeSculptPart && (
+              <div className="absolute bottom-2.5 right-2.5 pointer-events-auto">
                 <AccessibleTooltip content="Resetar esta parte (Shift reseta o par)" side="top">
                   <button
                     type="button"
                     aria-label="Resetar parte"
                     onClick={(e) => resetSculptPart(activeSculptPart, e.shiftKey)}
-                    className="p-1 rounded bg-white/10 hover:bg-white/20 text-white shrink-0"
+                    className="p-1.5 rounded-lg border border-white/15 bg-black/60 hover:bg-black/80 text-white backdrop-blur-sm transition-colors cursor-pointer"
                   >
-                    <RotateCcw className="w-2.5 h-2.5" />
+                    <RotateCcw className="w-3.5 h-3.5" />
                   </button>
                 </AccessibleTooltip>
-              )}
-            </div>
+              </div>
+            )}
           </div>
 
-          {/* Single-row character note link + export strip */}
-          <div className="w-full max-w-[460px] flex items-center flex-nowrap gap-1.5">
+          {/* Mobile single-line compact utility bar: Link note + Saved toggle + Export menu + New */}
+          <div
+            data-testid="mobile-char-utility-bar"
+            className="md:hidden w-full max-w-[336px] flex items-center justify-between gap-1.5 flex-nowrap"
+          >
+            <div className="flex items-center gap-1 min-w-0">
+              {characterNotes.length > 0 && (
+                <label
+                  title={
+                    linkedNoteId
+                      ? `Ficha vinculada: ${characterNotes.find((n) => n.id === linkedNoteId)?.title || ''}`
+                      : 'Vincular à ficha de personagem'
+                  }
+                  className={`relative inline-flex items-center gap-0.5 px-2 h-9 rounded-xl border text-xs cursor-pointer shrink-0 ${
+                    linkedNoteId
+                      ? 'border-[var(--cg-accent)]/55 bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                      : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)]'
+                  }`}
+                >
+                  <Link2 className="w-3.5 h-3.5 shrink-0" />
+                  <ChevronDown className="w-3 h-3 shrink-0" />
+                  <select
+                    value={linkedNoteId}
+                    onChange={(e) => setLinkedNoteId(e.target.value)}
+                    aria-label="Vincular à ficha de personagem"
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                  >
+                    <option value="">Sem ficha</option>
+                    {characterNotes.map((n) => (
+                      <option key={n.id} value={n.id}>
+                        {n.title || 'Sem título'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setMobileSavedOpen((v) => !v)}
+                aria-expanded={mobileSavedOpen}
+                aria-label={`Personagens salvos (${avatars.length})`}
+                className={`inline-flex items-center gap-1 px-2.5 h-9 rounded-xl border text-xs font-medium transition-colors cursor-pointer shrink-0 ${
+                  mobileSavedOpen
+                    ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                    : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)]'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5 shrink-0" />
+                <span className="font-mono tabular-nums">{avatars.length}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleNewAvatar}
+                aria-label="Novo personagem"
+                title="Novo personagem"
+                className="w-9 h-9 inline-flex items-center justify-center rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+            </div>
+
+            <MobileCompactToggleButton
+              testId="mobile-char-export-toggle"
+              ariaLabel="Exportar ou importar personagem — toque para WebP, segure para todas as opções"
+              title="Exportar"
+              active={false}
+              widthClass="w-10"
+              icon={Download}
+              iconClassName="w-4 h-4"
+              onTap={() => void handleExportPng()}
+              options={[
+                {
+                  id: 'webp',
+                  label: 'Baixar WebP',
+                  icon: ImageIcon,
+                  active: false,
+                  onSelect: () => void handleExportPng(),
+                },
+                {
+                  id: 'svg',
+                  label: 'Baixar SVG',
+                  icon: FileCode2,
+                  active: false,
+                  onSelect: handleExportSvg,
+                },
+                {
+                  id: 'parts',
+                  label: 'Exportar partes',
+                  icon: Layers,
+                  active: false,
+                  onSelect: () => setPartsModalOpen(true),
+                },
+                {
+                  id: 'json-out',
+                  label: 'Exportar JSON',
+                  icon: Download,
+                  active: false,
+                  onSelect: handleExportJson,
+                },
+                {
+                  id: 'json-in',
+                  label: 'Importar JSON',
+                  icon: Upload,
+                  active: false,
+                  onSelect: () => importRef.current?.click(),
+                },
+                {
+                  id: 'copy-code',
+                  label: 'Copiar código',
+                  icon: Copy,
+                  active: false,
+                  onSelect: () => void handleCopyCode(),
+                },
+              ]}
+            />
+          </div>
+
+          {/* Desktop single-row character note link + export strip */}
+          <div className="hidden md:flex w-full max-w-[520px] xl:max-w-[560px] items-center flex-nowrap gap-1.5">
             {characterNotes.length > 0 && (
               <div className="flex-1 min-w-0 flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)]">
                 <Link2 className="w-3 h-3 text-[var(--cg-ink-muted)] shrink-0" />
@@ -1226,6 +1476,16 @@ export function CharacterStudioView({
                 <span>SVG</span>
               </button>
             </AccessibleTooltip>
+            <AccessibleTooltip content="Baixar cada parte separadamente" side="top">
+              <button
+                type="button"
+                onClick={() => setPartsModalOpen(true)}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[11px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors shrink-0"
+              >
+                <Layers className="w-3 h-3" />
+                <span>Partes</span>
+              </button>
+            </AccessibleTooltip>
             <AccessibleTooltip content="Exportar JSON" side="top">
               <button
                 type="button"
@@ -1256,21 +1516,22 @@ export function CharacterStudioView({
                 <Copy className="w-3 h-3" />
               </button>
             </AccessibleTooltip>
-            <input
-              ref={importRef}
-              type="file"
-              accept=".json,application/json"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void handleImportJson(file);
-                e.target.value = '';
-              }}
-            />
           </div>
 
-          {/* Transparent export & reset row */}
-          <div className="w-full max-w-[460px] flex items-center justify-between text-[11px] text-[var(--cg-ink-muted)]">
+          <input
+            ref={importRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void handleImportJson(file);
+              e.target.value = '';
+            }}
+          />
+
+          {/* Desktop transparent export & reset row */}
+          <div className="hidden md:flex w-full max-w-[520px] xl:max-w-[560px] items-center justify-between text-[11px] text-[var(--cg-ink-muted)]">
             <label className="inline-flex items-center gap-1.5 cursor-pointer select-none hover:text-[var(--cg-ink)]">
               <input
                 type="checkbox"
@@ -1291,8 +1552,8 @@ export function CharacterStudioView({
           </div>
         </div>
 
-        {/* Saved avatars strip */}
-        <div className="px-4 py-2.5 border-t border-[var(--cg-border)] bg-[var(--cg-surface)]">
+        {/* Saved avatars strip (always shown on md+, collapsible on mobile via utility bar) */}
+        <div className={`${mobileSavedOpen ? 'block' : 'hidden'} md:block px-3.5 sm:px-4 py-2 sm:py-2.5 border-t border-[var(--cg-border)] bg-[var(--cg-surface)]`}>
           <div className="flex items-center justify-between mb-2">
             <span className="text-[11px] font-medium text-[var(--cg-ink-muted)]">
               Salvos ({avatars.length})
@@ -1359,12 +1620,17 @@ export function CharacterStudioView({
 
       {/* Right: Studio Controls */}
       <div className="flex-1 flex flex-col min-w-0 min-h-[420px] lg:min-h-0 lg:overflow-hidden">
-        {/* Compact Category Tab Bar */}
-        <div className="px-3.5 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-start justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1 min-w-0" role="tablist" aria-label="Categorias do personagem">
+        {/* Compact Single-Line Category Tab Bar (fits all 9 icons on 1 row on mobile) */}
+        <div className="px-2 sm:px-3.5 py-1.5 sm:py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2">
+          <div
+            data-testid="char-category-tablist"
+            className="flex flex-nowrap items-center justify-between sm:justify-start gap-0.5 sm:gap-1 min-w-0 w-full sm:w-auto overflow-x-auto no-scrollbar"
+            role="tablist"
+            aria-label="Categorias do personagem"
+          >
             {TABS.map((t) => {
               const active = tab === t.id;
-              const isLocked = t.id !== 'presets' && Boolean(locks[t.id]);
+              const isLocked = Boolean(locks[t.id]);
               return (
                 <AccessibleTooltip key={t.id} content={t.label} side="bottom">
                   <button
@@ -1374,11 +1640,11 @@ export function CharacterStudioView({
                     aria-label={t.label}
                     onClick={() => {
                       setTab(t.id);
-                      if (t.id === 'cabelo' && hairEditorSubTab !== 'cor') {
+                      if (t.id === 'cabelo') {
                         setActiveSculptPart(isHairLayerEquipped(hairEditorSubTab) ? hairEditorSubTab : null);
                       }
                     }}
-                    className={`relative w-8 h-8 inline-flex items-center justify-center rounded-lg transition-colors ${
+                    className={`relative w-8 h-8 inline-flex items-center justify-center rounded-lg transition-colors shrink-0 cursor-pointer ${
                       active
                         ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/45'
                         : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] border border-transparent'
@@ -1393,156 +1659,9 @@ export function CharacterStudioView({
               );
             })}
           </div>
-          <span className="hidden xl:inline pt-1 text-[11px] text-[var(--cg-ink-muted)] shrink-0 tabular-nums">
+          <span className="hidden xl:inline text-[11px] text-[var(--cg-ink-muted)] shrink-0 tabular-nums">
             {totalOptions} peças
           </span>
-        </div>
-
-        {/* Quick Color Strip (Skin, Hair, Eyes, Outfit Primary/Secondary) + Roda de Cor + Cohesive Randomizer */}
-        <div className="px-3.5 py-1.5 border-b border-[var(--cg-border)]/70 bg-[var(--cg-surface)]/55 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  {
-                    id: 'pele' as const,
-                    label: 'Pele',
-                    value: config.skinColor,
-                  },
-                  {
-                    id: 'cabelo' as const,
-                    label: 'Cabelo',
-                    value: config.hairColor,
-                  },
-                  {
-                    id: 'olhos' as const,
-                    label: 'Olhos',
-                    value: config.eyeColorLeft,
-                  },
-                  {
-                    id: 'roupa1' as const,
-                    label: 'Roupa 1',
-                    value: config.outfitColor,
-                  },
-                  {
-                    id: 'roupa2' as const,
-                    label: 'Roupa 2',
-                    value: config.outfitAccent,
-                  },
-                ]
-              ).map((swatch) => {
-                const wheelActive = quickWheelTarget === swatch.id;
-                return (
-                  <button
-                    key={swatch.id}
-                    type="button"
-                    onClick={() => setQuickWheelTarget((prev) => (prev === swatch.id ? null : swatch.id))}
-                    aria-pressed={wheelActive}
-                    className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[10px] transition-colors cursor-pointer ${
-                      wheelActive
-                        ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-semibold'
-                        : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                    }`}
-                    title={`Abrir Roda de Cor para ${swatch.label}`}
-                  >
-                    <span
-                      className="w-3.5 h-3.5 rounded-full border border-white/25 shrink-0"
-                      style={{ backgroundColor: swatch.value }}
-                    />
-                    <span>{swatch.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              {tab !== 'presets' && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => toggleLock(tab)}
-                    title={locks[tab] ? 'Destravar aba' : 'Travar aba ao sortear'}
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] transition-colors ${
-                      locks[tab]
-                        ? 'border-[var(--cg-accent)]/50 bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                        : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                    }`}
-                  >
-                    {locks[tab] ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
-                    <span className="hidden sm:inline">{locks[tab] ? 'Travado' : 'Travar'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => commitConfig(randomizeAvatarConfig(config, {}, tab))}
-                    title="Sortear apenas esta aba"
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[11px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors"
-                  >
-                    <Dices className="w-3 h-3" />
-                    <span className="hidden sm:inline">Aba</span>
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                onClick={randomizeSmart}
-                title="Gerar personagem aleatório esteticamente harmônico (respeita travas)"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-[11px] font-medium transition-colors"
-              >
-                <Sparkles className="w-3 h-3" />
-                <span>Harmônico</span>
-              </button>
-            </div>
-          </div>
-
-          {quickWheelTarget && (
-            <div className="pt-1">
-              <ColorWheelPicker
-                label={
-                  quickWheelTarget === 'pele'
-                    ? 'Roda de Cor — Pele'
-                    : quickWheelTarget === 'cabelo'
-                      ? 'Roda de Cor — Cabelo'
-                      : quickWheelTarget === 'olhos'
-                        ? 'Roda de Cor — Olhos'
-                        : quickWheelTarget === 'roupa1'
-                          ? 'Roda de Cor — Roupa 1'
-                          : 'Roda de Cor — Roupa 2'
-                }
-                value={
-                  quickWheelTarget === 'pele'
-                    ? config.skinColor
-                    : quickWheelTarget === 'cabelo'
-                      ? config.hairColor
-                      : quickWheelTarget === 'olhos'
-                        ? config.eyeColorLeft
-                        : quickWheelTarget === 'roupa1'
-                          ? config.outfitColor
-                          : config.outfitAccent
-                }
-                onChange={(v) => {
-                  if (quickWheelTarget === 'pele') {
-                    patch({ skinColor: v, skinShadeColor: '' });
-                  } else if (quickWheelTarget === 'cabelo') {
-                    patch({
-                      hairColor: v,
-                      eyebrowColor: config.eyebrowColor === config.hairColor ? v : config.eyebrowColor,
-                      facialHairColor:
-                        config.facialHairColor === config.hairColor ? v : config.facialHairColor,
-                    });
-                  } else if (quickWheelTarget === 'olhos') {
-                    patch({
-                      eyeColorLeft: v,
-                      ...(config.heterochromia ? {} : { eyeColorRight: v }),
-                    });
-                  } else if (quickWheelTarget === 'roupa1') {
-                    patch({ outfitColor: v });
-                  } else {
-                    patch({ outfitAccent: v });
-                  }
-                }}
-              />
-            </div>
-          )}
         </div>
 
         {/* Scrollable options area */}
@@ -1552,7 +1671,7 @@ export function CharacterStudioView({
               <section className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <SliderField
                   label="Espessura da linha"
-                  value={config.outlineWidth ?? 1.6}
+                  value={config.outlineWidth ?? 2.2}
                   min={0}
                   max={4.0}
                   step={0.1}
@@ -1561,7 +1680,7 @@ export function CharacterStudioView({
                 />
                 <SliderField
                   label="Intensidade das sombras"
-                  value={config.shadowIntensity ?? 0.45}
+                  value={config.shadowIntensity ?? 0.42}
                   min={0}
                   max={1}
                   step={0.02}
@@ -1591,20 +1710,32 @@ export function CharacterStudioView({
                 onToggleHidden={() => toggleHidePart('ears')}
               />
 
-              <section className="space-y-2">
+              <section data-testid="char-section-skin" className="space-y-2">
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs font-medium text-[var(--cg-ink-muted)]">Tom de pele</h3>
-                  <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--cg-ink-muted)] cursor-pointer">
-                    <span>Personalizar</span>
-                    <input
-                      type="color"
-                      value={config.skinColor}
-                      onChange={(e) => patch({ skinColor: e.target.value, skinShadeColor: '' })}
-                      className="w-5 h-5 rounded border border-[var(--cg-border)] bg-transparent cursor-pointer"
-                    />
-                  </label>
+                  <ColorTriggerChip
+                    label="Personalizar"
+                    value={config.skinColor}
+                    open={openInlinePicker === 'skin'}
+                    onClick={() => toggleInlinePicker('skin')}
+                  />
                 </div>
-                <div className="grid grid-cols-10 gap-1.5">
+                {openInlinePicker === 'skin' && (
+                  <div
+                    data-testid="char-triangle-skin"
+                    className="p-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/80"
+                  >
+                    <ChromaticTrianglePicker
+                      color={config.skinColor}
+                      onChange={(v) => patch({ skinColor: v, skinShadeColor: '' })}
+                      size={168}
+                      swatches={[]}
+                      compact
+                      hideNativePicker
+                    />
+                  </div>
+                )}
+                <div className="grid grid-cols-7 sm:grid-cols-10 gap-1.5">
                   {SKIN_PALETTE.map((tone) => {
                     const selected = config.skinColor.toLowerCase() === tone.skin.toLowerCase();
                     return (
@@ -1613,10 +1744,10 @@ export function CharacterStudioView({
                           type="button"
                           onClick={() => patch({ skinColor: tone.skin, skinShadeColor: tone.shade })}
                           aria-label={`Tom de pele ${tone.label}`}
-                          className={`relative aspect-square w-full rounded-md border overflow-hidden transition-transform ${
+                          className={`relative aspect-square w-full rounded-md border overflow-hidden transition-colors cursor-pointer bg-[#0B0D11] ${
                             selected
-                              ? 'border-[var(--cg-accent)] scale-105 ring-2 ring-[var(--cg-accent)]/40'
-                              : 'border-[var(--cg-border)] hover:scale-105'
+                              ? 'border-red-600 ring-1 ring-red-600'
+                              : 'border-[#1F242D] hover:border-[#3A4252]'
                           }`}
                         >
                           <svg viewBox="0 0 24 24" className="w-full h-full block">
@@ -1633,10 +1764,7 @@ export function CharacterStudioView({
                 </div>
               </section>
 
-              <section className="p-3 rounded-xl bg-[var(--cg-surface)]/70 border border-[var(--cg-border)] flex items-center justify-between gap-2">
-                <div className="text-[11px] text-[var(--cg-ink-muted)] leading-snug">
-                  <span className="font-medium text-[var(--cg-ink)]">Escultura na lineart:</span> puxe cada linha livremente sem limites (segure <kbd className="px-1 py-0.5 rounded bg-white/10 text-[10px]">Shift</kbd> para espelhar na parte equivalente).
-                </div>
+              <div className="flex justify-end">
                 <button
                   type="button"
                   onClick={() =>
@@ -1652,12 +1780,12 @@ export function CharacterStudioView({
                       sculptOffsets: {},
                     })
                   }
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--cg-border)] text-[11px] text-[var(--cg-ink-muted)] hover:text-white shrink-0"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--cg-border)] text-[11px] text-[var(--cg-ink-muted)] hover:text-white transition-colors"
                 >
                   <RotateCcw className="w-3 h-3" />
-                  <span>Resetar</span>
+                  <span>Resetar proporções</span>
                 </button>
-              </section>
+              </div>
 
               <section className="grid grid-cols-1 gap-3.5">
                 <SliderField
@@ -1671,35 +1799,56 @@ export function CharacterStudioView({
                 />
               </section>
 
-              <div className="flex flex-wrap items-center gap-4 pt-1">
-                <ColorInline
-                  label="Cor do rubor"
-                  value={config.blushColor}
-                  onChange={(v) => patch({ blushColor: v })}
-                />
-                <ColorInline
-                  label="Cor do contorno"
-                  value={config.outlineColor}
-                  onChange={(v) => patch({ outlineColor: v })}
-                />
+              <div className="space-y-2 pt-1">
+                <div className="flex flex-wrap items-center gap-3">
+                  <ColorTriggerChip
+                    label="Cor do rubor"
+                    value={config.blushColor}
+                    open={openInlinePicker === 'blush'}
+                    onClick={() => toggleInlinePicker('blush')}
+                  />
+                  <ColorTriggerChip
+                    label="Cor do contorno"
+                    value={config.outlineColor}
+                    open={openInlinePicker === 'outline'}
+                    onClick={() => toggleInlinePicker('outline')}
+                  />
+                </div>
+                {openInlinePicker === 'blush' && (
+                  <div className="p-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/80">
+                    <ChromaticTrianglePicker
+                      color={config.blushColor}
+                      onChange={(v) => patch({ blushColor: v })}
+                      size={168}
+                      swatches={[]}
+                      compact
+                      hideNativePicker
+                    />
+                  </div>
+                )}
+                {openInlinePicker === 'outline' && (
+                  <div className="p-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/80">
+                    <ChromaticTrianglePicker
+                      color={config.outlineColor}
+                      onChange={(v) => patch({ outlineColor: v })}
+                      size={168}
+                      swatches={[]}
+                      compact
+                      hideNativePicker
+                    />
+                  </div>
+                )}
               </div>
             </>
           )}
 
           {tab === 'cabelo' && (() => {
-            const activeHairLayer = hairEditorSubTab === 'cor' ? null : hairEditorSubTab;
-            const activeHairLayerMeta = activeHairLayer
-              ? HAIR_LAYER_TABS.find((l) => l.id === activeHairLayer) || null
-              : null;
-            const activeHairLayerEquipped = activeHairLayer
-              ? isHairLayerEquipped(activeHairLayer)
-              : false;
-            const activeLayerTf = activeHairLayerMeta
-              ? config.layerTransforms?.[activeHairLayerMeta.layerKey]
-              : undefined;
-            const activeHairSculpt = activeHairLayer
-              ? config.sculptOffsets?.[activeHairLayer]
-              : undefined;
+            const activeHairLayer = hairEditorSubTab;
+            const activeHairLayerMeta =
+              HAIR_LAYER_TABS.find((l) => l.id === activeHairLayer) || HAIR_LAYER_TABS[0];
+            const activeHairLayerEquipped = isHairLayerEquipped(activeHairLayer);
+            const activeLayerTf = config.layerTransforms?.[activeHairLayerMeta.layerKey];
+            const activeHairSculpt = config.sculptOffsets?.[activeHairLayer];
             const activeLayerHasEdits = Boolean(
               (activeHairSculpt &&
                 ((activeHairSculpt.dx ?? 0) !== 0 ||
@@ -1731,11 +1880,12 @@ export function CharacterStudioView({
 
             return (
               <>
-                {/* One-layer-at-a-time Hair Layer Selector */}
+                {/* 4 Hair Layer Tabs (Cor tab removed & distributed across layers) */}
                 <div
                   role="tablist"
                   aria-label="Camadas do cabelo"
-                  className="grid grid-cols-5 gap-1 p-1 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/70"
+                  data-testid="char-hair-layer-tabs"
+                  className="grid grid-cols-4 gap-1 p-1 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/70"
                 >
                   {HAIR_LAYER_TABS.map((layer) => {
                     const active = hairEditorSubTab === layer.id;
@@ -1748,7 +1898,7 @@ export function CharacterStudioView({
                         role="tab"
                         aria-selected={active}
                         onClick={() => selectHairSubTab(layer.id)}
-                        className={`inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-[11px] font-medium transition-colors ${
+                        className={`inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
                           active
                             ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/45'
                             : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] border border-transparent'
@@ -1767,128 +1917,45 @@ export function CharacterStudioView({
                       </button>
                     );
                   })}
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={hairEditorSubTab === 'cor'}
-                    onClick={() => selectHairSubTab('cor')}
-                    className={`inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-[11px] font-medium transition-colors ${
-                      hairEditorSubTab === 'cor'
-                        ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/45'
-                        : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] border border-transparent'
-                    }`}
-                  >
-                    <span
-                      className="w-2.5 h-2.5 rounded-full border border-white/25 shrink-0"
-                      style={{ backgroundColor: config.hairColor }}
-                    />
-                    <span className="truncate">Cor</span>
-                  </button>
                 </div>
 
                 {/* Focused layer quick bar */}
-                {activeHairLayer && activeHairLayerMeta && (
-                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/45">
-                    <span className="text-[11px] text-[var(--cg-ink-muted)] truncate">
-                      {activeHairLayerEquipped
-                        ? `Editando somente ${activeHairLayerMeta.label} no busto`
-                        : `Escolha um estilo de ${activeHairLayerMeta.label.toLowerCase()} abaixo`}
-                    </span>
-                    {activeHairLayerEquipped && (
-                      <div className="flex items-center gap-2 shrink-0">
-                        <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--cg-ink-muted)] cursor-pointer select-none">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(activeLayerTf?.mirror)}
-                            onChange={(e) =>
-                              patchLayerTransform(activeHairLayerMeta.layerKey, {
-                                mirror: e.target.checked,
-                              })
-                            }
-                            className="accent-[var(--cg-accent)]"
-                          />
-                          <span>Espelhar</span>
-                        </label>
-                        {activeLayerHasEdits && (
-                          <button
-                            type="button"
-                            onClick={() => resetSculptPart(activeHairLayer, false)}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-[var(--cg-border)] text-[10px] text-[var(--cg-ink-muted)] hover:text-white"
-                          >
-                            <RotateCcw className="w-2.5 h-2.5" />
-                            <span>Zerar</span>
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/45">
+                  <span className="text-[11px] text-[var(--cg-ink-muted)] truncate">
+                    {activeHairLayerEquipped
+                      ? `Editando somente ${activeHairLayerMeta.label} no busto`
+                      : `Escolha um estilo de ${activeHairLayerMeta.label.toLowerCase()} abaixo`}
+                  </span>
+                  {activeHairLayerEquipped && (
+                    <div className="flex items-center gap-2 shrink-0">
+                      <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--cg-ink-muted)] cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(activeLayerTf?.mirror)}
+                          onChange={(e) =>
+                            patchLayerTransform(activeHairLayerMeta.layerKey, {
+                              mirror: e.target.checked,
+                            })
+                          }
+                          className="accent-[var(--cg-accent)]"
+                        />
+                        <span>Espelhar</span>
+                      </label>
+                      {activeLayerHasEdits && (
+                        <button
+                          type="button"
+                          onClick={() => resetSculptPart(activeHairLayer, false)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-[var(--cg-border)] text-[10px] text-[var(--cg-ink-muted)] hover:text-white"
+                        >
+                          <RotateCcw className="w-2.5 h-2.5" />
+                          <span>Zerar</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
 
                 {hairEditorSubTab === 'hair_back' && (
-                  <HairOrganizedPicker
-                    title="Traseiro (Volume & Comprimento)"
-                    options={AVATAR_HAIR_BACK}
-                    value={config.hairBack}
-                    onChange={(v) => applyHairOption('hair_back', v, { hairBack: v })}
-                    thumbKind="hairBack"
-                    previewColors={previewColors}
-                    typeFilter={hairTypeFilter}
-                    onTypeFilterChange={setHairTypeFilter}
-                    lengthFilter={hairLengthFilter}
-                    onLengthFilterChange={setHairLengthFilter}
-                    isHidden={isPartHidden('hair_back')}
-                    onToggleHidden={() => toggleHidePart('hair_back')}
-                  />
-                )}
-
-                {hairEditorSubTab === 'hair_side' && (
-                  <HairOrganizedPicker
-                    title="Mechas Laterais"
-                    options={AVATAR_HAIR_SIDE}
-                    value={config.hairSide}
-                    onChange={(v) => applyHairOption('hair_side', v, { hairSide: v })}
-                    typeFilter={hairTypeFilter}
-                    onTypeFilterChange={setHairTypeFilter}
-                    lengthFilter={hairLengthFilter}
-                    onLengthFilterChange={setHairLengthFilter}
-                    isHidden={isPartHidden('hair_side')}
-                    onToggleHidden={() => toggleHidePart('hair_side')}
-                  />
-                )}
-
-                {hairEditorSubTab === 'hair_front' && (
-                  <HairOrganizedPicker
-                    title="Franja Frontal"
-                    options={AVATAR_HAIR_FRONT}
-                    value={config.hairFront}
-                    onChange={(v) => applyHairOption('hair_front', v, { hairFront: v })}
-                    thumbKind="hairFront"
-                    previewColors={previewColors}
-                    typeFilter={hairTypeFilter}
-                    onTypeFilterChange={setHairTypeFilter}
-                    lengthFilter={hairLengthFilter}
-                    onLengthFilterChange={setHairLengthFilter}
-                    isHidden={isPartHidden('hair_front')}
-                    onToggleHidden={() => toggleHidePart('hair_front')}
-                  />
-                )}
-
-                {hairEditorSubTab === 'hair_top' && (
-                  <HairOrganizedPicker
-                    title="Topo / Coques / Puffs / Ahoge"
-                    options={AVATAR_HAIR_AHOGE}
-                    value={config.hairTop || config.hairAhoge}
-                    onChange={(v) => applyHairOption('hair_top', v, { hairTop: v, hairAhoge: v })}
-                    typeFilter={hairTypeFilter}
-                    onTypeFilterChange={setHairTypeFilter}
-                    lengthFilter={hairLengthFilter}
-                    onLengthFilterChange={setHairLengthFilter}
-                    isHidden={isPartHidden('hair_top')}
-                    onToggleHidden={() => toggleHidePart('hair_top')}
-                  />
-                )}
-
-                {hairEditorSubTab === 'cor' && (
                   <>
                     <ColorPaletteSection
                       title="Cor Base do Cabelo"
@@ -1904,32 +1971,110 @@ export function CharacterStudioView({
                         })
                       }
                     />
+                    <SliderField
+                      label="Altura geral do cabelo"
+                      value={config.hairOffsetY}
+                      min={-12}
+                      max={12}
+                      step={1}
+                      onChange={(v) => patch({ hairOffsetY: v })}
+                    />
+                    <HairOrganizedPicker
+                      title="Traseiro (Volume & Comprimento)"
+                      options={AVATAR_HAIR_BACK}
+                      value={config.hairBack}
+                      onChange={(v) => applyHairOption('hair_back', v, { hairBack: v })}
+                      thumbKind="hairBack"
+                      previewColors={previewColors}
+                      typeFilter={hairTypeFilter}
+                      onTypeFilterChange={setHairTypeFilter}
+                      lengthFilter={hairLengthFilter}
+                      onLengthFilterChange={setHairLengthFilter}
+                      isHidden={isPartHidden('hair_back')}
+                      onToggleHidden={() => toggleHidePart('hair_back')}
+                    />
+                  </>
+                )}
 
-                    {/* Dual Hair Coloring Engine */}
-                    <section className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/50 p-3 space-y-3">
+                {hairEditorSubTab === 'hair_side' && (
+                  <>
+                    <OptionSection
+                      title="Mecha extra / grisalho"
+                      options={AVATAR_HAIR_STREAKS}
+                      value={config.hairStreak || 'nenhum'}
+                      onChange={(v) => patchAndUnhide('hair_streak', { hairStreak: v })}
+                      isHidden={isPartHidden('hair_streak')}
+                      onToggleHidden={() => toggleHidePart('hair_streak')}
+                      colorPicker={
+                        config.hairStreak && config.hairStreak !== 'nenhum'
+                          ? {
+                              label: 'Cor da mecha',
+                              value:
+                                config.hairStreakColor ||
+                                config.hairSecondaryColor ||
+                                config.hairTipColor,
+                              onChange: (v) => patch({ hairStreakColor: v }),
+                            }
+                          : undefined
+                      }
+                    />
+                    <HairOrganizedPicker
+                      title="Mechas Laterais"
+                      options={AVATAR_HAIR_SIDE}
+                      value={config.hairSide}
+                      onChange={(v) => applyHairOption('hair_side', v, { hairSide: v })}
+                      thumbKind="hairSide"
+                      previewColors={previewColors}
+                      typeFilter={hairTypeFilter}
+                      onTypeFilterChange={setHairTypeFilter}
+                      lengthFilter={hairLengthFilter}
+                      onLengthFilterChange={setHairLengthFilter}
+                      isHidden={isPartHidden('hair_side')}
+                      onToggleHidden={() => toggleHidePart('hair_side')}
+                    />
+                  </>
+                )}
+
+                {hairEditorSubTab === 'hair_front' && (
+                  <>
+                    {/* Dual Hair Coloring & Painting distributed to Franja */}
+                    <section className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/50 p-3 space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-medium text-[var(--cg-ink)]">
                           Coloração Dupla &amp; Pintura
                         </span>
-                        <ColorInline
+                        <ColorTriggerChip
                           label="Cor Secundária"
                           value={config.hairSecondaryColor || config.hairTipColor || '#5ca9d6'}
-                          onChange={(v) =>
-                            patch({
-                              hairSecondaryColor: v,
-                              hairTipColor: v,
-                              hairStreakColor: v,
-                              hairColorMode:
-                                (config.hairColorMode || 'solido') === 'solido'
-                                  ? 'ombre'
-                                  : config.hairColorMode,
-                              hairUseGradient:
-                                (config.hairColorMode || 'solido') === 'solido' ||
-                                config.hairColorMode === 'ombre',
-                            })
-                          }
+                          open={openInlinePicker === 'hair_secondary'}
+                          onClick={() => toggleInlinePicker('hair_secondary')}
                         />
                       </div>
+                      {openInlinePicker === 'hair_secondary' && (
+                        <div className="p-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/80">
+                          <ChromaticTrianglePicker
+                            color={config.hairSecondaryColor || config.hairTipColor || '#5ca9d6'}
+                            onChange={(v) =>
+                              patch({
+                                hairSecondaryColor: v,
+                                hairTipColor: v,
+                                hairStreakColor: v,
+                                hairColorMode:
+                                  (config.hairColorMode || 'solido') === 'solido'
+                                    ? 'ombre'
+                                    : config.hairColorMode,
+                                hairUseGradient:
+                                  (config.hairColorMode || 'solido') === 'solido' ||
+                                  config.hairColorMode === 'ombre',
+                              })
+                            }
+                            size={168}
+                            swatches={[]}
+                            compact
+                            hideNativePicker
+                          />
+                        </div>
+                      )}
                       <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
                         {AVATAR_HAIR_COLOR_MODES.map((m) => {
                           const active =
@@ -1945,7 +2090,7 @@ export function CharacterStudioView({
                                   hairUseGradient: m.id === 'ombre',
                                 })
                               }
-                              className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium truncate transition-colors ${
+                              className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium truncate transition-colors cursor-pointer ${
                                 active
                                   ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
                                   : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-ink-muted)]'
@@ -1956,47 +2101,48 @@ export function CharacterStudioView({
                           );
                         })}
                       </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                        <SliderField
-                          label="Brilho do cabelo"
-                          value={config.hairShine ?? 0.65}
-                          min={0}
-                          max={1}
-                          step={0.05}
-                          format={(v) => `${Math.round(v * 100)}%`}
-                          onChange={(v) => patch({ hairShine: v })}
-                        />
-                        <SliderField
-                          label="Altura geral do cabelo"
-                          value={config.hairOffsetY}
-                          min={-12}
-                          max={12}
-                          step={1}
-                          onChange={(v) => patch({ hairOffsetY: v })}
-                        />
-                      </div>
                     </section>
+                    <HairOrganizedPicker
+                      title="Franja Frontal"
+                      options={AVATAR_HAIR_FRONT}
+                      value={config.hairFront}
+                      onChange={(v) => applyHairOption('hair_front', v, { hairFront: v })}
+                      thumbKind="hairFront"
+                      previewColors={previewColors}
+                      typeFilter={hairTypeFilter}
+                      onTypeFilterChange={setHairTypeFilter}
+                      lengthFilter={hairLengthFilter}
+                      onLengthFilterChange={setHairLengthFilter}
+                      isHidden={isPartHidden('hair_front')}
+                      onToggleHidden={() => toggleHidePart('hair_front')}
+                    />
+                  </>
+                )}
 
-                    <OptionSection
-                      title="Mecha extra / grisalho"
-                      options={AVATAR_HAIR_STREAKS}
-                      value={config.hairStreak || 'nenhum'}
-                      onChange={(v) => patchAndUnhide('hair_streak', { hairStreak: v })}
-                      isHidden={isPartHidden('hair_streak')}
-                      onToggleHidden={() => toggleHidePart('hair_streak')}
-                      rightSlot={
-                        config.hairStreak && config.hairStreak !== 'nenhum' ? (
-                          <ColorInline
-                            label="Cor"
-                            value={
-                              config.hairStreakColor ||
-                              config.hairSecondaryColor ||
-                              config.hairTipColor
-                            }
-                            onChange={(v) => patch({ hairStreakColor: v })}
-                          />
-                        ) : undefined
-                      }
+                {hairEditorSubTab === 'hair_top' && (
+                  <>
+                    <SliderField
+                      label="Brilho do cabelo"
+                      value={config.hairShine ?? 0}
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      format={(v) => `${Math.round(v * 100)}%`}
+                      onChange={(v) => patch({ hairShine: v })}
+                    />
+                    <HairOrganizedPicker
+                      title="Topo / Coques / Puffs / Ahoge"
+                      options={AVATAR_HAIR_AHOGE}
+                      value={config.hairTop || config.hairAhoge}
+                      onChange={(v) => applyHairOption('hair_top', v, { hairTop: v, hairAhoge: v })}
+                      thumbKind="hairAhoge"
+                      previewColors={previewColors}
+                      typeFilter={hairTypeFilter}
+                      onTypeFilterChange={setHairTypeFilter}
+                      lengthFilter={hairLengthFilter}
+                      onLengthFilterChange={setHairLengthFilter}
+                      isHidden={isPartHidden('hair_top')}
+                      onToggleHidden={() => toggleHidePart('hair_top')}
                     />
                   </>
                 )}
@@ -2023,14 +2169,14 @@ export function CharacterStudioView({
                 onChange={(v) => patchAndUnhide('hybrid_horns', { hybridHorns: v })}
                 isHidden={isPartHidden('hybrid_horns')}
                 onToggleHidden={() => toggleHidePart('hybrid_horns')}
-                rightSlot={
-                  config.hybridHorns && config.hybridHorns !== 'nenhum' ? (
-                    <ColorInline
-                      label="Cor"
-                      value={config.hybridHornsColor || '#d4ad55'}
-                      onChange={(v) => patch({ hybridHornsColor: v })}
-                    />
-                  ) : undefined
+                colorPicker={
+                  config.hybridHorns && config.hybridHorns !== 'nenhum'
+                    ? {
+                        label: 'Cor',
+                        value: config.hybridHornsColor || '#d4ad55',
+                        onChange: (v) => patch({ hybridHornsColor: v }),
+                      }
+                    : undefined
                 }
               />
               <OptionSection
@@ -2040,14 +2186,14 @@ export function CharacterStudioView({
                 onChange={(v) => patchAndUnhide('hybrid_wings', { hybridWings: v })}
                 isHidden={isPartHidden('hybrid_wings')}
                 onToggleHidden={() => toggleHidePart('hybrid_wings')}
-                rightSlot={
-                  config.hybridWings && config.hybridWings !== 'nenhum' ? (
-                    <ColorInline
-                      label="Cor"
-                      value={config.hybridWingsColor || '#f0ede6'}
-                      onChange={(v) => patch({ hybridWingsColor: v })}
-                    />
-                  ) : undefined
+                colorPicker={
+                  config.hybridWings && config.hybridWings !== 'nenhum'
+                    ? {
+                        label: 'Cor',
+                        value: config.hybridWingsColor || '#f0ede6',
+                        onChange: (v) => patch({ hybridWingsColor: v }),
+                      }
+                    : undefined
                 }
               />
               <OptionSection
@@ -2057,14 +2203,14 @@ export function CharacterStudioView({
                 onChange={(v) => patchAndUnhide('hybrid_marks', { hybridMark: v })}
                 isHidden={isPartHidden('hybrid_marks')}
                 onToggleHidden={() => toggleHidePart('hybrid_marks')}
-                rightSlot={
-                  config.hybridMark && config.hybridMark !== 'nenhum' ? (
-                    <ColorInline
-                      label="Cor"
-                      value={config.hybridMarkColor || '#7dd3fc'}
-                      onChange={(v) => patch({ hybridMarkColor: v })}
-                    />
-                  ) : undefined
+                colorPicker={
+                  config.hybridMark && config.hybridMark !== 'nenhum'
+                    ? {
+                        label: 'Cor',
+                        value: config.hybridMarkColor || '#7dd3fc',
+                        onChange: (v) => patch({ hybridMarkColor: v }),
+                      }
+                    : undefined
                 }
               />
               <OptionSection
@@ -2085,12 +2231,25 @@ export function CharacterStudioView({
                   <h3 className="text-xs font-medium text-[var(--cg-ink-muted)]">
                     Tons de Pele Fantásticos
                   </h3>
-                  <ColorInline
+                  <ColorTriggerChip
                     label="Personalizar"
                     value={config.skinColor}
-                    onChange={(v) => patch({ skinColor: v, skinShadeColor: '' })}
+                    open={openInlinePicker === 'skin_fantasy'}
+                    onClick={() => toggleInlinePicker('skin_fantasy')}
                   />
                 </div>
+                {openInlinePicker === 'skin_fantasy' && (
+                  <div className="p-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/80">
+                    <ChromaticTrianglePicker
+                      color={config.skinColor}
+                      onChange={(v) => patch({ skinColor: v, skinShadeColor: '' })}
+                      size={168}
+                      swatches={[]}
+                      compact
+                      hideNativePicker
+                    />
+                  </div>
+                )}
                 <div className="grid grid-cols-6 sm:grid-cols-12 gap-1.5">
                   {SKIN_PALETTE.filter((t) => t.fantasy).map((tone) => {
                     const selected = config.skinColor.toLowerCase() === tone.skin.toLowerCase();
@@ -2166,6 +2325,8 @@ export function CharacterStudioView({
                 options={AVATAR_PUPILS}
                 value={config.pupil}
                 onChange={(v) => patch({ pupil: v })}
+                thumbKind="pupil"
+                previewColors={previewColors}
               />
 
               <ColorPaletteSection
@@ -2240,13 +2401,11 @@ export function CharacterStudioView({
                 previewColors={previewColors}
                 isHidden={isPartHidden('eyebrows')}
                 onToggleHidden={() => toggleHidePart('eyebrows')}
-                rightSlot={
-                  <ColorInline
-                    label="Cor"
-                    value={config.eyebrowColor}
-                    onChange={(v) => patch({ eyebrowColor: v })}
-                  />
-                }
+                colorPicker={{
+                  label: 'Cor',
+                  value: config.eyebrowColor,
+                  onChange: (v) => patch({ eyebrowColor: v }),
+                }}
               />
               <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <SliderField
@@ -2352,10 +2511,10 @@ export function CharacterStudioView({
                 />
                 <SliderField
                   label="Intensidade lábios"
-                  value={config.lipIntensity ?? 0.5}
+                  value={config.lipIntensity ?? 0.08}
                   min={0}
                   max={1}
-                  step={0.05}
+                  step={0.04}
                   format={(v) => `${Math.round(v * 100)}%`}
                   onChange={(v) => patch({ lipIntensity: v })}
                 />
@@ -2372,14 +2531,14 @@ export function CharacterStudioView({
                 onChange={(v) => patchAndUnhide('facial_hair', { facialHair: v })}
                 isHidden={isPartHidden('facial_hair')}
                 onToggleHidden={() => toggleHidePart('facial_hair')}
-                rightSlot={
-                  config.facialHair && config.facialHair !== 'nenhum' ? (
-                    <ColorInline
-                      label="Cor"
-                      value={config.facialHairColor || config.hairColor}
-                      onChange={(v) => patch({ facialHairColor: v })}
-                    />
-                  ) : undefined
+                colorPicker={
+                  config.facialHair && config.facialHair !== 'nenhum'
+                    ? {
+                        label: 'Cor',
+                        value: config.facialHairColor || config.hairColor,
+                        onChange: (v) => patch({ facialHairColor: v }),
+                      }
+                    : undefined
                 }
               />
 
@@ -2390,14 +2549,14 @@ export function CharacterStudioView({
                 onChange={(v) => patchAndUnhide('makeup', { makeup: v })}
                 isHidden={isPartHidden('makeup')}
                 onToggleHidden={() => toggleHidePart('makeup')}
-                rightSlot={
-                  config.makeup && config.makeup !== 'nenhum' ? (
-                    <ColorInline
-                      label="Cor"
-                      value={config.makeupColor || '#241b24'}
-                      onChange={(v) => patch({ makeupColor: v })}
-                    />
-                  ) : undefined
+                colorPicker={
+                  config.makeup && config.makeup !== 'nenhum'
+                    ? {
+                        label: 'Cor',
+                        value: config.makeupColor || '#241b24',
+                        onChange: (v) => patch({ makeupColor: v }),
+                      }
+                    : undefined
                 }
               />
               {config.makeup && config.makeup !== 'nenhum' && (
@@ -2419,32 +2578,34 @@ export function CharacterStudioView({
                 onChange={(v) => patchAndUnhide('face_mark', { faceMark: v })}
                 isHidden={isPartHidden('face_mark')}
                 onToggleHidden={() => toggleHidePart('face_mark')}
-                rightSlot={
-                  config.faceMark !== 'nenhum' ? (
-                    <ColorInline
-                      label="Cor"
-                      value={config.faceMarkColor}
-                      onChange={(v) => patch({ faceMarkColor: v })}
-                    />
-                  ) : undefined
+                colorPicker={
+                  config.faceMark !== 'nenhum'
+                    ? {
+                        label: 'Cor',
+                        value: config.faceMarkColor,
+                        onChange: (v) => patch({ faceMarkColor: v }),
+                      }
+                    : undefined
                 }
               />
 
               <OptionSection
-                title="Detalhe extra (sardas, piercings, pescoço)"
+                title="Detalhe extra (rubor, sardas, piercings)"
                 options={AVATAR_FACE_DETAILS}
                 value={config.faceDetail || 'nenhum'}
                 onChange={(v) => patchAndUnhide('face_detail', { faceDetail: v })}
+                thumbKind="faceDetail"
+                previewColors={previewColors}
                 isHidden={isPartHidden('face_detail')}
                 onToggleHidden={() => toggleHidePart('face_detail')}
-                rightSlot={
-                  config.faceDetail && config.faceDetail !== 'nenhum' ? (
-                    <ColorInline
-                      label="Cor"
-                      value={config.faceDetailColor || '#8d5531'}
-                      onChange={(v) => patch({ faceDetailColor: v })}
-                    />
-                  ) : undefined
+                colorPicker={
+                  config.faceDetail && config.faceDetail !== 'nenhum'
+                    ? {
+                        label: 'Cor',
+                        value: config.faceDetailColor || '#EA8C6B',
+                        onChange: (v) => patch({ faceDetailColor: v }),
+                      }
+                    : undefined
                 }
               />
 
@@ -2460,10 +2621,10 @@ export function CharacterStudioView({
             </>
           )}
 
-          {tab === 'roupa' && (
+          {tab === 'acessorios' && (
             <>
               <OptionSection
-                title="Traje / armadura"
+                title="Roupas / Camisas"
                 options={AVATAR_OUTFITS}
                 value={config.outfit}
                 onChange={(v) => patchAndUnhide('outfit', { outfit: v })}
@@ -2471,21 +2632,20 @@ export function CharacterStudioView({
                 previewColors={previewColors}
                 isHidden={isPartHidden('outfit')}
                 onToggleHidden={() => toggleHidePart('outfit')}
+                colorPicker={{
+                  label: 'Cor da roupa',
+                  value: config.outfitColor || '#EFE6D4',
+                  onChange: (v) => patch({ outfitColor: v }),
+                }}
               />
               <ColorPaletteSection
-                title="Cor principal da roupa"
+                title="Paleta rápida da roupa"
                 colors={OUTFIT_PALETTE}
-                value={config.outfitColor}
+                value={config.outfitColor || '#EFE6D4'}
                 onChange={(v) => patch({ outfitColor: v })}
               />
-              <ColorPaletteSection
-                title="Cor de destaque / metal"
-                colors={OUTFIT_PALETTE}
-                value={config.outfitAccent}
-                onChange={(v) => patch({ outfitAccent: v })}
-              />
               <OptionSection
-                title="Gola, capa ou cachecol"
+                title="Sobretudos / Camadas (Cardigã, Blazers, Coletes)"
                 options={AVATAR_COLLARS}
                 value={config.collar}
                 onChange={(v) => patchAndUnhide('collar', { collar: v })}
@@ -2493,38 +2653,35 @@ export function CharacterStudioView({
                 previewColors={previewColors}
                 isHidden={isPartHidden('collar')}
                 onToggleHidden={() => toggleHidePart('collar')}
-                rightSlot={
-                  config.collar !== 'nenhum' ? (
-                    <ColorInline
-                      label="Cor"
-                      value={config.collarColor}
-                      onChange={(v) => patch({ collarColor: v })}
-                    />
-                  ) : undefined
+                colorPicker={
+                  config.collar !== 'nenhum'
+                    ? {
+                        label: 'Cor',
+                        value: config.collarColor || '#EFE6D4',
+                        onChange: (v) => patch({ collarColor: v }),
+                      }
+                    : undefined
                 }
               />
               <OptionSection
-                title="Item ou arma"
-                options={AVATAR_HAND_PROPS}
-                value={config.handProp}
-                onChange={(v) => patchAndUnhide('hand_prop', { handProp: v })}
-                isHidden={isPartHidden('hand_prop')}
-                onToggleHidden={() => toggleHidePart('hand_prop')}
-                rightSlot={
-                  config.handProp !== 'nenhum' ? (
-                    <ColorInline
-                      label="Cor"
-                      value={config.handPropColor}
-                      onChange={(v) => patch({ handPropColor: v })}
-                    />
-                  ) : undefined
+                title="Chapéus, Toucas, Flores & Laços"
+                options={AVATAR_HEADGEAR}
+                value={config.headgear}
+                onChange={(v) => patchAndUnhide('headgear', { headgear: v })}
+                thumbKind="headgear"
+                previewColors={previewColors}
+                isHidden={isPartHidden('headgear')}
+                onToggleHidden={() => toggleHidePart('headgear')}
+                colorPicker={
+                  config.headgear !== 'nenhum'
+                    ? {
+                        label: 'Cor',
+                        value: config.headgearColor,
+                        onChange: (v) => patch({ headgearColor: v }),
+                      }
+                    : undefined
                 }
               />
-            </>
-          )}
-
-          {tab === 'acessorios' && (
-            <>
               <OptionSection
                 title="Óculos, visor ou máscara"
                 options={AVATAR_GLASSES}
@@ -2534,33 +2691,33 @@ export function CharacterStudioView({
                 previewColors={previewColors}
                 isHidden={isPartHidden('glasses')}
                 onToggleHidden={() => toggleHidePart('glasses')}
-                rightSlot={
-                  config.glasses !== 'nenhum' ? (
-                    <ColorInline
-                      label="Cor"
-                      value={config.glassesColor}
-                      onChange={(v) => patch({ glassesColor: v })}
-                    />
-                  ) : undefined
+                colorPicker={
+                  config.glasses !== 'nenhum'
+                    ? {
+                        label: 'Cor',
+                        value: config.glassesColor,
+                        onChange: (v) => patch({ glassesColor: v }),
+                      }
+                    : undefined
                 }
               />
               <OptionSection
-                title="Chapéu, chifres, coroa ou capuz"
-                options={AVATAR_HEADGEAR}
-                value={config.headgear}
-                onChange={(v) => patchAndUnhide('headgear', { headgear: v })}
-                thumbKind="headgear"
+                title="Colares, Gravatas & Lenços"
+                options={AVATAR_NECKLACES}
+                value={config.necklace}
+                onChange={(v) => patchAndUnhide('necklace', { necklace: v })}
+                thumbKind="necklace"
                 previewColors={previewColors}
-                isHidden={isPartHidden('headgear')}
-                onToggleHidden={() => toggleHidePart('headgear')}
-                rightSlot={
-                  config.headgear !== 'nenhum' ? (
-                    <ColorInline
-                      label="Cor"
-                      value={config.headgearColor}
-                      onChange={(v) => patch({ headgearColor: v })}
-                    />
-                  ) : undefined
+                isHidden={isPartHidden('necklace')}
+                onToggleHidden={() => toggleHidePart('necklace')}
+                colorPicker={
+                  config.necklace !== 'nenhum'
+                    ? {
+                        label: 'Cor',
+                        value: config.necklaceColor || config.earringsColor,
+                        onChange: (v) => patch({ necklaceColor: v }),
+                      }
+                    : undefined
                 }
               />
               <OptionSection
@@ -2570,31 +2727,14 @@ export function CharacterStudioView({
                 onChange={(v) => patchAndUnhide('earrings', { earrings: v })}
                 isHidden={isPartHidden('earrings')}
                 onToggleHidden={() => toggleHidePart('earrings')}
-                rightSlot={
-                  config.earrings !== 'nenhum' ? (
-                    <ColorInline
-                      label="Cor"
-                      value={config.earringsColor}
-                      onChange={(v) => patch({ earringsColor: v })}
-                    />
-                  ) : undefined
-                }
-              />
-              <OptionSection
-                title="Colar / amuleto"
-                options={AVATAR_NECKLACES}
-                value={config.necklace}
-                onChange={(v) => patchAndUnhide('necklace', { necklace: v })}
-                isHidden={isPartHidden('necklace')}
-                onToggleHidden={() => toggleHidePart('necklace')}
-                rightSlot={
-                  config.necklace !== 'nenhum' ? (
-                    <ColorInline
-                      label="Cor"
-                      value={config.necklaceColor || config.earringsColor}
-                      onChange={(v) => patch({ necklaceColor: v })}
-                    />
-                  ) : undefined
+                colorPicker={
+                  config.earrings !== 'nenhum'
+                    ? {
+                        label: 'Cor',
+                        value: config.earringsColor,
+                        onChange: (v) => patch({ earringsColor: v }),
+                      }
+                    : undefined
                 }
               />
               <OptionSection
@@ -2604,14 +2744,14 @@ export function CharacterStudioView({
                 onChange={(v) => patchAndUnhide('back_accessory', { backAccessory: v })}
                 isHidden={isPartHidden('back_accessory')}
                 onToggleHidden={() => toggleHidePart('back_accessory')}
-                rightSlot={
-                  config.backAccessory !== 'nenhum' ? (
-                    <ColorInline
-                      label="Cor"
-                      value={config.backAccessoryColor}
-                      onChange={(v) => patch({ backAccessoryColor: v })}
-                    />
-                  ) : undefined
+                colorPicker={
+                  config.backAccessory !== 'nenhum'
+                    ? {
+                        label: 'Cor',
+                        value: config.backAccessoryColor,
+                        onChange: (v) => patch({ backAccessoryColor: v }),
+                      }
+                    : undefined
                 }
               />
             </>
@@ -2639,15 +2779,28 @@ export function CharacterStudioView({
                     <span>Contraluz / Rim Light</span>
                   </label>
                   {config.rimLight !== false && (
-                    <ColorInline
+                    <ColorTriggerChip
                       label="Cor"
                       value={config.rimLightColor || '#7dd3fc'}
-                      onChange={(v) => patch({ rimLightColor: v })}
+                      open={openInlinePicker === 'rim_light'}
+                      onClick={() => toggleInlinePicker('rim_light')}
                     />
                   )}
                 </div>
                 {config.rimLight !== false && (
                   <>
+                    {openInlinePicker === 'rim_light' && (
+                      <div className="p-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/80">
+                        <ChromaticTrianglePicker
+                          color={config.rimLightColor || '#7dd3fc'}
+                          onChange={(v) => patch({ rimLightColor: v })}
+                          size={168}
+                          swatches={[]}
+                          compact
+                          hideNativePicker
+                        />
+                      </div>
+                    )}
                     <div className="flex items-center gap-1.5 flex-wrap">
                       {RIM_LIGHT_PALETTE.map((col) => {
                         const sel = (config.rimLightColor || '').toLowerCase() === col.toLowerCase();
@@ -2690,17 +2843,45 @@ export function CharacterStudioView({
                 onToggleHidden={() => toggleHidePart('backdrop')}
               />
               {config.backdrop !== 'transparente' && (
-                <div className="flex flex-wrap items-center gap-4">
-                  <ColorInline
-                    label="Cor primária"
-                    value={config.backdropColorA}
-                    onChange={(v) => patch({ backdropColorA: v })}
-                  />
-                  <ColorInline
-                    label="Cor secundária"
-                    value={config.backdropColorB}
-                    onChange={(v) => patch({ backdropColorB: v })}
-                  />
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <ColorTriggerChip
+                      label="Cor primária"
+                      value={config.backdropColorA}
+                      open={openInlinePicker === 'bg_a'}
+                      onClick={() => toggleInlinePicker('bg_a')}
+                    />
+                    <ColorTriggerChip
+                      label="Cor secundária"
+                      value={config.backdropColorB}
+                      open={openInlinePicker === 'bg_b'}
+                      onClick={() => toggleInlinePicker('bg_b')}
+                    />
+                  </div>
+                  {openInlinePicker === 'bg_a' && (
+                    <div className="p-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/80">
+                      <ChromaticTrianglePicker
+                        color={config.backdropColorA}
+                        onChange={(v) => patch({ backdropColorA: v })}
+                        size={168}
+                        swatches={[]}
+                        compact
+                        hideNativePicker
+                      />
+                    </div>
+                  )}
+                  {openInlinePicker === 'bg_b' && (
+                    <div className="p-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/80">
+                      <ChromaticTrianglePicker
+                        color={config.backdropColorB}
+                        onChange={(v) => patch({ backdropColorB: v })}
+                        size={168}
+                        swatches={[]}
+                        compact
+                        hideNativePicker
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -2781,122 +2962,128 @@ export function CharacterStudioView({
               </section>
             </>
           )}
-
-          {tab === 'presets' && (
-            <section className="space-y-5">
-              {/* Smart Randomizer & Curated Harmonic Palettes */}
-              <div className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/60 p-3.5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-xs font-semibold text-[var(--cg-ink)]">
-                      Paletas Harmônicas (1 clique)
-                    </h3>
-                    <p className="text-[11px] text-[var(--cg-ink-muted)]">
-                      Coordena pele, cabelo, olhos, traje principal/secundário e iluminação.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={randomizeSmart}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-[11px] font-medium transition-colors"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Aleatorizar Harmônico</span>
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {HARMONIC_PALETTES.map((pal) => (
-                    <button
-                      key={pal.id}
-                      type="button"
-                      onClick={() => applyHarmonicPalette(pal)}
-                      className="p-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[var(--cg-accent)] text-left space-y-1.5 transition-colors"
-                    >
-                      <div className="flex items-center gap-1">
-                        {pal.swatches.map((hex, i) => (
-                          <span
-                            key={`${pal.id}-${i}`}
-                            className="flex-1 h-4 rounded-sm border border-white/10"
-                            style={{ backgroundColor: hex }}
-                          />
-                        ))}
-                      </div>
-                      <div className="text-[11px] font-medium text-[var(--cg-ink)] truncate">
-                        {pal.label}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold text-[var(--cg-ink)]">
-                    Arquétipos &amp; Presets Rápidos
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => commitConfig(randomizeAvatarConfig(config, locks))}
-                    className="inline-flex items-center gap-1 text-[11px] text-[var(--cg-accent-text)] hover:underline"
-                  >
-                    <Dices className="w-3 h-3" />
-                    <span>Sortear livre</span>
-                  </button>
-                </div>
-                <p className="text-xs text-[var(--cg-ink-muted)]">
-                  Escolha um arquétipo pronto como ponto de partida e personalize cada camada.
-                </p>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                  {AVATAR_STYLE_PRESETS.map((preset) => {
-                    const previewCfg = normalizeAvatarConfig({
-                      ...createDefaultAvatarConfig(),
-                      ...preset.patch,
-                    });
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => {
-                          commitConfig(previewCfg);
-                          const isPlaceholderName =
-                            name === 'Novo Personagem' ||
-                            AVATAR_STYLE_PRESETS.some((p) => p.label === name);
-                          if (!selectedId && isPlaceholderName) {
-                            setName(preset.label);
-                          }
-                          onNotify(`Preset "${preset.label}" aplicado.`);
-                        }}
-                        className="group rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-hidden text-left hover:border-[var(--cg-accent)] transition-colors"
-                      >
-                        <div className="aspect-square w-full overflow-hidden bg-[var(--cg-bg)]">
-                          <AvatarSvg
-                            config={previewCfg}
-                            name={preset.label}
-                            className="w-full h-full block group-hover:scale-[1.03] transition-transform duration-200"
-                          />
-                        </div>
-                        <div className="px-2.5 py-1.5 flex items-center justify-between">
-                          <span className="text-xs font-medium text-[var(--cg-ink)]">
-                            {preset.label}
-                          </span>
-                          <span className="text-[10px] text-[var(--cg-ink-muted)]">
-                            {preset.patch.renderStyle === 'hq'
-                              ? 'HQ'
-                              : preset.patch.renderStyle === 'suave'
-                                ? 'Suave'
-                                : 'Semi-real'}
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </section>
-          )}
         </div>
       </div>
+
+      {/* Individual Part Download Modal */}
+      {partsModalOpen && (() => {
+        const activeParts = getActiveExportParts(config);
+        const groupOrder: AvatarExportPartGroup[] = [
+          'corpo',
+          'rosto',
+          'cabelo',
+          'acessorios',
+          'cena',
+        ];
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Baixar partes individuais"
+            className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setPartsModalOpen(false);
+            }}
+          >
+            <div className="w-full max-w-2xl max-h-[85vh] flex flex-col rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] shadow-2xl overflow-hidden">
+              <div className="px-4 py-3 border-b border-[var(--cg-border)] flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-[var(--cg-ink)]">
+                    Baixar Partes Individuais
+                  </h2>
+                  <p className="text-[11px] text-[var(--cg-ink-muted)]">
+                    {activeParts.length} camada(s) ativa(s) com fundo transparente.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPartsModalOpen(false)}
+                  aria-label="Fechar janela de partes"
+                  className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface-soft)]/50 flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-1.5 text-xs text-[var(--cg-ink)] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={partsTightCrop}
+                    onChange={(e) => setPartsTightCrop(e.target.checked)}
+                    className="accent-[var(--cg-accent)] rounded"
+                  />
+                  <span>Recortar justo (centralizado na peça)</span>
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={exportingAllParts || activeParts.length === 0}
+                    onClick={() => void handleExportAllParts('webp')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[11px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] disabled:opacity-45 transition-colors"
+                  >
+                    <Download className="w-3 h-3" />
+                    <span>Todas (WebP)</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={exportingAllParts || activeParts.length === 0}
+                    onClick={() => void handleExportAllParts('svg')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-[11px] font-medium disabled:opacity-45 transition-colors"
+                  >
+                    <Download className="w-3 h-3" />
+                    <span>Todas (SVG)</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                {groupOrder.map((grpKey) => {
+                  const items = activeParts.filter((p) => p.group === grpKey);
+                  if (items.length === 0) return null;
+                  return (
+                    <div key={grpKey} className="space-y-1.5">
+                      <h3 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                        {AVATAR_EXPORT_GROUP_LABELS[grpKey]}
+                      </h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {items.map((part) => (
+                          <div
+                            key={part.id}
+                            className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-bg)]/45"
+                          >
+                            <span className="text-xs font-medium text-[var(--cg-ink)] truncate">
+                              {part.label}
+                            </span>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => void handleExportSinglePart(part.id, part.label, 'webp')}
+                                className="px-2 py-0.5 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[10px] font-medium text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors"
+                                title={`Baixar ${part.label} em WebP transparente`}
+                              >
+                                WebP
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleExportSinglePart(part.id, part.label, 'svg')}
+                                className="px-2 py-0.5 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[10px] font-medium text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors"
+                                title={`Baixar ${part.label} em vetor SVG`}
+                              >
+                                SVG
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
@@ -2906,12 +3093,17 @@ type ThumbKind =
   | 'ears'
   | 'hairBack'
   | 'hairFront'
+  | 'hairSide'
+  | 'hairAhoge'
   | 'eyes'
+  | 'pupil'
   | 'eyebrows'
   | 'nose'
   | 'mouth'
+  | 'faceDetail'
   | 'outfit'
   | 'collar'
+  | 'necklace'
   | 'glasses'
   | 'headgear';
 
@@ -2919,12 +3111,11 @@ interface ThumbColors {
   skin: string;
   hair: string;
   eye: string;
-  outfit: string;
   accent: string;
   ink: string;
 }
 
-/** Crisp, lightweight cartoon SVG thumbnail (48×48, strokeWidth 2.2) for clean option grids */
+/** Crisp Maddel_art Picrew dark-tile SVG thumbnail (48×48) */
 function OptionThumbSvg({
   kind,
   id,
@@ -2934,221 +3125,1697 @@ function OptionThumbSvg({
   id: string;
   colors: ThumbColors;
 }) {
-  const { skin, hair, eye, outfit, accent, ink } = colors;
-  const sw = 2.2;
+  const { skin, hair, eye } = colors;
+  const hairDeep = mixHex(hair, '#1E100B', 0.44);
+  const hairMid = mixHex(hair, '#1E100B', 0.22);
+  const hairHi = mixHex(hair, '#FFF3DF', 0.24);
+  const tileInk = '#2D1C14';
+  const darkLine = '#7C4227';
+  const brightLine = '#A95C38';
+  const noseLine = '#E2906C';
+  const noseShadow = '#9C4E30';
+  const noseHi = '#FAD2BD';
+  const blushInk = '#DF704C';
+  const cream = '#EFE6D4';
+  const creamShade = '#D7CBB6';
+  const taupe = '#8E847E';
+  const darkFabric = '#2B221E';
+  const gold = '#D9AD58';
+  const sw = 2.0;
   const isNone = id === 'nenhum' || id === 'nenhuma' || id === 'oculto';
 
   return (
     <svg
       viewBox="0 0 48 48"
-      className="w-8 h-8 mx-auto mb-1 shrink-0"
+      className="w-full h-full max-w-[56px] max-h-[56px] mx-auto block shrink-0"
       aria-hidden="true"
     >
       {isNone ? (
-        <g stroke={ink} strokeWidth={sw} strokeLinecap="round" opacity="0.45">
-          <circle cx="24" cy="24" r="12" fill="none" />
-          <line x1="16" y1="32" x2="32" y2="16" />
+        <g stroke="#D4D4D8" strokeWidth="3.4" strokeLinecap="round">
+          <line x1="11" y1="11" x2="37" y2="37" />
+          <line x1="37" y1="11" x2="11" y2="37" />
         </g>
       ) : kind === 'faceShape' ? (
         <path
           d={
-            id === 'quadrado' || id === 'angular'
-              ? 'M12,14 Q12,8 24,8 Q36,8 36,14 L35,31 Q34,38 24,40 Q14,38 13,31 Z'
-              : id === 'redondo' || id === 'chibi'
-                ? 'M10,22 C10,10 38,10 38,22 C38,34 32,39 24,39 C16,39 10,34 10,22 Z'
-                : id === 'alongado'
-                  ? 'M14,12 C14,6 34,6 34,12 L34,30 C34,39 28,42 24,42 C20,42 14,39 14,30 Z'
-                  : 'M12,18 C12,8 36,8 36,18 C36,29 31,39 24,40 C17,39 12,29 12,18 Z'
+            id === 'quadrado' || id === 'angular' || id === 'robusto_firme'
+              ? 'M10,12 Q10,5 24,5 Q38,5 38,12 L37,32 Q35,40 24,43 Q13,40 11,32 Z'
+              : id === 'redondo' || id === 'chibi' || id === 'gacha_redondo'
+                ? 'M8,22 C8,8 40,8 40,22 C40,36 33,42 24,42 C15,42 8,36 8,22 Z'
+                : id === 'alongado' || id === 'suave_longo'
+                  ? 'M13,9 C13,4 35,4 35,9 L35,32 C35,41 28,44 24,44 C20,44 13,41 13,32 Z'
+                  : id === 'diamante' || id === 'coracao' || id === 'felino_afiado'
+                    ? 'M9,18 C9,7 39,7 39,18 L35,32 L24,44 L13,32 Z'
+                    : 'M10,17 C10,6 38,6 38,17 C38,30 32,41 24,43 C16,41 10,30 10,17 Z'
           }
           fill={skin}
-          stroke={ink}
+          stroke={tileInk}
           strokeWidth={sw}
           strokeLinejoin="round"
         />
       ) : kind === 'ears' ? (
-        <g fill={skin} stroke={ink} strokeWidth={sw} strokeLinejoin="round">
-          {id.includes('elfo') ? (
-            <path d="M20,16 L6,10 L14,30 Q18,34 22,30 Z M28,16 L42,10 L34,30 Q30,34 26,30 Z" />
+        <g fill={skin} stroke={tileInk} strokeWidth="1.7" strokeLinejoin="round">
+          {id === 'elfo' ? (
+            <>
+              <path d="M18,22 L3,11 L9,31 Q13,36 18,32 Z M30,22 L45,11 L39,31 Q35,36 30,32 Z" />
+              <path d="M9,19 L14,27 M39,19 L34,27" fill="none" strokeWidth="1.4" />
+            </>
+          ) : id === 'elfo_longo' ? (
+            <>
+              <path d="M19,24 L2,7 L8,31 Q14,35 19,31 Z M29,24 L46,7 L40,31 Q34,35 29,31 Z" />
+              <path d="M8,16 L15,26 M40,16 L33,26" fill="none" strokeWidth="1.4" />
+            </>
+          ) : id === 'caido' ? (
+            <>
+              <path d="M19,20 L2,25 L8,36 Q15,37 19,30 Z M29,20 L46,25 L40,36 Q33,37 29,30 Z" />
+              <path d="M8,27 L15,29 M40,27 L33,29" fill="none" strokeWidth="1.4" />
+            </>
           ) : id === 'gato' || id === 'lobo' || id === 'raposa' ? (
-            <path d="M12,34 L16,10 L26,28 Z M36,34 L32,10 L22,28 Z" fill={hair} />
+            <g>
+              <path d="M5,36 L11,8 L22,29 Z M43,36 L37,8 L26,29 Z" fill={hair} />
+              <path d="M9,33 L12,15 L19,28 Z M39,33 L36,15 L29,28 Z" fill="#E8A990" stroke="none" />
+            </g>
           ) : id === 'lince' ? (
-            <path d="M11,34 L15,8 L18,16 L26,28 Z M37,34 L33,8 L30,16 L22,28 Z" fill={hair} />
+            <g>
+              <path d="M5,36 L11,6 L14,15 L22,29 Z M43,36 L37,6 L34,15 L26,29 Z" fill={hair} />
+              <path d="M11,6 L9,2 M37,6 L39,2" stroke={hair} strokeWidth="2.2" strokeLinecap="round" />
+            </g>
           ) : id === 'coelho' ? (
-            <path d="M17,34 C12,18 14,8 19,8 C23,8 23,20 21,34 Z M31,34 C36,18 34,8 29,8 C25,8 25,20 27,34 Z" fill={hair} />
+            <g>
+              <path d="M14,38 C9,19 11,6 16,6 C21,6 21,21 19,38 Z M34,38 C39,19 37,6 32,6 C27,6 27,21 29,38 Z" fill={hair} />
+              <path d="M15,32 C13,20 14,11 16.5,11 C19,11 18.5,21 17.5,32 Z M33,32 C35,20 34,11 31.5,11 C29,11 29.5,21 30.5,32 Z" fill="#E8A990" stroke="none" />
+            </g>
           ) : id === 'coelho_caido' ? (
-            <path d="M16,18 C10,20 9,34 14,38 C18,38 19,28 19,18 Z M32,18 C38,20 39,34 34,38 C30,38 29,28 29,18 Z" fill={hair} />
+            <path d="M16,14 C7,17 5,36 12,41 C18,41 18,28 19,14 Z M32,14 C41,17 43,36 36,41 C30,41 30,28 29,14 Z" fill={hair} />
+          ) : id === 'morcego' ? (
+            <path d="M19,25 L4,12 L10,23 L5,31 L14,34 L19,30 Z M29,25 L44,12 L38,23 L43,31 L34,34 L29,30 Z" fill="#4B3442" />
           ) : id === 'aquatico' ? (
-            <path d="M18,16 L8,10 L12,20 L7,26 L13,32 L18,28 Z M30,16 L40,10 L36,20 L41,26 L35,32 L30,28 Z" fill="#38bdf8" />
+            <path d="M18,16 L4,8 L9,20 L4,28 L12,36 L18,30 Z M30,16 L44,8 L39,20 L44,28 L36,36 L30,30 Z" fill="#67E8F9" />
           ) : id === 'emplumado' ? (
-            <path d="M18,18 C10,12 6,16 10,22 C6,24 8,30 18,29 Z M30,18 C38,12 42,16 38,22 C42,24 40,30 30,29 Z" fill={accent} />
-          ) : (
-            <path d="M18,16 C11,16 11,32 18,32 Z M30,16 C37,16 37,32 30,32 Z" />
-          )}
-        </g>
-      ) : kind === 'hairBack' || kind === 'hairFront' ? (
-        <g stroke={ink} strokeWidth={sw} strokeLinejoin="round" strokeLinecap="round">
-          <circle cx="24" cy="26" r="11.5" fill={skin} />
-          {kind === 'hairBack' ? (
-            id === 'bantu_knots' ? (
-              <g fill={hair}>
-                <circle cx="14" cy="14" r="5" />
-                <circle cx="24" cy="10" r="5" />
-                <circle cx="34" cy="14" r="5" />
-                <circle cx="10" cy="23" r="4.2" />
-                <circle cx="38" cy="23" r="4.2" />
-              </g>
-            ) : id === 'afro_puff' ? (
-              <g fill={hair}>
-                <circle cx="13" cy="13" r="7.5" />
-                <circle cx="35" cy="13" r="7.5" />
-                <path d="M13,22 C13,12 35,12 35,22" fill={hair} />
-              </g>
-            ) : id === 'high_top_fade' ? (
-              <path d="M12,24 L13,8 L35,8 L36,24 C34,17 14,17 12,24 Z" fill={hair} />
-            ) : id.includes('afro') || id === 'sponge_twists' ? (
-              <path
-                d="M11,28 C5,24 5,15 11,11 C13,5 21,4 24,7 C27,4 35,5 37,11 C43,15 43,24 37,28 C37,20 33,15 24,15 C15,15 11,20 11,28 Z"
-                fill={hair}
-              />
-            ) : id.includes('dread') || id.includes('locs') || id.includes('braid') || id.includes('tranca') || id.includes('twist') || id.includes('nago') ? (
-              <g fill={hair}>
-                <path d="M11,22 C11,9 37,9 37,22 L39,40 L34,40 L33,24 L15,24 L14,40 L9,40 Z" />
-                <line x1="12" y1="22" x2="11" y2="39" stroke={ink} strokeWidth="1.3" />
-                <line x1="36" y1="22" x2="37" y2="39" stroke={ink} strokeWidth="1.3" />
-              </g>
-            ) : id === 'taper_fade' || id === 'waves_360' || id === 'raspado' ? (
-              <path d="M12.5,24 C12.5,11 35.5,11 35.5,24 C32,17 16,17 12.5,24 Z" fill={hair} />
-            ) : id.includes('cacheado') || id.includes('cachos') ? (
-              <path
-                d="M10,20 C8,10 18,6 24,8 C30,6 40,10 38,20 C42,26 41,36 35,39 L13,39 C7,36 6,26 10,20 Z"
-                fill={hair}
-              />
-            ) : id.includes('longo') || id.includes('ondulado') ? (
-              <path d="M10,20 C10,7 38,7 38,20 L40,42 L8,42 Z" fill={hair} />
-            ) : id.includes('rabo') || id.includes('maria') || id.includes('coque') ? (
-              <path
-                d="M12,22 C12,9 36,9 36,22 C42,24 44,34 38,38 L10,38 C4,34 6,24 12,22 Z"
-                fill={hair}
-              />
-            ) : (
-              <path
-                d="M11,22 C11,8 37,8 37,22 C37,30 33,34 24,34 C15,34 11,30 11,22 Z"
-                fill={hair}
-              />
-            )
-          ) : id === 'baby_hair' ? (
-            <g fill="none" stroke={hair} strokeWidth="2.2">
-              <path d="M13,22 C14,13 34,13 35,22" />
-              <path d="M15,19 C17,22 20,21 21,18.5 M33,19 C31,22 28,21 27,18.5" strokeWidth="1.6" />
+            <path d="M19,16 C9,9 4,14 9,22 C4,25 7,34 19,31 Z M29,16 C39,9 44,14 39,22 C44,25 41,34 29,31 Z" fill={cream} />
+          ) : id === 'draconico' ? (
+            <path d="M19,24 L4,14 L8,24 L5,34 L16,33 Z M29,24 L44,14 L40,24 L43,34 L32,33 Z" fill="#A64D3E" />
+          ) : id === 'cibernetico' ? (
+            <g>
+              <rect x="6" y="15" width="11" height="19" rx="3" fill="#475569" />
+              <rect x="31" y="15" width="11" height="19" rx="3" fill="#475569" />
+              <circle cx="11.5" cy="24.5" r="2.6" fill="#22D3EE" stroke="none" />
+              <circle cx="36.5" cy="24.5" r="2.6" fill="#22D3EE" stroke="none" />
             </g>
-          ) : id.includes('afro') || id === 'sponge_frente' ? (
-            <path
-              d="M11,22 C9,14 14,8 20,9 C24,6 28,9 31,9 C36,9 39,15 37,22 C33,18 28,18 24,19 C20,18 15,18 11,22 Z"
-              fill={hair}
-            />
-          ) : id.includes('nago') || id.includes('fulani') || id.includes('braid') || id.includes('dread') || id.includes('twist') ? (
-            <g fill={hair}>
-              <path d="M12,21 C12,10 36,10 36,21 C32,16 16,16 12,21 Z" />
-              <path d="M15,17 L14,29 M20,15 L20,27 M28,15 L28,27 M33,17 L34,29" stroke={ink} strokeWidth="1.8" />
-            </g>
-          ) : id.includes('cachos') ? (
-            <path
-              d="M11,24 C11,10 37,10 37,24 C34,27 30,24 28,22 C26,26 22,26 20,22 C18,24 14,27 11,24 Z"
-              fill={hair}
-            />
-          ) : id.includes('cortina') || id.includes('meio') ? (
-            <path
-              d="M11,26 C11,10 37,10 37,26 C33,22 28,18 24,14 C20,18 15,22 11,26 Z"
-              fill={hair}
-            />
-          ) : id.includes('reta') || id.includes('curta') || id.includes('hime') ? (
-            <path d="M12,22 C12,10 36,10 36,22 Q24,23.5 12,22 Z" fill={hair} />
-          ) : id.includes('lateral') || id.includes('varrida') || id.includes('emo') ? (
-            <path d="M12,24 C12,10 36,10 36,22 C28,18 20,21 12,24 Z" fill={hair} />
-          ) : (
-            <path d="M12,23 C12,10 36,10 36,23 C31,19 27,20 24,23 C21,20 17,19 12,23 Z" fill={hair} />
-          )}
-        </g>
-      ) : kind === 'eyes' ? (
-        <g stroke={ink} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
-          {id === 'fechado' || id === 'alegre' || id === 'arco' ? (
-            <path
-              d={id === 'fechado' ? 'M10,24 Q24,31 38,24' : 'M10,27 Q24,16 38,27'}
-              fill="none"
-            />
           ) : (
             <>
-              <path d="M8,24 Q24,13 40,24 Q24,34 8,24 Z" fill="#f8fafc" />
-              <circle cx="24" cy="24" r="6.5" fill={eye} stroke="none" />
-              <circle cx="24" cy="24" r="3" fill="#0f172a" stroke="none" />
-              <circle cx="21.8" cy="21.8" r="2.1" fill="#ffffff" stroke="none" />
-              <circle cx="26.5" cy="26.2" r="1.0" fill="#ffffff" stroke="none" />
-              <path d="M8,24 Q24,13 40,24" fill="none" strokeWidth="2.8" />
+              <path d="M16,13 C5,13 5,36 16,36 C19,36 19,17 16,13 Z M32,13 C43,13 43,36 32,36 C29,36 29,17 32,13 Z" />
+              <path d="M12.5,19 C9.5,22 9.5,28 13,30 M35.5,19 C38.5,22 38.5,28 35,30" fill="none" strokeWidth="1.5" />
+            </>
+          )}
+        </g>
+      ) : kind === 'hairBack' || kind === 'hairFront' || kind === 'hairSide' || kind === 'hairAhoge' ? (
+        <g stroke={tileInk} strokeWidth="1.25" strokeLinejoin="round" strokeLinecap="round">
+          {kind === 'hairBack' ? (
+            (() => {
+              const innerDepth = (
+                <ellipse cx="24" cy="21" rx="8.5" ry="9.5" fill={hairDeep} stroke="none" opacity="0.62" />
+              );
+              switch (id) {
+                case 'raspado_redondo':
+                  return (
+                    <g fill={hair}>
+                      <path d="M12,21 C12,9 36,9 36,21 L34,30 Q24,33 14,30 Z" />
+                      <path d="M15,28 Q24,31 33,28" fill="none" stroke={hairDeep} strokeWidth="1.5" />
+                    </g>
+                  );
+                case 'taper_fade':
+                  return (
+                    <g>
+                      <path d="M12,22 C12,10 36,10 36,22 L34,31 Q24,33 14,31 Z" fill={hairDeep} />
+                      <path d="M11,19 C11,8 37,8 37,19 Q24,22 11,19 Z" fill={hair} />
+                    </g>
+                  );
+                case 'waves_360':
+                  return (
+                    <g fill={hair}>
+                      <path d="M12,21 C12,9 36,9 36,21 L34,31 Q24,33 14,31 Z" />
+                      <path d="M15,15 Q24,12 33,15 M14,19 Q24,16 34,19 M15,23 Q24,20 33,23" fill="none" stroke={hairHi} strokeWidth="1.3" opacity="0.65" />
+                    </g>
+                  );
+                case 'high_top_fade':
+                  return (
+                    <g>
+                      <path d="M13,24 L14,15 L34,15 L35,24 L32,31 L16,31 Z" fill={hairDeep} />
+                      <path d="M12,19 L13,6 Q24,5 35,6 L36,19 Q24,21 12,19 Z" fill={hair} />
+                      <path d="M16,9 Q24,7 32,9" fill="none" stroke={hairHi} strokeWidth="1.4" opacity="0.55" />
+                    </g>
+                  );
+                case 'sponge_twists':
+                  return (
+                    <g>
+                      <path d="M13,22 C13,11 35,11 35,22 L33,31 L15,31 Z" fill={hairDeep} />
+                      <path d="M11,20 C9,16 11,12 13,11 C13,7 17,5 20,7 C22,4 26,4 28,7 C31,5 35,7 35,11 C37,12 39,16 37,20 Z" fill={hair} />
+                    </g>
+                  );
+                case 'afro_curto':
+                  return (
+                    <g fill={hair}>
+                      <path d="M24,6 C29,5 33,7 35,10 C39,12 41,17 39,22 C39,26 36,30 32,31 L16,31 C12,30 9,26 9,22 C7,17 9,12 13,10 C15,7 19,5 24,6 Z" />
+                      <path d="M13,14 Q16,11 19,13 M28,11 Q32,10 34,14" fill="none" stroke={hairHi} strokeWidth="1.3" opacity="0.55" />
+                    </g>
+                  );
+                case 'afro_definido':
+                  return (
+                    <g fill={hair}>
+                      <path d="M24,4 C30,3 35,6 38,10 C42,13 44,20 41,25 C41,30 37,35 32,36 L16,36 C11,35 7,30 7,25 C4,20 6,13 10,10 C13,6 18,3 24,4 Z" />
+                      <path d="M12,12 C13,9 16,9 17,12 M22,8 C24,5 27,5 28,8 M31,11 C33,9 36,10 36,13 M9,20 C10,17 13,17 14,20 M34,20 C35,17 38,17 39,20" fill="none" stroke={hairHi} strokeWidth="1.4" opacity="0.6" />
+                    </g>
+                  );
+                case 'afro_puff':
+                  return (
+                    <g fill={hair}>
+                      <path d="M24,3 C29,2 34,5 37,9 C42,10 44,15 43,21 C45,26 42,31 37,33 L11,33 C6,31 3,26 5,21 C4,15 6,10 11,9 C14,5 19,2 24,3 Z" />
+                      <path d="M11,17 Q24,13 37,17" fill="none" stroke={gold} strokeWidth="2.4" />
+                    </g>
+                  );
+                case 'afro':
+                case 'afro_grande': {
+                  const big = id === 'afro_grande';
+                  return (
+                    <g fill={hair}>
+                      <path
+                        d={
+                          big
+                            ? 'M24,2 C31,1 38,4 41,9 C46,12 47,20 44,26 C45,33 41,39 34,40 L14,40 C7,39 3,33 4,26 C1,20 2,12 7,9 C10,4 17,1 24,2 Z'
+                            : 'M24,3 C30,2 36,5 39,10 C44,13 45,20 42,25 C43,31 39,36 33,37 L15,37 C9,36 5,31 6,25 C3,20 4,13 9,10 C12,5 18,2 24,3 Z'
+                        }
+                      />
+                      <path d="M10,14 Q14,10 18,12 M22,7 Q26,4 30,7 M32,12 Q36,10 38,14" fill="none" stroke={hairHi} strokeWidth="1.5" opacity="0.52" />
+                    </g>
+                  );
+                }
+                case 'nago_trancas':
+                  return (
+                    <g fill={hair}>
+                      <path d="M11,20 C11,8 37,8 37,20 L35,34 L13,34 Z" />
+                      {[14, 19, 24, 29, 34].map((x, i) => (
+                        <path key={x} d={`M${x},11 L${x},36`} stroke={i % 2 === 0 ? hairDeep : tileInk} strokeWidth="1.6" />
+                      ))}
+                    </g>
+                  );
+                case 'bantu_knots':
+                  return (
+                    <g fill={hair}>
+                      <path d="M12,22 C12,10 36,10 36,22 L34,32 L14,32 Z" fill={hairDeep} />
+                      {[
+                        [24, 8, 4.4],
+                        [14, 11, 4.2],
+                        [34, 11, 4.2],
+                        [9, 21, 3.8],
+                        [39, 21, 3.8],
+                        [11, 30, 3.5],
+                        [37, 30, 3.5],
+                      ].map(([cxK, cyK, rK], i) => (
+                        <circle key={i} cx={cxK} cy={cyK} r={rK} />
+                      ))}
+                    </g>
+                  );
+                case 'box_braids_curtas':
+                case 'trancas_box':
+                case 'fulani_braids': {
+                  const long = id !== 'box_braids_curtas';
+                  const yEnd = long ? 43 : 35;
+                  return (
+                    <g fill={hair}>
+                      <path d="M11,19 C11,8 37,8 37,19 Z" />
+                      {[10, 14, 18, 30, 34, 38].map((x, i) => (
+                        <g key={x}>
+                          <rect x={x - 1.6} y="16" width="3.2" height={yEnd - 16} rx="1.4" fill={i % 2 === 0 ? hair : hairMid} />
+                          {id === 'fulani_braids' && (
+                            <circle cx={x} cy={yEnd - 4} r="1.7" fill={i % 2 === 0 ? gold : cream} stroke={tileInk} strokeWidth="0.6" />
+                          )}
+                        </g>
+                      ))}
+                    </g>
+                  );
+                }
+                case 'dreads_curtos':
+                case 'dreads':
+                case 'dreads_longos': {
+                  const yEnd = id === 'dreads_curtos' ? 31 : id === 'dreads' ? 39 : 44;
+                  return (
+                    <g fill={hair}>
+                      <path d="M11,19 C11,8 37,8 37,19 Z" />
+                      {[9, 14, 19, 29, 34, 39].map((x, i) => (
+                        <g key={x}>
+                          <path
+                            d={`M${x - 1.8},15 L${x - 2.2},${yEnd - (i % 2) * 3} Q${x},${yEnd + 2} ${x + 2.2},${yEnd - (i % 2) * 3} L${x + 1.8},15 Z`}
+                            fill={i % 2 === 0 ? hair : hairMid}
+                          />
+                          {(i === 1 || i === 4) && id !== 'dreads_curtos' && (
+                            <rect x={x - 2} y={yEnd - 8} width="4" height="2" fill={gold} stroke="none" />
+                          )}
+                        </g>
+                      ))}
+                    </g>
+                  );
+                }
+                case 'twists_senegaleses':
+                  return (
+                    <g fill={hair}>
+                      <path d="M10,19 C10,8 38,8 38,19 Z" />
+                      {[9, 14, 19, 29, 34, 39].map((x, i) => (
+                        <path key={x} d={`M${x - 2},15 C${x - 3},25 ${x - 2},34 ${x - 1.5},41 Q${x},43 ${x + 1.5},41 C${x + 2},34 ${x + 3},25 ${x + 2},15 Z`} fill={i % 2 === 0 ? hair : hairMid} />
+                      ))}
+                    </g>
+                  );
+                case 'freeform_locs':
+                  return (
+                    <g fill={hair}>
+                      <path d="M11,20 C11,9 37,9 37,20 L35,31 L13,31 Z" />
+                      {[
+                        'M12,13 L5,19',
+                        'M14,9 L8,5',
+                        'M20,7 L18,2',
+                        'M28,7 L30,2',
+                        'M34,9 L40,5',
+                        'M36,13 L43,19',
+                        'M11,22 L6,34',
+                        'M37,22 L42,34',
+                      ].map((d, i) => (
+                        <path key={i} d={d} stroke={i % 2 === 0 ? hair : hairMid} strokeWidth="3.6" fill="none" />
+                      ))}
+                    </g>
+                  );
+                case 'trancas_duplas_longas':
+                  return (
+                    <g fill={hair}>
+                      <path d="M11,20 C11,8 37,8 37,20 L35,31 L13,31 Z" />
+                      {[11, 37].map((bx) => (
+                        <g key={bx}>
+                          {[25, 31, 37].map((yy) => (
+                            <ellipse key={yy} cx={bx} cy={yy} rx="3.2" ry="3.8" />
+                          ))}
+                          <path d={`M${bx - 2},40 L${bx + 2},40 L${bx},45 Z`} />
+                        </g>
+                      ))}
+                    </g>
+                  );
+                case 'tranca_longa':
+                  return (
+                    <g fill={hair}>
+                      <path d="M11,20 C11,8 37,8 37,20 L35,31 L13,31 Z" />
+                      {[30, 35, 40].map((yy, k) => (
+                        <ellipse key={yy} cx={33 + (k % 2 ? 1.2 : -1.2)} cy={yy} rx="3.5" ry="3.6" />
+                      ))}
+                    </g>
+                  );
+                case 'viking':
+                  return (
+                    <g fill={hair}>
+                      <path d="M11,20 C11,8 37,8 37,20 L38,40 L10,40 Z" />
+                      {[12, 36].map((bx) => (
+                        <g key={bx}>
+                          {[26, 32, 38].map((yy) => (
+                            <ellipse key={yy} cx={bx} cy={yy} rx="2.8" ry="3.4" fill={hairMid} />
+                          ))}
+                          <rect x={bx - 2.6} y="34" width="5.2" height="2" fill={gold} stroke="none" />
+                        </g>
+                      ))}
+                    </g>
+                  );
+                case 'cacheado_curto':
+                  return (
+                    <g fill={hair}>
+                      <path d="M10,20 C8,11 16,6 24,6 C32,6 40,11 38,20 C42,24 40,30 35,32 C34,35 30,36 24,36 C18,36 14,35 13,32 C8,30 6,24 10,20 Z" />
+                      <path d="M11,22 C9,25 11,28 14,27 M37,22 C39,25 37,28 34,27" fill="none" stroke={hairDeep} strokeWidth="1.4" />
+                      {innerDepth}
+                    </g>
+                  );
+                case 'cachos':
+                case 'cacheado_ombro':
+                case 'cacheado_volumoso':
+                case 'cachos_cascata': {
+                  const tall = id === 'cachos' || id === 'cacheado_volumoso' || id === 'cachos_cascata';
+                  const wide = id === 'cacheado_volumoso' || id === 'cachos_cascata';
+                  return (
+                    <g fill={hair}>
+                      <path
+                        d={
+                          tall
+                            ? `M${wide ? 8 : 10},19 C${wide ? 4 : 7},11 ${wide ? 13 : 15},5 24,5 C${wide ? 35 : 33},5 ${wide ? 44 : 41},11 ${wide ? 40 : 38},19 C${wide ? 45 : 43},24 ${wide ? 44 : 41},30 ${wide ? 39 : 37},33 C${wide ? 43 : 40},38 ${wide ? 40 : 37},43 34,44 L14,44 C11,43 ${wide ? 5 : 8},38 ${wide ? 9 : 11},33 C${wide ? 4 : 7},30 ${wide ? 3 : 5},24 ${wide ? 8 : 10},19 Z`
+                            : 'M10,19 C7,11 15,6 24,6 C33,6 41,11 38,19 C43,23 42,29 38,33 C39,37 36,39 32,39 L16,39 C12,39 9,37 10,33 C6,29 5,23 10,19 Z'
+                        }
+                      />
+                      <path d="M10,24 C8,27 10,30 14,29 M38,24 C40,27 38,30 34,29" fill="none" stroke={hairDeep} strokeWidth="1.4" />
+                      {innerDepth}
+                    </g>
+                  );
+                }
+                case 'pixie_baguncado':
+                  return (
+                    <g fill={hair}>
+                      <path d="M11,20 C10,11 16,6 24,6 C32,6 38,11 37,20 L41,23 L36,26 L38,30 L32,30 L30,34 L24,31 L18,34 L16,30 L10,30 L12,26 L7,23 Z" />
+                      {innerDepth}
+                    </g>
+                  );
+                case 'pixie_espetado':
+                case 'espetado':
+                  return (
+                    <g fill={hair}>
+                      <path d="M11,22 L6,18 L12,15 L9,9 L17,11 L20,3 L24,8 L28,3 L31,11 L39,9 L36,15 L42,18 L37,22 L38,29 L31,30 L28,34 L20,34 L17,30 L10,29 Z" />
+                      {innerDepth}
+                    </g>
+                  );
+                case 'chanel_pontas':
+                  return (
+                    <g fill={hair}>
+                      <path d="M11,19 C11,8 37,8 37,19 C38,26 40,31 44,33 C40,36 35,36 31,33 L17,33 C13,36 8,36 4,33 C8,31 10,26 11,19 Z" />
+                      {innerDepth}
+                    </g>
+                  );
+                case 'shag_curto':
+                case 'wolfcut':
+                case 'mullet': {
+                  const long = id !== 'shag_curto';
+                  return (
+                    <g fill={hair}>
+                      <path
+                        d={
+                          long
+                            ? 'M10,19 C10,7 38,7 38,19 L43,27 L37,29 L41,37 L34,35 L33,43 L27,40 L24,44 L21,40 L15,43 L14,35 L7,37 L11,29 L5,27 Z'
+                            : 'M10,19 C10,7 38,7 38,19 L42,25 L37,27 L40,33 L33,32 L31,36 L24,33 L17,36 L15,32 L8,33 L11,27 L6,25 Z'
+                        }
+                      />
+                      {innerDepth}
+                    </g>
+                  );
+                }
+                case 'ondulado_curto':
+                  return (
+                    <g fill={hair}>
+                      <path d="M11,18 C11,7 37,7 37,18 C42,22 44,28 40,32 L33,34 L29,31 L24,34 L19,31 L15,34 L8,32 C4,28 6,22 11,18 Z" />
+                      {innerDepth}
+                    </g>
+                  );
+                case 'ondulado_medio':
+                case 'longo_ondulado': {
+                  const full = id === 'longo_ondulado';
+                  return (
+                    <g fill={hair}>
+                      <path
+                        d={
+                          full
+                            ? 'M10,19 C10,7 38,7 38,19 C42,26 37,32 41,38 C43,42 42,44 39,45 L9,45 C6,44 5,42 7,38 C11,32 6,26 10,19 Z'
+                            : 'M10,19 C10,7 38,7 38,19 C42,25 38,30 41,36 C42,39 39,42 35,42 L13,42 C9,42 6,39 7,36 C10,30 6,25 10,19 Z'
+                        }
+                      />
+                      <path d="M11,26 C9,30 12,35 9,39 M37,26 C39,30 36,35 39,39" fill="none" stroke={hairDeep} strokeWidth="1.4" />
+                      {innerDepth}
+                    </g>
+                  );
+                }
+                case 'curto':
+                case 'undercut':
+                  return (
+                    <g fill={hair}>
+                      <path d="M12,21 C12,8 36,8 36,21 C36,27 34,31 30,32 L18,32 C14,31 12,27 12,21 Z" />
+                      {id === 'undercut' && <path d="M12,18 Q24,15 36,18 L34,29 L14,29 Z" fill={hairDeep} />}
+                      {innerDepth}
+                    </g>
+                  );
+                case 'bob':
+                case 'chanel_arredondado':
+                  return (
+                    <g fill={hair}>
+                      <path d="M10,19 C10,7 38,7 38,19 C40,28 38,35 31,36 L17,36 C10,35 8,28 10,19 Z" />
+                      {innerDepth}
+                    </g>
+                  );
+                case 'medio':
+                case 'repicado_medio':
+                  return (
+                    <g fill={hair}>
+                      <path
+                        d={
+                          id === 'repicado_medio'
+                            ? 'M10,19 C10,7 38,7 38,19 L41,32 L37,33 L39,40 L33,38 L30,42 L24,39 L18,42 L15,38 L9,40 L11,33 L7,32 Z'
+                            : 'M10,19 C10,7 38,7 38,19 C41,28 40,36 35,39 L13,39 C8,36 7,28 10,19 Z'
+                        }
+                      />
+                      {innerDepth}
+                    </g>
+                  );
+                case 'assimetrico':
+                  return (
+                    <g fill={hair}>
+                      <path d="M10,19 C10,7 38,7 38,19 L37,30 L12,42 L7,36 Z" />
+                      {innerDepth}
+                    </g>
+                  );
+                case 'longo_liso':
+                case 'longo_camadas':
+                case 'longo_v':
+                  return (
+                    <g fill={hair}>
+                      <path
+                        d={
+                          id === 'longo_v'
+                            ? 'M10,19 C10,7 38,7 38,19 C40,29 38,38 35,41 L24,46 L13,41 C10,38 8,29 10,19 Z'
+                            : id === 'longo_camadas'
+                              ? 'M9,19 C9,6 39,6 39,19 C42,27 41,33 38,35 L41,38 C40,42 38,44 35,45 L13,45 C10,44 8,42 7,38 L10,35 C7,33 6,27 9,19 Z'
+                              : 'M10,19 C10,7 38,7 38,19 C40,28 42,37 41,45 L7,45 C6,37 8,28 10,19 Z'
+                        }
+                      />
+                      <path d="M12,26 L10,43 M36,26 L38,43" fill="none" stroke={hairDeep} strokeWidth="1.3" />
+                      {innerDepth}
+                    </g>
+                  );
+                case 'coque_alto':
+                case 'coque_baguncado':
+                  return (
+                    <g fill={hair}>
+                      <ellipse cx="24" cy="9" rx="7.5" ry="5.5" />
+                      {id === 'coque_baguncado' && <path d="M16,8 L12,11 M32,8 L36,11" stroke={hair} strokeWidth="2.2" />}
+                      <path d="M11,22 C11,11 37,11 37,22 L35,33 L13,33 Z" />
+                      {innerDepth}
+                    </g>
+                  );
+                case 'coques_duplos':
+                  return (
+                    <g fill={hair}>
+                      <circle cx="11" cy="11" r="6" />
+                      <circle cx="37" cy="11" r="6" />
+                      <path d="M12,23 C12,12 36,12 36,23 L34,33 L14,33 Z" />
+                      {innerDepth}
+                    </g>
+                  );
+                case 'rabo_alto':
+                case 'rabo_lateral':
+                case 'rabo_baixo':
+                case 'rabo_trancado':
+                  return (
+                    <g fill={hair}>
+                      <path d="M11,21 C11,10 35,10 35,21 L33,32 L13,32 Z" />
+                      {id === 'rabo_baixo' ? (
+                        <path d="M31,29 C39,30 42,37 40,45 L33,45 C35,39 34,34 30,31 Z" />
+                      ) : id === 'rabo_trancado' ? (
+                        <>
+                          {[20, 25, 30, 35, 40].map((yy) => (
+                            <ellipse key={yy} cx="39" cy={yy} rx="3" ry="3.2" />
+                          ))}
+                        </>
+                      ) : id === 'rabo_lateral' ? (
+                        <path d="M32,17 C41,19 46,28 43,41 C39,40 37,33 36,26 Z" />
+                      ) : (
+                        <path d="M29,12 C39,9 46,20 43,38 C39,36 39,26 36,20 C34,16 31,14 28,14 Z" />
+                      )}
+                      <circle cx={id === 'rabo_baixo' ? 31 : id === 'rabo_lateral' ? 33 : 30} cy={id === 'rabo_baixo' ? 30 : id === 'rabo_lateral' ? 18 : 13} r="2.1" fill={gold} stroke={tileInk} strokeWidth="0.7" />
+                      {innerDepth}
+                    </g>
+                  );
+                case 'maria_chiquinha':
+                default:
+                  return (
+                    <g fill={hair}>
+                      <path d="M12,21 C12,10 36,10 36,21 L34,32 L14,32 Z" />
+                      <path d="M12,15 C5,17 3,29 7,42 C10,39 11,30 12,20 Z" />
+                      <path d="M36,15 C43,17 45,29 41,42 C38,39 37,30 36,20 Z" />
+                      <circle cx="12" cy="16" r="2" fill={gold} stroke={tileInk} strokeWidth="0.7" />
+                      <circle cx="36" cy="16" r="2" fill={gold} stroke={tileInk} strokeWidth="0.7" />
+                      {innerDepth}
+                    </g>
+                  );
+              }
+            })()
+          ) : kind === 'hairFront' ? (
+            (() => {
+              switch (id) {
+                case 'buzz':
+                case 'afro_linha':
+                  return (
+                    <g fill={hair}>
+                      <path d="M10,26 C10,11 38,11 38,26 C35,20 31,17 24,17 C17,17 13,20 10,26 Z" />
+                      {id === 'afro_linha' && <path d="M15,17 L33,17" fill="none" stroke={hairHi} strokeWidth="1.2" opacity="0.6" />}
+                    </g>
+                  );
+                case 'baby_hair':
+                  return (
+                    <g fill="none" stroke={hair} strokeWidth="2.2">
+                      <path d="M10,25 C12,12 36,12 38,25" />
+                      <path d="M12,22 C16,27 20,24 21,19 M21,21 C23,25 25,25 27,21 M36,22 C32,27 28,24 27,19" strokeWidth="1.7" />
+                    </g>
+                  );
+                case 'sponge_frente':
+                case 'afro_franja':
+                  return (
+                    <g fill={hair}>
+                      <path
+                        d={
+                          id === 'afro_franja'
+                            ? 'M8,28 C6,14 14,7 24,8 C34,7 42,14 40,28 C36,24 31,26 27,23 C24,27 21,27 18,23 C14,26 11,24 8,28 Z'
+                            : 'M9,25 C7,15 13,9 19,10 C22,7 26,7 29,10 C35,9 41,15 39,25 C34,19 28,19 24,20 C20,19 14,19 9,25 Z'
+                        }
+                      />
+                    </g>
+                  );
+                case 'nago_frontal':
+                case 'fulani_frontal':
+                case 'tranca_tiara':
+                  return (
+                    <g fill={hair}>
+                      <path d="M9,24 C9,10 39,10 39,24 C33,17 15,17 9,24 Z" />
+                      {id === 'tranca_tiara' ? (
+                        [13, 18, 24, 30, 35].map((x, k) => (
+                          <ellipse key={x} cx={x} cy={17 - Math.sin((k / 4) * Math.PI) * 3} rx="3.1" ry="2.2" />
+                        ))
+                      ) : (
+                        <>
+                          <path d="M12,18 L11,34 M18,16 L18,29 M30,16 L30,29 M36,18 L37,34" strokeWidth="1.8" />
+                          {id === 'fulani_frontal' && (
+                            <>
+                              <circle cx="11" cy="34" r="1.9" fill={gold} stroke={tileInk} strokeWidth="0.6" />
+                              <circle cx="37" cy="34" r="1.9" fill={gold} stroke={tileInk} strokeWidth="0.6" />
+                            </>
+                          )}
+                        </>
+                      )}
+                    </g>
+                  );
+                case 'locs_curtos_frente':
+                case 'twists_frente':
+                case 'box_braids_frente':
+                case 'dreads_frente': {
+                  const yEnd = id === 'locs_curtos_frente' ? 27 : id === 'twists_frente' ? 32 : 37;
+                  return (
+                    <g fill={hair}>
+                      <path d="M9,22 C9,9 39,9 39,22 C33,16 15,16 9,22 Z" />
+                      {[12, 18, 24, 30, 36].map((x, i) => (
+                        <g key={x}>
+                          <path d={`M${x - 1.8},15 L${x - 1.6},${yEnd - (i % 2) * 2} Q${x},${yEnd + 2} ${x + 1.6},${yEnd - (i % 2) * 2} L${x + 1.8},15 Z`} fill={i % 2 === 0 ? hair : hairMid} />
+                          {id === 'box_braids_frente' && (x === 12 || x === 36) && (
+                            <circle cx={x} cy={yEnd - 2} r="1.6" fill={gold} stroke="none" />
+                          )}
+                        </g>
+                      ))}
+                    </g>
+                  );
+                }
+                case 'cachinhos':
+                case 'franja_enrolada':
+                case 'cachos_franja':
+                case 'cachos_cortina':
+                  return (
+                    <g fill={hair}>
+                      {id === 'cachos_cortina' ? (
+                        <path d="M6,37 C5,14 14,7 24,11 C34,7 43,14 42,37 C37,37 33,30 28,23 C25,20 24,17 24,17 C24,17 23,20 20,23 C15,30 11,37 6,37 Z" />
+                      ) : id === 'franja_enrolada' ? (
+                        <>
+                          <path d="M9,23 C9,9 39,9 39,23 C33,18 15,18 9,23 Z" />
+                          {[14, 21, 27, 34].map((x, i) => (
+                            <path key={x} d={`M${x - 2.6},19 C${x - 3.6},25 ${x - 2.5},29 ${x},29 C${x + 2.5},29 ${x + 3.6},25 ${x + 2.6},19 Z`} fill={i % 2 === 0 ? hair : hairMid} />
+                          ))}
+                        </>
+                      ) : (
+                        <path d="M8,27 C8,9 40,9 40,27 C36,31 32,26 29,24 C27,30 21,30 19,24 C16,26 12,31 8,27 Z" />
+                      )}
+                    </g>
+                  );
+                case 'ondas':
+                case 'cortina_curta':
+                case 'cortina':
+                case 'repartida':
+                case 'franja_ondulada_longa':
+                case 'dupla_ponta':
+                  return (
+                    <g fill={hair}>
+                      {id === 'ondas' ? (
+                        <path d="M8,26 C8,9 40,9 40,26 C35,21 30,24 26,20 C24,18 22,20 18,24 C13,21 10,25 8,26 Z" />
+                      ) : id === 'dupla_ponta' ? (
+                        <path d="M8,27 C8,9 40,9 40,27 C35,22 30,19 27,19 C28,26 30,32 33,36 C28,33 25,26 24,18 C23,26 20,33 15,36 C18,32 20,26 21,19 C18,19 13,22 8,27 Z" />
+                      ) : id === 'cortina_curta' ? (
+                        <path d="M8,28 C8,10 17,7 24,11 C31,7 40,10 40,28 C34,24 29,20 24,15 C19,20 14,24 8,28 Z" />
+                      ) : (
+                        <path
+                          d={
+                            id === 'franja_ondulada_longa'
+                              ? 'M6,38 C5,13 14,7 24,11 C34,7 43,13 42,38 C36,37 31,28 24,17 C17,28 12,37 6,38 Z'
+                              : 'M6,34 C5,14 14,7 24,11 C34,7 43,14 42,34 C36,34 30,27 24,17 C18,27 12,34 6,34 Z'
+                          }
+                        />
+                      )}
+                      <path d="M21,14 C17,19 13,24 9,29 M27,14 C31,19 35,24 39,29" fill="none" stroke={hairDeep} strokeWidth="1.2" />
+                    </g>
+                  );
+                case 'topete':
+                case 'topete_baguncado':
+                case 'penteado_tras':
+                case 'entradas_marcadas':
+                  return (
+                    <g fill={hair}>
+                      {id === 'topete_baguncado' ? (
+                        <path d="M9,26 C7,14 14,5 21,6 L24,9 L28,5 L32,9 C38,10 41,17 39,26 C32,16 16,16 9,26 Z" />
+                      ) : id === 'entradas_marcadas' ? (
+                        <path d="M9,26 C9,10 39,10 39,26 C36,20 34,17 30,16 C28,16 26,19 24,22 C22,19 20,16 18,16 C14,17 12,20 9,26 Z" />
+                      ) : (
+                        <path d="M9,26 C8,12 18,4 28,6 C36,8 40,15 39,26 C32,16 16,16 9,26 Z" />
+                      )}
+                    </g>
+                  );
+                case 'curta_v':
+                case 'franja_coracao':
+                case 'arco':
+                case 'reta':
+                case 'franja_rala':
+                  return (
+                    <g fill={hair}>
+                      {id === 'franja_coracao' || id === 'curta_v' ? (
+                        <path d="M8,26 C8,8 40,8 40,26 C35,22 30,20 27,21 L24,28 L21,21 C18,20 13,22 8,26 Z" />
+                      ) : id === 'franja_rala' ? (
+                        <path d="M8,26 C8,8 40,8 40,26 L34,20 L32,27 L27,20 L24,28 L21,20 L16,27 L14,20 Z" />
+                      ) : id === 'arco' ? (
+                        <path d="M8,26 C8,8 40,8 40,26 Q24,18 8,26 Z" />
+                      ) : (
+                        <path d="M8,25 C8,8 40,8 40,25 Q24,28 8,25 Z" />
+                      )}
+                      <path d="M18,13 L17,22 M24,12 L24,23 M30,13 L31,22" fill="none" stroke={hairDeep} strokeWidth="1.1" />
+                    </g>
+                  );
+                case 'hime':
+                case 'emo':
+                case 'mista':
+                  return (
+                    <g fill={hair}>
+                      {id === 'hime' ? (
+                        <path d="M8,36 L8,18 C8,8 40,8 40,18 L40,36 L34,36 L34,21 L14,21 L14,36 Z" />
+                      ) : id === 'emo' ? (
+                        <path d="M8,32 C8,8 40,8 40,23 C33,21 24,29 12,34 Z" />
+                      ) : (
+                        <path d="M8,31 C8,8 40,8 40,25 C34,21 30,22 26,26 C23,20 17,28 11,33 Z" />
+                      )}
+                    </g>
+                  );
+                case 'lateral_esq':
+                case 'lateral_dir':
+                case 'franja_lateral_suave':
+                  return (
+                    <g fill={hair}>
+                      <path
+                        d={
+                          id === 'lateral_dir'
+                            ? 'M40,28 C40,8 8,8 8,23 C19,18 29,23 40,28 Z'
+                            : 'M8,28 C8,8 40,8 40,23 C29,18 19,23 8,28 Z'
+                        }
+                      />
+                    </g>
+                  );
+                case 'mecha_central':
+                  return (
+                    <g fill={hair}>
+                      <path d="M8,26 C8,9 40,9 40,26 C34,20 29,20 27,23 L24,33 L21,23 C19,20 14,20 8,26 Z" />
+                    </g>
+                  );
+                case 'espetada':
+                case 'desfiada':
+                  return (
+                    <path d="M7,27 C8,9 40,9 41,27 L34,20 L31,30 L25,21 L20,31 L16,20 Z" fill={hair} />
+                  );
+                case 'franja_pluma':
+                case 'baguncada':
+                default:
+                  return (
+                    <g fill={hair}>
+                      <path d="M8,26 C8,9 40,9 40,26 C33,20 27,21 24,26 C21,21 15,20 8,26 Z" />
+                      <path d="M16,14 L15,21 M24,13 L24,24 M32,14 L33,21" fill="none" stroke={hairDeep} strokeWidth="1.1" />
+                    </g>
+                  );
+              }
+            })()
+          ) : kind === 'hairSide' ? (
+            (() => {
+              switch (id) {
+                case 'undercut_raspado':
+                  return (
+                    <g fill={hairDeep}>
+                      <path d="M10,13 L15,15 L15,25 L10,23 Z" />
+                      <path d="M38,13 L33,15 L33,25 L38,23 Z" />
+                    </g>
+                  );
+                case 'baby_hair_lat':
+                  return (
+                    <g fill="none" stroke={hair} strokeWidth="2.1">
+                      <path d="M12,13 C8,18 8,24 13,25" />
+                      <path d="M36,13 C40,18 40,24 35,25" />
+                    </g>
+                  );
+                case 'afro_lateral':
+                  return (
+                    <g fill={hair}>
+                      <path d="M12,10 C5,12 4,21 7,25 C5,29 8,34 14,32 C16,25 16,16 14,10 Z" />
+                      <path d="M36,10 C43,12 44,21 41,25 C43,29 40,34 34,32 C32,25 32,16 34,10 Z" />
+                    </g>
+                  );
+                case 'twists_lat':
+                case 'fulani_lat':
+                case 'dreads_lat':
+                case 'trancas':
+                case 'tranca_dupla_contas': {
+                  const yEnd = id === 'twists_lat' || id === 'fulani_lat' ? 37 : 42;
+                  const thick = id === 'tranca_dupla_contas';
+                  return (
+                    <g fill={hair}>
+                      {[11, 37].map((x) => (
+                        <g key={x}>
+                          <rect x={x - (thick ? 2.8 : 2)} y="10" width={thick ? 5.6 : 4} height={yEnd - 10} rx="2" />
+                          {thick && <rect x={x + (x < 24 ? -5 : 1)} y="12" width="3.4" height="24" rx="1.5" fill={hairMid} />}
+                          {(id === 'fulani_lat' || id === 'tranca_dupla_contas') && (
+                            <>
+                              <circle cx={x} cy={yEnd - 4} r="2.1" fill={gold} stroke={tileInk} strokeWidth="0.6" />
+                              <circle cx={x} cy={yEnd - 1} r="1.8" fill={cream} stroke={tileInk} strokeWidth="0.6" />
+                            </>
+                          )}
+                        </g>
+                      ))}
+                    </g>
+                  );
+                }
+                case 'enrolado':
+                case 'cachos_longos_lat':
+                case 'espiral_lateral': {
+                  const long = id !== 'enrolado';
+                  return (
+                    <g fill={hair}>
+                      <path d={`M14,9 C7,14 7,21 11,24 C6,29 8,${long ? 39 : 35} 14,${long ? 42 : 36} C17,33 17,21 17,11 Z`} />
+                      <path d={`M34,9 C41,14 41,21 37,24 C42,29 40,${long ? 39 : 35} 34,${long ? 42 : 36} C31,33 31,21 31,11 Z`} />
+                    </g>
+                  );
+                }
+                case 'pluma':
+                case 'fio_fino_curto':
+                case 'fino':
+                  return (
+                    <g fill={hair}>
+                      <path d="M12,10 C8,16 7,25 11,31 C14,27 15,19 15,12 Z" />
+                      <path d="M36,10 C40,16 41,25 37,31 C34,27 33,19 33,12 Z" />
+                    </g>
+                  );
+                case 'curto_ponta':
+                case 'ponta_virada':
+                  return (
+                    <g fill={hair}>
+                      <path d="M13,10 C9,18 6,27 4,30 C9,31 14,27 16,13 Z" />
+                      <path d="M35,10 C39,18 42,27 44,30 C39,31 34,27 32,13 Z" />
+                    </g>
+                  );
+                case 'hime':
+                case 'hime_curto': {
+                  const yEnd = id === 'hime_curto' ? 28 : 34;
+                  return (
+                    <g fill={hair}>
+                      <path d={`M9,10 L15,10 L14,${yEnd} L8,${yEnd} Z`} />
+                      <path d={`M33,10 L39,10 L40,${yEnd} L34,${yEnd} Z`} />
+                    </g>
+                  );
+                }
+                case 'mecha_unica':
+                case 'assimetrico':
+                case 'assimetrico_unico_longo': {
+                  const single = id !== 'assimetrico';
+                  const yEnd = id === 'mecha_unica' ? 35 : 42;
+                  return (
+                    <g fill={hair}>
+                      <path d={`M12,9 C7,17 6,29 9,${yEnd} C14,34 15,23 16,12 Z`} />
+                      {!single && <path d="M36,9 C40,15 41,22 37,27 C34,23 33,17 32,12 Z" />}
+                    </g>
+                  );
+                }
+                case 'mecha_listrada':
+                  return (
+                    <g fill={hair}>
+                      <path d="M12,9 C7,16 5,30 9,42 C14,36 15,24 16,12 Z" />
+                      <path d="M36,9 C41,16 43,30 39,42 C34,36 33,24 32,12 Z" />
+                      <path d="M9,22 L14,22 M8,29 L13,29 M34,22 L39,22 M35,29 L40,29" stroke={gold} strokeWidth="2.1" />
+                    </g>
+                  );
+                case 'presilhas':
+                  return (
+                    <g fill={hair}>
+                      <path d="M12,9 C7,16 5,29 9,41 C14,35 15,24 16,12 Z" />
+                      <path d="M36,9 C41,16 43,29 39,41 C34,35 33,24 32,12 Z" />
+                      <rect x="8" y="19" width="7" height="3.2" rx="1.2" fill={gold} stroke={tileInk} strokeWidth="0.7" />
+                      <rect x="33" y="19" width="7" height="3.2" rx="1.2" fill={gold} stroke={tileInk} strokeWidth="0.7" />
+                    </g>
+                  );
+                case 'desfiado_lat':
+                case 'mecha_grossa_curva':
+                case 'ondulado_lat':
+                case 'volumoso':
+                case 'longo':
+                case 'aberto':
+                default:
+                  return (
+                    <g fill={hair}>
+                      <path d="M12,9 C7,16 5,29 9,41 C14,35 15,24 16,12 Z" />
+                      <path d="M36,9 C41,16 43,29 39,41 C34,35 33,24 32,12 Z" />
+                      <path d="M11,18 C9,24 9,30 11,35 M37,18 C39,24 39,30 37,35" fill="none" stroke={hairDeep} strokeWidth="1.2" />
+                    </g>
+                  );
+              }
+            })()
+          ) : (() => {
+            switch (id) {
+              case 'afro_puff_topo':
+                return (
+                  <g fill={hair}>
+                    <path d="M24,6 C29,5 34,9 35,14 C38,18 36,24 31,26 L17,26 C12,24 10,18 13,14 C14,9 19,5 24,6 Z" />
+                    <path d="M16,25 Q24,22 32,25" fill="none" stroke={gold} strokeWidth="2.4" />
+                  </g>
+                );
+              case 'afro_puff_duplo':
+              case 'maria_chiquinha_cacheada':
+                return (
+                  <g fill={hair}>
+                    <circle cx="12" cy="17" r="7.5" />
+                    <circle cx="36" cy="17" r="7.5" />
+                    <path d="M13,24 Q17,22 20,25 M28,25 Q31,22 35,24" fill="none" stroke={gold} strokeWidth="2.1" />
+                  </g>
+                );
+              case 'bantu_topo':
+                return (
+                  <g fill={hair}>
+                    <circle cx="15" cy="19" r="5" />
+                    <circle cx="24" cy="15" r="5.5" />
+                    <circle cx="33" cy="19" r="5" />
+                  </g>
+                );
+              case 'tranca_coroa':
+                return (
+                  <g fill={hair}>
+                    {[12, 18, 24, 30, 36].map((x, k) => (
+                      <ellipse key={x} cx={x} cy={22 - Math.sin((k / 4) * Math.PI) * 5} rx="3.8" ry="2.6" />
+                    ))}
+                  </g>
+                );
+              case 'coques_trancados':
+              case 'coques_duplos':
+                return (
+                  <g fill={hair}>
+                    <circle cx="13" cy="16" r="7.2" />
+                    <circle cx="35" cy="16" r="7.2" />
+                    {id === 'coques_trancados' && (
+                      <path d="M9,16 Q13,12 17,16 M31,16 Q35,12 39,16" fill="none" stroke={hairDeep} strokeWidth="1.5" />
+                    )}
+                    <path d="M9,22 Q13,20 17,22 M31,22 Q35,20 39,22" fill="none" stroke={gold} strokeWidth="2" />
+                  </g>
+                );
+              case 'locs_pineapple':
+                return (
+                  <g fill={hair}>
+                    <path d="M22,25 C17,17 11,11 7,14 C11,17 16,20 20,26 Z" />
+                    <path d="M24,25 C21,15 19,8 15,9 C17,14 20,19 22,25 Z" />
+                    <path d="M26,25 C26,15 28,8 32,9 C31,14 29,19 27,25 Z" />
+                    <path d="M28,25 C33,17 39,11 41,14 C37,17 32,20 29,26 Z" />
+                    <path d="M18,26 Q24,23 30,26" fill="none" stroke={gold} strokeWidth="2.2" />
+                  </g>
+                );
+              case 'trancas_maria_chiquinha':
+                return (
+                  <g fill={hair}>
+                    {[12, 36].map((bx) => (
+                      <g key={bx}>
+                        {[17, 23, 29, 35].map((yy) => (
+                          <ellipse key={yy} cx={bx} cy={yy} rx="3.4" ry="3.6" />
+                        ))}
+                        <circle cx={bx} cy="13" r="2" fill={gold} stroke={tileInk} strokeWidth="0.6" />
+                      </g>
+                    ))}
+                  </g>
+                );
+              case 'trancao_baixo':
+                return (
+                  <g fill={hair}>
+                    {[13, 20, 27, 34].map((yy, k) => (
+                      <ellipse key={yy} cx={24 + (k % 2 ? 2 : -2)} cy={yy} rx="5" ry="4.5" />
+                    ))}
+                    <path d="M21,38 L27,38 L24,44 Z" />
+                  </g>
+                );
+              case 'coroa_desfiada':
+                return (
+                  <path d="M12,26 C10,16 15,8 21,9 L24,12 L27,7 L31,12 C36,9 40,16 37,26 C31,21 17,21 12,26 Z" fill={hair} />
+                );
+              case 'meio_coque':
+              case 'coque_baguncado':
+                return (
+                  <g fill={hair}>
+                    <ellipse cx="24" cy="18" rx="8.5" ry="6.5" />
+                    {id === 'coque_baguncado' && <path d="M15,16 L10,19 M33,16 L38,19" stroke={hair} strokeWidth="2.3" />}
+                    <path d="M17,23 Q24,21 31,23" fill="none" stroke={gold} strokeWidth="2" />
+                  </g>
+                );
+              case 'coque_lateral':
+                return (
+                  <g fill={hair}>
+                    <circle cx="33" cy="17" r="7.5" />
+                    <path d="M28,22 Q33,20 38,22" fill="none" stroke={gold} strokeWidth="2" />
+                  </g>
+                );
+              case 'rabo_alto_topo':
+              case 'rabo_lateral_topo':
+              case 'rabo_baixo_topo':
+                return (
+                  <g fill={hair}>
+                    <path
+                      d={
+                        id === 'rabo_baixo_topo'
+                          ? 'M22,12 C33,14 38,26 34,41 L24,41 C27,31 26,22 20,16 Z'
+                          : id === 'rabo_lateral_topo'
+                            ? 'M20,11 C34,12 42,22 39,39 C34,37 33,27 29,20 C26,16 22,14 18,14 Z'
+                            : 'M18,14 C28,5 41,14 40,36 C35,34 33,24 30,18 C27,13 22,13 18,14 Z'
+                      }
+                    />
+                    <circle cx="20" cy="13" r="2.3" fill={gold} stroke={tileInk} strokeWidth="0.7" />
+                  </g>
+                );
+              case 'maria_chiquinha_alta':
+                return (
+                  <g fill={hair}>
+                    <path d="M15,12 C7,13 4,24 8,39 C12,35 13,26 15,17 Z" />
+                    <path d="M33,12 C41,13 44,24 40,39 C36,35 35,26 33,17 Z" />
+                    <circle cx="15" cy="14" r="2.2" fill={gold} stroke={tileInk} strokeWidth="0.7" />
+                    <circle cx="33" cy="14" r="2.2" fill={gold} stroke={tileInk} strokeWidth="0.7" />
+                  </g>
+                );
+              case 'duplo':
+                return (
+                  <path d="M24,30 C21,18 28,8 35,11 C29,14 27,21 27,30 C25,20 18,12 13,15 C19,17 22,22 24,30 Z" fill={hair} />
+                );
+              case 'coracao':
+                return (
+                  <path d="M24,30 C16,22 15,10 21,11 C24,12 24,16 24,16 C24,16 24,12 27,11 C33,10 32,22 24,30 Z" fill={hair} />
+                );
+              case 'raio':
+                return (
+                  <path d="M23,32 L19,21 L27,19 L22,9 L31,19 L23,23 L26,32 Z" fill={hair} />
+                );
+              case 'folha':
+                return (
+                  <g>
+                    <path d="M24,33 L24,19" fill="none" stroke="#15803d" strokeWidth="2.4" />
+                    <path d="M24,21 C15,14 15,7 23,12 Z" fill="#4ade80" />
+                    <path d="M24,20 C33,13 33,7 25,12 Z" fill="#22c55e" />
+                  </g>
+                );
+              case 'espiga':
+                return (
+                  <path d="M21,32 L18,12 L24,20 L30,10 L27,32 Z" fill={hair} />
+                );
+              case 'antena':
+                return (
+                  <path d="M23,33 C21,21 27,12 34,9" fill="none" stroke={hair} strokeWidth="3.2" />
+                );
+              case 'curvo':
+              default:
+                return (
+                  <path d="M24,32 C21,19 28,8 36,11 C29,15 27,22 29,32 Z" fill={hair} />
+                );
+            }
+          })()}
+        </g>
+      ) : kind === 'eyes' ? (
+        <g strokeLinecap="round" strokeLinejoin="round">
+          {id === 'fechado' || id === 'fechado_feliz' || id === 'alegre' || id === 'arco' || id === 'piscando' ? (
+            <>
+              <path
+                d={id === 'fechado' ? 'M6,24 Q24,35 42,24' : 'M6,29 Q24,14 42,29'}
+                fill="none"
+                stroke={darkLine}
+                strokeWidth="3.6"
+              />
+              {id === 'piscando' && (
+                <path d="M38,24 L43,20 M35,22 L39,17" stroke={darkLine} strokeWidth="2.4" />
+              )}
+            </>
+          ) : (
+            <>
+              <path
+                d={
+                  id === 'felino' || id === 'duro'
+                    ? 'M5,26 C11,13 33,12 43,19 C35,34 11,34 5,26 Z'
+                    : id === 'sonolento' || id === 'encapuzado' || id === 'semicerrado'
+                      ? 'M6,22 L42,22 C40,35 28,36 24,36 C16,36 8,35 6,22 Z'
+                      : id === 'grande_gacha' || id === 'surpreso' || id === 'redondo' || id === 'gacha_brilho' || id === 'gacha_estrela'
+                        ? 'M6,24 C9,11 39,11 42,24 C39,37 9,37 6,24 Z'
+                        : id === 'melancolico'
+                          ? 'M6,21 C12,13 36,15 42,28 C32,36 12,34 6,21 Z'
+                          : id === 'estreito' || id === 'olho_clinico'
+                            ? 'M5,24 C12,17 36,17 43,24 C36,31 12,31 5,24 Z'
+                            : 'M5,25 C10,12 38,12 43,25 C38,35 10,35 5,25 Z'
+                }
+                fill={id === 'vazio' ? '#E8DEC8' : '#F3EBDA'}
+                stroke={tileInk}
+                strokeWidth="2.4"
+              />
+              <circle
+                cx="24"
+                cy={id === 'sonolento' || id === 'encapuzado' || id === 'semicerrado' ? '27' : '24.5'}
+                r={id === 'grande_gacha' || id === 'gacha_brilho' || id === 'gacha_estrela' ? '9.6' : id === 'estreito' ? '6.6' : '8.8'}
+                fill={id === 'vazio' ? '#C7B8A1' : eye}
+              />
+              {id !== 'vazio' && (
+                <circle
+                  cx="24"
+                  cy={id === 'sonolento' || id === 'encapuzado' || id === 'semicerrado' ? '27' : '25'}
+                  r={id === 'surpreso' ? '2.8' : '4.0'}
+                  fill="#3B1E11"
+                />
+              )}
+              <circle cx="20.0" cy="21.0" r={id.includes('gacha') || id.includes('brilh') ? '3.0' : '2.5'} fill="#FFFDF8" />
+              {(id.includes('gacha') || id.includes('brilh') || id === 'meigo' || id === 'picrew_doce') && (
+                <circle cx="27.8" cy="28.2" r="1.4" fill="#FFFDF8" />
+              )}
+              <path
+                d={
+                  id === 'sonolento' || id === 'encapuzado' || id === 'semicerrado'
+                    ? 'M5,22 L43,22'
+                    : id === 'felino' || id === 'duro'
+                      ? 'M5,26 C11,12 33,11 44,17'
+                      : id === 'melancolico'
+                        ? 'M5,20 C12,12 36,14 43,28'
+                        : id === 'estreito' || id === 'olho_clinico'
+                          ? 'M5,24 C12,16 36,16 43,24'
+                          : 'M5,25 C10,11 38,11 43,25'
+                }
+                fill="none"
+                stroke={darkLine}
+                strokeWidth={id === 'cilios' ? '3.8' : '3.3'}
+              />
+              {id === 'cilios' && (
+                <path d="M39,23 L45,17 M36,19 L41,13" stroke={darkLine} strokeWidth="2.4" />
+              )}
+            </>
+          )}
+        </g>
+      ) : kind === 'pupil' ? (
+        <g>
+          <circle cx="24" cy="24" r="14.5" fill={eye} stroke={darkLine} strokeWidth="2.0" />
+          {id === 'gato' || id === 'fenda_dragao' ? (
+            <ellipse cx="24" cy="24" rx={id === 'fenda_dragao' ? '2.0' : '3.0'} ry="11.5" fill="#1F120C" />
+          ) : id === 'estrela' ? (
+            <polygon points="24,13 27,20.5 35,21 29,26 31,34 24,29.5 17,34 19,26 13,21 21,20.5" fill="#FFFDF8" />
+          ) : id === 'coracao' ? (
+            <path d="M24,33 C15,27 14,18 19,17 C22,16.4 24,19 24,19 C24,19 26,16.4 29,17 C34,18 33,27 24,33 Z" fill="#FDA4AF" />
+          ) : id === 'diamante' ? (
+            <polygon points="24,13 31,24 24,35 17,24" fill="#1F120C" />
+          ) : id === 'anel' || id === 'duplo_anel' ? (
+            <g fill="none" stroke="#FFFDF8" strokeWidth="2.2">
+              <circle cx="24" cy="24" r="8" />
+              {id === 'duplo_anel' && <circle cx="24" cy="24" r="4" />}
+            </g>
+          ) : id === 'cruz' || id === 'mira' ? (
+            <g stroke="#FFFDF8" strokeWidth="2.4" strokeLinecap="round">
+              <line x1="24" y1="14" x2="24" y2="34" />
+              <line x1="14" y1="24" x2="34" y2="24" />
+              {id === 'mira' && <circle cx="24" cy="24" r="7" fill="none" strokeWidth="1.6" />}
+            </g>
+          ) : id === 'lua' ? (
+            <path d="M26,15 A9,9 0 1,0 26,33 A7,7 0 1,1 26,15 Z" fill="#FFFDF8" />
+          ) : id === 'espiral' ? (
+            <path d="M24,24 C24,21 28,21 28,24 C28,29 19,29 19,23 C19,16 31,16 31,24" fill="none" stroke="#1F120C" strokeWidth="2.2" />
+          ) : id === 'floral' || id === 'sol' || id === 'engrenagem' ? (
+            <g stroke="#FFFDF8" strokeWidth="2.2" strokeLinecap="round">
+              <circle cx="24" cy="24" r="4.5" fill="#1F120C" stroke="none" />
+              <line x1="24" y1="12" x2="24" y2="16" />
+              <line x1="24" y1="32" x2="24" y2="36" />
+              <line x1="12" y1="24" x2="16" y2="24" />
+              <line x1="32" y1="24" x2="36" y2="24" />
+            </g>
+          ) : id === 'nenhum' ? (
+            <circle cx="24" cy="24" r="10" fill="#FFFDF8" fillOpacity="0.45" />
+          ) : (
+            <>
+              <circle cx="24" cy="24" r={id === 'brilho' ? '5.2' : '5.6'} fill="#2A160D" />
+              <circle cx="18.5" cy="18.5" r={id === 'brilho' ? '3.5' : '2.8'} fill="#FFFDF8" />
+              <circle cx="29" cy="29" r="1.5" fill="#FFFDF8" />
             </>
           )}
         </g>
       ) : kind === 'eyebrows' ? (
-        <path
-          d={
-            id === 'brava'
-              ? 'M10,20 L38,28'
-              : id === 'triste'
-                ? 'M10,28 L38,20'
-                : id === 'arqueada'
-                  ? 'M10,27 Q24,14 38,25'
-                  : 'M10,25 Q24,20 38,25'
-          }
-          fill="none"
-          stroke={hair}
-          strokeWidth={id === 'grossa' ? 4.5 : 3}
-          strokeLinecap="round"
-        />
-      ) : kind === 'nose' ? (
-        <path
-          d={
-            id === 'ponto'
-              ? 'M22,26 Q24,28 26,26'
-              : id === 'largo' || id === 'romano'
-                ? 'M24,14 L26,27 Q24,31 19,28 M26,27 Q29,29 30,27'
-                : 'M24,14 L25,27 Q23,30 20,28'
-          }
-          fill="none"
-          stroke={ink}
-          strokeWidth={sw}
-          strokeLinecap="round"
-        />
-      ) : kind === 'mouth' ? (
-        <g stroke={ink} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
-          {id === 'aberto' || id === 'risada' ? (
-            <path d="M12,20 Q24,24 36,20 C34,32 14,32 12,20 Z" fill="#b85a62" />
-          ) : id === 'surpreso' || id === 'assobio' ? (
-            <circle cx="24" cy="24" r="5" fill="#b85a62" />
-          ) : id === 'triste' ? (
-            <path d="M13,28 Q24,20 35,28" fill="none" />
-          ) : id === 'gato' ? (
-            <path d="M12,23 Q18,29 24,23 Q30,29 36,23" fill="none" />
-          ) : (
-            <path d="M12,22 Q24,30 36,22" fill="none" />
+        <g stroke={brightLine} strokeLinecap="round" fill="none">
+          <path
+            d={
+              id === 'brava' || id === 'dramatica'
+                ? 'M5,18 L20,27 M43,18 L28,27'
+                : id === 'triste'
+                  ? 'M5,27 L20,19 M43,27 L28,19'
+                  : id === 'arqueada' || id === 'gacha_alta'
+                    ? 'M5,27 Q13,15 21,23 M27,23 Q35,15 43,27'
+                    : id === 'reta' || id === 'serena_reta'
+                      ? 'M5,24 L20,24 M28,24 L43,24'
+                      : id === 'levantada'
+                        ? 'M5,25 Q13,22 20,24 M28,22 Q36,14 43,21'
+                        : 'M6,25 Q13,19 21,23 M27,23 Q35,19 42,25'
+            }
+            strokeWidth={id === 'grossa' ? 4.4 : id === 'fina' || id === 'dupla_fina' ? 2.0 : 3.2}
+          />
+          {id.includes('corte') && (
+            <line x1="34" y1="18" x2="37" y2="26" stroke="#0B0D11" strokeWidth="2.8" />
           )}
         </g>
-      ) : kind === 'outfit' || kind === 'collar' ? (
-        <g stroke={ink} strokeWidth={sw} strokeLinejoin="round">
-          <path
-            d="M10,40 L12,20 L19,14 L24,20 L29,14 L36,20 L38,40 Z"
-            fill={kind === 'collar' ? accent : outfit}
-          />
-          <path d="M19,14 L24,22 L29,14" fill="none" stroke={accent} strokeWidth="2.2" />
+      ) : kind === 'nose' ? (
+        <g strokeLinecap="round" strokeLinejoin="round">
+          {id === 'ponto' ? (
+            <>
+              <path d="M24,20 L29,27 L24,30 Z" fill={noseShadow} stroke="none" opacity="0.85" />
+              <path d="M20,27 Q24,30.5 28,27" fill="none" stroke={noseLine} strokeWidth="2.5" />
+              <circle cx="22.5" cy="24.5" r="1.5" fill={noseHi} opacity="0.7" />
+            </>
+          ) : id === 'gacha_min' ? (
+            <>
+              <path d="M23,20 L27,26 L24,28 Z" fill={noseShadow} stroke="none" opacity="0.8" />
+              <path d="M23,20 L27,26 L23,28" fill="none" stroke={noseLine} strokeWidth="2.4" />
+            </>
+          ) : id === 'traco' ? (
+            <>
+              <path d="M23,10 L27,28 Q24,33 19,30 Q22,26 23,10 Z" fill={noseShadow} stroke="none" opacity="0.78" />
+              <path d="M25,10 C26,18 26.8,24 26.2,28 C25.6,31 22.5,32 20,30.5" fill="none" stroke={noseLine} strokeWidth="2.7" />
+            </>
+          ) : id === 'sombra' ? (
+            <>
+              <path d="M24,10 C26,18 29,24 30,28 C27,32 21,32 19,29 C22,27 23,19 24,10 Z" fill={noseShadow} stroke="none" opacity="0.92" />
+              <path d="M25,15 Q28,24 29,29 Q24,32 20,30" fill="none" stroke={noseLine} strokeWidth="2.2" />
+              <line x1="22" y1="13" x2="22" y2="26" stroke={noseHi} strokeWidth="1.5" opacity="0.55" />
+            </>
+          ) : id === 'botao' ? (
+            <>
+              <path d="M24,15 L29,26 Q24,32 18,28 Q21,23 24,15 Z" fill={noseShadow} stroke="none" opacity="0.82" />
+              <path d="M17,27 C20,32 28,32 31,27" fill="none" stroke={noseLine} strokeWidth="2.5" />
+              <path d="M18,26 Q20,23.5 22,24 M30,26 Q28,23.5 26,24" fill="none" stroke={noseLine} strokeWidth="1.9" opacity="0.85" />
+              <ellipse cx="23" cy="24.5" rx="2.4" ry="1.5" fill={noseHi} opacity="0.65" />
+            </>
+          ) : id === 'fino' ? (
+            <>
+              <path d="M24,8 L28,28 L29,31 Q24,33 20,30 L24,28 Z" fill={noseShadow} stroke="none" opacity="0.86" />
+              <path d="M25,9 L27,27 Q27.5,30.5 21.5,32" fill="none" stroke={noseLine} strokeWidth="2.5" />
+              <line x1="22.5" y1="11" x2="22.5" y2="25" stroke={noseHi} strokeWidth="1.4" opacity="0.58" />
+            </>
+          ) : id === 'curvo' ? (
+            <>
+              <path d="M24,12 C25.5,20 29,24 30.5,27 Q24,32 18,28.5 Z" fill={noseShadow} stroke="none" opacity="0.85" />
+              <path d="M25,12 Q26,21 29.5,26.5 C30,30 24,32.5 19.5,30" fill="none" stroke={noseLine} strokeWidth="2.5" />
+            </>
+          ) : id === 'aquilino' ? (
+            <>
+              <path d="M24,9 C28,15 28.5,22 30.5,28 L24,33 L19,30 Z" fill={noseShadow} stroke="none" opacity="0.9" />
+              <path d="M24.5,10 C28.5,16 28.5,23 27,27.5 C26,31 23,33 19.5,30.5" fill="none" stroke={noseLine} strokeWidth="2.6" />
+            </>
+          ) : id === 'romano' ? (
+            <>
+              <path d="M23.5,8 L30,20 L31.5,28.5 Q24,33 17,29.5 Q21,30 23.5,8 Z" fill={noseShadow} stroke="none" opacity="0.9" />
+              <path d="M24.5,9.5 L28.5,20 L29,28 Q24,32.5 18.5,29.5" fill="none" stroke={noseLine} strokeWidth="2.6" />
+              <path d="M16.5,28.5 Q18.5,30.5 20.5,29.5 M27.5,29.5 Q29.5,30.5 31.5,28.5" fill="none" stroke={noseLine} strokeWidth="2.0" />
+            </>
+          ) : id === 'largo' || id === 'sculpt_largo' ? (
+            <>
+              <path d="M24,10 C27,18 31,24 34,28 Q24,33 14,28 Q19,29 24,10 Z" fill={noseShadow} stroke="none" opacity="0.86" />
+              <path d="M25,11 Q27.5,20 29,26" fill="none" stroke={noseLine} strokeWidth="2.3" />
+              <path d="M14.5,28 C17,24.5 20,25 21,27.5 M33.5,28 C31,24.5 28,25 27,27.5" fill="none" stroke={noseLine} strokeWidth="2.2" />
+              <path d="M16.5,29.5 Q24,33 31.5,29.5" fill="none" stroke={noseLine} strokeWidth="2.5" />
+            </>
+          ) : id === 'anime_sombra' ? (
+            <>
+              <polygon points="23,14 30,28 23,31" fill={noseShadow} stroke="none" opacity="0.92" />
+              <path d="M25,17 L29,28 L22,30" fill="none" stroke={noseLine} strokeWidth="2.4" />
+            </>
+          ) : id === 'pontudo' ? (
+            <>
+              <path d="M23,10 L31,26 L23,31 Z" fill={noseShadow} stroke="none" opacity="0.9" />
+              <path d="M24,10.5 L30.5,26 L21,30" fill="none" stroke={noseLine} strokeWidth="2.6" />
+            </>
+          ) : (
+            <>
+              <path d="M24,10 C26,18 29,24 30.5,28 Q24,33 17.5,29 Q21.5,30 24,10 Z" fill={noseShadow} stroke="none" opacity="0.86" />
+              <path d="M24.5,11 C25.5,18 26.8,24 26.2,27.5 Q24,31.5 19.8,29.5" fill="none" stroke={noseLine} strokeWidth="2.5" />
+              <path d="M17,28.5 Q18.5,30.5 20.5,29.5 M27.5,29.5 Q29.5,30.5 31,28.5" fill="none" stroke={noseLine} strokeWidth="2.0" />
+            </>
+          )}
+        </g>
+      ) : kind === 'mouth' ? (
+        <g stroke={brightLine} strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
+          {id === 'aberto' || id === 'risada' || id === 'sorriso_dente' || id === 'sorriso_gacha' ? (
+            <>
+              <path d="M8,19 Q24,23 40,19 C38,35 10,35 8,19 Z" fill="#B5493C" />
+              <path d="M13,20 Q24,22.5 35,20 L33,24.5 L15,24.5 Z" fill="#F2EAD9" stroke="none" />
+            </>
+          ) : id === 'surpreso' || id === 'assobio' || id === 'chibi_o' || id === 'bocejo' ? (
+            <ellipse cx="24" cy="24" rx={id === 'bocejo' ? '6.5' : '5.5'} ry={id === 'bocejo' ? '7.5' : '5.5'} fill="#B5493C" />
+          ) : id === 'triste' || id === 'beicinho' ? (
+            <path d="M11,29 Q24,19 37,29" fill="none" />
+          ) : id === 'gato' ? (
+            <path d="M8,22 Q16,30 24,22 Q32,30 40,22" fill="none" />
+          ) : id === 'lingua' ? (
+            <g>
+              <path d="M9,21 Q24,27 39,21" fill="none" />
+              <path d="M19,24 C19,34 29,34 29,24 Z" fill="#D45B5B" />
+            </g>
+          ) : id === 'presa' || id === 'dupla_presa' ? (
+            <g>
+              <path d="M9,22 Q24,28 39,22" fill="none" />
+              <polygon points="15,24 17.5,31 20,24" fill="#F2EAD9" stroke="none" />
+              {id === 'dupla_presa' && <polygon points="28,24 30.5,31 33,24" fill="#F2EAD9" stroke="none" />}
+            </g>
+          ) : id === 'neutro' || id === 'calmo' || id === 'serio' || id === 'determinado' ? (
+            <line x1="10" y1="25" x2="38" y2="25" />
+          ) : id === 'sereno_labios' || id === 'batom' ? (
+            <g>
+              <path d="M10,24 Q17,19 24,22 Q31,19 38,24 Q24,33 10,24 Z" fill="#BA5247" />
+              <path d="M10,24 Q24,26 38,24" fill="none" />
+            </g>
+          ) : (
+            <path d="M9,22 Q24,31 39,22" fill="none" />
+          )}
+        </g>
+      ) : kind === 'faceDetail' ? (
+        <g>
+          {id.includes('piercing') ? (
+            <g fill="none" stroke="#E4E4E7" strokeWidth="2.8" strokeLinecap="round">
+              {id === 'piercing_septo' ? (
+                <path d="M18,22 A6,6 0 1,0 30,22" />
+              ) : id === 'piercing_ponte' ? (
+                <>
+                  <line x1="14" y1="24" x2="34" y2="24" />
+                  <circle cx="14" cy="24" r="2.6" fill="#E4E4E7" />
+                  <circle cx="34" cy="24" r="2.6" fill="#E4E4E7" />
+                </>
+              ) : (
+                <>
+                  <circle cx="24" cy="24" r="7" />
+                  <circle cx="24" cy="31" r="2.6" fill="#E4E4E7" />
+                </>
+              )}
+            </g>
+          ) : id.includes('pinta') ? (
+            <circle cx="24" cy="24" r="4.5" fill={id === 'pinta_testa' ? '#E05263' : '#9B5135'} />
+          ) : id === 'tatuagem_pescoco' ? (
+            <g fill="none" stroke="#9CA3AF" strokeWidth="2.4" strokeLinecap="round">
+              <path d="M24,10 L29,24 L24,38 L19,24 Z" />
+              <line x1="13" y1="24" x2="35" y2="24" />
+            </g>
+          ) : (
+            <>
+              <ellipse cx="13" cy="25" rx="8" ry="5" fill={blushInk} opacity="0.72" />
+              <ellipse cx="35" cy="25" rx="8" ry="5" fill={blushInk} opacity="0.72" />
+              {id.includes('nariz') && <ellipse cx="24" cy="24" rx="7" ry="4.2" fill={blushInk} opacity="0.65" />}
+              {id.includes('sarda') && (
+                <g fill={id === 'sardas_douradas' ? gold : '#C26341'}>
+                  <circle cx="10" cy="24" r="1.4" />
+                  <circle cx="14" cy="27" r="1.4" />
+                  <circle cx="17" cy="23" r="1.4" />
+                  <circle cx="31" cy="23" r="1.4" />
+                  <circle cx="34" cy="27" r="1.4" />
+                  <circle cx="38" cy="24" r="1.4" />
+                </g>
+              )}
+            </>
+          )}
+        </g>
+      ) : kind === 'outfit' ? (
+        <g stroke={tileInk} strokeWidth="1.5" strokeLinejoin="round">
+          {id === 'ombro_caido' ? (
+            <path d="M4,31 Q24,35 44,31 L45,42 L3,42 Z" fill={cream} />
+          ) : id === 'regata_alcinha' ? (
+            <g>
+              <line x1="12" y1="10" x2="10" y2="33" stroke={brightLine} strokeWidth="2.2" />
+              <line x1="36" y1="10" x2="38" y2="33" stroke={brightLine} strokeWidth="2.2" />
+              <path d="M4,42 L9,29 Q24,37 39,29 L44,42 Z" fill={cream} />
+            </g>
+          ) : id === 'regata' ? (
+            <path d="M6,14 L12,14 C13,34 35,34 36,14 L42,14 L44,42 L4,42 Z" fill={cream} />
+          ) : id === 'decote_v' ? (
+            <path d="M5,23 L16,17 L24,31 L32,17 L43,23 L45,42 L3,42 Z" fill={cream} />
+          ) : id === 'gola_corrente' ? (
+            <g>
+              <path d="M5,22 L16,15 Q24,24 32,15 L43,22 L45,42 L3,42 Z" fill={cream} />
+              <path d="M15,18 Q24,27 33,18" fill="none" stroke={gold} strokeWidth="2.2" strokeDasharray="2 1.2" />
+            </g>
+          ) : id === 'camisa_aberta' ? (
+            <g>
+              <path d="M4,22 L17,13 L24,21 L31,13 L44,22 L45,42 L3,42 Z" fill={cream} />
+              <path d="M17,13 L20,25 L24,21 L28,25 L31,13" fill={creamShade} />
+              <line x1="24" y1="21" x2="24" y2="42" />
+            </g>
+          ) : id === 'listrada_gola' ? (
+            <g>
+              <path d="M4,23 L17,15 Q24,18 31,15 L44,23 L45,42 L3,42 Z" fill={cream} />
+              <path d="M16,12 Q24,14 32,12 L33,17 Q24,19 15,17 Z" fill={gold} />
+              <line x1="6" y1="28" x2="42" y2="28" stroke={gold} strokeWidth="3.5" />
+              <line x1="4" y1="36" x2="44" y2="36" stroke={gold} strokeWidth="3.5" />
+            </g>
+          ) : id === 'gola_alta' ? (
+            <g>
+              <path d="M4,24 L16,17 L32,17 L44,24 L45,42 L3,42 Z" fill={cream} />
+              <rect x="16" y="10" width="16" height="8" rx="2" fill={cream} />
+            </g>
+          ) : id === 'sueter' ? (
+            <g>
+              <path d="M4,24 L15,16 Q24,22 33,16 L44,24 L45,42 L3,42 Z" fill="#C78A5B" />
+              <path d="M15,16 Q24,23 33,16" fill="none" stroke={cream} strokeWidth="3" />
+              <line x1="15" y1="26" x2="15" y2="40" stroke="#A66A3E" strokeWidth="2" strokeDasharray="3 2" />
+              <line x1="33" y1="26" x2="33" y2="40" stroke="#A66A3E" strokeWidth="2" strokeDasharray="3 2" />
+            </g>
+          ) : id === 'moletom' ? (
+            <g>
+              <path d="M4,24 L14,16 L34,16 L44,24 L45,42 L3,42 Z" fill="#5E6B7E" />
+              <path d="M13,15 Q24,25 35,15 L32,23 Q24,27 16,23 Z" fill="#465161" />
+              <line x1="20" y1="23" x2="19" y2="35" stroke={cream} strokeWidth="1.8" />
+              <line x1="28" y1="23" x2="29" y2="35" stroke={cream} strokeWidth="1.8" />
+            </g>
+          ) : id === 'jaqueta' || id === 'couro' ? (
+            <g>
+              <path d="M4,23 L16,14 L32,14 L44,23 L45,42 L3,42 Z" fill={id === 'couro' ? '#2A2324' : '#4C5A4C'} />
+              <polygon points="16,14 23,25 14,27" fill={id === 'couro' ? '#403638' : creamShade} />
+              <polygon points="32,14 25,25 34,27" fill={id === 'couro' ? '#403638' : creamShade} />
+              <line x1="24" y1="23" x2="24" y2="42" stroke="#D4D4D8" strokeWidth="1.8" />
+            </g>
+          ) : id === 'trench' || id === 'blazer' ? (
+            <g>
+              <path d="M4,23 L16,13 L32,13 L44,23 L45,42 L3,42 Z" fill={id === 'trench' ? '#B89B72' : '#353C4A'} />
+              <polygon points="18,16 24,33 30,16" fill={cream} />
+              <circle cx="20" cy="34" r="1.4" fill={tileInk} stroke="none" />
+              <circle cx="28" cy="34" r="1.4" fill={tileInk} stroke="none" />
+            </g>
+          ) : id === 'colegial' ? (
+            <g>
+              <path d="M4,24 L15,15 L33,15 L44,24 L45,42 L3,42 Z" fill="#2A3A59" />
+              <polygon points="12,17 24,29 36,17 31,14 24,22 17,14" fill={cream} />
+              <polygon points="21,26 27,26 25,35 23,35" fill="#C9412E" />
+            </g>
+          ) : id === 'esportivo' ? (
+            <g>
+              <path d="M4,23 L16,14 L32,14 L44,23 L45,42 L3,42 Z" fill="#2B5E8C" />
+              <line x1="7" y1="24" x2="4" y2="41" stroke={cream} strokeWidth="2.6" />
+              <line x1="41" y1="24" x2="44" y2="41" stroke={cream} strokeWidth="2.6" />
+              <line x1="24" y1="15" x2="24" y2="42" stroke={cream} strokeWidth="1.5" />
+            </g>
+          ) : id === 'vestido' ? (
+            <g>
+              <path d="M12,12 L15,24 M36,12 L33,24" stroke={cream} strokeWidth="2.2" />
+              <path d="M5,42 L9,25 Q17,31 24,25 Q31,31 39,25 L43,42 Z" fill="#D97B8A" />
+            </g>
+          ) : id === 'gotico' || id === 'realeza' ? (
+            <g>
+              <path d="M4,24 L16,15 L32,15 L44,24 L45,42 L3,42 Z" fill={id === 'realeza' ? '#4F243B' : '#231D26'} />
+              <rect x="17" y="10" width="14" height="7" fill={id === 'realeza' ? gold : cream} />
+              <polygon points="24,21 28,28 24,35 20,28" fill={id === 'realeza' ? gold : '#B91C1C'} />
+            </g>
+          ) : id === 'mago' || id === 'sacerdote' ? (
+            <g>
+              <path d="M4,24 L14,13 L34,13 L44,24 L45,42 L3,42 Z" fill={id === 'mago' ? '#2A2F63' : '#EFE8DB'} />
+              <path d="M14,13 L24,31 L34,13" fill="none" stroke={gold} strokeWidth="2.4" />
+            </g>
+          ) : id === 'armadura' || id === 'paladino' ? (
+            <g>
+              <path d="M4,24 L14,15 L34,15 L44,24 L45,42 L3,42 Z" fill="#94A3B8" />
+              <path d="M4,24 Q10,16 17,20 L14,28 Z M44,24 Q38,16 31,20 L34,28 Z" fill={id === 'paladino' ? gold : '#CBD5E1'} />
+              <line x1="24" y1="18" x2="24" y2="41" stroke="#475569" strokeWidth="1.8" />
+            </g>
+          ) : id === 'kimono' || id === 'samurai' ? (
+            <g>
+              <path d="M4,23 L16,14 L32,14 L44,23 L45,42 L3,42 Z" fill={id === 'samurai' ? '#7F1D1D' : '#315A6B'} />
+              <path d="M16,14 L32,37 L28,42 L13,20 Z" fill={cream} />
+              <path d="M32,14 L22,29" stroke={cream} strokeWidth="2.4" />
+            </g>
+          ) : id === 'cyber' ? (
+            <g>
+              <path d="M4,24 L15,12 L33,12 L44,24 L45,42 L3,42 Z" fill="#1E293B" />
+              <path d="M15,12 L24,25 L33,12" fill="none" stroke="#22D3EE" strokeWidth="2.4" />
+              <line x1="8" y1="31" x2="18" y2="31" stroke="#22D3EE" strokeWidth="2" />
+            </g>
+          ) : id === 'tunica' || id === 'assassino' || id === 'pirata' || id === 'militar' ? (
+            <g>
+              <path d="M4,23 L16,14 L32,14 L44,23 L45,42 L3,42 Z" fill={id === 'militar' ? '#364538' : id === 'assassino' ? '#25262B' : '#7A543E'} />
+              <line x1="12" y1="18" x2="36" y2="39" stroke={id === 'militar' ? gold : '#4A3124'} strokeWidth="3.2" />
+            </g>
+          ) : (
+            <g>
+              <path d="M4,24 L16,16 Q24,23 32,16 L44,24 L45,42 L3,42 Z" fill={cream} />
+              <path d="M16,16 Q24,24 32,16" fill="none" strokeWidth="2.5" />
+              {id === 'camiseta_estampada' && (
+                <g stroke="none">
+                  <rect x="11" y="29" width="3.5" height="9" fill="#D96B3E" />
+                  <rect x="16.5" y="29" width="3.5" height="9" fill="#D96B3E" />
+                  <rect x="26" y="29" width="10" height="9" fill="#C7A37E" />
+                </g>
+              )}
+            </g>
+          )}
+        </g>
+      ) : kind === 'collar' ? (
+        <g stroke={tileInk} strokeWidth="1.5" strokeLinejoin="round">
+          {id === 'blazer_floral' ? (
+            <g>
+              <path d="M4,23 L16,15 L21,41 L3,41 Z M44,23 L32,15 L27,41 L45,41 Z" fill={cream} />
+              <path d="M13,16 L20,33 L14,34 Z M35,16 L28,33 L34,34 Z" fill="#2A5854" />
+              <circle cx="14" cy="24" r="2.6" fill="#E06D3E" stroke="none" />
+              <circle cx="34" cy="24" r="2.6" fill="#E06D3E" stroke="none" />
+            </g>
+          ) : id === 'flanela' ? (
+            <g>
+              <path d="M4,22 L17,14 L21,41 L3,41 Z M44,22 L31,14 L27,41 L45,41 Z" fill="#D8CFC2" />
+              <line x1="6" y1="26" x2="20" y2="26" stroke={taupe} strokeWidth="2.4" />
+              <line x1="28" y1="26" x2="42" y2="26" stroke={taupe} strokeWidth="2.4" />
+              <line x1="12" y1="19" x2="12" y2="41" stroke={taupe} strokeWidth="2" />
+              <line x1="36" y1="19" x2="36" y2="41" stroke={taupe} strokeWidth="2" />
+            </g>
+          ) : id === 'moletom_bicolor' || id === 'moletom_ziper' || id === 'moletom_ombro' ? (
+            <g>
+              <path d="M10,16 Q24,11 38,16 L45,28 L40,41 L8,41 L3,28 Z" fill="#3B2B23" />
+              <path d={id === 'moletom_ombro' ? 'M4,25 Q24,33 44,25 L40,41 L8,41 Z' : 'M15,24 L33,24 L35,41 L13,41 Z'} fill={cream} />
+              {id === 'moletom_ziper' && <line x1="24" y1="16" x2="24" y2="41" stroke="#D4D4D8" strokeWidth="2" />}
+            </g>
+          ) : id === 'suspensorios' ? (
+            <g fill={cream}>
+              <rect x="11" y="13" width="5.5" height="22" rx="1.5" />
+              <rect x="31.5" y="13" width="5.5" height="22" rx="1.5" />
+              <rect x="8" y="34" width="32" height="6" rx="1.5" />
+            </g>
+          ) : id === 'cinto_cintura' || id === 'cinto_peito' ? (
+            <g fill="#5C3D2E">
+              {id === 'cinto_peito' ? (
+                <path d="M8,16 L39,37 L35,41 L4,20 Z" />
+              ) : (
+                <rect x="6" y="29" width="36" height="7" rx="1.5" />
+              )}
+              <rect x="20" y={id === 'cinto_peito' ? '25' : '28'} width="8" height="9" rx="1" fill="none" stroke={gold} strokeWidth="2.2" />
+            </g>
+          ) : id === 'avental_babado' || id === 'camada_decote' || id === 'ombro_unico' ? (
+            <g>
+              <path d="M4,25 L14,18 L34,18 L44,25 L45,41 L3,41 Z" fill={darkFabric} />
+              <path d={id === 'ombro_unico' ? 'M7,21 L42,37' : 'M14,18 Q19,34 24,34 Q29,34 34,18'} fill="none" stroke={cream} strokeWidth="4.2" />
+            </g>
+          ) : id === 'uniforme_botoes' || id === 'blazer_aberto' || id === 'jaqueta_gola' ? (
+            <g>
+              <path d="M4,24 L15,15 L33,15 L44,24 L45,41 L3,41 Z" fill={id === 'jaqueta_gola' ? '#475569' : cream} />
+              <rect x="16" y="10" width="16" height="7" fill={darkFabric} />
+              <circle cx="24" cy="27" r="1.8" fill={gold} stroke="none" />
+              <circle cx="24" cy="34" r="1.8" fill={gold} stroke="none" />
+            </g>
+          ) : id === 'colete_floral' || id === 'colete_trico' ? (
+            <g>
+              <path d="M12,13 L18,13 L24,26 L30,13 L36,13 L37,41 L11,41 Z" fill={id === 'colete_trico' ? '#7D8B74' : '#3E5E54'} />
+              {id === 'colete_floral' && <circle cx="17" cy="30" r="2.2" fill="#E88B6E" stroke="none" />}
+            </g>
+          ) : id === 'capa' || id === 'corrente_capa' || id === 'capuz' ? (
+            <g>
+              <path d="M4,25 L13,15 L35,15 L44,25 L46,42 L2,42 Z" fill="#3D2C3A" />
+              {id === 'corrente_capa' && <path d="M15,18 Q24,26 33,18" fill="none" stroke={gold} strokeWidth="2.2" />}
+              {id === 'capuz' && <path d="M11,15 Q24,29 37,15" fill="none" stroke={creamShade} strokeWidth="3" />}
+            </g>
+          ) : id === 'manto_pele' || id === 'manto_dragao' || id === 'ombreira' ? (
+            <g>
+              <path d="M5,23 Q15,13 24,20 Q33,13 43,23 L41,34 Q24,27 7,34 Z" fill={id === 'manto_dragao' ? '#7F1D1D' : cream} />
+            </g>
+          ) : id === 'cachecol' || id === 'cachecol_tricot' || id === 'xale' || id === 'estola' ? (
+            <g fill={id === 'estola' ? '#584B78' : '#C95A49'}>
+              <ellipse cx="24" cy="20" rx="16" ry="7" />
+              <path d="M27,24 L35,24 L37,41 L28,41 Z" />
+            </g>
+          ) : id === 'laco' || id === 'gargantilha_laco' || id === 'gravata' || id === 'bandana' ? (
+            <g fill="#C95A49">
+              {id === 'gravata' ? (
+                <polygon points="21,12 27,12 26,19 29,39 24,43 19,39 22,19" />
+              ) : id === 'bandana' ? (
+                <polygon points="9,17 39,17 24,35" />
+              ) : (
+                <>
+                  <polygon points="10,16 22,23 10,30" />
+                  <polygon points="38,16 26,23 38,30" />
+                  <circle cx="24" cy="23" r="3" />
+                </>
+              )}
+            </g>
+          ) : (
+            <g>
+              <path d="M4,22 L16,15 L19,41 L3,41 Z M44,22 L32,15 L29,41 L45,41 Z" fill={cream} />
+              <path d="M5,27 L14,22 L14,41 L4,41 Z M43,27 L34,22 L34,41 L44,41 Z" fill={taupe} stroke="none" />
+            </g>
+          )}
+        </g>
+      ) : kind === 'headgear' ? (
+        <g stroke={tileInk} strokeWidth="1.6" strokeLinejoin="round">
+          {id === 'touca_pompom' || id === 'touca' ? (
+            <g fill={cream}>
+              {id === 'touca_pompom' && <circle cx="24" cy="9" r="5" fill="#4A3224" />}
+              <path d="M9,31 C9,14 39,14 39,31 L40,39 Q24,33 8,39 Z" />
+              <path d="M8,34 Q24,28 40,34" fill="none" />
+            </g>
+          ) : id === 'ushanka' ? (
+            <g fill={cream}>
+              <path d="M10,11 L38,11 L41,40 L34,40 L33,20 L15,20 L14,40 L7,40 Z" />
+              <rect x="11" y="9" width="26" height="9" rx="3" fill={creamShade} />
+            </g>
+          ) : id === 'chapeu_vaqueiro' || id === 'chapeu_palha' || id === 'chapeu_bruxa' || id === 'cartola' ? (
+            <g fill={id === 'chapeu_bruxa' || id === 'cartola' ? '#3B2F38' : cream}>
+              <path d={id === 'chapeu_bruxa' ? 'M12,28 L24,6 L36,28 Z' : 'M13,27 L16,12 Q24,15 32,12 L35,27 Z'} />
+              <path d="M4,28 Q24,36 44,26 Q24,29 4,28 Z" />
+            </g>
+          ) : id === 'hijab' || id === 'hijab_justo' ? (
+            <g fill={cream}>
+              <path d="M10,24 C10,8 38,8 38,24 L40,42 L8,42 Z" />
+              <ellipse cx="24" cy="22" rx="8.5" ry="10.5" fill="#0B0D11" />
+            </g>
+          ) : id === 'flores' || id === 'flor_lateral' || id === 'broto_flor' ? (
+            <g>
+              <circle cx="17" cy="18" r="5" fill={cream} />
+              <circle cx="31" cy="18" r="5" fill={cream} />
+              <circle cx="17" cy="29" r="5" fill={cream} />
+              <circle cx="31" cy="29" r="5" fill={cream} />
+              <circle cx="24" cy="23.5" r="5" fill="#E5A93B" />
+            </g>
+          ) : id === 'cogumelo' ? (
+            <g>
+              <path d="M6,34 C11,15 37,15 42,34 Q24,26 6,34 Z" fill="#C9412E" />
+              <circle cx="17" cy="23" r="2.8" fill={cream} stroke="none" />
+              <circle cx="27" cy="20" r="3.2" fill={cream} stroke="none" />
+              <circle cx="34" cy="26" r="2.4" fill={cream} stroke="none" />
+            </g>
+          ) : id.includes('laco') || id.includes('lacinhos') || id.includes('fitas') ? (
+            <g fill={cream}>
+              <path d="M24,24 L8,13 C6,21 6,27 8,35 Z" />
+              <path d="M24,24 L40,13 C42,21 42,27 40,35 Z" />
+              <rect x="20" y="20" width="8" height="8" rx="2" />
+            </g>
+          ) : id === 'tiara' || id === 'coroa' || id === 'coroa_espinhos' ? (
+            <polygon points="7,34 9,15 17,24 24,11 31,24 39,15 41,34" fill={gold} />
+          ) : id === 'aureola' ? (
+            <ellipse cx="24" cy="22" rx="17" ry="6.5" fill="none" stroke={gold} strokeWidth="3.6" />
+          ) : id.includes('chifres') ? (
+            <g fill="#4A2E2B">
+              <path d="M13,34 C7,25 7,13 13,8 C13,16 15,24 19,30 Z" />
+              <path d="M35,34 C41,25 41,13 35,8 C35,16 33,24 29,30 Z" />
+            </g>
+          ) : id === 'fone' ? (
+            <g fill="none" stroke={cream} strokeWidth="3">
+              <path d="M10,27 C10,12 38,12 38,27" />
+              <rect x="5" y="23" width="7" height="14" rx="3" fill="#475569" stroke={tileInk} strokeWidth="1.6" />
+              <rect x="36" y="23" width="7" height="14" rx="3" fill="#475569" stroke={tileInk} strokeWidth="1.6" />
+            </g>
+          ) : (
+            <g fill={cream}>
+              <path d="M7,30 Q24,13 41,27 L38,36 Q24,31 10,37 Z" />
+            </g>
+          )}
+        </g>
+      ) : kind === 'necklace' ? (
+        <g stroke={tileInk} strokeWidth="1.6" strokeLinejoin="round">
+          {id === 'gravata' || id === 'gravata_bolo' ? (
+            <polygon points="20,9 28,9 26,18 30,39 24,43 18,39 22,18" fill={cream} />
+          ) : id === 'laco_borboleta' || id === 'laco_fita' ? (
+            <g fill={cream}>
+              <polygon points="8,16 22,24 8,32" />
+              <polygon points="40,16 26,24 40,32" />
+              <rect x="20" y="20" width="8" height="8" rx="2" />
+            </g>
+          ) : id === 'choker' || id === 'choker_laco' || id === 'gargantilha_renda' ? (
+            <g>
+              <rect x="9" y="20" width="30" height="7" rx="3" fill="#3B2F2F" stroke={cream} strokeWidth="1.5" />
+              <circle cx="24" cy="28" r="3" fill={gold} />
+            </g>
+          ) : id === 'perolas' ? (
+            <g fill={cream}>
+              <circle cx="11" cy="20" r="2.6" />
+              <circle cx="16" cy="25" r="2.8" />
+              <circle cx="24" cy="28" r="3.2" />
+              <circle cx="32" cy="25" r="2.8" />
+              <circle cx="37" cy="20" r="2.6" />
+            </g>
+          ) : id === 'dogtag' || id === 'camafeu' ? (
+            <g>
+              <path d="M12,13 Q24,25 36,13" fill="none" stroke={cream} strokeWidth="2" />
+              <rect x="19" y="22" width="10" height="14" rx="2.5" fill={gold} />
+            </g>
+          ) : id === 'lua' ? (
+            <g>
+              <path d="M10,16 Q24,28 38,16" fill="none" stroke={cream} strokeWidth="2.2" />
+              <path d="M26,22 A6,6 0 1,0 26,34 A4.5,4.5 0 1,1 26,22 Z" fill={gold} />
+            </g>
+          ) : (
+            <g fill="none" stroke={cream} strokeWidth="2.4">
+              <path d="M10,16 Q24,33 38,16" />
+              <circle cx="24" cy="29" r="3.8" fill={gold} stroke={tileInk} strokeWidth="1.4" />
+            </g>
+          )}
         </g>
       ) : kind === 'glasses' ? (
-        <g fill="none" stroke={ink} strokeWidth={sw} strokeLinecap="round">
-          <rect x="7" y="18" width="13" height="11" rx={id.includes('redondo') ? 6 : 2.5} fill="#93c5fd" fillOpacity="0.28" />
-          <rect x="28" y="18" width="13" height="11" rx={id.includes('redondo') ? 6 : 2.5} fill="#93c5fd" fillOpacity="0.28" />
-          <line x1="20" y1="23" x2="28" y2="23" />
+        <g fill="none" stroke="#E8DEC8" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+          {id === 'monoculo' ? (
+            <>
+              <circle cx="24" cy="22" r="10" fill="#93C5FD" fillOpacity="0.22" />
+              <line x1="34" y1="24" x2="38" y2="41" stroke={gold} strokeWidth="1.8" />
+            </>
+          ) : id === 'tapa_olho' ? (
+            <>
+              <line x1="6" y1="16" x2="42" y2="31" stroke="#52525B" strokeWidth="2.5" />
+              <path d="M14,17 Q24,15 34,17 Q34,34 24,34 Q14,34 14,17 Z" fill="#27272A" stroke="#E4E4E7" strokeWidth="1.8" />
+            </>
+          ) : id === 'visor' || id === 'meia_mascara' ? (
+            <path d="M6,17 L42,17 L39,30 L27,30 L24,25 L21,30 L9,30 Z" fill="#22D3EE" fillOpacity="0.28" stroke="#22D3EE" />
+          ) : id === 'coracao' ? (
+            <>
+              <path d="M13,30 C7,25 7,17 11,17 C13,17 13,19 13,19 C13,19 15,17 17,17 C21,17 20,25 13,30 Z" fill="#FDA4AF" fillOpacity="0.3" stroke="#FDA4AF" />
+              <path d="M35,30 C29,25 28,17 32,17 C34,17 35,19 35,19 C35,19 36,17 38,17 C42,17 41,25 35,30 Z" fill="#FDA4AF" fillOpacity="0.3" stroke="#FDA4AF" />
+              <line x1="20" y1="22" x2="28" y2="22" stroke="#FDA4AF" />
+            </>
+          ) : id === 'aviador' || id === 'escuro' ? (
+            <>
+              <path d="M5,18 L21,18 C21,30 16,33 11,32 C6,31 5,25 5,18 Z" fill={id === 'escuro' ? '#18181B' : '#93C5FD'} fillOpacity={id === 'escuro' ? 0.85 : 0.25} />
+              <path d="M27,18 L43,18 C43,25 42,31 37,32 C32,33 27,30 27,18 Z" fill={id === 'escuro' ? '#18181B' : '#93C5FD'} fillOpacity={id === 'escuro' ? 0.85 : 0.25} />
+              <line x1="21" y1="20" x2="27" y2="20" />
+            </>
+          ) : (
+            <>
+              <rect
+                x="5"
+                y="17"
+                width="16"
+                height="14"
+                rx={id.includes('redondo') ? 8 : id === 'octagonal' ? 4 : 2.5}
+                fill="#93C5FD"
+                fillOpacity="0.22"
+              />
+              <rect
+                x="27"
+                y="17"
+                width="16"
+                height="14"
+                rx={id.includes('redondo') ? 8 : id === 'octagonal' ? 4 : 2.5}
+                fill="#93C5FD"
+                fillOpacity="0.22"
+              />
+              <line x1="21" y1="23" x2="27" y2="23" />
+            </>
+          )}
         </g>
       ) : (
-        <g stroke={ink} strokeWidth={sw} strokeLinejoin="round">
-          <path d="M10,32 Q24,26 38,32 L34,16 Q24,11 14,16 Z" fill={accent} />
-          <line x1="8" y1="32" x2="40" y2="32" strokeLinecap="round" />
+        <g stroke={tileInk} strokeWidth={sw} strokeLinejoin="round">
+          <path d="M8,33 Q24,27 40,33 L35,14 Q24,9 13,14 Z" fill={cream} />
+          <line x1="6" y1="33" x2="42" y2="33" strokeLinecap="round" />
         </g>
       )}
     </svg>
@@ -3162,6 +4829,7 @@ function OptionSection({
   onChange,
   columns,
   rightSlot,
+  colorPicker,
   thumbKind,
   previewColors,
   isHidden,
@@ -3173,13 +4841,21 @@ function OptionSection({
   onChange: (id: string) => void;
   columns?: 3 | 4 | 5;
   rightSlot?: React.ReactNode;
+  colorPicker?: {
+    label?: string;
+    value: string;
+    onChange: (hex: string) => void;
+  };
   thumbKind?: ThumbKind;
   previewColors?: ThumbColors;
   isHidden?: boolean;
   onToggleHidden?: () => void;
 }) {
-  const gridCls =
-    columns === 5
+  const [colorOpen, setColorOpen] = useState(false);
+  const isVisualTileGrid = Boolean(thumbKind && previewColors);
+  const gridCls = isVisualTileGrid
+    ? 'grid-cols-4 sm:grid-cols-5'
+    : columns === 5
       ? 'grid-cols-3 sm:grid-cols-5'
       : columns === 4
         ? 'grid-cols-2 sm:grid-cols-4'
@@ -3212,12 +4888,50 @@ function OptionSection({
             </AccessibleTooltip>
           )}
         </div>
-        {rightSlot}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {rightSlot}
+          {colorPicker && (
+            <ColorTriggerChip
+              label={colorPicker.label || 'Cor'}
+              value={colorPicker.value}
+              open={colorOpen}
+              onClick={() => setColorOpen((v) => !v)}
+            />
+          )}
+        </div>
       </div>
+      {colorPicker && colorOpen && (
+        <div className="p-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/80">
+          <ChromaticTrianglePicker
+            color={colorPicker.value}
+            onChange={colorPicker.onChange}
+            size={168}
+            swatches={[]}
+            compact
+            hideNativePicker
+          />
+        </div>
+      )}
       <div className={`grid ${gridCls} gap-1.5 transition-opacity ${isHidden ? 'opacity-50' : ''}`}>
         {options.map((opt) => {
           const active = opt.id === value;
-          return (
+          return isVisualTileGrid && thumbKind && previewColors ? (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => onChange(opt.id)}
+              aria-label={opt.label}
+              aria-pressed={active}
+              title={opt.label}
+              className={`aspect-square w-full p-1 rounded-md border bg-[#0B0D11] flex items-center justify-center transition-colors cursor-pointer ${
+                active
+                  ? 'border-red-600 ring-1 ring-red-600'
+                  : 'border-[#1F242D] hover:border-[#3A4252]'
+              }`}
+            >
+              <OptionThumbSvg kind={thumbKind} id={opt.id} colors={previewColors} />
+            </button>
+          ) : (
             <button
               key={opt.id}
               type="button"
@@ -3229,9 +4943,6 @@ function OptionSection({
               }`}
               title={opt.label}
             >
-              {thumbKind && previewColors && (
-                <OptionThumbSvg kind={thumbKind} id={opt.id} colors={previewColors} />
-              )}
               <span className="block truncate">{opt.label}</span>
             </button>
           );
@@ -3269,6 +4980,7 @@ function HairOrganizedPicker({
   onToggleHidden?: () => void;
 }) {
   const noneOpt = options.find((o) => o.id === 'nenhum');
+  const isVisualTileGrid = Boolean(thumbKind && previewColors);
   const presentTypes = useMemo(() => {
     const set = new Set<HairTypeCategory>();
     for (const o of options) {
@@ -3330,7 +5042,7 @@ function HairOrganizedPicker({
             </AccessibleTooltip>
           )}
         </div>
-        {noneOpt && (
+        {noneOpt && !isVisualTileGrid && (
           <button
             type="button"
             onClick={() => onChange(noneOpt.id)}
@@ -3434,44 +5146,70 @@ function HairOrganizedPicker({
             </button>
           </div>
         ) : (
-          groups.map((grp) => (
-            <div key={grp.typeId} className="space-y-1.5">
-              <h4 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                {grp.label}
-              </h4>
-              <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
-                {grp.options.map((opt) => {
-                  const active = opt.id === value;
-                  const lenTag =
-                    opt.hairLength === 'curto'
-                      ? 'Curto'
-                      : opt.hairLength === 'medio'
-                        ? 'Médio'
-                        : opt.hairLength === 'longo'
-                          ? 'Longo'
-                          : '';
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => onChange(opt.id)}
-                      className={`px-2 py-1.5 rounded-lg border text-[11px] truncate text-center transition-colors ${
-                        active
-                          ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
-                          : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-ink-muted)]'
-                      }`}
-                      title={lenTag ? `${opt.label} (${lenTag})` : opt.label}
-                    >
-                      {thumbKind && previewColors && (
+          groups.map((grp, grpIdx) => {
+            const tileOptions =
+              isVisualTileGrid && grpIdx === 0 && noneOpt
+                ? [noneOpt, ...grp.options]
+                : grp.options;
+            return (
+              <div key={grp.typeId} className="space-y-1.5">
+                <h4 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                  {grp.label}
+                </h4>
+                <div
+                  className={
+                    isVisualTileGrid
+                      ? 'grid grid-cols-4 sm:grid-cols-5 gap-1.5'
+                      : 'grid grid-cols-3 sm:grid-cols-4 gap-1.5'
+                  }
+                >
+                  {tileOptions.map((opt) => {
+                    const active = opt.id === value;
+                    const lenTag =
+                      opt.hairLength === 'curto'
+                        ? 'Curto'
+                        : opt.hairLength === 'medio'
+                          ? 'Médio'
+                          : opt.hairLength === 'longo'
+                            ? 'Longo'
+                            : '';
+                    const fullTitle = lenTag ? `${opt.label} (${lenTag})` : opt.label;
+                    return isVisualTileGrid && thumbKind && previewColors ? (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onChange(opt.id)}
+                        aria-label={opt.label}
+                        aria-pressed={active}
+                        title={fullTitle}
+                        className={`aspect-square w-full p-1 rounded-md border bg-[#0B0D11] flex items-center justify-center transition-colors cursor-pointer ${
+                          active
+                            ? 'border-red-600 ring-1 ring-red-600'
+                            : 'border-[#1F242D] hover:border-[#3A4252]'
+                        }`}
+                      >
                         <OptionThumbSvg kind={thumbKind} id={opt.id} colors={previewColors} />
-                      )}
-                      <span className="block truncate">{opt.label}</span>
-                    </button>
-                  );
-                })}
+                      </button>
+                    ) : (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onChange(opt.id)}
+                        className={`px-2 py-1.5 rounded-lg border text-[11px] truncate text-center transition-colors ${
+                          active
+                            ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                            : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-ink-muted)]'
+                        }`}
+                        title={fullTitle}
+                      >
+                        <span className="block truncate">{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
     </section>
@@ -3491,7 +5229,7 @@ function ColorPaletteSection({
   onChange: (hex: string) => void;
   rightSlot?: React.ReactNode;
 }) {
-  const [wheelOpen, setWheelOpen] = useState(false);
+  const [triangleOpen, setTriangleOpen] = useState(false);
 
   return (
     <section className="space-y-2">
@@ -3499,29 +5237,25 @@ function ColorPaletteSection({
         <h3 className="text-xs font-medium text-[var(--cg-ink-muted)]">{title}</h3>
         <div className="flex items-center gap-2">
           {rightSlot}
-          <button
-            type="button"
-            onClick={() => setWheelOpen((v) => !v)}
-            aria-expanded={wheelOpen}
-            className={`px-2 py-0.5 rounded-md border text-[10px] font-medium transition-colors cursor-pointer ${
-              wheelOpen
-                ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-            }`}
-          >
-            Roda de Cor
-          </button>
-          <input
-            type="color"
+          <ColorTriggerChip
+            label="Personalizar"
             value={value}
-            onChange={(e) => onChange(e.target.value)}
-            aria-label={`${title} personalizada`}
-            className="w-5 h-5 rounded border border-[var(--cg-border)] bg-transparent cursor-pointer"
+            open={triangleOpen}
+            onClick={() => setTriangleOpen((v) => !v)}
           />
         </div>
       </div>
-      {wheelOpen && (
-        <ColorWheelPicker label={title} value={value} onChange={onChange} size={124} />
+      {triangleOpen && (
+        <div className="p-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/80">
+          <ChromaticTrianglePicker
+            color={value}
+            onChange={onChange}
+            size={168}
+            swatches={[]}
+            compact
+            hideNativePicker
+          />
+        </div>
       )}
       <div className="flex flex-wrap gap-1.5">
         {colors.map((hex) => {
@@ -3533,7 +5267,7 @@ function ColorPaletteSection({
               onClick={() => onChange(hex)}
               title={hex}
               aria-label={`Cor ${hex}`}
-              className={`relative w-6 h-6 rounded-md border overflow-hidden transition-transform ${
+              className={`relative w-6 h-6 rounded-md border overflow-hidden transition-transform cursor-pointer ${
                 selected
                   ? 'border-[var(--cg-accent)] scale-110 ring-2 ring-[var(--cg-accent)]/40'
                   : 'border-[var(--cg-border)] hover:scale-105'
@@ -3551,25 +5285,36 @@ function ColorPaletteSection({
   );
 }
 
-function ColorInline({
+function ColorTriggerChip({
   label,
   value,
-  onChange,
+  open,
+  onClick,
 }: {
   label: string;
   value: string;
-  onChange: (hex: string) => void;
+  open: boolean;
+  onClick: () => void;
 }) {
   return (
-    <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--cg-ink-muted)] cursor-pointer select-none">
-      <span>{label}</span>
-      <input
-        type="color"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-5 h-5 rounded border border-[var(--cg-border)] bg-transparent cursor-pointer"
+    <button
+      type="button"
+      onClick={onClick}
+      aria-expanded={open}
+      aria-label={`${label} (${value.toUpperCase()})`}
+      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] transition-colors cursor-pointer select-none ${
+        open
+          ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+          : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+      }`}
+    >
+      <span
+        aria-hidden="true"
+        className="w-3.5 h-3.5 rounded-sm border border-white/25 shrink-0"
+        style={{ backgroundColor: value }}
       />
-    </label>
+      <span>{label}</span>
+    </button>
   );
 }
 

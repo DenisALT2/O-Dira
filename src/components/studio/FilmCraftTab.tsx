@@ -21,6 +21,7 @@ import {
   Magnet,
   Move,
   Palette,
+  PanelRightClose,
   Pause,
   Play,
   Plus,
@@ -350,6 +351,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
   const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
   const [pxPerSec, setPxPerSec] = useState(56);
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorTab, setInspectorTab] = useState<'clip' | 'color'>('clip');
   const [vfxMode, setVfxMode] = useState(false);
   const [dragClipId, setDragClipId] = useState<string | null>(null);
   const [dropClipId, setDropClipId] = useState<string | null>(null);
@@ -1900,14 +1902,14 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
   const previewLutSpec = COLOR_LUT_SPECS[previewClip?.vfxLut ?? 'none'];
 
   const inspectorBody = selectedClip ? (
-    <div className="space-y-3.5 text-xs">
+    <div className="space-y-3 text-xs">
       <div className="flex items-center justify-between gap-2">
         <input
           type="text"
           value={selectedClip.name}
           onChange={(e) => updateClip(selectedClip.id, { name: e.target.value })}
           aria-label="Nome do clipe"
-          className="font-medium bg-transparent truncate flex-1 min-w-0 focus:outline-none focus:bg-[#0E1116] px-1 rounded"
+          className="font-semibold bg-transparent truncate flex-1 min-w-0 focus:outline-none focus:bg-[var(--cg-surface-soft)] px-1.5 py-0.5 rounded-md text-[var(--cg-ink)]"
         />
         <button
           type="button"
@@ -1935,606 +1937,593 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
           }
           title="Resetar ajustes"
           aria-label="Resetar ajustes do clipe"
-          className="p-1 text-[var(--cg-ink-muted)] hover:text-white"
+          className="p-1 rounded-md text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--hover-tint)] cursor-pointer"
         >
           <RotateCcw className="w-3.5 h-3.5" />
         </button>
       </div>
 
-      {/* Title Card fields */}
-      {selectedClip.kind === 'title' && (
-        <div className="space-y-2 border-t border-[var(--cg-border)] pt-2.5">
-          <input
-            type="text"
-            value={selectedClip.text || ''}
-            onChange={(e) => updateClip(selectedClip.id, { text: e.target.value })}
-            aria-label="Texto do cartão"
-            placeholder="Texto do título"
-            className="w-full px-2.5 py-1.5 rounded bg-[#0E1116] border border-[var(--cg-border)]"
-          />
-          <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--cg-ink-muted)]">
-            <label className="flex items-center gap-1.5">
-              <span>Fundo</span>
+      {inspectorTab === 'clip' ? (
+        <div className="space-y-3">
+          {/* Title Card fields */}
+          {selectedClip.kind === 'title' && (
+            <div className="space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
               <input
-                type="color"
-                value={selectedClip.bgColor || '#141923'}
-                onChange={(e) => updateClip(selectedClip.id, { bgColor: e.target.value })}
-                className="w-6 h-5 bg-transparent border-0 cursor-pointer"
+                type="text"
+                value={selectedClip.text || ''}
+                onChange={(e) => updateClip(selectedClip.id, { text: e.target.value })}
+                aria-label="Texto do cartão"
+                placeholder="Texto do título"
+                className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--border-subtle)] text-[var(--cg-ink)]"
               />
-            </label>
-            <label className="flex items-center gap-1.5">
-              <span>Texto</span>
-              <input
-                type="color"
-                value={selectedClip.textColor || '#F8FAFC'}
-                onChange={(e) => updateClip(selectedClip.id, { textColor: e.target.value })}
-                className="w-6 h-5 bg-transparent border-0 cursor-pointer"
-              />
-            </label>
-          </div>
-          <label className="block space-y-1">
-            <div className="flex justify-between text-[11px]">
-              <span className="text-[var(--cg-ink-muted)]">Tamanho</span>
-              <span className="font-mono">{selectedClip.fontSize || 56}px</span>
-            </div>
-            <input
-              type="range"
-              min={22}
-              max={110}
-              value={selectedClip.fontSize || 56}
-              onChange={(e) => updateClip(selectedClip.id, { fontSize: Number(e.target.value) })}
-              className="w-full accent-[var(--cg-accent)]"
-            />
-          </label>
-          <div className="space-y-1 pt-1">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-              Presets de Título Animado
-            </div>
-            <div className="grid grid-cols-2 gap-1">
-              {ANIMATED_TITLE_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => {
-                    updateClip(
-                      selectedClip.id,
-                      {
-                        bgColor: preset.bgColor,
-                        textColor: preset.textColor,
-                        fontSize: preset.fontSize,
-                        transition: preset.transition,
-                        filter: preset.filter,
-                        vfxChroma: preset.vfxChroma,
-                        keyframes: preset.keyframes,
-                      },
-                      true
-                    );
-                    onNotify(`Preset de título "${preset.label}" aplicado.`);
-                  }}
-                  className="px-2 py-1 rounded border border-[var(--cg-border)] bg-[#0E1116] text-[10px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] hover:text-[var(--cg-accent-text)] transition-colors text-left truncate"
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Timing, Trim & Speed (0.5x - 4x) */}
-      <div className="space-y-2 border-t border-[var(--cg-border)] pt-2.5">
-        <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px]">
-          {selectedClip.kind === 'video' ? (
-            <>
-              <label className="flex items-center justify-between px-2 py-1 rounded bg-[#0E1116] border border-[var(--cg-border)]">
-                <span className="text-[var(--cg-ink-muted)]">In</span>
+              <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--cg-ink-muted)]">
+                <label className="flex items-center gap-1.5">
+                  <span>Fundo</span>
+                  <input
+                    type="color"
+                    value={selectedClip.bgColor || '#141923'}
+                    onChange={(e) => updateClip(selectedClip.id, { bgColor: e.target.value })}
+                    className="w-6 h-5 bg-transparent border-0 cursor-pointer"
+                  />
+                </label>
+                <label className="flex items-center gap-1.5">
+                  <span>Texto</span>
+                  <input
+                    type="color"
+                    value={selectedClip.textColor || '#F8FAFC'}
+                    onChange={(e) => updateClip(selectedClip.id, { textColor: e.target.value })}
+                    className="w-6 h-5 bg-transparent border-0 cursor-pointer"
+                  />
+                </label>
+              </div>
+              <label className="block space-y-1">
+                <div className="flex justify-between text-[11px]">
+                  <span className="text-[var(--cg-ink-muted)]">Tamanho</span>
+                  <span className="font-mono tabular-nums">{selectedClip.fontSize || 56}px</span>
+                </div>
                 <input
-                  type="number"
-                  step={0.1}
-                  min={0}
-                  max={Math.max(0, +(selectedClip.trimEnd - 0.3).toFixed(1))}
-                  value={+selectedClip.trimStart.toFixed(1)}
-                  onChange={(e) =>
-                    updateClip(selectedClip.id, {
-                      trimStart: Math.max(0, Math.min(selectedClip.trimEnd - 0.3, Number(e.target.value) || 0)),
-                    })
-                  }
-                  className="w-12 bg-transparent text-right focus:outline-none"
+                  type="range"
+                  min={22}
+                  max={110}
+                  value={selectedClip.fontSize || 56}
+                  onChange={(e) => updateClip(selectedClip.id, { fontSize: Number(e.target.value) })}
+                  className="w-full accent-[var(--cg-accent)]"
                 />
               </label>
-              <label className="flex items-center justify-between px-2 py-1 rounded bg-[#0E1116] border border-[var(--cg-border)]">
-                <span className="text-[var(--cg-ink-muted)]">Out</span>
-                <input
-                  type="number"
-                  step={0.1}
-                  min={+(selectedClip.trimStart + 0.3).toFixed(1)}
-                  max={+selectedClip.duration.toFixed(1)}
-                  value={+selectedClip.trimEnd.toFixed(1)}
-                  onChange={(e) =>
-                    updateClip(selectedClip.id, {
-                      trimEnd: Math.max(
-                        selectedClip.trimStart + 0.3,
-                        Math.min(selectedClip.duration, Number(e.target.value) || selectedClip.duration)
-                      ),
-                    })
-                  }
-                  className="w-12 bg-transparent text-right focus:outline-none"
-                />
-              </label>
-            </>
-          ) : (
-            <label className="col-span-2 flex items-center justify-between px-2 py-1 rounded bg-[#0E1116] border border-[var(--cg-border)]">
-              <span className="text-[var(--cg-ink-muted)]">Duração (s)</span>
-              <input
-                type="number"
-                step={0.5}
-                min={0.5}
-                max={60}
-                value={+(selectedClip.trimEnd - selectedClip.trimStart).toFixed(1)}
-                onChange={(e) => {
-                  const dur = Math.max(0.5, Math.min(60, Number(e.target.value) || 1));
-                  updateClip(selectedClip.id, {
-                    duration: Math.max(selectedClip.duration, dur),
-                    trimStart: 0,
-                    trimEnd: dur,
-                  });
-                }}
-                className="w-14 bg-transparent text-right focus:outline-none"
-              />
-            </label>
+              <div className="space-y-1 pt-0.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                  Presets de Título
+                </div>
+                <div className="grid grid-cols-2 gap-1">
+                  {ANIMATED_TITLE_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        updateClip(
+                          selectedClip.id,
+                          {
+                            bgColor: preset.bgColor,
+                            textColor: preset.textColor,
+                            fontSize: preset.fontSize,
+                            transition: preset.transition,
+                            filter: preset.filter,
+                            vfxChroma: preset.vfxChroma,
+                            keyframes: preset.keyframes,
+                          },
+                          true
+                        );
+                        onNotify(`Preset de título "${preset.label}" aplicado.`);
+                      }}
+                      className="px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] text-[10px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] hover:text-[var(--cg-accent-text)] transition-colors text-left truncate cursor-pointer"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
           )}
-        </div>
 
-        {/* Speed Control: 0.5x to 4x Preset Chips + Fine Slider */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="text-[var(--cg-ink-muted)]">Velocidade</span>
-            <span className="font-mono tabular-nums text-[var(--cg-ink)]">
-              {(selectedClip.speed || 1).toFixed(2)}× · {getClipEffectiveDuration(selectedClip).toFixed(1)}s
-            </span>
-          </div>
-          <div className="grid grid-cols-5 gap-1">
-            {SPEED_PRESETS.map((sp) => {
-              const isActive = Math.abs((selectedClip.speed || 1) - sp) < 0.02;
-              return (
-                <button
-                  key={sp}
-                  type="button"
-                  onClick={() => updateClip(selectedClip.id, { speed: sp }, true)}
-                  className={`py-0.5 rounded border font-mono text-[10px] transition-colors ${
-                    isActive
-                      ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-semibold'
-                      : 'border-[var(--cg-border)] bg-[#0E1116] text-[var(--cg-ink-muted)] hover:text-white'
-                  }`}
-                >
-                  {sp}x
-                </button>
-              );
-            })}
-          </div>
-          <input
-            type="range"
-            min={0.5}
-            max={4}
-            step={0.05}
-            aria-label="Controle fino de velocidade"
-            value={Math.max(0.5, Math.min(4, selectedClip.speed || 1))}
-            onPointerDown={() => pushHistory(clipsRef.current)}
-            onChange={(e) => updateClip(selectedClip.id, { speed: Number(e.target.value) })}
-            className="w-full accent-[var(--cg-accent)]"
-          />
-        </div>
-
-        {/* Transition */}
-        <select
-          value={selectedClip.transition || 'none'}
-          onChange={(e) =>
-            updateClip(selectedClip.id, { transition: e.target.value as StudioFilmTransition }, true)
-          }
-          aria-label="Transição"
-          className="w-full px-2 py-1 text-[11px] rounded bg-[#0E1116] border border-[var(--cg-border)]"
-        >
-          {(Object.keys(TRANSITION_LABELS) as StudioFilmTransition[]).map((tr) => (
-            <option key={tr} value={tr}>
-              Transição: {TRANSITION_LABELS[tr]}
-            </option>
-          ))}
-        </select>
-
-        {selectedClip.transition && selectedClip.transition !== 'none' && (
-          <label className="block space-y-1">
-            <div className="flex justify-between text-[11px]">
-              <span className="text-[var(--cg-ink-muted)]">Duração da transição</span>
-              <span className="font-mono">{(selectedClip.transitionDuration ?? 0.4).toFixed(1)}s</span>
+          {/* Timing, Trim & Speed (0.5x - 4x) */}
+          <div className="space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
+            <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px]">
+              {selectedClip.kind === 'video' ? (
+                <>
+                  <label className="flex items-center justify-between px-2 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--border-subtle)]">
+                    <span className="text-[var(--cg-ink-muted)]">In</span>
+                    <input
+                      type="number"
+                      step={0.1}
+                      min={0}
+                      max={Math.max(0, +(selectedClip.trimEnd - 0.3).toFixed(1))}
+                      value={+selectedClip.trimStart.toFixed(1)}
+                      onChange={(e) =>
+                        updateClip(selectedClip.id, {
+                          trimStart: Math.max(0, Math.min(selectedClip.trimEnd - 0.3, Number(e.target.value) || 0)),
+                        })
+                      }
+                      className="w-12 bg-transparent text-right focus:outline-none"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between px-2 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--border-subtle)]">
+                    <span className="text-[var(--cg-ink-muted)]">Out</span>
+                    <input
+                      type="number"
+                      step={0.1}
+                      min={+(selectedClip.trimStart + 0.3).toFixed(1)}
+                      max={+selectedClip.duration.toFixed(1)}
+                      value={+selectedClip.trimEnd.toFixed(1)}
+                      onChange={(e) =>
+                        updateClip(selectedClip.id, {
+                          trimEnd: Math.max(
+                            selectedClip.trimStart + 0.3,
+                            Math.min(selectedClip.duration, Number(e.target.value) || selectedClip.duration)
+                          ),
+                        })
+                      }
+                      className="w-12 bg-transparent text-right focus:outline-none"
+                    />
+                  </label>
+                </>
+              ) : (
+                <label className="col-span-2 flex items-center justify-between px-2 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--border-subtle)]">
+                  <span className="text-[var(--cg-ink-muted)]">Duração (s)</span>
+                  <input
+                    type="number"
+                    step={0.5}
+                    min={0.5}
+                    max={60}
+                    value={+(selectedClip.trimEnd - selectedClip.trimStart).toFixed(1)}
+                    onChange={(e) => {
+                      const dur = Math.max(0.5, Math.min(60, Number(e.target.value) || 1));
+                      updateClip(selectedClip.id, {
+                        duration: Math.max(selectedClip.duration, dur),
+                        trimStart: 0,
+                        trimEnd: dur,
+                      });
+                    }}
+                    className="w-14 bg-transparent text-right focus:outline-none"
+                  />
+                </label>
+              )}
             </div>
-            <input
-              type="range"
-              min={0.2}
-              max={1.5}
-              step={0.1}
-              value={selectedClip.transitionDuration ?? 0.4}
-              onChange={(e) =>
-                updateClip(selectedClip.id, { transitionDuration: Number(e.target.value) })
-              }
-              className="w-full accent-[var(--cg-accent)]"
-            />
-          </label>
-        )}
-      </div>
 
-      {/* Audio for video clips */}
-      {selectedClip.kind === 'video' && (
-        <div className="space-y-1.5 border-t border-[var(--cg-border)] pt-2.5">
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="text-[var(--cg-ink-muted)]">Áudio</span>
-            <button
-              type="button"
-              onClick={() => updateClip(selectedClip.id, { muted: !selectedClip.muted }, true)}
-              title="Silenciar (M)"
-              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] ${
-                selectedClip.muted
-                  ? 'border-[#F87171]/50 text-[#FCA5A5]'
-                  : 'border-[var(--cg-border)] text-[var(--cg-ink-muted)]'
-              }`}
-            >
-              {selectedClip.muted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
-              <span>{selectedClip.muted ? 'Mudo' : `${Math.round((selectedClip.volume ?? 1) * 100)}%`}</span>
-            </button>
-          </div>
-          <input
-            type="range"
-            min={0}
-            max={100}
-            disabled={Boolean(selectedClip.muted)}
-            value={Math.round((selectedClip.volume ?? 1) * 100)}
-            onChange={(e) => updateClip(selectedClip.id, { volume: Number(e.target.value) / 100 })}
-            className="w-full accent-[var(--cg-accent)] disabled:opacity-35"
-          />
-        </div>
-      )}
-
-      {/* Per-clip Dynamic Captions & Style Presets */}
-      <div className="space-y-1.5 border-t border-[var(--cg-border)] pt-2.5">
-        <div className="text-[11px] text-[var(--cg-ink-muted)]">Legenda dinâmica do clipe</div>
-        <input
-          type="text"
-          value={selectedClip.caption || ''}
-          onChange={(e) => updateClip(selectedClip.id, { caption: e.target.value })}
-          placeholder="Texto neste clipe..."
-          aria-label="Legenda do clipe"
-          className="w-full px-2 py-1 rounded bg-[#0E1116] border border-[var(--cg-border)]"
-        />
-        {selectedClip.caption && (
-          <>
-            <div className="grid grid-cols-3 gap-1">
-              {(
-                [
-                  ['top', 'Topo'],
-                  ['center', 'Centro'],
-                  ['bottom', 'Base'],
-                ] as const
-              ).map(([pos, lbl]) => (
-                <button
-                  key={pos}
-                  type="button"
-                  onClick={() => updateClip(selectedClip.id, { captionPos: pos })}
-                  className={`py-0.5 text-[10px] rounded border ${
-                    (selectedClip.captionPos || 'bottom') === pos
-                      ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                      : 'border-[var(--cg-border)] bg-[#0E1116] text-[var(--cg-ink-muted)]'
-                  }`}
-                >
-                  {lbl}
-                </button>
-              ))}
-            </div>
-            <div className="grid grid-cols-2 gap-1 pt-0.5">
-              {(Object.keys(CAPTION_STYLE_LABELS) as StudioSubtitleStyle[]).map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => updateClip(selectedClip.id, { captionStyle: st }, true)}
-                  className={`py-1 px-1.5 text-[10px] rounded border transition-colors ${
-                    (selectedClip.captionStyle || 'classic') === st
-                      ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
-                      : 'border-[var(--cg-border)] bg-[#0E1116] text-[var(--cg-ink-muted)] hover:text-white'
-                  }`}
-                >
-                  {CAPTION_STYLE_LABELS[st]}
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-      </div>
-
-      {/* Keyframes & Cubic Easing Curves */}
-      <div className="space-y-2 border-t border-[var(--cg-border)] pt-2.5">
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-medium text-[var(--cg-ink)] inline-flex items-center gap-1">
-            <Diamond className="w-3 h-3 text-[var(--cg-accent)]" /> Keyframes ({selectedKeyframes.length})
-          </span>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={handleAddKeyframeAtPlayhead}
-              title="Adicionar keyframe na posição atual"
-              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] hover:bg-[var(--cg-accent)] hover:text-white text-[10px] font-medium"
-            >
-              <Plus className="w-2.5 h-2.5" />
-              <span>KF</span>
-            </button>
-            {activeInspectorKf && (
-              <button
-                type="button"
-                onClick={handleDeleteInspectorKf}
-                title="Remover keyframe selecionado"
-                aria-label="Remover keyframe"
-                className="p-0.5 rounded text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
-              >
-                <Trash2 className="w-3 h-3" />
-              </button>
-            )}
-          </div>
-        </div>
-
-        {selectedKeyframes.length > 0 && (
-          <>
-            <div className="flex flex-wrap gap-1">
-              {selectedKeyframes.map((kf, idx) => (
-                <button
-                  key={`${kf.timeOffset}_${idx}`}
-                  type="button"
-                  onClick={() => {
-                    setSelectedKfIdx(idx);
-                    const sp = spans.find((s) => s.clip.id === selectedClip.id);
-                    if (sp) {
-                      setPlaying(false);
-                      setPlayhead(sp.start + kf.timeOffset * sp.effectiveDuration);
-                    }
-                  }}
-                  className={`px-1.5 py-0.5 rounded border font-mono text-[10px] ${
-                    idx === safeSelectedKfIdx
-                      ? 'border-[#FACC15] bg-[#FACC15]/15 text-[#FDE047]'
-                      : 'border-[var(--cg-border)] bg-[#0E1116] text-[var(--cg-ink-muted)]'
-                  }`}
-                >
-                  {Math.round(kf.timeOffset * 100)}%
-                </button>
-              ))}
-            </div>
-            {activeInspectorKf && (
-              <div className="grid grid-cols-2 gap-1">
-                {KEYFRAME_EASING_LIST.map((easeId) => {
-                  const isSel = (activeInspectorKf.easing ?? 'linear') === easeId;
+            {/* Speed Control: 0.5x to 4x Preset Chips + Fine Slider */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-[var(--cg-ink-muted)]">Velocidade</span>
+                <span className="font-mono tabular-nums text-[var(--cg-ink)]">
+                  {(selectedClip.speed || 1).toFixed(2)}× · {getClipEffectiveDuration(selectedClip).toFixed(1)}s
+                </span>
+              </div>
+              <div className="grid grid-cols-5 gap-1">
+                {SPEED_PRESETS.map((sp) => {
+                  const isActive = Math.abs((selectedClip.speed || 1) - sp) < 0.02;
                   return (
                     <button
-                      key={easeId}
+                      key={sp}
                       type="button"
-                      onClick={() => handleSetInspectorKfEasing(easeId)}
-                      className={`flex items-center gap-1 px-1.5 py-1 rounded border text-left ${
-                        isSel
-                          ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
-                          : 'border-[var(--cg-border)] bg-[#0E1116] text-[var(--cg-ink-muted)] hover:text-white'
+                      onClick={() => updateClip(selectedClip.id, { speed: sp }, true)}
+                      className={`py-0.5 rounded-md border font-mono text-[10px] transition-colors cursor-pointer ${
+                        isActive
+                          ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-semibold'
+                          : 'border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
                       }`}
                     >
-                      <EasingCurveMini easing={easeId} active={isSel} />
-                      <span className="text-[10px] truncate">
-                        {KEYFRAME_EASING_SPECS[easeId].label}
-                      </span>
+                      {sp}x
                     </button>
                   );
                 })}
               </div>
-            )}
-          </>
-        )}
-      </div>
-
-      {/* Real-Time VFX Stack & Color LUTs */}
-      <div className="space-y-2 border-t border-[var(--cg-border)] pt-2.5">
-        <div className="text-[11px] font-medium text-[var(--cg-ink)] inline-flex items-center gap-1">
-          <Sparkles className="w-3 h-3 text-[var(--cg-accent)]" /> VFX &amp; LUTs em Tempo Real
-        </div>
-
-        {/* Color LUTs */}
-        <div className="space-y-1">
-          <div className="text-[10px] text-[var(--cg-ink-muted)] inline-flex items-center gap-1">
-            <Palette className="w-3 h-3" /> LUT de Cor
-          </div>
-          <div className="grid grid-cols-3 gap-1">
-            {COLOR_LUT_LIST.map((lutId: StudioColorLut) => {
-              const spec = COLOR_LUT_SPECS[lutId];
-              const active = (selectedClip.vfxLut ?? 'none') === lutId;
-              return (
-                <button
-                  key={lutId}
-                  type="button"
-                  onClick={() => updateClip(selectedClip.id, { vfxLut: lutId }, true)}
-                  title={spec.label}
-                  className={`flex items-center gap-1 px-1.5 py-1 rounded border text-[10px] ${
-                    active
-                      ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
-                      : 'border-[var(--cg-border)] bg-[#0E1116] text-[var(--cg-ink-muted)] hover:text-white'
-                  }`}
-                >
-                  <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/25"
-                    style={{
-                      background: `linear-gradient(135deg, ${spec.swatch[0]}, ${spec.swatch[1]})`,
-                    }}
-                  />
-                  <span className="truncate">{spec.shortLabel}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Real-time VFX sliders + quick toggle checkboxes */}
-        {(
-          [
-            ['vfxVignette', 'Vinheta', 0, 100, 1, 45, '%'],
-            ['vfxChroma', 'Ab. Cromática', 0, 100, 1, 35, '%'],
-            ['vfxBlur', 'Desfoque', 0, 20, 0.5, 4, 'px'],
-            ['vfxGrain', 'Grão de Filme', 0, 100, 1, 35, '%'],
-          ] as const
-        ).map(([key, lbl, min, max, step, onVal, unit]) => {
-          const val = selectedClip[key] ?? 0;
-          return (
-            <div key={key} className="space-y-0.5">
-              <div className="flex items-center justify-between text-[11px]">
-                <label className="inline-flex items-center gap-1.5 cursor-pointer text-[var(--cg-ink-muted)]">
-                  <input
-                    type="checkbox"
-                    checked={val > 0}
-                    onChange={(e) =>
-                      updateClip(selectedClip.id, { [key]: e.target.checked ? onVal : 0 }, true)
-                    }
-                    className="accent-[var(--cg-accent)]"
-                  />
-                  <span>{lbl}</span>
-                </label>
-                <span className="font-mono tabular-nums">
-                  {val}
-                  {unit}
-                </span>
-              </div>
               <input
                 type="range"
-                min={min}
-                max={max}
-                step={step}
-                value={val}
-                onChange={(e) => updateClip(selectedClip.id, { [key]: Number(e.target.value) })}
+                min={0.5}
+                max={4}
+                step={0.05}
+                aria-label="Controle fino de velocidade"
+                value={Math.max(0.5, Math.min(4, selectedClip.speed || 1))}
+                onPointerDown={() => pushHistory(clipsRef.current)}
+                onChange={(e) => updateClip(selectedClip.id, { speed: Number(e.target.value) })}
                 className="w-full accent-[var(--cg-accent)]"
               />
             </div>
-          );
-        })}
-      </div>
 
-      {/* Color & Filter */}
-      <div className="space-y-2 border-t border-[var(--cg-border)] pt-2.5">
-        <select
-          value={selectedClip.filter}
-          onChange={(e) => updateClip(selectedClip.id, { filter: e.target.value as StudioFilmFilter }, true)}
-          aria-label="Filtro do clipe"
-          className="w-full px-2 py-1 text-[11px] rounded bg-[#0E1116] border border-[var(--cg-border)]"
-        >
-          <option value="none">Filtro: Normal</option>
-          <option value="cinematic">Filtro: Cinema</option>
-          <option value="bw">Filtro: P&amp;B</option>
-          <option value="warm">Filtro: Quente</option>
-          <option value="cool">Filtro: Frio</option>
-        </select>
+            {/* Transition */}
+            <select
+              value={selectedClip.transition || 'none'}
+              onChange={(e) =>
+                updateClip(selectedClip.id, { transition: e.target.value as StudioFilmTransition }, true)
+              }
+              aria-label="Transição"
+              className="w-full px-2 py-1.5 text-[11px] rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--border-subtle)] text-[var(--cg-ink)]"
+            >
+              {(Object.keys(TRANSITION_LABELS) as StudioFilmTransition[]).map((tr) => (
+                <option key={tr} value={tr}>
+                  Transição: {TRANSITION_LABELS[tr]}
+                </option>
+              ))}
+            </select>
 
-        {(
-          [
-            ['brightness', 'Brilho', 50, 160, 100, '%'],
-            ['contrast', 'Contraste', 50, 160, 100, '%'],
-            ['saturate', 'Saturação', 0, 200, 100, '%'],
-          ] as const
-        ).map(([key, lbl, min, max, def, unit]) => (
-          <label key={key} className="block space-y-0.5">
-            <div className="flex justify-between text-[11px]">
-              <span className="text-[var(--cg-ink-muted)]">{lbl}</span>
-              <span className="font-mono">{selectedClip[key] ?? def}{unit}</span>
+            {selectedClip.transition && selectedClip.transition !== 'none' && (
+              <label className="block space-y-1">
+                <div className="flex justify-between text-[11px]">
+                  <span className="text-[var(--cg-ink-muted)]">Duração da transição</span>
+                  <span className="font-mono tabular-nums">{(selectedClip.transitionDuration ?? 0.4).toFixed(1)}s</span>
+                </div>
+                <input
+                  type="range"
+                  min={0.2}
+                  max={1.5}
+                  step={0.1}
+                  value={selectedClip.transitionDuration ?? 0.4}
+                  onChange={(e) =>
+                    updateClip(selectedClip.id, { transitionDuration: Number(e.target.value) })
+                  }
+                  className="w-full accent-[var(--cg-accent)]"
+                />
+              </label>
+            )}
+          </div>
+
+          {/* Audio for video clips */}
+          {selectedClip.kind === 'video' && (
+            <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-[var(--cg-ink-muted)]">Áudio</span>
+                <button
+                  type="button"
+                  onClick={() => updateClip(selectedClip.id, { muted: !selectedClip.muted }, true)}
+                  title="Silenciar (M)"
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] cursor-pointer ${
+                    selectedClip.muted
+                      ? 'border-[#F87171]/50 text-[#FCA5A5]'
+                      : 'border-[var(--border-subtle)] text-[var(--cg-ink-muted)]'
+                  }`}
+                >
+                  {selectedClip.muted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
+                  <span>{selectedClip.muted ? 'Mudo' : `${Math.round((selectedClip.volume ?? 1) * 100)}%`}</span>
+                </button>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                disabled={Boolean(selectedClip.muted)}
+                value={Math.round((selectedClip.volume ?? 1) * 100)}
+                onChange={(e) => updateClip(selectedClip.id, { volume: Number(e.target.value) / 100 })}
+                className="w-full accent-[var(--cg-accent)] disabled:opacity-35"
+              />
             </div>
+          )}
+
+          {/* Per-clip Dynamic Captions & Style Presets */}
+          <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2.5">
+            <div className="text-[11px] text-[var(--cg-ink-muted)]">Legenda dinâmica do clipe</div>
             <input
-              type="range"
-              min={min}
-              max={max}
-              value={selectedClip[key] ?? def}
-              onChange={(e) => updateClip(selectedClip.id, { [key]: Number(e.target.value) })}
-              className="w-full accent-[var(--cg-accent)]"
+              type="text"
+              value={selectedClip.caption || ''}
+              onChange={(e) => updateClip(selectedClip.id, { caption: e.target.value })}
+              placeholder="Texto neste clipe..."
+              aria-label="Legenda do clipe"
+              className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--border-subtle)] text-[var(--cg-ink)]"
             />
-          </label>
-        ))}
-      </div>
-
-      {/* Transform & Anchor Point */}
-      <div className="space-y-2 border-t border-[var(--cg-border)] pt-2.5">
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() =>
-              updateClip(
-                selectedClip.id,
-                { fit: selectedClip.fit === 'contain' ? 'cover' : 'contain' },
-                true
-              )
-            }
-            className="flex-1 py-1 text-[10px] rounded bg-[#0E1116] border border-[var(--cg-border)] hover:border-white/25"
-          >
-            {selectedClip.fit === 'contain' ? 'Conter' : 'Preencher'}
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              updateClip(selectedClip.id, { rotation: ((selectedClip.rotation || 0) + 90) % 360 }, true)
-            }
-            title="Girar 90°"
-            aria-label="Girar 90 graus"
-            className="inline-flex items-center gap-1 px-2 py-1 text-[10px] rounded bg-[#0E1116] border border-[var(--cg-border)] hover:border-white/25"
-          >
-            <RotateCw className="w-3 h-3" />
-            <span className="font-mono">{selectedClip.rotation || 0}°</span>
-          </button>
-        </div>
-
-        <label className="block space-y-0.5">
-          <div className="flex justify-between text-[11px]">
-            <span className="text-[var(--cg-ink-muted)]">Zoom</span>
-            <span className="font-mono">{Math.round((selectedClip.scale ?? 1) * 100)}%</span>
+            {selectedClip.caption && (
+              <>
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      ['top', 'Topo'],
+                      ['center', 'Centro'],
+                      ['bottom', 'Base'],
+                    ] as const
+                  ).map(([pos, lbl]) => (
+                    <button
+                      key={pos}
+                      type="button"
+                      onClick={() => updateClip(selectedClip.id, { captionPos: pos })}
+                      className={`py-0.5 text-[10px] rounded-md border cursor-pointer ${
+                        (selectedClip.captionPos || 'bottom') === pos
+                          ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                          : 'border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)]'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-2 gap-1 pt-0.5">
+                  {(Object.keys(CAPTION_STYLE_LABELS) as StudioSubtitleStyle[]).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => updateClip(selectedClip.id, { captionStyle: st }, true)}
+                      className={`py-1 px-1.5 text-[10px] rounded-md border transition-colors cursor-pointer ${
+                        (selectedClip.captionStyle || 'classic') === st
+                          ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                          : 'border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                      }`}
+                    >
+                      {CAPTION_STYLE_LABELS[st]}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
-          <input
-            type="range"
-            min={30}
-            max={250}
-            value={Math.round((selectedClip.scale ?? 1) * 100)}
-            onChange={(e) => updateClip(selectedClip.id, { scale: Number(e.target.value) / 100 })}
-            className="w-full accent-[var(--cg-accent)]"
-          />
-        </label>
-
-        <label className="block space-y-0.5">
-          <div className="flex justify-between text-[11px]">
-            <span className="text-[var(--cg-ink-muted)]">Opacidade</span>
-            <span className="font-mono">{Math.round((selectedClip.opacity ?? 1) * 100)}%</span>
-          </div>
-          <input
-            type="range"
-            min={10}
-            max={100}
-            value={Math.round((selectedClip.opacity ?? 1) * 100)}
-            onChange={(e) => updateClip(selectedClip.id, { opacity: Number(e.target.value) / 100 })}
-            className="w-full accent-[var(--cg-accent)]"
-          />
-        </label>
-
-        {/* Anchor point numeric readouts + quick center */}
-        <div className="flex items-center justify-between text-[10px] text-[var(--cg-ink-muted)] pt-0.5">
-          <span className="inline-flex items-center gap-1">
-            <Crosshair className="w-3 h-3 text-[#F59E0B]" />
-            Âncora ({selectedClip.anchorX ?? 50}%, {selectedClip.anchorY ?? 50}%)
-          </span>
-          <button
-            type="button"
-            onClick={() => updateClip(selectedClip.id, { anchorX: 50, anchorY: 50 }, true)}
-            className="px-1.5 py-0.5 rounded border border-[var(--cg-border)] hover:text-white"
-          >
-            Centralizar
-          </button>
         </div>
-      </div>
+      ) : (
+        <div className="space-y-3">
+          {/* Color LUTs & Basic Grade */}
+          <div className="space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
+            <div className="text-[11px] font-medium text-[var(--cg-ink)] inline-flex items-center gap-1">
+              <Palette className="w-3 h-3 text-[var(--cg-accent)]" /> LUTs &amp; Cor
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {COLOR_LUT_LIST.map((lutId: StudioColorLut) => {
+                const spec = COLOR_LUT_SPECS[lutId];
+                const active = (selectedClip.vfxLut ?? 'none') === lutId;
+                return (
+                  <button
+                    key={lutId}
+                    type="button"
+                    onClick={() => updateClip(selectedClip.id, { vfxLut: lutId }, true)}
+                    title={spec.label}
+                    className={`flex items-center gap-1 px-1.5 py-1 rounded-md border text-[10px] cursor-pointer ${
+                      active
+                        ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                        : 'border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                    }`}
+                  >
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/25"
+                      style={{
+                        background: `linear-gradient(135deg, ${spec.swatch[0]}, ${spec.swatch[1]})`,
+                      }}
+                    />
+                    <span className="truncate">{spec.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {(
+              [
+                ['brightness', 'Brilho', 50, 160, 100, '%'],
+                ['contrast', 'Contraste', 50, 160, 100, '%'],
+                ['saturate', 'Saturação', 0, 200, 100, '%'],
+              ] as const
+            ).map(([key, lbl, min, max, def, unit]) => (
+              <label key={key} className="block space-y-0.5">
+                <div className="flex justify-between text-[11px]">
+                  <span className="text-[var(--cg-ink-muted)]">{lbl}</span>
+                  <span className="font-mono tabular-nums">{selectedClip[key] ?? def}{unit}</span>
+                </div>
+                <input
+                  type="range"
+                  min={min}
+                  max={max}
+                  value={selectedClip[key] ?? def}
+                  onChange={(e) => updateClip(selectedClip.id, { [key]: Number(e.target.value) })}
+                  className="w-full accent-[var(--cg-accent)]"
+                />
+              </label>
+            ))}
+          </div>
+
+          {/* Real-Time VFX Stack */}
+          <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2.5">
+            <div className="text-[11px] font-medium text-[var(--cg-ink)] inline-flex items-center gap-1">
+              <Sparkles className="w-3 h-3 text-[var(--cg-accent)]" /> Efeitos VFX
+            </div>
+            {(
+              [
+                ['vfxVignette', 'Vinheta', 0, 100, 1, 45, '%'],
+                ['vfxChroma', 'Ab. Cromática', 0, 100, 1, 35, '%'],
+                ['vfxBlur', 'Desfoque', 0, 20, 0.5, 4, 'px'],
+                ['vfxGrain', 'Grão de Filme', 0, 100, 1, 35, '%'],
+              ] as const
+            ).map(([key, lbl, min, max, step, onVal, unit]) => {
+              const val = selectedClip[key] ?? 0;
+              return (
+                <div key={key} className="space-y-0.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer text-[var(--cg-ink-muted)]">
+                      <input
+                        type="checkbox"
+                        checked={val > 0}
+                        onChange={(e) =>
+                          updateClip(selectedClip.id, { [key]: e.target.checked ? onVal : 0 }, true)
+                        }
+                        className="accent-[var(--cg-accent)]"
+                      />
+                      <span>{lbl}</span>
+                    </label>
+                    <span className="font-mono tabular-nums">
+                      {val}
+                      {unit}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={min}
+                    max={max}
+                    step={step}
+                    value={val}
+                    onChange={(e) => updateClip(selectedClip.id, { [key]: Number(e.target.value) })}
+                    className="w-full accent-[var(--cg-accent)]"
+                  />
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Transform & Anchor Point */}
+          <div className="space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  updateClip(
+                    selectedClip.id,
+                    { fit: selectedClip.fit === 'contain' ? 'cover' : 'contain' },
+                    true
+                  )
+                }
+                className="flex-1 py-1 text-[10px] rounded-md bg-[var(--cg-surface-soft)] border border-[var(--border-subtle)] hover:border-[var(--cg-accent)] cursor-pointer"
+              >
+                {selectedClip.fit === 'contain' ? 'Conter' : 'Preencher'}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  updateClip(selectedClip.id, { rotation: ((selectedClip.rotation || 0) + 90) % 360 }, true)
+                }
+                title="Girar 90°"
+                aria-label="Girar 90 graus"
+                className="inline-flex items-center gap-1 px-2 py-1 text-[10px] rounded-md bg-[var(--cg-surface-soft)] border border-[var(--border-subtle)] hover:border-[var(--cg-accent)] cursor-pointer"
+              >
+                <RotateCw className="w-3 h-3" />
+                <span className="font-mono">{selectedClip.rotation || 0}°</span>
+              </button>
+            </div>
+
+            <label className="block space-y-0.5">
+              <div className="flex justify-between text-[11px]">
+                <span className="text-[var(--cg-ink-muted)]">Zoom</span>
+                <span className="font-mono tabular-nums">{Math.round((selectedClip.scale ?? 1) * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min={30}
+                max={250}
+                value={Math.round((selectedClip.scale ?? 1) * 100)}
+                onChange={(e) => updateClip(selectedClip.id, { scale: Number(e.target.value) / 100 })}
+                className="w-full accent-[var(--cg-accent)]"
+              />
+            </label>
+
+            <label className="block space-y-0.5">
+              <div className="flex justify-between text-[11px]">
+                <span className="text-[var(--cg-ink-muted)]">Opacidade</span>
+                <span className="font-mono tabular-nums">{Math.round((selectedClip.opacity ?? 1) * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min={10}
+                max={100}
+                value={Math.round((selectedClip.opacity ?? 1) * 100)}
+                onChange={(e) => updateClip(selectedClip.id, { opacity: Number(e.target.value) / 100 })}
+                className="w-full accent-[var(--cg-accent)]"
+              />
+            </label>
+
+            <div className="flex items-center justify-between text-[10px] text-[var(--cg-ink-muted)] pt-0.5">
+              <span className="inline-flex items-center gap-1">
+                <Crosshair className="w-3 h-3 text-[#F59E0B]" />
+                Âncora ({selectedClip.anchorX ?? 50}%, {selectedClip.anchorY ?? 50}%)
+              </span>
+              <button
+                type="button"
+                onClick={() => updateClip(selectedClip.id, { anchorX: 50, anchorY: 50 }, true)}
+                className="px-1.5 py-0.5 rounded-md border border-[var(--border-subtle)] hover:text-[var(--cg-ink)] cursor-pointer"
+              >
+                Centralizar
+              </button>
+            </div>
+          </div>
+
+          {/* Keyframes & Cubic Easing Curves */}
+          <div className="space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-medium text-[var(--cg-ink)] inline-flex items-center gap-1">
+                <Diamond className="w-3 h-3 text-[var(--cg-accent)]" /> Keyframes ({selectedKeyframes.length})
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={handleAddKeyframeAtPlayhead}
+                  title="Adicionar keyframe na posição atual"
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] hover:bg-[var(--cg-accent)] hover:text-white text-[10px] font-medium cursor-pointer"
+                >
+                  <Plus className="w-2.5 h-2.5" />
+                  <span>KF</span>
+                </button>
+                {activeInspectorKf && (
+                  <button
+                    type="button"
+                    onClick={handleDeleteInspectorKf}
+                    title="Remover keyframe selecionado"
+                    aria-label="Remover keyframe"
+                    className="p-0.5 rounded text-[var(--cg-ink-muted)] hover:text-[#FCA5A5] cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {selectedKeyframes.length > 0 && (
+              <>
+                <div className="flex flex-wrap gap-1">
+                  {selectedKeyframes.map((kf, idx) => (
+                    <button
+                      key={`${kf.timeOffset}_${idx}`}
+                      type="button"
+                      onClick={() => {
+                        setSelectedKfIdx(idx);
+                        const sp = spans.find((s) => s.clip.id === selectedClip.id);
+                        if (sp) {
+                          setPlaying(false);
+                          setPlayhead(sp.start + kf.timeOffset * sp.effectiveDuration);
+                        }
+                      }}
+                      className={`px-1.5 py-0.5 rounded-md border font-mono text-[10px] cursor-pointer ${
+                        idx === safeSelectedKfIdx
+                          ? 'border-[#FACC15] bg-[#FACC15]/15 text-[#FDE047]'
+                          : 'border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)]'
+                      }`}
+                    >
+                      {Math.round(kf.timeOffset * 100)}%
+                    </button>
+                  ))}
+                </div>
+                {activeInspectorKf && (
+                  <div className="grid grid-cols-2 gap-1">
+                    {KEYFRAME_EASING_LIST.map((easeId) => {
+                      const isSel = (activeInspectorKf.easing ?? 'linear') === easeId;
+                      return (
+                        <button
+                          key={easeId}
+                          type="button"
+                          onClick={() => handleSetInspectorKfEasing(easeId)}
+                          className={`flex items-center gap-1 px-1.5 py-1 rounded-md border text-left cursor-pointer ${
+                            isSel
+                              ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                              : 'border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                          }`}
+                        >
+                          <EasingCurveMini easing={easeId} active={isSel} />
+                          <span className="text-[10px] truncate">
+                            {KEYFRAME_EASING_SPECS[easeId].label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   ) : (
     <div className="py-10 text-center text-[11px] font-mono text-[var(--cg-ink-muted)]">—</div>
   );
 
   return (
-    <div className="flex-1 flex min-h-0 overflow-hidden bg-[#090C10] select-none relative">
+    <div className="flex-1 flex min-h-0 overflow-hidden bg-transparent select-none relative">
       <input
         ref={fileRef}
         type="file"
@@ -3170,7 +3159,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
               onClick={() => setInspectorOpen(true)}
               title="Ajustes do clipe"
               aria-label="Ajustes do clipe"
-              className="lg:hidden p-2 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] text-[var(--cg-accent-text)]"
+              className="md:hidden p-2 rounded-lg bg-[#0E1116] border border-[var(--cg-border)] text-[var(--cg-accent-text)]"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
             </button>
@@ -3470,41 +3459,65 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
         )}
       </div>
 
-      {/* Desktop Clip Inspector */}
+      {/* Clip Inspector (Visual 2-Tab Sibling Header + Mobile Sheet) */}
       <CollapsibleInspectorPanel
         title="Inspetor de Vídeo"
         side="right"
-        widthClass="w-64"
+        widthClass="w-72"
         storageKey="odira_panel_film"
+        hideHeader
         hideMobileTrigger={!vfxMode}
+        mobileOpen={inspectorOpen}
+        onMobileOpenChange={setInspectorOpen}
       >
-        <div className="p-3.5">{inspectorBody}</div>
-      </CollapsibleInspectorPanel>
-
-      {/* Mobile / Tablet Slide-up Clip Inspector */}
-      {inspectorOpen && (
-        <div
-          className="lg:hidden fixed inset-0 z-40 bg-black/55 backdrop-blur-xs flex items-end"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setInspectorOpen(false);
-          }}
-        >
-          <div className="odira-sheet-enter w-full max-h-[78vh] overflow-y-auto bg-[var(--bg-surface-elevated)] border-t border-[var(--border-subtle)] rounded-t-2xl p-4 pb-24 space-y-3 shadow-[var(--shadow-elevated)]">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-[var(--cg-ink)]">Ajustes do Clipe</span>
+        {({ onCollapse, isMobile }) => (
+          <div className="p-3.5">
+            <div className="flex items-center justify-between gap-1.5 pb-2.5 mb-2.5 border-b border-[var(--border-subtle)]">
+              <div role="tablist" aria-label="Abas do inspetor de vídeo" className="flex items-center gap-1 min-w-0 flex-1">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={inspectorTab === 'clip'}
+                  onClick={() => setInspectorTab('clip')}
+                  className={`flex-1 min-w-0 px-2 py-1.5 rounded-lg text-[10.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                    inspectorTab === 'clip'
+                      ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/45'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] border border-transparent'
+                  }`}
+                >
+                  Clipe &amp; Tempo
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={inspectorTab === 'color'}
+                  onClick={() => setInspectorTab('color')}
+                  className={`flex-1 min-w-0 px-2 py-1.5 rounded-lg text-[10.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                    inspectorTab === 'color'
+                      ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/45'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] border border-transparent'
+                  }`}
+                >
+                  Cor &amp; Efeitos
+                </button>
+              </div>
               <button
                 type="button"
-                onClick={() => setInspectorOpen(false)}
-                aria-label="Fechar"
-                className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl text-[var(--cg-ink-muted)] hover:bg-[var(--hover-tint)] hover:text-[var(--cg-ink)]"
+                onClick={onCollapse}
+                aria-label={isMobile ? 'Fechar inspetor' : 'Recolher inspetor'}
+                className="w-7 h-7 flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] transition-colors cursor-pointer shrink-0"
               >
-                <X className="w-4 h-4" />
+                {isMobile ? (
+                  <X className="w-[15px] h-[15px]" strokeWidth={1.75} />
+                ) : (
+                  <PanelRightClose className="w-[15px] h-[15px]" strokeWidth={1.75} />
+                )}
               </button>
             </div>
             {inspectorBody}
           </div>
-        </div>
-      )}
+        )}
+      </CollapsibleInspectorPanel>
     </div>
   );
 }

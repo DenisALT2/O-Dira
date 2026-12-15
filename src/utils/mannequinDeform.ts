@@ -1,7 +1,4 @@
 import type { MannequinDeform, Scene3DModelInstance } from '../types/vault';
-import { sampleHumanHeadPoint } from './mannequinSculptGeometry';
-
-export const DEFAULT_MANNEQUIN_COLOR = '#5B0000';
 
 export type DeformZoneId = 'head' | 'shoulders' | 'torso' | 'arms' | 'hips' | 'legs';
 
@@ -237,41 +234,42 @@ export function computePelvisYForDeform(deform: MannequinDeform): number {
  */
 export function computeHeadFacialLandmarks(headX: number, headY: number, headZ: number): HeadFacialLandmarks {
   const headCenterY = 0.080 + 0.09 * headY;
-  const jawCenterY = 0.080 + 0.024 * headY;
-  const headCenterZ = 0.006;
+  const jawCenterY = 0.080 + 0.026 * headY;
+  const headCenterZ = 0.008;
 
-  // Query exact sculpted human head surface coordinates so landmarks sit flush under any deformation
-  const [ex, ey, ez] = sampleHumanHeadPoint(Math.acos(0.02), 0.345);
-  const [, nyPos, nzPos] = sampleHumanHeadPoint(Math.acos(-0.2), 0);
-  const [, nryPos, nrzPos] = sampleHumanHeadPoint(Math.acos(-0.08), 0);
-  const [, myPos, mzPos] = sampleHumanHeadPoint(Math.acos(-0.44), 0);
+  // Interpolated unified head lathe radius at eye level (dy = +0.002 * headY) is ~0.0768
+  const eyeRadius = 0.0768;
+  const eyeSemiX = eyeRadius * 0.88 * headX;
+  const eyeSemiZ = eyeRadius * 1.04 * headZ;
+  const eyeX = 0.025 * headX;
+  const ratioX = Math.min(0.95, eyeX / Math.max(0.001, eyeSemiX));
+  const eyeSurfaceZ = headCenterZ + eyeSemiZ * Math.sqrt(Math.max(0, 1 - ratioX * ratioX));
+  const eyeY = headCenterY + 0.002 * headY;
 
-  const leftEyeX = ex * headX;
-  const eyeY = headCenterY + ey * headY;
-  const eyeZ = headCenterZ + ez * headZ + 0.0012;
+  // Subtle sculpted nose bridge & tip landmark point
+  const noseRidgeY = headCenterY - 0.009 * headY;
+  const noseRidgeZ = headCenterZ + 0.077 * headZ;
+  const nosePointY = headCenterY - 0.021 * headY;
+  const nosePointZ = headCenterZ + 0.084 * headZ;
 
-  const noseRidgeY = headCenterY + nryPos * headY;
-  const noseRidgeZ = headCenterZ + nrzPos * headZ;
-  const nosePointY = headCenterY + nyPos * headY;
-  const nosePointZ = headCenterZ + nzPos * headZ + 0.0012;
-
-  const mouthPointY = headCenterY + myPos * headY;
-  const mouthPointZ = headCenterZ + mzPos * headZ + 0.0012;
+  // Mouth landmark sits cleanly on the sculpted lower face surface between nose and chin
+  const mouthPointY = headCenterY - 0.048 * headY;
+  const mouthPointZ = headCenterZ + 0.0675 * headZ;
 
   const avgScale = (headX + headY + headZ) / 3;
-  const pointRadius = Math.max(0.0036, Math.min(0.009, 0.0044 * avgScale));
+  const pointRadius = Math.max(0.0038, Math.min(0.0095, 0.0046 * avgScale));
 
   return {
     headCenterY,
     jawCenterY,
-    browY: headCenterY + 0.019 * headY,
+    browY: headCenterY + 0.011 * headY,
     faceAxisY: headCenterY + 0.008 * headY,
     faceAxisZ: headCenterZ + 0.078 * headZ,
     noseRidgePos: [0, noseRidgeY, noseRidgeZ],
-    earLeftPos: [0.07 * headX, headCenterY - 0.004 * headY, -0.002],
-    earRightPos: [-0.07 * headX, headCenterY - 0.004 * headY, -0.002],
-    leftEyePos: [leftEyeX, eyeY, eyeZ],
-    rightEyePos: [-leftEyeX, eyeY, eyeZ],
+    earLeftPos: [0.069 * headX, headCenterY - 0.004 * headY, 0.001],
+    earRightPos: [-0.069 * headX, headCenterY - 0.004 * headY, 0.001],
+    leftEyePos: [eyeX, eyeY, eyeSurfaceZ + 0.0012],
+    rightEyePos: [-eyeX, eyeY, eyeSurfaceZ + 0.0012],
     nosePointPos: [0, nosePointY, nosePointZ],
     mouthPointPos: [0, mouthPointY, mouthPointZ],
     pointRadius,

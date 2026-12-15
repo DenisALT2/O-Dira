@@ -14,12 +14,17 @@ test('resolveKritaPixelShortcut maps core Krita tool shortcuts', () => {
   assert.deepEqual(resolveKritaPixelShortcut({ key: 'e' }), { type: 'toggleEraser' });
   assert.deepEqual(resolveKritaPixelShortcut({ key: 'p' }), { type: 'tool', tool: 'pipette' });
   assert.deepEqual(resolveKritaPixelShortcut({ key: 'f' }), { type: 'tool', tool: 'fill' });
-  assert.deepEqual(resolveKritaPixelShortcut({ key: 'g' }), { type: 'tool', tool: 'colorize' });
+  assert.equal(resolveKritaPixelShortcut({ key: 'g' }), null);
   assert.deepEqual(resolveKritaPixelShortcut({ key: 's' }), { type: 'tool', tool: 'lasso' });
   assert.deepEqual(resolveKritaPixelShortcut({ key: 'q' }), { type: 'tool', tool: 'wand' });
-  assert.deepEqual(resolveKritaPixelShortcut({ key: 'r', ctrlKey: true }), {
+  assert.equal(resolveKritaPixelShortcut({ key: 'r', ctrlKey: true }), null);
+  assert.deepEqual(resolveKritaPixelShortcut({ key: 't', ctrlKey: true }), {
     type: 'tool',
-    tool: 'marquee',
+    tool: 'transform',
+  });
+  assert.deepEqual(resolveKritaPixelShortcut({ key: 'v' }), {
+    type: 'tool',
+    tool: 'transform',
   });
   // Bare R opens reference popup rather than rectangular selection
   assert.deepEqual(resolveKritaPixelShortcut({ key: 'r' }), { type: 'toggleRef' });
@@ -38,7 +43,7 @@ test('resolveKritaPixelShortcut maps brush size, opacity, color lightness, swap,
 });
 
 test('resolveKritaPixelShortcut maps canvas modes, undo/redo, layers, frames, and zoom', () => {
-  assert.deepEqual(resolveKritaPixelShortcut({ key: 'w' }), { type: 'toggleWrap' });
+  assert.equal(resolveKritaPixelShortcut({ key: 'w' }), null);
   assert.deepEqual(resolveKritaPixelShortcut({ key: 'm' }), { type: 'cycleSymmetry' });
   assert.deepEqual(resolveKritaPixelShortcut({ key: 'h' }), { type: 'cycleAssistant' });
   assert.deepEqual(resolveKritaPixelShortcut({ key: 't' }), { type: 'toggleTimeline' });

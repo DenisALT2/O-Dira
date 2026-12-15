@@ -350,6 +350,7 @@ export function VfxMotionPanel({
   const [playing, setPlaying] = useState(false);
   const [timeNorm, setTimeNorm] = useState(0.5); // 0..1
   const [selectedKfIdx, setSelectedKfIdx] = useState<number>(0);
+  const [vfxInspectorTab, setVfxInspectorTab] = useState<'fx' | 'motion'>('fx');
 
   // 2.5D camera preview controls
   const [rotX, setRotX] = useState(0);
@@ -913,346 +914,384 @@ export function VfxMotionPanel({
       </div>
 
       {/* Right VFX Stack / LUTs / 2.5D / Expressions / Auto-Captions Inspector */}
-      <div className="lg:col-span-5 lg:overflow-y-auto p-3 sm:p-4 pb-8 lg:pb-4 space-y-4 bg-[var(--cg-surface)]">
-        {/* Real-Time VFX Filter Stack (Persisted on Clip & Exported to WebM) */}
-        <section className="space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="font-semibold text-[var(--cg-ink)] flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-[var(--cg-accent)]" /> Pilha de Efeitos em Tempo Real
-            </span>
-            {clip && onUpdateClip && (
-              <button
-                type="button"
-                onClick={() =>
-                  onUpdateClip(
-                    {
-                      vfxVignette: 0,
-                      vfxChroma: 0,
-                      vfxBlur: 0,
-                      vfxGrain: 0,
-                      vfxLut: 'none',
-                    },
-                    true
-                  )
-                }
-                title="Resetar efeitos VFX"
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[var(--cg-border)] text-[10px] text-[var(--cg-ink-muted)] hover:text-white"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>Resetar</span>
-              </button>
-            )}
-          </div>
+      <div className="lg:col-span-5 lg:overflow-y-auto p-3 sm:p-4 pb-8 lg:pb-4 space-y-3 bg-[var(--cg-surface)]">
+        <div
+          role="tablist"
+          aria-label="Abas de efeitos e câmera"
+          className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--border-subtle)]"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={vfxInspectorTab === 'fx'}
+            onClick={() => setVfxInspectorTab('fx')}
+            className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              vfxInspectorTab === 'fx'
+                ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/45'
+                : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-transparent'
+            }`}
+          >
+            Efeitos &amp; LUTs
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={vfxInspectorTab === 'motion'}
+            onClick={() => setVfxInspectorTab('motion')}
+            className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              vfxInspectorTab === 'motion'
+                ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/45'
+                : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-transparent'
+            }`}
+          >
+            Câmera &amp; Motion
+          </button>
+        </div>
 
-          {/* Vinheta */}
-          <div className="space-y-1">
-            <div className="flex items-center justify-between text-[var(--cg-ink-muted)]">
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+        {vfxInspectorTab === 'fx' ? (
+          <>
+            {/* Real-Time VFX Filter Stack */}
+            <section className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-[var(--cg-ink)] flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-[var(--cg-accent)]" /> Pilha de Efeitos
+                </span>
+                {clip && onUpdateClip && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateClip(
+                        {
+                          vfxVignette: 0,
+                          vfxChroma: 0,
+                          vfxBlur: 0,
+                          vfxGrain: 0,
+                          vfxLut: 'none',
+                        },
+                        true
+                      )
+                    }
+                    title="Resetar efeitos VFX"
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-[var(--border-subtle)] text-[10px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Resetar</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Vinheta */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[var(--cg-ink-muted)]">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={vfxVignette > 0}
+                      onChange={(e) =>
+                        onUpdateClip?.({ vfxVignette: e.target.checked ? 45 : 0 }, true)
+                      }
+                      className="accent-[var(--cg-accent)]"
+                    />
+                    <span>Vinheta</span>
+                  </label>
+                  <span className="font-mono tabular-nums">{vfxVignette}%</span>
+                </div>
                 <input
-                  type="checkbox"
-                  checked={vfxVignette > 0}
-                  onChange={(e) =>
-                    onUpdateClip?.({ vfxVignette: e.target.checked ? 45 : 0 }, true)
-                  }
-                  className="accent-[var(--cg-accent)]"
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={vfxVignette}
+                  onChange={(e) => onUpdateClip?.({ vfxVignette: Number(e.target.value) })}
+                  className="w-full accent-[var(--cg-accent)]"
                 />
-                <span>Vinheta</span>
-              </label>
-              <span className="font-mono tabular-nums">{vfxVignette}%</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={vfxVignette}
-              onChange={(e) => onUpdateClip?.({ vfxVignette: Number(e.target.value) })}
-              className="w-full accent-[var(--cg-accent)]"
-            />
-          </div>
+              </div>
 
-          {/* Aberração Cromática */}
-          <div className="space-y-1">
-            <div className="flex items-center justify-between text-[var(--cg-ink-muted)]">
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+              {/* Aberração Cromática */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[var(--cg-ink-muted)]">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={vfxChroma > 0}
+                      onChange={(e) =>
+                        onUpdateClip?.({ vfxChroma: e.target.checked ? 35 : 0 }, true)
+                      }
+                      className="accent-[var(--cg-accent)]"
+                    />
+                    <span>Aberração Cromática</span>
+                  </label>
+                  <span className="font-mono tabular-nums">{vfxChroma}%</span>
+                </div>
                 <input
-                  type="checkbox"
-                  checked={vfxChroma > 0}
-                  onChange={(e) =>
-                    onUpdateClip?.({ vfxChroma: e.target.checked ? 35 : 0 }, true)
-                  }
-                  className="accent-[var(--cg-accent)]"
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={vfxChroma}
+                  onChange={(e) => onUpdateClip?.({ vfxChroma: Number(e.target.value) })}
+                  className="w-full accent-[var(--cg-accent)]"
                 />
-                <span>Aberração Cromática</span>
-              </label>
-              <span className="font-mono tabular-nums">{vfxChroma}%</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={vfxChroma}
-              onChange={(e) => onUpdateClip?.({ vfxChroma: Number(e.target.value) })}
-              className="w-full accent-[var(--cg-accent)]"
-            />
-          </div>
+              </div>
 
-          {/* Desfoque */}
-          <div className="space-y-1">
-            <div className="flex items-center justify-between text-[var(--cg-ink-muted)]">
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+              {/* Desfoque */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[var(--cg-ink-muted)]">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={vfxBlur > 0}
+                      onChange={(e) => onUpdateClip?.({ vfxBlur: e.target.checked ? 4 : 0 }, true)}
+                      className="accent-[var(--cg-accent)]"
+                    />
+                    <span>Desfoque (Gaussian)</span>
+                  </label>
+                  <span className="font-mono tabular-nums">{vfxBlur}px</span>
+                </div>
                 <input
-                  type="checkbox"
-                  checked={vfxBlur > 0}
-                  onChange={(e) => onUpdateClip?.({ vfxBlur: e.target.checked ? 4 : 0 }, true)}
-                  className="accent-[var(--cg-accent)]"
+                  type="range"
+                  min={0}
+                  max={20}
+                  step={0.5}
+                  value={vfxBlur}
+                  onChange={(e) => onUpdateClip?.({ vfxBlur: Number(e.target.value) })}
+                  className="w-full accent-[var(--cg-accent)]"
                 />
-                <span>Desfoque (Gaussian)</span>
-              </label>
-              <span className="font-mono tabular-nums">{vfxBlur}px</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={20}
-              step={0.5}
-              value={vfxBlur}
-              onChange={(e) => onUpdateClip?.({ vfxBlur: Number(e.target.value) })}
-              className="w-full accent-[var(--cg-accent)]"
-            />
-          </div>
+              </div>
 
-          {/* Grão de Filme */}
-          <div className="space-y-1">
-            <div className="flex items-center justify-between text-[var(--cg-ink-muted)]">
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+              {/* Grão de Filme */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[var(--cg-ink-muted)]">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={vfxGrain > 0}
+                      onChange={(e) =>
+                        onUpdateClip?.({ vfxGrain: e.target.checked ? 35 : 0 }, true)
+                      }
+                      className="accent-[var(--cg-accent)]"
+                    />
+                    <span>Grão de Filme</span>
+                  </label>
+                  <span className="font-mono tabular-nums">{vfxGrain}%</span>
+                </div>
                 <input
-                  type="checkbox"
-                  checked={vfxGrain > 0}
-                  onChange={(e) =>
-                    onUpdateClip?.({ vfxGrain: e.target.checked ? 35 : 0 }, true)
-                  }
-                  className="accent-[var(--cg-accent)]"
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={vfxGrain}
+                  onChange={(e) => onUpdateClip?.({ vfxGrain: Number(e.target.value) })}
+                  className="w-full accent-[var(--cg-accent)]"
                 />
-                <span>Grão de Filme</span>
-              </label>
-              <span className="font-mono tabular-nums">{vfxGrain}%</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={vfxGrain}
-              onChange={(e) => onUpdateClip?.({ vfxGrain: Number(e.target.value) })}
-              className="w-full accent-[var(--cg-accent)]"
-            />
-          </div>
-        </section>
+              </div>
+            </section>
 
-        {/* Color LUTs */}
-        <section className="space-y-2 pt-3 border-t border-[var(--cg-border)]">
-          <div className="font-semibold text-[var(--cg-ink)] flex items-center gap-1.5">
-            <Palette className="w-3.5 h-3.5 text-[var(--cg-accent)]" /> LUTs de Cor
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-            {COLOR_LUT_LIST.map((lutId) => {
-              const spec = COLOR_LUT_SPECS[lutId];
-              const active = vfxLut === lutId;
-              return (
-                <button
-                  key={lutId}
-                  type="button"
-                  onClick={() => onUpdateClip?.({ vfxLut: lutId }, true)}
-                  className={`flex items-center gap-2 px-2 py-1.5 rounded-lg border text-left transition-colors ${
-                    active
-                      ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
-                      : 'border-[var(--cg-border)] bg-[#0E1116] text-[var(--cg-ink-muted)] hover:text-white'
-                  }`}
-                >
-                  <span
-                    className="w-4 h-4 rounded-full shrink-0 border border-white/20"
-                    style={{
-                      background: `linear-gradient(135deg, ${spec.swatch[0]}, ${spec.swatch[1]})`,
-                    }}
+            {/* Color LUTs */}
+            <section className="space-y-2 pt-3 border-t border-[var(--border-subtle)]">
+              <div className="font-semibold text-[var(--cg-ink)] flex items-center gap-1.5">
+                <Palette className="w-3.5 h-3.5 text-[var(--cg-accent)]" /> LUTs de Cor
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                {COLOR_LUT_LIST.map((lutId) => {
+                  const spec = COLOR_LUT_SPECS[lutId];
+                  const active = vfxLut === lutId;
+                  return (
+                    <button
+                      key={lutId}
+                      type="button"
+                      onClick={() => onUpdateClip?.({ vfxLut: lutId }, true)}
+                      className={`flex items-center gap-2 px-2 py-1.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                        active
+                          ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                          : 'border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                      }`}
+                    >
+                      <span
+                        className="w-3.5 h-3.5 rounded-full shrink-0 border border-white/20"
+                        style={{
+                          background: `linear-gradient(135deg, ${spec.swatch[0]}, ${spec.swatch[1]})`,
+                        }}
+                      />
+                      <span className="text-[10px] truncate">{spec.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          </>
+        ) : (
+          <>
+            {/* 2.5D Camera & Depth of Field */}
+            <section className="space-y-2">
+              <div className="font-semibold text-[var(--cg-ink)] flex items-center gap-1.5">
+                <Camera className="w-3.5 h-3.5 text-[var(--cg-accent)]" /> Espaço 2.5D &amp; Câmera DOF
+              </div>
+              <label className="flex items-center justify-between gap-2 text-[var(--cg-ink-muted)]">
+                <span className="shrink-0">Rotação X</span>
+                <input
+                  type="range"
+                  min={-55}
+                  max={55}
+                  value={rotX}
+                  onChange={(e) => setRotX(Number(e.target.value))}
+                  className="flex-1 min-w-0 max-w-[170px] accent-[var(--cg-accent)]"
+                />
+                <span className="font-mono tabular-nums w-9 text-right shrink-0">{rotX}°</span>
+              </label>
+              <label className="flex items-center justify-between gap-2 text-[var(--cg-ink-muted)]">
+                <span className="shrink-0">Rotação Y</span>
+                <input
+                  type="range"
+                  min={-55}
+                  max={55}
+                  value={rotY}
+                  onChange={(e) => setRotY(Number(e.target.value))}
+                  className="flex-1 min-w-0 max-w-[170px] accent-[var(--cg-accent)]"
+                />
+                <span className="font-mono tabular-nums w-9 text-right shrink-0">{rotY}°</span>
+              </label>
+              <label className="flex items-center justify-between gap-2 text-[var(--cg-ink-muted)]">
+                <span className="shrink-0">Perspectiva</span>
+                <input
+                  type="range"
+                  min={260}
+                  max={1400}
+                  value={perspective}
+                  onChange={(e) => setPerspective(Number(e.target.value))}
+                  className="flex-1 min-w-0 max-w-[170px] accent-[var(--cg-accent)]"
+                />
+                <span className="font-mono tabular-nums w-9 text-right shrink-0">{perspective}</span>
+              </label>
+              <label className="flex items-center justify-between gap-2 text-[var(--cg-ink-muted)]">
+                <span className="shrink-0">Desfoque DOF</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={10}
+                  value={dofBlur}
+                  onChange={(e) => setDofBlur(Number(e.target.value))}
+                  className="flex-1 min-w-0 max-w-[170px] accent-[var(--cg-accent)]"
+                />
+                <span className="font-mono tabular-nums w-9 text-right shrink-0">{dofBlur}px</span>
+              </label>
+
+              {/* Preserved Chroma Key & Glow */}
+              <div className="flex items-center justify-between pt-1">
+                <label className="inline-flex items-center gap-2 cursor-pointer text-[var(--cg-ink-muted)]">
+                  <input
+                    type="checkbox"
+                    checked={chromaKeyEnabled}
+                    onChange={(e) => setChromaKeyEnabled(e.target.checked)}
+                    className="accent-[var(--cg-accent)]"
                   />
-                  <span className="text-[10px] truncate">{spec.label}</span>
+                  <span>Chroma Key (Keying)</span>
+                </label>
+                <input
+                  type="color"
+                  value={chromaKeyColor}
+                  onChange={(e) => setChromaKeyColor(e.target.value)}
+                  className="w-7 h-6 rounded cursor-pointer"
+                />
+              </div>
+              <label className="flex items-center justify-between gap-2 text-[var(--cg-ink-muted)]">
+                <span className="shrink-0">Glow</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={28}
+                  value={glowAmount}
+                  onChange={(e) => setGlowAmount(Number(e.target.value))}
+                  className="flex-1 min-w-0 max-w-[170px] accent-[var(--cg-accent)]"
+                />
+                <span className="font-mono tabular-nums w-9 text-right shrink-0">{glowAmount}</span>
+              </label>
+            </section>
+
+            {/* Expressions */}
+            <section className="space-y-2 pt-3 border-t border-[var(--border-subtle)]">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-[var(--cg-ink)] flex items-center gap-1.5">
+                  <Code2 className="w-3.5 h-3.5 text-[var(--cg-accent)]" /> Expressões (JS)
+                </span>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer text-[var(--cg-ink-muted)]">
+                  <input
+                    type="checkbox"
+                    checked={expressionEnabled}
+                    onChange={(e) => setExpressionEnabled(e.target.checked)}
+                    className="accent-[var(--cg-accent)]"
+                  />
+                  <span>Ativar</span>
+                </label>
+              </div>
+              <input
+                type="text"
+                value={expression}
+                onChange={(e) => setExpression(e.target.value)}
+                placeholder="wiggle(2, 10) ou loopOut('pingpong')"
+                className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--cg-bg)] border border-[var(--border-subtle)] font-mono text-[11px] text-[var(--cg-ink)]"
+              />
+              <div className="flex flex-wrap gap-1">
+                {['wiggle(2, 10)', 'wiggle(5, 22)', 'loopOut("pingpong")', 'time * 45'].map((ex) => (
+                  <button
+                    key={ex}
+                    type="button"
+                    onClick={() => {
+                      setExpression(ex);
+                      setExpressionEnabled(true);
+                    }}
+                    className="px-2 py-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] font-mono text-[10px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+                  >
+                    {ex}
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            {/* Auto-Captions & Beat Sync */}
+            <section className="space-y-2 pt-3 border-t border-[var(--border-subtle)]">
+              <div className="font-semibold text-[var(--cg-ink)] flex items-center gap-1.5">
+                <Subtitles className="w-3.5 h-3.5 text-[var(--cg-accent)]" /> Legendas &amp; Batida
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={captionDraft}
+                  onChange={(e) => setCaptionDraft(e.target.value)}
+                  className="flex-1 px-2.5 py-1.5 rounded-lg bg-[var(--cg-bg)] border border-[var(--border-subtle)] text-[var(--cg-ink)]"
+                />
+                <button
+                  type="button"
+                  onClick={() => onApplyAutoCaption(captionDraft)}
+                  className="px-2.5 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white font-medium cursor-pointer"
+                >
+                  Aplicar
                 </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* 2.5D Camera & Depth of Field */}
-        <section className="space-y-2 pt-3 border-t border-[var(--cg-border)]">
-          <div className="font-semibold text-[var(--cg-ink)] flex items-center gap-1.5">
-            <Camera className="w-3.5 h-3.5 text-[var(--cg-accent)]" /> Espaço 2.5D &amp; Câmera DOF
-          </div>
-          <label className="flex items-center justify-between gap-2 text-[var(--cg-ink-muted)]">
-            <span className="shrink-0">Rotação X</span>
-            <input
-              type="range"
-              min={-55}
-              max={55}
-              value={rotX}
-              onChange={(e) => setRotX(Number(e.target.value))}
-              className="flex-1 min-w-0 max-w-[170px] accent-[var(--cg-accent)]"
-            />
-            <span className="font-mono tabular-nums w-9 text-right shrink-0">{rotX}°</span>
-          </label>
-          <label className="flex items-center justify-between gap-2 text-[var(--cg-ink-muted)]">
-            <span className="shrink-0">Rotação Y</span>
-            <input
-              type="range"
-              min={-55}
-              max={55}
-              value={rotY}
-              onChange={(e) => setRotY(Number(e.target.value))}
-              className="flex-1 min-w-0 max-w-[170px] accent-[var(--cg-accent)]"
-            />
-            <span className="font-mono tabular-nums w-9 text-right shrink-0">{rotY}°</span>
-          </label>
-          <label className="flex items-center justify-between gap-2 text-[var(--cg-ink-muted)]">
-            <span className="shrink-0">Perspectiva</span>
-            <input
-              type="range"
-              min={260}
-              max={1400}
-              value={perspective}
-              onChange={(e) => setPerspective(Number(e.target.value))}
-              className="flex-1 min-w-0 max-w-[170px] accent-[var(--cg-accent)]"
-            />
-            <span className="font-mono tabular-nums w-9 text-right shrink-0">{perspective}</span>
-          </label>
-          <label className="flex items-center justify-between gap-2 text-[var(--cg-ink-muted)]">
-            <span className="shrink-0">Desfoque DOF</span>
-            <input
-              type="range"
-              min={0}
-              max={10}
-              value={dofBlur}
-              onChange={(e) => setDofBlur(Number(e.target.value))}
-              className="flex-1 min-w-0 max-w-[170px] accent-[var(--cg-accent)]"
-            />
-            <span className="font-mono tabular-nums w-9 text-right shrink-0">{dofBlur}px</span>
-          </label>
-
-          {/* Preserved Chroma Key & Glow */}
-          <div className="flex items-center justify-between pt-1">
-            <label className="inline-flex items-center gap-2 cursor-pointer text-[var(--cg-ink-muted)]">
-              <input
-                type="checkbox"
-                checked={chromaKeyEnabled}
-                onChange={(e) => setChromaKeyEnabled(e.target.checked)}
-                className="accent-[var(--cg-accent)]"
-              />
-              <span>Chroma Key (Keying)</span>
-            </label>
-            <input
-              type="color"
-              value={chromaKeyColor}
-              onChange={(e) => setChromaKeyColor(e.target.value)}
-              className="w-7 h-6 rounded cursor-pointer"
-            />
-          </div>
-          <label className="flex items-center justify-between gap-2 text-[var(--cg-ink-muted)]">
-            <span className="shrink-0">Glow</span>
-            <input
-              type="range"
-              min={0}
-              max={28}
-              value={glowAmount}
-              onChange={(e) => setGlowAmount(Number(e.target.value))}
-              className="flex-1 min-w-0 max-w-[170px] accent-[var(--cg-accent)]"
-            />
-            <span className="font-mono tabular-nums w-9 text-right shrink-0">{glowAmount}</span>
-          </label>
-        </section>
-
-        {/* Expressions */}
-        <section className="space-y-2 pt-3 border-t border-[var(--cg-border)]">
-          <div className="flex items-center justify-between">
-            <span className="font-semibold text-[var(--cg-ink)] flex items-center gap-1.5">
-              <Code2 className="w-3.5 h-3.5 text-[var(--cg-accent)]" /> Expressões (JS)
-            </span>
-            <label className="inline-flex items-center gap-1.5 cursor-pointer text-[var(--cg-ink-muted)]">
-              <input
-                type="checkbox"
-                checked={expressionEnabled}
-                onChange={(e) => setExpressionEnabled(e.target.checked)}
-                className="accent-[var(--cg-accent)]"
-              />
-              <span>Ativar</span>
-            </label>
-          </div>
-          <input
-            type="text"
-            value={expression}
-            onChange={(e) => setExpression(e.target.value)}
-            placeholder="wiggle(2, 10) ou loopOut('pingpong')"
-            className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] font-mono text-[11px] text-[var(--cg-ink)]"
-          />
-          <div className="flex flex-wrap gap-1">
-            {['wiggle(2, 10)', 'wiggle(5, 22)', 'loopOut("pingpong")', 'time * 45'].map((ex) => (
-              <button
-                key={ex}
-                type="button"
-                onClick={() => {
-                  setExpression(ex);
-                  setExpressionEnabled(true);
-                }}
-                className="px-2 py-0.5 rounded border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] font-mono text-[10px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-              >
-                {ex}
-              </button>
-            ))}
-          </div>
-        </section>
-
-        {/* Auto-Captions & Beat Sync */}
-        <section className="space-y-2 pt-3 border-t border-[var(--cg-border)]">
-          <div className="font-semibold text-[var(--cg-ink)] flex items-center gap-1.5">
-            <Subtitles className="w-3.5 h-3.5 text-[var(--cg-accent)]" /> Legendas &amp; Sincronia
-            de Batida
-          </div>
-          <div className="flex gap-1.5">
-            <input
-              type="text"
-              value={captionDraft}
-              onChange={(e) => setCaptionDraft(e.target.value)}
-              className="flex-1 px-2.5 py-1.5 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-            />
-            <button
-              type="button"
-              onClick={() => onApplyAutoCaption(captionDraft)}
-              className="px-2.5 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white font-medium"
-            >
-              Aplicar
-            </button>
-          </div>
-          <div className="flex items-center justify-between gap-2 text-[var(--cg-ink-muted)]">
-            <span className="inline-flex items-center gap-1">
-              <Sliders className="w-3 h-3" /> Beat Markers ({beatBpm} BPM)
-            </span>
-            <div className="flex items-center gap-1.5">
-              <input
-                type="number"
-                min={60}
-                max={200}
-                value={beatBpm}
-                onChange={(e) => setBeatBpm(Number(e.target.value) || 120)}
-                className="w-14 px-1.5 py-0.5 rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] font-mono text-[var(--cg-ink)]"
-              />
-              <button
-                type="button"
-                onClick={() =>
-                  onNotify(`Marcadores de batida (${beatBpm} BPM) sincronizados na timeline.`)
-                }
-                className="px-2 py-1 rounded border border-[var(--cg-border)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
-              >
-                Marcar
-              </button>
-            </div>
-          </div>
-        </section>
+              </div>
+              <div className="flex items-center justify-between gap-2 text-[var(--cg-ink-muted)]">
+                <span className="inline-flex items-center gap-1">
+                  <Sliders className="w-3 h-3" /> Beat ({beatBpm} BPM)
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={60}
+                    max={200}
+                    value={beatBpm}
+                    onChange={(e) => setBeatBpm(Number(e.target.value) || 120)}
+                    className="w-14 px-1.5 py-0.5 rounded-md bg-[var(--cg-bg)] border border-[var(--border-subtle)] font-mono text-[var(--cg-ink)]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onNotify(`Marcadores de batida (${beatBpm} BPM) sincronizados na timeline.`)
+                    }
+                    className="px-2 py-1 rounded-md border border-[var(--border-subtle)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
+                  >
+                    Marcar
+                  </button>
+                </div>
+              </div>
+            </section>
+          </>
+        )}
       </div>
     </div>
   );

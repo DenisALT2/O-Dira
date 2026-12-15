@@ -15,6 +15,7 @@ import {
   Plus,
   Search,
   Shield,
+  SlidersHorizontal,
   Sparkles,
   Star,
   Swords,
@@ -135,12 +136,13 @@ export function CharactersView({
   const [selectedId, setSelectedId] = useState<string>(characters[0]?.id || '');
   const [query, setQuery] = useState('');
   const [folderFilter, setFolderFilter] = useState<string>('all');
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<CharacterSheetTab>('identidade');
   const [dossierMode, setDossierMode] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
-  const [roleplayExpanded, setRoleplayExpanded] = useState(true);
+  const [roleplayExpanded, setRoleplayExpanded] = useState(false);
   const [visualPickerOpen, setVisualPickerOpen] = useState(false);
   const [topicsCollapsed, setTopicsCollapsed] = useState(true);
   const [backlinksCollapsed, setBacklinksCollapsed] = useState(true);
@@ -434,9 +436,10 @@ export function CharactersView({
           initialAvatarId={linkedAvatar?.id}
           initialCharacterName={active.title}
           onSaveAvatar={(av, isNew) => {
-            onSaveAvatar({ ...av, linkedNoteId: active.id }, isNew);
-            if (av.previewDataUrl) {
-              onUpdateNote(active.id, {
+            const targetNoteId = av.linkedNoteId ?? active.id;
+            onSaveAvatar({ ...av, linkedNoteId: targetNoteId || undefined }, isNew);
+            if (targetNoteId && av.previewDataUrl) {
+              onUpdateNote(targetNoteId, {
                 avatarId: av.id,
                 coverImage: av.previewDataUrl,
                 customAvatarUrl: undefined,
@@ -534,49 +537,69 @@ export function CharactersView({
               </button>
             </div>
           </div>
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--cg-ink-muted)]" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Buscar personagem..."
-              className="w-full pl-8 pr-2.5 py-1 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
-            />
-          </div>
-          <select
-            aria-label="Filtrar por pasta"
-            value={folderFilter}
-            onChange={(e) => setFolderFilter(e.target.value)}
-            className="w-full px-2 py-1 text-xs rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] focus:outline-none"
-          >
-            <option value="all">Todas as pastas</option>
-            <option value="none">Sem pasta</option>
-            {folderNames.map((f) => (
-              <option key={f} value={f}>
-                Pasta: {f}
-              </option>
-            ))}
-          </select>
-          {active && (
-            <div className="flex items-center gap-1.5 pt-0.5">
-              <Folder className="w-3.5 h-3.5 shrink-0 text-[var(--cg-ink-muted)]" />
+          <div className="flex items-center gap-1.5">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--cg-ink-muted)]" />
               <input
                 type="text"
-                list="char-folder-list"
-                value={active.folderId || ''}
-                onChange={(e) =>
-                  onUpdateNote(active.id, { folderId: e.target.value.trim() || undefined })
-                }
-                placeholder="Pasta da ficha..."
-                aria-label="Pasta da ficha selecionada"
-                className="w-full px-2 py-1 text-[11px] rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Buscar personagem..."
+                className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
               />
-              <datalist id="char-folder-list">
+            </div>
+            <button
+              type="button"
+              onClick={() => setFiltersOpen((v) => !v)}
+              aria-expanded={filtersOpen}
+              aria-label="Pastas e filtros"
+              title="Pastas e filtros"
+              className={`p-1.5 rounded-lg border transition-colors shrink-0 ${
+                filtersOpen || folderFilter !== 'all'
+                  ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)]/50 text-[var(--cg-accent-text)]'
+                  : 'bg-[var(--cg-bg)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          {filtersOpen && (
+            <div className="space-y-2 pt-1">
+              <select
+                aria-label="Filtrar por pasta"
+                value={folderFilter}
+                onChange={(e) => setFolderFilter(e.target.value)}
+                className="w-full px-2 py-1 text-xs rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] focus:outline-none"
+              >
+                <option value="all">Todas as pastas</option>
+                <option value="none">Sem pasta</option>
                 {folderNames.map((f) => (
-                  <option key={f} value={f} />
+                  <option key={f} value={f}>
+                    Pasta: {f}
+                  </option>
                 ))}
-              </datalist>
+              </select>
+              {active && (
+                <div className="flex items-center gap-1.5 pt-0.5">
+                  <Folder className="w-3.5 h-3.5 shrink-0 text-[var(--cg-ink-muted)]" />
+                  <input
+                    type="text"
+                    list="char-folder-list"
+                    value={active.folderId || ''}
+                    onChange={(e) =>
+                      onUpdateNote(active.id, { folderId: e.target.value.trim() || undefined })
+                    }
+                    placeholder="Pasta da ficha..."
+                    aria-label="Pasta da ficha selecionada"
+                    className="w-full px-2 py-1 text-[11px] rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+                  />
+                  <datalist id="char-folder-list">
+                    {folderNames.map((f) => (
+                      <option key={f} value={f} />
+                    ))}
+                  </datalist>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -588,6 +611,7 @@ export function CharactersView({
               avatars.find((a) => ch.avatarId && a.id === ch.avatarId) ||
               avatars.find((a) => a.linkedNoteId === ch.id);
             const thumb = ch.customAvatarUrl || ch.coverImage || av?.previewDataUrl;
+            const initial = (ch.title || 'P').trim().charAt(0).toUpperCase();
 
             return (
               <button
@@ -595,17 +619,19 @@ export function CharactersView({
                 type="button"
                 onClick={() => setSelectedId(ch.id)}
                 onContextMenu={(e) => handleCharacterContextMenu(e, ch)}
-                className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left transition-colors border ${
+                className={`w-full flex items-center gap-2.5 px-2 py-1.5 rounded-xl text-left transition-colors border ${
                   sel
                     ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)]/40 text-[var(--cg-ink)]'
                     : 'border-transparent text-[var(--cg-ink-muted)] hover:bg-white/[0.04] hover:text-[var(--cg-ink)]'
                 }`}
               >
-                <div className="w-8 h-8 rounded-lg overflow-hidden bg-[var(--cg-surface)] border border-[var(--cg-border)] shrink-0 flex items-center justify-center">
+                <div className="w-9 h-9 rounded-xl overflow-hidden bg-amber-500/10 border border-white/10 shrink-0 flex items-center justify-center">
                   {thumb ? (
                     <img src={thumb} alt={ch.title} className="w-full h-full object-cover object-top" />
+                  ) : av ? (
+                    <AvatarSvg config={av.config} name={ch.title} className="w-full h-full" />
                   ) : (
-                    <User className="w-4 h-4 opacity-50" />
+                    <span className="text-xs font-bold text-amber-300">{initial}</span>
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
@@ -1534,7 +1560,6 @@ export function CharactersView({
               <section
                 aria-label="Backlinks (Menções Recebidas)"
                 className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-hidden"
-                style={{ borderLeftWidth: '3px', borderLeftColor: '#14B8A6' }}
               >
                 <button
                   type="button"

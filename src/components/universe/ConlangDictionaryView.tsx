@@ -4,10 +4,13 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUpAZ,
+  Check,
   Columns3,
   Download,
   FileSpreadsheet,
   Languages,
+  MoreHorizontal,
+  Pencil,
   Plus,
   Search,
   Sparkles,
@@ -80,6 +83,8 @@ export function ConlangDictionaryView({
   const [sortAsc, setSortAsc] = useState(true);
   const [affixDrawerOpen, setAffixDrawerOpen] = useState(false);
   const [columnsDrawerOpen, setColumnsDrawerOpen] = useState(false);
+  const [renamingDict, setRenamingDict] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [newColLabel, setNewColLabel] = useState('');
 
   // Quick combine generator state
@@ -343,40 +348,66 @@ export function ConlangDictionaryView({
 
       {/* Top Bar */}
       <div className="px-3 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0">
           <Languages className="w-4 h-4 text-[var(--cg-accent-text)] shrink-0" />
-          {dictionaries.length > 0 ? (
-            <select
-              aria-label="Selecionar idioma ou dialeto"
-              value={active?.id || ''}
-              onChange={(e) => setSelectedDictId(e.target.value)}
-              className="px-2 py-1 text-xs font-semibold rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
-            >
-              {dictionaries.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name} ({d.entries.length})
-                </option>
-              ))}
-            </select>
+          {renamingDict && active ? (
+            <div className="flex items-center gap-1">
+              <input
+                type="text"
+                autoFocus
+                value={active.name}
+                onChange={(e) => updateActive((cur) => ({ ...cur, name: e.target.value }))}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === 'Escape') setRenamingDict(false);
+                }}
+                aria-label="Nome do idioma"
+                className="w-40 px-2 py-1 text-xs font-semibold rounded-md bg-[var(--cg-bg)] border border-[var(--cg-accent)] text-[var(--cg-ink)] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setRenamingDict(false)}
+                aria-label="Concluir renomeação"
+                className="p-1 rounded-md bg-[var(--cg-accent)] text-white"
+              >
+                <Check className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : dictionaries.length > 0 ? (
+            <>
+              <select
+                aria-label="Selecionar idioma ou dialeto"
+                value={active?.id || ''}
+                onChange={(e) => setSelectedDictId(e.target.value)}
+                className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+              >
+                {dictionaries.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} ({d.entries.length})
+                  </option>
+                ))}
+              </select>
+              {active && (
+                <AccessibleTooltip content="Renomear idioma" side="bottom">
+                  <button
+                    type="button"
+                    onClick={() => setRenamingDict(true)}
+                    aria-label="Renomear idioma"
+                    className="p-1.5 rounded-lg border border-transparent hover:border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                </AccessibleTooltip>
+              )}
+            </>
           ) : (
             <span className="text-xs font-semibold text-[var(--cg-ink)]">Dicionário Conlang</span>
-          )}
-
-          {active && (
-            <input
-              type="text"
-              value={active.name}
-              onChange={(e) => updateActive((cur) => ({ ...cur, name: e.target.value }))}
-              aria-label="Nome do idioma"
-              className="w-36 px-2 py-1 text-xs rounded-md bg-transparent border border-transparent hover:border-[var(--cg-border)] focus:border-[var(--cg-accent)] text-[var(--cg-ink)] focus:outline-none"
-            />
           )}
 
           <AccessibleTooltip content="Criar novo idioma ou dialeto" side="bottom">
             <button
               type="button"
               onClick={handleCreateDictionary}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[var(--cg-border)] bg-[var(--cg-bg)] hover:border-[var(--cg-accent)] text-xs text-[var(--cg-ink)] whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] hover:border-[var(--cg-accent)] text-xs text-[var(--cg-ink)] whitespace-nowrap shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Idioma</span>
@@ -393,7 +424,7 @@ export function ConlangDictionaryView({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Buscar palavra..."
-                className="w-40 pl-7 pr-2 py-1 text-xs rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+                className="w-36 sm:w-40 pl-7 pr-2 py-1 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
               />
             </div>
 
@@ -401,7 +432,7 @@ export function ConlangDictionaryView({
               aria-label="Filtrar por classe gramatical"
               value={posFilter}
               onChange={(e) => setPosFilter(e.target.value)}
-              className="px-2 py-1 text-xs rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+              className="px-2 py-1 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
             >
               <option value="all">Todas as classes</option>
               {POS_OPTIONS.map((p) => (
@@ -418,7 +449,7 @@ export function ConlangDictionaryView({
                   setAffixDrawerOpen((v) => !v);
                   setColumnsDrawerOpen(false);
                 }}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs border whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs border whitespace-nowrap shrink-0 ${
                   affixDrawerOpen
                     ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)] text-[var(--cg-accent-text)]'
                     : 'border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]'
@@ -429,14 +460,14 @@ export function ConlangDictionaryView({
               </button>
             </AccessibleTooltip>
 
-            <AccessibleTooltip content="Adicionar ou reordenar colunas personalizadas" side="bottom">
+            <AccessibleTooltip content="Adicionar ou reordenar colunas" side="bottom">
               <button
                 type="button"
                 onClick={() => {
                   setColumnsDrawerOpen((v) => !v);
                   setAffixDrawerOpen(false);
                 }}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs border whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs border whitespace-nowrap shrink-0 ${
                   columnsDrawerOpen
                     ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)] text-[var(--cg-accent-text)]'
                     : 'border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]'
@@ -447,68 +478,84 @@ export function ConlangDictionaryView({
               </button>
             </AccessibleTooltip>
 
-            <AccessibleTooltip content="Importar .CSV" side="bottom">
+            <div className="relative">
               <button
                 type="button"
-                onClick={() => {
-                  setImportMode('csv');
-                  importFileRef.current?.click();
-                }}
-                className="p-1.5 rounded-md border border-[var(--cg-border)] bg-[var(--cg-bg)] hover:border-[var(--cg-accent)] text-[var(--cg-ink)]"
-                aria-label="Importar CSV"
+                onClick={() => setMoreMenuOpen((v) => !v)}
+                aria-expanded={moreMenuOpen}
+                aria-label="Importar, exportar ou gerenciar"
+                className={`p-1.5 rounded-lg border transition-colors ${
+                  moreMenuOpen
+                    ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)] text-[var(--cg-accent-text)]'
+                    : 'border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                }`}
               >
-                <Upload className="w-3.5 h-3.5" />
+                <MoreHorizontal className="w-3.5 h-3.5" />
               </button>
-            </AccessibleTooltip>
-
-            <AccessibleTooltip content="Exportar .CSV" side="bottom">
-              <button
-                type="button"
-                onClick={handleExportCsv}
-                className="p-1.5 rounded-md border border-[var(--cg-border)] bg-[var(--cg-bg)] hover:border-[var(--cg-accent)] text-[var(--cg-ink)]"
-                aria-label="Exportar CSV"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-              </button>
-            </AccessibleTooltip>
-
-            <AccessibleTooltip content="Exportar Tabela Markdown" side="bottom">
-              <button
-                type="button"
-                onClick={handleExportMarkdown}
-                className="p-1.5 rounded-md border border-[var(--cg-border)] bg-[var(--cg-bg)] hover:border-[var(--cg-accent)] text-[var(--cg-ink)]"
-                aria-label="Exportar Markdown"
-              >
-                <Download className="w-3.5 h-3.5" />
-              </button>
-            </AccessibleTooltip>
+              {moreMenuOpen && (
+                <div className="absolute right-0 top-full mt-1.5 z-30 w-48 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] shadow-xl p-1 space-y-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setImportMode('csv');
+                      importFileRef.current?.click();
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--cg-ink)] hover:bg-white/[0.05] text-left"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
+                    <span>Importar .CSV</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      handleExportCsv();
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--cg-ink)] hover:bg-white/[0.05] text-left"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
+                    <span>Exportar .CSV</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      handleExportMarkdown();
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--cg-ink)] hover:bg-white/[0.05] text-left"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
+                    <span>Exportar Markdown</span>
+                  </button>
+                  {dictionaries.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        onDeleteDictionary(active.id);
+                        setSelectedDictId('');
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-rose-400 hover:bg-rose-500/10 text-left"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Excluir idioma</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
 
             <AccessibleTooltip content="Adicionar nova linha de palavra" side="bottom">
               <button
                 type="button"
                 onClick={() => handleAddEntry()}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Palavra</span>
               </button>
             </AccessibleTooltip>
-
-            {dictionaries.length > 1 && (
-              <AccessibleTooltip content="Excluir idioma atual" side="bottom">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onDeleteDictionary(active.id);
-                    setSelectedDictId('');
-                  }}
-                  aria-label="Excluir dicionário"
-                  className="p-1.5 rounded-md border border-[var(--cg-border)] text-rose-400 hover:bg-rose-500/10"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </AccessibleTooltip>
-            )}
           </div>
         )}
       </div>

@@ -1,11 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  assignMissingSfxItemFolders,
   buildDawNotesFromSequencer,
   clampBpm,
   cloneSequencerGrid,
+  createDefaultSfxFolders,
   extractYouTubeEmbedUrl,
   generateRandomRowPattern,
+  getCatalogSfxWithFolders,
+  mergeDefaultSfxFolders,
+  normalizeMusicSubTool,
   normalizePcmChannels,
   renderBeatPatternWav,
   renderProceduralSfxWav,
@@ -109,4 +114,53 @@ test('YouTube embed helper and SFX catalogs work as expected', () => {
   );
   assert.ok(SFX_ICON_OPTIONS.some((i) => i.id === 'explosion'));
   assert.ok(SFX_ONLINE_CATALOG.length >= 10);
+});
+
+test('unified SFX folders assign folders to all catalog and unfiled saved SFX items', () => {
+  const defaults = createDefaultSfxFolders('2026-01-01T00:00:00Z');
+  assert.equal(defaults.length, 7);
+
+  const merged = mergeDefaultSfxFolders([
+    { id: 'custom_1', name: 'Meus Jogos', parentId: null, color: '#34D399', createdAt: '2026-01-01T00:00:00Z' },
+  ]);
+  assert.equal(merged.length, 8);
+  assert.ok(merged.some((f) => f.id === 'custom_1'));
+
+  const assignedCatalog = getCatalogSfxWithFolders(merged);
+  assert.equal(assignedCatalog.length, SFX_ONLINE_CATALOG.length);
+  for (const item of assignedCatalog) {
+    assert.ok(merged.some((f) => f.id === item.folderId));
+  }
+
+  const assignedSaved = assignMissingSfxItemFolders(
+    [
+      {
+        id: 'sfx_unfiled',
+        name: 'Raio Mágico',
+        folderId: null,
+        iconId: 'magic',
+        color: '#C084FC',
+        duration: 1.2,
+        source: 'synth',
+        category: 'Magia',
+        createdAt: '2026-01-01T00:00:00Z',
+      },
+      {
+        id: 'sfx_custom',
+        name: 'Botão Custom',
+        folderId: 'custom_1',
+        iconId: 'click',
+        color: '#34D399',
+        duration: 0.2,
+        source: 'upload',
+        category: 'Interface',
+        createdAt: '2026-01-01T00:00:00Z',
+      },
+    ],
+    merged
+  );
+  assert.equal(assignedSaved[0].folderId, 'sf_cat_magia');
+  assert.equal(assignedSaved[1].folderId, 'custom_1');
+  assert.equal(normalizeMusicSubTool('sfx_pasta'), 'banco_sfx');
+  assert.equal(normalizeMusicSubTool('estudio'), 'estudio');
 });

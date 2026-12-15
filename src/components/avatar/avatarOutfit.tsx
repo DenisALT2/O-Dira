@@ -15,20 +15,21 @@ export interface OutfitRenderCtx {
   rimOpacity: number;
   isHq: boolean;
   shadowScale: number;
+  hidden?: Record<string, boolean>;
 }
 
-/** Anatomical torso width parameters in unified 320×640 space (cx = 160, shoulderY = 178) */
+/** Anatomical torso width parameters in unified 320×640 space (cx = 160, shoulderY = 174) */
 export function getBodyMetrics(bodyType?: CharacterAvatarConfig['bodyType']) {
   switch (bodyType) {
     case 'esguio':
-      return { neckW: 10.5, shoulderW: 52, chestW: 29, waistW: 23, chestY: 196, trapY: 170 };
+      return { neckW: 10.2, shoulderW: 60, chestW: 34, waistW: 25, chestY: 194, trapY: 167 };
     case 'atletico':
-      return { neckW: 13.5, shoulderW: 68, chestW: 37, waistW: 28, chestY: 192, trapY: 168 };
+      return { neckW: 12.8, shoulderW: 74, chestW: 41, waistW: 30, chestY: 192, trapY: 165 };
     case 'robusto':
-      return { neckW: 15.5, shoulderW: 74, chestW: 41, waistW: 33, chestY: 192, trapY: 168 };
+      return { neckW: 14.5, shoulderW: 80, chestW: 45, waistW: 34, chestY: 192, trapY: 165 };
     case 'padrao':
     default:
-      return { neckW: 12, shoulderW: 60, chestW: 33, waistW: 26, chestY: 194, trapY: 170 };
+      return { neckW: 11.4, shoulderW: 68, chestW: 37, waistW: 28, chestY: 193, trapY: 166 };
   }
 }
 
@@ -47,19 +48,21 @@ export function getBodyContourPaths(c: CharacterAvatarConfig) {
   const nR = cx + m.neckW;
   const sL = cx - m.shoulderW + bLdx;
   const sR = cx + m.shoulderW + bRdx;
+  const wL = cx - m.waistW;
+  const wR = cx + m.waistW;
   const trapYL = m.trapY + bLdy * 0.55;
   const trapYR = m.trapY + bRdy * 0.55;
   const chestYL = m.chestY + bLdy;
   const chestYR = m.chestY + bRdy;
 
-  const left = `M${sL - 8},266 C${sL - 4},228 ${sL + 4},${chestYL - 4} ${nL - 10 + bLdx * 0.25},${trapYL + 6} C${nL - 3},${trapYL - 2} ${nL},160 ${nL},148`;
-  const right = `M${nR},148 C${nR},160 ${nR + 3},${trapYR - 2} ${nR + 10 + bRdx * 0.25},${trapYR + 6} C${sR - 4},${chestYR - 4} ${sR + 4},228 ${sR + 8},266`;
+  const left = `M${wL - 6},264 C${wL - 10},232 ${cx - m.chestW - 8},212 ${sL + 4},${chestYL} C${nL - 7},${trapYL + 2} ${nL},157 ${nL},143`;
+  const right = `M${nR},143 C${nR},157 ${nR + 7},${trapYR + 2} ${sR - 4},${chestYR} C${cx + m.chestW + 8},212 ${wR + 10},232 ${wR + 6},264`;
 
   return {
     left,
     right,
-    leftAnchor: [sL + 12, chestYL + 2] as [number, number],
-    rightAnchor: [sR - 12, chestYR + 2] as [number, number],
+    leftAnchor: [sL + 4, chestYL + 4] as [number, number],
+    rightAnchor: [sR - 4, chestYR + 4] as [number, number],
   };
 }
 
@@ -376,7 +379,7 @@ export function renderBackAccessory(ctx: OutfitRenderCtx) {
   }
 }
 
-/** Neck, clavicles, shoulders, contoured torso, outfits, necklaces & full-length flowing capes */
+/** Neck, clavicles, torso, layered outfits, outerwear/collars & necklaces */
 export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
   const { c, uid, skin, outfit, accent, collar, sw, rimSide, rimColor, rimOpacity, shadowScale } = ctx;
   const cx = 160;
@@ -398,470 +401,651 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
   const wL = cx - m.waistW;
   const wR = cx + m.waistW;
   const torsoEnd = 284;
-  const outfitFill = `url(#outfitGrad_${uid})`;
   const neckColMat = makeMat(c.necklaceColor || c.earringsColor || '#d4ad55', c.outlineColor);
 
-  const isBareMannequin = c.outfit === 'nenhum';
-  const openNeckline =
-    isBareMannequin ||
-    c.outfit === 'regata' ||
-    c.outfit === 'camiseta' ||
-    c.outfit === 'camisa_aberta' ||
-    c.outfit === 'vestido' ||
-    c.outfit === 'gotico' ||
-    c.outfit === 'tunica' ||
-    c.outfit === 'pirata' ||
-    c.outfit === 'kimono';
+  const torsoPath = `M${wL - 6},${torsoEnd} C${wL - 10},232 ${cx - m.chestW - 8},212 ${sL + 4},${chestYL} C${nL - 7 + bLdx * 0.25},${trapYL + 2} ${nL},157 ${nL},142 Q${cx},154 ${nR},142 C${nR},157 ${nR + 7 + bRdx * 0.25},${trapYR + 2} ${sR - 4},${chestYR} C${cx + m.chestW + 8},212 ${wR + 10},232 ${wR + 6},${torsoEnd} Z`;
+  const hidden = ctx.hidden || {};
+  const hasOutfit = !hidden.outfit && c.outfit !== 'nenhum';
+  const hasCollar = !hidden.collar && c.collar !== 'nenhum';
+  const ink = outfit.ink;
+  const cInk = collar.ink;
+  const foldStroke = Math.max(0.75, sw * 0.45);
+  const seamSw = Math.max(1.2, sw * 0.9);
+  const fullShoulderTorso = `M${wL - 10},${torsoEnd} C${wL - 14},236 ${sL - 8},218 ${sL + 2},${chestYL - 2} C${nL - 9 + bLdx * 0.25},${trapYL + 1} ${nL - 3},166 ${nL - 2},164 Q${cx},184 ${nR + 2},164 C${nR + 3},166 ${nR + 9 + bRdx * 0.25},${trapYR + 1} ${sR - 2},${chestYR - 2} C${sR + 8},218 ${wR + 14},236 ${wR + 10},${torsoEnd} Z`;
 
-  // Contoured anatomical upper torso: shoulders -> chest curve -> tapered waist (y=265)
-  const torsoPath = `M${sL - 8},${torsoEnd} C${sL - 4},228 ${sL + 4},${chestYL - 4} ${nL - 8 + bLdx * 0.25},${trapYL + 5} Q${cx},${(trapYL + trapYR) * 0.5 + 18} ${nR + 8 + bRdx * 0.25},${trapYR + 5} C${sR - 4},${chestYR - 4} ${sR + 4},228 ${sR + 8},${torsoEnd} Z`;
+  const renderShirtLayer = () => {
+    if (!hasOutfit) return null;
+    const o = c.outfit;
 
-  const capeEnd = 286;
-  const capeWing = 42;
-
-  return (
-    <g transform={`translate(${cx},186) scale(${c.bodyScale}) translate(${-cx},-186)`}>
-      {/* Full-length flowing cloak / mantle behind torso & legs (extends past knees when fullBody) */}
-      {(c.collar === 'capa' || c.collar === 'corrente_capa') && (
-        <g stroke={collar.ink} strokeWidth={sw * 0.88} strokeLinejoin="round">
+    if (o === 'camiseta' || o === 'camiseta_estampada') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinejoin="round" strokeLinecap="round">
+          <path d={fullShoulderTorso} fill={outfit.base} strokeWidth={seamSw} />
+          {/* Soft sleeve fold shadows */}
           <path
-            d={`M${sL + 4},${trapYL + 6} C${sL - 24},220 ${sL - capeWing},236 ${sL - capeWing + 2},${capeEnd} Q${cx - 34},${capeEnd - 12} ${cx},${capeEnd + 10} Q${cx + 34},${capeEnd - 12} ${sR + capeWing - 2},${capeEnd} C${sR + capeWing},236 ${sR + 24},220 ${sR - 4},${trapYR + 6} Z`}
-            fill={collar.shade}
+            d={`M${sL + 5},${chestYL} Q${sL + 16},200 ${sL + 10},226 M${sR - 5},${chestYR} Q${sR - 16},200 ${sR - 10},226`}
+            fill="none"
+            stroke={ink}
+            strokeWidth={foldStroke}
+            opacity="0.65"
+          />
+          {/* Crew-neck ribbed neckband matching image_c7a603d9 */}
+          <path
+            d={`M${nL - 3},167 Q${cx},189 ${nR + 3},167 C${nR + 6},170 ${nR + 7},174 ${nR + 4},176 Q${cx},196 ${nL - 4},176 C${nL - 7},174 ${nL - 6},170 ${nL - 3},167 Z`}
+            fill={outfit.base}
+            strokeWidth={seamSw * 0.85}
           />
           <path
-            d={`M${sL - 10},210 C${sL - 24},310 ${sL - 28},${capeEnd - 40} ${sL - 24},${capeEnd - 4} M${sR + 10},210 C${sR + 24},310 ${sR + 28},${capeEnd - 40} ${sR + 24},${capeEnd - 4}`}
+            d={`M${cx - 12},198 L${cx + 4},189 M${cx + 18},196 L${cx + 26},186`}
             fill="none"
-            stroke={collar.deep}
-            strokeWidth="2.4"
+            stroke={ink}
+            strokeWidth={foldStroke}
+            opacity="0.58"
+          />
+          {o === 'camiseta_estampada' && (
+            <g>
+              <polygon points={`${cx - 24},190 ${cx - 17},188 ${cx - 15},204 ${cx - 21},205`} fill="#ea580c" stroke="none" />
+              <polygon points={`${cx - 14},188 ${cx - 8},187 ${cx - 7},204 ${cx - 13},204`} fill="#f97316" stroke="none" />
+              <polygon points={`${cx - 5},187 ${cx + 1},188 ${cx},204 ${cx - 5},204`} fill="#dc2626" stroke="none" />
+              <rect x={cx + 5} y="189" width="16" height="14" rx="2" fill="#d9c6b0" stroke={ink} strokeWidth={foldStroke} />
+            </g>
+          )}
+        </g>
+      );
+    }
+
+    if (o === 'ombro_caido') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinejoin="round" strokeLinecap="round">
+          <path
+            d={`M${wL - 10},${torsoEnd} L${sL - 6},218 C${sL},190 ${cx - 32},184 ${cx},186 C${cx + 32},184 ${sR},190 ${sR + 6},218 L${wR + 10},${torsoEnd} Z`}
+            fill={outfit.base}
+            strokeWidth={seamSw}
+          />
+          <path
+            d={`M${sL + 4},191 Q${cx},188 ${sR - 4},191`}
+            fill="none"
+            stroke={ink}
+            strokeWidth={foldStroke}
+            opacity="0.72"
+          />
+        </g>
+      );
+    }
+
+    if (o === 'regata_alcinha') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinejoin="round">
+          <path
+            d={`M${cx - 30},171 L${cx - 27},188 M${cx + 30},171 L${cx + 27},188`}
+            fill="none"
+            stroke={ink}
+            strokeWidth={seamSw * 1.15}
+            strokeLinecap="round"
+          />
+          <path
+            d={`M${wL - 6},${torsoEnd} C${wL - 6},232 ${cx - 36},206 ${cx - 32},188 Q${cx},196 ${cx + 32},188 C${cx + 36},206 ${wR + 6},232 ${wR + 6},${torsoEnd} Z`}
+            fill={outfit.base}
+            strokeWidth={seamSw}
+          />
+        </g>
+      );
+    }
+
+    if (o === 'regata') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinejoin="round">
+          <path
+            d={`M${wL - 8},${torsoEnd} C${wL - 8},232 ${sL + 8},202 ${sL + 12},178 L${nL - 9},172 C${nL - 14},204 ${cx + 14},204 ${nR + 9},172 L${sR - 12},178 C${sR - 8},202 ${wR + 8},232 ${wR + 8},${torsoEnd} Z`}
+            fill={outfit.base}
+            strokeWidth={seamSw}
+          />
+        </g>
+      );
+    }
+
+    if (o === 'decote_v') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinejoin="round" strokeLinecap="round">
+          <path
+            d={`M${wL - 10},${torsoEnd} C${wL - 14},236 ${sL - 8},218 ${sL + 2},${chestYL - 2} C${nL - 9},${trapYL + 1} ${nL - 5},168 ${nL - 4},167 L${cx},198 L${nR + 4},167 C${nR + 5},168 ${nR + 9},${trapYR + 1} ${sR - 2},${chestYR - 2} C${sR + 8},218 ${wR + 14},236 ${wR + 10},${torsoEnd} Z`}
+            fill={outfit.base}
+            strokeWidth={seamSw}
+          />
+          <path d={`M${nL - 6},169 L${cx},201 L${nR + 6},169`} fill="none" stroke={ink} strokeWidth={foldStroke} opacity="0.6" />
+        </g>
+      );
+    }
+
+    if (o === 'gola_corrente') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinejoin="round" strokeLinecap="round">
+          <path
+            d={`M${wL - 8},${torsoEnd} C${wL - 8},232 ${sL + 12},204 ${sL + 16},184 L${nL - 5},168 Q${cx},176 ${nR + 5},168 L${sR - 16},184 C${sR - 12},204 ${wR + 8},232 ${wR + 8},${torsoEnd} Z`}
+            fill={outfit.base}
+            strokeWidth={seamSw}
+          />
+          <path d={`M${nL - 3},169 Q${cx},182 ${nR + 3},169`} fill="none" stroke="#b59461" strokeWidth="2.4" strokeDasharray="2.8 1.5" />
+          <path d={`M${nL - 3},170 Q${cx},183 ${nR + 3},170`} fill="none" stroke={ink} strokeWidth="0.9" opacity="0.7" />
+        </g>
+      );
+    }
+
+    if (o === 'camisa_aberta' || o === 'blazer' || o === 'colegial') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinejoin="round" strokeLinecap="round">
+          <path d={fullShoulderTorso} fill={outfit.base} strokeWidth={seamSw} />
+          {/* Crisp dress shirt collar */}
+          <path
+            d={`M${nL - 3},165 L${cx - 12},183 L${nL - 12},179 Z M${nR + 3},165 L${cx + 12},183 L${nR + 12},179 Z`}
+            fill={outfit.highlight}
+            strokeWidth={seamSw * 0.85}
+          />
+          <line x1={cx} y1="181" x2={cx} y2="230" strokeWidth={foldStroke} />
+          <circle cx={cx} cy="191" r="1.4" fill={ink} stroke="none" />
+          <circle cx={cx} cy="204" r="1.4" fill={ink} stroke="none" />
+        </g>
+      );
+    }
+
+    if (o === 'listrada_gola') {
+      const clipId = `shirtStrip_${uid}`;
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinejoin="round">
+          <defs>
+            <clipPath id={clipId}>
+              <path d={fullShoulderTorso} />
+            </clipPath>
+          </defs>
+          <path d={fullShoulderTorso} fill={outfit.base} strokeWidth={seamSw} />
+          <g clipPath={`url(#${clipId})`} stroke="none">
+            <rect x="80" y="182" width="160" height="8" fill="#d9bc66" opacity="0.82" />
+            <rect x="80" y="196" width="160" height="8" fill="#d9bc66" opacity="0.82" />
+            <rect x="80" y="210" width="160" height="8" fill="#d9bc66" opacity="0.82" />
+          </g>
+          <path d={fullShoulderTorso} fill="none" stroke={ink} strokeWidth={seamSw} />
+          {/* Ribbed mock-turtle collar */}
+          <path
+            d={`M${nL - 2},156 Q${cx},162 ${nR + 2},156 L${nR + 4},169 Q${cx},176 ${nL - 4},169 Z`}
+            fill={outfit.base}
+            strokeWidth={seamSw * 0.88}
+          />
+        </g>
+      );
+    }
+
+    if (o === 'gola_alta') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinejoin="round" strokeLinecap="round">
+          <path d={fullShoulderTorso} fill={outfit.base} strokeWidth={seamSw} />
+          <path
+            d={`M${nL - 2},154 Q${cx},160 ${nR + 2},154 L${nR + 4},170 Q${cx},177 ${nL - 4},170 Z`}
+            fill={outfit.base}
+            strokeWidth={seamSw * 0.9}
+          />
+          <path d={`M${nL - 1},163 Q${cx},169 ${nR + 1},163`} fill="none" stroke={ink} strokeWidth={foldStroke} opacity="0.65" />
+          <path d={`M${cx - 12},198 L${cx + 2},189`} fill="none" stroke={ink} strokeWidth={foldStroke} opacity="0.55" />
+        </g>
+      );
+    }
+
+    // Legacy RPG / fantasy / modern outfit styles rendered cleanly with warm espresso ink
+    return (
+      <g data-export-part="outfit" stroke={ink} strokeLinejoin="round" strokeLinecap="round">
+        <path d={fullShoulderTorso} fill={outfit.base} strokeWidth={seamSw} />
+        {(o === 'armadura' || o === 'paladino') && (
+          <g>
+            <path d={`M${sL + 2},${chestYL} Q${nL - 8},${trapYL} ${nL - 2},170 Q${cx},186 ${nR + 2},170 Q${nR + 8},${trapYR} ${sR - 2},${chestYR}`} fill={outfit.shade} strokeWidth={seamSw * 0.85} />
+            <path d={`M${cx - 18},184 L${cx + 18},184 L${cx + 12},210 L${cx - 12},210 Z`} fill={accent.base} strokeWidth={foldStroke} />
+          </g>
+        )}
+        {(o === 'sueter' || o === 'moletom') && (
+          <path d={`M${nL - 4},167 Q${cx},184 ${nR + 4},167 Q${cx},190 ${nL - 4},167 Z`} fill={outfit.shade} strokeWidth={foldStroke} />
+        )}
+        {(o === 'jaqueta' || o === 'couro' || o === 'trench' || o === 'cyber') && (
+          <g>
+            <path d={`M${nL - 4},166 L${cx - 8},208 M${nR + 4},166 L${cx + 8},208`} fill="none" strokeWidth={seamSw} />
+            <path d={`M${nL - 4},166 L${cx - 16},186 L${nL - 10},184 Z M${nR + 4},166 L${cx + 16},186 L${nR + 10},184 Z`} fill={accent.base} strokeWidth={foldStroke} />
+          </g>
+        )}
+        {(o === 'kimono' || o === 'samurai') && (
+          <g>
+            <path d={`M${nL - 3},166 L${cx + 14},210 M${nR + 3},166 L${cx - 6},196`} fill="none" stroke={accent.base} strokeWidth={seamSw * 1.4} />
+            <path d={`M${nL - 3},166 L${cx + 14},210 M${nR + 3},166 L${cx - 6},196`} fill="none" stroke={ink} strokeWidth={foldStroke} />
+          </g>
+        )}
+        {!(o === 'armadura' || o === 'paladino' || o === 'sueter' || o === 'moletom' || o === 'jaqueta' || o === 'couro' || o === 'trench' || o === 'cyber' || o === 'kimono' || o === 'samurai') && (
+          <path d={`M${nL - 4},168 Q${cx},188 ${nR + 4},168`} fill="none" stroke={accent.base} strokeWidth={seamSw} />
+        )}
+      </g>
+    );
+  };
+
+  const renderOuterwearCollarLayer = () => {
+    if (!hasCollar) return null;
+    const colId = c.collar;
+    const shoulderShade = makeMat('#9E938B', c.outlineColor);
+
+    if (colId === 'cardiga') {
+      // Exact open cardigan layer matching image_c7a603d9.png:
+      // Taupe/gray inner sleeve & shoulder wedge shadows + slanted ribbed cream front placket strips
+      return (
+        <g data-export-part="collar" stroke={cInk} strokeLinejoin="round" strokeLinecap="round">
+          {/* Outer shoulders / sleeves */}
+          <path
+            d={`M${sL - 12},224 C${sL - 7},196 ${sL + 3},180 ${nL - 11},169 L${cx - 19},226 L${sL - 14},226 Z`}
+            fill={collar.base}
+            strokeWidth={seamSw}
+          />
+          <path
+            d={`M${sR + 12},224 C${sR + 7},196 ${sR - 3},180 ${nR + 11},169 L${cx + 19},226 L${sR + 14},226 Z`}
+            fill={collar.base}
+            strokeWidth={seamSw}
+          />
+          {/* Inner warm gray-taupe shoulder/armpit shadow triangles */}
+          <path
+            d={`M${cx - 24},214 L${cx - 43},182 C${sL + 10},192 ${sL + 4},204 ${sL + 2},218 L${cx - 24},214 Z`}
+            fill={shoulderShade.base}
+            stroke="none"
+            opacity="0.72"
+          />
+          <path
+            d={`M${cx + 24},214 L${cx + 43},182 C${sR - 10},192 ${sR - 4},204 ${sR - 2},218 L${cx + 24},214 Z`}
+            fill={shoulderShade.base}
+            stroke="none"
+            opacity="0.72"
+          />
+          {/* Subtle sleeve fold strokes */}
+          <path
+            d={`M${sL + 8},196 L${sL + 18},188 M${sR - 8},196 L${sR - 18},188`}
+            fill="none"
+            stroke={cInk}
+            strokeWidth={foldStroke}
+            opacity="0.58"
+          />
+          {/* Signature slanted ribbed cardigan placket strips */}
+          <path
+            d={`M${nL - 13},167 C${cx - 25},178 ${cx - 26},198 ${cx - 22},226 L${cx - 14},226 C${cx - 17},198 ${cx - 18},178 ${nL - 7},168 Z`}
+            fill={collar.highlight}
+            strokeWidth={seamSw * 0.88}
+          />
+          <path
+            d={`M${nR + 13},167 C${cx + 25},178 ${cx + 26},198 ${cx + 22},226 L${cx + 14},226 C${cx + 17},198 ${cx + 18},178 ${nR + 7},168 Z`}
+            fill={collar.highlight}
+            strokeWidth={seamSw * 0.88}
+          />
+          <path
+            d={`M${cx - 26},176 L${cx - 22},177 M${cx - 26},184 L${cx - 22},185 M${cx + 26},176 L${cx + 22},177 M${cx + 26},184 L${cx + 22},185`}
+            fill="none"
+            stroke={cInk}
+            strokeWidth={foldStroke * 0.82}
             opacity="0.5"
           />
         </g>
-      )}
+      );
+    }
 
-      {/* High royal back collar (+ full mantle train when fullBody) */}
-      {c.collar === 'manto_dragao' && (
-        <g stroke={collar.ink} strokeWidth={sw * 0.88} strokeLinejoin="round">
+    if (colId === 'blazer_floral' || colId === 'blazer_aberto' || colId === 'jaqueta_gola') {
+      const isFloral = colId === 'blazer_floral';
+      return (
+        <g data-export-part="collar" stroke={cInk} strokeLinejoin="round" strokeLinecap="round">
           <path
-            d={`M${nL - 26},144 C${nL - 10},136 ${cx},134 ${nR + 26},144 L${nR + 18},190 L${nL - 18},190 Z`}
-            fill={collar.deep}
-          />
-        </g>
-      )}
-
-      {/* Trapezius + Neck + Base Shoulders & Torso */}
-      {isBareMannequin ? (
-        <>
-          <path
-            d={`M${sL - 8},${torsoEnd} C${sL - 4},228 ${sL + 4},${chestYL - 4} ${nL - 10 + bLdx * 0.25},${trapYL + 6} C${nL - 3},${trapYL - 2} ${nL},160 ${nL},144 L${nR},144 C${nR},160 ${nR + 3},${trapYR - 2} ${nR + 10 + bRdx * 0.25},${trapYR + 6} C${sR - 4},${chestYR - 4} ${sR + 4},228 ${sR + 8},${torsoEnd} Z`}
-            fill={`url(#skinGrad_${uid})`}
-            stroke={skin.ink}
-            strokeWidth={sw * 0.9}
-            strokeLinejoin="round"
-          />
-          {/* Crisp under-chin cast shadow onto neck */}
-          <path
-            d={`M${nL + 0.5},144 Q${cx},164 ${nR - 0.5},144 L${nR},161 Q${cx},173 ${nL},161 Z`}
-            fill={skin.deepAO}
-            opacity={Math.min(0.92, 0.42 * shadowScale)}
-          />
-          {/* Subtle neck tendon contours */}
-          <path
-            d={`M${nL + 2.5},156 Q${cx - m.neckW * 0.35},170 ${cx - 2.5},182`}
-            fill="none"
-            stroke={skin.midShade}
-            strokeWidth="1.15"
-            opacity={Math.min(0.85, 0.42 * shadowScale)}
-            strokeLinecap="round"
+            d={`M${sL - 10},224 C${sL - 4},194 ${sL + 6},178 ${nL - 10},167 L${cx - 12},224 Z`}
+            fill={collar.base}
+            strokeWidth={seamSw}
           />
           <path
-            d={`M${nR - 2.5},156 Q${cx + m.neckW * 0.35},170 ${cx + 2.5},182`}
-            fill="none"
-            stroke={skin.midShade}
-            strokeWidth="1.15"
-            opacity={Math.min(0.85, 0.42 * shadowScale)}
-            strokeLinecap="round"
+            d={`M${sR + 10},224 C${sR + 4},194 ${sR - 6},178 ${nR + 10},167 L${cx + 12},224 Z`}
+            fill={collar.base}
+            strokeWidth={seamSw}
           />
-          {c.faceDetail === 'pinta_pescoco' && (
-            <circle cx={nR - 4} cy="166" r="1.4" fill={skin.ink} opacity="0.85" />
-          )}
-          {c.faceDetail === 'tatuagem_pescoco' && (
-            <g stroke={c.faceDetailColor || '#1e293b'} strokeWidth="1.1" fill="none" opacity="0.72">
-              <path d={`M${nL + 3},160 L${nL + 9},165 L${nL + 4},170 L${nL + 10},174`} />
-              <circle cx={nL + 7.5} cy="165" r="1.6" />
+          {/* Open jacket lapels */}
+          <path
+            d={`M${nL - 10},167 L${cx - 26},184 L${cx - 20},189 L${cx - 26},198 L${cx - 12},212 L${nL - 4},168 Z`}
+            fill={isFloral ? '#3b5748' : collar.highlight}
+            strokeWidth={seamSw * 0.88}
+          />
+          <path
+            d={`M${nR + 10},167 L${cx + 26},184 L${cx + 20},189 L${cx + 26},198 L${cx + 12},212 L${nR + 4},168 Z`}
+            fill={isFloral ? '#3b5748' : collar.highlight}
+            strokeWidth={seamSw * 0.88}
+          />
+          {isFloral && (
+            <g stroke="none">
+              <circle cx={cx - 19} cy="183" r="3" fill="#ea580c" />
+              <circle cx={cx - 19} cy="183" r="1.1" fill="#fde047" />
+              <circle cx={cx + 19} cy="183" r="3" fill="#ea580c" />
+              <circle cx={cx + 19} cy="183" r="1.1" fill="#fde047" />
+              <circle cx={cx - 15} cy="197" r="2.6" fill="#fbbf24" />
+              <circle cx={cx + 15} cy="197" r="2.6" fill="#fbbf24" />
             </g>
           )}
-        </>
-      ) : (
-        <>
-          <path
-            d={`M${nL},144 L${nR},144 C${nR},160 ${nR + 4},${m.trapY - 2} ${nR + 18},${m.trapY + 10} L${nR + 12},198 L${nL - 12},198 L${nL - 18},${m.trapY + 10} C${nL - 4},${m.trapY - 2} ${nL},160 ${nL},144 Z`}
-            fill={`url(#skinNeckGrad_${uid})`}
-            stroke={skin.ink}
-            strokeWidth={sw * 0.85}
-          />
+        </g>
+      );
+    }
 
-          {/* Crisp under-chin cast shadow onto neck */}
+    if (colId === 'flanela') {
+      return (
+        <g data-export-part="collar" stroke={cInk} strokeLinejoin="round">
           <path
-            d={`M${nL + 0.5},144 Q${cx},164 ${nR - 0.5},144 L${nR},161 Q${cx},173 ${nL},161 Z`}
-            fill={skin.deepAO}
-            opacity={Math.min(0.92, 0.42 * shadowScale)}
+            d={`M${sL - 10},224 C${sL - 4},194 ${sL + 6},178 ${nL - 9},166 L${cx - 10},224 Z`}
+            fill={collar.base}
+            strokeWidth={seamSw}
           />
+          <path
+            d={`M${sR + 10},224 C${sR + 4},194 ${sR - 6},178 ${nR + 9},166 L${cx + 10},224 Z`}
+            fill={collar.base}
+            strokeWidth={seamSw}
+          />
+          <g stroke="#9e877c" strokeWidth="3.5" opacity="0.32">
+            <line x1={sL + 10} y1="184" x2={cx - 12} y2="184" />
+            <line x1={cx + 12} y1="184" x2={sR - 10} y2="184" />
+            <line x1={sL + 4} y1="198" x2={cx - 12} y2="198" />
+            <line x1={cx + 12} y1="198" x2={sR - 4} y2="198" />
+          </g>
+          <path
+            d={`M${nL - 8},166 L${cx - 14},182 L${nL - 15},178 Z M${nR + 8},166 L${cx + 14},182 L${nR + 15},178 Z`}
+            fill={collar.highlight}
+            strokeWidth={foldStroke}
+          />
+        </g>
+      );
+    }
 
-          {/* Subtle neck tendon contours */}
+    if (colId === 'moletom_bicolor' || colId === 'moletom_ziper' || colId === 'moletom_ombro') {
+      const darkTrim = colId === 'moletom_bicolor' ? '#241b17' : collar.shade;
+      return (
+        <g data-export-part="collar" stroke={cInk} strokeLinejoin="round">
           <path
-            d={`M${nL + 2.5},156 Q${cx - m.neckW * 0.35},170 ${cx - 2.5},182`}
-            fill="none"
-            stroke={skin.midShade}
-            strokeWidth="1.2"
-            opacity={Math.min(0.85, 0.52 * shadowScale)}
-            strokeLinecap="round"
+            d={`M${sL - 10},224 C${sL - 6},194 ${sL + 4},178 ${nL - 11},166 L${cx - 8},224 Z`}
+            fill={collar.base}
+            strokeWidth={seamSw}
           />
           <path
-            d={`M${nR - 2.5},156 Q${cx + m.neckW * 0.35},170 ${cx + 2.5},182`}
-            fill="none"
-            stroke={skin.midShade}
-            strokeWidth="1.2"
-            opacity={Math.min(0.85, 0.52 * shadowScale)}
-            strokeLinecap="round"
+            d={`M${sR + 10},224 C${sR + 6},194 ${sR - 4},178 ${nR + 11},166 L${cx + 8},224 Z`}
+            fill={collar.base}
+            strokeWidth={seamSw}
           />
-
-          {c.faceDetail === 'pinta_pescoco' && (
-            <circle cx={nR - 4} cy="166" r="1.4" fill={skin.ink} opacity="0.85" />
-          )}
-          {c.faceDetail === 'tatuagem_pescoco' && (
-            <g stroke={c.faceDetailColor || '#1e293b'} strokeWidth="1.1" fill="none" opacity="0.72">
-              <path d={`M${nL + 3},160 L${nL + 9},165 L${nL + 4},170 L${nL + 10},174`} />
-              <circle cx={nL + 7.5} cy="165" r="1.6" />
+          <path
+            d={`M${nL - 14},168 C${nL - 22},178 ${nL - 18},188 ${cx - 8},192 Q${cx},196 ${cx + 8},192 C${nR + 18},188 ${nR + 22},178 ${nR + 14},168 Z`}
+            fill={darkTrim}
+            strokeWidth={seamSw * 0.85}
+          />
+          {colId === 'moletom_ziper' && (
+            <g>
+              <line x1={cx} y1="191" x2={cx} y2="224" strokeWidth={seamSw * 0.8} />
+              <circle cx={cx} cy="193" r="2.2" fill={collar.highlight} strokeWidth={foldStroke} />
             </g>
           )}
+        </g>
+      );
+    }
 
-          {/* Base Shoulders & Torso */}
+    if (colId === 'colete_floral' || colId === 'colete_trico') {
+      return (
+        <g data-export-part="collar" stroke={cInk} strokeLinejoin="round">
           <path
-            d={torsoPath}
-            fill={c.outfit === 'regata' ? `url(#skinGrad_${uid})` : outfitFill}
-            stroke={c.outfit === 'regata' ? skin.ink : outfit.ink}
-            strokeWidth={sw * 0.92}
-            strokeLinejoin="round"
+            d={`M${cx - 38},224 C${cx - 38},196 ${cx - 32},178 ${nL - 9},168 L${cx},202 L${nR + 9},168 C${cx + 32},178 ${cx + 38},196 ${cx + 38},224 Z`}
+            fill={colId === 'colete_floral' ? '#dfd3bc' : collar.base}
+            strokeWidth={seamSw}
           />
-        </>
-      )}
-
-      {/* Exposed chest skin & clavicles for open necklines */}
-      {openNeckline && (
-        <g>
-          {!isBareMannequin && c.outfit !== 'regata' && (
-            <path
-              d={
-                c.outfit === 'camisa_aberta' || c.outfit === 'pirata' || c.outfit === 'tunica'
-                  ? `M${nL - 4},${m.trapY + 6} L${cx},212 L${nR + 4},${m.trapY + 6} Z`
-                  : c.outfit === 'vestido' || c.outfit === 'gotico'
-                    ? `M${nL - 14},${m.trapY + 8} Q${cx},214 ${nR + 14},${m.trapY + 8} Q${cx},${m.trapY + 2} ${nL - 14},${m.trapY + 8} Z`
-                    : `M${nL - 5},${m.trapY + 5} Q${cx},202 ${nR + 5},${m.trapY + 5} Z`
-              }
-              fill={`url(#skinNeckGrad_${uid})`}
-            />
+          {colId === 'colete_floral' && (
+            <g stroke="none">
+              <circle cx={cx - 24} cy="184" r="4" fill="#ef4444" />
+              <circle cx={cx - 24} cy="184" r="1.5" fill="#fde047" />
+              <circle cx={cx + 22} cy="188" r="4.2" fill="#f59e0b" />
+              <circle cx={cx + 22} cy="188" r="1.5" fill="#ffffff" />
+              <circle cx={cx - 14} cy="198" r="3.5" fill="#22c55e" />
+            </g>
           )}
-          <path
-            d={`M${cx - 4},184 Q${cx},187 ${cx + 4},184`}
-            fill="none"
-            stroke={skin.deepAO}
-            strokeWidth={Math.min(1.4, Math.max(0.5, sw * 0.72))}
-            opacity={Math.min(0.85, 0.45 * Math.max(0.25, shadowScale))}
-            strokeLinecap="round"
-          />
-          <path
-            d={`M${cx - 6},186 Q${cx - m.shoulderW * 0.34},189 ${cx - m.shoulderW * 0.54},183`}
-            fill="none"
-            stroke={skin.midShade}
-            strokeWidth={Math.min(1.5, Math.max(0.5, sw * 0.78))}
-            opacity={Math.min(0.85, 0.55 * Math.max(0.25, shadowScale))}
-            strokeLinecap="round"
-          />
-          <path
-            d={`M${cx + 6},186 Q${cx + m.shoulderW * 0.34},189 ${cx + m.shoulderW * 0.54},183`}
-            fill="none"
-            stroke={skin.midShade}
-            strokeWidth={Math.min(1.5, Math.max(0.5, sw * 0.78))}
-            opacity={Math.min(0.85, 0.55 * Math.max(0.25, shadowScale))}
-            strokeLinecap="round"
-          />
         </g>
-      )}
+      );
+    }
 
-      {/* Subtle torso cel-shading side shadows */}
-      {c.outfit !== 'regata' && !isBareMannequin && (
-        <g stroke="none" opacity={Math.min(0.9, 0.32 * shadowScale)}>
-          <path
-            d={`M${wL + 1},${torsoEnd} C${wL},244 ${sL + 10},224 ${sL + 14},210 L${sL + 22},214 C${sL + 18},230 ${wL + 10},246 ${wL + 10},${torsoEnd} Z`}
-            fill={outfit.deep}
-          />
-          <path
-            d={`M${wR - 1},${torsoEnd} C${wR},244 ${sR - 10},224 ${sR - 14},210 L${sR - 22},214 C${sR - 18},230 ${wR - 10},246 ${wR - 10},${torsoEnd} Z`}
-            fill={outfit.deep}
-          />
+    if (colId === 'suspensorios') {
+      return (
+        <g data-export-part="collar" stroke={cInk} strokeLinejoin="round">
+          <path d={`M${nL - 12},168 L${cx - 26},216 L${cx - 18},216 L${nL - 4},168 Z`} fill={collar.base} strokeWidth={seamSw * 0.85} />
+          <path d={`M${nR + 12},168 L${cx + 26},216 L${cx + 18},216 L${nR + 4},168 Z`} fill={collar.base} strokeWidth={seamSw * 0.85} />
+          <rect x={cx - 28} y="196" width="12" height="5" rx="1.5" fill="#7c5e42" strokeWidth={foldStroke} />
+          <rect x={cx + 16} y="196" width="12" height="5" rx="1.5" fill="#7c5e42" strokeWidth={foldStroke} />
         </g>
-      )}
-      {isBareMannequin && shadowScale > 0.01 && (
-        <g stroke="none" opacity={Math.min(0.85, 0.28 * shadowScale)}>
-          <path
-            d={`M${wL + 1},${torsoEnd} C${wL},244 ${sL + 10},224 ${sL + 14},210 L${sL + 22},214 C${sL + 18},230 ${wL + 10},246 ${wL + 10},${torsoEnd} Z`}
-            fill={skin.midShade}
-          />
-          <path
-            d={`M${wR - 1},${torsoEnd} C${wR},244 ${sR - 10},224 ${sR - 14},210 L${sR - 22},214 C${sR - 18},230 ${wR - 10},246 ${wR - 10},${torsoEnd} Z`}
-            fill={skin.midShade}
-          />
-        </g>
-      )}
+      );
+    }
 
-      {/* Outfit-specific sculpted details */}
-      {c.outfit === 'regata' && (
+    if (colId === 'avental_babado') {
+      return (
+        <g data-export-part="collar" stroke={cInk} strokeLinejoin="round">
+          <path d={`M${cx - 32},174 Q${cx - 36},190 ${cx - 28},202 L${cx + 28},202 Q${cx + 36},190 ${cx + 32},174`} fill="none" stroke={collar.highlight} strokeWidth="6" />
+          <path d={`M${cx - 28},192 L${cx + 28},192 L${cx + 34},224 L${cx - 34},224 Z`} fill={collar.base} strokeWidth={seamSw} />
+        </g>
+      );
+    }
+
+    if (colId === 'uniforme_botoes') {
+      return (
+        <g data-export-part="collar" stroke={cInk} strokeLinejoin="round">
+          <path d={fullShoulderTorso} fill={collar.base} strokeWidth={seamSw} />
+          <path d={`M${nL - 2},156 L${nR + 2},156 L${nR + 4},172 L${nL - 4},172 Z`} fill="#2d221b" strokeWidth={seamSw * 0.85} />
+          <line x1={cx - 6} y1="172" x2={cx + 8} y2="210" strokeWidth={seamSw * 0.85} />
+          <circle cx={cx + 4} cy="166" r="1.8" fill="#e5c158" stroke="none" />
+          <circle cx={cx + 2} cy="184" r="2" fill="#e5c158" stroke="none" />
+        </g>
+      );
+    }
+
+    if (colId === 'camada_decote' || colId === 'cinto_cintura' || colId === 'ombro_unico') {
+      return (
+        <g data-export-part="collar" stroke={cInk} strokeLinejoin="round">
+          <path
+            d={
+              colId === 'ombro_unico'
+                ? `M${sL},198 Q${cx},186 ${nR + 12},168 L${sR + 6},218 L${sL},218 Z`
+                : `M${sL + 2},188 Q${cx},196 ${sR - 2},188 L${sR + 6},216 L${sL - 6},216 Z`
+            }
+            fill={collar.base}
+            strokeWidth={seamSw}
+          />
+        </g>
+      );
+    }
+
+    // Classic scarves, capes, ties & RPG collars
+    return (
+      <g data-export-part="collar" stroke={cInk} strokeLinejoin="round">
+        {colId === 'cachecol' || colId === 'cachecol_tricot' || colId === 'bandana' ? (
+          <g>
+            <path d={`M${nL - 6},162 Q${cx},176 ${nR + 6},162 L${nR + 9},178 Q${cx},190 ${nL - 9},178 Z`} fill={collar.base} strokeWidth={seamSw} />
+            <path d={`M${cx - 8},182 L${cx - 14},216 L${cx + 2},216 L${cx + 5},183 Z`} fill={collar.shade} strokeWidth={seamSw * 0.85} />
+          </g>
+        ) : colId === 'capa' || colId === 'corrente_capa' || colId === 'manto_pele' || colId === 'manto_dragao' || colId === 'capuz' ? (
+          <g>
+            <path d={`M${sL + 2},188 Q${cx},172 ${sR - 2},188 L${sR + 6},214 Q${cx},188 ${sL - 6},214 Z`} fill={collar.base} strokeWidth={seamSw} />
+            {colId === 'corrente_capa' && (
+              <path d={`M${cx - 18},180 Q${cx},190 ${cx + 18},180`} fill="none" stroke="#d4ad55" strokeWidth="2.2" />
+            )}
+          </g>
+        ) : (
+          <path d={`M${nL - 6},166 Q${cx},184 ${nR + 6},166 L${nR + 10},178 Q${cx},192 ${nL - 10},178 Z`} fill={collar.base} strokeWidth={seamSw} />
+        )}
+      </g>
+    );
+  };
+
+  return (
+    <g transform={`translate(${cx},186) scale(${c.bodyScale}) translate(${-cx},-186)`}>
+      {/* Bare anatomical neck, collarbone & upper shoulders */}
+      <g data-export-part="body_skin">
         <path
-          d={`M${wL + 2},${torsoEnd} L${sL + 20},182 L${nL - 2},178 Q${cx},202 ${nR + 2},178 L${sR - 20},182 L${wR - 2},${torsoEnd} Z`}
-          fill={outfitFill}
-          stroke={outfit.ink}
-          strokeWidth={sw * 0.85}
+          d={torsoPath}
+          fill={`url(#skinGrad_${uid})`}
+          stroke={skin.ink}
+          strokeWidth={sw * 0.9}
+          strokeLinejoin="round"
         />
-      )}
-      {c.outfit === 'camiseta' && (
+        {/* Soft warm peach-terracotta under-chin cast shadow onto neck */}
         <path
-          d={`M${nL - 6},${m.trapY + 6} Q${cx},204 ${nR + 6},${m.trapY + 6}`}
+          d={`M${nL + 0.5},141 Q${cx},158 ${nR - 0.5},141 L${nR},155 Q${cx},165 ${nL},155 Z`}
+          fill={skin.midShade}
+          opacity={Math.min(0.66, 0.52 * shadowScale)}
+        />
+        {/* Subtle neck tendon contour (clean Picrew single neck line) */}
+        <path
+          d={`M${cx - 5.5},160 Q${cx - 2.6},170 ${cx},178`}
           fill="none"
-          stroke={accent.base}
-          strokeWidth="3.5"
+          stroke={skin.ink}
+          strokeWidth={Math.max(0.75, sw * 0.46)}
+          opacity={Math.min(0.75, 0.52 * Math.max(0.4, shadowScale))}
           strokeLinecap="round"
         />
-      )}
-      {c.outfit === 'camisa_aberta' && (
-        <g stroke={outfit.ink} strokeWidth={sw * 0.7}>
-          <path d={`M${nL - 5},${m.trapY + 4} L138,192 L150,204 L${cx},212`} fill={outfit.highlight} />
-          <path d={`M${nR + 5},${m.trapY + 4} L182,192 L170,204 L${cx},212`} fill={outfit.highlight} />
-          <line x1={cx} y1="212" x2={cx} y2={torsoEnd} stroke={outfit.deep} strokeWidth="1.3" />
-          {[222, 238, 254].map((y) => (
-            <circle key={y} cx={cx + 3} cy={y} r="1.7" fill={accent.base} stroke="none" />
-          ))}
-        </g>
-      )}
-      {c.outfit === 'gola_alta' && (
-        <g>
+        {c.faceDetail === 'pinta_pescoco' && (
+          <circle cx={nR - 4} cy="166" r="1.4" fill={skin.ink} opacity="0.85" />
+        )}
+        {c.faceDetail === 'tatuagem_pescoco' && (
+          <g stroke={c.faceDetailColor || '#1e293b'} strokeWidth="1.1" fill="none" opacity="0.72">
+            <path d={`M${nL + 3},160 L${nL + 9},165 L${nL + 4},170 L${nL + 10},174`} />
+            <circle cx={nL + 7.5} cy="165" r="1.6" />
+          </g>
+        )}
+      </g>
+
+      {/* Clean anatomical clavicles + coral suprasternal notch when bare-chested */}
+      {!hasOutfit && (
+        <g data-export-part="body_skin">
           <path
-            d={`M${nL - 2},160 Q${cx},166 ${nR + 2},160 L${nR + 5},182 Q${cx},188 ${nL - 5},182 Z`}
-            fill={outfitFill}
-            stroke={outfit.ink}
-            strokeWidth={sw * 0.85}
+            d={`M${cx - 4.2},182 Q${cx},186.2 ${cx + 4.2},182`}
+            fill="none"
+            stroke="#EA8A84"
+            strokeWidth={Math.min(1.65, Math.max(0.75, sw * 0.78))}
+            opacity="0.88"
+            strokeLinecap="round"
           />
-          <path d={`M${nL},170 Q${cx},174 ${nR},170`} fill="none" stroke={outfit.deep} strokeWidth="1.2" opacity="0.6" />
-        </g>
-      )}
-      {c.outfit === 'sueter' && (
-        <g>
-          <path d={`M${nL - 7},${m.trapY + 6} Q${cx},198 ${nR + 7},${m.trapY + 6}`} fill="none" stroke={outfit.shade} strokeWidth="5.5" />
-          <path d={`M${nL - 7},${m.trapY + 6} Q${cx},198 ${nR + 7},${m.trapY + 6}`} fill="none" stroke={accent.base} strokeWidth="1.2" strokeDasharray="2.5 2.5" opacity="0.55" />
-          {[-20, -10, 0, 10, 20].map((dx) => (
-            <line
-              key={dx}
-              x1={cx + dx}
-              y1={194 + Math.abs(dx) * 0.25}
-              x2={cx + dx}
-              y2={torsoEnd}
-              stroke={outfit.deep}
-              strokeWidth="1.2"
-              opacity="0.32"
-            />
-          ))}
-        </g>
-      )}
-      {c.outfit === 'moletom' && (
-        <g>
           <path
-            d={`M${nL - 16},${m.trapY + 4} Q${cx},202 ${nR + 16},${m.trapY + 4} C${nR + 18},202 ${nR + 4},212 ${cx},212 C${nL - 4},212 ${nL - 18},202 ${nL - 16},${m.trapY + 4} Z`}
-            fill={outfit.shade}
-            stroke={outfit.ink}
-            strokeWidth={sw * 0.8}
+            d={`M${cx - 7},180 Q${cx - m.shoulderW * 0.28},179.5 ${cx - m.shoulderW * 0.45},176.5`}
+            fill="none"
+            stroke={skin.ink}
+            strokeWidth={Math.min(1.35, Math.max(0.55, sw * 0.58))}
+            opacity={Math.min(0.75, 0.52 * Math.max(0.35, shadowScale))}
+            strokeLinecap="round"
           />
-          <path d="M150,204 C148,220 147,232 146,244" fill="none" stroke={accent.highlight} strokeWidth="2.4" strokeLinecap="round" />
-          <path d="M170,204 C172,220 173,232 174,244" fill="none" stroke={accent.highlight} strokeWidth="2.4" strokeLinecap="round" />
-          <line x1={cx} y1="212" x2={cx} y2={torsoEnd} stroke={outfit.deep} strokeWidth="1.2" opacity="0.5" />
-        </g>
-      )}
-      {c.outfit === 'esportivo' && (
-        <g>
-          <path d={`M${sL + 6},196 L${wL + 8},${torsoEnd} M${sR - 6},196 L${wR - 8},${torsoEnd}`} stroke={accent.base} strokeWidth="4.5" opacity="0.85" />
-          <path d={`M${nL - 4},${m.trapY + 3} L${cx},204 L${nR + 4},${m.trapY + 3}`} fill="none" stroke={accent.base} strokeWidth="3" />
-          <line x1={cx} y1="204" x2={cx} y2={torsoEnd} stroke="#e2e8f0" strokeWidth="1.8" />
-        </g>
-      )}
-      {c.outfit === 'jaqueta' && (
-        <g>
-          <rect x="143" y="180" width="34" height={torsoEnd - 180} fill={accent.shade} />
-          <path d={`M143,178 L131,196 L141,208 L134,218 L143,${torsoEnd}`} fill={outfit.highlight} stroke={outfit.ink} strokeWidth={sw * 0.7} />
-          <path d={`M177,178 L189,196 L179,208 L186,218 L177,${torsoEnd}`} fill={outfit.highlight} stroke={outfit.ink} strokeWidth={sw * 0.7} />
-          <line x1="143" y1="182" x2="143" y2={torsoEnd} stroke="#cbd5e1" strokeWidth="1.6" strokeDasharray="2.5 2" />
-          <line x1="177" y1="182" x2="177" y2={torsoEnd} stroke="#cbd5e1" strokeWidth="1.6" strokeDasharray="2.5 2" />
-        </g>
-      )}
-      {c.outfit === 'couro' && (
-        <g stroke={outfit.ink} strokeWidth={sw * 0.75}>
-          <polygon points="144,180 160,222 176,180" fill={accent.deep} />
-          <path d={`M144,178 L122,196 L137,212 L127,218 L155,${torsoEnd} L145,180 Z`} fill={outfit.highlight} />
-          <path d={`M176,178 L198,196 L183,212 L193,218 L165,${torsoEnd} L175,180 Z`} fill={outfit.highlight} />
-          <circle cx="130" cy="198" r="1.9" fill="#d8dfe8" stroke="none" />
-          <circle cx="190" cy="198" r="1.9" fill="#d8dfe8" stroke="none" />
-          <path d={`M155,216 L149,${torsoEnd}`} stroke="#cbd5e1" strokeWidth="1.6" />
-        </g>
-      )}
-      {c.outfit === 'trench' && (
-        <g stroke={outfit.ink} strokeWidth={sw * 0.72}>
-          <polygon points="144,176 160,234 176,176" fill="#f0ede6" />
-          <path d={`M142,174 L120,196 L135,210 L126,218 L156,${torsoEnd} L144,178 Z`} fill={outfit.highlight} />
-          <path d={`M178,174 L200,196 L185,210 L194,218 L164,${torsoEnd} L176,178 Z`} fill={outfit.highlight} />
-          {[226, 248].map((y) => (
-            <g key={y} fill={accent.base} stroke="none">
-              <circle cx="146" cy={y} r="2.4" />
-              <circle cx="174" cy={y} r="2.4" />
-            </g>
-          ))}
-        </g>
-      )}
-      {(c.outfit === 'blazer' || c.outfit === 'colegial') && (
-        <g stroke={outfit.ink} strokeWidth={sw * 0.7}>
-          <polygon points="144,176 160,242 176,176" fill="#f4f2ed" />
-          <polygon points="142,174 126,198 138,208 132,214 157,248 145,178" fill={outfit.highlight} />
-          <polygon points="178,174 194,198 182,208 188,214 163,248 175,178" fill={outfit.highlight} />
-          {c.outfit === 'colegial' && (
-            <polygon points="156,190 164,190 163,234 160,242 157,234" fill={accent.base} />
-          )}
-          <rect x="176" y="222" width="14" height="3" rx="1" fill={accent.base} stroke="none" />
-        </g>
-      )}
-      {c.outfit === 'militar' && (
-        <g stroke={outfit.ink} strokeWidth={sw * 0.75}>
-          <path d={`M${nL - 4},168 L${nR + 4},168 L${nR + 6},186 L${nL - 6},186 Z`} fill={outfit.deep} />
-          <path d={`M${nL - 4},170 L${nR + 4},170`} stroke={accent.base} strokeWidth="2" />
-          <line x1={cx} y1="186" x2={cx} y2={torsoEnd} stroke={accent.base} strokeWidth="1.9" />
-          {[198, 218, 238].map((y) => (
-            <g key={y} fill={accent.highlight} stroke="none">
-              <circle cx="145" cy={y} r="2.2" />
-              <circle cx="175" cy={y} r="2.2" />
-              <line x1="145" y1={y} x2="175" y2={y} stroke={accent.base} strokeWidth="1.1" opacity="0.6" />
-            </g>
-          ))}
-          <rect x={sL + 4} y={m.chestY - 14} width="22" height="8" rx="3" transform={`rotate(-14 ${sL + 14} ${m.chestY - 10})`} fill={accent.base} />
-          <rect x={sR - 26} y={m.chestY - 14} width="22" height="8" rx="3" transform={`rotate(14 ${sR - 14} ${m.chestY - 10})`} fill={accent.base} />
-        </g>
-      )}
-      {(c.outfit === 'mago' || c.outfit === 'realeza' || c.outfit === 'sacerdote') && (
-        <g>
-          <path d={`M${nL - 5},${m.trapY + 5} L${cx},254 L${nR + 5},${m.trapY + 5}`} fill={outfit.deep} stroke={accent.base} strokeWidth="3.8" strokeLinejoin="round" />
-          <polygon points="160,198 168,210 160,222 152,210" fill={accent.base} stroke={outfit.ink} strokeWidth="1" />
-          <polygon points="160,202 164.5,210 160,218 155.5,210" fill={c.eyeColorLeft} opacity="0.85" />
-          {c.outfit === 'realeza' && (
-            <g stroke={outfit.ink} strokeWidth="0.95">
-              <path d={`M${sL + 4},190 C${sL + 20},178 ${sL + 32},180 ${sL + 38},194 L${sL + 10},204 Z`} fill={accent.base} />
-              <path d={`M${sR - 4},190 C${sR - 20},178 ${sR - 32},180 ${sR - 38},194 L${sR - 10},204 Z`} fill={accent.base} />
-              <path d="M126,196 Q160,218 194,196" fill="none" stroke={accent.highlight} strokeWidth="1.8" strokeDasharray="3 2.5" />
-            </g>
-          )}
-          {c.outfit === 'sacerdote' && (
-            <g fill={accent.base} stroke="none">
-              <rect x="158" y="226" width="4" height="22" rx="1" />
-              <rect x="152" y="233" width="16" height="3.5" rx="1" />
-            </g>
-          )}
-        </g>
-      )}
-      {(c.outfit === 'armadura' || c.outfit === 'paladino') && (
-        <g stroke={outfit.ink} strokeWidth={sw * 0.85} strokeLinejoin="round">
           <path
-            d={`M${sL + 16},196 Q${cx},224 ${sR - 16},196 L${wR - 2},${torsoEnd} L${wL + 2},${torsoEnd} Z`}
-            fill={`url(#metalGrad_${uid})`}
+            d={`M${cx + 7},180 Q${cx + m.shoulderW * 0.28},179.5 ${cx + m.shoulderW * 0.45},176.5`}
+            fill="none"
+            stroke={skin.ink}
+            strokeWidth={Math.min(1.35, Math.max(0.55, sw * 0.58))}
+            opacity={Math.min(0.75, 0.52 * Math.max(0.35, shadowScale))}
+            strokeLinecap="round"
           />
-          <line x1={cx} y1="210" x2={cx} y2={torsoEnd} stroke={outfit.ink} strokeWidth="1.3" opacity="0.55" />
-          <path d={`M${sL - 6},208 C${sL - 2},180 ${sL + 22},174 ${sL + 40},190 L${sL + 30},216 Z`} fill={outfit.highlight} />
-          <path d={`M${sR + 6},208 C${sR + 2},180 ${sR - 22},174 ${sR - 40},190 L${sR - 30},216 Z`} fill={outfit.highlight} />
-          <path d={`M${sL - 4},206 L${sL + 28},214 M${sR + 4},206 L${sR - 28},214`} stroke={accent.base} strokeWidth="2.4" />
-          <path d={`M${sL + 18},196 Q${cx},222 ${sR - 18},196`} fill="none" stroke={accent.base} strokeWidth="2.2" />
-          <polygon points="160,214 168,230 160,246 152,230" fill={accent.base} />
-        </g>
-      )}
-      {c.outfit === 'assassino' && (
-        <g stroke={outfit.ink} strokeWidth={sw * 0.8}>
-          <path d={`M${nL - 12},${m.trapY + 4} L172,${torsoEnd} L148,${torsoEnd} L${nL - 18},194 Z`} fill={outfit.deep} />
-          <path d={`M${nR + 12},${m.trapY + 4} L148,${torsoEnd} L172,${torsoEnd} L${nR + 18},194 Z`} fill={outfit.shade} />
-          <line x1={sL + 18} y1="188" x2={wR - 6} y2={torsoEnd} stroke={accent.base} strokeWidth="6" />
-          <rect x="162" y="220" width="11" height="8" rx="1.5" fill="#d8dfe8" />
-        </g>
-      )}
-      {c.outfit === 'pirata' && (
-        <g stroke={outfit.ink} strokeWidth={sw * 0.72}>
-          <path d={`M144,178 L160,214 L176,178 L184,${torsoEnd} L136,${torsoEnd} Z`} fill="#f0ede6" />
-          <path d="M154,194 L166,200 M166,194 L154,200 M155,204 L165,210 M165,204 L155,210" stroke="#8d5736" strokeWidth="1.2" />
-          <path d={`M${sL + 10},192 L144,178 L140,${torsoEnd} L${wL},${torsoEnd} Z`} fill={outfitFill} />
-          <path d={`M${sR - 10},192 L176,178 L180,${torsoEnd} L${wR},${torsoEnd} Z`} fill={outfitFill} />
-          <path d={`M142,184 L138,${torsoEnd} M178,184 L182,${torsoEnd}`} stroke={accent.base} strokeWidth="2.8" />
-        </g>
-      )}
-      {(c.outfit === 'kimono' || c.outfit === 'samurai') && (
-        <g stroke={outfit.ink} strokeWidth={sw * 0.78}>
-          <path d={`M184,176 L134,${torsoEnd} L152,${torsoEnd} L194,186 Z`} fill="#f0ede6" />
-          <path d={`M136,176 L186,${torsoEnd} L168,${torsoEnd} L126,186 Z`} fill={accent.base} />
-          <path d={`M132,180 L178,${torsoEnd}`} fill="none" stroke={outfit.highlight} strokeWidth="2.8" />
-          {c.outfit === 'samurai' && (
-            <g fill={outfit.deep}>
-              <rect x={sL - 2} y="192" width="28" height="11" rx="2.5" transform={`rotate(-16 ${sL + 10} 197)`} />
-              <rect x={sL - 5} y="204" width="30" height="10" rx="2.5" transform={`rotate(-14 ${sL + 8} 209)`} />
-              <rect x={sR - 26} y="192" width="28" height="11" rx="2.5" transform={`rotate(16 ${sR - 10} 197)`} />
-              <rect x={sR - 25} y="204" width="30" height="10" rx="2.5" transform={`rotate(14 ${sR - 8} 209)`} />
-            </g>
-          )}
-        </g>
-      )}
-      {(c.outfit === 'vestido' || c.outfit === 'gotico') && (
-        <g>
-          <path d={`M${nL - 14},${m.trapY + 8} Q${cx},214 ${nR + 14},${m.trapY + 8}`} fill="none" stroke="#f0ede6" strokeWidth="3.2" strokeDasharray="3.5 2" />
-          <rect x="152" y="202" width="16" height={torsoEnd - 202} fill={accent.shade} opacity="0.9" />
-          {c.outfit === 'gotico' && (
-            <g stroke="#f0ede6" strokeWidth="1.1" opacity="0.85">
-              {[210, 224, 238, 252].map((y) => (
-                <g key={y}>
-                  <line x1="153" y1={y} x2="167" y2={y + 8} />
-                  <line x1="167" y1={y} x2="153" y2={y + 8} />
-                </g>
-              ))}
-            </g>
-          )}
-        </g>
-      )}
-      {c.outfit === 'tunica' && (
-        <g>
-          <path d={`M${nL - 4},${m.trapY + 6} L${cx},212 L${nR + 4},${m.trapY + 6}`} fill="none" stroke={accent.base} strokeWidth="2.6" />
-          <rect x={wL + 2} y="242" width={m.waistW * 2 - 4} height="9" fill={accent.shade} stroke={outfit.ink} strokeWidth="0.9" />
-          <rect x="155" y="240" width="10" height="13" rx="1.5" fill={accent.highlight} stroke={outfit.ink} strokeWidth="0.9" />
-        </g>
-      )}
-      {c.outfit === 'cyber' && (
-        <g stroke={accent.base} strokeWidth="1.7" fill="none">
-          <path d={`M${sL + 22},186 L142,208 L178,208 L${sR - 22},186`} />
-          <path d={`M${sL + 14},220 L144,220 L152,238 L168,238 L176,220 L${sR - 14},220`} />
-          <circle cx={cx} cy="220" r="5.5" fill={accent.base} fillOpacity="0.25" />
-          <circle cx={cx} cy="220" r="2.5" fill="#ffffff" stroke="none" />
-          <path d={`M${nL - 6},168 L${nR + 6},168 L${nR + 10},184 L${nL - 10},184 Z`} fill={outfit.deep} stroke={accent.base} strokeWidth="1.1" />
+          <path
+            d={`M${cx - 7},189 Q${cx - m.shoulderW * 0.34},190.5 ${cx - m.shoulderW * 0.56},186`}
+            fill="none"
+            stroke={skin.midShade}
+            strokeWidth={Math.min(1.5, Math.max(0.6, sw * 0.75))}
+            opacity={Math.min(0.75, 0.45 * Math.max(0.3, shadowScale))}
+            strokeLinecap="round"
+          />
+          <path
+            d={`M${cx + 7},189 Q${cx + m.shoulderW * 0.34},190.5 ${cx + m.shoulderW * 0.56},186`}
+            fill="none"
+            stroke={skin.midShade}
+            strokeWidth={Math.min(1.5, Math.max(0.6, sw * 0.75))}
+            opacity={Math.min(0.75, 0.45 * Math.max(0.3, shadowScale))}
+            strokeLinecap="round"
+          />
         </g>
       )}
 
-      {/* Necklaces */}
-      {c.necklace !== 'nenhum' && (
-        <g>
-          {c.necklace === 'choker' && (
+      {!hasOutfit && shadowScale > 0.01 && (
+        <g data-export-part="body_skin" stroke="none" opacity={Math.min(0.85, 0.24 * shadowScale)}>
+          <path
+            d={`M${wL - 5},${torsoEnd} C${wL - 8},236 ${cx - m.chestW - 4},216 ${sL + 4},${chestYL + 4} L${sL + 15},${chestYL + 8} C${cx - m.chestW + 6},220 ${wL + 5},242 ${wL + 6},${torsoEnd} Z`}
+            fill={skin.midShade}
+          />
+          <path
+            d={`M${wR + 5},${torsoEnd} C${wR + 8},236 ${cx + m.chestW + 4},216 ${sR - 4},${chestYR + 4} L${sR - 15},${chestYR + 8} C${cx + m.chestW - 6},220 ${wR - 5},242 ${wR - 6},${torsoEnd} Z`}
+            fill={skin.midShade}
+          />
+        </g>
+      )}
+
+      {/* Layered Shirt + Outerwear / Collar */}
+      {renderShirtLayer()}
+      {renderOuterwearCollarLayer()}
+
+      {/* Necklaces & Ties (Accessory) */}
+      {!hidden.necklace && c.necklace !== 'nenhum' && (
+        <g data-export-part="necklace">
+          {c.necklace === 'gravata' && (
+            <g stroke={neckColMat.ink} strokeWidth={seamSw * 0.78} strokeLinejoin="round">
+              <polygon points={`${cx - 4},173 ${cx + 4},173 ${cx + 3},181 ${cx - 3},181`} fill={neckColMat.base} />
+              <polygon points={`${cx - 3},181 ${cx + 3},181 ${cx + 6},212 ${cx},220 ${cx - 6},212`} fill={neckColMat.base} />
+            </g>
+          )}
+          {c.necklace === 'laco_borboleta' && (
+            <g stroke={neckColMat.ink} strokeWidth={seamSw * 0.78} strokeLinejoin="round">
+              <polygon points={`${cx - 12},170 ${cx - 2},175 ${cx - 12},181`} fill={neckColMat.base} />
+              <polygon points={`${cx + 12},170 ${cx + 2},175 ${cx + 12},181`} fill={neckColMat.base} />
+              <circle cx={cx} cy="175.5" r="2.8" fill={neckColMat.shade} />
+            </g>
+          )}
+          {(c.necklace === 'choker' || c.necklace === 'choker_laco') && (
             <g>
-              <path d={`M${nL - 1},164 Q${cx},169 ${nR + 1},164 L${nR + 2},171 Q${cx},176 ${nL - 2},171 Z`} fill="#14151a" stroke={neckColMat.ink} strokeWidth="0.85" />
-              <circle cx={cx} cy="169" r="2.8" fill={neckColMat.highlight} stroke={neckColMat.ink} strokeWidth="0.75" />
+              <path d={`M${nL - 1},164 Q${cx},169 ${nR + 1},164 L${nR + 2},171 Q${cx},176 ${nL - 2},171 Z`} fill="#1E1410" stroke={neckColMat.ink} strokeWidth="0.85" />
+              <circle cx={cx} cy="169" r="2.6" fill={neckColMat.highlight} stroke={neckColMat.ink} strokeWidth="0.75" />
+              {c.necklace === 'choker_laco' && (
+                <path d={`M${cx - 3},170 L${cx - 8},178 M${cx + 3},170 L${cx + 8},178`} stroke="#1E1410" strokeWidth="1.6" strokeLinecap="round" />
+              )}
+            </g>
+          )}
+          {(c.necklace === 'lenco_pescoco' || c.necklace === 'xale_fino') && (
+            <g stroke={neckColMat.ink} strokeWidth={seamSw * 0.78} strokeLinejoin="round">
+              <path
+                d={`M${nL - 3},166 Q${cx},175 ${nR + 3},166 L${cx + 14},186 L${cx},196 L${cx - 14},186 Z`}
+                fill={neckColMat.base}
+              />
+            </g>
+          )}
+          {c.necklace === 'gola_marinheiro' && (
+            <g stroke={neckColMat.ink} strokeWidth={seamSw * 0.78} strokeLinejoin="round">
+              <path d={`M${nL - 6},167 L${cx},190 L${nR + 6},167 L${nR + 12},182 L${cx},196 L${nL - 12},182 Z`} fill={neckColMat.highlight} />
+            </g>
+          )}
+          {c.necklace === 'corrente_elos' && (
+            <path d={`M${nL},169 Q${cx},186 ${nR},169`} fill="none" stroke="#2D1C14" strokeWidth="2.8" strokeDasharray="3 1.8" strokeLinecap="round" />
+          )}
+          {c.necklace === 'cordao_fino' && (
+            <path d={`M${nL},170 Q${cx},188 ${nR},170`} fill="none" stroke="#2D1C14" strokeWidth="1.25" strokeLinecap="round" />
+          )}
+          {c.necklace === 'corrente_dupla' && (
+            <g fill="none" stroke="#2D1C14" strokeLinecap="round">
+              <path d={`M${nL},169 Q${cx},183 ${nR},169`} strokeWidth="1.2" />
+              <path d={`M${nL - 1},171 Q${cx},194 ${nR + 1},171`} strokeWidth="1.4" />
+            </g>
+          )}
+          {c.necklace === 'pingente_coracao' && (
+            <g>
+              <path d={`M${nL + 1},170 Q${cx},190 ${nR - 1},170`} fill="none" stroke="#2D1C14" strokeWidth="1.2" />
+              <path d={`M${cx},194 C${cx - 6},189 ${cx - 5},183 ${cx},186 C${cx + 5},183 ${cx + 6},189 ${cx},194 Z`} fill={neckColMat.base} stroke={neckColMat.ink} strokeWidth="0.9" />
+            </g>
+          )}
+          {c.necklace === 'camafeu' && (
+            <g>
+              <path d={`M${nL},165 Q${cx},171 ${nR},165 L${nR},171 Q${cx},177 ${nL},171 Z`} fill="#241914" />
+              <ellipse cx={cx} cy="171" rx="4" ry="5.5" fill={neckColMat.highlight} stroke="#241914" strokeWidth="1" />
+            </g>
+          )}
+          {c.necklace === 'laco_fita' && (
+            <g stroke={neckColMat.ink} strokeWidth="0.95" strokeLinejoin="round">
+              <path d={`M${nL},167 Q${cx},174 ${nR},167`} fill="none" strokeWidth="2.4" stroke={neckColMat.base} />
+              <polygon points={`${cx - 10},169 ${cx},173 ${cx - 10},178`} fill={neckColMat.base} />
+              <polygon points={`${cx + 10},169 ${cx},173 ${cx + 10},178`} fill={neckColMat.base} />
+              <path d={`M${cx - 2},173 L${cx - 6},186 M${cx + 2},173 L${cx + 6},186`} stroke={neckColMat.base} strokeWidth="2" />
             </g>
           )}
           {c.necklace === 'gargantilha_renda' && (
             <g>
               <path d={`M${nL - 1},162 Q${cx},168 ${nR + 1},162 L${nR + 2},171 Q${cx},177 ${nL - 2},171 Z`} fill="#191620" stroke={neckColMat.ink} strokeWidth="0.8" />
-              <polygon points="160,167 163.5,173 160,179 156.5,173" fill={c.outfitAccent || '#8f242c'} stroke={neckColMat.highlight} strokeWidth="0.85" />
+              <polygon points="160,167 163.5,173 160,179 156.5,173" fill={neckColMat.base} stroke={neckColMat.highlight} strokeWidth="0.85" />
             </g>
           )}
           {c.necklace === 'pingente' && (
@@ -931,105 +1115,6 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
         </g>
       )}
 
-      {/* Front Collars / Scarves / Mantles */}
-      {c.collar !== 'nenhum' && c.collar !== 'capa' && (
-        <g stroke={collar.ink} strokeWidth={sw * 0.82} strokeLinejoin="round">
-          {c.collar === 'corrente_capa' && (
-            <g>
-              <path d={`M${sL + 8},192 Q${cx},208 ${sR - 8},192`} fill="none" stroke={accent.highlight} strokeWidth="1.8" strokeDasharray="3 2" />
-              <circle cx={sL + 18} cy="194" r="4.8" fill={accent.base} stroke={collar.ink} strokeWidth="1" />
-              <circle cx={sR - 18} cy="194" r="4.8" fill={accent.base} stroke={collar.ink} strokeWidth="1" />
-            </g>
-          )}
-          {c.collar === 'capuz' && (
-            <g>
-              <path d={`M${nL - 22},${m.trapY + 2} C${nL - 14},160 ${nR + 14},160 ${nR + 22},${m.trapY + 2} C${nR + 14},204 ${nL - 14},204 ${nL - 22},${m.trapY + 2} Z`} fill={collar.base} />
-              <path d={`M${nL - 14},178 Q${cx},194 ${nR + 14},178`} fill="none" stroke={collar.deep} strokeWidth="1.6" opacity="0.65" />
-            </g>
-          )}
-          {(c.collar === 'cachecol' || c.collar === 'cachecol_tricot') && (
-            <g>
-              <path
-                d={`M${nL - 18},164 C${nL - 6},160 ${nR + 6},160 ${nR + 18},164 C${nR + 22},178 ${nR + 12},192 ${cx},194 C${nL - 12},192 ${nL - 22},178 ${nL - 18},164 Z`}
-                fill={collar.base}
-              />
-              <path d="M168,184 L188,182 L195,236 L172,232 Z" fill={collar.shade} />
-              <path d={`M${nL - 14},174 Q${cx},186 ${nR + 14},174`} fill="none" stroke={collar.deep} strokeWidth="1.5" opacity="0.55" />
-              {c.collar === 'cachecol_tricot' && (
-                <path d="M173,232 L172,242 M180,234 L179,243 M186,235 L186,244 M192,236 L193,245" stroke={collar.highlight} strokeWidth="1.8" strokeLinecap="round" />
-              )}
-            </g>
-          )}
-          {c.collar === 'manto_pele' && (
-            <g>
-              <path
-                d={`M${sL - 2},194 L${sL + 4},178 L${sL + 12},180 L${sL + 18},168 L${nL - 12},172 L${nL - 6},166 L150,178 L${cx},173 L170,178 L${nR + 6},166 L${nR + 12},172 L${sR - 18},168 L${sR - 12},180 L${sR - 4},178 L${sR + 2},194 L${sR - 6},202 L${sR - 12},198 L${sR - 18},208 L${sR - 26},200 L182,208 L172,200 L164,208 L${cx},202 L156,208 L148,200 L138,208 L${sL + 26},200 L${sL + 18},208 L${sL + 12},198 L${sL + 6},202 Z`}
-                fill={collar.base}
-              />
-              <path
-                d={`M${sL + 8},196 L${sL + 22},205 L150,200 L${cx},200 L170,200 L${sR - 22},205 L${sR - 8},196 C${sR - 18},188 178,186 ${cx},189 C142,186 ${sL + 18},188 ${sL + 8},196 Z`}
-                fill={collar.shade}
-                opacity="0.48"
-                stroke="none"
-              />
-            </g>
-          )}
-          {c.collar === 'xale' && (
-            <g>
-              <path d={`M${sL},198 Q${cx},168 ${sR},198 L${sR - 10},228 Q${cx},206 ${sL + 10},228 Z`} fill={collar.base} opacity="0.96" />
-              <path d={`M${sL + 8},222 Q${cx},200 ${sR - 8},222`} fill="none" stroke={accent.base} strokeWidth="1.6" opacity="0.7" />
-            </g>
-          )}
-          {c.collar === 'estola' && (
-            <g>
-              <path d={`M${nL - 12},${m.trapY + 2} L${nL - 2},${torsoEnd} L${nL + 14},${torsoEnd} L${nL + 4},${m.trapY + 8} Z`} fill={collar.base} />
-              <path d={`M${nR + 12},${m.trapY + 2} L${nR + 2},${torsoEnd} L${nR - 14},${torsoEnd} L${nR - 4},${m.trapY + 8} Z`} fill={collar.base} />
-              <path d={`M${nL - 4},208 L${nL + 4},208 M${nR - 4},208 L${nR + 4},208 M${nL - 3},226 L${nL + 5},226 M${nR - 5},226 L${nR + 3},226`} stroke={accent.highlight} strokeWidth="1.5" />
-            </g>
-          )}
-          {c.collar === 'cinto_peito' && (
-            <g>
-              <path d={`M${sL + 10},186 L${sL + 22},180 L${wR - 4},${torsoEnd} L${wR - 18},${torsoEnd} Z`} fill={collar.base} />
-              <rect x="164" y="212" width="12" height="15" rx="2.5" transform="rotate(-24 170 219)" fill={accent.base} />
-            </g>
-          )}
-          {c.collar === 'laco' && (
-            <g fill={collar.base}>
-              <path d="M160,190 C148,180 136,178 138,190 C136,202 148,200 160,190 Z" />
-              <path d="M160,190 C172,180 184,178 182,190 C184,202 172,200 160,190 Z" />
-              <path d="M157,194 L148,218 L156,214 Z M163,194 L172,218 L164,214 Z" fill={collar.shade} />
-              <circle cx="160" cy="190" r="4.2" fill={collar.highlight} />
-            </g>
-          )}
-          {c.collar === 'gravata' && (
-            <g fill={collar.base}>
-              <polygon points="155,180 165,180 163,190 157,190" fill={collar.highlight} />
-              <polygon points="157,190 163,190 167,236 160,248 153,236" />
-            </g>
-          )}
-          {c.collar === 'gargantilha_laco' && (
-            <g>
-              <path d="M146,180 Q160,188 174,180 L170,224 Q160,232 150,224 Z" fill="#f0ede6" />
-              <path d="M153,190 L152,220 M160,192 L160,224 M167,190 L168,220" stroke="#cbd5e1" strokeWidth="1.1" />
-              <ellipse cx="160" cy="188" rx="4.8" ry="6" fill={collar.base} stroke={accent.highlight} strokeWidth="1.2" />
-            </g>
-          )}
-          {c.collar === 'bandana' && (
-            <g>
-              <path d={`M${nL - 12},170 Q${cx},178 ${nR + 12},170 L${cx},214 Z`} fill={collar.base} />
-              <path d={`M${nL - 5},181 Q${cx},190 ${nR + 5},181`} fill="none" stroke={collar.highlight} strokeWidth="1.3" opacity="0.55" />
-            </g>
-          )}
-          {c.collar === 'ombreira' && (
-            <g fill={collar.base}>
-              <path d={`M${sL - 6},204 Q${sL + 10},174 ${sL + 38},184 L${sL + 26},210 Z`} />
-              <path d={`M${sR + 6},204 Q${sR - 10},174 ${sR - 38},184 L${sR - 26},210 Z`} />
-              <path d={`M${sL - 3},202 L${sL + 24},208 M${sR + 3},202 L${sR - 24},208`} stroke={accent.highlight} strokeWidth="1.8" />
-            </g>
-          )}
-        </g>
-      )}
-
       {/* Rim light along shadow shoulder */}
       {rimOpacity > 0.02 && rimSide !== 0 && (
         <path
@@ -1047,179 +1132,4 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
       )}
     </g>
   );
-}
-
-/** Foreground props anchored to right hand (fullBody: ~228, 336; bust portrait: ~240, 224) */
-export function renderHandProp(ctx: OutfitRenderCtx) {
-  const { c, uid, sw } = ctx;
-  if (c.handProp === 'nenhum') return null;
-  const col = c.handPropColor || '#d4ad55';
-  const mat = makeMat(col, c.outlineColor);
-
-  const px = 238;
-  const py = 222;
-  const sc = 0.64;
-
-  const renderPropInner = () => {
-    switch (c.handProp) {
-      case 'orbe':
-        return (
-          <g>
-            <circle r="34" fill={col} opacity="0.22" filter={`url(#softBlur_${uid})`} />
-            <circle r="21" fill={mat.deep} stroke={mat.highlight} strokeWidth="1.4" />
-            <circle r="18" fill={col} opacity="0.72" />
-            <ellipse cx="-6" cy="-7" rx="6.5" ry="4" transform="rotate(-28 -6 -7)" fill="#ffffff" opacity="0.82" />
-            <circle cx="7" cy="8" r="3" fill={mat.highlight} opacity="0.7" />
-          </g>
-        );
-      case 'cristal':
-        return (
-          <g transform="rotate(10)" stroke={mat.ink} strokeWidth={sw * 0.9}>
-            <polygon points="0,-34 18,-6 12,30 0,40 -12,30 -18,-6" fill={col} opacity="0.92" />
-            <polygon points="0,-34 18,-6 0,40" fill={mat.shade} stroke="none" opacity="0.45" />
-            <polygon points="0,-34 -18,-6 -4,-4" fill="#ffffff" stroke="none" opacity="0.48" />
-          </g>
-        );
-      case 'espada':
-        return (
-          <g transform="translate(8,-28) rotate(12)" stroke={mat.ink} strokeWidth={sw * 0.9}>
-            <polygon points="0,-122 -7,-96 -6,42 6,42 7,-96" fill={mat.highlight} />
-            <polygon points="0,-122 0,42 6,42 7,-96" fill={mat.shade} stroke="none" opacity="0.55" />
-            <rect x="-22" y="40" width="44" height="8" rx="3" fill="#d4ad55" />
-            <rect x="-4.5" y="48" width="9" height="44" rx="2" fill="#3d2215" />
-            <circle cx="0" cy="96" r="7" fill="#d4ad55" />
-          </g>
-        );
-      case 'adaga':
-        return (
-          <g transform="rotate(-24)" stroke={mat.ink} strokeWidth={sw * 0.9}>
-            <polygon points="0,-58 -8,-28 -5,14 5,14 8,-28" fill={mat.highlight} />
-            <polygon points="0,-58 0,14 5,14 8,-28" fill={mat.shade} stroke="none" opacity="0.5" />
-            <path d="M-16,14 Q0,20 16,14 L14,22 Q0,26 -14,22 Z" fill="#d4ad55" />
-            <rect x="-4" y="22" width="8" height="32" rx="2" fill="#2f221b" />
-          </g>
-        );
-      case 'foice':
-        return (
-          <g transform="translate(12,-28) rotate(10)" stroke={mat.ink} strokeWidth={sw}>
-            <rect x="-4" y="-96" width="8" height="236" rx="2" fill="#242329" />
-            <path d="M-2,-92 C-66,-100 -94,-58 -82,-18 C-62,-56 -32,-68 -2,-66 Z" fill={mat.highlight} />
-            <path d="M-2,-92 C-56,-94 -82,-64 -82,-18 C-74,-52 -46,-76 -2,-78 Z" fill="#ffffff" stroke="none" opacity="0.45" />
-          </g>
-        );
-      case 'arco':
-        return (
-          <g transform="translate(8,-18) rotate(8)" fill="none">
-            <path d="M-14,-118 C36,-54 36,54 -14,118" stroke="#5e341e" strokeWidth="7.5" strokeLinecap="round" />
-            <path d="M-14,-118 C36,-54 36,54 -14,118" stroke="#ba7a3e" strokeWidth="2.5" strokeLinecap="round" opacity="0.6" />
-            <line x1="-14" y1="-116" x2="-14" y2="116" stroke="#e2e8f0" strokeWidth="1.2" opacity="0.75" />
-          </g>
-        );
-      case 'cajado':
-        return (
-          <g transform="translate(10,-32) rotate(8)" stroke={mat.ink} strokeWidth={sw * 0.9}>
-            <rect x="-4.5" y="-58" width="9" height="216" rx="3" fill="#4f3222" />
-            <path d="M0,-62 C-24,-70 -26,-106 0,-116 C26,-106 24,-70 0,-62 Z" fill="none" stroke="#d4ad55" strokeWidth="4.5" />
-            <circle cx="0" cy="-89" r="11" fill={col} />
-            <circle cx="-3" cy="-93" r="3.5" fill="#ffffff" stroke="none" opacity="0.8" />
-          </g>
-        );
-      case 'pistola_arcane':
-        return (
-          <g transform="rotate(-14)" stroke={mat.ink} strokeWidth={sw * 0.85}>
-            <rect x="-24" y="-12" width="54" height="16" rx="3" fill="#1d2432" />
-            <rect x="-18" y="-8" width="38" height="4" rx="1" fill={col} stroke="none" />
-            <path d="M12,4 L26,4 L34,34 L18,36 Z" fill="#4f3222" />
-            <circle cx="10" cy="-4" r="3" fill="#d4ad55" stroke="none" />
-          </g>
-        );
-      case 'livro':
-        return (
-          <g transform="translate(-8,6) rotate(-10)" stroke={mat.ink} strokeWidth={sw * 0.9}>
-            <rect x="-30" y="-22" width="60" height="48" rx="4" fill={mat.deep} />
-            <rect x="-26" y="-18" width="52" height="40" rx="2" fill="none" stroke="#d4ad55" strokeWidth="1.6" />
-            <polygon points="0,-8 8,2 0,12 -8,2" fill="#d4ad55" stroke="none" />
-            <rect x="-30" y="-22" width="10" height="48" rx="2" fill={mat.base} />
-          </g>
-        );
-      case 'lanterna':
-        return (
-          <g transform="translate(4,12)" stroke={mat.ink} strokeWidth={sw * 0.85}>
-            <circle cx="0" cy="4" r="34" fill={col} opacity="0.2" filter={`url(#softBlur_${uid})`} stroke="none" />
-            <path d="M-8,-28 Q0,-42 8,-28" fill="none" stroke="#d4ad55" strokeWidth="2.5" />
-            <polygon points="-16,-18 16,-18 10,-28 -10,-28" fill="#1d2432" />
-            <rect x="-13" y="-18" width="26" height="36" rx="3" fill={col} opacity="0.88" />
-            <circle cx="0" cy="0" r="7" fill="#ffffff" stroke="none" opacity="0.7" />
-            <line x1="0" y1="-18" x2="0" y2="18" stroke="#1d2432" strokeWidth="2" />
-            <rect x="-17" y="18" width="34" height="7" rx="2" fill="#1d2432" />
-          </g>
-        );
-      case 'mascara':
-        return (
-          <g transform="rotate(14)" stroke={mat.ink} strokeWidth={sw * 0.9}>
-            <path d="M-22,-24 L-18,-40 L-6,-28 Q0,-30 6,-28 L18,-40 L22,-24 C26,4 14,26 0,32 C-14,26 -26,4 -22,-24 Z" fill={mat.highlight} />
-            <path d="M-14,-4 Q-8,-10 -3,-2 Q-8,2 -14,-4 Z M14,-4 Q8,-10 3,-2 Q8,2 14,-4 Z" fill="#14151a" stroke="none" />
-            <path d="M-14,-14 L-6,-18 M14,-14 L6,-18 M-12,10 Q0,18 12,10" stroke="#a82a34" strokeWidth="2" fill="none" />
-          </g>
-        );
-      case 'carta':
-        return (
-          <g transform="rotate(12)" stroke={mat.ink} strokeWidth={sw * 0.85}>
-            <rect x="-20" y="-30" width="40" height="60" rx="4" fill="#f0ede6" />
-            <rect x="-15" y="-25" width="30" height="50" rx="2" fill="none" stroke={col} strokeWidth="1.5" />
-            <polygon points="0,-12 7,0 0,12 -7,0" fill={col} stroke="none" />
-          </g>
-        );
-      case 'flor':
-        return (
-          <g transform="rotate(18)">
-            <path d="M0,10 Q-6,36 -12,68" fill="none" stroke="#1f4d3a" strokeWidth="3.5" strokeLinecap="round" />
-            <ellipse cx="-12" cy="40" rx="10" ry="4.5" transform="rotate(-30 -12 40)" fill="#2d8a64" />
-            <circle cx="0" cy="0" r="14" fill={mat.shade} stroke={mat.ink} strokeWidth="1.2" />
-            <circle cx="-3" cy="-3" r="9" fill={col} />
-            <path d="M-6,-2 C-2,-8 6,-6 4,2 C1,6 -5,4 -3,-1" fill="none" stroke={mat.highlight} strokeWidth="1.6" />
-          </g>
-        );
-      case 'cafe':
-        return (
-          <g stroke={mat.ink} strokeWidth={sw * 0.85}>
-            <path d="M16,-6 C28,-6 28,12 16,12" fill="none" stroke={mat.highlight} strokeWidth="4" />
-            <path d="M-18,-14 L18,-14 L14,20 C8,24 -8,24 -14,20 Z" fill={mat.highlight} />
-            <ellipse cx="0" cy="-14" rx="18" ry="4" fill="#462819" />
-            <path d="M-6,-24 Q-10,-32 -4,-40 M6,-22 Q2,-30 8,-38" fill="none" stroke="#ffffff" strokeWidth="1.8" opacity="0.45" strokeLinecap="round" />
-          </g>
-        );
-      case 'violino':
-        return (
-          <g transform="rotate(-32)" stroke={mat.ink} strokeWidth="1.2">
-            <rect x="-4" y="-68" width="8" height="128" rx="3" fill="#ba7a3e" />
-            {[-42, -28, -14, 0, 14].map((y) => (
-              <circle key={y} cx="0" cy={y} r="1.9" fill="#14151a" stroke="none" />
-            ))}
-          </g>
-        );
-      case 'pincel':
-        return (
-          <g transform="rotate(22)" stroke={mat.ink} strokeWidth="1.1">
-            <path d="M-3,-42 L3,-42 L2,58 L-2,58 Z" fill="#5e341e" />
-            <rect x="-4" y="-56" width="8" height="16" fill="#d8dfe8" />
-            <path d="M-4,-56 C-7,-70 -2,-80 0,-84 C2,-80 7,-70 4,-56 Z" fill={col} />
-          </g>
-        );
-      case 'corvo':
-        return (
-          <g transform="translate(-8,-26)" stroke={mat.ink} strokeWidth="1.1">
-            <ellipse cx="0" cy="4" rx="18" ry="12" transform="rotate(-18 0 4)" fill="#181b24" />
-            <circle cx="-14" cy="-12" r="9" fill="#1f2430" />
-            <polygon points="-22,-13 -32,-10 -22,-7" fill="#525f75" />
-            <circle cx="-17" cy="-14" r="1.6" fill={col} stroke="none" />
-            <path d="M12,6 L30,22 L16,18 Z" fill="#12141c" />
-          </g>
-        );
-      default:
-        return null;
-    }
-  };
-
-  return <g transform={`translate(${px},${py}) scale(${sc})`}>{renderPropInner()}</g>;
 }
