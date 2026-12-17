@@ -522,9 +522,7 @@ export type CasualGameId =
   | 'fnaf1'
   | 'campo_minado'
   | 'fnf'
-  | 'soul_battle'
-  | 'gartic'
-  | 'ragdoll';
+  | 'soul_battle';
 
 // --- Visual Module (Galeria, MoodBoard Milanote, Novo Px/Vetor/Personagem, Edição, 3D) ---
 
@@ -1293,8 +1291,6 @@ export interface CasualWorkspaceData {
     pocketDexCaught?: number;
     fnfBestScore?: number;
     soulBattleWins?: number;
-    garticWins?: number;
-    ragdollBestInteractions?: number;
   };
   unlockedDinoSkins: string[];
   selectedDinoSkin: string;

@@ -135,8 +135,6 @@ export const CASUAL_GAMES_NAV: Array<ModuleModeItem<CasualGameId>> = [
   { id: 'campo_minado', label: 'Menção Honrosa', icon: CircleDot },
   { id: 'fnf', label: 'Five Night Fucking Slá', icon: Music },
   { id: 'soul_battle', label: 'Conto de Baixo', icon: Heart },
-  { id: 'gartic', label: 'Gartic IA', icon: PenLine },
-  { id: 'ragdoll', label: 'Playground Ragdoll', icon: Box },
 ];
 
 export const PONTUAL_MODES: Array<{ id: CalendarSection; icon: LucideIcon }> = [

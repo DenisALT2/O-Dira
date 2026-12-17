@@ -100,13 +100,12 @@ O-Dira/
 ### 4.4 Módulo Cinemático (`src/modules/cinematico`)
 - **FilmCraft:** *scrubbing* contínuo via `requestAnimationFrame` + pointer capture, snapping magnético, lâmina (`B`), velocidade `0.5x–4x`, **4 presets de títulos animados**, transições entre clipes (*Corte seco, Fade, Dissolve, Wipe*), **VU meter estéreo animado**, curvas de easing nos keyframes, alças no canvas, pilha de VFX/LUTs, menu de contexto nos clipes e exportação WebM.
 
-### 4.5 Módulo Casual (`src/modules/casual` — 14 Jogos)
+### 4.5 Módulo Casual (`src/modules/casual` — Mundo Quimê · 12 Estabelecimentos + Poké Sabor)
 1. **Arkanyamon TCG:** molduras por raridade + holográfico 3D no cursor, partículas elementais na Arena 2P, histórico visual de turnos e Bot tático.
 2. **Pocket Routes (Kanto 151):** cenários ilustrados em SVG por bioma, animação em 3 estágios de Pokébola/captura, barras de HP/XP suaves, efetividade de tipo, Shiny, equipe 6 + Box PC.
 3. **Fogo & Água:** **8 fases** (incluindo portais elementais, botões temporizados e plataformas móveis), física com *coyote time*/*jump buffering*, brilho dinâmico e ranking de 1–3 estrelas.
 4. **Minecraft 3D:** texturas procedurais `CanvasTexture`, **4 biomas**, névoa `THREE.FogExp2` sincronizada com dia/noite, partículas ao quebrar/colocar blocos, hotbar `1–9` e múltiplos slots salvos.
-5. **Sandbox Ragdoll:** 3 cenários temáticos, ondas de choque + screen shake, molas/turbinas, rastros e **Bullet Time `0.35x`**.
-6. **Portaria D.D.D.:** selo D.D.D. SVG, validades, anomalias sob a Lupa, comparação lado a lado de moradores e carimbos físicos animados.
+5. **Portaria D.D.D.:** selo D.D.D. SVG, validades, anomalias sob a Lupa, comparação lado a lado de moradores e carimbos físicos animados.
 7. **Xadrez:** 3 temas de tabuleiro (*Madeira Nobre, Mármore, Neon*), relógio opcional (*Blitz 5+0 / Rápido 10+0 / Livre*), notação algébrica e 3 níveis de IA.
 8. **Snake:** cobra articulada mirando a fruta, rastro luminoso, fruta dourada cronometrada e 3 modos (*Clássico, Sem Paredes, Progressivo*).
 9. **Dino Run:** paralaxe multicamada com ciclo dia/noite e estrelas, power-ups (*Escudo* e *Ímã*) e loja de skins.

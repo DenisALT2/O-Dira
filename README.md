@@ -8,7 +8,7 @@ Aplicação web **local-first com sincronização em nuvem (Firebase)** constru�
 2. **Literário** — Biblioteca (PDF/EPUB/TXT/MD com leitor anotável e sync em chunks no Firestore), Documentos & Livros (WordCraft estilo Notion/Obsidian com `/` e `[[wiki-links]]`), Worldbuilding (Atlas com Mapas Interativos, Cronologia e Locais), Personagens e Grafo Intermodular.
 3. **Músico** — Sequenciador de 16 passos (Swing, escalas musicais, exportação WAV), SoundCraft (edição de onda, fades, normalização, EQ), DAW Multipista, Banco de SFX Online, Spotify & YT Music, Álbuns em Vinil e Pastas de SFX.
 4. **Cinemático** — Estúdio FilmCraft (timeline magnética, lâmina, velocidade, legendas dinâmicas, exportação WebM) e Motion & VFX (keyframes com easing, alças no canvas, pilha de filtros e LUTs).
-5. **Casual** — Sala de Jogos com 14 jogos completos: Arkanyamon TCG, Pocket Routes (Kanto 151), Fogo & Água, Minecraft 3D, Sandbox Ragdoll, Portaria D.D.D., Xadrez, Snake, Dino Run, Jogo da Velha, Jogo da Memória, Tower Defense, FNAF UCN (+ Crie sua Pizzaria) e Campo Minado.
+5. **Casual** — Mundo Quimê com 12 estabelecimentos + Poké Sabor (Kanto 151): Arkanyamon TCG, SharkLava e BoyGirl, Portaria D.D.D., Xadrez, Lúcia A Cobra, Jurassir, Asilo, Alzheimer, PHP Extreme, Menção Honrosa, FNF Slá e Conto de Baixo.
 6. **Pontual** — Início (Hoje), Calendário (Mensal/Semanal/Agenda), Afazeres (Pomodoro + subtarefas) e Hub de Estudos (Horários, Professores, Materiais e Lousa infinita estilo Excalidraw).
 
 ## Executar Localmente

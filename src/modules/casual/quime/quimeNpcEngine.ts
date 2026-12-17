@@ -53,6 +53,7 @@ export interface TalkToNpcResult {
   npc: QuimeNpcRuntime;
   reply: string;
   source: 'gemma' | 'offline';
+  model?: string;
 }
 
 const NPC_MOVE_SPEED_TILES_PER_SEC = 1.65;
@@ -78,13 +79,13 @@ export const QUIME_NPCS: QuimeNpcConfig[] = [
       pantsColor: '#334155',
       accentColor: '#EF4444',
     },
-    homeX: 20,
+    homeX: 21,
     homeY: 16,
     waypoints: [
-      { x: 20, y: 16, label: 'Centro Poké' },
-      { x: 17, y: 17, label: 'Avenida Oeste' },
-      { x: 17, y: 25, label: 'Entrada do Bosque' },
-      { x: 9, y: 25, label: 'Trilha do Bosque' },
+      { x: 21, y: 16, label: 'Centro Poké' },
+      { x: 24, y: 16, label: 'Praça Central' },
+      { x: 25, y: 24, label: 'Saída Sul da Praça' },
+      { x: 11, y: 25, label: 'Entrada do Bosque' },
     ],
   },
   {
@@ -101,13 +102,13 @@ export const QUIME_NPCS: QuimeNpcConfig[] = [
       pantsColor: '#7E22CE',
       accentColor: '#EC4899',
     },
-    homeX: 20,
+    homeX: 22,
     homeY: 9,
     waypoints: [
-      { x: 20, y: 9, label: 'Pizzaria PHP Extreme' },
-      { x: 22, y: 9, label: 'Calçada Norte' },
-      { x: 22, y: 17, label: 'Praça Central' },
-      { x: 18, y: 17, label: 'Alameda da Praça' },
+      { x: 22, y: 9, label: 'Pizzaria PHP Extreme' },
+      { x: 25, y: 9, label: 'Alameda Norte' },
+      { x: 25, y: 15, label: 'Praça Central' },
+      { x: 21, y: 15, label: 'Centro Poké' },
     ],
   },
   {
@@ -115,7 +116,7 @@ export const QUIME_NPCS: QuimeNpcConfig[] = [
     name: 'Mestre Kaio',
     role: 'Estrategista de Xadrez & Arkanyamon',
     personality: 'Calmo, analítico, fala por metáforas táticas e admira jogadas criativas.',
-    nearbyGame: 'Clube de Xadrez & Guilda Arkanyamon',
+    nearbyGame: 'Pavilhão de Xadrez & Guilda Arkanyamon',
     avatar: {
       skinTone: '#D69E76',
       hairStyle: 'bob',
@@ -124,21 +125,21 @@ export const QUIME_NPCS: QuimeNpcConfig[] = [
       pantsColor: '#0F172A',
       accentColor: '#38BDF8',
     },
-    homeX: 6,
-    homeY: 17,
+    homeX: 7,
+    homeY: 16,
     waypoints: [
-      { x: 6, y: 17, label: 'Clube de Xadrez' },
-      { x: 6, y: 9, label: 'Guilda Arkanyamon' },
-      { x: 17, y: 9, label: 'Cruzamento Norte' },
-      { x: 17, y: 17, label: 'Praça Oeste' },
+      { x: 7, y: 16, label: 'Pavilhão de Xadrez' },
+      { x: 11, y: 16, label: 'Bairro Oeste' },
+      { x: 11, y: 9, label: 'Guilda Arkanyamon' },
+      { x: 18, y: 16, label: 'Entrada da Praça' },
     ],
   },
   {
     id: 'dj_mel',
     name: 'DJ Mel',
-    role: 'Musicista da FNF & Conto de Baixo',
+    role: 'Musicista do Clube FNF & Conto de Baixo',
     personality: 'Vibrante, rítmica, transforma qualquer conversa em groove e adora desafios musicais.',
-    nearbyGame: 'Palco FNF Slá & Ruínas Conto de Baixo',
+    nearbyGame: 'Clube FNF Slá & Ruínas Conto de Baixo',
     avatar: {
       skinTone: '#8D5524',
       hairStyle: 'long',
@@ -147,13 +148,13 @@ export const QUIME_NPCS: QuimeNpcConfig[] = [
       pantsColor: '#1E1B4B',
       accentColor: '#22D3EE',
     },
-    homeX: 34,
+    homeX: 36,
     homeY: 9,
     waypoints: [
-      { x: 34, y: 9, label: 'Palco FNF Slá' },
-      { x: 41, y: 9, label: 'Ruínas Conto de Baixo' },
-      { x: 30, y: 9, label: 'Avenida Leste' },
-      { x: 30, y: 17, label: 'Borda da Praça' },
+      { x: 36, y: 9, label: 'Clube FNF Slá' },
+      { x: 44, y: 9, label: 'Ruínas Conto de Baixo' },
+      { x: 34, y: 9, label: 'Avenida Leste' },
+      { x: 34, y: 16, label: 'Borda da Praça' },
     ],
   },
   {
@@ -170,36 +171,36 @@ export const QUIME_NPCS: QuimeNpcConfig[] = [
       pantsColor: '#1E293B',
       accentColor: '#14B8A6',
     },
-    homeX: 27,
+    homeX: 29,
     homeY: 9,
     waypoints: [
-      { x: 27, y: 9, label: 'Portaria Três Batidinhas' },
-      { x: 30, y: 9, label: 'Esquina da Portaria' },
-      { x: 30, y: 17, label: 'Ronda Leste da Praça' },
-      { x: 25, y: 17, label: 'Praça Central' },
+      { x: 29, y: 9, label: 'Portaria Três Batidinhas' },
+      { x: 26, y: 9, label: 'Esquina Norte' },
+      { x: 26, y: 15, label: 'Ronda da Praça' },
+      { x: 30, y: 16, label: 'Loja & Box' },
     ],
   },
   {
     id: 'luna_pixel',
     name: 'Luna Pixel',
-    role: 'Artista do Ateliê Gartic & Ragdoll',
-    personality: 'Sonhadora, expressiva, enxerga paletas de cores e física divertida em tudo pela cidade.',
-    nearbyGame: 'Ateliê Gartic IA & Lab Ragdoll',
+    role: 'Artista do Estúdio Visual',
+    personality: 'Sonhadora, expressiva, enxerga paletas de cores e pixel art em cada esquina da cidade.',
+    nearbyGame: 'Estúdio Visual & Galeria Alzheimer',
     avatar: {
       skinTone: '#F9D3B4',
       hairStyle: 'long',
       hairColor: '#6D28D9',
-      shirtColor: '#0284C7',
+      shirtColor: '#EC4899',
       pantsColor: '#1E1B4B',
-      accentColor: '#C084FC',
+      accentColor: '#F472B6',
     },
-    homeX: 34,
-    homeY: 25,
+    homeX: 26,
+    homeY: 16,
     waypoints: [
-      { x: 34, y: 25, label: 'Ateliê Gartic IA' },
-      { x: 41, y: 25, label: 'Lab Ragdoll' },
-      { x: 30, y: 25, label: 'Avenida Sul' },
-      { x: 26, y: 17, label: 'Praça Central' },
+      { x: 26, y: 16, label: 'Estúdio Visual' },
+      { x: 24, y: 20, label: 'Fonte da Praça' },
+      { x: 18, y: 17, label: 'Alameda Oeste' },
+      { x: 8, y: 24, label: 'Casa Alzheimer' },
     ],
   },
 ];
@@ -446,7 +447,9 @@ export async function talkToNpc(
   npc: QuimeNpcRuntime,
   playerName: string,
   playerMessage: string,
-  locationLabel: string
+  locationLabel: string,
+  dayPhase: 'manha' | 'tarde' | 'noite' = 'manha',
+  conversationHistory?: Array<{ role: 'user' | 'model'; text: string }>
 ): Promise<TalkToNpcResult> {
   const cleanMessage = playerMessage.trim() || 'Olá!';
 
@@ -459,6 +462,9 @@ export async function talkToNpc(
     longSummary: npc.longSummary,
     playerMessage: `${playerName} disse: ${cleanMessage}`,
     nearbyGame: npc.config.nearbyGame,
+    dayPhase,
+    priority: 'player',
+    conversationHistory,
   });
 
   const memoryLine = `${playerName} falou em ${locationLabel}: "${cleanMessage}" -> Respondi: "${dialogue.text}"`;
@@ -496,5 +502,6 @@ export async function talkToNpc(
     npc: updatedNpc,
     reply: dialogue.text,
     source: dialogue.source,
+    model: dialogue.model,
   };
 }

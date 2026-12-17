@@ -3,7 +3,6 @@ import { lazy, Suspense, useState } from 'react';
 import {
   ArrowLeft,
   Bomb,
-  Box,
   Camera,
   Compass,
   Crown,
@@ -14,7 +13,6 @@ import {
   Home,
   MessageCircle,
   Music,
-  PenLine,
   ScanEye,
   Sparkles,
   Trophy,
@@ -31,14 +29,6 @@ import { ModuleErrorBoundary } from '../../shared/components/ModuleErrorBoundary
 
 const QuimeWorldView = lazy(() =>
   import('./quime/QuimeWorldView').then((m) => ({ default: m.QuimeWorldView }))
-);
-const GarticGamePanel = lazy(() =>
-  import('./modes/games/GarticGame').then((m) => ({ default: m.GarticGamePanel }))
-);
-const RagdollPlaygroundGame = lazy(() =>
-  import('./modes/games/RagdollPlaygroundGame').then((m) => ({
-    default: m.RagdollPlaygroundGame,
-  }))
 );
 
 const ArkanyamonView = lazy(() =>
@@ -235,24 +225,6 @@ const GAME_LIST: CasualGameMeta[] = [
     icon: Heart,
     getRecordLabel: (d) => `${d.highScores.soulBattleWins || 0} vitórias`,
   },
-  {
-    id: 'gartic',
-    label: 'Gartic IA',
-    tier: 'arcade',
-    desc: 'Desenhe e desafie a IA ou amigos a adivinhar.',
-    accent: '#38BDF8',
-    icon: PenLine,
-    getRecordLabel: (d) => `${d.highScores.garticWins || 0} acertos`,
-  },
-  {
-    id: 'ragdoll',
-    label: 'Playground Ragdoll',
-    tier: 'arcade',
-    desc: 'Sandbox de física com bonecos, molas, bombas e avatares.',
-    accent: '#C084FC',
-    icon: Box,
-    getRecordLabel: (d) => `${d.highScores.ragdollBestInteractions || 0} ações`,
-  },
 ];
 
 export function CasualGamesView({
@@ -307,7 +279,7 @@ export function CasualGamesView({
           ) : (
             <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--cg-ink)] whitespace-nowrap shrink-0">
               <Home className="w-3.5 h-3.5 text-[#EC4899] shrink-0" />
-              <span className="tabular-nums">Mundo Quimê · 14 Estabelecimentos + Poké Sabor</span>
+              <span className="tabular-nums">Mundo Quimê · 12 Estabelecimentos + Poké Sabor</span>
             </div>
           )}
 
@@ -578,39 +550,6 @@ export function CasualGamesView({
                   }))
                 }
                 onNotify={onNotify}
-              />
-            )}
-            {activeGame === 'gartic' && (
-              <GarticGamePanel
-                wins={data.highScores.garticWins || 0}
-                onWin={() =>
-                  onUpdateCasual((prev) => ({
-                    ...prev,
-                    highScores: {
-                      ...prev.highScores,
-                      garticWins: (prev.highScores.garticWins || 0) + 1,
-                    },
-                  }))
-                }
-                onInviteFriend={onInviteFriend ? () => onInviteFriend('gartic') : undefined}
-                onNotify={onNotify}
-              />
-            )}
-            {activeGame === 'ragdoll' && (
-              <RagdollPlaygroundGame
-                bestInteractions={data.highScores.ragdollBestInteractions || 0}
-                onRecordInteractions={(count) =>
-                  onUpdateCasual((prev) => ({
-                    ...prev,
-                    highScores: {
-                      ...prev.highScores,
-                      ragdollBestInteractions: Math.max(
-                        prev.highScores.ragdollBestInteractions || 0,
-                        count
-                      ),
-                    },
-                  }))
-                }
               />
             )}
                 </Suspense>

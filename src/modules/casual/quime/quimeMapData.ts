@@ -1,28 +1,35 @@
 import type { CasualGameId } from '../../../core/types/vault';
 
-export const QUIME_MAP_WIDTH = 48;
-export const QUIME_MAP_HEIGHT = 36;
-export const QUIME_TILE_SIZE = 32;
+export const QUIME_MAP_WIDTH = 52;
+export const QUIME_MAP_HEIGHT = 40;
+export const QUIME_TILE_SIZE = 16;
 
 export type QuimeTileKind =
   | 'grass'
-  | 'path'
+  | 'dirt_path'
+  | 'stone_path'
   | 'plaza'
   | 'water'
+  | 'bridge'
   | 'tall_grass'
   | 'tall_grass_coast'
   | 'tall_grass_volcano'
-  | 'tree'
+  | 'plateau_dirt'
+  | 'stairs'
+  | 'tree_oak'
+  | 'tree_pine'
+  | 'tree_cherry'
+  | 'tree_autumn'
+  | 'tree_palm'
+  | 'bush'
   | 'wall'
   | 'roof'
   | 'door'
-  | 'flower'
-  | 'heal_pad'
-  | 'mart_pad'
-  | 'studio_pad';
+  | 'flower';
 
 export interface QuimeBuildingDef {
   id: CasualGameId;
+  styleKey: CasualGameId;
   name: string;
   shortLabel: string;
   category: 'destaque' | 'arcade' | 'estrategia' | 'criativo';
@@ -44,10 +51,38 @@ export interface QuimeBuildingDef {
 export interface QuimeServiceSpot {
   id: 'poke_center' | 'poke_mart' | 'avatar_studio';
   label: string;
-  x: number;
+  x: number; // interact/return tile in front of door
   y: number;
+  bx: number;
+  by: number;
+  bw: number;
+  bh: number;
+  doorX: number;
+  doorY: number;
   accentColor: string;
   description: string;
+}
+
+export type QuimePropKind =
+  | 'fountain'
+  | 'bench'
+  | 'lamp'
+  | 'fence_h'
+  | 'signpost'
+  | 'crate'
+  | 'moss_rock'
+  | 'log'
+  | 'lily_pad'
+  | 'autumn_lantern';
+
+export interface QuimePropDef {
+  id: string;
+  kind: QuimePropKind;
+  x: number;
+  y: number;
+  solid?: boolean;
+  lightRadius?: number;
+  label?: string;
 }
 
 export interface QuimeWildZone {
@@ -84,100 +119,105 @@ export interface QuimeGroundItem {
 }
 
 /**
- * All 14 non-Pokémon Casual games mapped as physical buildings with doors in Quimê.
- * `pocket_monsters` (Poké Sabor) is embedded directly in the overworld (tall grass, trainers, center, items).
+ * All 12 non-Pokémon Casual games mapped as unique themed buildings in Quimê.
+ * `pocket_monsters` (Poké Sabor) is embedded directly in the overworld.
  */
 export const QUIME_BUILDINGS: QuimeBuildingDef[] = [
   {
     id: 'arkanyamon',
+    styleKey: 'arkanyamon',
     name: 'Guilda Arkanyamon',
     shortLabel: 'Arkanyamon',
     category: 'destaque',
-    x: 4,
+    x: 5,
     y: 4,
-    w: 5,
+    w: 6,
     h: 4,
-    doorX: 6,
+    doorX: 8,
     doorY: 7,
-    returnX: 6,
+    returnX: 8,
     returnY: 8,
-    roofColor: '#BE185D',
+    roofColor: '#9F1239',
     wallColor: '#3B1D36',
-    accentColor: '#EC4899',
+    accentColor: '#F43F5E',
     badgeText: 'TCG',
-    description: 'Coleção por franquias, baralhos e Arena 2P / Bot.',
+    description: 'Arena & Coliseu de cartas com estandartes carmesim.',
   },
   {
     id: 'fogo_agua',
+    styleKey: 'fogo_agua',
     name: 'Templo SharkLava & BoyGirl',
     shortLabel: 'SharkLava',
     category: 'destaque',
-    x: 11,
+    x: 13,
     y: 4,
     w: 5,
     h: 4,
-    doorX: 13,
+    doorX: 15,
     doorY: 7,
-    returnX: 13,
+    returnX: 15,
     returnY: 8,
     roofColor: '#C2410C',
     wallColor: '#292524',
-    accentColor: '#F97316',
+    accentColor: '#38BDF8',
     badgeText: 'COOP',
     description: '5 fases elementais no templo + fase aleatória.',
   },
   {
     id: 'fnaf1',
+    styleKey: 'fnaf1',
     name: 'Pizzaria PHP Extreme',
     shortLabel: 'PHP Extreme',
     category: 'destaque',
-    x: 18,
+    x: 20,
     y: 4,
     w: 5,
     h: 4,
-    doorX: 20,
+    doorX: 22,
     doorY: 7,
-    returnX: 20,
+    returnX: 22,
     returnY: 8,
-    roofColor: '#7E22CE',
+    roofColor: '#6B21A8',
     wallColor: '#1E1B2E',
-    accentColor: '#A855F7',
+    accentColor: '#C084FC',
     badgeText: '6AM',
     description: '12 animatrônicos (IA 0–20) + Crie sua Pizzaria.',
   },
   {
     id: 'vizinho',
+    styleKey: 'vizinho',
     name: 'Portaria Três Batidinhas',
     shortLabel: '3 Batidinhas',
     category: 'estrategia',
-    x: 25,
+    x: 27,
     y: 4,
     w: 5,
     h: 4,
-    doorX: 27,
+    doorX: 29,
     doorY: 7,
-    returnX: 27,
+    returnX: 29,
     returnY: 8,
     roofColor: '#0F766E',
     wallColor: '#1E293B',
-    accentColor: '#14B8A6',
+    accentColor: '#2DD4BF',
     badgeText: 'D.D.D',
     description: 'Inspeção de documentos para detectar doppelgängers.',
   },
   {
     id: 'fnf',
-    name: 'Palco FNF Slá',
+    styleKey: 'fnf',
+    name: 'Clube FNF Slá',
     shortLabel: 'FNF Slá',
     category: 'arcade',
-    x: 32,
+    x: 34,
     y: 4,
     w: 5,
     h: 4,
-    doorX: 34,
+    doorX: 36,
     doorY: 7,
-    returnX: 34,
+    returnX: 36,
     returnY: 8,
-    roofColor: '#DB2777',
+    roofColor: '#BE185D',
     wallColor: '#1F1630',
     accentColor: '#F472B6',
     badgeText: 'RITMO',
@@ -185,75 +225,79 @@ export const QUIME_BUILDINGS: QuimeBuildingDef[] = [
   },
   {
     id: 'soul_battle',
+    styleKey: 'soul_battle',
     name: 'Ruínas Conto de Baixo',
     shortLabel: 'Conto Baixo',
     category: 'arcade',
-    x: 39,
+    x: 41,
     y: 4,
-    w: 5,
+    w: 6,
     h: 4,
-    doorX: 41,
+    doorX: 44,
     doorY: 7,
-    returnX: 41,
+    returnX: 44,
     returnY: 8,
     roofColor: '#991B1B',
-    wallColor: '#18181B',
-    accentColor: '#EF4444',
+    wallColor: '#2A1A1F',
+    accentColor: '#FACC15',
     badgeText: 'ALMA',
     description: 'Turnos + bullet-hell com Lutar, Agir (IA), Item e Poupar.',
   },
   {
     id: 'xadrez',
-    name: 'Clube de Xadrez',
+    styleKey: 'xadrez',
+    name: 'Pavilhão de Xadrez',
     shortLabel: 'Xadrez',
     category: 'estrategia',
-    x: 4,
+    x: 5,
     y: 12,
     w: 5,
     h: 4,
-    doorX: 6,
+    doorX: 7,
     doorY: 15,
-    returnX: 6,
+    returnX: 7,
     returnY: 16,
-    roofColor: '#334155',
-    wallColor: '#1E293B',
+    roofColor: '#475569',
+    wallColor: '#E2E8F0',
     accentColor: '#94A3B8',
     badgeText: 'REI',
     description: 'Partida clássica completa com notação algébrica.',
   },
   {
     id: 'velha',
-    name: 'Varanda do Asilo',
+    styleKey: 'velha',
+    name: 'Chalé do Asilo',
     shortLabel: 'Asilo (Velha)',
     category: 'estrategia',
-    x: 11,
-    y: 12,
+    x: 12,
+    y: 13,
     w: 5,
     h: 4,
-    doorX: 13,
-    doorY: 15,
-    returnX: 13,
-    returnY: 16,
+    doorX: 14,
+    doorY: 16,
+    returnX: 14,
+    returnY: 17,
     roofColor: '#0369A1',
-    wallColor: '#172554',
+    wallColor: '#E0F2FE',
     accentColor: '#38BDF8',
     badgeText: 'X/O',
     description: 'Jogo da velha clássico e Modo Infinito (Bolt).',
   },
   {
     id: 'memoria',
-    name: 'Galeria Alzheimer',
+    styleKey: 'memoria',
+    name: 'Casa Alzheimer',
     shortLabel: 'Alzheimer',
     category: 'estrategia',
-    x: 4,
+    x: 6,
     y: 20,
     w: 5,
     h: 4,
-    doorX: 6,
+    doorX: 8,
     doorY: 23,
-    returnX: 6,
+    returnX: 8,
     returnY: 24,
-    roofColor: '#4F46E5',
+    roofColor: '#4338CA',
     wallColor: '#1E1B4B',
     accentColor: '#818CF8',
     badgeText: 'PAR',
@@ -261,16 +305,17 @@ export const QUIME_BUILDINGS: QuimeBuildingDef[] = [
   },
   {
     id: 'campo_minado',
-    name: 'Bunker Menção Honrosa',
+    styleKey: 'campo_minado',
+    name: 'Oficina Menção Honrosa',
     shortLabel: 'Minado',
     category: 'estrategia',
-    x: 11,
+    x: 13,
     y: 20,
     w: 5,
     h: 4,
-    doorX: 13,
+    doorX: 15,
     doorY: 23,
-    returnX: 13,
+    returnX: 15,
     returnY: 24,
     roofColor: '#B45309',
     wallColor: '#292524',
@@ -280,79 +325,43 @@ export const QUIME_BUILDINGS: QuimeBuildingDef[] = [
   },
   {
     id: 'snake',
-    name: 'Toca da Lúcia',
+    styleKey: 'snake',
+    name: 'Arcade Lúcia Cobra',
     shortLabel: 'Lúcia Cobra',
     category: 'arcade',
-    x: 32,
-    y: 12,
+    x: 35,
+    y: 13,
     w: 5,
     h: 4,
-    doorX: 34,
-    doorY: 15,
-    returnX: 34,
-    returnY: 16,
+    doorX: 37,
+    doorY: 16,
+    returnX: 37,
+    returnY: 17,
     roofColor: '#15803D',
     wallColor: '#14532D',
-    accentColor: '#22C55E',
+    accentColor: '#4ADE80',
     badgeText: '60FPS',
     description: 'Arcade retrô 60 FPS com maçãs douradas e 3 modos.',
   },
   {
     id: 'dino',
-    name: 'Deserto Jurassir',
+    styleKey: 'dino',
+    name: 'Museu Jurassir',
     shortLabel: 'Jurassir',
     category: 'arcade',
-    x: 39,
+    x: 42,
     y: 12,
     w: 5,
     h: 4,
-    doorX: 41,
+    doorX: 44,
     doorY: 15,
-    returnX: 41,
+    returnX: 44,
     returnY: 16,
     roofColor: '#A16207',
-    wallColor: '#292524',
+    wallColor: '#FEF3C7',
     accentColor: '#FACC15',
     badgeText: 'RUN',
     description: 'Corrida infinita com pulo duplo e skins.',
-  },
-  {
-    id: 'gartic',
-    name: 'Ateliê Gartic IA',
-    shortLabel: 'Gartic IA',
-    category: 'criativo',
-    x: 32,
-    y: 20,
-    w: 5,
-    h: 4,
-    doorX: 34,
-    doorY: 23,
-    returnX: 34,
-    returnY: 24,
-    roofColor: '#0284C7',
-    wallColor: '#0F172A',
-    accentColor: '#38BDF8',
-    badgeText: 'ARTE',
-    description: 'Desenhe e desafie a IA ou amigos a adivinhar.',
-  },
-  {
-    id: 'ragdoll',
-    name: 'Lab Ragdoll',
-    shortLabel: 'Ragdoll',
-    category: 'criativo',
-    x: 39,
-    y: 20,
-    w: 5,
-    h: 4,
-    doorX: 41,
-    doorY: 23,
-    returnX: 41,
-    returnY: 24,
-    roofColor: '#6D28D9',
-    wallColor: '#1E1B4B',
-    accentColor: '#C084FC',
-    badgeText: 'FÍSICA',
-    description: 'Playground de física com bonecos, molas e bombas.',
   },
 ];
 
@@ -360,33 +369,89 @@ export const QUIME_SERVICE_SPOTS: QuimeServiceSpot[] = [
   {
     id: 'poke_center',
     label: 'Centro Poké',
-    x: 20,
+    x: 21,
     y: 15,
+    bx: 19,
+    by: 11,
+    bw: 4,
+    bh: 4,
+    doorX: 21,
+    doorY: 14,
     accentColor: '#EF4444',
     description: 'Cura 100% da equipe, status e PP gratuitamente.',
   },
   {
     id: 'avatar_studio',
     label: 'Estúdio Visual',
-    x: 24,
+    x: 26,
     y: 15,
+    bx: 24,
+    by: 11,
+    bw: 4,
+    bh: 4,
+    doorX: 26,
+    doorY: 14,
     accentColor: '#EC4899',
     description: 'Personalize cabelo, pele, roupas e nome do avatar.',
   },
   {
     id: 'poke_mart',
     label: 'Loja & Box',
-    x: 28,
+    x: 31,
     y: 15,
+    bx: 29,
+    by: 11,
+    bw: 4,
+    bh: 4,
+    doorX: 31,
+    doorY: 14,
     accentColor: '#38BDF8',
     description: 'Compre Poké Bolas, poções e gerencie equipe/Box.',
   },
 ];
 
+export const QUIME_PROPS: QuimePropDef[] = [
+  { id: 'fountain_center', kind: 'fountain', x: 25, y: 17, solid: true, label: 'Fonte de Quimê' },
+  // Plaza benches & lamps
+  { id: 'bench_p1', kind: 'bench', x: 22, y: 17, solid: true },
+  { id: 'bench_p2', kind: 'bench', x: 29, y: 17, solid: true },
+  { id: 'bench_p3', kind: 'bench', x: 22, y: 20, solid: true },
+  { id: 'bench_p4', kind: 'bench', x: 29, y: 20, solid: true },
+  { id: 'lamp_p1', kind: 'lamp', x: 19, y: 15, solid: true, lightRadius: 4.5 },
+  { id: 'lamp_p2', kind: 'lamp', x: 33, y: 15, solid: true, lightRadius: 4.5 },
+  { id: 'lamp_p3', kind: 'lamp', x: 19, y: 22, solid: true, lightRadius: 4.5 },
+  { id: 'lamp_p4', kind: 'lamp', x: 33, y: 22, solid: true, lightRadius: 4.5 },
+  // Neighborhood street lamps
+  { id: 'lamp_nw', kind: 'lamp', x: 11, y: 8, solid: true, lightRadius: 4.2 },
+  { id: 'lamp_n', kind: 'lamp', x: 25, y: 8, solid: true, lightRadius: 4.2 },
+  { id: 'lamp_ne', kind: 'lamp', x: 39, y: 8, solid: true, lightRadius: 4.2 },
+  { id: 'lamp_sw', kind: 'lamp', x: 11, y: 18, solid: true, lightRadius: 4.2 },
+  { id: 'lamp_se', kind: 'lamp', x: 40, y: 18, solid: true, lightRadius: 4.2 },
+  // Signposts & fences
+  { id: 'sign_plaza_s', kind: 'signpost', x: 24, y: 23, solid: true, label: 'Sul: Zonas Selvagens' },
+  { id: 'sign_west', kind: 'signpost', x: 18, y: 16, solid: true, label: 'Oeste: Estratégia' },
+  { id: 'sign_east', kind: 'signpost', x: 34, y: 16, solid: true, label: 'Leste: Arcades' },
+  { id: 'fence_velha_1', kind: 'fence_h', x: 12, y: 17, solid: true },
+  { id: 'fence_velha_2', kind: 'fence_h', x: 16, y: 17, solid: true },
+  { id: 'crate_mart_1', kind: 'crate', x: 33, y: 13, solid: true },
+  // Bosque Esmeralda props
+  { id: 'log_bosque_1', kind: 'log', x: 7, y: 29, solid: true },
+  { id: 'rock_bosque_1', kind: 'moss_rock', x: 14, y: 28, solid: true },
+  { id: 'rock_bosque_2', kind: 'moss_rock', x: 6, y: 34, solid: true },
+  // Lagoa Safira lily pads
+  { id: 'lily_1', kind: 'lily_pad', x: 21, y: 31, solid: false },
+  { id: 'lily_2', kind: 'lily_pad', x: 29, y: 32, solid: false },
+  { id: 'lily_3', kind: 'lily_pad', x: 24, y: 34, solid: false },
+  // Cânion Rubi autumn lanterns
+  { id: 'lantern_r1', kind: 'autumn_lantern', x: 36, y: 27, solid: true, lightRadius: 4.5 },
+  { id: 'lantern_r2', kind: 'autumn_lantern', x: 42, y: 30, solid: true, lightRadius: 4.5 },
+  { id: 'lantern_r3', kind: 'autumn_lantern', x: 45, y: 34, solid: true, lightRadius: 4.5 },
+];
+
 export const QUIME_WILD_ZONES: QuimeWildZone[] = [
   {
     id: 'bosque_inicial',
-    name: 'Bosque de Quimê',
+    name: 'Bosque Esmeralda',
     biomeTile: 'tall_grass',
     minLv: 3,
     maxLv: 7,
@@ -402,7 +467,7 @@ export const QUIME_WILD_ZONES: QuimeWildZone[] = [
   },
   {
     id: 'margem_azul',
-    name: 'Margem Azul',
+    name: 'Lagoa Safira',
     biomeTile: 'tall_grass_coast',
     minLv: 9,
     maxLv: 15,
@@ -418,7 +483,7 @@ export const QUIME_WILD_ZONES: QuimeWildZone[] = [
   },
   {
     id: 'cratera_carmesim',
-    name: 'Cratera Carmesim',
+    name: 'Cânion Rubi',
     biomeTile: 'tall_grass_volcano',
     minLv: 16,
     maxLv: 25,
@@ -442,13 +507,13 @@ export const QUIME_TRAINERS: QuimeTrainerDef[] = [
     name: 'Brock',
     title: 'Líder Rocha',
     x: 11,
-    y: 28,
+    y: 30,
     facing: 'right',
     shirtColor: '#D97706',
     hairColor: '#292524',
     badgeName: 'Insígnia Rocha',
     rewardCoins: 280,
-    intro: 'Brock: "Minhas rochas de Quimê são indestrutíveis! Vamos batalhar!"',
+    intro: 'Brock: "As rochas do Bosque Esmeralda são indestrutíveis! Vamos batalhar!"',
     party: [
       { speciesId: 'geodude', level: 8 },
       { speciesId: 'onix', level: 10 },
@@ -458,14 +523,14 @@ export const QUIME_TRAINERS: QuimeTrainerDef[] = [
     id: 'trainer_misty',
     name: 'Misty',
     title: 'Líder Cascata',
-    x: 24,
-    y: 27,
+    x: 26,
+    y: 28,
     facing: 'down',
     shirtColor: '#FACC15',
     hairColor: '#EA580C',
     badgeName: 'Insígnia Cascata',
     rewardCoins: 360,
-    intro: 'Misty: "A maré da Margem Azul está a meu favor. Prepare-se!"',
+    intro: 'Misty: "A maré da Lagoa Safira está a meu favor. Prepare-se!"',
     party: [
       { speciesId: 'staryu', level: 12 },
       { speciesId: 'starmie', level: 15 },
@@ -475,8 +540,8 @@ export const QUIME_TRAINERS: QuimeTrainerDef[] = [
     id: 'trainer_sabrina',
     name: 'Sabrina',
     title: 'Mestra Psíquica',
-    x: 36,
-    y: 27,
+    x: 38,
+    y: 29,
     facing: 'left',
     shirtColor: '#DB2777',
     hairColor: '#1E293B',
@@ -492,8 +557,8 @@ export const QUIME_TRAINERS: QuimeTrainerDef[] = [
     id: 'trainer_campeao',
     name: 'Red',
     title: 'Lenda de Kanto',
-    x: 41,
-    y: 31,
+    x: 44,
+    y: 33,
     facing: 'left',
     shirtColor: '#DC2626',
     hairColor: '#0F172A',
@@ -510,105 +575,222 @@ export const QUIME_TRAINERS: QuimeTrainerDef[] = [
 
 export const QUIME_GROUND_ITEMS: QuimeGroundItem[] = [
   { id: 'item_bosque_1', x: 5, y: 31, item: 'pokeball', qty: 3, label: '3x Poké Bola' },
-  { id: 'item_bosque_2', x: 14, y: 32, item: 'potion', qty: 2, label: '2x Poção' },
-  { id: 'item_coast_1', x: 22, y: 32, item: 'superball', qty: 2, label: '2x Great Ball' },
-  { id: 'item_coast_2', x: 28, y: 29, item: 'antidote', qty: 2, label: '2x Antídoto' },
-  { id: 'item_volcano_1', x: 35, y: 33, item: 'ultraball', qty: 2, label: '2x Ultra Ball' },
-  { id: 'item_volcano_2', x: 44, y: 28, item: 'super_potion', qty: 2, label: '2x Super Poção' },
+  { id: 'item_bosque_2', x: 15, y: 34, item: 'potion', qty: 2, label: '2x Poção' },
+  { id: 'item_coast_1', x: 26, y: 32, item: 'superball', qty: 2, label: '2x Great Ball' },
+  { id: 'item_coast_2', x: 31, y: 29, item: 'antidote', qty: 2, label: '2x Antídoto' },
+  { id: 'item_volcano_1', x: 37, y: 35, item: 'ultraball', qty: 2, label: '2x Ultra Ball' },
+  { id: 'item_volcano_2', x: 46, y: 29, item: 'super_potion', qty: 2, label: '2x Super Poção' },
 ];
 
-export const QUIME_SPAWN = { x: 24, y: 18 };
+export const QUIME_SPAWN = { x: 26, y: 20 };
+
+function pickForestTree(x: number, y: number): QuimeTileKind {
+  const hash = (x * 37 + y * 17) % 10;
+  if (hash < 4) return 'tree_oak';
+  if (hash < 7) return 'tree_pine';
+  if (hash < 9) return 'tree_cherry';
+  return 'bush';
+}
+
+function carvePath(
+  grid: QuimeTileKind[][],
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  kind: QuimeTileKind,
+  width = 2
+): void {
+  const minX = Math.min(x0, x1);
+  const maxX = Math.max(x0, x1);
+  const minY = Math.min(y0, y1);
+  const maxY = Math.max(y0, y1);
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      for (let w = 0; w < width; w++) {
+        const ty = y + (x0 === x1 ? 0 : w);
+        const tx = x + (y0 === y1 ? 0 : w);
+        if (grid[ty]?.[tx]) grid[ty][tx] = kind;
+      }
+    }
+  }
+}
 
 function buildQuimeGrid(): QuimeTileKind[][] {
   const grid: QuimeTileKind[][] = Array.from({ length: QUIME_MAP_HEIGHT }, () =>
     Array.from({ length: QUIME_MAP_WIDTH }, () => 'grass' as QuimeTileKind)
   );
 
-  // Outer tree border
-  for (let x = 0; x < QUIME_MAP_WIDTH; x++) {
-    grid[0][x] = 'tree';
-    grid[1][x] = 'tree';
-    grid[QUIME_MAP_HEIGHT - 1][x] = 'tree';
-  }
+  // 1) Organic layered forest border (irregular depth 2..3)
   for (let y = 0; y < QUIME_MAP_HEIGHT; y++) {
-    grid[y][0] = 'tree';
-    grid[y][QUIME_MAP_WIDTH - 1] = 'tree';
+    for (let x = 0; x < QUIME_MAP_WIDTH; x++) {
+      const waveTop = 2 + ((x * 7) % 3 === 0 ? 1 : 0);
+      const waveBot = QUIME_MAP_HEIGHT - 2 - ((x * 5) % 2);
+      const waveLeft = 2 + ((y * 3) % 2);
+      const waveRight = QUIME_MAP_WIDTH - 2 - ((y * 11) % 2);
+      if (x < waveLeft || x >= waveRight || y < waveTop || y >= waveBot) {
+        grid[y][x] = pickForestTree(x, y);
+      }
+    }
   }
 
-  // Main avenues (horizontal & vertical paths)
-  for (let x = 3; x <= 44; x++) {
-    grid[9][x] = 'path';
-    grid[17][x] = 'path';
-    grid[25][x] = 'path';
-  }
-  for (let y = 8; y <= 26; y++) {
-    grid[y][17] = 'path';
-    grid[y][30] = 'path';
+  // Scattered decorative trees inside city edges
+  const cityTrees: Array<[number, number, QuimeTileKind]> = [
+    [3, 9, 'tree_cherry'], [18, 9, 'tree_cherry'], [33, 9, 'tree_cherry'],
+    [48, 9, 'tree_oak'], [3, 18, 'tree_oak'], [18, 23, 'tree_pine'],
+    [34, 23, 'tree_pine'], [48, 19, 'tree_palm'], [47, 15, 'tree_palm'],
+    [40, 14, 'tree_palm'], [11, 11, 'bush'], [18, 12, 'bush'], [34, 12, 'bush'],
+  ];
+  for (const [tx, ty, kind] of cityTrees) {
+    if (grid[ty]?.[tx]) grid[ty][tx] = kind;
   }
 
-  // Central Plaza (x: 18..29, y: 13..22)
-  for (let y = 13; y <= 22; y++) {
-    for (let x = 18; x <= 29; x++) {
+  // 2) Winding stone & dirt neighborhood avenues
+  // North avenue (y: 8..9)
+  carvePath(grid, 6, 8, 45, 8, 'stone_path', 2);
+  // Central connector north -> plaza
+  carvePath(grid, 25, 8, 25, 14, 'stone_path', 2);
+  // West neighborhood loop
+  carvePath(grid, 7, 16, 18, 16, 'stone_path', 2);
+  carvePath(grid, 11, 8, 11, 24, 'dirt_path', 2);
+  carvePath(grid, 7, 24, 18, 24, 'dirt_path', 2);
+  // East neighborhood loop
+  carvePath(grid, 34, 16, 45, 16, 'stone_path', 2);
+  carvePath(grid, 33, 8, 33, 24, 'dirt_path', 2);
+  carvePath(grid, 34, 21, 45, 21, 'dirt_path', 2);
+  // South avenue connecting plaza to the 3 wild zones (y: 23..25)
+  carvePath(grid, 25, 22, 25, 26, 'stone_path', 2);
+  carvePath(grid, 9, 25, 42, 25, 'dirt_path', 1);
+
+  // 3) Central Plaza (x: 19..33, y: 14..22)
+  for (let y = 14; y <= 22; y++) {
+    for (let x = 19; x <= 33; x++) {
       grid[y][x] = 'plaza';
     }
   }
-  // Fountain in plaza center
-  for (let y = 19; y <= 20; y++) {
-    for (let x = 23; x <= 24; x++) {
+  // Fountain basin at plaza center (25..26, 17..18)
+  for (let y = 17; y <= 18; y++) {
+    for (let x = 25; x <= 26; x++) {
       grid[y][x] = 'water';
     }
   }
 
-  // Service pads in Plaza
-  grid[15][20] = 'heal_pad';
-  grid[15][24] = 'studio_pad';
-  grid[15][28] = 'mart_pad';
-
-  // Decorative flower beds near plaza & avenues
-  const flowerCoords: Array<[number, number]> = [
-    [19, 14], [21, 14], [23, 14], [25, 14], [27, 14], [29, 14],
-    [19, 21], [28, 21], [9, 10], [22, 10], [36, 10],
+  // Flower beds around plaza & cottages
+  const flowers: Array<[number, number]> = [
+    [19, 14], [23, 14], [28, 14], [33, 14],
+    [20, 21], [21, 21], [31, 21], [32, 21],
+    [13, 17], [15, 17], [36, 17], [43, 16],
+    [9, 10], [21, 10], [31, 10], [43, 10],
   ];
-  for (const [fx, fy] of flowerCoords) {
+  for (const [fx, fy] of flowers) {
     if (grid[fy]?.[fx]) grid[fy][fx] = 'flower';
   }
 
-  // Wild Tall Grass Zones (south region y: 27..33)
-  // 1) Bosque Inicial (x: 3..15, y: 27..33)
-  for (let y = 27; y <= 33; y++) {
-    for (let x = 3; x <= 15; x++) {
-      if ((x === 11 && y === 28) || (x === 5 && y === 31) || (x === 14 && y === 32)) continue;
-      if (x === 9 || y === 30) continue; // walkable clearing
-      grid[y][x] = 'tall_grass';
+  // 4) Organic Wild Zone 1: Bosque Esmeralda (south-west)
+  for (let y = 26; y <= 36; y++) {
+    for (let x = 4; x <= 17; x++) {
+      const dist = Math.hypot((x - 10.5) / 6.8, (y - 31) / 5.2);
+      if (dist <= 1.05) {
+        grid[y][x] = 'tall_grass';
+      }
     }
   }
+  // Winding dirt trail through Bosque Esmeralda
+  const bosqueTrail: Array<[number, number]> = [
+    [10, 26], [10, 27], [11, 27], [11, 28], [12, 28], [12, 29],
+    [11, 30], [10, 30], [9, 30], [9, 31], [8, 31], [7, 31], [6, 31], [5, 31],
+    [10, 31], [10, 32], [11, 32], [12, 32], [13, 33], [14, 33], [15, 34],
+  ];
+  for (const [tx, ty] of bosqueTrail) {
+    grid[ty][tx] = 'dirt_path';
+  }
+  grid[28][8] = 'tree_oak';
+  grid[33][6] = 'tree_pine';
+  grid[34][12] = 'tree_oak';
 
-  // 2) Margem Azul (x: 18..29, y: 27..33) + pond
-  for (let y = 27; y <= 33; y++) {
-    for (let x = 18; x <= 29; x++) {
-      if (x >= 20 && x <= 22 && y >= 29 && y <= 30) {
-        grid[y][x] = 'water';
-      } else if (y === 27 || x === 24) {
-        grid[y][x] = 'path';
-      } else {
+  // 5) Organic Wild Zone 2: Lagoa Safira (south-center)
+  for (let y = 26; y <= 36; y++) {
+    for (let x = 19; x <= 33; x++) {
+      const outer = Math.hypot((x - 26) / 7.2, (y - 31) / 5.2);
+      if (outer <= 1.05) {
         grid[y][x] = 'tall_grass_coast';
       }
-    }
-  }
-
-  // 3) Cratera Carmesim (x: 32..45, y: 27..33)
-  for (let y = 27; y <= 33; y++) {
-    for (let x = 32; x <= 45; x++) {
-      if ((x === 36 && y === 27) || (x === 41 && y === 31)) continue;
-      if (x === 38 || y === 30) {
-        grid[y][x] = 'path';
-      } else {
-        grid[y][x] = 'tall_grass_volcano';
+      const lake = Math.hypot((x - 26) / 4.8, (y - 31.5) / 3.4);
+      if (lake <= 1.0) {
+        grid[y][x] = 'water';
       }
     }
   }
+  // Central islet in Lagoa Safira + wooden bridge/pier
+  for (let y = 31; y <= 32; y++) {
+    for (let x = 25; x <= 27; x++) {
+      grid[y][x] = 'dirt_path';
+    }
+  }
+  for (let y = 26; y <= 30; y++) {
+    grid[y][26] = y >= 29 ? 'bridge' : 'dirt_path';
+  }
+  grid[31][24] = 'bridge';
+  grid[31][23] = 'bridge';
+  grid[31][28] = 'bridge';
+  grid[31][29] = 'bridge';
+  grid[29][31] = 'dirt_path';
 
-  // Stamp all 14 buildings onto the tilemap
+  // 6) Organic Wild Zone 3: Cânion Rubi / Trilha de Outono (south-east)
+  for (let y = 26; y <= 36; y++) {
+    for (let x = 35; x <= 47; x++) {
+      const dist = Math.hypot((x - 41) / 6.2, (y - 31) / 5.2);
+      if (dist <= 1.05) {
+        grid[y][x] = y >= 31 ? 'plateau_dirt' : 'tall_grass_volcano';
+      }
+    }
+  }
+  // Ruby tall-grass patches on plateau
+  const rubyPatches: Array<[number, number]> = [
+    [36, 32], [37, 32], [38, 32], [36, 33], [37, 33], [37, 34], [38, 34],
+    [40, 33], [41, 33], [42, 34], [43, 34], [45, 31], [46, 31], [46, 32],
+  ];
+  for (const [rx, ry] of rubyPatches) {
+    grid[ry][rx] = 'tall_grass_volcano';
+  }
+  // Stone stairs & trail
+  grid[26][39] = 'dirt_path';
+  grid[27][39] = 'dirt_path';
+  grid[28][39] = 'stairs';
+  grid[29][39] = 'stairs';
+  grid[29][38] = 'plateau_dirt';
+  grid[30][39] = 'plateau_dirt';
+  grid[31][40] = 'plateau_dirt';
+  grid[32][41] = 'plateau_dirt';
+  grid[32][42] = 'stairs';
+  grid[33][43] = 'plateau_dirt';
+  grid[33][44] = 'plateau_dirt';
+  grid[29][46] = 'plateau_dirt';
+  grid[35][37] = 'plateau_dirt';
+  // Autumn trees
+  grid[27][44] = 'tree_autumn';
+  grid[34][46] = 'tree_autumn';
+  grid[35][35] = 'tree_autumn';
+
+  // 7) Stamp 3 Plaza Service Buildings
+  for (const s of QUIME_SERVICE_SPOTS) {
+    for (let dy = 0; dy < s.bh; dy++) {
+      for (let dx = 0; dx < s.bw; dx++) {
+        const tx = s.bx + dx;
+        const ty = s.by + dy;
+        if (tx === s.doorX && ty === s.doorY) {
+          grid[ty][tx] = 'door';
+        } else if (dy < 2) {
+          grid[ty][tx] = 'roof';
+        } else {
+          grid[ty][tx] = 'wall';
+        }
+      }
+    }
+    if (grid[s.y]?.[s.x]) grid[s.y][s.x] = 'plaza';
+  }
+
+  // 8) Stamp all 12 Game Buildings
   for (const b of QUIME_BUILDINGS) {
     for (let dy = 0; dy < b.h; dy++) {
       for (let dx = 0; dx < b.w; dx++) {
@@ -623,9 +805,8 @@ function buildQuimeGrid(): QuimeTileKind[][] {
         }
       }
     }
-    // Path step right in front of door
     if (grid[b.returnY]?.[b.returnX]) {
-      grid[b.returnY][b.returnX] = 'path';
+      grid[b.returnY][b.returnX] = 'stone_path';
     }
   }
 
@@ -634,14 +815,33 @@ function buildQuimeGrid(): QuimeTileKind[][] {
 
 export const QUIME_GRID: QuimeTileKind[][] = buildQuimeGrid();
 
+const SOLID_TILES = new Set<QuimeTileKind>([
+  'tree_oak',
+  'tree_pine',
+  'tree_cherry',
+  'tree_autumn',
+  'tree_palm',
+  'bush',
+  'wall',
+  'roof',
+  'water',
+]);
+
 export function isQuimeTileWalkable(x: number, y: number): boolean {
   if (x < 0 || y < 0 || x >= QUIME_MAP_WIDTH || y >= QUIME_MAP_HEIGHT) return false;
   const tile = QUIME_GRID[y][x];
-  if (tile === 'tree' || tile === 'wall' || tile === 'roof' || tile === 'water') {
-    return false;
-  }
+  if (SOLID_TILES.has(tile)) return false;
+
   for (const tr of QUIME_TRAINERS) {
     if (tr.x === x && tr.y === y) return false;
+  }
+  for (const prop of QUIME_PROPS) {
+    if (!prop.solid) continue;
+    if (prop.kind === 'fountain') {
+      if (x >= prop.x && x <= prop.x + 1 && y >= prop.y && y <= prop.y + 1) return false;
+    } else if (prop.x === x && prop.y === y) {
+      return false;
+    }
   }
   return true;
 }
@@ -661,7 +861,7 @@ export function getWildZoneAt(x: number, y: number): QuimeWildZone | undefined {
 export function getLocationLabelAt(x: number, y: number): string {
   const zone = getWildZoneAt(x, y);
   if (zone) return zone.name;
-  if (x >= 18 && x <= 29 && y >= 13 && y <= 22) return 'Praça Central de Quimê';
+  if (x >= 19 && x <= 33 && y >= 14 && y <= 22) return 'Praça Central de Quimê';
   let nearest: QuimeBuildingDef | null = null;
   let bestDist = 999;
   for (const b of QUIME_BUILDINGS) {

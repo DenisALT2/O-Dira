@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Backpack,
+  Bot,
   Compass,
   DoorOpen,
   HeartPulse,
+  KeyRound,
   Map as MapIcon,
   MessageCircle,
   Moon,
@@ -12,6 +14,7 @@ import {
   Sparkles,
   Sun,
   Sunset,
+  Wifi,
   X,
 } from 'lucide-react';
 import type {
@@ -28,7 +31,15 @@ import {
   createPocketMonster,
   healAllPartyAtCenter,
 } from '../../../shared/utils/pokeredEngine';
-import { hasLocalGemmaApiKey } from '../../../services/gemmaCityAi';
+import {
+  getGemmaStatus,
+  getLocalGemmaApiKey,
+  setLocalGemmaApiKey,
+  subscribeGemmaStatus,
+  testGemmaConnection,
+  type GemmaConnectionTestResult,
+  type GemmaStatusSnapshot,
+} from '../../../services/gemmaCityAi';
 import {
   QUIME_BUILDINGS,
   QUIME_GROUND_ITEMS,
@@ -76,6 +87,26 @@ function buildDefaultQuimeSave(existing?: QuimeSaveData): QuimeSaveData {
   };
 }
 
+function getNpcQuickSuggestions(npc: QuimeNpcRuntime): string[] {
+  const id = npc.config.id;
+  if (id === 'prof_carvalho') {
+    return ['Onde encontro Pokémon raros?', 'Como está o Bosque Esmeralda?', 'Dicas para capturar?'];
+  }
+  if (id === 'chef_chica') {
+    return ['Qual o sabor de hoje?', 'Como é trabalhar até as 6AM?', 'Alguma dica na cidade?'];
+  }
+  if (id === 'mestre_kaio') {
+    return ['Qual sua estratégia favorita?', 'Vamos jogar Xadrez?', 'Como vencer no Arkanyamon?'];
+  }
+  if (id === 'dj_mel') {
+    return ['Qual a batida de hoje?', 'Dicas para o Clube FNF?', 'Conhece as Ruínas?'];
+  }
+  if (id === 'guarda_ze') {
+    return ['Algum suspeito hoje?', 'Como funciona a Portaria?', 'Tudo seguro na praça?'];
+  }
+  return ['O que acha das cores daqui?', 'Onde fica o Estúdio Visual?', 'Novidades em Quimê?'];
+}
+
 export function QuimeWorldView({
   data,
   onUpdateCasual,
@@ -102,24 +133,33 @@ export function QuimeWorldView({
     setPlayerY(data.quime.playerY);
     setFacing(data.quime.facing || 'down');
   }, [data.quime?.playerX, data.quime?.playerY, data.quime?.facing]);
+
   const [showAvatarModal, setShowAvatarModal] = useState(false);
   const [pokeMenuTab, setPokeMenuTab] = useState<'party' | 'box' | 'pokedex' | 'shop' | null>(null);
   const [showDirectory, setShowDirectory] = useState(false);
   const [showStarterPicker, setShowStarterPicker] = useState(false);
   const [activeBattle, setActiveBattle] = useState<ActiveBattleEncounter | null>(null);
 
-  // NPC Chat Drawer state
+  // Gemma live status & quick config popover
+  const [gemmaStatus, setGemmaStatus] = useState<GemmaStatusSnapshot>(() => getGemmaStatus());
+  const [showAiPopover, setShowAiPopover] = useState(false);
+  const [keyDraft, setKeyDraft] = useState(() => getLocalGemmaApiKey());
+  const [testingKey, setTestingKey] = useState(false);
+  const [testResult, setTestResult] = useState<GemmaConnectionTestResult | null>(null);
+
+  useEffect(() => subscribeGemmaStatus(setGemmaStatus), []);
+
+  // NPC RPG Dialogue Box state
   const [chatNpcId, setChatNpcId] = useState<string | null>(null);
   const [chatInput, setChatInput] = useState('');
   const [chatSending, setChatSending] = useState(false);
   const [chatHistory, setChatHistory] = useState<
-    Array<{ sender: string; text: string; source?: 'gemma' | 'offline' }>
+    Array<{ sender: string; text: string; source?: 'gemma' | 'offline'; model?: string }>
   >([]);
 
   const stepsSinceEncounterRef = useRef(0);
   const pendingBattleAfterStarterRef = useRef(false);
 
-  // Persist Quimê state into the vault cleanly
   const persistQuime = useCallback(
     (
       nextAvatar: QuimeAvatarConfig,
@@ -160,7 +200,7 @@ export function QuimeWorldView({
     [onUpdateCasual]
   );
 
-  // Autonomous AI NPC simulation tick (120ms interval, cleaned up on unmount)
+  // Autonomous AI NPC simulation tick
   useEffect(() => {
     const hasModal =
       showAvatarModal || pokeMenuTab !== null || activeBattle !== null || showStarterPicker;
@@ -204,17 +244,15 @@ export function QuimeWorldView({
         enemyParty: [wildMon],
       });
       if (!currentPocket.seenIds.includes(pickedId)) {
-        const nextPocket = {
+        setPocket({
           ...currentPocket,
           seenIds: [...currentPocket.seenIds, pickedId],
-        };
-        setPocket(nextPocket);
+        });
       }
     },
     []
   );
 
-  // Move player & check wild grass / ground pickups
   const handleMoveDir = useCallback(
     (dir: 'up' | 'down' | 'left' | 'right') => {
       setFacing(dir);
@@ -229,7 +267,6 @@ export function QuimeWorldView({
       setPlayerY(ny);
       setWalkStep((prev) => (prev === 0 ? 1 : 0));
 
-      // Check ground item pickup
       const itemOnTile = QUIME_GROUND_ITEMS.find(
         (it) => it.x === nx && it.y === ny && !pocket.collectedPickups.includes(it.id)
       );
@@ -250,7 +287,6 @@ export function QuimeWorldView({
         return;
       }
 
-      // Check tall grass encounter
       const zone = getWildZoneAt(nx, ny);
       if (zone) {
         stepsSinceEncounterRef.current += 1;
@@ -273,7 +309,6 @@ export function QuimeWorldView({
     [playerX, playerY, pocket, avatar, npcs, onNotify, persistQuime, startWildEncounter]
   );
 
-  // Determine nearest contextual interaction
   const nearbyContext = useMemo(() => {
     const building = getBuildingAtDoor(playerX, playerY);
     if (building) {
@@ -285,7 +320,9 @@ export function QuimeWorldView({
     }
 
     const service = QUIME_SERVICE_SPOTS.find(
-      (s) => Math.abs(s.x - playerX) <= 1 && Math.abs(s.y - playerY) <= 1
+      (s) =>
+        (s.x === playerX && s.y === playerY) ||
+        (Math.abs(s.doorX - playerX) <= 1 && Math.abs(s.doorY - playerY) <= 1)
     );
     if (service) {
       return {
@@ -320,6 +357,43 @@ export function QuimeWorldView({
 
     return null;
   }, [playerX, playerY, pocket.defeatedTrainers, npcs]);
+
+  const sendMessageToNpc = useCallback(
+    async (targetNpc: QuimeNpcRuntime, rawText: string) => {
+      if (chatSending) return;
+      const msg = rawText.trim() || 'Olá, como estão as coisas por aqui?';
+      const playerLabel = avatar.trainerName || 'Você';
+
+      const prevTurns = chatHistory.map((h) => ({
+        role: (h.sender === playerLabel ? 'user' : 'model') as 'user' | 'model',
+        text: h.text,
+      }));
+
+      setChatInput('');
+      setChatHistory((prev) => [...prev, { sender: playerLabel, text: msg }]);
+      setChatSending(true);
+
+      const loc = getLocationLabelAt(playerX, playerY);
+      const res = await talkToNpc(
+        targetNpc,
+        avatar.trainerName || 'Viajante',
+        msg,
+        loc,
+        dayPhase,
+        prevTurns
+      );
+
+      const updatedNpcs = npcs.map((n) => (n.config.id === res.npc.config.id ? res.npc : n));
+      setNpcs(updatedNpcs);
+      setChatHistory((prev) => [
+        ...prev,
+        { sender: res.npc.config.name, text: res.reply, source: res.source, model: res.model },
+      ]);
+      setChatSending(false);
+      persistQuime(avatar, playerX, playerY, facing, pocket, updatedNpcs);
+    },
+    [avatar, chatHistory, chatSending, dayPhase, facing, npcs, persistQuime, playerX, playerY, pocket]
+  );
 
   const handleInteract = useCallback(() => {
     if (!nearbyContext) return;
@@ -377,15 +451,22 @@ export function QuimeWorldView({
     if (nearbyContext.type === 'npc') {
       const target = nearbyContext.npc;
       setChatNpcId(target.config.id);
-      setChatHistory([
-        {
-          sender: target.config.name,
-          text:
-            target.shortMemories[target.shortMemories.length - 1] ||
-            `Olá, ${avatar.trainerName}! Tudo tranquilo por aqui em Quimê.`,
-          source: 'offline',
-        },
-      ]);
+      setChatHistory([]);
+      setChatSending(true);
+      const loc = getLocationLabelAt(playerX, playerY);
+      void talkToNpc(
+        target,
+        avatar.trainerName || 'Viajante',
+        'Olá! Acabei de chegar por aqui.',
+        loc,
+        dayPhase
+      ).then((res) => {
+        setNpcs((curr) => curr.map((n) => (n.config.id === res.npc.config.id ? res.npc : n)));
+        setChatHistory([
+          { sender: res.npc.config.name, text: res.reply, source: res.source, model: res.model },
+        ]);
+        setChatSending(false);
+      });
     }
   }, [
     nearbyContext,
@@ -395,33 +476,11 @@ export function QuimeWorldView({
     playerX,
     playerY,
     facing,
+    dayPhase,
     onEnterGame,
     onNotify,
     persistQuime,
   ]);
-
-  const handleSendNpcMessage = async () => {
-    if (!chatNpcId || chatSending) return;
-    const npc = npcs.find((n) => n.config.id === chatNpcId);
-    if (!npc) return;
-
-    const msg = chatInput.trim() || 'Como estão as coisas em Quimê?';
-    setChatInput('');
-    setChatHistory((prev) => [...prev, { sender: avatar.trainerName || 'Você', text: msg }]);
-    setChatSending(true);
-
-    const loc = getLocationLabelAt(playerX, playerY);
-    const res = await talkToNpc(npc, avatar.trainerName || 'Viajante', msg, loc);
-
-    const updatedNpcs = npcs.map((n) => (n.config.id === res.npc.config.id ? res.npc : n));
-    setNpcs(updatedNpcs);
-    setChatHistory((prev) => [
-      ...prev,
-      { sender: res.npc.config.name, text: res.reply, source: res.source },
-    ]);
-    setChatSending(false);
-    persistQuime(avatar, playerX, playerY, facing, pocket, updatedNpcs);
-  };
 
   const renderNpcs: QuimeNpcRenderItem[] = useMemo(
     () =>
@@ -447,8 +506,48 @@ export function QuimeWorldView({
 
   const locationLabel = useMemo(() => getLocationLabelAt(playerX, playerY), [playerX, playerY]);
 
+  const statusMeta = useMemo(() => {
+    switch (gemmaStatus.state) {
+      case 'online':
+        return {
+          label: 'IA Online (Gemma)',
+          cls: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
+          dot: 'bg-emerald-400',
+          tooltip: `Conectado via ${gemmaStatus.model ?? 'gemma-4-26b-a4b-it'}`,
+        };
+      case 'idle':
+        return {
+          label: 'IA Pronta (Gemma)',
+          cls: 'border-sky-500/40 bg-sky-500/15 text-sky-300',
+          dot: 'bg-sky-400',
+          tooltip: `Chave configurada (${gemmaStatus.model ?? 'gemma-4-26b-a4b-it'})`,
+        };
+      case 'error':
+        return {
+          label: `Erro API (${gemmaStatus.lastHttpStatus || 'Rede'})`,
+          cls: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
+          dot: 'bg-rose-400',
+          tooltip: gemmaStatus.lastErrorMessage || 'Falha ao consultar a API Gemma.',
+        };
+      case 'disabled':
+        return {
+          label: 'IA Desativada',
+          cls: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
+          dot: 'bg-amber-400',
+          tooltip: 'Reative em Configurações > IA ou clique para revisar.',
+        };
+      default:
+        return {
+          label: 'Sem Chave (Modo Local)',
+          cls: 'border-slate-500/40 bg-slate-800/80 text-slate-300',
+          dot: 'bg-slate-400',
+          tooltip: 'Clique para colar sua chave gratuita da Gemini/Gemma API.',
+        };
+    }
+  }, [gemmaStatus]);
+
   return (
-    <div className="relative flex flex-col h-full w-full overflow-hidden bg-[#0A1F14]">
+    <div className="relative flex flex-col h-full w-full overflow-hidden bg-[#142419]">
       {/* Compact Single-Line Overworld HUD */}
       <div className="h-11 px-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2 shrink-0 z-20">
         <div className="flex items-center gap-2 min-w-0">
@@ -471,6 +570,22 @@ export function QuimeWorldView({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {/* Live Gemma Status Pill */}
+          <button
+            type="button"
+            onClick={() => {
+              setKeyDraft(getLocalGemmaApiKey());
+              setTestResult(null);
+              setShowAiPopover((v) => !v);
+            }}
+            title={statusMeta.tooltip}
+            className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${statusMeta.cls}`}
+          >
+            <span className={`w-2 h-2 rounded-full ${statusMeta.dot}`} />
+            <Bot className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden md:inline">{statusMeta.label}</span>
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -547,13 +662,85 @@ export function QuimeWorldView({
             pokeMenuTab !== null ||
             activeBattle !== null ||
             showStarterPicker ||
-            chatNpcId !== null
+            chatNpcId !== null ||
+            showAiPopover
           }
           onMoveDir={handleMoveDir}
           onInteract={handleInteract}
         />
 
-        {/* Quick Directory Drawer (all 14 doors + wild zones) */}
+        {/* Quick Gemma Key & Diagnostic Popover */}
+        {showAiPopover && (
+          <div className="absolute top-2 right-2 z-40 w-80 max-w-[92vw] rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/95 backdrop-blur-md shadow-2xl p-3 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--cg-ink)]">
+                <KeyRound className="w-3.5 h-3.5 text-[#EC4899]" />
+                <span>Gemma API (NPCs de Quimê)</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAiPopover(false)}
+                className="p-1 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <p className="text-[11px] text-[var(--cg-ink-muted)] leading-snug">
+              Status: <strong className="text-[var(--cg-ink)]">{statusMeta.label}</strong>
+              {gemmaStatus.lastErrorMessage ? ` — ${gemmaStatus.lastErrorMessage}` : ''}
+            </p>
+            <input
+              type="password"
+              value={keyDraft}
+              onChange={(e) => setKeyDraft(e.target.value)}
+              placeholder="Cole sua chave Gemini/Gemma (AIza...)"
+              autoComplete="off"
+              spellCheck={false}
+              className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs text-[var(--cg-ink)] focus:outline-none focus:border-[#EC4899]"
+            />
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setLocalGemmaApiKey(keyDraft);
+                  setTestResult(null);
+                  onNotify(keyDraft.trim() ? 'Chave Gemma salva localmente!' : 'Chave Gemma removida.');
+                }}
+                className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#EC4899] text-white text-xs font-bold hover:brightness-110 cursor-pointer"
+              >
+                Salvar Chave
+              </button>
+              <button
+                type="button"
+                disabled={testingKey || !keyDraft.trim()}
+                onClick={async () => {
+                  setLocalGemmaApiKey(keyDraft);
+                  setTestingKey(true);
+                  const res = await testGemmaConnection(keyDraft);
+                  setTestResult(res);
+                  setTestingKey(false);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs font-semibold text-[var(--cg-ink)] disabled:opacity-50 cursor-pointer"
+              >
+                <Wifi className="w-3.5 h-3.5" />
+                {testingKey ? 'Testando...' : 'Testar'}
+              </button>
+            </div>
+            {testResult && (
+              <div
+                className={`p-2 rounded-lg text-[11px] border ${
+                  testResult.ok
+                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                    : 'border-rose-500/40 bg-rose-500/10 text-rose-300'
+                }`}
+              >
+                {testResult.message}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Quick Directory Drawer (12 buildings + Plaza) */}
         {showDirectory && (
           <div className="absolute top-2 right-2 bottom-2 w-72 max-w-[90vw] z-30 rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/95 backdrop-blur-md shadow-2xl flex flex-col overflow-hidden">
             <div className="flex items-center justify-between px-3 py-2.5 border-b border-[var(--cg-border)]">
@@ -575,8 +762,8 @@ export function QuimeWorldView({
               <button
                 type="button"
                 onClick={() => {
-                  setPlayerX(20);
-                  setPlayerY(16);
+                  setPlayerX(21);
+                  setPlayerY(15);
                   setShowDirectory(false);
                 }}
                 className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--cg-surface-soft)] hover:border-[#EC4899]/50 border border-[var(--cg-border)] text-left text-xs cursor-pointer"
@@ -588,7 +775,7 @@ export function QuimeWorldView({
               </button>
 
               <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--cg-ink-muted)] px-1 pt-1">
-                Estabelecimentos (14 Jogos)
+                Estabelecimentos (12 Jogos)
               </div>
               <div className="space-y-1">
                 {QUIME_BUILDINGS.map((b) => (
@@ -629,79 +816,104 @@ export function QuimeWorldView({
           </div>
         )}
 
-        {/* Interactive NPC Dialogue Drawer */}
+        {/* Modern RPG Footer Dialogue Box */}
         {activeChatNpc && (
-          <div className="absolute bottom-3 right-3 left-3 sm:left-auto sm:w-96 z-40 rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/95 backdrop-blur-md shadow-2xl overflow-hidden flex flex-col max-h-[65vh]">
-            <div className="flex items-center justify-between px-3 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface-soft)]">
-              <div className="flex items-center gap-2 min-w-0">
-                <QuimeAvatarSvg avatar={activeChatNpc.config.avatar} size={24} />
+          <div className="absolute bottom-3 left-3 right-3 mx-auto max-w-2xl z-40 rounded-2xl border-2 border-[#EC4899]/60 bg-slate-950/95 backdrop-blur-md shadow-2xl overflow-hidden flex flex-col">
+            <div className="flex items-center justify-between px-3.5 py-2 border-b border-white/10 bg-slate-900/90">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-slate-800 border border-white/15 flex items-center justify-center shrink-0">
+                  <QuimeAvatarSvg avatar={activeChatNpc.config.avatar} size={32} />
+                </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-[var(--cg-ink)] truncate">
+                  <div className="text-xs font-bold text-white truncate">
                     {activeChatNpc.config.name}
                   </div>
-                  <div className="text-[10px] text-[var(--cg-ink-muted)] truncate">
+                  <div className="text-[10px] text-slate-300 truncate">
                     {activeChatNpc.config.role} · Afinidade {activeChatNpc.affinity}%
                   </div>
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
                 <span
-                  className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
-                    hasLocalGemmaApiKey()
-                      ? 'bg-emerald-500/20 text-emerald-300'
-                      : 'bg-slate-700 text-slate-300'
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                    gemmaStatus.state === 'online' || gemmaStatus.state === 'idle'
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                      : 'bg-slate-800 text-slate-300 border border-white/10'
                   }`}
                 >
-                  {hasLocalGemmaApiKey() ? 'Gemma IA' : 'Modo Offline'}
+                  <Sparkles className="w-2.5 h-2.5" />
+                  {gemmaStatus.state === 'online' || gemmaStatus.state === 'idle'
+                    ? gemmaStatus.model ?? 'Gemma'
+                    : 'Modo Local'}
                 </span>
                 <button
                   type="button"
                   onClick={() => setChatNpcId(null)}
-                  className="p-1 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+                  className="p-1 text-slate-400 hover:text-white cursor-pointer"
+                  aria-label="Fechar diálogo"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-3 space-y-2 text-xs">
+            <div className="max-h-40 overflow-y-auto p-3 space-y-2 text-xs">
               {chatHistory.map((msg, i) => (
                 <div
                   key={i}
-                  className={`p-2 rounded-xl ${
+                  className={`px-3 py-2 rounded-xl leading-relaxed ${
                     msg.sender === (avatar.trainerName || 'Você')
-                      ? 'bg-[#EC4899]/20 border border-[#EC4899]/30 ml-6'
-                      : 'bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] mr-6'
+                      ? 'bg-[#EC4899]/20 border border-[#EC4899]/35 text-pink-50 ml-8'
+                      : 'bg-slate-900 border border-white/10 text-slate-100 mr-8'
                   }`}
                 >
-                  <div className="flex items-center justify-between text-[10px] font-bold text-[var(--cg-ink-muted)] mb-0.5">
+                  <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 mb-0.5">
                     <span>{msg.sender}</span>
                     {msg.source && (
-                      <span className="inline-flex items-center gap-0.5">
-                        <Sparkles className="w-2.5 h-2.5 text-[#EC4899]" />
-                        {msg.source === 'gemma' ? 'Gemma' : 'Local'}
+                      <span className="text-[9px] text-emerald-300/90">
+                        {msg.source === 'gemma' ? msg.model ?? 'Gemma' : 'Offline'}
                       </span>
                     )}
                   </div>
-                  <div className="text-[var(--cg-ink)]">{msg.text}</div>
+                  <div>{msg.text}</div>
                 </div>
+              ))}
+              {chatSending && (
+                <div className="px-3 py-1.5 rounded-xl bg-slate-900/70 border border-white/10 text-slate-400 mr-12 italic text-[11px]">
+                  {activeChatNpc.config.name} está pensando...
+                </div>
+              )}
+            </div>
+
+            {/* Quick Reply Chips */}
+            <div className="px-3 pb-1.5 flex flex-wrap gap-1.5">
+              {getNpcQuickSuggestions(activeChatNpc).map((sug) => (
+                <button
+                  key={sug}
+                  type="button"
+                  disabled={chatSending}
+                  onClick={() => void sendMessageToNpc(activeChatNpc, sug)}
+                  className="px-2 py-0.5 rounded-full bg-slate-800 hover:bg-[#EC4899]/30 border border-white/10 text-[10px] text-slate-200 disabled:opacity-50 cursor-pointer transition"
+                >
+                  {sug}
+                </button>
               ))}
             </div>
 
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                void handleSendNpcMessage();
+                void sendMessageToNpc(activeChatNpc, chatInput);
               }}
-              className="p-2 border-t border-[var(--cg-border)] flex items-center gap-1.5"
+              className="p-2 border-t border-white/10 bg-slate-900/70 flex items-center gap-2"
             >
-              <MessageCircle className="w-4 h-4 text-[var(--cg-ink-muted)] shrink-0 ml-1" />
+              <MessageCircle className="w-4 h-4 text-slate-400 shrink-0 ml-1" />
               <input
                 type="text"
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
-                placeholder={`Falar com ${activeChatNpc.config.name}...`}
-                className="flex-1 bg-transparent text-xs text-[var(--cg-ink)] focus:outline-none px-1"
+                placeholder={`Responder para ${activeChatNpc.config.name}...`}
+                className="flex-1 bg-transparent text-xs text-white placeholder:text-slate-500 focus:outline-none px-1"
               />
               <button
                 type="submit"
@@ -773,8 +985,8 @@ export function QuimeWorldView({
                 ...nextPocket,
                 party: healAllPartyAtCenter(nextPocket.party),
               };
-              nextX = 20;
-              nextY = 16;
+              nextX = 21;
+              nextY = 15;
               setPlayerX(nextX);
               setPlayerY(nextY);
             }
