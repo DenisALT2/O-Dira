@@ -2,7 +2,8 @@ import { useId } from 'react';
 import type { CharacterAvatarConfig, CharacterViewAngle } from '../../../../../../core/types/vault';
 import { normalizeAvatarConfig } from '../../../../../../shared/utils/avatarCatalog';
 import { resolveAvatarForAngle } from '../../../../../../shared/utils/avatarAngleEngine';
-import { getAngleHorizontalScale, renderFullBodyLowerAndArms } from './avatarFullBody';
+import { renderFullBodyFrontArmsAndOuterwear, renderFullBodyLower } from './avatarFullBody';
+import { computeAvatarAnatomy } from '../../../../../../shared/utils/avatarAnatomy';
 import {
   clamp,
   deriveHairRamp,
@@ -96,13 +97,16 @@ const AVATAR_ANCHORS = {
   shoulderY: 174,
   headPivotY: 98,
   bodyPivotY: 182,
-  bustViewBox: '64 12 192 192',
+  bustViewBox: '68 12 184 184',
   fullViewBox: '0 0 320 640',
   cartoonStrokeWidth: 1.75,
 } as const;
 
 /** Maps legacy 200-centered cranium/face space (temples 136..264, eyeY=180, crown=94, chin=256) onto 160-centered 320×640 space */
 const HEAD_SUBMODULE_XF = 'translate(160,98) scale(0.56,0.635) translate(-200,-180)';
+
+/** Scales the whole head assembly to the ~6.1-head body proportion (crown 39→34, chin 147→129) */
+const HEAD_PROPORTION_XF = 'translate(160,34) scale(0.88) translate(-160,-39)';
 
 interface FaceLineOffsets {
   top?: { dx?: number; dy?: number };
@@ -289,23 +293,37 @@ function buildFaceGeometry(
   const topCtrlLY = 52 + topDy * 0.55 + leftDy * 0.2;
   const topCtrlRY = 52 + topDy * 0.55 + rightDy * 0.2;
 
+  // Strictly convex cheek → jaw → chin flow (no hollow cheeks): the jaw tangent follows the cheek→chin direction
+  const jawTangent = (xC: number, yC: number, xCh: number, yCh: number) => {
+    const dx = xCh - xC;
+    const dy = yCh - yC;
+    const len = Math.max(1, Math.hypot(dx, dy));
+    return [dx / len, dy / len] as const;
+  };
+  const [rtx, rty] = jawTangent(rxC, ryC, rxCh, ryCh);
+  const [ltx, lty] = jawTangent(lxC, lyC, lxCh, lyCh);
+  const rJawIn = `${rxJ - rtx * 6},${ryJ - rty * 6}`;
+  const rJawOut = `${rxJ + rtx * 6},${ryJ + rty * 6}`;
+  const lJawIn = `${lxJ - ltx * 6},${lyJ - lty * 6}`;
+  const lJawOut = `${lxJ + ltx * 6},${lyJ + lty * 6}`;
+
   const fullPath = [
     `M ${lxT},${lyT}`,
     `C ${lxT},${topCtrlLY} ${topX - templeW * 0.58},${topY} ${topX},${topY}`,
     `C ${topX + templeW * 0.58},${topY} ${rxT},${topCtrlRY} ${rxT},${ryT}`,
     `C ${rxT},${ryT + 8} ${rxC + 0.4},${ryC - 5} ${rxC},${ryC}`,
-    `C ${rxC - 0.6},${ryC + 6.5} ${rxJ + 1.2},${ryJ - 6.5} ${rxJ},${ryJ}`,
-    `C ${rxJ - 2.4},${ryJ + 7.5} ${rxCh + 5.8},${ryCh - 0.5} ${rxCh},${ryCh}`,
+    `C ${rxC},${ryC + 6.5} ${rJawIn} ${rxJ},${ryJ}`,
+    `C ${rJawOut} ${rxCh + 5.8},${ryCh - 0.5} ${rxCh},${ryCh}`,
     `C ${cx + chinDx + chinW * 0.45},${chinMidY} ${cx + chinDx - chinW * 0.45},${chinMidY} ${lxCh},${lyCh}`,
-    `C ${lxCh - 5.8},${lyCh - 0.5} ${lxJ + 2.4},${lyJ + 7.5} ${lxJ},${lyJ}`,
-    `C ${lxJ - 1.2},${lyJ - 6.5} ${lxC + 0.6},${lyC + 6.5} ${lxC},${lyC}`,
+    `C ${lxCh - 5.8},${lyCh - 0.5} ${lJawOut} ${lxJ},${lyJ}`,
+    `C ${lJawIn} ${lxC},${lyC + 6.5} ${lxC},${lyC}`,
     `C ${lxC - 0.4},${lyC - 5} ${lxT},${lyT + 8} ${lxT},${lyT} Z`,
   ].join(' ');
 
   const segTop = `M ${lxT},${lyT} C ${lxT},${topCtrlLY} ${topX - templeW * 0.58},${topY} ${topX},${topY} C ${topX + templeW * 0.58},${topY} ${rxT},${topCtrlRY} ${rxT},${ryT}`;
-  const segRight = `M ${rxT},${ryT} C ${rxT},${ryT + 8} ${rxC + 0.4},${ryC - 5} ${rxC},${ryC} C ${rxC - 0.6},${ryC + 6.5} ${rxJ + 1.2},${ryJ - 6.5} ${rxJ},${ryJ} C ${rxJ - 2.4},${ryJ + 7.5} ${rxCh + 5.8},${ryCh - 0.5} ${rxCh},${ryCh}`;
+  const segRight = `M ${rxT},${ryT} C ${rxT},${ryT + 8} ${rxC + 0.4},${ryC - 5} ${rxC},${ryC} C ${rxC},${ryC + 6.5} ${rJawIn} ${rxJ},${ryJ} C ${rJawOut} ${rxCh + 5.8},${ryCh - 0.5} ${rxCh},${ryCh}`;
   const segChin = `M ${rxCh},${ryCh} C ${cx + chinDx + chinW * 0.45},${chinMidY} ${cx + chinDx - chinW * 0.45},${chinMidY} ${lxCh},${lyCh}`;
-  const segLeft = `M ${lxCh},${lyCh} C ${lxCh - 5.8},${lyCh - 0.5} ${lxJ + 2.4},${lyJ + 7.5} ${lxJ},${lyJ} C ${lxJ - 1.2},${lyJ - 6.5} ${lxC + 0.6},${lyC + 6.5} ${lxC},${lyC} C ${lxC - 0.4},${lyC - 5} ${lxT},${lyT + 8} ${lxT},${lyT}`;
+  const segLeft = `M ${lxCh},${lyCh} C ${lxCh - 5.8},${lyCh - 0.5} ${lJawOut} ${lxJ},${lyJ} C ${lJawIn} ${lxC},${lyC + 6.5} ${lxC},${lyC} C ${lxC - 0.4},${lyC - 5} ${lxT},${lyT + 8} ${lxT},${lyT}`;
 
   return {
     fullPath,
@@ -697,7 +715,6 @@ export function AvatarSvg({
       : isProfileView
         ? `translate(${AVATAR_ANCHORS.cx},98) scale(${0.76 * profileDir},1) translate(${-AVATAR_ANCHORS.cx + 10},-98)`
         : undefined;
-  const angleBodyHScale = getAngleHorizontalScale(activeAngle);
 
   const shadowScale = computeShadowScale(c.shadowIntensity);
   const isHq = shadowScale >= 1.5;
@@ -852,6 +869,7 @@ export function AvatarSvg({
       collar: hidden.collar ? 'nenhum' : c.collar,
       necklace: hidden.necklace ? 'nenhum' : c.necklace,
     },
+    angle: activeAngle,
     uid,
     skin,
     outfit,
@@ -871,6 +889,7 @@ export function AvatarSvg({
     uid,
     sw,
     name,
+    cropMode,
   };
 
   const headAccCtx: AccRenderCtx = {
@@ -910,19 +929,19 @@ export function AvatarSvg({
         {e === 'humano' && (
           <g>
             <path
-              d="M126.5,96 C119.5,92 115,98 116,108 C117,115.5 119.5,120.5 124,119.5 C126,119 127,115.5 127.5,112.5 Z"
+              d="M126.5,90 C119,86.5 114.5,93 115.5,104 C116.5,113.5 119.5,120 124,119.5 C126,119 127,115.5 127.5,112.5 Z"
               fill={skin.base}
               stroke={skin.ink}
               strokeWidth={sw * 0.92}
               strokeLinejoin="round"
             />
             <path
-              d="M125,99.5 C121,98 118.5,102 119,108 C119.5,112.5 122,115.5 125,114.5 Z"
+              d="M125,94 C120.5,92.5 118,97 118.6,104.5 C119.2,111 122,115.5 125,114.5 Z"
               fill={skin.innerEar}
               opacity="0.78"
             />
             <path
-              d="M124.5,102 C121.5,101.5 120,104.5 121,108.5 C121.5,111 123.5,111.5 125,110.5"
+              d="M124.5,98 C121,97.5 119.6,101.5 120.6,106.5 C121.3,110 123.5,111 125,110"
               fill="none"
               stroke={skin.deepAO}
               strokeWidth={Math.max(0.75, sw * 0.55)}
@@ -2746,6 +2765,8 @@ export function AvatarSvg({
     `scale(${(c.headScale ?? 1) * Math.max(0.08, scHead?.sx ?? 1)}, ${(c.headScale ?? 1) * Math.max(0.08, scHead?.sy ?? 1)})`,
     `translate(-${cx}, -${AVATAR_ANCHORS.headPivotY})`,
   ].join(' ');
+  const fullHeadTransform = [headTransform, angleHeadXf, HEAD_PROPORTION_XF].filter(Boolean).join(' ');
+  const anatomy = computeAvatarAnatomy(c, activeAngle);
 
   const scBody = c.sculptOffsets?.body;
   const bodyScaleX = (c.bodyScale ?? 1) * Math.max(0.08, scBody?.sx ?? 1);
@@ -2783,7 +2804,7 @@ export function AvatarSvg({
   const scHairFront = buildSculptTransform('hair_front', cx, 74);
   const scHairTop = buildSculptTransform('hair_top', cx, 48);
 
-  const bodyContours = getBodyContourPaths(c);
+  const bodyContours = getBodyContourPaths(c, activeAngle);
 
   const modeCursor =
     sculptInteractive?.toolMode === 'move'
@@ -2923,7 +2944,7 @@ export function AvatarSvg({
           <stop offset="100%" stopColor={c.blushColor || '#EA8C6B'} stopOpacity="0" />
         </radialGradient>
 
-        <filter id={`softBlur_${uid}`} x="-25%" y="-25%" width="150%" height="150%">
+        <filter id={`softBlur_${uid}`} x="-50%" y="-50%" width="200%" height="200%">
           <feGaussianBlur stdDeviation="6.5" />
         </filter>
 
@@ -3033,66 +3054,75 @@ export function AvatarSvg({
               {!hidden.hybrid_wings && renderHybridShoulderWings(hybridCtx)}
             </g>
 
-            {/* Full-body lower anatomy (pelvis, legs, feet, arms, outerwear, tail) */}
-            {cropMode === 'full' && !hidden.body && renderFullBodyLowerAndArms({
-              c,
-              angle: activeAngle,
-              skin,
-              sw,
-              shadowScale,
-              hidden,
-            })}
+            {/* Unified Body Root: lower body -> back hair -> torso/outfit -> front arms/outerwear */}
+            <g id="rig-body-root" transform={bodyScaleTransform}>
+              {/* Full-body lower anatomy (tail, far arm in profile, legs, feet, pelvis, skirts) */}
+              {cropMode === 'full' && !hidden.body && renderFullBodyLower({
+                c,
+                angle: activeAngle,
+                skin,
+                sw,
+                shadowScale,
+                hidden,
+              })}
 
-            {/* Back hair mass (Layer 1: Traseiro) */}
-            {!hidden.hair_back && !isBackView && (
-              <g id="rig-hair-back" data-rig-bone="hair_back" data-pivot-x="160" data-pivot-y="94" data-export-part="hair_back" transform={headTransform}>
-                <g transform={scHair}>
-                  <g transform={xfHair}>
-                    <g transform={scHairBack}>
-                      <g transform={xfHairBack} {...hairLayerInteractiveProps('hair_back', c.hairBack !== 'nenhum')}>
-                        <g transform={HEAD_SUBMODULE_XF}>{renderHairBack(hairCtx)}</g>
+              {/* Back hair mass (Layer 1: Traseiro) */}
+              {!hidden.hair_back && !isBackView && (
+                <g id="rig-hair-back" data-rig-bone="hair_back" data-pivot-x="160" data-pivot-y="86" data-export-part="hair_back" transform={fullHeadTransform}>
+                  <g transform={scHair}>
+                    <g transform={xfHair}>
+                      <g transform={scHairBack}>
+                        <g transform={xfHairBack} {...hairLayerInteractiveProps('hair_back', c.hairBack !== 'nenhum')}>
+                          <g transform={HEAD_SUBMODULE_XF}>{renderHairBack(hairCtx)}</g>
+                        </g>
                       </g>
                     </g>
                   </g>
                 </g>
-              </g>
-            )}
+              )}
 
-            {/* Neck, collarbone, torso, outfit, necklace & collar */}
-            {!hidden.body && (
-              <g
-                id="rig-torso"
-                data-rig-bone="torso"
-                data-pivot-x="160"
-                data-pivot-y="264"
-                transform={`${bodyScaleTransform} translate(${cx},180) scale(${angleBodyHScale},1) translate(${-cx},-180)`}
-              >
-                {renderBodyAndOutfit(outfitCtx)}
-                {/* Subtle jaw rim occlusion (primary soft neck shadow & clavicles are drawn inside renderBodyAndOutfit) */}
-                <g pointerEvents="none">
-                  <path
-                    data-export-part="body_skin"
-                    d={`M147,${AVATAR_ANCHORS.neckTopY + 1} Q${cx},${chinBottomY + 5} 173,${AVATAR_ANCHORS.neckTopY + 1} C171,${AVATAR_ANCHORS.neckTopY + 6} 166,${AVATAR_ANCHORS.neckTopY + 8.5} 160,${AVATAR_ANCHORS.neckTopY + 9.5} C154,${AVATAR_ANCHORS.neckTopY + 8.5} 149,${AVATAR_ANCHORS.neckTopY + 6} 147,${AVATAR_ANCHORS.neckTopY + 1} Z`}
-                    fill={skin.midShade}
-                    opacity={clamp(0.24 * shadowScale, 0, 0.48)}
-                  />
-                </g>
-                {renderCustomPicrewLayer('corpo')}
-                {/* Independent Left & Right Shoulder/Neck Contour Lines */}
-                {sculptInteractive?.enabled && (
-                  <g
-                    data-sculpt-ui="true"
-                    transform={`translate(${cx},186) scale(${c.bodyScale}) translate(${-cx},-186)`}
-                  >
-                    {renderContourHit('body_left', bodyContours.left, 13)}
-                    {renderContourHit('body_right', bodyContours.right, 13)}
+              {/* Neck, collarbone, torso, outfit, necklace & collar */}
+              {!hidden.body && (
+                <g
+                  id="rig-torso"
+                  data-rig-bone="torso"
+                  data-pivot-x={cx}
+                  data-pivot-y={anatomy.waistY}
+                >
+                  {renderBodyAndOutfit(outfitCtx)}
+                  {/* Subtle jaw rim occlusion under the scaled 6.1H chin */}
+                  <g pointerEvents="none">
+                    <path
+                      data-export-part="body_skin"
+                      d={`M${(cx - anatomy.neckHalfW - 0.5).toFixed(1)},${anatomy.neckTopY + 1} Q${cx},${anatomy.chinY + 5} ${(cx + anatomy.neckHalfW + 0.5).toFixed(1)},${anatomy.neckTopY + 1} C${(cx + anatomy.neckHalfW - 1).toFixed(1)},${anatomy.neckTopY + 6} ${(cx + 5).toFixed(1)},${anatomy.neckTopY + 8.5} ${cx},${anatomy.neckTopY + 9.5} C${(cx - 5).toFixed(1)},${anatomy.neckTopY + 8.5} ${(cx - anatomy.neckHalfW + 1).toFixed(1)},${anatomy.neckTopY + 6} ${(cx - anatomy.neckHalfW - 0.5).toFixed(1)},${anatomy.neckTopY + 1} Z`}
+                      fill={skin.midShade}
+                      opacity={clamp(0.24 * shadowScale, 0, 0.48)}
+                    />
                   </g>
-                )}
-              </g>
-            )}
+                  {renderCustomPicrewLayer('corpo')}
+                  {/* Independent Left & Right Shoulder/Neck Contour Lines */}
+                  {sculptInteractive?.enabled && (
+                    <g data-sculpt-ui="true">
+                      {renderContourHit('body_left', bodyContours.left, 13)}
+                      {renderContourHit('body_right', bodyContours.right, 13)}
+                    </g>
+                  )}
+                </g>
+              )}
+
+              {/* Outerwear & front/both articulated arms with deltoid caps overlapping shoulders */}
+              {cropMode === 'full' && !hidden.body && renderFullBodyFrontArmsAndOuterwear({
+                c,
+                angle: activeAngle,
+                skin,
+                sw,
+                shadowScale,
+                hidden,
+              })}
+            </g>
 
             {/* Head & face assembly */}
-            <g id="rig-head" data-rig-bone="head" data-pivot-x="160" data-pivot-y="142" data-sculpt-head="true" transform={angleHeadXf ? `${headTransform} ${angleHeadXf}` : headTransform}>
+            <g id="rig-head" data-rig-bone="head" data-pivot-x="160" data-pivot-y="129" data-sculpt-head="true" transform={fullHeadTransform}>
               {/* Independent Left & Right Side Ears, extra hybrid ears & earrings */}
               <g transform={scEars}>
                 {!hidden.ears && (

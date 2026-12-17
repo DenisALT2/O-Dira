@@ -1,4 +1,5 @@
 import type { CharacterAvatarConfig } from '../../core/types/vault';
+import { computeAvatarAnatomy } from './avatarAnatomy';
 
 export type RigBoneId =
   | 'pelvis'
@@ -40,38 +41,64 @@ export interface AvatarRigManifest {
 }
 
 export const STANDARD_AVATAR_RIG_BONES: RigBoneDescriptor[] = [
-  { id: 'pelvis', parent: null, label: 'Pélvis (Raiz)', pivotX: 160, pivotY: 318 },
-  { id: 'torso', parent: 'pelvis', label: 'Torso', pivotX: 160, pivotY: 282 },
-  { id: 'neck', parent: 'torso', label: 'Pescoço', pivotX: 160, pivotY: 166 },
-  { id: 'head', parent: 'neck', label: 'Cabeça', pivotX: 160, pivotY: 142 },
-  { id: 'hair_back', parent: 'head', label: 'Cabelo Trás', pivotX: 160, pivotY: 94 },
-  { id: 'hair_front', parent: 'head', label: 'Cabelo Frente', pivotX: 160, pivotY: 82 },
-  { id: 'expression', parent: 'head', label: 'Expressão Facial', pivotX: 160, pivotY: 108 },
-  { id: 'arm_upper_l', parent: 'torso', label: 'Braço Esq.', pivotX: 120, pivotY: 184 },
-  { id: 'arm_lower_l', parent: 'arm_upper_l', label: 'Antebraço Esq.', pivotX: 110, pivotY: 254 },
-  { id: 'hand_l', parent: 'arm_lower_l', label: 'Mão Esq.', pivotX: 105, pivotY: 320 },
-  { id: 'arm_upper_r', parent: 'torso', label: 'Braço Dir.', pivotX: 200, pivotY: 184 },
-  { id: 'arm_lower_r', parent: 'arm_upper_r', label: 'Antebraço Dir.', pivotX: 210, pivotY: 254 },
-  { id: 'hand_r', parent: 'arm_lower_r', label: 'Mão Dir.', pivotX: 215, pivotY: 320 },
-  { id: 'thigh_l', parent: 'pelvis', label: 'Coxa Esq.', pivotX: 140, pivotY: 328 },
-  { id: 'shin_l', parent: 'thigh_l', label: 'Perna Esq.', pivotX: 138, pivotY: 452 },
-  { id: 'foot_l', parent: 'shin_l', label: 'Pé Esq.', pivotX: 136, pivotY: 576 },
-  { id: 'thigh_r', parent: 'pelvis', label: 'Coxa Dir.', pivotX: 180, pivotY: 328 },
-  { id: 'shin_r', parent: 'thigh_r', label: 'Perna Dir.', pivotX: 182, pivotY: 452 },
-  { id: 'foot_r', parent: 'shin_r', label: 'Pé Dir.', pivotX: 184, pivotY: 576 },
+  { id: 'pelvis', parent: null, label: 'Pélvis (Raiz)', pivotX: 160, pivotY: 296 },
+  { id: 'torso', parent: 'pelvis', label: 'Torso', pivotX: 160, pivotY: 250 },
+  { id: 'neck', parent: 'torso', label: 'Pescoço', pivotX: 160, pivotY: 154 },
+  { id: 'head', parent: 'neck', label: 'Cabeça', pivotX: 160, pivotY: 129 },
+  { id: 'hair_back', parent: 'head', label: 'Cabelo Trás', pivotX: 160, pivotY: 86 },
+  { id: 'hair_front', parent: 'head', label: 'Cabelo Frente', pivotX: 160, pivotY: 74 },
+  { id: 'expression', parent: 'head', label: 'Expressão Facial', pivotX: 160, pivotY: 96 },
+  { id: 'arm_upper_l', parent: 'torso', label: 'Braço Esq.', pivotX: 110, pivotY: 166 },
+  { id: 'arm_lower_l', parent: 'arm_upper_l', label: 'Antebraço Esq.', pivotX: 100, pivotY: 249 },
+  { id: 'hand_l', parent: 'arm_lower_l', label: 'Mão Esq.', pivotX: 96, pivotY: 323 },
+  { id: 'arm_upper_r', parent: 'torso', label: 'Braço Dir.', pivotX: 210, pivotY: 166 },
+  { id: 'arm_lower_r', parent: 'arm_upper_r', label: 'Antebraço Dir.', pivotX: 220, pivotY: 249 },
+  { id: 'hand_r', parent: 'arm_lower_r', label: 'Mão Dir.', pivotX: 224, pivotY: 323 },
+  { id: 'thigh_l', parent: 'pelvis', label: 'Coxa Esq.', pivotX: 143, pivotY: 304 },
+  { id: 'shin_l', parent: 'thigh_l', label: 'Perna Esq.', pivotX: 145.5, pivotY: 448 },
+  { id: 'foot_l', parent: 'shin_l', label: 'Pé Esq.', pivotX: 146, pivotY: 584 },
+  { id: 'thigh_r', parent: 'pelvis', label: 'Coxa Dir.', pivotX: 177, pivotY: 304 },
+  { id: 'shin_r', parent: 'thigh_r', label: 'Perna Dir.', pivotX: 174.5, pivotY: 448 },
+  { id: 'foot_r', parent: 'shin_r', label: 'Pé Dir.', pivotX: 174, pivotY: 584 },
   { id: 'tail', parent: 'pelvis', label: 'Cauda', pivotX: 160, pivotY: 316 },
-  { id: 'wings', parent: 'torso', label: 'Asas', pivotX: 160, pivotY: 204 },
+  { id: 'wings', parent: 'torso', label: 'Asas', pivotX: 160, pivotY: 196 },
 ];
 
 export function buildAvatarRigManifest(
   characterName: string,
   config: CharacterAvatarConfig
 ): AvatarRigManifest {
+  const anatomy = computeAvatarAnatomy(config, config.activeAngle ?? 'frente');
+  const J = anatomy.JOINTS;
+  const bones: RigBoneDescriptor[] = [
+    { id: 'pelvis', parent: null, label: 'Pélvis (Raiz)', pivotX: J.pelvisCenter.x, pivotY: J.pelvisCenter.y },
+    { id: 'torso', parent: 'pelvis', label: 'Torso', pivotX: anatomy.cx, pivotY: anatomy.waistY },
+    { id: 'neck', parent: 'torso', label: 'Pescoço', pivotX: J.neckBase.x, pivotY: J.neckBase.y },
+    { id: 'head', parent: 'neck', label: 'Cabeça', pivotX: anatomy.cx, pivotY: anatomy.chinY },
+    { id: 'hair_back', parent: 'head', label: 'Cabelo Trás', pivotX: anatomy.cx, pivotY: 86 },
+    { id: 'hair_front', parent: 'head', label: 'Cabelo Frente', pivotX: anatomy.cx, pivotY: 74 },
+    { id: 'expression', parent: 'head', label: 'Expressão Facial', pivotX: anatomy.cx, pivotY: 96 },
+    { id: 'arm_upper_l', parent: 'torso', label: 'Braço Esq.', pivotX: J.leftShoulder.x, pivotY: J.leftShoulder.y },
+    { id: 'arm_lower_l', parent: 'arm_upper_l', label: 'Antebraço Esq.', pivotX: J.leftElbow.x, pivotY: J.leftElbow.y },
+    { id: 'hand_l', parent: 'arm_lower_l', label: 'Mão Esq.', pivotX: J.leftWrist.x, pivotY: J.leftWrist.y },
+    { id: 'arm_upper_r', parent: 'torso', label: 'Braço Dir.', pivotX: J.rightShoulder.x, pivotY: J.rightShoulder.y },
+    { id: 'arm_lower_r', parent: 'arm_upper_r', label: 'Antebraço Dir.', pivotX: J.rightElbow.x, pivotY: J.rightElbow.y },
+    { id: 'hand_r', parent: 'arm_lower_r', label: 'Mão Dir.', pivotX: J.rightWrist.x, pivotY: J.rightWrist.y },
+    { id: 'thigh_l', parent: 'pelvis', label: 'Coxa Esq.', pivotX: J.leftHip.x, pivotY: J.leftHip.y },
+    { id: 'shin_l', parent: 'thigh_l', label: 'Perna Esq.', pivotX: J.leftKnee.x, pivotY: J.leftKnee.y },
+    { id: 'foot_l', parent: 'shin_l', label: 'Pé Esq.', pivotX: J.leftAnkle.x, pivotY: J.leftAnkle.y },
+    { id: 'thigh_r', parent: 'pelvis', label: 'Coxa Dir.', pivotX: J.rightHip.x, pivotY: J.rightHip.y },
+    { id: 'shin_r', parent: 'thigh_r', label: 'Perna Dir.', pivotX: J.rightKnee.x, pivotY: J.rightKnee.y },
+    { id: 'foot_r', parent: 'shin_r', label: 'Pé Dir.', pivotX: J.rightAnkle.x, pivotY: J.rightAnkle.y },
+    { id: 'tail', parent: 'pelvis', label: 'Cauda', pivotX: anatomy.cx, pivotY: 316 },
+    { id: 'wings', parent: 'torso', label: 'Asas', pivotX: anatomy.cx, pivotY: 196 },
+  ];
+
   return {
     version: '1.0',
     characterName: characterName || 'Personagem',
     viewBox: '0 0 320 640',
-    bones: STANDARD_AVATAR_RIG_BONES,
+    bones,
     configSnapshot: config,
   };
 }

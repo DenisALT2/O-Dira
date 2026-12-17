@@ -16,10 +16,10 @@ interface ViewBoxRect {
 
 const FOCUS_PRESETS: Record<CameraFocusRegion, { label: string; box: ViewBoxRect }> = {
   corpo: { label: 'Corpo Inteiro', box: { x: 0, y: 0, w: 320, h: 640 } },
-  cabeca: { label: 'Cabeça', box: { x: 64, y: 12, w: 192, h: 192 } },
-  torso: { label: 'Torso', box: { x: 42, y: 142, w: 236, h: 210 } },
-  maos: { label: 'Mãos', box: { x: 24, y: 225, w: 272, h: 185 } },
-  pernas: { label: 'Pernas/Pés', box: { x: 42, y: 312, w: 236, h: 320 } },
+  cabeca: { label: 'Cabeça', box: { x: 64, y: 10, w: 192, h: 184 } },
+  torso: { label: 'Torso', box: { x: 40, y: 132, w: 240, h: 210 } },
+  maos: { label: 'Mãos', box: { x: 24, y: 240, w: 272, h: 175 } },
+  pernas: { label: 'Pernas/Pés', box: { x: 40, y: 296, w: 240, h: 336 } },
 };
 
 export interface AvatarCameraStageProps {

@@ -6,19 +6,21 @@ export interface AccRenderCtx {
   uid: string;
   sw: number;
   name?: string;
+  cropMode?: 'bust' | 'full';
 }
 
-/** Backdrops (20 rich atmospheric backgrounds fitting both 320×640 full-body and 256×256 bust frames) */
+/** Backdrops (20 rich atmospheric backgrounds fitting both 320×640 full-body and bust frames) */
 export function renderBackdrop(ctx: AccRenderCtx, transparent: boolean) {
-  const { c, uid } = ctx;
+  const { c, uid, cropMode } = ctx;
   if (transparent || c.backdrop === 'transparente') return null;
 
-  const bx = 64;
-  const by = 12;
-  const bw = 192;
-  const bh = 192;
+  const isFull = cropMode === 'full';
+  const bx = isFull ? -160 : 64;
+  const by = isFull ? -80 : 12;
+  const bw = isFull ? 640 : 192;
+  const bh = isFull ? 800 : 192;
   const cx = bx + bw / 2; // 160
-  const cy = by + bh / 2; // 108
+  const cy = by + bh / 2; // 320 (full) or 108 (bust)
   const sx = bw / 400;
   const sy = bh / 400;
 

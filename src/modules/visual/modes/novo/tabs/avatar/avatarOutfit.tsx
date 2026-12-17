@@ -1,9 +1,19 @@
-import type { CharacterAvatarConfig } from '../../../../../../core/types/vault';
+import type { CharacterAvatarConfig, CharacterViewAngle } from '../../../../../../core/types/vault';
 import type { deriveMaterialRamp, deriveSkinRamp } from '../../../../../../shared/utils/avatarColors';
 import { deriveMaterialRamp as makeMat } from '../../../../../../shared/utils/avatarColors';
+import {
+  computeAvatarAnatomy,
+  getBaseBodyMetrics,
+  reverseSegs,
+  segsToPath,
+  type AvatarAnatomy,
+  type CubicSeg,
+  type Pt,
+} from '../../../../../../shared/utils/avatarAnatomy';
 
 export interface OutfitRenderCtx {
   c: CharacterAvatarConfig;
+  angle?: CharacterViewAngle;
   uid: string;
   skin: ReturnType<typeof deriveSkinRamp>;
   outfit: ReturnType<typeof deriveMaterialRamp>;
@@ -18,51 +28,117 @@ export interface OutfitRenderCtx {
   hidden?: Record<string, boolean>;
 }
 
-/** Anatomical torso width parameters in unified 320×640 space (cx = 160, shoulderY = 174) */
+/** Base anatomical torso metrics (delegates to the unified anatomy engine) */
 export function getBodyMetrics(bodyType?: CharacterAvatarConfig['bodyType']) {
-  switch (bodyType) {
-    case 'esguio':
-      return { neckW: 10.2, shoulderW: 60, chestW: 34, waistW: 25, chestY: 194, trapY: 167 };
-    case 'atletico':
-      return { neckW: 12.8, shoulderW: 74, chestW: 41, waistW: 30, chestY: 192, trapY: 165 };
-    case 'robusto':
-      return { neckW: 14.5, shoulderW: 80, chestW: 45, waistW: 34, chestY: 192, trapY: 165 };
-    case 'padrao':
-    default:
-      return { neckW: 11.4, shoulderW: 68, chestW: 37, waistW: 28, chestY: 193, trapY: 166 };
-  }
+  return getBaseBodyMetrics(bodyType);
 }
 
-/** Exact left and right shoulder/neck contour paths respecting independent body_left / body_right sculpt offsets */
-export function getBodyContourPaths(c: CharacterAvatarConfig) {
-  const cx = 160;
-  const m = getBodyMetrics(c.bodyType);
-  const bL = c.sculptOffsets?.body_left;
-  const bR = c.sculptOffsets?.body_right;
-  const bLdx = bL?.dx ?? 0;
-  const bLdy = bL?.dy ?? 0;
-  const bRdx = bR?.dx ?? 0;
-  const bRdy = bR?.dy ?? 0;
+/** Absolute frame describing one torso silhouette (all values already in SVG units) */
+interface TorsoFrame {
+  cx: number;
+  neckHalf: number;
+  shoulderHalf: number;
+  chestHalf: number;
+  waistHalf: number;
+  neckTopY: number;
+  neckBaseY: number;
+  shoulderY: number;
+  chestY: number;
+  waistY: number;
+  endY: number;
+}
 
-  const nL = cx - m.neckW;
-  const nR = cx + m.neckW;
-  const sL = cx - m.shoulderW + bLdx;
-  const sR = cx + m.shoulderW + bRdx;
-  const wL = cx - m.waistW;
-  const wR = cx + m.waistW;
-  const trapYL = m.trapY + bLdy * 0.55;
-  const trapYR = m.trapY + bRdy * 0.55;
-  const chestYL = m.chestY + bLdy;
-  const chestYR = m.chestY + bRdy;
+interface SideOffset {
+  dx: number;
+  dy: number;
+}
 
-  const left = `M${wL - 6},264 C${wL - 10},232 ${cx - m.chestW - 8},212 ${sL + 4},${chestYL} C${nL - 7},${trapYL + 2} ${nL},157 ${nL},143`;
-  const right = `M${nR},143 C${nR},157 ${nR + 7},${trapYR + 2} ${sR - 4},${chestYR} C${cx + m.chestW + 8},212 ${wR + 10},232 ${wR + 6},264`;
+/**
+ * One torso side as a chain of smooth cubic curves (neck → trapezius → rounded shoulder →
+ * ribcage → waist → hip). `sign` = -1 for the screen-left side, +1 for the screen-right side.
+ */
+function buildTorsoSide(f: TorsoFrame, sign: -1 | 1, off: SideOffset, inflate: number, fromCollar: boolean): CubicSeg[] {
+  const X = (v: number) => f.cx + sign * (v + inflate);
+  const neckTop: Pt = [X(f.neckHalf), f.neckTopY];
+  const neckBase: Pt = [X(f.neckHalf + 3), f.neckBaseY - (fromCollar ? 1 : 0)];
+  const trap: Pt = [X(f.shoulderHalf - 7) + off.dx, f.shoulderY - 7 + off.dy * 0.55];
+  const shoulder: Pt = [X(f.shoulderHalf) + off.dx, f.shoulderY + 10 + off.dy];
+  const chest: Pt = [X(f.chestHalf), f.chestY];
+  const waist: Pt = [X(f.waistHalf), f.waistY];
+  const bottom: Pt = [X(f.waistHalf + 2.5), f.endY];
 
+  const segs: CubicSeg[] = [];
+  if (!fromCollar) {
+    segs.push({
+      p0: neckTop,
+      c1: [neckTop[0], f.neckTopY + 16],
+      c2: [X(f.neckHalf + 0.5), f.neckBaseY - 7],
+      p1: neckBase,
+    });
+  }
+  segs.push(
+    // Trapezius slope: soft S-curve, never a dry V
+    { p0: neckBase, c1: [X(f.neckHalf + 11), f.neckBaseY + 3], c2: [trap[0] - sign * 12, trap[1] - 1], p1: trap },
+    // Rounded shoulder cap (covered by the deltoid of the arm)
+    { p0: trap, c1: [trap[0] + sign * 5.5, trap[1] + 0.5], c2: [shoulder[0] + sign * 0.5, shoulder[1] - 9], p1: shoulder },
+    // Armpit into ribcage
+    { p0: shoulder, c1: [shoulder[0] - sign * 1, shoulder[1] + 10], c2: [chest[0] + sign * 4, chest[1] - 12], p1: chest },
+    // Ribcage tapering into the waist
+    { p0: chest, c1: [chest[0] + sign * 1, chest[1] + 22], c2: [waist[0] + sign * 1.5, waist[1] - 18], p1: waist },
+    // Waist flowing into the iliac crest (continuous with the pelvis)
+    { p0: waist, c1: [waist[0] - sign * 0.3, waist[1] + 6], c2: [bottom[0], bottom[1] - 6], p1: bottom }
+  );
+  return segs;
+}
+
+function buildClosedTorso(f: TorsoFrame, offL: SideOffset, offR: SideOffset, inflate: number, fromCollar: boolean, necklineDepth = 14) {
+  const left = buildTorsoSide(f, -1, offL, inflate, fromCollar);
+  const right = buildTorsoSide(f, 1, offR, inflate, fromCollar);
+  const start = left[0].p0;
+  const rightRev = reverseSegs(right);
+  const topEnd = rightRev[rightRev.length - 1].p1;
+  const closeY = fromCollar ? f.neckBaseY + necklineDepth : f.neckTopY + 5;
   return {
     left,
     right,
-    leftAnchor: [sL + 4, chestYL + 4] as [number, number],
-    rightAnchor: [sR - 4, chestYR + 4] as [number, number],
+    path: `${segsToPath(left)} L${rightRev[0].p0[0].toFixed(2)},${rightRev[0].p0[1].toFixed(2)} ${segsToPath(rightRev, false)} Q${f.cx},${closeY} ${start[0].toFixed(2)},${start[1].toFixed(2)} Z`,
+    topEnd,
+  };
+}
+
+function skinTorsoFrame(a: AvatarAnatomy): TorsoFrame {
+  return {
+    cx: a.cx,
+    neckHalf: a.neckHalfW,
+    shoulderHalf: a.shoulderHalfW,
+    chestHalf: a.chestHalfW,
+    waistHalf: a.waistHalfW,
+    neckTopY: a.neckTopY,
+    neckBaseY: a.neckBaseY,
+    shoulderY: a.shoulderY,
+    chestY: a.chestY,
+    waistY: a.waistY,
+    endY: a.waistY + 14,
+  };
+}
+
+const sideOffsets = (c: CharacterAvatarConfig) => ({
+  left: { dx: c.sculptOffsets?.body_left?.dx ?? 0, dy: c.sculptOffsets?.body_left?.dy ?? 0 },
+  right: { dx: c.sculptOffsets?.body_right?.dx ?? 0, dy: c.sculptOffsets?.body_right?.dy ?? 0 },
+});
+
+/** Exact left and right shoulder/neck contour paths respecting independent body_left / body_right sculpt offsets */
+export function getBodyContourPaths(c: CharacterAvatarConfig, angle: CharacterViewAngle = 'frente') {
+  const a = computeAvatarAnatomy(c, angle);
+  const off = sideOffsets(c);
+  const f = skinTorsoFrame(a);
+  const left = buildTorsoSide(f, -1, off.left, 0, false);
+  const right = buildTorsoSide(f, 1, off.right, 0, false);
+  return {
+    left: segsToPath(left),
+    right: segsToPath(right),
+    leftAnchor: left[2].p1,
+    rightAnchor: right[2].p1,
   };
 }
 
@@ -383,13 +459,25 @@ export function renderBackAccessory(ctx: OutfitRenderCtx) {
 export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
   const { c, uid, skin, outfit, accent, collar, sw, rimSide, rimColor, rimOpacity, shadowScale } = ctx;
   const cx = 160;
-  const m = getBodyMetrics(c.bodyType);
-  const bL = c.sculptOffsets?.body_left;
-  const bR = c.sculptOffsets?.body_right;
-  const bLdx = bL?.dx ?? 0;
-  const bLdy = bL?.dy ?? 0;
-  const bRdx = bR?.dx ?? 0;
-  const bRdy = bR?.dy ?? 0;
+  const anat = computeAvatarAnatomy(c, ctx.angle ?? 'frente');
+  const hs = anat.hScale;
+  const off = sideOffsets(c);
+  const bLdx = off.left.dx;
+  const bLdy = off.left.dy;
+  const bRdx = off.right.dx;
+  const bRdy = off.right.dy;
+
+  // Garment detail layers are authored in a "legacy" frame 14px lower and un-squashed horizontally;
+  // the whole detail group is mapped back with translate(0,-LEGACY_DY) + scale(hScale) around cx.
+  const LEGACY_DY = 14;
+  const m = {
+    neckW: anat.neckHalfW / hs,
+    shoulderW: anat.shoulderHalfW / hs,
+    chestW: anat.chestHalfW / hs,
+    waistW: anat.waistHalfW / hs,
+    trapY: anat.shoulderY - 7 + LEGACY_DY,
+    chestY: anat.shoulderY + 10 + LEGACY_DY,
+  };
   const nL = cx - m.neckW;
   const nR = cx + m.neckW;
   const sL = cx - m.shoulderW + bLdx;
@@ -400,10 +488,28 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
   const chestYR = m.chestY + bRdy;
   const wL = cx - m.waistW;
   const wR = cx + m.waistW;
-  const torsoEnd = 284;
+  const torsoEnd = anat.waistY + 18 + LEGACY_DY;
   const neckColMat = makeMat(c.necklaceColor || c.earringsColor || '#d4ad55', c.outlineColor);
 
-  const torsoPath = `M${wL - 6},${torsoEnd} C${wL - 10},232 ${cx - m.chestW - 8},212 ${sL + 4},${chestYL} C${nL - 7 + bLdx * 0.25},${trapYL + 2} ${nL},157 ${nL},142 Q${cx},154 ${nR},142 C${nR},157 ${nR + 7 + bRdx * 0.25},${trapYR + 2} ${sR - 4},${chestYR} C${cx + m.chestW + 8},212 ${wR + 10},232 ${wR + 6},${torsoEnd} Z`;
+  // Bare skin torso in the real frame: fill without stroke + open side outlines (no seam at the hip)
+  const skinFrame = skinTorsoFrame(anat);
+  const skinTorso = buildClosedTorso(skinFrame, off.left, off.right, 0, false);
+  const skinOutlineL = segsToPath(skinTorso.left);
+  const skinOutlineR = segsToPath(skinTorso.right);
+
+  const legacyFrame: TorsoFrame = {
+    cx,
+    neckHalf: m.neckW,
+    shoulderHalf: m.shoulderW,
+    chestHalf: m.chestW,
+    waistHalf: m.waistW,
+    neckTopY: anat.neckTopY + LEGACY_DY,
+    neckBaseY: anat.neckBaseY + LEGACY_DY,
+    shoulderY: anat.shoulderY + LEGACY_DY,
+    chestY: anat.chestY + LEGACY_DY,
+    waistY: anat.waistY + LEGACY_DY,
+    endY: torsoEnd,
+  };
   const hidden = ctx.hidden || {};
   const hasOutfit = !hidden.outfit && c.outfit !== 'nenhum';
   const hasCollar = !hidden.collar && c.collar !== 'nenhum';
@@ -411,7 +517,7 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
   const cInk = collar.ink;
   const foldStroke = Math.max(0.75, sw * 0.45);
   const seamSw = Math.max(1.2, sw * 0.9);
-  const fullShoulderTorso = `M${wL - 10},${torsoEnd} C${wL - 14},236 ${sL - 8},218 ${sL + 2},${chestYL - 2} C${nL - 9 + bLdx * 0.25},${trapYL + 1} ${nL - 3},166 ${nL - 2},164 Q${cx},184 ${nR + 2},164 C${nR + 3},166 ${nR + 9 + bRdx * 0.25},${trapYR + 1} ${sR - 2},${chestYR - 2} C${sR + 8},218 ${wR + 14},236 ${wR + 10},${torsoEnd} Z`;
+  const fullShoulderTorso = buildClosedTorso(legacyFrame, off.left, off.right, 2, true, 16).path;
 
   const renderShirtLayer = () => {
     if (!hasOutfit) return null;
@@ -873,17 +979,24 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
   };
 
   return (
-    <g transform={`translate(${cx},186) scale(${c.bodyScale}) translate(${-cx},-186)`}>
-      {/* Bare anatomical neck, collarbone & upper shoulders */}
+    <g>
+      {/* Bare anatomical neck, trapezius, ribcage & waist (real frame, seamless into the pelvis) */}
       <g data-export-part="body_skin">
+        <path d={skinTorso.path} fill={`url(#skinGrad_${uid})`} stroke="none" />
         <path
-          d={torsoPath}
-          fill={`url(#skinGrad_${uid})`}
+          d={`${skinOutlineL} ${skinOutlineR}`}
+          fill="none"
           stroke={skin.ink}
-          strokeWidth={sw * 0.9}
+          strokeWidth={sw}
+          strokeLinecap="round"
           strokeLinejoin="round"
         />
-        {/* Soft warm peach-terracotta under-chin cast shadow onto neck */}
+      </g>
+
+      {/* Garment & detail layers authored in the legacy frame, mapped onto the real anatomy */}
+      <g transform={`translate(${cx},0) scale(${hs},1) translate(${-cx},${-LEGACY_DY})`}>
+      <g data-export-part="body_skin">
+        {/* Soft under-chin cast shadow onto the neck */}
         <path
           d={`M${nL + 0.5},141 Q${cx},158 ${nR - 0.5},141 L${nR},155 Q${cx},165 ${nL},155 Z`}
           fill={skin.midShade}
@@ -1130,6 +1243,7 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
           opacity={rimOpacity * 0.65}
         />
       )}
+      </g>
     </g>
   );
 }

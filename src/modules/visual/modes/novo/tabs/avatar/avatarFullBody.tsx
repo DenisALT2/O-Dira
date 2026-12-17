@@ -1,6 +1,15 @@
 import type { CharacterAvatarConfig, CharacterViewAngle } from '../../../../../../core/types/vault';
-import { clamp, deriveMaterialRamp, deriveSkinRamp } from '../../../../../../shared/utils/avatarColors';
-import { getBodyMetrics } from './avatarOutfit';
+import { deriveMaterialRamp, deriveSkinRamp } from '../../../../../../shared/utils/avatarColors';
+import {
+  computeAvatarAnatomy,
+  getAngleHorizontalScale as anatomyAngleScale,
+  mirrorSegs,
+  reverseSegs,
+  segsToPath,
+  type AvatarAnatomy,
+  type CubicSeg,
+  type JointPoint,
+} from '../../../../../../shared/utils/avatarAnatomy';
 
 export interface FullBodyRenderCtx {
   c: CharacterAvatarConfig;
@@ -11,45 +20,34 @@ export interface FullBodyRenderCtx {
   hidden?: Record<string, boolean>;
 }
 
-interface LimbArmSpec {
-  upperAngle: number;
-  lowerAngle: number;
-  handAngle: number;
-}
-
-function resolveArmSpec(pose: string | undefined, side: 'left' | 'right'): LimbArmSpec {
-  const s = side === 'left' ? 1 : -1;
-  switch (pose) {
-    case 'cintura':
-      return { upperAngle: 26 * s, lowerAngle: -56 * s, handAngle: -10 * s };
-    case 'cruzado':
-      return { upperAngle: 14 * s, lowerAngle: -78 * s, handAngle: 8 * s };
-    case 'aceno':
-      return { upperAngle: -128 * s, lowerAngle: -32 * s, handAngle: 12 * s };
-    case 'erguido':
-      return { upperAngle: -152 * s, lowerAngle: -14 * s, handAngle: 0 };
-    case 'atras':
-      return { upperAngle: -12 * s, lowerAngle: 18 * s, handAngle: 6 * s };
-    case 'bolso':
-      return { upperAngle: 16 * s, lowerAngle: -28 * s, handAngle: -12 * s };
-    case 'relaxado':
-    default:
-      return { upperAngle: 10 * s, lowerAngle: -8 * s, handAngle: 0 };
-  }
-}
-
 export function getAngleHorizontalScale(angle: CharacterViewAngle): number {
-  switch (angle) {
-    case 'perfil_dir':
-    case 'perfil_esq':
-      return 0.64;
-    case 'tres_quartos':
-      return 0.88;
-    case 'costas':
-    case 'frente':
-    default:
-      return 1;
-  }
+  return anatomyAngleScale(angle);
+}
+
+const f2 = (n: number) => Number(n.toFixed(2));
+
+/* ============================================================
+ * Shared material resolution
+ * ============================================================ */
+
+const LONG_SLEEVE_OUTFITS = new Set([
+  'sueter', 'moletom', 'jaqueta', 'couro', 'trench', 'cyber', 'kimono', 'samurai',
+  'armadura', 'paladino', 'gola_alta', 'listrada_gola', 'camisa_aberta', 'blazer', 'colegial',
+]);
+const SLEEVELESS_OUTFITS = new Set(['sem_camisa', 'regata', 'alca', 'regata_alcinha', 'nenhum']);
+const LONG_PANTS = new Set(['calca_reta', 'calca_larga', 'jeans_skinny', 'legging', 'calca_cargo']);
+const SKIRTS = new Set(['saia_pregas', 'saia_longa', 'saia_assim']);
+
+function resolveMaterials(c: CharacterAvatarConfig) {
+  return {
+    bottomMat: deriveMaterialRamp(c.bottomColor || '#1e293b', c.outlineColor),
+    bottomAccentMat: deriveMaterialRamp(c.bottomAccent || '#64748b', c.outlineColor),
+    shoeMat: deriveMaterialRamp(c.footwearColor || '#f8fafc', c.outlineColor),
+    legDetMat: deriveMaterialRamp(c.legDetailColor || '#e2e8f0', c.outlineColor),
+    gloveMat: deriveMaterialRamp(c.glovesColor || '#1e293b', c.outlineColor),
+    outerMat: deriveMaterialRamp(c.outerwearColor || '#334155', c.outlineColor),
+    outfitMat: deriveMaterialRamp(c.outfitColor || '#334155', c.outlineColor),
+  };
 }
 
 /**
@@ -172,168 +170,225 @@ export function renderHybridTail(ctx: FullBodyRenderCtx) {
   );
 }
 
+/* ============================================================
+ * Leg geometry (thigh, shin, foot) with rounded overlapping joints
+ * ============================================================ */
+
+/** Thigh: rounded cap seated inside the pelvis, quadriceps volume outside, rounded knee pivot. */
+function thighPath(hip: JointPoint, knee: JointPoint, a: AvatarAnatomy, s: -1 | 1): string {
+  const { thighHalf: tH, kneeHalf: kH, thighLen: L } = a;
+  const oTop = [hip.x + s * tH, hip.y];
+  const iTop = [hip.x - s * tH, hip.y];
+  const iKnee = [knee.x - s * kH, knee.y];
+  const oKnee = [knee.x + s * kH, knee.y];
+  return [
+    `M${f2(oTop[0])},${f2(oTop[1])}`,
+    `C${f2(oTop[0])},${f2(hip.y - 21)} ${f2(iTop[0])},${f2(hip.y - 21)} ${f2(iTop[0])},${f2(iTop[1])}`,
+    `C${f2(hip.x - s * (tH - 1.2))},${f2(hip.y + L * 0.3)} ${f2(knee.x - s * (kH + 2.2))},${f2(knee.y - L * 0.3)} ${f2(iKnee[0])},${f2(iKnee[1])}`,
+    `C${f2(iKnee[0])},${f2(knee.y + kH * 1.3)} ${f2(oKnee[0])},${f2(knee.y + kH * 1.3)} ${f2(oKnee[0])},${f2(oKnee[1])}`,
+    `C${f2(knee.x + s * (kH + 3.2))},${f2(knee.y - L * 0.32)} ${f2(hip.x + s * (tH + 3.6))},${f2(hip.y + L * 0.34)} ${f2(oTop[0])},${f2(oTop[1])} Z`,
+  ].join(' ');
+}
+
+/** Shin: rounded knee cap, calf belly on the outer/back side, tapering to a slim ankle. */
+function shinPath(knee: JointPoint, ankle: JointPoint, a: AvatarAnatomy, s: -1 | 1, flare = 0): string {
+  const { kneeHalf: kH, calfHalf: cH, ankleHalf: aH, shinLen: L } = a;
+  const aW = aH + flare;
+  return [
+    `M${f2(knee.x + s * kH)},${f2(knee.y)}`,
+    `C${f2(knee.x + s * kH)},${f2(knee.y - kH * 1.4)} ${f2(knee.x - s * kH)},${f2(knee.y - kH * 1.4)} ${f2(knee.x - s * kH)},${f2(knee.y)}`,
+    `C${f2(knee.x - s * (cH - 1 + flare * 0.3))},${f2(knee.y + L * 0.28)} ${f2(ankle.x - s * (aW + 1.5))},${f2(ankle.y - L * 0.32)} ${f2(ankle.x - s * aW)},${f2(ankle.y)}`,
+    `L${f2(ankle.x + s * aW)},${f2(ankle.y)}`,
+    `C${f2(ankle.x + s * (aW + 2.5))},${f2(ankle.y - L * 0.4)} ${f2(knee.x + s * (cH + 3.5 + flare * 0.3))},${f2(knee.y + L * 0.22)} ${f2(knee.x + s * kH)},${f2(knee.y)} Z`,
+  ].join(' ');
+}
+
+interface FootShape {
+  body: string;
+  sole: string;
+}
+
 /**
- * Renders the full lower body (pelvis, thighs, shins, feet, bottoms, leg details, footwear)
- * and articulated arms/hands + outerwear in unified `0 0 320 640` cartoon rig space.
+ * Anatomical stylized foot: rounded ankle cap, instep, arch, heel and toe box.
+ * Front/back views turn slightly outward; profile points toward `profileDir`.
  */
-export function renderFullBodyLowerAndArms(ctx: FullBodyRenderCtx) {
-  const { c, angle, skin, sw, shadowScale } = ctx;
-  const cx = 160;
-  const m = getBodyMetrics(c.bodyType);
-  const hScale = getAngleHorizontalScale(angle);
-  const isProfile = angle === 'perfil_dir' || angle === 'perfil_esq';
-  const isBack = angle === 'costas';
-  const profileDir = angle === 'perfil_esq' ? -1 : 1;
+function footShape(ankle: JointPoint, a: AvatarAnatomy, s: -1 | 1, inflate = 0): FootShape {
+  const ax = ankle.x;
+  const ay = ankle.y;
+  const aH = a.ankleHalf + inflate;
+  const k = inflate;
 
-  const torsoW = clamp(c.torsoWidth ?? 1, 0.8, 1.25);
-  const hipW = clamp(c.hipWidth ?? 1, 0.8, 1.28);
-  const legLen = clamp(c.legLength ?? 1, 0.84, 1.18);
-  const legThick = clamp(c.legThickness ?? 1, 0.78, 1.28);
-  const armLen = clamp(c.armLength ?? 1, 0.84, 1.18);
-  const armThick = clamp(c.armThickness ?? 1, 0.76, 1.28);
-  const handScale = clamp(c.handSize ?? 1, 0.78, 1.26);
+  if (a.isProfile) {
+    const d = a.profileDir;
+    const body = [
+      `M${f2(ax - d * aH)},${f2(ay - 4)}`,
+      `C${f2(ax - d * (aH + 3))},${f2(ay + 10)} ${f2(ax - d * (aH + 4 + k))},${f2(ay + 22)} ${f2(ax - d * (aH + 1))},${f2(ay + 27 + k * 0.5)}`,
+      `C${f2(ax + d * 6)},${f2(ay + 28.5 + k * 0.5)} ${f2(ax + d * 18)},${f2(ay + 28.5 + k * 0.5)} ${f2(ax + d * (26 + k))},${f2(ay + 26)}`,
+      `C${f2(ax + d * (29 + k))},${f2(ay + 24)} ${f2(ax + d * (27 + k))},${f2(ay + 17 - k)} ${f2(ax + d * 20)},${f2(ay + 15 - k)}`,
+      `C${f2(ax + d * 12)},${f2(ay + 11 - k)} ${f2(ax + d * (aH + 1))},${f2(ay + 4)} ${f2(ax + d * aH)},${f2(ay - 4)}`,
+      `C${f2(ax + d * aH)},${f2(ay - 9)} ${f2(ax - d * aH)},${f2(ay - 9)} ${f2(ax - d * aH)},${f2(ay - 4)} Z`,
+    ].join(' ');
+    const sole = `M${f2(ax - d * (aH + 3.6))},${f2(ay + 21)} C${f2(ax - d * (aH + 4))},${f2(ay + 29.5)} ${f2(ax + d * 24)},${f2(ay + 30)} ${f2(ax + d * (28.5 + k))},${f2(ay + 23)} Q${f2(ax + d * 10)},${f2(ay + 25)} ${f2(ax - d * (aH + 3.6))},${f2(ay + 21)} Z`;
+    return { body, sole };
+  }
 
-  const pelvisBonus =
-    c.pelvisShape === 'larga'
-      ? 1.12
-      : c.pelvisShape === 'estreita'
-        ? 0.88
-        : c.pelvisShape === 'arredondada'
-          ? 1.07
-          : 1;
+  // Front, 3/4 and back: toes turned gently outward (3/4 pushes toes toward the viewer side)
+  const o = a.isThreeQuarter ? 4.5 : a.isBack ? 0 : s * 3;
+  const toeY = a.isBack ? 25 : 27.5;
+  const halfToe = 10 + k;
+  const body = [
+    `M${f2(ax - aH)},${f2(ay - 4)}`,
+    `C${f2(ax - aH - 1)},${f2(ay + 8)} ${f2(ax - halfToe + 1 + o * 0.6)},${f2(ay + 15)} ${f2(ax - halfToe + o)},${f2(ay + 22)}`,
+    `C${f2(ax - halfToe - 0.5 + o)},${f2(ay + toeY + 0.5)} ${f2(ax + halfToe + 0.5 + o)},${f2(ay + toeY + 0.5)} ${f2(ax + halfToe + o)},${f2(ay + 22)}`,
+    `C${f2(ax + halfToe - 1 + o * 0.6)},${f2(ay + 15)} ${f2(ax + aH + 1)},${f2(ay + 8)} ${f2(ax + aH)},${f2(ay - 4)}`,
+    `C${f2(ax + aH)},${f2(ay - 9)} ${f2(ax - aH)},${f2(ay - 9)} ${f2(ax - aH)},${f2(ay - 4)} Z`,
+  ].join(' ');
+  const xl = ax - halfToe + o - 0.4;
+  const xr = ax + halfToe + o + 0.4;
+  const sole = `M${f2(xl)},${f2(ay + 20)} C${f2(xl - 0.5)},${f2(ay + toeY + 2)} ${f2(xr + 0.5)},${f2(ay + toeY + 2)} ${f2(xr)},${f2(ay + 20)} Q${f2((xl + xr) / 2)},${f2(ay + 23.5)} ${f2(xl)},${f2(ay + 20)} Z`;
+  return { body, sole };
+}
 
-  const waistHalf = m.waistW * torsoW * hScale;
-  const hipHalf = (m.waistW + 9) * hipW * pelvisBonus * hScale;
-  const pelvisTopY = 260;
-  const pelvisBotY = 326;
-  const hipJointY = 318;
-  const thighLen = 128 * legLen;
-  const shinLen = 126 * legLen;
-  const kneeY = hipJointY + thighLen;
-  const ankleY = kneeY + shinLen;
+/** Curved boot/sock shaft hugging the shin silhouette from the ankle up to `height`. */
+function shaftPath(knee: JointPoint, ankle: JointPoint, a: AvatarAnatomy, height: number, pad = 1.5): string {
+  const t = Math.min(1, height / a.shinLen);
+  const topHalf = Math.min(a.calfHalf + 1, a.ankleHalf + (a.calfHalf - a.ankleHalf) * Math.min(1, t * 1.6)) + pad;
+  const botHalf = a.ankleHalf + pad;
+  const topY = ankle.y - height;
+  const topX = ankle.x + (knee.x - ankle.x) * t;
+  return [
+    `M${f2(ankle.x - botHalf)},${f2(ankle.y + 2)}`,
+    `C${f2(ankle.x - botHalf - 0.5)},${f2(ankle.y - height * 0.45)} ${f2(topX - topHalf)},${f2(topY + height * 0.25)} ${f2(topX - topHalf)},${f2(topY)}`,
+    `Q${f2(topX)},${f2(topY - 3)} ${f2(topX + topHalf)},${f2(topY)}`,
+    `C${f2(topX + topHalf)},${f2(topY + height * 0.25)} ${f2(ankle.x + botHalf + 0.5)},${f2(ankle.y - height * 0.45)} ${f2(ankle.x + botHalf)},${f2(ankle.y + 2)} Z`,
+  ].join(' ');
+}
 
-  const thighHalf = 14.5 * legThick * (isProfile ? 0.92 : 1);
-  const kneeHalf = 10.5 * legThick;
-  const calfHalf = 12.2 * legThick;
-  const ankleHalf = 7.4 * legThick;
+/* ============================================================
+ * Arm geometry (local bone space, pivot at the parent joint)
+ * ============================================================ */
 
-  const bottomMat = deriveMaterialRamp(c.bottomColor || '#1e293b', c.outlineColor);
-  const bottomAccentMat = deriveMaterialRamp(c.bottomAccent || '#64748b', c.outlineColor);
-  const shoeMat = deriveMaterialRamp(c.footwearColor || '#f8fafc', c.outlineColor);
-  const legDetMat = deriveMaterialRamp(c.legDetailColor || '#e2e8f0', c.outlineColor);
-  const gloveMat = deriveMaterialRamp(c.glovesColor || '#1e293b', c.outlineColor);
-  const outerMat = deriveMaterialRamp(c.outerwearColor || '#334155', c.outlineColor);
-  const outfitMat = deriveMaterialRamp(c.outfitColor || '#334155', c.outlineColor);
+/** Upper arm: rounded deltoid cap centered on the shoulder pivot, biceps/triceps volume, rounded elbow. */
+function upperArmPath(a: AvatarAnatomy): string {
+  const R = a.deltoidR;
+  const uH = a.upperArmHalf;
+  const eH = a.elbowHalf;
+  const L = a.upperArmLen;
+  return [
+    `M${f2(-R)},2`,
+    `C${f2(-R)},${f2(-R * 1.15)} ${f2(R)},${f2(-R * 1.15)} ${f2(R)},2`,
+    `C${f2(R + 0.5)},18 ${f2(uH + 1)},${f2(L * 0.45)} ${f2(eH)},${f2(L)}`,
+    `C${f2(eH)},${f2(L + eH * 1.3)} ${f2(-eH)},${f2(L + eH * 1.3)} ${f2(-eH)},${f2(L)}`,
+    `C${f2(-uH - 1.5)},${f2(L * 0.55)} ${f2(-R - 0.5)},18 ${f2(-R)},2 Z`,
+  ].join(' ');
+}
+
+/** Short sleeve shell covering the deltoid down to mid upper arm. */
+function shortSleevePath(a: AvatarAnatomy): string {
+  const R = a.deltoidR + 1.2;
+  const uH = a.upperArmHalf + 1.8;
+  const y = a.upperArmLen * 0.52;
+  return [
+    `M${f2(-R)},2`,
+    `C${f2(-R)},${f2(-R * 1.15)} ${f2(R)},${f2(-R * 1.15)} ${f2(R)},2`,
+    `C${f2(R + 0.4)},14 ${f2(uH + 0.4)},${f2(y * 0.7)} ${f2(uH)},${f2(y)}`,
+    `Q0,${f2(y + 4)} ${f2(-uH)},${f2(y)}`,
+    `C${f2(-uH - 0.4)},${f2(y * 0.7)} ${f2(-R - 0.4)},14 ${f2(-R)},2 Z`,
+  ].join(' ');
+}
+
+/** Forearm: rounded elbow cap, brachioradialis swell in the upper third, slim wrist. */
+function forearmPath(a: AvatarAnatomy): string {
+  const eH = a.elbowHalf;
+  const fH = a.forearmHalf;
+  const wH = a.wristHalf;
+  const F = a.forearmLen;
+  return [
+    `M${f2(-eH)},0`,
+    `C${f2(-eH)},${f2(-eH * 1.3)} ${f2(eH)},${f2(-eH * 1.3)} ${f2(eH)},0`,
+    `C${f2(fH + 1)},${f2(F * 0.22)} ${f2(wH + 1)},${f2(F * 0.7)} ${f2(wH)},${f2(F)}`,
+    `L${f2(-wH)},${f2(F)}`,
+    `C${f2(-wH - 0.5)},${f2(F * 0.7)} ${f2(-fH - 0.8)},${f2(F * 0.25)} ${f2(-eH)},0 Z`,
+  ].join(' ');
+}
+
+const HAND_PALM =
+  'M-5,-1 C-5.5,3 -6.8,8 -6.8,13 C-6.8,20 -5.5,27 -3.2,31 C-1.5,34 2.5,34 4,31 C5.8,27 6.4,20 6.2,13 C6,8 5.5,3 5,-1 C5,-4.2 -5,-4.2 -5,-1 Z';
+const HAND_THUMB = 'M4.6,4 C8.8,6 10,11 8.6,16 C7.8,19 5.2,19.5 4.4,16.5 C4.6,13 5,9 4.6,4 Z';
+const HAND_FINGER_LINES = 'M-2.6,21.5 L-2.4,30.5 M0,22 L0.1,32.2 M2.5,21.5 L2.6,30.5';
+
+/* ============================================================
+ * Lower body: tail, back arm (profile), legs, pelvis & skirts
+ * ============================================================ */
+
+export function renderFullBodyLower(ctx: FullBodyRenderCtx) {
+  const { c, skin, sw } = ctx;
+  const a = computeAvatarAnatomy(c, ctx.angle);
+  const J = a.JOINTS;
+  const cx = a.cx;
+  const mats = resolveMaterials(c);
+  const { bottomMat, bottomAccentMat, shoeMat, legDetMat } = mats;
 
   const bottomId = c.bottomOutfit || 'calca_reta';
   const shoeId = c.footwear || c.footStyle || 'tenis';
   const legDetId = c.legDetail || 'nenhum';
-  const outerId = c.outerwear || 'nenhum';
-
-  const hipLx = isProfile ? cx - 4 * profileDir : cx - hipHalf * 0.52;
-  const hipRx = isProfile ? cx + 6 * profileDir : cx + hipHalf * 0.52;
+  const isLongPants = LONG_PANTS.has(bottomId);
+  const isShorts = bottomId === 'short_casual' || bottomId === 'bermuda';
+  const isSkirt = SKIRTS.has(bottomId);
+  const pantsFlare = bottomId === 'calca_larga' ? 5.5 : bottomId === 'calca_cargo' ? 2.5 : 0;
 
   const renderSingleLeg = (side: 'left' | 'right') => {
-    const s = side === 'left' ? -1 : 1;
-    const hx = side === 'left' ? hipLx : hipRx;
-    const kx = isProfile ? hx + (side === 'left' ? -3 : 5) * profileDir : hx + s * 2;
-    const ax = isProfile ? kx + (side === 'left' ? -2 : 4) * profileDir : kx + s * 1;
-    const footFwd = isProfile ? 20 * profileDir : s * 8;
-
-    const isLongPants =
-      bottomId === 'calca_reta' ||
-      bottomId === 'calca_larga' ||
-      bottomId === 'jeans_skinny' ||
-      bottomId === 'legging' ||
-      bottomId === 'calca_cargo';
-    const isShorts = bottomId === 'short_casual' || bottomId === 'bermuda';
-    const pantsFlare = bottomId === 'calca_larga' ? 5.5 : bottomId === 'calca_cargo' ? 3 : 0;
+    const s: -1 | 1 = side === 'left' ? -1 : 1;
+    const tag = side === 'left' ? 'l' : 'r';
+    const hip = side === 'left' ? J.leftHip : J.rightHip;
+    const knee = side === 'left' ? J.leftKnee : J.rightKnee;
+    const ankle = side === 'left' ? J.leftAnkle : J.rightAnkle;
+    const legFill = isLongPants ? bottomMat.base : skin.base;
+    const legInk = isLongPants ? bottomMat.ink : skin.ink;
+    const shortsLen = bottomId === 'bermuda' ? a.thighLen * 0.62 : a.thighLen * 0.36;
+    const foot = footShape(ankle, a, s);
+    const shoe = footShape(ankle, a, s, 1.4);
 
     return (
-      <g
-        key={side}
-        id={`rig-leg-${side === 'left' ? 'l' : 'r'}`}
-        data-export-part="body_skin"
-      >
+      <g key={side} id={`rig-leg-${tag}`} data-export-part="body_skin" strokeLinecap="round" strokeLinejoin="round">
+        {/* Shin / calf (drawn under the thigh so the knee cap overlaps cleanly) */}
+        <g id={`rig-shin-${tag}`} data-rig-bone={`shin_${tag}`} data-pivot-x={f2(knee.x)} data-pivot-y={f2(knee.y)}>
+          <path d={shinPath(knee, ankle, a, s, isLongPants ? pantsFlare : 0)} fill={legFill} stroke={legInk} strokeWidth={sw} />
+          {!isLongPants && legDetId === 'meia_alta' && (
+            <path d={shaftPath(knee, ankle, a, ankle.y - knee.y - 16, 0.6)} fill={legDetMat.base} stroke={legDetMat.ink} strokeWidth={sw * 0.9} />
+          )}
+          {legDetId === 'joelheira' && (
+            <path
+              d={`M${f2(knee.x - a.kneeHalf - 1.5)},${f2(knee.y - 4)} C${f2(knee.x - a.kneeHalf - 1.5)},${f2(knee.y - 12)} ${f2(knee.x + a.kneeHalf + 1.5)},${f2(knee.y - 12)} ${f2(knee.x + a.kneeHalf + 1.5)},${f2(knee.y - 4)} L${f2(knee.x + a.kneeHalf + 1.2)},${f2(knee.y + 8)} Q${f2(knee.x)},${f2(knee.y + 12)} ${f2(knee.x - a.kneeHalf - 1.2)},${f2(knee.y + 8)} Z`}
+              fill={legDetMat.base}
+              stroke={legDetMat.ink}
+              strokeWidth={sw * 0.9}
+            />
+          )}
+        </g>
+
         {/* Thigh */}
-        <g
-          id={`rig-thigh-${side === 'left' ? 'l' : 'r'}`}
-          data-rig-bone={side === 'left' ? 'thigh_l' : 'thigh_r'}
-          data-pivot-x={hx.toFixed(1)}
-          data-pivot-y={hipJointY.toFixed(1)}
-        >
-          <path
-            d={`M${hx - thighHalf},${hipJointY} C${hx - thighHalf - 1.5},${hipJointY + thighLen * 0.45} ${kx - kneeHalf - 1},${kneeY - 12} ${kx - kneeHalf},${kneeY} L${kx + kneeHalf},${kneeY} C${kx + kneeHalf + 1},${kneeY - 12} ${hx + thighHalf + 1.5},${hipJointY + thighLen * 0.45} ${hx + thighHalf},${hipJointY} Z`}
-            fill={isLongPants ? bottomMat.base : skin.base}
-            stroke={isLongPants ? bottomMat.ink : skin.ink}
-            strokeWidth={sw}
-            strokeLinejoin="round"
-          />
+        <g id={`rig-thigh-${tag}`} data-rig-bone={`thigh_${tag}`} data-pivot-x={f2(hip.x)} data-pivot-y={f2(hip.y)}>
+          <path d={thighPath(hip, knee, a, s)} fill={legFill} stroke={legInk} strokeWidth={sw} />
           {isShorts && (
             <path
-              d={`M${hx - thighHalf - 1.8},${hipJointY - 2} L${hx - thighHalf - 2.4},${hipJointY + (bottomId === 'bermuda' ? 88 : 54)} L${hx + thighHalf + 2.4},${hipJointY + (bottomId === 'bermuda' ? 88 : 54)} L${hx + thighHalf + 1.8},${hipJointY - 2} Z`}
+              d={`M${f2(hip.x + s * (a.thighHalf + 2))},${f2(hip.y - 14)} C${f2(hip.x + s * (a.thighHalf + 3.4))},${f2(hip.y + shortsLen * 0.4)} ${f2(hip.x + s * (a.thighHalf + 2.6))},${f2(hip.y + shortsLen * 0.8)} ${f2(hip.x + s * (a.thighHalf + 2.2))},${f2(hip.y + shortsLen)} Q${f2(hip.x)},${f2(hip.y + shortsLen + 3)} ${f2(hip.x - s * (a.thighHalf + 1))},${f2(hip.y + shortsLen - 3)} L${f2(hip.x - s * (a.thighHalf + 1))},${f2(hip.y - 14)} Z`}
               fill={bottomMat.base}
               stroke={bottomMat.ink}
               strokeWidth={sw}
-              strokeLinejoin="round"
             />
           )}
           {legDetId === 'cinto_coxa' && side === 'left' && (
-            <rect
-              x={hx - thighHalf - 1}
-              y={hipJointY + 34}
-              width={thighHalf * 2 + 2}
-              height={7}
-              rx={2}
+            <path
+              d={`M${f2(hip.x - a.thighHalf - 2)},${f2(hip.y + 34)} Q${f2(hip.x)},${f2(hip.y + 38)} ${f2(hip.x + a.thighHalf + 1)},${f2(hip.y + 34)} L${f2(hip.x + a.thighHalf + 1)},${f2(hip.y + 41)} Q${f2(hip.x)},${f2(hip.y + 45)} ${f2(hip.x - a.thighHalf - 2)},${f2(hip.y + 41)} Z`}
               fill={legDetMat.base}
               stroke={legDetMat.ink}
               strokeWidth={sw * 0.85}
             />
           )}
-        </g>
-
-        {/* Shin / Calf */}
-        <g
-          id={`rig-shin-${side === 'left' ? 'l' : 'r'}`}
-          data-rig-bone={side === 'left' ? 'shin_l' : 'shin_r'}
-          data-pivot-x={kx.toFixed(1)}
-          data-pivot-y={kneeY.toFixed(1)}
-        >
-          <path
-            d={`M${kx - kneeHalf},${kneeY} C${kx - calfHalf - pantsFlare},${kneeY + shinLen * 0.34} ${ax - ankleHalf - pantsFlare},${ankleY - 18} ${ax - ankleHalf - pantsFlare * 0.8},${ankleY} L${ax + ankleHalf + pantsFlare * 0.8},${ankleY} C${ax + ankleHalf + pantsFlare},${ankleY - 18} ${kx + calfHalf + pantsFlare},${kneeY + shinLen * 0.34} ${kx + kneeHalf},${kneeY} Z`}
-            fill={isLongPants ? bottomMat.base : skin.base}
-            stroke={isLongPants ? bottomMat.ink : skin.ink}
-            strokeWidth={sw}
-            strokeLinejoin="round"
-          />
-          {/* High socks / bandages */}
-          {!isLongPants && legDetId === 'meia_alta' && (
-            <path
-              d={`M${kx - calfHalf + 0.5},${kneeY + 14} L${ax - ankleHalf},${ankleY} L${ax + ankleHalf},${ankleY} L${kx + calfHalf - 0.5},${kneeY + 14} Z`}
-              fill={legDetMat.base}
-              stroke={legDetMat.ink}
-              strokeWidth={sw * 0.9}
-            />
-          )}
-          {legDetId === 'joelheira' && (
-            <rect
-              x={kx - kneeHalf - 1.5}
-              y={kneeY - 8}
-              width={kneeHalf * 2 + 3}
-              height={16}
-              rx={5}
-              fill={legDetMat.base}
-              stroke={legDetMat.ink}
-              strokeWidth={sw * 0.9}
-            />
-          )}
           {bottomId === 'calca_cargo' && (
-            <rect
-              x={side === 'left' ? kx - calfHalf - 2 : kx + calfHalf - 5}
-              y={kneeY - 28}
-              width={7}
-              height={18}
-              rx={2}
+            <path
+              d={`M${f2(hip.x + s * (a.thighHalf - 1))},${f2(knee.y - 52)} L${f2(hip.x + s * (a.thighHalf + 3))},${f2(knee.y - 50)} L${f2(knee.x + s * (a.kneeHalf + 4))},${f2(knee.y - 28)} Q${f2(knee.x + s * (a.kneeHalf + 1))},${f2(knee.y - 24)} ${f2(knee.x + s * (a.kneeHalf - 3))},${f2(knee.y - 27)} Z`}
               fill={bottomAccentMat.base}
               stroke={bottomMat.ink}
               strokeWidth={sw * 0.8}
@@ -341,46 +396,24 @@ export function renderFullBodyLowerAndArms(ctx: FullBodyRenderCtx) {
           )}
         </g>
 
-        {/* Foot / Footwear */}
-        <g
-          id={`rig-foot-${side === 'left' ? 'l' : 'r'}`}
-          data-rig-bone={side === 'left' ? 'foot_l' : 'foot_r'}
-          data-pivot-x={ax.toFixed(1)}
-          data-pivot-y={ankleY.toFixed(1)}
-        >
+        {/* Foot / footwear */}
+        <g id={`rig-foot-${tag}`} data-rig-bone={`foot_${tag}`} data-pivot-x={f2(ankle.x)} data-pivot-y={f2(ankle.y)}>
           {shoeId === 'descalco' ? (
-            <path
-              d={`M${ax - ankleHalf},${ankleY} L${ax - ankleHalf - (s < 0 ? 4 : 1)},${ankleY + 22} Q${ax + footFwd * 0.5},${ankleY + 26} ${ax + ankleHalf + (s > 0 ? 5 : 2)},${ankleY + 22} L${ax + ankleHalf},${ankleY} Z`}
-              fill={skin.base}
-              stroke={skin.ink}
-              strokeWidth={sw}
-              strokeLinejoin="round"
-            />
+            <path d={foot.body} fill={skin.base} stroke={skin.ink} strokeWidth={sw} />
           ) : (
             <g>
               {(shoeId === 'bota_curta' || shoeId === 'bota_alta') && (
                 <path
-                  d={`M${ax - ankleHalf - 2},${ankleY - (shoeId === 'bota_alta' ? 68 : 26)} L${ax - ankleHalf - 1},${ankleY + 4} L${ax + ankleHalf + 1},${ankleY + 4} L${ax + ankleHalf + 2},${ankleY - (shoeId === 'bota_alta' ? 68 : 26)} Z`}
+                  d={shaftPath(knee, ankle, a, shoeId === 'bota_alta' ? a.shinLen * 0.55 : 26)}
                   fill={shoeMat.base}
                   stroke={shoeMat.ink}
                   strokeWidth={sw}
-                  strokeLinejoin="round"
                 />
               )}
-              <path
-                d={`M${ax - ankleHalf - 1.5},${ankleY} L${ax - ankleHalf - (isProfile && profileDir < 0 ? 15 : 3)},${ankleY + 22} Q${ax + footFwd * 0.45},${ankleY + 27} ${ax + ankleHalf + (isProfile && profileDir > 0 ? 15 : 4)},${ankleY + 22} L${ax + ankleHalf + 1.5},${ankleY} Z`}
-                fill={shoeId === 'meia' ? legDetMat.base : shoeMat.base}
-                stroke={shoeMat.ink}
-                strokeWidth={sw}
-                strokeLinejoin="round"
-              />
-              {shoeId === 'tenis' && (
-                <path
-                  d={`M${ax - ankleHalf - 3},${ankleY + 19} Q${ax + footFwd * 0.45},${ankleY + 25} ${ax + ankleHalf + 4},${ankleY + 19} L${ax + ankleHalf + 4},${ankleY + 23} Q${ax + footFwd * 0.45},${ankleY + 28} ${ax - ankleHalf - 3},${ankleY + 23} Z`}
-                  fill="#F8FAFC"
-                  stroke={shoeMat.ink}
-                  strokeWidth={sw * 0.75}
-                />
+              <path d={shoe.body} fill={shoeId === 'meia' ? legDetMat.base : shoeMat.base} stroke={shoeMat.ink} strokeWidth={sw} />
+              {shoeId === 'tenis' && <path d={shoe.sole} fill="#F8FAFC" stroke={shoeMat.ink} strokeWidth={sw * 0.75} />}
+              {(shoeId === 'bota_curta' || shoeId === 'bota_alta') && (
+                <path d={shoe.sole} fill={shoeMat.deep} stroke={shoeMat.ink} strokeWidth={sw * 0.75} />
               )}
             </g>
           )}
@@ -389,143 +422,80 @@ export function renderFullBodyLowerAndArms(ctx: FullBodyRenderCtx) {
     );
   };
 
-  const renderArmAssembly = (side: 'left' | 'right') => {
-    const s = side === 'left' ? -1 : 1;
-    const poseKey = side === 'left' ? c.armPoseLeft : c.armPoseRight;
-    const spec = resolveArmSpec(poseKey, side);
-    const shoulderX = isProfile ? cx + profileDir * 4 : cx + s * (m.shoulderW * torsoW * hScale - 6);
-    const shoulderY = 178;
-    const upperLen = 68 * armLen;
-    const lowerLen = 64 * armLen;
-    const uHalf = 8.4 * armThick;
-    const lHalf = 6.8 * armThick;
+  const W = a.waistHalfW;
+  const H = a.hipHalfW;
+  const wy = a.waistY;
+  const pelvisPath = [
+    `M${f2(cx - W)},${f2(wy - 2)}`,
+    `C${f2(cx - W - 2)},${f2(wy + 12)} ${f2(cx - H - 1)},${f2(wy + 24)} ${f2(cx - H)},${f2(wy + 40)}`,
+    `C${f2(cx - H + 1)},${f2(wy + 54)} ${f2(cx - H * 0.7)},${f2(a.pelvisBotY - 6)} ${f2(cx - 9)},${f2(a.pelvisBotY - 1)}`,
+    `Q${f2(cx)},${f2(a.pelvisBotY + 4)} ${f2(cx + 9)},${f2(a.pelvisBotY - 1)}`,
+    `C${f2(cx + H * 0.7)},${f2(a.pelvisBotY - 6)} ${f2(cx + H - 1)},${f2(wy + 54)} ${f2(cx + H)},${f2(wy + 40)}`,
+    `C${f2(cx + H + 1)},${f2(wy + 24)} ${f2(cx + W + 2)},${f2(wy + 12)} ${f2(cx + W)},${f2(wy - 2)} Z`,
+  ].join(' ');
 
-    const hasSleeve = c.outfit !== 'sem_camisa' && c.outfit !== 'regata' && c.outfit !== 'alca';
-    const hasGlove = Boolean(c.gloves && c.gloves !== 'nenhum');
-
-    return (
-      <g
-        key={side}
-        id={`rig-arm-upper-${side === 'left' ? 'l' : 'r'}`}
-        data-rig-bone={side === 'left' ? 'arm_upper_l' : 'arm_upper_r'}
-        data-pivot-x={shoulderX.toFixed(1)}
-        data-pivot-y={shoulderY.toFixed(1)}
-        data-export-part="body_skin"
-        transform={`translate(${shoulderX},${shoulderY}) rotate(${spec.upperAngle})`}
-      >
-        {/* Upper Arm */}
-        <path
-          d={`M${-uHalf},0 C${-uHalf - 1},${upperLen * 0.45} ${-lHalf - 1},${upperLen - 8} ${-lHalf},${upperLen} L${lHalf},${upperLen} C${lHalf + 1},${upperLen - 8} ${uHalf + 1},${upperLen * 0.45} ${uHalf},0 Z`}
-          fill={outerId !== 'nenhum' ? outerMat.base : hasSleeve ? outfitMat.base : skin.base}
-          stroke={outerId !== 'nenhum' ? outerMat.ink : hasSleeve ? outfitMat.ink : skin.ink}
-          strokeWidth={sw}
-          strokeLinejoin="round"
-        />
-
-        {/* Forearm */}
-        <g
-          id={`rig-arm-lower-${side === 'left' ? 'l' : 'r'}`}
-          data-rig-bone={side === 'left' ? 'arm_lower_l' : 'arm_lower_r'}
-          data-pivot-x="0"
-          data-pivot-y={upperLen.toFixed(1)}
-          transform={`translate(0,${upperLen}) rotate(${spec.lowerAngle})`}
-        >
-          <path
-            d={`M${-lHalf},0 C${-lHalf},${lowerLen * 0.45} ${-lHalf * 0.72},${lowerLen - 6} ${-lHalf * 0.72},${lowerLen} L${lHalf * 0.72},${lowerLen} C${lHalf * 0.72},${lowerLen - 6} ${lHalf},${lowerLen * 0.45} ${lHalf},0 Z`}
-            fill={outerId === 'sobretudo' || outerId === 'jaqueta_jeans' || outerId === 'moletom_aberto' ? outerMat.base : skin.base}
-            stroke={outerId === 'sobretudo' || outerId === 'jaqueta_jeans' || outerId === 'moletom_aberto' ? outerMat.ink : skin.ink}
-            strokeWidth={sw}
-            strokeLinejoin="round"
-          />
-
-          {/* Hand */}
-          <g
-            id={`rig-hand-${side === 'left' ? 'l' : 'r'}`}
-            data-rig-bone={side === 'left' ? 'hand_l' : 'hand_r'}
-            data-pivot-x="0"
-            data-pivot-y={lowerLen.toFixed(1)}
-            transform={`translate(0,${lowerLen}) rotate(${spec.handAngle}) scale(${handScale})`}
-          >
-            <path
-              d={`M-5.5,0 C-7.5,5 -7,13 -4.5,18 C-2.5,21 2.5,21 4.5,18 C7,13 7.5,5 5.5,0 Z`}
-              fill={hasGlove ? gloveMat.base : skin.base}
-              stroke={hasGlove ? gloveMat.ink : skin.ink}
-              strokeWidth={sw / handScale}
-              strokeLinejoin="round"
-            />
-            {/* Thumb silhouette */}
-            <path
-              d={`M${s * -4.5},4 C${s * -8.5},6 ${s * -8.5},11 ${s * -5},13`}
-              fill={hasGlove ? gloveMat.base : skin.base}
-              stroke={hasGlove ? gloveMat.ink : skin.ink}
-              strokeWidth={(sw * 0.9) / handScale}
-              strokeLinecap="round"
-            />
-          </g>
-        </g>
-      </g>
-    );
-  };
-
-  const isSkirt =
-    bottomId === 'saia_pregas' || bottomId === 'saia_longa' || bottomId === 'saia_assim';
+  const pTop = a.pelvisTopY;
+  const pBot = a.pelvisBotY;
 
   return (
-    <g>
-      {/* Hybrid Tail behind legs */}
+    <g strokeLinecap="round" strokeLinejoin="round">
       {renderHybridTail(ctx)}
 
-      {/* Back arm in profile view */}
-      {isProfile && renderArmAssembly(profileDir > 0 ? 'left' : 'right')}
+      {/* Far arm sits behind the whole body in profile */}
+      {a.isProfile && renderArmAssembly(ctx, a, a.profileDir > 0 ? 'left' : 'right')}
 
-      {/* Legs */}
-      {!isProfile ? (
+      {/* Legs: far leg first in profile */}
+      {a.isProfile ? (
+        <>
+          {renderSingleLeg(a.profileDir > 0 ? 'left' : 'right')}
+          {renderSingleLeg(a.profileDir > 0 ? 'right' : 'left')}
+        </>
+      ) : (
         <>
           {renderSingleLeg('left')}
           {renderSingleLeg('right')}
         </>
-      ) : (
-        <>
-          {renderSingleLeg(profileDir > 0 ? 'left' : 'right')}
-          {renderSingleLeg(profileDir > 0 ? 'right' : 'left')}
-        </>
       )}
 
-      {/* Pelvis / Hips Base */}
+      {/* Pelvis: continuous waist → iliac crest → groin curve (no straight crotch gap) */}
       <g
         id="rig-pelvis"
         data-rig-bone="pelvis"
-        data-pivot-x="160"
-        data-pivot-y="300"
+        data-pivot-x={f2(J.pelvisCenter.x)}
+        data-pivot-y={f2(J.pelvisCenter.y)}
         data-export-part="body_skin"
       >
         <path
-          d={`M${cx - waistHalf},${pelvisTopY} C${cx - hipHalf},${pelvisTopY + 18} ${cx - hipHalf * 0.98},${pelvisBotY - 12} ${cx - hipHalf * 0.45},${pelvisBotY} L${cx + hipHalf * 0.45},${pelvisBotY} C${cx + hipHalf * 0.98},${pelvisBotY - 12} ${cx + hipHalf},${pelvisTopY + 18} ${cx + waistHalf},${pelvisTopY} Z`}
+          d={pelvisPath}
           fill={isSkirt || bottomId === 'nenhum' ? skin.base : bottomMat.base}
           stroke={isSkirt || bottomId === 'nenhum' ? skin.ink : bottomMat.ink}
           strokeWidth={sw}
-          strokeLinejoin="round"
         />
+        {a.isBack && !isSkirt && (
+          <path
+            d={`M${cx},${wy + 26} C${cx},${wy + 46} ${cx},${pBot - 14} ${cx},${pBot - 2} M${f2(cx - 4)},${pBot - 6} Q${f2(cx - H * 0.5)},${pBot + 2} ${f2(cx - H * 0.86)},${pBot - 12} M${f2(cx + 4)},${pBot - 6} Q${f2(cx + H * 0.5)},${pBot + 2} ${f2(cx + H * 0.86)},${pBot - 12}`}
+            fill="none"
+            stroke={bottomId === 'nenhum' ? skin.ink : bottomMat.ink}
+            strokeWidth={sw * 0.7}
+            opacity={0.6}
+          />
+        )}
 
-        {/* Skirts */}
         {isSkirt && (
           <g>
             {bottomId === 'saia_pregas' && (
               <g>
                 <path
-                  d={`M${cx - waistHalf - 1},${pelvisTopY + 2} L${cx - hipHalf - 18},${pelvisBotY + 52} Q${cx},${pelvisBotY + 62} ${cx + hipHalf + 18},${pelvisBotY + 52} L${cx + waistHalf + 1},${pelvisTopY + 2} Z`}
+                  d={`M${f2(cx - W - 1)},${pTop + 2} C${f2(cx - H - 6)},${pTop + 30} ${f2(cx - H - 14)},${pBot + 30} ${f2(cx - H - 18)},${pBot + 52} Q${cx},${pBot + 62} ${f2(cx + H + 18)},${pBot + 52} C${f2(cx + H + 14)},${pBot + 30} ${f2(cx + H + 6)},${pTop + 30} ${f2(cx + W + 1)},${pTop + 2} Z`}
                   fill={bottomMat.base}
                   stroke={bottomMat.ink}
                   strokeWidth={sw}
-                  strokeLinejoin="round"
                 />
                 {[-0.6, -0.2, 0.2, 0.6].map((t) => (
-                  <line
+                  <path
                     key={t}
-                    x1={cx + t * waistHalf}
-                    y1={pelvisTopY + 10}
-                    x2={cx + t * (hipHalf + 15)}
-                    y2={pelvisBotY + 52}
+                    d={`M${f2(cx + t * W)},${pTop + 10} Q${f2(cx + t * (W + H) * 0.6)},${pBot} ${f2(cx + t * (H + 15))},${pBot + 52}`}
+                    fill="none"
                     stroke={bottomMat.ink}
                     strokeWidth={sw * 0.72}
                     opacity={0.55}
@@ -535,62 +505,160 @@ export function renderFullBodyLowerAndArms(ctx: FullBodyRenderCtx) {
             )}
             {bottomId === 'saia_longa' && (
               <path
-                d={`M${cx - waistHalf - 1},${pelvisTopY + 2} C${cx - hipHalf - 8},${pelvisBotY + 40} ${cx - hipHalf - 20},${ankleY - 40} ${cx - hipHalf - 24},${ankleY - 10} Q${cx},${ankleY + 4} ${cx + hipHalf + 24},${ankleY - 10} C${cx + hipHalf + 20},${ankleY - 40} ${cx + hipHalf + 8},${pelvisBotY + 40} ${cx + waistHalf + 1},${pelvisTopY + 2} Z`}
+                d={`M${f2(cx - W - 1)},${pTop + 2} C${f2(cx - H - 8)},${pBot + 40} ${f2(cx - H - 20)},${f2(a.ankleY - 40)} ${f2(cx - H - 24)},${f2(a.ankleY - 10)} Q${cx},${f2(a.ankleY + 4)} ${f2(cx + H + 24)},${f2(a.ankleY - 10)} C${f2(cx + H + 20)},${f2(a.ankleY - 40)} ${f2(cx + H + 8)},${pBot + 40} ${f2(cx + W + 1)},${pTop + 2} Z`}
                 fill={bottomMat.base}
                 stroke={bottomMat.ink}
                 strokeWidth={sw}
-                strokeLinejoin="round"
               />
             )}
             {bottomId === 'saia_assim' && (
               <path
-                d={`M${cx - waistHalf - 1},${pelvisTopY + 2} L${cx - hipHalf - 16},${pelvisBotY + 42} L${cx + hipHalf + 22},${pelvisBotY + 86} L${cx + waistHalf + 1},${pelvisTopY + 2} Z`}
+                d={`M${f2(cx - W - 1)},${pTop + 2} C${f2(cx - H - 8)},${pTop + 30} ${f2(cx - H - 14)},${pBot + 20} ${f2(cx - H - 16)},${pBot + 42} Q${cx + 4},${pBot + 70} ${f2(cx + H + 22)},${pBot + 86} C${f2(cx + H + 14)},${pBot + 40} ${f2(cx + H + 6)},${pTop + 30} ${f2(cx + W + 1)},${pTop + 2} Z`}
                 fill={bottomMat.base}
                 stroke={bottomMat.ink}
                 strokeWidth={sw}
-                strokeLinejoin="round"
               />
             )}
           </g>
         )}
 
-        {/* Belt / Waistband */}
-        <rect
-          x={cx - waistHalf - 1.5}
-          y={pelvisTopY - 2}
-          width={waistHalf * 2 + 3}
-          height={8}
-          rx={2.5}
-          fill={bottomAccentMat.base}
-          stroke={bottomMat.ink}
-          strokeWidth={sw * 0.85}
-        />
-      </g>
-
-      {/* Outerwear coat/jacket overlay on torso */}
-      {outerId !== 'nenhum' && (
-        <g data-export-part="body_skin" opacity={isBack ? 0.98 : 1}>
+        {/* Curved waistband following the body */}
+        {bottomId !== 'nenhum' && (
           <path
-            d={`M${cx - m.shoulderW * torsoW * hScale + 4},173 L${cx - waistHalf - 6},264 ${outerId === 'sobretudo' || outerId === 'capa_longa' ? `L${cx - hipHalf - 18},440 L${cx + hipHalf + 18},440` : `L${cx - hipHalf - 4},302 L${cx + hipHalf + 4},302`} L${cx + waistHalf + 6},264 L${cx + m.shoulderW * torsoW * hScale - 4},173 Q${cx},182 ${cx - m.shoulderW * torsoW * hScale + 4},173 Z`}
+            d={`M${f2(cx - W - 1.5)},${wy - 4} Q${cx},${wy + 1} ${f2(cx + W + 1.5)},${wy - 4} L${f2(cx + W + 2)},${wy + 4} Q${cx},${wy + 9} ${f2(cx - W - 2)},${wy + 4} Z`}
+            fill={bottomAccentMat.base}
+            stroke={bottomMat.ink}
+            strokeWidth={sw * 0.85}
+          />
+        )}
+      </g>
+    </g>
+  );
+}
+
+/* ============================================================
+ * Arms (shoulder → elbow → wrist → hand), rig-nested
+ * ============================================================ */
+
+function renderArmAssembly(ctx: FullBodyRenderCtx, a: AvatarAnatomy, side: 'left' | 'right') {
+  const { c, skin, sw } = ctx;
+  const { gloveMat, outerMat, outfitMat } = resolveMaterials(c);
+  const tag = side === 'left' ? 'l' : 'r';
+  const shoulder = side === 'left' ? a.JOINTS.leftShoulder : a.JOINTS.rightShoulder;
+  const spec = side === 'left' ? a.armSpecs.left : a.armSpecs.right;
+  const handScale = Math.max(0.78, Math.min(1.26, c.handSize ?? 1));
+  // Thumb faces the body (inner side) in every view
+  const thumbSide = side === 'left' ? 1 : -1;
+
+  const outerId = c.outerwear || 'nenhum';
+  const outfitId = c.outfit || 'nenhum';
+  const hasOuter = outerId !== 'nenhum';
+  const longOuter = outerId === 'sobretudo' || outerId === 'jaqueta_jeans' || outerId === 'moletom_aberto';
+  const isLongSleeve = !SLEEVELESS_OUTFITS.has(outfitId) && LONG_SLEEVE_OUTFITS.has(outfitId);
+  const isShortSleeve = !SLEEVELESS_OUTFITS.has(outfitId) && !isLongSleeve;
+  const hasGlove = Boolean(c.gloves && c.gloves !== 'nenhum');
+
+  const upperMat = hasOuter ? outerMat : isLongSleeve ? outfitMat : null;
+  const foreMat = longOuter ? outerMat : !hasOuter && isLongSleeve ? outfitMat : null;
+  const handFill = hasGlove ? gloveMat.base : skin.base;
+  const handInk = hasGlove ? gloveMat.ink : skin.ink;
+
+  return (
+    <g
+      key={side}
+      id={`rig-arm-upper-${tag}`}
+      data-rig-bone={`arm_upper_${tag}`}
+      data-pivot-x={f2(shoulder.x)}
+      data-pivot-y={f2(shoulder.y)}
+      data-export-part="body_skin"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      transform={`translate(${f2(shoulder.x)},${f2(shoulder.y)}) rotate(${spec.upperAngle})`}
+    >
+      <path d={upperArmPath(a)} fill={upperMat ? upperMat.base : skin.base} stroke={upperMat ? upperMat.ink : skin.ink} strokeWidth={sw} />
+      {!upperMat && isShortSleeve && (
+        <path d={shortSleevePath(a)} fill={outfitMat.base} stroke={outfitMat.ink} strokeWidth={sw} />
+      )}
+
+      <g
+        id={`rig-arm-lower-${tag}`}
+        data-rig-bone={`arm_lower_${tag}`}
+        data-pivot-x="0"
+        data-pivot-y={f2(a.upperArmLen)}
+        transform={`translate(0,${f2(a.upperArmLen)}) rotate(${spec.lowerAngle})`}
+      >
+        <path d={forearmPath(a)} fill={foreMat ? foreMat.base : skin.base} stroke={foreMat ? foreMat.ink : skin.ink} strokeWidth={sw} />
+
+        <g
+          id={`rig-hand-${tag}`}
+          data-rig-bone={`hand_${tag}`}
+          data-pivot-x="0"
+          data-pivot-y={f2(a.forearmLen)}
+          transform={`translate(0,${f2(a.forearmLen - 1)}) rotate(${spec.handAngle}) scale(${f2(handScale * thumbSide)},${f2(handScale)})`}
+        >
+          <path d={HAND_PALM} fill={handFill} stroke={handInk} strokeWidth={sw / handScale} />
+          <path d={HAND_THUMB} fill={handFill} stroke={handInk} strokeWidth={sw / handScale} />
+          <path d={HAND_FINGER_LINES} fill="none" stroke={handInk} strokeWidth={(sw * 0.5) / handScale} opacity={0.55} />
+        </g>
+      </g>
+    </g>
+  );
+}
+
+/* ============================================================
+ * Front arms + outerwear (drawn above the torso)
+ * ============================================================ */
+
+function buildOuterwearPath(a: AvatarAnatomy, long: boolean): string {
+  const cx = a.cx;
+  const n = a.neckHalfW;
+  const sH = a.shoulderHalfW + 2;
+  const ch = a.chestHalfW + 5;
+  const W = a.waistHalfW + 6;
+  const H = a.hipHalfW;
+  const hemY = long ? a.kneeY - 8 : a.hipJointY;
+  const hemHalf = long ? H + 22 : H + 5;
+  const left: CubicSeg[] = [
+    { p0: [cx - n - 4, a.neckBaseY - 2], c1: [cx - n - 14, a.neckBaseY + 4], c2: [cx - sH + 12, a.shoulderY - 9], p1: [cx - sH + 2, a.shoulderY - 5] },
+    { p0: [cx - sH + 2, a.shoulderY - 5], c1: [cx - sH - 3, a.shoulderY + 5], c2: [cx - ch - 1, a.chestY - 10], p1: [cx - ch, a.chestY + 4] },
+    { p0: [cx - ch, a.chestY + 4], c1: [cx - ch, a.chestY + 26], c2: [cx - W - 1, a.waistY - 14], p1: [cx - W, a.waistY] },
+    { p0: [cx - W, a.waistY], c1: [cx - W - 2, a.waistY + (hemY - a.waistY) * 0.4], c2: [cx - hemHalf + 2, hemY - (hemY - a.waistY) * 0.25], p1: [cx - hemHalf, hemY] },
+  ];
+  const right = reverseSegs(mirrorSegs(left, cx));
+  const hemEnd = right[0].p0;
+  return `${segsToPath(left)} Q${cx},${f2(hemY + 6)} ${f2(hemEnd[0])},${f2(hemEnd[1])} ${segsToPath(right, false)} Q${cx},${f2(a.neckBaseY + 28)} ${f2(left[0].p0[0])},${f2(left[0].p0[1])} Z`;
+}
+
+export function renderFullBodyFrontArmsAndOuterwear(ctx: FullBodyRenderCtx) {
+  const { c, sw, shadowScale } = ctx;
+  const a = computeAvatarAnatomy(c, ctx.angle);
+  const cx = a.cx;
+  const { outerMat } = resolveMaterials(c);
+  const outerId = c.outerwear || 'nenhum';
+  const longCoat = outerId === 'sobretudo' || outerId === 'capa_longa';
+
+  return (
+    <g strokeLinecap="round" strokeLinejoin="round">
+      {outerId !== 'nenhum' && (
+        <g data-export-part="body_skin" opacity={a.isBack ? 0.98 : 1}>
+          <path
+            d={buildOuterwearPath(a, longCoat)}
             fill={outerMat.base}
             stroke={outerMat.ink}
             strokeWidth={sw}
-            strokeLinejoin="round"
             opacity={outerId === 'capa_curta' || outerId === 'capa_longa' ? 0.92 : 1}
           />
-          {!isBack && (outerId === 'jaqueta_jeans' || outerId === 'sobretudo' || outerId === 'moletom_aberto' || outerId === 'colete') && (
-            <line
-              x1={cx}
-              y1={182}
-              x2={cx}
-              y2={outerId === 'sobretudo' ? 436 : 300}
+          {!a.isBack && (outerId === 'jaqueta_jeans' || outerId === 'sobretudo' || outerId === 'moletom_aberto' || outerId === 'colete') && (
+            <path
+              d={`M${cx},${f2(a.neckBaseY + 28)} L${cx},${f2(longCoat ? a.kneeY - 12 : a.hipJointY - 4)}`}
+              fill="none"
               stroke={outerMat.ink}
               strokeWidth={sw * 0.9}
               opacity={0.75}
             />
           )}
           <path
-            d={`M${cx - waistHalf - 3},254 Q${cx},${254 + 5 * shadowScale} ${cx + waistHalf + 3},254`}
+            d={`M${f2(cx - a.waistHalfW - 3)},${f2(a.waistY - 6)} Q${cx},${f2(a.waistY - 6 + 5 * shadowScale)} ${f2(cx + a.waistHalfW + 3)},${f2(a.waistY - 6)}`}
             fill="none"
             stroke={outerMat.shade}
             strokeWidth={sw * 0.85}
@@ -599,15 +667,24 @@ export function renderFullBodyLowerAndArms(ctx: FullBodyRenderCtx) {
         </g>
       )}
 
-      {/* Front / Both Arms */}
-      {!isProfile ? (
-        <>
-          {renderArmAssembly('left')}
-          {renderArmAssembly('right')}
-        </>
-      ) : (
-        renderArmAssembly(profileDir > 0 ? 'right' : 'left')
-      )}
+      {a.isProfile
+        ? renderArmAssembly(ctx, a, a.profileDir > 0 ? 'right' : 'left')
+        : (
+          <>
+            {renderArmAssembly(ctx, a, 'left')}
+            {renderArmAssembly(ctx, a, 'right')}
+          </>
+        )}
+    </g>
+  );
+}
+
+/** Backward-compatible combined renderer (lower body + front arms/outerwear). */
+export function renderFullBodyLowerAndArms(ctx: FullBodyRenderCtx) {
+  return (
+    <g>
+      {renderFullBodyLower(ctx)}
+      {renderFullBodyFrontArmsAndOuterwear(ctx)}
     </g>
   );
 }
