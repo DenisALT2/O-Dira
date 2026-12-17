@@ -83,6 +83,20 @@ export interface PushCrate {
   vy: number;
 }
 
+export interface SlimeEnemy {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  minX: number;
+  maxX: number;
+  speed: number;
+  vx: number;
+  kind: HazardKind;
+  phase: number;
+}
+
 export interface ExitDoor {
   x: number;
   y: number;
@@ -124,6 +138,7 @@ export interface FireWaterLevelDef {
   levers: Array<Omit<LeverSwitch, 'active' | 'cooldown'>>;
   platforms: Array<Omit<MovingPlatform, 'x' | 'y'>>;
   portals?: Array<Omit<ElementalPortal, 'cooldown'>>;
+  slimes?: Array<Omit<SlimeEnemy, 'vx' | 'phase'>>;
   crates: Array<{ id: string; x: number; y: number; size?: number }>;
   doors: ExitDoor[];
 }
@@ -142,9 +157,10 @@ export interface FireWaterState {
   levers: LeverSwitch[];
   platforms: MovingPlatform[];
   portals: ElementalPortal[];
+  slimes: SlimeEnemy[];
   crates: PushCrate[];
   doors: ExitDoor[];
-  events: Array<'jump' | 'gem' | 'switch' | 'portal' | 'death' | 'victory'>;
+  events: Array<'jump' | 'land' | 'gem' | 'switch' | 'portal' | 'death' | 'victory'>;
 }
 
 export interface DualHeroInput {
@@ -164,6 +180,10 @@ export const HERO_W = 24;
 export const HERO_H = 38;
 export const GRAVITY = 1180;
 export const MOVE_SPEED = 248;
+export const GROUND_ACCEL = 2200;
+export const GROUND_DECEL = 2400;
+export const AIR_ACCEL = 1550;
+export const AIR_DECEL = 950;
 export const JUMP_VEL = -565;
 export const MAX_JUMP_HEIGHT = (JUMP_VEL * JUMP_VEL) / (2 * GRAVITY); // ~135.2px
 export const COYOTE_TIME_SEC = 0.1; // 100ms ledge-grace period
@@ -265,6 +285,9 @@ export const FIRE_WATER_LEVELS: FireWaterLevelDef[] = [
       },
     ],
     crates: [],
+    slimes: [
+      { id: 'l4_s1', x: 430, y: 206 - 20, w: 26, h: 20, minX: 355, maxX: 540, speed: 74, kind: 'acid' },
+    ],
     doors: [
       { x: 76, y: 168 - 54, w: 42, h: 54, kind: 'fire' },
       { x: 144, y: 168 - 54, w: 42, h: 54, kind: 'water' },
@@ -356,6 +379,9 @@ export const FIRE_WATER_LEVELS: FireWaterLevelDef[] = [
       },
     ],
     crates: [],
+    slimes: [
+      { id: 'l4_s1', x: 430, y: 206 - 20, w: 26, h: 20, minX: 355, maxX: 540, speed: 74, kind: 'acid' },
+    ],
     doors: [
       { x: 752, y: 228 - 54, w: 42, h: 54, kind: 'fire' },
       { x: 818, y: 228 - 54, w: 42, h: 54, kind: 'water' },
@@ -465,6 +491,9 @@ export const FIRE_WATER_LEVELS: FireWaterLevelDef[] = [
       { id: 'l3_c1', x: 525, y: FW_HEIGHT - 28 - 34, size: 34 },
       { id: 'l3_c2', x: 618, y: 386 - 34, size: 34 },
     ],
+    slimes: [
+      { id: 'l3_s1', x: 240, y: 266 - 20, w: 26, h: 20, minX: 190, maxX: 355, speed: 68, kind: 'acid' },
+    ],
     doors: [
       { x: 58, y: 154 - 54, w: 42, h: 54, kind: 'fire' },
       { x: 122, y: 154 - 54, w: 42, h: 54, kind: 'water' },
@@ -564,6 +593,9 @@ export const FIRE_WATER_LEVELS: FireWaterLevelDef[] = [
       },
     ],
     crates: [],
+    slimes: [
+      { id: 'l4_s1', x: 430, y: 206 - 20, w: 26, h: 20, minX: 355, maxX: 540, speed: 74, kind: 'acid' },
+    ],
     doors: [
       { x: 406, y: 206 - 54, w: 42, h: 54, kind: 'fire' },
       { x: 472, y: 206 - 54, w: 42, h: 54, kind: 'water' },
@@ -674,6 +706,10 @@ export const FIRE_WATER_LEVELS: FireWaterLevelDef[] = [
       },
     ],
     crates: [{ id: 'l5_c1', x: 616, y: FW_HEIGHT - 28 - 32, size: 32 }],
+    slimes: [
+      { id: 'l5_s1', x: 260, y: 278 - 20, w: 26, h: 20, minX: 190, maxX: 365, speed: 76, kind: 'lava' },
+      { id: 'l5_s2', x: 540, y: 278 - 20, w: 26, h: 20, minX: 515, maxX: 640, speed: 76, kind: 'water' },
+    ],
     doors: [
       { x: 438, y: 158 - 54, w: 42, h: 54, kind: 'fire' },
       { x: 512, y: 158 - 54, w: 42, h: 54, kind: 'water' },
@@ -800,6 +836,9 @@ export const FIRE_WATER_BONUS_LEVELS: FireWaterLevelDef[] = [
       },
     ],
     crates: [],
+    slimes: [
+      { id: 'l4_s1', x: 430, y: 206 - 20, w: 26, h: 20, minX: 355, maxX: 540, speed: 74, kind: 'acid' },
+    ],
     doors: [
       { x: 64, y: 164 - 54, w: 42, h: 54, kind: 'fire' },
       { x: 132, y: 164 - 54, w: 42, h: 54, kind: 'water' },
@@ -923,6 +962,9 @@ export const FIRE_WATER_BONUS_LEVELS: FireWaterLevelDef[] = [
     ],
     portals: [],
     crates: [],
+    slimes: [
+      { id: 'l4_s1', x: 430, y: 206 - 20, w: 26, h: 20, minX: 355, maxX: 540, speed: 74, kind: 'acid' },
+    ],
     doors: [
       { x: 748, y: 164 - 54, w: 42, h: 54, kind: 'fire' },
       { x: 816, y: 164 - 54, w: 42, h: 54, kind: 'water' },
@@ -1107,6 +1149,7 @@ export function createFireWaterStateFromDef(
     levers: def.levers.map((l) => ({ ...l, active: false, cooldown: 0 })),
     platforms: def.platforms.map((p) => ({ ...p, x: p.restX, y: p.restY })),
     portals: (def.portals || []).map((pt) => ({ ...pt, cooldown: 0 })),
+    slimes: (def.slimes || []).map((s) => ({ ...s, vx: s.speed, phase: 0 })),
     crates: def.crates.map((c) => ({
       id: c.id,
       x: c.x,
@@ -1431,6 +1474,9 @@ export function stepFireWaterState(
   };
   carryOnPlatforms(state.fire);
   carryOnPlatforms(state.water);
+  for (const crate of state.crates) {
+    carryOnPlatforms(crate);
+  }
 
   // 3. Pushable crates physics
   const staticSolids: RectBox[] = [...state.walls, ...state.platforms];
@@ -1471,7 +1517,21 @@ export function stepFireWaterState(
     jumpPressed: boolean
   ) => {
     const dir = (right ? 1 : 0) - (left ? 1 : 0);
-    hero.vx = dir * MOVE_SPEED;
+    const targetVx = dir * MOVE_SPEED;
+    const accel = hero.onGround
+      ? dir !== 0
+        ? GROUND_ACCEL
+        : GROUND_DECEL
+      : dir !== 0
+        ? AIR_ACCEL
+        : AIR_DECEL;
+    const maxDelta = accel * dt;
+    if (Math.abs(targetVx - hero.vx) <= maxDelta) {
+      hero.vx = targetVx;
+    } else {
+      hero.vx += Math.sign(targetVx - hero.vx) * maxDelta;
+    }
+
     if (dir !== 0) {
       hero.facing = dir > 0 ? 1 : -1;
       hero.walkPhase += dt * 11;
@@ -1499,6 +1559,7 @@ export function stepFireWaterState(
       if (res.landed) {
         hero.squashX = 1.2;
         hero.squashY = 0.8;
+        state.events.push('land');
       }
       // Execute buffered pre-land jump immediately on touchdown with zero frame lag
       if (!jumpedThisFrame && hero.jumpBuffer > 0) {
@@ -1559,8 +1620,8 @@ export function stepFireWaterState(
       state.phase = 'gameover';
       state.deathReason =
         haz.kind === 'water'
-          ? 'O Garoto Fogo caiu na piscina de Água!'
-          : 'O Garoto Fogo tocou a Gosma Tóxica!';
+          ? 'SharkLava caiu na piscina de Água!'
+          : 'SharkLava tocou a Gosma Tóxica!';
       state.events.push('death');
       return state;
     }
@@ -1568,8 +1629,39 @@ export function stepFireWaterState(
       state.phase = 'gameover';
       state.deathReason =
         haz.kind === 'lava'
-          ? 'A Garota Água caiu na piscina de Lava!'
-          : 'A Garota Água tocou a Gosma Tóxica!';
+          ? 'BoyGirl caiu na piscina de Lava!'
+          : 'BoyGirl tocou a Gosma Tóxica!';
+      state.events.push('death');
+      return state;
+    }
+  }
+
+  // 6b. Patrolling elemental slimes
+  for (const slime of state.slimes) {
+    slime.x += slime.vx * dt;
+    slime.phase += dt * 7;
+    if (slime.x <= slime.minX) {
+      slime.x = slime.minX;
+      slime.vx = Math.abs(slime.speed);
+    } else if (slime.x + slime.w >= slime.maxX) {
+      slime.x = slime.maxX - slime.w;
+      slime.vx = -Math.abs(slime.speed);
+    }
+    const slimeBox: RectBox = {
+      x: slime.x + 3,
+      y: slime.y + 3,
+      w: Math.max(4, slime.w - 6),
+      h: Math.max(4, slime.h - 4),
+    };
+    if (isHazardLethalToHero('fire', slime.kind) && aabbOverlap(state.fire, slimeBox)) {
+      state.phase = 'gameover';
+      state.deathReason = 'SharkLava foi atingido por um Slime Elemental!';
+      state.events.push('death');
+      return state;
+    }
+    if (isHazardLethalToHero('water', slime.kind) && aabbOverlap(state.water, slimeBox)) {
+      state.phase = 'gameover';
+      state.deathReason = 'BoyGirl foi atingido por um Slime Elemental!';
       state.events.push('death');
       return state;
     }

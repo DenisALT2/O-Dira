@@ -26,21 +26,24 @@ import {
   buildRoomsFromCustomPizzeria,
   calculatePizzeriaStats,
   computeAiTotal,
+  computePowerUsageBars,
   computeUcnPointValue,
-  computeUsageBars,
   createDefaultCustomPizzeria,
   createInitialFnafState,
   createZeroAiLevels,
   FNAF_NIGHT_PRESETS,
   FNAF_UCN_ROOMS,
   formatFnafHour,
+  loadFnafProgression,
   normalizeAiLevels,
   PIZZERIA_THEMES,
+  recordFnafNightCompletion,
   stepFnafShift,
   windMusicBox,
   type AnimatronicId,
   type CustomPizzeriaConfig,
   type FnafAiLevels,
+  type FnafProgressionState,
   type FnafRoomId,
   type FnafRoomMeta,
   type FnafShiftState,
@@ -199,6 +202,7 @@ interface FnafGameProps {
   nightsCleared: number;
   bestCustomTotal: number;
   onShiftVictory: (nightNumber: number, aiTotal: number) => void;
+  onExit?: () => void;
 }
 
 function loadSavedUcnBestPoints(fallbackTotal: number): number {
@@ -283,22 +287,74 @@ function loadSavedPizzeria(): CustomPizzeriaConfig {
   }
 }
 
-function playFnafSynthCue(ctx: AudioContext, cue: FnafSoundCue) {
+function playUiBlip(ctx: AudioContext, kind: 'cam' | 'door' | 'light', trackedNodes?: Set<AudioNode>) {
   const now = ctx.currentTime;
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
   osc.connect(gain);
   gain.connect(ctx.destination);
+  trackedNodes?.add(osc);
+  trackedNodes?.add(gain);
 
-  if (cue === 'jumpscare') {
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(160, now);
-    osc.frequency.exponentialRampToValueAtTime(720, now + 0.14);
-    osc.frequency.exponentialRampToValueAtTime(95, now + 0.55);
-    gain.gain.setValueAtTime(0.24, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+  if (kind === 'door') {
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(140, now);
+    osc.frequency.exponentialRampToValueAtTime(48, now + 0.14);
+    gain.gain.setValueAtTime(0.16, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
     osc.start(now);
-    osc.stop(now + 0.6);
+    osc.stop(now + 0.16);
+  } else if (kind === 'light') {
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(120, now);
+    gain.gain.setValueAtTime(0.035, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    osc.start(now);
+    osc.stop(now + 0.08);
+  } else {
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(760, now);
+    osc.frequency.exponentialRampToValueAtTime(420, now + 0.05);
+    gain.gain.setValueAtTime(0.05, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    osc.start(now);
+    osc.stop(now + 0.06);
+  }
+
+  osc.onended = () => {
+    osc.disconnect();
+    gain.disconnect();
+    trackedNodes?.delete(osc);
+    trackedNodes?.delete(gain);
+  };
+}
+
+function playFnafSynthCue(ctx: AudioContext, cue: FnafSoundCue, trackedNodes?: Set<AudioNode>) {
+  const now = ctx.currentTime;
+
+  if (cue === 'music_box') {
+    // Toreador March motif
+    const notes = [349.23, 392.0, 440.0, 349.23, 440.0, 392.0, 329.63, 349.23];
+    notes.forEach((freq, idx) => {
+      const note = ctx.createOscillator();
+      const noteGain = ctx.createGain();
+      note.type = 'sine';
+      note.frequency.setValueAtTime(freq, now + idx * 0.24);
+      noteGain.gain.setValueAtTime(0.09, now + idx * 0.24);
+      noteGain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.24 + 0.22);
+      note.connect(noteGain);
+      noteGain.connect(ctx.destination);
+      trackedNodes?.add(note);
+      trackedNodes?.add(noteGain);
+      note.start(now + idx * 0.24);
+      note.stop(now + idx * 0.24 + 0.22);
+      note.onended = () => {
+        note.disconnect();
+        noteGain.disconnect();
+        trackedNodes?.delete(note);
+        trackedNodes?.delete(noteGain);
+      };
+    });
     return;
   }
 
@@ -307,29 +363,85 @@ function playFnafSynthCue(ctx: AudioContext, cue: FnafSoundCue) {
       const note = ctx.createOscillator();
       const noteGain = ctx.createGain();
       note.type = 'triangle';
-      note.frequency.setValueAtTime(freq, now + idx * 0.18);
-      noteGain.gain.setValueAtTime(0.14, now + idx * 0.18);
-      noteGain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.18 + 0.45);
+      note.frequency.setValueAtTime(freq, now + idx * 0.22);
+      noteGain.gain.setValueAtTime(0.14, now + idx * 0.22);
+      noteGain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.22 + 0.55);
       note.connect(noteGain);
       noteGain.connect(ctx.destination);
-      note.start(now + idx * 0.18);
-      note.stop(now + idx * 0.18 + 0.45);
+      trackedNodes?.add(note);
+      trackedNodes?.add(noteGain);
+      note.start(now + idx * 0.22);
+      note.stop(now + idx * 0.22 + 0.55);
+      note.onended = () => {
+        note.disconnect();
+        noteGain.disconnect();
+        trackedNodes?.delete(note);
+        trackedNodes?.delete(noteGain);
+      };
     });
     return;
   }
 
-  if (cue === 'door_bang' || cue === 'vent_thud') {
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  trackedNodes?.add(osc);
+  trackedNodes?.add(gain);
+
+  if ((cue === 'footstep_left' || cue === 'footstep_right') && typeof ctx.createStereoPanner === 'function') {
+    const panner = ctx.createStereoPanner();
+    panner.pan.setValueAtTime(cue === 'footstep_left' ? -0.75 : 0.75, now);
+    osc.connect(gain);
+    gain.connect(panner);
+    panner.connect(ctx.destination);
+    trackedNodes?.add(panner);
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(95, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.11);
+    gain.gain.setValueAtTime(0.09, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    osc.start(now);
+    osc.stop(now + 0.12);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+      panner.disconnect();
+      trackedNodes?.delete(osc);
+      trackedNodes?.delete(gain);
+      trackedNodes?.delete(panner);
+    };
+    return;
+  }
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+
+  if (cue === 'jumpscare') {
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(160, now);
+    osc.frequency.exponentialRampToValueAtTime(760, now + 0.14);
+    osc.frequency.exponentialRampToValueAtTime(88, now + 0.58);
+    gain.gain.setValueAtTime(0.24, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.62);
+    osc.start(now);
+    osc.stop(now + 0.62);
+  } else if (cue === 'kitchen_pots') {
     osc.type = 'square';
-    osc.frequency.setValueAtTime(110, now);
-    osc.frequency.exponentialRampToValueAtTime(38, now + 0.18);
+    osc.frequency.setValueAtTime(460, now);
+    osc.frequency.setValueAtTime(620, now + 0.06);
+    osc.frequency.setValueAtTime(340, now + 0.13);
+    gain.gain.setValueAtTime(0.07, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.start(now);
+    osc.stop(now + 0.22);
+  } else if (cue === 'door_bang' || cue === 'vent_thud') {
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(115, now);
+    osc.frequency.exponentialRampToValueAtTime(36, now + 0.18);
     gain.gain.setValueAtTime(0.18, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
     osc.start(now);
     osc.stop(now + 0.2);
-    return;
-  }
-
-  if (cue === 'freddy_laugh' || cue === 'nightmare_laugh' || cue === 'bb_laugh') {
+  } else if (cue === 'freddy_laugh' || cue === 'nightmare_laugh' || cue === 'bb_laugh') {
     osc.type = cue === 'bb_laugh' ? 'sine' : 'triangle';
     const base = cue === 'bb_laugh' ? 540 : cue === 'nightmare_laugh' ? 95 : 145;
     osc.frequency.setValueAtTime(base, now);
@@ -339,21 +451,28 @@ function playFnafSynthCue(ctx: AudioContext, cue: FnafSoundCue) {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
     osc.start(now);
     osc.stop(now + 0.35);
-    return;
+  } else {
+    osc.type = cue === 'static_burst' || cue === 'golden_appear' ? 'sawtooth' : 'sine';
+    osc.frequency.setValueAtTime(cue === 'golden_appear' ? 88 : 220, now);
+    gain.gain.setValueAtTime(0.06, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    osc.start(now);
+    osc.stop(now + 0.14);
   }
 
-  osc.type = cue === 'static_burst' || cue === 'golden_appear' ? 'sawtooth' : 'sine';
-  osc.frequency.setValueAtTime(cue === 'golden_appear' ? 88 : 220, now);
-  gain.gain.setValueAtTime(0.06, now);
-  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-  osc.start(now);
-  osc.stop(now + 0.14);
+  osc.onended = () => {
+    osc.disconnect();
+    gain.disconnect();
+    trackedNodes?.delete(osc);
+    trackedNodes?.delete(gain);
+  };
 }
 
 export const FnafGame: React.FC<FnafGameProps> = ({
   nightsCleared,
   bestCustomTotal,
   onShiftVictory,
+  onExit,
 }) => {
   const [menuTab, setMenuTab] = useState<'ucn' | 'builder'>('ucn');
   const [mapMode, setMapMode] = useState<'classic' | 'custom'>('classic');
@@ -365,34 +484,112 @@ export const FnafGame: React.FC<FnafGameProps> = ({
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [shift, setShift] = useState<FnafShiftState | null>(null);
   const [camStaticBurst, setCamStaticBurst] = useState<number>(0);
+  const [introNightLabel, setIntroNightLabel] = useState<string | null>(null);
+  const [officePanPx, setOfficePanPx] = useState<number>(0);
+  const [progression, setProgression] = useState<FnafProgressionState>(() =>
+    loadFnafProgression(nightsCleared, bestCustomTotal)
+  );
   const [bestUcnPoints, setBestUcnPoints] = useState<number>(() =>
-    loadSavedUcnBestPoints(bestCustomTotal)
+    Math.max(loadSavedUcnBestPoints(bestCustomTotal), loadFnafProgression(nightsCleared, bestCustomTotal).bestCustomPoints)
   );
   const [newRecordAchieved, setNewRecordAchieved] = useState<boolean>(false);
   const [showAtariMinigame, setShowAtariMinigame] = useState<boolean>(false);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const audioNodesRef = useRef<Set<AudioNode>>(new Set());
+  const ambientHumRef = useRef<{ osc: OscillatorNode; gain: GainNode } | null>(null);
+  const intervalIdsRef = useRef<Set<number>>(new Set());
+  const timeoutIdsRef = useRef<Set<number>>(new Set());
+  const rafIdsRef = useRef<Set<number>>(new Set());
+  const keydownHandlerRef = useRef<((e: KeyboardEvent) => void) | null>(null);
   const victoryReportedRef = useRef<boolean>(false);
+
+  const stopAmbientHum = useCallback(() => {
+    const hum = ambientHumRef.current;
+    if (!hum) return;
+    try {
+      hum.osc.stop();
+    } catch {
+      // already stopped
+    }
+    try {
+      hum.osc.disconnect();
+      hum.gain.disconnect();
+    } catch {
+      // already disconnected
+    }
+    audioNodesRef.current.delete(hum.osc);
+    audioNodesRef.current.delete(hum.gain);
+    ambientHumRef.current = null;
+  }, []);
+
+  const cleanupAllResources = useCallback(() => {
+    intervalIdsRef.current.forEach((id) => window.clearInterval(id));
+    intervalIdsRef.current.clear();
+
+    timeoutIdsRef.current.forEach((id) => window.clearTimeout(id));
+    timeoutIdsRef.current.clear();
+
+    rafIdsRef.current.forEach((id) => window.cancelAnimationFrame(id));
+    rafIdsRef.current.clear();
+
+    if (keydownHandlerRef.current) {
+      window.removeEventListener('keydown', keydownHandlerRef.current);
+      keydownHandlerRef.current = null;
+    }
+
+    stopAmbientHum();
+
+    audioNodesRef.current.forEach((node) => {
+      try {
+        if ('stop' in node && typeof (node as OscillatorNode).stop === 'function') {
+          (node as OscillatorNode).stop();
+        }
+      } catch {
+        // ignore already stopped
+      }
+      try {
+        node.disconnect();
+      } catch {
+        // ignore already disconnected
+      }
+    });
+    audioNodesRef.current.clear();
+
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+  }, [stopAmbientHum]);
+
+  const handleExit = useCallback(() => {
+    cleanupAllResources();
+    onExit?.();
+  }, [cleanupAllResources, onExit]);
 
   useEffect(() => {
     setBestUcnPoints((prev) => Math.max(prev, bestCustomTotal * 100));
   }, [bestCustomTotal]);
 
-  // Release Web Audio context when unmounting to prevent audio leaks
+  // Deterministic cleanup on unmount
   useEffect(() => {
     return () => {
-      if (audioCtxRef.current) {
-        audioCtxRef.current.close().catch(() => {});
-        audioCtxRef.current = null;
-      }
+      cleanupAllResources();
     };
-  }, []);
+  }, [cleanupAllResources]);
 
   // Decay CCTV static burst after camera switch
   useEffect(() => {
     if (camStaticBurst <= 0) return;
-    const t = window.setTimeout(() => setCamStaticBurst(0), 220);
-    return () => window.clearTimeout(t);
+    const t = window.setTimeout(() => {
+      timeoutIdsRef.current.delete(t);
+      setCamStaticBurst(0);
+    }, 220);
+    timeoutIdsRef.current.add(t);
+    return () => {
+      window.clearTimeout(t);
+      timeoutIdsRef.current.delete(t);
+    };
   }, [camStaticBurst]);
 
   const handleSavePizzeria = useCallback((next: CustomPizzeriaConfig) => {
@@ -430,32 +627,73 @@ export const FnafGame: React.FC<FnafGameProps> = ({
   }, [soundEnabled]);
 
   const launchShift = useCallback(
-    (forceMode?: 'classic' | 'custom') => {
+    (forceMode?: 'classic' | 'custom', overrideNight?: number, overrideAi?: FnafAiLevels) => {
       const mode = forceMode ?? mapMode;
       if (forceMode) setMapMode(forceMode);
+      const nightToLaunch = overrideNight ?? selectedNight;
+      const candidateAi = overrideAi ?? ai;
       const stats = calculatePizzeriaStats(customPizzeria);
       const rooms = mode === 'custom' ? buildRoomsFromCustomPizzeria(customPizzeria) : FNAF_UCN_ROOMS;
       const nextAi =
-        computeAiTotal(ai) > 0
-          ? ai
+        computeAiTotal(candidateAi) > 0
+          ? candidateAi
           : normalizeAiLevels({ freddy: 4, bonnie: 5, chica: 4, foxy: 3, puppet: 4 });
 
-      if (computeAiTotal(ai) === 0) {
+      if (computeAiTotal(candidateAi) === 0) {
         setAi(nextAi);
       }
 
       victoryReportedRef.current = false;
       setNewRecordAchieved(false);
-      const initial = createInitialFnafState(nextAi, selectedNight, secondsPerHour, {
+      setOfficePanPx(0);
+      const initial = createInitialFnafState(nextAi, nightToLaunch, secondsPerHour, {
         pizzeriaName: mode === 'custom' ? customPizzeria.name : "Freddy Fazbear's UCN",
         pizzeriaTheme: mode === 'custom' ? customPizzeria.theme : 'classic_87',
         powerBonus: mode === 'custom' ? stats.powerBonus : 0,
       });
       initial.activeCam = rooms[0]?.id ?? 'CAM_1A';
       setShift(initial);
+
+      const label = nightToLaunch <= 6 ? `Noite ${nightToLaunch}` : nightToLaunch === 7 ? 'Custom Night' : 'UCN 12/20';
+      setIntroNightLabel(label);
+      const introTimer = window.setTimeout(() => {
+        timeoutIdsRef.current.delete(introTimer);
+        setIntroNightLabel(null);
+      }, 1600);
+      timeoutIdsRef.current.add(introTimer);
     },
     [ai, customPizzeria, mapMode, secondsPerHour, selectedNight]
   );
+
+  // Ambient office fan hum while shift is playing and audio is enabled
+  useEffect(() => {
+    if (!soundEnabled || shift?.phase !== 'playing') {
+      stopAmbientHum();
+      return;
+    }
+    const ctx = ensureAudio();
+    if (!ctx || ambientHumRef.current) return;
+
+    try {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(58, ctx.currentTime);
+      gain.gain.setValueAtTime(0.022, ctx.currentTime);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      audioNodesRef.current.add(osc);
+      audioNodesRef.current.add(gain);
+      ambientHumRef.current = { osc, gain };
+    } catch {
+      // ignore audio init restrictions
+    }
+
+    return () => {
+      stopAmbientHum();
+    };
+  }, [soundEnabled, shift?.phase, ensureAudio, stopAmbientHum]);
 
   // Simulation loop while shift is active
   useEffect(() => {
@@ -468,21 +706,26 @@ export const FnafGame: React.FC<FnafGameProps> = ({
         if (next.lastEvents.length > 0 && soundEnabled) {
           const ctx = ensureAudio();
           if (ctx) {
-            next.lastEvents.forEach((cue) => playFnafSynthCue(ctx, cue));
+            next.lastEvents.forEach((cue) => playFnafSynthCue(ctx, cue, audioNodesRef.current));
           }
         }
         return next;
       });
     }, 250);
+    intervalIdsRef.current.add(interval);
 
-    return () => window.clearInterval(interval);
+    return () => {
+      window.clearInterval(interval);
+      intervalIdsRef.current.delete(interval);
+    };
   }, [shift?.phase, soundEnabled, ensureAudio]);
 
-  // Report 6 AM Victory once & persist UCN high score
+  // Report 6 AM Victory once & persist progression + UCN high score
   useEffect(() => {
     if (shift?.phase === 'victory' && !victoryReportedRef.current) {
       victoryReportedRef.current = true;
       onShiftVictory(shift.nightNumber, computeAiTotal(shift.ai));
+      setProgression((prev) => recordFnafNightCompletion(prev, shift.nightNumber, shift.ucnPoints));
       if (shift.ucnPoints > bestUcnPoints) {
         setBestUcnPoints(shift.ucnPoints);
         setNewRecordAchieved(true);
@@ -502,22 +745,29 @@ export const FnafGame: React.FC<FnafGameProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
       const key = e.key.toLowerCase();
-      if (key === 'a') {
+      if (e.code === 'ArrowLeft') {
+        setOfficePanPx((p) => Math.max(-28, p - 14));
+      } else if (e.code === 'ArrowRight') {
+        setOfficePanPx((p) => Math.min(28, p + 14));
+      } else if (key === 'a') {
+        if (soundEnabled) { const ctx = ensureAudio(); if (ctx) playUiBlip(ctx, 'door', audioNodesRef.current); }
         setShift((s) =>
           s && s.phase === 'playing'
-            ? { ...s, leftDoorClosed: !s.leftDoorClosed, usageBars: computeUsageBars({ ...s, leftDoorClosed: !s.leftDoorClosed }) }
+            ? { ...s, leftDoorClosed: !s.leftDoorClosed, usageBars: computePowerUsageBars({ ...s, leftDoorClosed: !s.leftDoorClosed }) }
             : s
         );
       } else if (key === 'd') {
+        if (soundEnabled) { const ctx = ensureAudio(); if (ctx) playUiBlip(ctx, 'door', audioNodesRef.current); }
         setShift((s) =>
           s && s.phase === 'playing'
-            ? { ...s, rightDoorClosed: !s.rightDoorClosed, usageBars: computeUsageBars({ ...s, rightDoorClosed: !s.rightDoorClosed }) }
+            ? { ...s, rightDoorClosed: !s.rightDoorClosed, usageBars: computePowerUsageBars({ ...s, rightDoorClosed: !s.rightDoorClosed }) }
             : s
         );
       } else if (key === 'w') {
+        if (soundEnabled) { const ctx = ensureAudio(); if (ctx) playUiBlip(ctx, 'door', audioNodesRef.current); }
         setShift((s) =>
           s && s.phase === 'playing'
-            ? { ...s, ventClosed: !s.ventClosed, usageBars: computeUsageBars({ ...s, ventClosed: !s.ventClosed }) }
+            ? { ...s, ventClosed: !s.ventClosed, usageBars: computePowerUsageBars({ ...s, ventClosed: !s.ventClosed }) }
             : s
         );
       } else if (key === 'f' || key === 'm') {
@@ -527,12 +777,14 @@ export const FnafGame: React.FC<FnafGameProps> = ({
             : s
         );
       } else if (key === 'q') {
+        if (soundEnabled) { const ctx = ensureAudio(); if (ctx) playUiBlip(ctx, 'light', audioNodesRef.current); }
         setShift((s) =>
           s && s.phase === 'playing' && s.lightsDisabledSec <= 0
             ? { ...s, leftLightOn: !s.leftLightOn, rightLightOn: false }
             : s
         );
       } else if (key === 'e') {
+        if (soundEnabled) { const ctx = ensureAudio(); if (ctx) playUiBlip(ctx, 'light', audioNodesRef.current); }
         setShift((s) =>
           s && s.phase === 'playing' && s.lightsDisabledSec <= 0
             ? { ...s, rightLightOn: !s.rightLightOn, leftLightOn: false }
@@ -540,6 +792,7 @@ export const FnafGame: React.FC<FnafGameProps> = ({
         );
       } else if (key === ' ') {
         e.preventDefault();
+        if (soundEnabled) { const ctx = ensureAudio(); if (ctx) playUiBlip(ctx, 'cam', audioNodesRef.current); }
         setShift((s) =>
           s && s.phase === 'playing'
             ? { ...s, monitorOpen: !s.monitorOpen, maskOn: false, leftLightOn: false, rightLightOn: false }
@@ -548,9 +801,15 @@ export const FnafGame: React.FC<FnafGameProps> = ({
       }
     };
 
+    keydownHandlerRef.current = onKeyDown;
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [shift?.phase]);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (keydownHandlerRef.current === onKeyDown) {
+        keydownHandlerRef.current = null;
+      }
+    };
+  }, [shift?.phase, soundEnabled, ensureAudio]);
 
   const adjustAi = (id: AnimatronicId, delta: number) => {
     setAi((prev) => ({
@@ -649,12 +908,32 @@ export const FnafGame: React.FC<FnafGameProps> = ({
             <div className="hidden md:flex items-center gap-3 pl-2 text-xs text-zinc-400 font-mono">
               <span title="Noites vencidas">
                 <Trophy className="w-3.5 h-3.5 inline mr-1 text-amber-400" />
-                {nightsCleared}
+                {Math.max(nightsCleared, progression.completedNights.length)}
               </span>
               <span title="Maior pontuação UCN" className="text-amber-300 font-bold">
                 Recorde: {bestUcnPoints.toLocaleString('pt-BR')} pts
               </span>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setSoundEnabled((v) => !v)}
+              aria-label={soundEnabled ? 'Silenciar áudio' : 'Ativar áudio'}
+              className="p-2 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white cursor-pointer"
+            >
+              {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            </button>
+
+            {onExit && (
+              <button
+                type="button"
+                onClick={handleExit}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-rose-950/60 hover:border-rose-500/60 text-xs font-bold text-zinc-200 hover:text-rose-200 transition-colors cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                Sair
+              </button>
+            )}
           </div>
         </div>
 
@@ -736,20 +1015,30 @@ export const FnafGame: React.FC<FnafGameProps> = ({
 
             {/* Quick Presets Bar */}
             <div className="flex flex-wrap items-center gap-1.5">
-              {FNAF_NIGHT_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => {
-                    setAi(preset.ai);
-                    setSelectedNight(preset.night);
-                  }}
-                  title={preset.description}
-                  className="px-3 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 hover:border-amber-400/60 hover:text-amber-200 text-xs font-semibold text-zinc-300 transition-colors cursor-pointer"
-                >
-                  {preset.label}
-                </button>
-              ))}
+              {FNAF_NIGHT_PRESETS.map((preset) => {
+                const isSelected = selectedNight === preset.night;
+                const isCompleted = progression.completedNights.includes(preset.night);
+                const isUnlocked = preset.night <= progression.unlockedNight || preset.night >= 6;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      setAi(preset.ai);
+                      setSelectedNight(preset.night);
+                    }}
+                    title={`${preset.description}${isCompleted ? ' • Concluída' : !isUnlocked ? ' • Modo Livre' : ''}`}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                        : 'border-zinc-800 bg-zinc-900/80 hover:border-amber-400/60 hover:text-amber-200 text-zinc-300'
+                    }`}
+                  >
+                    <span>{preset.label}</span>
+                    {isCompleted && <span className="text-emerald-400 text-[10px]">★</span>}
+                  </button>
+                );
+              })}
               <button
                 type="button"
                 onClick={applyRandomAi}
@@ -982,8 +1271,8 @@ export const FnafGame: React.FC<FnafGameProps> = ({
               }`}
             />
             <span className="font-bold text-white">{Math.ceil(shift.powerPercent)}%</span>
-            <div className="flex items-center gap-0.5 ml-1" aria-label={`Uso de energia ${shift.usageBars} de 4`}>
-              {[1, 2, 3, 4].map((bar) => (
+            <div className="flex items-center gap-0.5 ml-1" aria-label={`Uso de energia ${shift.usageBars} de 5`}>
+              {[1, 2, 3, 4, 5].map((bar) => (
                 <span
                   key={bar}
                   className={`w-1.5 h-3.5 rounded-xs ${
@@ -1016,16 +1305,34 @@ export const FnafGame: React.FC<FnafGameProps> = ({
           <button
             type="button"
             onClick={() => setShift(null)}
-            aria-label="Sair do turno para o menu"
-            className="p-1.5 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-rose-300 cursor-pointer"
+            aria-label="Voltar ao menu"
+            className="px-2.5 py-1 rounded-lg border border-zinc-800 bg-zinc-900 text-[11px] font-bold text-zinc-300 hover:text-white cursor-pointer"
           >
-            <X className="w-4 h-4" />
+            Menu
           </button>
+
+          {onExit && (
+            <button
+              type="button"
+              onClick={handleExit}
+              aria-label="Sair do jogo"
+              className="p-1.5 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-rose-300 hover:border-rose-500/50 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
 
       {/* Main Office Viewport */}
       <div
+        onMouseMove={(e) => {
+          if (shift.phase !== 'playing' || shift.monitorOpen) return;
+          const rect = e.currentTarget.getBoundingClientRect();
+          const norm = (e.clientX - rect.left) / Math.max(1, rect.width) - 0.5;
+          setOfficePanPx(Math.round(norm * -52));
+        }}
+        onMouseLeave={() => setOfficePanPx(0)}
         className="relative rounded-2xl border border-zinc-800 overflow-hidden h-[470px] sm:h-[520px] flex flex-col justify-between"
         style={{
           background:
@@ -1034,6 +1341,15 @@ export const FnafGame: React.FC<FnafGameProps> = ({
               : `radial-gradient(circle at 50% 44%, ${activeTheme.floorTint} 0%, ${activeTheme.wallBg} 52%, #030305 100%)`,
         }}
       >
+        {/* Subtle CRT Scanlines & Vignette across Office */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-[7]"
+          style={{
+            backgroundImage:
+              'repeating-linear-gradient(0deg, rgba(255,255,255,0.025) 0px, rgba(255,255,255,0.025) 1px, transparent 1px, transparent 3px)',
+          }}
+        />
         {/* Dramatic Atmospheric Lighting Vignette & Emergency Red Pulse */}
         <div
           aria-hidden="true"
@@ -1094,24 +1410,28 @@ export const FnafGame: React.FC<FnafGameProps> = ({
         </div>
 
         {/* Center Office Interior: Left Door | Desk & Threats | Right Door */}
-        <div className="relative z-10 flex-1 grid grid-cols-12 items-stretch px-3 sm:px-5 py-2 gap-3">
+        <div
+          className="relative z-10 flex-1 grid grid-cols-12 items-stretch px-3 sm:px-5 py-2 gap-3 transition-transform duration-150 ease-out"
+          style={{ transform: `translateX(${officePanPx}px)` }}
+        >
           {/* Left Doorway & Controls */}
           <div className="col-span-3 flex items-center gap-2">
             <div className="flex flex-col gap-2 shrink-0">
               <button
                 type="button"
                 disabled={shift.phase !== 'playing'}
-                onClick={() =>
+                onClick={() => {
+                  if (soundEnabled) { const ctx = ensureAudio(); if (ctx) playUiBlip(ctx, 'door', audioNodesRef.current); }
                   setShift((s) =>
                     s && s.phase === 'playing'
                       ? {
                           ...s,
                           leftDoorClosed: !s.leftDoorClosed,
-                          usageBars: computeUsageBars({ ...s, leftDoorClosed: !s.leftDoorClosed }),
+                          usageBars: computePowerUsageBars({ ...s, leftDoorClosed: !s.leftDoorClosed }),
                         }
                       : s
-                  )
-                }
+                  );
+                }}
                 className={`px-2.5 py-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider flex flex-col items-center gap-1 cursor-pointer transition-all ${
                   shift.leftDoorClosed
                     ? 'bg-rose-600 border-rose-400 text-white shadow-lg shadow-rose-600/30'
@@ -1148,12 +1468,17 @@ export const FnafGame: React.FC<FnafGameProps> = ({
             <div className="relative flex-1 h-full max-h-[290px] my-auto rounded-xl border-2 border-zinc-700 bg-black overflow-hidden flex items-center justify-center shadow-[inset_0_0_32px_rgba(0,0,0,0.95)]">
               {shift.leftLightOn && (
                 <div
-                  className="absolute inset-0 pointer-events-none"
+                  className="absolute inset-0 pointer-events-none animate-pulse"
                   style={{
                     background:
-                      'radial-gradient(ellipse 85% 95% at 50% 25%, rgba(254, 240, 138, 0.34) 0%, rgba(251, 191, 36, 0.12) 55%, rgba(0, 0, 0, 0.7) 100%)',
+                      'radial-gradient(ellipse 85% 95% at 50% 25%, rgba(254, 240, 138, 0.36) 0%, rgba(251, 191, 36, 0.14) 55%, rgba(0, 0, 0, 0.7) 100%)',
                   }}
                 />
+              )}
+              {shift.phase === 'power_outage' && shift.outageTimerSec >= 1.5 && (
+                <div className="w-24 h-24 opacity-90 animate-pulse drop-shadow-[0_0_14px_rgba(56,189,248,0.8)]">
+                  <FnafAnimatronicPortrait id="freddy" />
+                </div>
               )}
               {(shift.leftLightOn || shift.nightmareSide === 'left') && leftDoorAnimatronic && !shift.leftDoorClosed && (
                 <div className="w-28 h-28 sm:w-32 sm:h-32 animate-pulse drop-shadow-[0_0_18px_rgba(0,0,0,0.95)]">
@@ -1162,11 +1487,15 @@ export const FnafGame: React.FC<FnafGameProps> = ({
               )}
               {/* Heavy Armored Steel Shutter */}
               <div
-                className="absolute inset-x-0 top-0 bg-gradient-to-b from-zinc-700 via-zinc-800 to-zinc-900 border-b-4 border-amber-500/70 transition-all duration-200 flex items-end justify-center pb-3"
-                style={{ height: shift.leftDoorClosed ? '100%' : '0%' }}
+                className="absolute inset-x-0 top-0 border-b-4 border-amber-500/80 transition-all duration-200 flex items-end justify-center pb-3"
+                style={{
+                  height: shift.leftDoorClosed ? '100%' : '0%',
+                  backgroundImage:
+                    'repeating-linear-gradient(180deg, #3f3f46 0px, #3f3f46 12px, #27272a 12px, #27272a 16px)',
+                }}
               >
                 {shift.leftDoorClosed && (
-                  <span className="font-mono text-[10px] font-bold text-amber-300 tracking-widest">
+                  <span className="font-mono text-[10px] font-bold text-amber-300 tracking-widest bg-black/70 px-2 py-0.5 rounded">
                     TRAVADA
                   </span>
                 )}
@@ -1233,11 +1562,22 @@ export const FnafGame: React.FC<FnafGameProps> = ({
               )}
             </div>
 
-            {/* Office Desk Silhouette */}
+            {/* Office Desk Silhouette with Animated Fan */}
             <div className="w-full max-w-md h-12 rounded-t-xl bg-zinc-900/90 border-t-2 border-x border-zinc-700/80 flex items-center justify-between px-4 text-[11px] font-mono text-zinc-500">
               <span>CELEBRATE!</span>
               <span className="text-zinc-400">{activeTheme.name}</span>
-              <span>FAN: ON</span>
+              <span className="inline-flex items-center gap-1.5 text-zinc-300">
+                <svg
+                  viewBox="0 0 24 24"
+                  className={`w-4 h-4 text-zinc-400 ${shift.phase === 'playing' ? 'animate-spin' : ''}`}
+                  style={{ animationDuration: '0.45s' }}
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="2.2" fill="currentColor" />
+                  <path d="M12 2c2 0 3 3 1 7M22 12c0 2-3 3-7 1M12 22c-2 0-3-3-1-7M2 12c0-2 3-3 7-1" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" />
+                </svg>
+                FAN: {shift.phase === 'playing' ? 'ON' : 'OFF'}
+              </span>
             </div>
           </div>
 
@@ -1247,10 +1587,10 @@ export const FnafGame: React.FC<FnafGameProps> = ({
             <div className="relative flex-1 h-full max-h-[290px] my-auto rounded-xl border-2 border-zinc-700 bg-black overflow-hidden flex items-center justify-center shadow-[inset_0_0_32px_rgba(0,0,0,0.95)]">
               {shift.rightLightOn && (
                 <div
-                  className="absolute inset-0 pointer-events-none"
+                  className="absolute inset-0 pointer-events-none animate-pulse"
                   style={{
                     background:
-                      'radial-gradient(ellipse 85% 95% at 50% 25%, rgba(254, 240, 138, 0.34) 0%, rgba(251, 191, 36, 0.12) 55%, rgba(0, 0, 0, 0.7) 100%)',
+                      'radial-gradient(ellipse 85% 95% at 50% 25%, rgba(254, 240, 138, 0.36) 0%, rgba(251, 191, 36, 0.14) 55%, rgba(0, 0, 0, 0.7) 100%)',
                   }}
                 />
               )}
@@ -1260,11 +1600,15 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                 </div>
               )}
               <div
-                className="absolute inset-x-0 top-0 bg-gradient-to-b from-zinc-700 via-zinc-800 to-zinc-900 border-b-4 border-amber-500/70 transition-all duration-200 flex items-end justify-center pb-3"
-                style={{ height: shift.rightDoorClosed ? '100%' : '0%' }}
+                className="absolute inset-x-0 top-0 border-b-4 border-amber-500/80 transition-all duration-200 flex items-end justify-center pb-3"
+                style={{
+                  height: shift.rightDoorClosed ? '100%' : '0%',
+                  backgroundImage:
+                    'repeating-linear-gradient(180deg, #3f3f46 0px, #3f3f46 12px, #27272a 12px, #27272a 16px)',
+                }}
               >
                 {shift.rightDoorClosed && (
-                  <span className="font-mono text-[10px] font-bold text-amber-300 tracking-widest">
+                  <span className="font-mono text-[10px] font-bold text-amber-300 tracking-widest bg-black/70 px-2 py-0.5 rounded">
                     TRAVADA
                   </span>
                 )}
@@ -1275,17 +1619,18 @@ export const FnafGame: React.FC<FnafGameProps> = ({
               <button
                 type="button"
                 disabled={shift.phase !== 'playing'}
-                onClick={() =>
+                onClick={() => {
+                  if (soundEnabled) { const ctx = ensureAudio(); if (ctx) playUiBlip(ctx, 'door', audioNodesRef.current); }
                   setShift((s) =>
                     s && s.phase === 'playing'
                       ? {
                           ...s,
                           rightDoorClosed: !s.rightDoorClosed,
-                          usageBars: computeUsageBars({ ...s, rightDoorClosed: !s.rightDoorClosed }),
+                          usageBars: computePowerUsageBars({ ...s, rightDoorClosed: !s.rightDoorClosed }),
                         }
                       : s
-                  )
-                }
+                  );
+                }}
                 className={`px-2.5 py-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider flex flex-col items-center gap-1 cursor-pointer transition-all ${
                   shift.rightDoorClosed
                     ? 'bg-rose-600 border-rose-400 text-white shadow-lg shadow-rose-600/30'
@@ -1357,7 +1702,7 @@ export const FnafGame: React.FC<FnafGameProps> = ({
               </div>
 
               {/* Animated Grainy CCTV Static + CRT Scanlines & Vignette */}
-              <CctvStaticCanvas intense={camStaticBurst > 0} />
+              <CctvStaticCanvas intense={camStaticBurst > 0 || shift.camInterferenceSec > 0} />
               <div
                 className="pointer-events-none absolute inset-0 z-10"
                 style={{
@@ -1367,7 +1712,7 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                 }}
                 aria-hidden="true"
               />
-              {camStaticBurst > 0 && (
+              {(camStaticBurst > 0 || shift.camInterferenceSec > 0) && (
                 <div
                   className="pointer-events-none absolute inset-0 z-20 bg-zinc-200/25 mix-blend-screen flex items-center justify-center"
                   style={{
@@ -1376,8 +1721,8 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                   }}
                   aria-hidden="true"
                 >
-                  <span className="font-mono text-xs font-black tracking-[0.3em] text-white/90 bg-black/60 px-3 py-1 rounded">
-                    SINCRONIZANDO SINAL...
+                  <span className="font-mono text-xs font-black tracking-[0.3em] text-white/90 bg-black/75 px-3 py-1 rounded border border-white/20">
+                    {shift.camInterferenceSec > 0 ? 'MOVIMENTO DETECTADO — SINAL INSTÁVEL' : 'SINCRONIZANDO SINAL...'}
                   </span>
                 </div>
               )}
@@ -1454,6 +1799,7 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                       key={room.id}
                       type="button"
                       onClick={() => {
+                        if (soundEnabled) { const ctx = ensureAudio(); if (ctx) playUiBlip(ctx, 'cam', audioNodesRef.current); }
                         setCamStaticBurst((n) => n + 1);
                         setShift((s) => (s ? { ...s, activeCam: room.id as FnafRoomId } : s));
                       }}
@@ -1491,7 +1837,7 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                   type="button"
                   onClick={() =>
                     setShift((s) =>
-                      s ? { ...s, ventClosed: !s.ventClosed, usageBars: computeUsageBars({ ...s, ventClosed: !s.ventClosed }) } : s
+                      s ? { ...s, ventClosed: !s.ventClosed, usageBars: computePowerUsageBars({ ...s, ventClosed: !s.ventClosed }) } : s
                     )
                   }
                   className="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold cursor-pointer"
@@ -1508,17 +1854,18 @@ export const FnafGame: React.FC<FnafGameProps> = ({
           <button
             type="button"
             disabled={shift.phase !== 'playing'}
-            onClick={() =>
+            onClick={() => {
+              if (soundEnabled) { const ctx = ensureAudio(); if (ctx) playUiBlip(ctx, 'door', audioNodesRef.current); }
               setShift((s) =>
                 s && s.phase === 'playing'
                   ? {
                       ...s,
                       ventClosed: !s.ventClosed,
-                      usageBars: computeUsageBars({ ...s, ventClosed: !s.ventClosed }),
+                      usageBars: computePowerUsageBars({ ...s, ventClosed: !s.ventClosed }),
                     }
                   : s
-              )
-            }
+              );
+            }}
             className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-black uppercase tracking-wider cursor-pointer transition-all ${
               shift.ventClosed
                 ? 'bg-emerald-500 border-emerald-300 text-zinc-950'
@@ -1552,7 +1899,8 @@ export const FnafGame: React.FC<FnafGameProps> = ({
           <button
             type="button"
             disabled={shift.phase !== 'playing'}
-            onClick={() =>
+            onClick={() => {
+              if (soundEnabled) { const ctx = ensureAudio(); if (ctx) playUiBlip(ctx, 'cam', audioNodesRef.current); }
               setShift((s) =>
                 s && s.phase === 'playing'
                   ? {
@@ -1561,11 +1909,11 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                       maskOn: false,
                       leftLightOn: false,
                       rightLightOn: false,
-                      usageBars: computeUsageBars({ ...s, monitorOpen: !s.monitorOpen, leftLightOn: false, rightLightOn: false }),
+                      usageBars: computePowerUsageBars({ ...s, monitorOpen: !s.monitorOpen, leftLightOn: false, rightLightOn: false }),
                     }
                   : s
-              )
-            }
+              );
+            }}
             className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border text-xs font-black uppercase tracking-wider cursor-pointer transition-all ${
               shift.monitorOpen
                 ? 'bg-sky-500 border-sky-300 text-zinc-950'
@@ -1577,24 +1925,44 @@ export const FnafGame: React.FC<FnafGameProps> = ({
           </button>
         </div>
 
+        {/* Night Intro Card (12:00 AM - Noite X) */}
+        {introNightLabel && shift.phase === 'playing' && (
+          <button
+            type="button"
+            onClick={() => setIntroNightLabel(null)}
+            className="absolute inset-0 z-50 bg-black/95 flex flex-col items-center justify-center text-center gap-2 cursor-pointer"
+          >
+            <span className="font-mono text-4xl sm:text-5xl font-black tracking-[0.2em] text-white">
+              12:00 AM
+            </span>
+            <span className="font-mono text-lg sm:text-xl font-bold tracking-widest text-amber-400 uppercase">
+              {introNightLabel}
+            </span>
+            <span className="text-[11px] font-mono text-zinc-500 mt-3">
+              {shift.pizzeriaName} • Clique para pular
+            </span>
+          </button>
+        )}
+
         {/* Jumpscare Overlay */}
         {shift.phase === 'jumpscare' && shift.jumpscareBy && (
-          <div className="absolute inset-0 z-50 bg-black/95 flex flex-col items-center justify-center p-6 text-center gap-4">
-            <div className="w-48 h-48 sm:w-56 sm:h-56 rounded-2xl overflow-hidden border-2 border-rose-500 shadow-2xl shadow-rose-600/40 animate-bounce">
+          <div className="absolute inset-0 z-50 bg-black/95 flex flex-col items-center justify-center p-6 text-center gap-4 overflow-hidden">
+            <CctvStaticCanvas intense />
+            <div className="relative z-20 w-48 h-48 sm:w-56 sm:h-56 rounded-2xl overflow-hidden border-2 border-rose-500 shadow-2xl shadow-rose-600/40 animate-bounce">
               <FnafAnimatronicPortrait id={shift.jumpscareBy} scare />
             </div>
-            <div>
+            <div className="relative z-20">
               <div className="inline-flex items-center gap-2 text-rose-500 font-black text-xl uppercase tracking-widest">
                 <Skull className="w-5 h-5" />
                 GAME OVER — {killerMeta?.name ?? shift.jumpscareBy}
               </div>
               {killerMeta && (
-                <p className="text-xs text-zinc-400 max-w-md mx-auto mt-1.5">
+                <p className="text-xs text-zinc-300 max-w-md mx-auto mt-1.5">
                   Dica: {killerMeta.mechanicTip}
                 </p>
               )}
             </div>
-            <div className="flex flex-wrap items-center justify-center gap-3">
+            <div className="relative z-20 flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
                 onClick={() => launchShift()}
@@ -1617,6 +1985,15 @@ export const FnafGame: React.FC<FnafGameProps> = ({
               >
                 Voltar ao Menu UCN
               </button>
+              {onExit && (
+                <button
+                  type="button"
+                  onClick={handleExit}
+                  className="px-4 py-2.5 rounded-xl border border-rose-500/40 bg-rose-950/50 hover:bg-rose-900/60 text-rose-200 text-xs font-bold cursor-pointer"
+                >
+                  Sair
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -1643,6 +2020,23 @@ export const FnafGame: React.FC<FnafGameProps> = ({
               Recorde Atual: <strong className="text-amber-300">{bestUcnPoints.toLocaleString('pt-BR')} PTS</strong>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-3 mt-1">
+              {shift.nightNumber < 7 && (() => {
+                const nextPreset = FNAF_NIGHT_PRESETS.find((p) => p.night === shift.nightNumber + 1);
+                if (!nextPreset) return null;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedNight(nextPreset.night);
+                      setAi(nextPreset.ai);
+                      launchShift(undefined, nextPreset.night, nextPreset.ai);
+                    }}
+                    className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-black uppercase tracking-wider cursor-pointer"
+                  >
+                    Próxima Noite ({nextPreset.label})
+                  </button>
+                );
+              })()}
               <button
                 type="button"
                 onClick={() => launchShift()}
@@ -1665,6 +2059,15 @@ export const FnafGame: React.FC<FnafGameProps> = ({
               >
                 Voltar ao Menu
               </button>
+              {onExit && (
+                <button
+                  type="button"
+                  onClick={handleExit}
+                  className="px-4 py-2.5 rounded-xl border border-rose-500/40 bg-rose-950/50 hover:bg-rose-900/60 text-rose-200 text-xs font-bold cursor-pointer"
+                >
+                  Sair
+                </button>
+              )}
             </div>
           </div>
         )}

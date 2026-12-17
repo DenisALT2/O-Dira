@@ -20,6 +20,7 @@ import {
 import type { MusicAlbum, MusicTrack, MusicWorkspaceData } from '../types/vault';
 import { getBlob } from '../store/blobDb';
 import { AccessibleTooltip, IconButton, RangeSlider } from '../../shared/ui';
+import { MusicAudioHub } from '../../modules/musico/engine/audioHub';
 
 export interface GlobalAudioContextValue {
   activeVinylId: string | null;
@@ -74,7 +75,6 @@ export function GlobalAudioProvider({
 
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const activeObjectUrlRef = useRef<string | null>(null);
-  const crackleCtxRef = useRef<AudioContext | null>(null);
   const crackleGainRef = useRef<GainNode | null>(null);
 
   // Keep latest musicData in ref for async callbacks
@@ -96,20 +96,14 @@ export function GlobalAudioProvider({
 
   const currentTrack = activeAlbumTracks[currentTrackIndex] || activeAlbumTracks[0] || null;
 
-  // Persistent Vinyl Crackle Web Audio generator
+  // Persistent Vinyl Crackle Web Audio generator routed through MusicAudioHub
   useEffect(() => {
     if (!crackleEnabled || !isPlaying) {
-      if (crackleCtxRef.current) {
-        void crackleCtxRef.current.close();
-        crackleCtxRef.current = null;
-        crackleGainRef.current = null;
-      }
+      crackleGainRef.current = null;
       return;
     }
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new AudioCtx();
+    const ctx = MusicAudioHub.getContext();
+    const masterInput = MusicAudioHub.getMasterInput();
     const bufferSize = ctx.sampleRate * 2;
     const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
     const ch = buffer.getChannelData(0);
@@ -128,17 +122,19 @@ export function GlobalAudioProvider({
     g.gain.value = 0.28;
     src.connect(hp);
     hp.connect(g);
-    g.connect(ctx.destination);
+    g.connect(masterInput);
     src.start();
-    crackleCtxRef.current = ctx;
     crackleGainRef.current = g;
     return () => {
       try {
         src.stop();
+        src.disconnect();
+        hp.disconnect();
+        g.disconnect();
       } catch {
         // ignore
       }
-      void ctx.close();
+      crackleGainRef.current = null;
     };
   }, [crackleEnabled, isPlaying]);
 
@@ -155,16 +151,27 @@ export function GlobalAudioProvider({
     return () => {
       if (activeObjectUrlRef.current) {
         URL.revokeObjectURL(activeObjectUrlRef.current);
+        activeObjectUrlRef.current = null;
+      }
+      if (MusicAudioHub.getActiveOwner() === 'vinyl') {
+        MusicAudioHub.stopOwner('vinyl');
       }
     };
   }, []);
 
-  const stopAllPlayback = useCallback(() => {
+  const pauseVinylOnly = useCallback(() => {
     if (audioElRef.current) {
       audioElRef.current.pause();
     }
     setIsPlaying(false);
   }, []);
+
+  const stopAllPlayback = useCallback(() => {
+    pauseVinylOnly();
+    if (MusicAudioHub.getActiveOwner() === 'vinyl') {
+      MusicAudioHub.stopOwner('vinyl');
+    }
+  }, [pauseVinylOnly]);
 
   const playTrack = useCallback(
     async (albumId: string, trackIndex: number) => {
@@ -193,10 +200,14 @@ export function GlobalAudioProvider({
           setIsPlaying(false);
           return;
         }
-        if (activeObjectUrlRef.current) URL.revokeObjectURL(activeObjectUrlRef.current);
+        if (activeObjectUrlRef.current) {
+          URL.revokeObjectURL(activeObjectUrlRef.current);
+          activeObjectUrlRef.current = null;
+        }
         const url = URL.createObjectURL(blob);
         activeObjectUrlRef.current = url;
         if (audioElRef.current) {
+          MusicAudioHub.claimPlayback('vinyl', pauseVinylOnly);
           audioElRef.current.src = url;
           audioElRef.current.volume = volume;
           audioElRef.current.playbackRate = rpm === '45' ? 1.35 : 1.0;
@@ -209,7 +220,7 @@ export function GlobalAudioProvider({
       onNotify('Vincule um arquivo de áudio offline nesta faixa para tocar na vitrola.');
       setIsPlaying(false);
     },
-    [volume, rpm, onNotify]
+    [volume, rpm, onNotify, pauseVinylOnly]
   );
 
   const togglePlayPause = useCallback(
@@ -229,6 +240,7 @@ export function GlobalAudioProvider({
 
       if (isSameTarget && !isPlaying && currentTrack) {
         if (currentTrack.blobId && audioElRef.current?.src) {
+          MusicAudioHub.claimPlayback('vinyl', pauseVinylOnly);
           await audioElRef.current.play();
           setIsPlaying(true);
           return;
@@ -323,9 +335,13 @@ export function GlobalAudioProvider({
         if (nextTrack.blobId) {
           const blob = await getBlob(nextTrack.blobId);
           if (blob && audioElRef.current) {
-            if (activeObjectUrlRef.current) URL.revokeObjectURL(activeObjectUrlRef.current);
+            if (activeObjectUrlRef.current) {
+              URL.revokeObjectURL(activeObjectUrlRef.current);
+              activeObjectUrlRef.current = null;
+            }
             const url = URL.createObjectURL(blob);
             activeObjectUrlRef.current = url;
+            MusicAudioHub.claimPlayback('vinyl', pauseVinylOnly);
             audioElRef.current.src = url;
             audioElRef.current.volume = volume;
             audioElRef.current.playbackRate = rpm === '45' ? 1.35 : 1.0;
@@ -412,6 +428,9 @@ export function GlobalAudioProvider({
             void playTrack(activeAlbum.id, currentTrackIndex + 1);
           } else {
             setIsPlaying(false);
+            if (MusicAudioHub.getActiveOwner() === 'vinyl') {
+              MusicAudioHub.stopOwner('vinyl');
+            }
           }
         }}
       />

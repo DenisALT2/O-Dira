@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ChangeEvent,
   type DragEvent,
@@ -61,7 +62,7 @@ import {
 } from '../../shared/utils/musicLogic';
 import { deleteBlob, getBlob, saveBlob, triggerBlobDownload } from '../../core/store/blobDb';
 import { generateId } from '../../shared/utils/vaultLogic';
-import { AccessibleTooltip } from '../../shared/ui';
+import { AccessibleTooltip, Button, IconButton } from '../../shared/ui';
 import { ListenPartyBar } from '../../shared/components/P2pCoopWidgets';
 import { useGlobalAudio } from '../../core/contexts/GlobalAudioContext';
 import { DawStudioView, type DawIncomingClip } from './modes/estudio/tabs/DawStudioView';
@@ -70,6 +71,8 @@ import { SequencerView } from './modes/estudio/tabs/SequencerView';
 import { MusicHomeView } from './MusicHomeView';
 import { AudioModeView } from './modes/audio/AudioModeView';
 import { ModuleShell } from '../../shared/ui/ModuleShell';
+import { MusicAudioHub } from './engine/audioHub';
+import { AudioVisualizerStrip } from './components/AudioVisualizerStrip';
 
 interface MusicModuleViewProps {
   data: MusicWorkspaceData;
@@ -473,12 +476,76 @@ export function MusicModuleView({
     onNotify(`Disco "${title}" adicionado à estante!`);
   };
 
+  const sfxPreviewSrcRef = useRef<AudioBufferSourceNode | null>(null);
+
+  const stopSfxPreview = useCallback(() => {
+    const src = sfxPreviewSrcRef.current;
+    sfxPreviewSrcRef.current = null;
+    if (src) {
+      src.onended = null;
+      try {
+        src.stop();
+        src.disconnect();
+      } catch {
+        // ignore
+      }
+    }
+    if (MusicAudioHub.getActiveOwner() === 'sfx') {
+      MusicAudioHub.stopOwner('sfx');
+    }
+  }, []);
+
+  useEffect(() => {
+    const unregister = MusicAudioHub.registerCleanup('sfx', () => {
+      const src = sfxPreviewSrcRef.current;
+      sfxPreviewSrcRef.current = null;
+      if (src) {
+        src.onended = null;
+        try {
+          src.stop();
+          src.disconnect();
+        } catch {
+          // ignore
+        }
+      }
+    });
+    return () => {
+      unregister();
+      stopSfxPreview();
+    };
+  }, [stopSfxPreview]);
+
+  const playSfxPreviewBlob = useCallback(
+    async (blob: Blob) => {
+      stopSfxPreview();
+      try {
+        const ctx = MusicAudioHub.getContext();
+        const arrayBuf = await blob.arrayBuffer();
+        const audioBuf = await ctx.decodeAudioData(arrayBuf);
+        const src = ctx.createBufferSource();
+        src.buffer = audioBuf;
+        src.connect(MusicAudioHub.getMasterInput());
+        src.onended = () => {
+          if (sfxPreviewSrcRef.current === src) {
+            sfxPreviewSrcRef.current = null;
+          }
+          if (MusicAudioHub.getActiveOwner() === 'sfx') {
+            MusicAudioHub.stopOwner('sfx');
+          }
+        };
+        MusicAudioHub.claimPlayback('sfx', stopSfxPreview);
+        sfxPreviewSrcRef.current = src;
+        src.start();
+      } catch {
+        onNotify('Não foi possível reproduzir a prévia deste efeito sonoro.');
+      }
+    },
+    [stopSfxPreview, onNotify]
+  );
+
   const handlePreviewOnlineSfx = async (item: (typeof catalogSfx)[number]) => {
     const { blob } = renderProceduralSfxWav(item.synthKind);
-    const url = URL.createObjectURL(blob);
-    const audio = new Audio(url);
-    audio.onended = () => URL.revokeObjectURL(url);
-    await audio.play();
+    await playSfxPreviewBlob(blob);
   };
 
   const filteredFolderSfx = useMemo(
@@ -543,6 +610,7 @@ export function MusicModuleView({
       </div>
       }
     >
+      {effectiveTool !== 'inicio' && <AudioVisualizerStrip />}
 
       {effectiveTool === 'audio' ? (
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden odira-tab-enter">
@@ -1273,54 +1341,48 @@ export function MusicModuleView({
                           </div>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
-                          <AccessibleTooltip content={`Tocar efeito sonoro ${sfx.name}`} side="top">
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                if (!sfx.blobId) return;
-                                const blob = await getBlob(sfx.blobId);
-                                if (!blob) return;
-                                const url = URL.createObjectURL(blob);
-                                const a = new Audio(url);
-                                a.onended = () => URL.revokeObjectURL(url);
-                                await a.play();
-                              }}
-                              aria-label={`Tocar ${sfx.name}`}
-                              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] p-1.5 text-[#34D399] hover:border-[#34D399]/50 cursor-pointer"
-                            >
-                              <Play className="h-3.5 w-3.5" />
-                            </button>
-                          </AccessibleTooltip>
-                          <AccessibleTooltip content={`Baixar ${sfx.name} como .WAV`} side="top">
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                if (!sfx.blobId) return;
-                                const blob = await getBlob(sfx.blobId);
-                                if (blob) triggerBlobDownload(`${sfx.name}.wav`, blob);
-                              }}
-                              aria-label={`Baixar ${sfx.name} em WAV`}
-                              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] p-1.5 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
-                            >
-                              <Download className="h-3.5 w-3.5" />
-                            </button>
-                          </AccessibleTooltip>
-                          <AccessibleTooltip content={`Excluir ${sfx.name} da biblioteca`} side="top">
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                if (sfx.blobId) await deleteBlob(sfx.blobId);
-                                onUpdateData((prev) => ({
-                                  ...prev,
-                                  sfxItems: prev.sfxItems.filter((i) => i.id !== sfx.id),
-                                }));
-                              }}
-                              aria-label={`Remover ${sfx.name}`}
-                              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] p-1.5 text-rose-400 hover:bg-rose-500/15 cursor-pointer"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </AccessibleTooltip>
+                          <IconButton
+                            size="xs"
+                            variant="secondary"
+                            label={`Tocar ${sfx.name}`}
+                            tooltip={`Tocar efeito sonoro ${sfx.name}`}
+                            onClick={async () => {
+                              if (!sfx.blobId) return;
+                              const blob = await getBlob(sfx.blobId);
+                              if (blob) await playSfxPreviewBlob(blob);
+                            }}
+                            className="text-[var(--accent-primary)]"
+                          >
+                            <Play className="h-3.5 w-3.5" />
+                          </IconButton>
+                          <IconButton
+                            size="xs"
+                            variant="secondary"
+                            label={`Baixar ${sfx.name} em WAV`}
+                            tooltip={`Baixar ${sfx.name} como .WAV`}
+                            onClick={async () => {
+                              if (!sfx.blobId) return;
+                              const blob = await getBlob(sfx.blobId);
+                              if (blob) triggerBlobDownload(`${sfx.name}.wav`, blob);
+                            }}
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                          </IconButton>
+                          <IconButton
+                            size="xs"
+                            variant="danger"
+                            label={`Excluir ${sfx.name} da biblioteca`}
+                            tooltip={`Excluir ${sfx.name} da biblioteca`}
+                            onClick={async () => {
+                              if (sfx.blobId) await deleteBlob(sfx.blobId);
+                              onUpdateData((prev) => ({
+                                ...prev,
+                                sfxItems: prev.sfxItems.filter((i) => i.id !== sfx.id),
+                              }));
+                            }}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </IconButton>
                         </div>
                       </div>
                     ))}

@@ -542,7 +542,7 @@ export const FNAF_NIGHT_PRESETS: FnafPreset[] = [
     id: 'night_1',
     night: 1,
     label: 'Noite 1',
-    description: 'Aquecimento clássico',
+    description: 'Aquecimento clássico (Bonnie, Chica e Foxy)',
     ai: normalizeAiLevels({ bonnie: 3, chica: 2, foxy: 1 }),
   },
   {
@@ -556,20 +556,34 @@ export const FNAF_NIGHT_PRESETS: FnafPreset[] = [
     id: 'night_3',
     night: 3,
     label: 'Noite 3',
-    description: 'Invasores do escritório',
+    description: 'Invasores do escritório e Freddy mais ativo',
     ai: normalizeAiLevels({ freddy: 3, bonnie: 6, chica: 5, foxy: 5, puppet: 6, springtrap: 5, toy_bonnie: 5, balloon_boy: 4 }),
+  },
+  {
+    id: 'night_4',
+    night: 4,
+    label: 'Noite 4',
+    description: 'Pressão constante nos corredores e ventilação',
+    ai: normalizeAiLevels({ freddy: 5, bonnie: 8, chica: 8, foxy: 7, puppet: 8, springtrap: 7, mangle: 6, toy_bonnie: 7, baby: 4 }),
+  },
+  {
+    id: 'night_5',
+    night: 5,
+    label: 'Noite 5',
+    description: 'Turno final da semana — todos alertas!',
+    ai: normalizeAiLevels({ freddy: 8, bonnie: 11, chica: 10, foxy: 9, golden_freddy: 5, puppet: 10, springtrap: 9, mangle: 8, balloon_boy: 7, toy_bonnie: 9, baby: 7 }),
   },
   {
     id: 'classic_420',
     night: 6,
-    label: 'Clássico 4/20',
+    label: 'Noite 6 • 4/20',
     description: 'Os 4 originais no nível 20',
     ai: normalizeAiLevels({ freddy: 20, bonnie: 20, chica: 20, foxy: 20 }),
   },
   {
     id: 'vent_chaos',
     night: 7,
-    label: 'Dutos & Máscara',
+    label: 'Custom • Dutos',
     description: 'Springtrap, Mangle, BB, Toy Bonnie e Golden',
     ai: normalizeAiLevels({ golden_freddy: 12, puppet: 12, springtrap: 14, mangle: 14, balloon_boy: 12, toy_bonnie: 14 }),
   },
@@ -594,6 +608,92 @@ export const FNAF_NIGHT_PRESETS: FnafPreset[] = [
     }),
   },
 ];
+
+export interface FnafProgressionState {
+  unlockedNight: number;
+  completedNights: number[];
+  bestCustomPoints: number;
+}
+
+export const FNAF_PROGRESSION_STORAGE_KEY = 'odira_fnaf_progression_v1';
+
+export function loadFnafProgression(fallbackNightsCleared = 0, fallbackBestTotal = 0): FnafProgressionState {
+  const baseUnlocked = Math.max(1, Math.min(7, fallbackNightsCleared + 1));
+  const baseBest = Math.max(0, Math.round(fallbackBestTotal) * 100);
+  try {
+    if (typeof localStorage === 'undefined') {
+      return { unlockedNight: baseUnlocked, completedNights: [], bestCustomPoints: baseBest };
+    }
+    const raw = localStorage.getItem(FNAF_PROGRESSION_STORAGE_KEY);
+    if (!raw) {
+      return { unlockedNight: baseUnlocked, completedNights: [], bestCustomPoints: baseBest };
+    }
+    const parsed = JSON.parse(raw) as Partial<FnafProgressionState>;
+    const completedNights = Array.isArray(parsed.completedNights)
+      ? Array.from(new Set(parsed.completedNights.filter((n): n is number => typeof n === 'number' && n >= 1 && n <= 12))).sort((a, b) => a - b)
+      : [];
+    const unlockedNight =
+      typeof parsed.unlockedNight === 'number' && Number.isFinite(parsed.unlockedNight)
+        ? Math.max(baseUnlocked, Math.min(7, Math.floor(parsed.unlockedNight)))
+        : baseUnlocked;
+    const bestCustomPoints =
+      typeof parsed.bestCustomPoints === 'number' && Number.isFinite(parsed.bestCustomPoints)
+        ? Math.max(baseBest, Math.floor(parsed.bestCustomPoints))
+        : baseBest;
+    return { unlockedNight, completedNights, bestCustomPoints };
+  } catch {
+    return { unlockedNight: baseUnlocked, completedNights: [], bestCustomPoints: baseBest };
+  }
+}
+
+export function saveFnafProgression(state: FnafProgressionState): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(FNAF_PROGRESSION_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function recordFnafNightCompletion(
+  prev: FnafProgressionState,
+  nightNumber: number,
+  ucnPoints: number
+): FnafProgressionState {
+  const completedNights = prev.completedNights.includes(nightNumber)
+    ? prev.completedNights
+    : [...prev.completedNights, nightNumber].sort((a, b) => a - b);
+  const nextUnlock = nightNumber >= 1 && nightNumber <= 6 ? Math.min(7, Math.max(prev.unlockedNight, nightNumber + 1)) : prev.unlockedNight;
+  const next: FnafProgressionState = {
+    unlockedNight: nextUnlock,
+    completedNights,
+    bestCustomPoints: Math.max(prev.bestCustomPoints, Math.max(0, Math.round(ucnPoints))),
+  };
+  saveFnafProgression(next);
+  return next;
+}
+
+/**
+ * Applies FNAF 1 (hd_fnaf) hour-based AI escalation at 2 AM, 3 AM, and 4 AM
+ * to active animatronics (AI > 0), capped at 20.
+ */
+export function getEffectiveAiForHour(baseAi: FnafAiLevels, hour: number): FnafAiLevels {
+  const bump = (val: number, delta: number) => (val > 0 ? Math.min(20, val + delta) : 0);
+  const bonnieDelta = (hour >= 2 ? 1 : 0) + (hour >= 3 ? 1 : 0) + (hour >= 4 ? 1 : 0);
+  const chicaFoxyDelta = (hour >= 3 ? 1 : 0) + (hour >= 4 ? 1 : 0);
+  const othersDelta = hour >= 4 ? 1 : 0;
+
+  return {
+    ...baseAi,
+    bonnie: bump(baseAi.bonnie, bonnieDelta),
+    chica: bump(baseAi.chica, chicaFoxyDelta),
+    foxy: bump(baseAi.foxy, chicaFoxyDelta),
+    freddy: bump(baseAi.freddy, othersDelta),
+    baby: bump(baseAi.baby, othersDelta),
+    springtrap: bump(baseAi.springtrap, othersDelta),
+    mangle: bump(baseAi.mangle, othersDelta),
+  };
+}
 
 export type FnafPhase = 'menu' | 'playing' | 'power_outage' | 'jumpscare' | 'victory';
 
@@ -655,6 +755,7 @@ export interface FnafShiftState {
   nightmareSide: 'left' | 'right' | null;
   nightmareTimerSec: number;
   outageTimerSec: number;
+  camInterferenceSec: number;
   jumpscareBy: AnimatronicId | null;
   timers: {
     bonnie: number;
@@ -718,6 +819,7 @@ export function createInitialFnafState(
     nightmareSide: null,
     nightmareTimerSec: 0,
     outageTimerSec: 0,
+    camInterferenceSec: 0,
     jumpscareBy: null,
     timers: {
       bonnie: 0,
@@ -746,6 +848,24 @@ export function computeUsageBars(
   if (state.leftLightOn || state.rightLightOn) bars += 1;
   if (state.monitorOpen) bars += 1;
   return Math.min(4, bars);
+}
+
+/**
+ * Computes realistic 1-5 usage bars for power drain (base 1 + each active door/vent/light/monitor).
+ */
+export function computePowerUsageBars(
+  state: Pick<
+    FnafShiftState,
+    'leftDoorClosed' | 'rightDoorClosed' | 'leftLightOn' | 'rightLightOn' | 'monitorOpen'
+  > & { ventClosed?: boolean }
+): number {
+  let bars = 1;
+  if (state.leftDoorClosed) bars += 1;
+  if (state.rightDoorClosed) bars += 1;
+  if (state.ventClosed) bars += 1;
+  if (state.leftLightOn || state.rightLightOn) bars += 1;
+  if (state.monitorOpen) bars += 1;
+  return Math.min(5, bars);
 }
 
 export function formatFnafHour(hour: number): string {
@@ -874,10 +994,10 @@ export function stepFnafShift(
     };
   }
 
-  // Power outage sequence: lights & doors shut off, Freddy plays music box then attacks
+  // Power outage sequence: lights & doors shut off, Freddy plays Toreador music box then attacks
   if (prev.phase === 'power_outage') {
     const outageTimerSec = prev.outageTimerSec + dt;
-    if (prev.outageTimerSec < 2 && outageTimerSec >= 2) {
+    if ((prev.outageTimerSec < 1.5 && outageTimerSec >= 1.5) || (prev.outageTimerSec < 5 && outageTimerSec >= 5)) {
       events.push('music_box');
     }
     if (outageTimerSec >= 9) {
@@ -888,14 +1008,15 @@ export function stepFnafShift(
       elapsedSec,
       hour,
       outageTimerSec,
+      camInterferenceSec: 0,
       lastEvents: events,
     };
   }
 
-  // Power drain scaled to usage bars
-  const usageBars = computeUsageBars(prev);
-  const drainRates = [0.14, 0.28, 0.45, 0.68];
-  const drainPerSec = drainRates[Math.max(0, Math.min(3, usageBars - 1))];
+  // Power drain scaled to 1-5 usage bars
+  const usageBars = computePowerUsageBars(prev);
+  const drainRates = [0.14, 0.28, 0.45, 0.68, 0.94];
+  const drainPerSec = drainRates[Math.max(0, Math.min(4, usageBars - 1))];
   const powerPercent = Math.max(0, prev.powerPercent - drainPerSec * dt);
 
   if (powerPercent <= 0) {
@@ -915,9 +1036,12 @@ export function stepFnafShift(
       monitorOpen: false,
       phase: 'power_outage',
       outageTimerSec: 0,
+      camInterferenceSec: 0,
       lastEvents: events,
     };
   }
+
+  const effectiveAi = getEffectiveAiForHour(prev.ai, hour);
 
   const timers = {
     bonnie: prev.timers.bonnie + dt,
@@ -948,10 +1072,16 @@ export function stepFnafShift(
   let toyBonnieThreatSec = prev.toyBonnieThreatSec;
   let nightmareSide = prev.nightmareSide;
   let nightmareTimerSec = prev.nightmareTimerSec;
+  let camInterferenceSec = Math.max(0, prev.camInterferenceSec - dt);
+
+  const prevBonnieLoc = prev.bonnieLoc;
+  const prevChicaLoc = prev.chicaLoc;
+  const prevFreddyLoc = prev.freddyLoc;
+  const prevBabyLoc = prev.babyLoc;
 
   // 1. Puppet — Music Box drain
-  if (prev.ai.puppet > 0) {
-    const drain = (0.9 + prev.ai.puppet * 0.24) * dt;
+  if (effectiveAi.puppet > 0) {
+    const drain = (0.9 + effectiveAi.puppet * 0.24) * dt;
     musicBoxPercent = Math.max(0, musicBoxPercent - drain);
     if (musicBoxPercent <= 0) {
       return makeJumpscare(
@@ -1023,7 +1153,7 @@ export function stepFnafShift(
   // 4. Bonnie opportunity every 4.97s
   if (timers.bonnie >= 4.97) {
     timers.bonnie -= 4.97;
-    if (rollAiOpportunity(prev.ai.bonnie, rng)) {
+    if (rollAiOpportunity(effectiveAi.bonnie, rng)) {
       if (bonnieLoc === 'LEFT_DOOR') {
         if (prev.leftDoorClosed) {
           bonnieLoc = 'CAM_1B';
@@ -1047,7 +1177,7 @@ export function stepFnafShift(
   // 5. Chica opportunity every 4.98s
   if (timers.chica >= 4.98) {
     timers.chica -= 4.98;
-    if (rollAiOpportunity(prev.ai.chica, rng)) {
+    if (rollAiOpportunity(effectiveAi.chica, rng)) {
       if (chicaLoc === 'RIGHT_DOOR') {
         if (prev.rightDoorClosed) {
           chicaLoc = 'CAM_1B';
@@ -1078,7 +1208,7 @@ export function stepFnafShift(
   if (timers.freddy >= 3.5) {
     timers.freddy -= 3.5;
     const isWatched = prev.monitorOpen && prev.activeCam === freddyLoc;
-    if (!isWatched && rollAiOpportunity(prev.ai.freddy, rng)) {
+    if (!isWatched && rollAiOpportunity(effectiveAi.freddy, rng)) {
       const idx = FREDDY_PATH.indexOf(freddyLoc);
       if (freddyLoc === 'RIGHT_DOOR') {
         if (prev.rightDoorClosed) {
@@ -1117,7 +1247,7 @@ export function stepFnafShift(
           events
         );
       }
-    } else if (!prev.monitorOpen && rollAiOpportunity(prev.ai.foxy, rng)) {
+    } else if (!prev.monitorOpen && rollAiOpportunity(effectiveAi.foxy, rng)) {
       foxyStage = Math.min(3, foxyStage + 1);
       if (foxyStage === 3) {
         events.push('foxy_run');
@@ -1128,7 +1258,7 @@ export function stepFnafShift(
   // 8. Circus Baby opportunity every 4.4s (East Hall stalker -> Right Door)
   if (timers.baby >= 4.4) {
     timers.baby -= 4.4;
-    if (rollAiOpportunity(prev.ai.baby, rng)) {
+    if (rollAiOpportunity(effectiveAi.baby, rng)) {
       const idx = BABY_PATH.indexOf(babyLoc);
       if (babyLoc === 'RIGHT_DOOR') {
         if (prev.rightDoorClosed) {
@@ -1154,7 +1284,7 @@ export function stepFnafShift(
     timers.vent -= 5.5;
 
     // Springtrap
-    if (prev.ai.springtrap > 0 && rollAiOpportunity(prev.ai.springtrap, rng)) {
+    if (effectiveAi.springtrap > 0 && rollAiOpportunity(effectiveAi.springtrap, rng)) {
       if (springtrapStage >= 2) {
         if (prev.ventClosed) {
           springtrapStage = 0;
@@ -1174,7 +1304,7 @@ export function stepFnafShift(
     }
 
     // Mangle
-    if (prev.ai.mangle > 0 && rollAiOpportunity(prev.ai.mangle, rng)) {
+    if (effectiveAi.mangle > 0 && rollAiOpportunity(effectiveAi.mangle, rng)) {
       if (mangleStage >= 2) {
         if (prev.ventClosed) {
           mangleStage = 0;
@@ -1194,7 +1324,7 @@ export function stepFnafShift(
     }
 
     // Balloon Boy (jams lights instead of killing)
-    if (prev.ai.balloon_boy > 0 && rollAiOpportunity(prev.ai.balloon_boy, rng)) {
+    if (effectiveAi.balloon_boy > 0 && rollAiOpportunity(effectiveAi.balloon_boy, rng)) {
       if (balloonBoyStage >= 2) {
         if (prev.ventClosed) {
           balloonBoyStage = 0;
@@ -1217,11 +1347,11 @@ export function stepFnafShift(
   if (timers.officeThreat >= 6.8) {
     timers.officeThreat -= 6.8;
     if (elapsedSec > 4 && goldenThreatSec <= 0 && toyBonnieThreatSec <= 0) {
-      if (prev.ai.golden_freddy > 0 && !prev.monitorOpen && rollAiOpportunity(prev.ai.golden_freddy, rng)) {
-        goldenThreatSec = Math.max(2.4, 4.4 - prev.ai.golden_freddy * 0.08);
+      if (effectiveAi.golden_freddy > 0 && !prev.monitorOpen && rollAiOpportunity(effectiveAi.golden_freddy, rng)) {
+        goldenThreatSec = Math.max(2.4, 4.4 - effectiveAi.golden_freddy * 0.08);
         events.push('golden_appear');
-      } else if (prev.ai.toy_bonnie > 0 && !prev.maskOn && rollAiOpportunity(prev.ai.toy_bonnie, rng)) {
-        toyBonnieThreatSec = Math.max(2.6, 4.6 - prev.ai.toy_bonnie * 0.08);
+      } else if (effectiveAi.toy_bonnie > 0 && !prev.maskOn && rollAiOpportunity(effectiveAi.toy_bonnie, rng)) {
+        toyBonnieThreatSec = Math.max(2.6, 4.6 - effectiveAi.toy_bonnie * 0.08);
         events.push('static_burst');
       }
     }
@@ -1230,11 +1360,27 @@ export function stepFnafShift(
   // 11. Nightmare Fredbear invisible door flash every 7.5s
   if (timers.nightmare >= 7.5) {
     timers.nightmare -= 7.5;
-    if (elapsedSec > 5 && nightmareSide === null && prev.ai.nightmare_fredbear > 0) {
-      if (rollAiOpportunity(prev.ai.nightmare_fredbear, rng)) {
+    if (elapsedSec > 5 && nightmareSide === null && effectiveAi.nightmare_fredbear > 0) {
+      if (rollAiOpportunity(effectiveAi.nightmare_fredbear, rng)) {
         nightmareSide = rng() < 0.5 ? 'left' : 'right';
-        nightmareTimerSec = Math.max(2.5, 4.5 - prev.ai.nightmare_fredbear * 0.08);
+        nightmareTimerSec = Math.max(2.5, 4.5 - effectiveAi.nightmare_fredbear * 0.08);
         events.push('nightmare_laugh');
+      }
+    }
+  }
+
+  // Camera-movement static interference cue when a viewed camera changes occupancy
+  if (prev.monitorOpen) {
+    const cam = prev.activeCam;
+    const viewedChanged =
+      (prevBonnieLoc !== bonnieLoc && (prevBonnieLoc === cam || bonnieLoc === cam)) ||
+      (prevChicaLoc !== chicaLoc && (prevChicaLoc === cam || chicaLoc === cam)) ||
+      (prevFreddyLoc !== freddyLoc && (prevFreddyLoc === cam || freddyLoc === cam)) ||
+      (prevBabyLoc !== babyLoc && (prevBabyLoc === cam || babyLoc === cam));
+    if (viewedChanged) {
+      camInterferenceSec = 1.25;
+      if (!events.includes('static_burst')) {
+        events.push('static_burst');
       }
     }
   }
@@ -1262,6 +1408,7 @@ export function stepFnafShift(
     toyBonnieThreatSec,
     nightmareSide,
     nightmareTimerSec,
+    camInterferenceSec,
     timers,
     lastEvents: events,
   };

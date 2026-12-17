@@ -1,15 +1,19 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import {
   ANIMATRONIC_ROSTER,
   buildRoomsFromCustomPizzeria,
   calculatePizzeriaStats,
+  computePowerUsageBars,
   computeUcnPointValue,
   computeUsageBars,
   createDefaultCustomPizzeria,
   createInitialFnafState,
+  createZeroAiLevels,
   FNAF_ROOMS,
   formatFnafHour,
+  getEffectiveAiForHour,
+  recordFnafNightCompletion,
   stepFnafShift,
   windMusicBox,
 } from './fnafLogic';
@@ -151,4 +155,60 @@ test('Custom Pizzeria builder calculates stats and generates playable security r
   assert.ok(rooms.length >= 6);
   assert.ok(rooms.some((r) => r.hasMusicBox));
   assert.ok(rooms.some((r) => r.isVent));
+});
+
+test('computePowerUsageBars scales 1 to 5 and getEffectiveAiForHour bumps at 2AM, 3AM, 4AM', () => {
+  assert.equal(
+    computePowerUsageBars({
+      leftDoorClosed: true,
+      rightDoorClosed: true,
+      ventClosed: true,
+      leftLightOn: true,
+      rightLightOn: false,
+      monitorOpen: true,
+    }),
+    5
+  );
+
+  const base = { ...createZeroAiLevels(), freddy: 2, bonnie: 3, chica: 4, foxy: 5 };
+  const h2 = getEffectiveAiForHour(base, 2);
+  assert.equal(h2.bonnie, 4);
+  assert.equal(h2.chica, 4);
+  assert.equal(h2.puppet, 0);
+
+  const h4 = getEffectiveAiForHour(base, 4);
+  assert.equal(h4.bonnie, 6);
+  assert.equal(h4.chica, 6);
+  assert.equal(h4.foxy, 7);
+  assert.equal(h4.freddy, 3);
+});
+
+test('camera-movement static interference triggers when viewed camera occupancy changes', () => {
+  let state = createInitialFnafState({ bonnie: 20 }, 1, 60);
+  state.monitorOpen = true;
+  state.activeCam = 'CAM_1A';
+  state.timers.bonnie = 4.9;
+
+  const next = stepFnafShift(state, 0.2, () => 0.01);
+  assert.ok(next.camInterferenceSec > 0);
+  assert.ok(next.lastEvents.includes('static_burst'));
+});
+
+test('power_outage can still survive to 6 AM victory if clock reaches 6 AM before Toreador ends', () => {
+  let state = createInitialFnafState({ freddy: 0, bonnie: 0, chica: 0, foxy: 0 }, 1, 30);
+  state.phase = 'power_outage';
+  state.elapsedSec = 178;
+  state.outageTimerSec = 2;
+
+  const next = stepFnafShift(state, 3, () => 0.99);
+  assert.equal(next.phase, 'victory');
+  assert.equal(next.hour, 6);
+});
+
+test('recordFnafNightCompletion unlocks next night and tracks best custom points', () => {
+  const initial = { unlockedNight: 1, completedNights: [], bestCustomPoints: 0 };
+  const afterN1 = recordFnafNightCompletion(initial, 1, 600);
+  assert.equal(afterN1.unlockedNight, 2);
+  assert.deepEqual(afterN1.completedNights, [1]);
+  assert.equal(afterN1.bestCustomPoints, 600);
 });

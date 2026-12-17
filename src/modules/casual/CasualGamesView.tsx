@@ -681,6 +681,7 @@ export function CasualGamesView({
                   }));
                   onNotify(`Fase ${cleared} de SharkLava e BoyGirl concluída!`);
                 }}
+                onExit={() => setShowHub(true)}
               />
             )}
             {activeGame === 'vizinho' && (
@@ -812,6 +813,7 @@ export function CasualGamesView({
                   }));
                   onNotify(`Você sobreviveu até as 6:00 AM na Noite ${nightNum}!`);
                 }}
+                onExit={() => setShowHub(true)}
               />
             )}
             {activeGame === 'campo_minado' && (

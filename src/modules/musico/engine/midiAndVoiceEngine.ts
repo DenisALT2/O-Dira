@@ -2,6 +2,7 @@
  * Web MIDI API hardware controller bridge, FM/Wavetable procedural synthesizer,
  * and Real-Time Voice FX Processor (Formant Shift, Ring Modulator, Cavernous Echo).
  */
+import { MusicAudioHub } from './audioHub';
 
 export interface MidiDeviceInfo {
   id: string;
@@ -83,7 +84,7 @@ export function playFmWavetableNote(
   mod.connect(modGain);
   modGain.connect(carrier.frequency);
   carrier.connect(env);
-  env.connect(ctx.destination);
+  env.connect(MusicAudioHub.getMasterInput());
 
   mod.start(now);
   carrier.start(now);
@@ -155,6 +156,7 @@ export async function connectWebMidi(
 export class LiveVoiceFxProcessor {
   private ctx: AudioContext | null = null;
   private stream: MediaStream | null = null;
+  private sourceNode: MediaStreamAudioSourceNode | null = null;
   private formantFilter: BiquadFilterNode | null = null;
   private ringOsc: OscillatorNode | null = null;
   private ringDepth: GainNode | null = null;
@@ -170,10 +172,7 @@ export class LiveVoiceFxProcessor {
     if (!navigator.mediaDevices?.getUserMedia) return false;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const ctx = new AudioCtx();
+      const ctx = MusicAudioHub.getContext();
       const source = ctx.createMediaStreamSource(stream);
 
       const formant = ctx.createBiquadFilter();
@@ -212,16 +211,18 @@ export class LiveVoiceFxProcessor {
       cavernLowpass.connect(feedback);
       feedback.connect(delay);
       cavernLowpass.connect(outGain);
-      outGain.connect(ctx.destination);
+      outGain.connect(MusicAudioHub.getMasterInput());
 
       this.ctx = ctx;
       this.stream = stream;
+      this.sourceNode = source;
       this.formantFilter = formant;
       this.ringOsc = ringOsc;
       this.ringDepth = ringDepth;
       this.echoDelay = delay;
       this.echoFeedback = feedback;
       this.outGain = outGain;
+      MusicAudioHub.claimPlayback('voice', () => this.stop());
       return true;
     } catch {
       return false;
@@ -246,12 +247,28 @@ export class LiveVoiceFxProcessor {
   public stop(): void {
     try {
       this.ringOsc?.stop();
+      this.ringOsc?.disconnect();
+      this.ringDepth?.disconnect();
+      this.sourceNode?.disconnect();
+      this.formantFilter?.disconnect();
+      this.echoDelay?.disconnect();
+      this.echoFeedback?.disconnect();
+      this.outGain?.disconnect();
       this.stream?.getTracks().forEach((t) => t.stop());
-      void this.ctx?.close();
     } catch {
       // ignore
     }
     this.ctx = null;
     this.stream = null;
+    this.sourceNode = null;
+    this.formantFilter = null;
+    this.ringOsc = null;
+    this.ringDepth = null;
+    this.echoDelay = null;
+    this.echoFeedback = null;
+    this.outGain = null;
+    if (MusicAudioHub.getActiveOwner() === 'voice') {
+      MusicAudioHub.stopOwner('voice');
+    }
   }
 }

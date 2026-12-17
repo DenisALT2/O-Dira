@@ -11,10 +11,11 @@ import {
   Upload,
   Wand2,
 } from 'lucide-react';
-import { AccessibleTooltip } from '../../../../shared/ui';
+import { AccessibleTooltip, Button, IconButton, RangeSlider } from '../../../../shared/ui';
 import type { SfxIconId } from '../../../../core/types/vault';
 import { triggerBlobDownload } from '../../../../core/store/blobDb';
 import { encodeWav16Bit } from '../../engine/synthEngine';
+import { MusicAudioHub } from '../../engine/audioHub';
 
 type SfxPresetId =
   | 'espada'
@@ -141,29 +142,51 @@ export function SoundCraftView({ onSaveSfx, onNotify }: SoundCraftViewProps) {
   const [isPlaying, setIsPlaying] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const ctxRef = useRef<AudioContext | null>(null);
   const activeSrcRef = useRef<AudioBufferSourceNode | null>(null);
   const draggingRef = useRef(false);
 
   const ensureCtx = useCallback(() => {
-    if (!ctxRef.current) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      ctxRef.current = new AudioCtx();
-    }
-    if (ctxRef.current.state === 'suspended') void ctxRef.current.resume();
-    return ctxRef.current;
+    return MusicAudioHub.getContext();
   }, []);
 
-  useEffect(() => {
-    return () => {
+  const stopPlay = useCallback(() => {
+    const src = activeSrcRef.current;
+    activeSrcRef.current = null;
+    if (src) {
+      src.onended = null;
       try {
-        activeSrcRef.current?.stop();
+        src.stop();
+        src.disconnect();
       } catch {
         // ignore
       }
-      if (ctxRef.current) void ctxRef.current.close();
-    };
+    }
+    setIsPlaying(false);
+    if (MusicAudioHub.getActiveOwner() === 'sfx') {
+      MusicAudioHub.stopOwner('sfx');
+    }
   }, []);
+
+  useEffect(() => {
+    const unregister = MusicAudioHub.registerCleanup('sfx', () => {
+      const src = activeSrcRef.current;
+      activeSrcRef.current = null;
+      if (src) {
+        src.onended = null;
+        try {
+          src.stop();
+          src.disconnect();
+        } catch {
+          // ignore
+        }
+      }
+      setIsPlaying(false);
+    });
+    return () => {
+      unregister();
+      stopPlay();
+    };
+  }, [stopPlay]);
 
   // Draw waveform & selection region
   useEffect(() => {
@@ -212,16 +235,6 @@ export function SoundCraftView({ onSaveSfx, onNotify }: SoundCraftViewProps) {
     g.stroke();
   }, [audioBuffer, selStart, selEnd]);
 
-  const stopPlay = useCallback(() => {
-    try {
-      activeSrcRef.current?.stop();
-    } catch {
-      // ignore
-    }
-    activeSrcRef.current = null;
-    setIsPlaying(false);
-  }, []);
-
   const playBuffer = useCallback(
     (buf: AudioBuffer = audioBuffer) => {
       stopPlay();
@@ -229,12 +242,19 @@ export function SoundCraftView({ onSaveSfx, onNotify }: SoundCraftViewProps) {
       const src = ctx.createBufferSource();
       src.buffer = buf;
       src.playbackRate.value = speedRate;
-      src.connect(ctx.destination);
+      src.connect(MusicAudioHub.getMasterInput());
       const startRatio = Math.min(selStart, selEnd);
       const endRatio = Math.max(selStart, selEnd);
       const offset = startRatio * buf.duration;
       const dur = Math.max(0.03, (endRatio - startRatio) * buf.duration);
-      src.onended = () => setIsPlaying(false);
+      src.onended = () => {
+        activeSrcRef.current = null;
+        setIsPlaying(false);
+        if (MusicAudioHub.getActiveOwner() === 'sfx') {
+          MusicAudioHub.stopOwner('sfx');
+        }
+      };
+      MusicAudioHub.claimPlayback('sfx', stopPlay);
       src.start(0, offset, dur);
       activeSrcRef.current = src;
       setIsPlaying(true);
@@ -380,45 +400,43 @@ export function SoundCraftView({ onSaveSfx, onNotify }: SoundCraftViewProps) {
   return (
     <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1.25fr_1fr]">
       {/* Left: Waveform Editor */}
-      <div className="flex flex-col gap-2.5 rounded-xl border border-zinc-800 bg-zinc-950/80 p-3 text-zinc-100">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-2">
+      <div className="flex flex-col gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-[var(--text-primary)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
           <div className="flex items-center gap-2">
             <AccessibleTooltip content={isPlaying ? 'Parar' : 'Tocar seleção'} side="bottom">
-              <button
-                type="button"
+              <Button
+                size="sm"
+                variant={isPlaying ? 'danger' : 'primary'}
                 onClick={() => (isPlaying ? stopPlay() : playBuffer())}
-                className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium ${
-                  isPlaying ? 'bg-rose-600 text-white' : 'bg-emerald-600 text-white'
-                }`}
               >
                 {isPlaying ? <Square className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
                 {isPlaying ? 'Parar' : 'Tocar'}
-              </button>
+              </Button>
             </AccessibleTooltip>
             <input
               type="text"
               value={sfxName}
               onChange={(e) => setSfxName(e.target.value)}
-              className="w-40 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs text-zinc-100"
+              className="w-40 h-[30px] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] px-2 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
               placeholder="Nome do áudio"
             />
           </div>
 
           <div className="flex items-center gap-1.5">
-            <label className="flex cursor-pointer items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800">
+            <label className="inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] px-2.5 text-xs text-[var(--text-primary)] hover:border-[var(--accent-primary)]/60 transition-colors">
               <Upload className="h-3.5 w-3.5" />
               Importar
               <input type="file" accept="audio/*" className="hidden" onChange={(e) => void handleUploadAudio(e)} />
             </label>
-            <AccessibleTooltip content="Baixar .WAV" side="bottom">
-              <button
-                type="button"
-                onClick={() => triggerBlobDownload(`${sfxName || 'soundcraft'}.wav`, encodeWav16Bit(audioBuffer))}
-                className="rounded-lg border border-zinc-700 bg-zinc-900 p-1.5 text-zinc-300 hover:bg-zinc-800"
-              >
-                <Download className="h-3.5 w-3.5" />
-              </button>
-            </AccessibleTooltip>
+            <IconButton
+              size="sm"
+              variant="secondary"
+              label="Baixar .WAV"
+              tooltipSide="bottom"
+              onClick={() => triggerBlobDownload(`${sfxName || 'soundcraft'}.wav`, encodeWav16Bit(audioBuffer))}
+            >
+              <Download className="h-3.5 w-3.5" />
+            </IconButton>
           </div>
         </div>
 
@@ -446,67 +464,61 @@ export function SoundCraftView({ onSaveSfx, onNotify }: SoundCraftViewProps) {
               setSelEnd(1);
             }
           }}
-          className="h-[120px] w-full cursor-crosshair rounded-lg border border-zinc-800 bg-zinc-950"
+          className="h-[120px] w-full cursor-crosshair rounded-lg border border-[var(--border-subtle)] bg-zinc-950"
         />
 
         {/* Waveform Edit Tools */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <button type="button" onClick={applyCut} className="flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] hover:bg-zinc-800">
+          <Button size="xs" variant="secondary" onClick={applyCut}>
             <Scissors className="h-3 w-3 text-amber-400" /> Recortar
-          </button>
-          <button type="button" onClick={() => applyFade('in')} className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] hover:bg-zinc-800">
+          </Button>
+          <Button size="xs" variant="secondary" onClick={() => applyFade('in')}>
             Fade In
-          </button>
-          <button type="button" onClick={() => applyFade('out')} className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] hover:bg-zinc-800">
+          </Button>
+          <Button size="xs" variant="secondary" onClick={() => applyFade('out')}>
             Fade Out
-          </button>
-          <button type="button" onClick={applyReverse} className="flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] hover:bg-zinc-800">
+          </Button>
+          <Button size="xs" variant="secondary" onClick={applyReverse}>
             <RotateCcw className="h-3 w-3 text-indigo-400" /> Reverse
-          </button>
-          <button type="button" onClick={applyNormalize} className="flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] hover:bg-zinc-800">
+          </Button>
+          <Button size="xs" variant="secondary" onClick={applyNormalize}>
             <Sparkles className="h-3 w-3 text-emerald-400" /> Normalizar
-          </button>
-          <label className="ml-auto flex items-center gap-1.5 text-[11px] text-zinc-400">
-            Pitch/Vel {speedRate.toFixed(2)}x
-            <input
-              type="range"
+          </Button>
+          <div className="ml-auto flex items-center gap-2 text-[11px] text-[var(--text-secondary)]">
+            <span className="tabular-nums">Pitch/Vel {speedRate.toFixed(2)}x</span>
+            <RangeSlider
+              aria-label="Pitch e velocidade"
               min={0.5}
               max={2}
               step={0.05}
               value={speedRate}
+              resetValue={1}
+              onReset={(v) => setSpeedRate(v)}
               onChange={(e) => setSpeedRate(Number(e.target.value))}
-              className="w-20 accent-indigo-500"
+              className="w-20"
             />
-          </label>
+          </div>
         </div>
       </div>
 
       {/* Right: Procedural SFX Generator (jsfxr-style) */}
-      <div className="flex flex-col gap-2.5 rounded-xl border border-zinc-800 bg-zinc-950/80 p-3 text-zinc-100">
-        <div className="flex items-center justify-between border-b border-zinc-800/80 pb-2">
-          <span className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+      <div className="flex flex-col gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-[var(--text-primary)]">
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
+          <span className="flex items-center gap-1.5 text-xs font-semibold text-amber-400">
             <Wand2 className="h-4 w-4" /> Gerador Procedural de SFX
           </span>
           <div className="flex items-center gap-1.5">
             <AccessibleTooltip content="Gerar SFX aleatório" side="bottom">
-              <button
-                type="button"
-                onClick={handleRandomize}
-                className="flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] hover:bg-zinc-800"
-              >
+              <Button size="xs" variant="secondary" onClick={handleRandomize}>
                 <Dices className="h-3.5 w-3.5 text-amber-400" />
                 Aleatório
-              </button>
+              </Button>
             </AccessibleTooltip>
             <AccessibleTooltip content="Salvar na Biblioteca de SFX" side="bottom">
-              <button
-                type="button"
-                onClick={handleSaveToLibrary}
-                className="flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-indigo-500"
-              >
+              <Button size="xs" variant="primary" onClick={handleSaveToLibrary}>
                 <Save className="h-3.5 w-3.5" />
                 Salvar SFX
-              </button>
+              </Button>
             </AccessibleTooltip>
           </div>
         </div>
@@ -514,25 +526,22 @@ export function SoundCraftView({ onSaveSfx, onNotify }: SoundCraftViewProps) {
         {/* Instant Presets */}
         <div className="flex flex-wrap gap-1">
           {(Object.keys(SFX_PRESETS) as SfxPresetId[]).map((id) => (
-            <button
+            <Button
               key={id}
-              type="button"
+              size="xs"
+              variant="secondary"
+              active={sfxParams.presetId === id}
               onClick={() => handlePresetSelect(id)}
-              className={`rounded-md border px-2 py-1 text-[11px] transition ${
-                sfxParams.presetId === id
-                  ? 'border-amber-500/70 bg-amber-500/20 text-amber-200'
-                  : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
-              }`}
             >
               {SFX_PRESETS[id].label}
-            </button>
+            </Button>
           ))}
         </div>
 
         {/* Sliders */}
-        <div className="grid grid-cols-2 gap-2 text-[11px]">
-          <label className="flex flex-col gap-0.5">
-            <span className="text-zinc-400">Onda</span>
+        <div className="grid grid-cols-2 gap-2.5 text-[11px]">
+          <label className="flex flex-col gap-1">
+            <span className="text-[var(--text-secondary)]">Onda</span>
             <select
               value={sfxParams.wave}
               onChange={(e) => {
@@ -540,7 +549,7 @@ export function SoundCraftView({ onSaveSfx, onNotify }: SoundCraftViewProps) {
                 setSfxParams(next);
                 setAudioBuffer(synthesizeJsfxrBuffer(next));
               }}
-              className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-[11px]"
+              className="h-[28px] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] px-2 text-[11px] text-[var(--text-primary)]"
             >
               <option value="sine">Sine</option>
               <option value="square">Square</option>
@@ -549,86 +558,71 @@ export function SoundCraftView({ onSaveSfx, onNotify }: SoundCraftViewProps) {
               <option value="noise">Ruído (Noise)</option>
             </select>
           </label>
-          <label className="flex flex-col gap-0.5">
-            <span className="text-zinc-400">Freq {sfxParams.freq} Hz</span>
-            <input
-              type="range"
-              min={60}
-              max={2200}
-              step={10}
-              value={sfxParams.freq}
-              onChange={(e) => {
-                const next = { ...sfxParams, freq: Number(e.target.value) };
-                setSfxParams(next);
-                setAudioBuffer(synthesizeJsfxrBuffer(next));
-              }}
-              className="accent-amber-500"
-            />
-          </label>
-          <label className="flex flex-col gap-0.5">
-            <span className="text-zinc-400">Sweep {sfxParams.sweep} Hz</span>
-            <input
-              type="range"
-              min={-1200}
-              max={1200}
-              step={20}
-              value={sfxParams.sweep}
-              onChange={(e) => {
-                const next = { ...sfxParams, sweep: Number(e.target.value) };
-                setSfxParams(next);
-                setAudioBuffer(synthesizeJsfxrBuffer(next));
-              }}
-              className="accent-amber-500"
-            />
-          </label>
-          <label className="flex flex-col gap-0.5">
-            <span className="text-zinc-400">Decay {sfxParams.decay.toFixed(2)}s</span>
-            <input
-              type="range"
-              min={0.05}
-              max={2.0}
-              step={0.02}
-              value={sfxParams.decay}
-              onChange={(e) => {
-                const next = { ...sfxParams, decay: Number(e.target.value) };
-                setSfxParams(next);
-                setAudioBuffer(synthesizeJsfxrBuffer(next));
-              }}
-              className="accent-amber-500"
-            />
-          </label>
-          <label className="flex flex-col gap-0.5">
-            <span className="text-zinc-400">Mod Freq {sfxParams.modFreq} Hz</span>
-            <input
-              type="range"
-              min={0}
-              max={60}
-              step={1}
-              value={sfxParams.modFreq}
-              onChange={(e) => {
-                const next = { ...sfxParams, modFreq: Number(e.target.value) };
-                setSfxParams(next);
-                setAudioBuffer(synthesizeJsfxrBuffer(next));
-              }}
-              className="accent-indigo-500"
-            />
-          </label>
-          <label className="flex flex-col gap-0.5">
-            <span className="text-zinc-400">Mod Depth {sfxParams.modDepth} Hz</span>
-            <input
-              type="range"
-              min={0}
-              max={300}
-              step={5}
-              value={sfxParams.modDepth}
-              onChange={(e) => {
-                const next = { ...sfxParams, modDepth: Number(e.target.value) };
-                setSfxParams(next);
-                setAudioBuffer(synthesizeJsfxrBuffer(next));
-              }}
-              className="accent-indigo-500"
-            />
-          </label>
+          <RangeSlider
+            label="Freq"
+            valueLabel={`${sfxParams.freq} Hz`}
+            min={60}
+            max={2200}
+            step={10}
+            value={sfxParams.freq}
+            onChange={(e) => {
+              const next = { ...sfxParams, freq: Number(e.target.value) };
+              setSfxParams(next);
+              setAudioBuffer(synthesizeJsfxrBuffer(next));
+            }}
+          />
+          <RangeSlider
+            label="Sweep"
+            valueLabel={`${sfxParams.sweep} Hz`}
+            min={-1200}
+            max={1200}
+            step={20}
+            value={sfxParams.sweep}
+            onChange={(e) => {
+              const next = { ...sfxParams, sweep: Number(e.target.value) };
+              setSfxParams(next);
+              setAudioBuffer(synthesizeJsfxrBuffer(next));
+            }}
+          />
+          <RangeSlider
+            label="Decay"
+            valueLabel={`${sfxParams.decay.toFixed(2)}s`}
+            min={0.05}
+            max={2.0}
+            step={0.02}
+            value={sfxParams.decay}
+            onChange={(e) => {
+              const next = { ...sfxParams, decay: Number(e.target.value) };
+              setSfxParams(next);
+              setAudioBuffer(synthesizeJsfxrBuffer(next));
+            }}
+          />
+          <RangeSlider
+            label="Mod Freq"
+            valueLabel={`${sfxParams.modFreq} Hz`}
+            min={0}
+            max={60}
+            step={1}
+            value={sfxParams.modFreq}
+            onChange={(e) => {
+              const next = { ...sfxParams, modFreq: Number(e.target.value) };
+              setSfxParams(next);
+              setAudioBuffer(synthesizeJsfxrBuffer(next));
+            }}
+          />
+          <RangeSlider
+            label="Mod Depth"
+            valueLabel={`${sfxParams.modDepth} Hz`}
+            min={0}
+            max={300}
+            step={5}
+            value={sfxParams.modDepth}
+            onChange={(e) => {
+              const next = { ...sfxParams, modDepth: Number(e.target.value) };
+              setSfxParams(next);
+              setAudioBuffer(synthesizeJsfxrBuffer(next));
+            }}
+          />
         </div>
       </div>
     </div>

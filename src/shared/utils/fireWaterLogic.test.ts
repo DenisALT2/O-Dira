@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import {
   createFireWaterState,
@@ -124,5 +124,39 @@ test('Procedural random Fire & Water levels initialize safely with valid doors, 
     assert.equal(state.fire.onGround, true);
     assert.equal(state.water.onGround, true);
   }
+});
+
+test('Patrolling elemental slimes patrol within bounds and enforce elemental lethality', () => {
+  const state = createFireWaterState(2); // Level 3 has an acid slime
+  assert.ok(state.slimes.length >= 1);
+  const slime = state.slimes[0];
+  const initialX = slime.x;
+
+  for (let i = 0; i < 20; i++) {
+    stepFireWaterState(state, IDLE_INPUT, 0.03);
+  }
+  assert.notEqual(slime.x, initialX, 'Slime should patrol horizontally');
+  assert.ok(slime.x >= slime.minX && slime.x + slime.w <= slime.maxX);
+
+  // Move SharkLava onto acid slime -> gameover
+  state.fire.x = slime.x;
+  state.fire.y = slime.y - 4;
+  stepFireWaterState(state, IDLE_INPUT, 0.016);
+  assert.equal(state.phase, 'gameover');
+  assert.ok(state.events.includes('death'));
+});
+
+test('Responsive ground acceleration and variable jump cut behave cleanly', () => {
+  const state = createFireWaterState(0);
+  stepFireWaterState(state, IDLE_INPUT, 0.02);
+  stepFireWaterState(state, { ...IDLE_INPUT, fireRight: true }, 0.03);
+  assert.ok(state.fire.vx > 0, 'Hero should accelerate right smoothly');
+  assert.equal(state.fire.facing, 1);
+
+  // Jump and release early -> velocity should be cut
+  stepFireWaterState(state, { ...IDLE_INPUT, fireJump: true, fireJumpPressed: true }, 0.016);
+  const peakVel = state.fire.vy;
+  stepFireWaterState(state, { ...IDLE_INPUT, fireJump: false }, 0.016);
+  assert.ok(state.fire.vy > peakVel * 0.75, 'Releasing jump early should cut upward velocity');
 });
 

@@ -9,7 +9,8 @@ import {
   type MidiNoteEvent,
   type VoiceFxParams,
 } from '../../../engine/midiAndVoiceEngine';
-import { AccessibleTooltip } from '../../../../../shared/ui';
+import { AccessibleTooltip, Button, RangeSlider } from '../../../../../shared/ui';
+import { MusicAudioHub } from '../../../engine/audioHub';
 
 export interface MidiAndVoiceRackProps {
   mode?: 'daw' | 'voice';
@@ -68,13 +69,9 @@ export function MidiAndVoiceRack({
       const cleanup = await connectWebMidi(setDevices, (ev) => {
         if (ev.type === 'noteon') {
           setLastNote(`MIDI ${ev.note} (${Math.round(ev.velocity * 100)}%)`);
-          const AudioCtx =
-            window.AudioContext ||
-            (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-          if (!synthCtxRef.current && AudioCtx) synthCtxRef.current = new AudioCtx();
-          if (synthCtxRef.current) {
-            playFmWavetableNote(synthCtxRef.current, ev.note, ev.velocity, fmParamsRef.current);
-          }
+          const ctx = MusicAudioHub.getContext();
+          synthCtxRef.current = ctx;
+          playFmWavetableNote(ctx, ev.note, ev.velocity, fmParamsRef.current);
           onMidiNoteRecorded?.(ev);
         }
       });

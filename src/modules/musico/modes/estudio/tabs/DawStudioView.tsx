@@ -19,10 +19,11 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { AccessibleTooltip } from '../../../../../shared/ui';
+import { AccessibleTooltip, Button, IconButton, RangeSlider } from '../../../../../shared/ui';
 import { saveBlob, triggerBlobDownload } from '../../../../../core/store/blobDb';
 import { generateId } from '../../../../../shared/utils/vaultLogic';
 import { encodeWav16Bit } from '../../../engine/synthEngine';
+import { MusicAudioHub } from '../../../engine/audioHub';
 
 export type DawTrackKind = 'synth' | 'drum' | 'audio' | 'mic';
 export type SnapDivision = '1/4' | '1/8' | '1/16' | 'tercina';
@@ -252,12 +253,9 @@ export function DawStudioView({
   }, [incomingClip, onConsumeIncomingClip]);
 
   const ensureCtx = useCallback(() => {
-    if (!ctxRef.current) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      ctxRef.current = new AudioCtx();
-    }
-    if (ctxRef.current.state === 'suspended') void ctxRef.current.resume();
-    return ctxRef.current;
+    const shared = MusicAudioHub.getContext();
+    ctxRef.current = shared;
+    return shared;
   }, []);
 
   const triggerMetronomeClick = useCallback(
@@ -270,7 +268,7 @@ export function DawStudioView({
       g.gain.setValueAtTime(0.18, ctx.currentTime);
       g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.045);
       osc.connect(g);
-      g.connect(ctx.destination);
+      g.connect(MusicAudioHub.getMasterInput());
       osc.start();
       osc.stop(ctx.currentTime + 0.05);
     },
@@ -289,17 +287,18 @@ export function DawStudioView({
     setIsRecording(false);
     setCountInBeat(null);
     setMeterLevel(0);
+    if (MusicAudioHub.getActiveOwner() === 'daw') {
+      MusicAudioHub.stopOwner('daw');
+    }
   }, []);
 
   const togglePlayPause = useCallback(() => {
     if (isPlaying) {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-      setIsPlaying(false);
-      setMeterLevel(0);
+      stopTransport();
       return;
     }
     ensureCtx();
+    MusicAudioHub.claimPlayback('daw', stopTransport);
     setIsPlaying(true);
     lastFrameRef.current = performance.now();
     lastMetroBeatRef.current = -1;
@@ -329,7 +328,7 @@ export function DawStudioView({
     };
 
     rafRef.current = requestAnimationFrame(tick);
-  }, [isPlaying, bpm, loopEnabled, loopStartBeat, loopEndBeat, metronomeOn, beatsPerBar, ensureCtx, triggerMetronomeClick]);
+  }, [isPlaying, bpm, loopEnabled, loopStartBeat, loopEndBeat, metronomeOn, beatsPerBar, ensureCtx, triggerMetronomeClick, stopTransport]);
 
   // Keyboard shortcuts: Space (Play/Pause), S (Blade), Ctrl+D (Duplicate clip)
   useEffect(() => {
@@ -366,7 +365,13 @@ export function DawStudioView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [togglePlayPause, selectedClipRef, onNotify]);
 
-  useEffect(() => () => stopTransport(), [stopTransport]);
+  useEffect(() => {
+    const unregister = MusicAudioHub.registerCleanup('daw', stopTransport);
+    return () => {
+      unregister();
+      stopTransport();
+    };
+  }, [stopTransport]);
 
   const startLiveMicRecord = async () => {
     if (isRecording) {

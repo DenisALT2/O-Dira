@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Copy, Download, Play, Plus, Square, Trash2, Upload, Volume2, VolumeX } from 'lucide-react';
-import { AccessibleTooltip } from '../../../../../shared/ui';
+import { AccessibleTooltip, Button, IconButton, RangeSlider } from '../../../../../shared/ui';
 import type { SfxAudioItem } from '../../../../../core/types/vault';
 import { getBlob, triggerBlobDownload } from '../../../../../core/store/blobDb';
 import { encodeWav16Bit } from '../../../engine/synthEngine';
+import { MusicAudioHub } from '../../../engine/audioHub';
 
 type PatternSlot = 'A' | 'B' | 'C' | 'D';
 type DrumKitId = 'lofi_trap' | 'rock_metal' | 'synthwave' | 'chiptune_8bit' | 'epic_taiko';
@@ -166,19 +167,9 @@ export function SequencerView({
   stateRef.current = { patterns, activeSlot, pieces, kit, bpm, swing };
 
   const ensureCtx = useCallback(() => {
-    if (!ctxRef.current) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      ctxRef.current = new AudioCtx();
-    }
-    if (ctxRef.current.state === 'suspended') void ctxRef.current.resume();
-    return ctxRef.current;
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-      if (ctxRef.current) void ctxRef.current.close();
-    };
+    const shared = MusicAudioHub.getContext();
+    ctxRef.current = shared;
+    return shared;
   }, []);
 
   const stopSequencer = useCallback(() => {
@@ -188,7 +179,19 @@ export function SequencerView({
     }
     setIsPlaying(false);
     setCurrentStep(null);
+    if (MusicAudioHub.getActiveOwner() === 'sequencer') {
+      MusicAudioHub.stopOwner('sequencer');
+    }
   }, []);
+
+  useEffect(() => {
+    const unregister = MusicAudioHub.registerCleanup('sequencer', stopSequencer);
+    return () => {
+      unregister();
+      stopSequencer();
+      ctxRef.current = null;
+    };
+  }, [stopSequencer]);
 
   const togglePlay = useCallback(() => {
     if (isPlaying) {
@@ -196,6 +199,8 @@ export function SequencerView({
       return;
     }
     const ctx = ensureCtx();
+    const masterOut = MusicAudioHub.getMasterInput();
+    MusicAudioHub.claimPlayback('sequencer', stopSequencer);
     setIsPlaying(true);
     let step = 0;
 
@@ -214,7 +219,7 @@ export function SequencerView({
         const accentMult = val === 2 ? 1.25 : 0.85;
         triggerSynthDrum(
           ctx,
-          ctx.destination,
+          masterOut,
           piece.id,
           curKit,
           piece.pitchSemitones,

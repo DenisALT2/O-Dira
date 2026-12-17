@@ -1,4 +1,5 @@
 // Native Polyphonic Web Audio Synthesizer & 16-bit WAV Offline Renderer
+import { MusicAudioHub } from './audioHub';
 
 export type SynthPresetId =
   | 'electric_piano'
@@ -341,22 +342,12 @@ export class PolySynthEngine {
   private activeVoices = new Map<number, ActiveVoice>();
 
   private ensureContext(): AudioContext {
-    if (!this.ctx) {
-      const win = window as unknown as {
-        __odiraSharedAudioCtx?: AudioContext;
-        webkitAudioContext?: typeof AudioContext;
-      };
-      if (!win.__odiraSharedAudioCtx || win.__odiraSharedAudioCtx.state === 'closed') {
-        const AudioCtx = window.AudioContext || win.webkitAudioContext!;
-        win.__odiraSharedAudioCtx = new AudioCtx();
-      }
-      this.ctx = win.__odiraSharedAudioCtx;
+    const sharedCtx = MusicAudioHub.getContext();
+    if (!this.ctx || this.ctx !== sharedCtx || !this.masterGain) {
+      this.ctx = sharedCtx;
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = 0.85;
-      this.masterGain.connect(this.ctx.destination);
-    }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+      this.masterGain.connect(MusicAudioHub.getMasterInput());
     }
     return this.ctx;
   }

@@ -20,6 +20,8 @@ import { encodePcmToWav, formatDuration } from '../../../../../shared/utils/craf
 import { deleteBlob, getBlob, saveBlob, triggerBlobDownload } from '../../../../../core/store/blobDb';
 import { generateId } from '../../../../../shared/utils/vaultLogic';
 import { useContextMenu } from '../../../../../shared/ui/ContextMenu';
+import { Button, IconButton, RangeSlider } from '../../../../../shared/ui';
+import { MusicAudioHub } from '../../../engine/audioHub';
 
 interface SoundCraftTabProps {
   project: StudioProject;
@@ -145,16 +147,9 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
   };
 
   const ensureAudioCtx = () => {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!ctxRef.current) {
-      ctxRef.current = new AudioCtx();
-    }
-    if (ctxRef.current.state === 'suspended') {
-      void ctxRef.current.resume().catch(() => {});
-    }
-    return ctxRef.current;
+    const shared = MusicAudioHub.getContext();
+    ctxRef.current = shared;
+    return shared;
   };
 
   const stopPlayback = useCallback(() => {
@@ -184,13 +179,15 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
       liveNodesRef.current = null;
     }
     setPlaying(false);
+    if (MusicAudioHub.getActiveOwner() === 'soundcraft') {
+      MusicAudioHub.stopOwner('soundcraft');
+    }
   }, []);
 
-  // Strict cleanup of AudioContext, AudioBufferSourceNode, MediaRecorder, MediaStream tracks & RAF on unmount
+  // Strict cleanup of AudioBufferSourceNode, live DSP nodes, MediaRecorder, MediaStream tracks & RAF on unmount
   useEffect(() => {
     mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
+    const unregister = MusicAudioHub.registerCleanup('soundcraft', () => {
       if (rafRef.current) {
         cancelAnimationFrame(rafRef.current);
         rafRef.current = 0;
@@ -216,6 +213,14 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
         }
         liveNodesRef.current = null;
       }
+      if (mountedRef.current) {
+        setPlaying(false);
+      }
+    });
+    return () => {
+      mountedRef.current = false;
+      unregister();
+      stopPlayback();
       if (recorderRef.current) {
         try {
           recorderRef.current.ondataavailable = null;
@@ -232,12 +237,9 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
         mediaStreamRef.current.getTracks().forEach((t) => t.stop());
         mediaStreamRef.current = null;
       }
-      if (ctxRef.current) {
-        void ctxRef.current.close().catch(() => {});
-        ctxRef.current = null;
-      }
+      ctxRef.current = null;
     };
-  }, []);
+  }, [stopPlayback]);
 
   // Apply real-time gain / EQ / pitch-speed / loop tweaks while playing
   useEffect(() => {
@@ -592,7 +594,8 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
       gainNode.gain.linearRampToValueAtTime(0.001, now + span);
     }
 
-    src.connect(low).connect(mid).connect(high).connect(gainNode).connect(actx.destination);
+    src.connect(low).connect(mid).connect(high).connect(gainNode).connect(MusicAudioHub.getMasterInput());
+    MusicAudioHub.claimPlayback('soundcraft', stopPlayback);
     lastClockRef.current = now;
     playheadRef.current = offset;
     sourceRef.current = src;
@@ -614,6 +617,9 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
           setPlaying(false);
           playheadRef.current = liveTrimRef.current.start;
           setPlayhead(liveTrimRef.current.start);
+        }
+        if (MusicAudioHub.getActiveOwner() === 'soundcraft') {
+          MusicAudioHub.stopOwner('soundcraft');
         }
       };
     }
@@ -1119,164 +1125,159 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
 
             {/* Transport */}
             <div className="flex flex-wrap items-center justify-center gap-2">
-              <button
-                type="button"
+              <Button
+                size="md"
+                variant="secondary"
+                active={track.loop}
                 onClick={() => updateTrack({ loop: !track.loop })}
                 title="Pré-escuta em Loop do trecho selecionado (L)"
                 aria-label="Pré-escuta em Loop"
                 aria-pressed={track.loop}
-                className={`inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
-                  track.loop
-                    ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                    : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                }`}
               >
                 <Repeat className="w-4 h-4" />
                 <span>Pré-escuta em Loop</span>
-              </button>
-              <button
-                type="button"
+              </Button>
+              <IconButton
+                size="md"
+                variant="primary"
                 onClick={playing ? stopPlayback : startPlayback}
-                title={playing ? 'Pausar (Espaço)' : 'Reproduzir (Espaço)'}
-                aria-label={playing ? 'Pausar' : 'Reproduzir'}
-                className="w-12 h-12 rounded-2xl bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white flex items-center justify-center shadow-lg cursor-pointer"
+                label={playing ? 'Pausar' : 'Reproduzir'}
+                tooltip={playing ? 'Pausar' : 'Reproduzir'}
+                shortcut="Espaço"
+                className="!w-11 !h-11 !rounded-2xl shadow-md"
               >
                 {playing ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
-              </button>
-              <button
-                type="button"
+              </IconButton>
+              <Button
+                size="md"
+                variant="secondary"
                 onClick={normalizePeak}
                 title="Analisar pico e normalizar para -1 dBFS sem clipping"
                 aria-label="Normalizar Ganho"
-                className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-border)] hover:border-[#F472B6] text-xs font-medium text-[var(--cg-ink)] cursor-pointer"
               >
                 <Activity className="w-4 h-4 text-[#F472B6]" />
                 <span>Normalizar -1 dB</span>
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                size="md"
+                variant="secondary"
                 onClick={() => void handleExportWav()}
                 title="Exportar WAV"
                 aria-label="Exportar WAV"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-xs font-medium cursor-pointer"
               >
                 <Download className="w-4 h-4" />
                 <span>WAV</span>
-              </button>
+              </Button>
             </div>
 
             {/* Grouped Sliders Grid */}
             <div className="grid md:grid-cols-2 gap-4 text-xs">
-              <div className="space-y-3 p-4 rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)]">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+              <div className="space-y-3 p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                   Cortes &amp; Fade
                 </div>
                 <div className="grid sm:grid-cols-2 gap-3">
-                  <label className="space-y-1">
-                    <div className="flex justify-between text-[11px]">
-                      <span className="text-[var(--cg-ink-muted)]">Início</span>
-                      <span className="font-mono tabular-nums">{track.trimStart.toFixed(1)}s</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={Math.max(0, track.trimEnd - 0.1)}
-                      step={0.1}
-                      value={track.trimStart}
-                      onChange={(e) => updateTrack({ trimStart: Number(e.target.value) })}
-                      className="w-full accent-[var(--cg-accent)]"
-                    />
-                  </label>
-
-                  <label className="space-y-1">
-                    <div className="flex justify-between text-[11px]">
-                      <span className="text-[var(--cg-ink-muted)]">Fim</span>
-                      <span className="font-mono tabular-nums">{track.trimEnd.toFixed(1)}s</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={Math.min(audioBuffer.duration, track.trimStart + 0.1)}
-                      max={audioBuffer.duration}
-                      step={0.1}
-                      value={track.trimEnd}
-                      onChange={(e) => updateTrack({ trimEnd: Number(e.target.value) })}
-                      className="w-full accent-[var(--cg-accent)]"
-                    />
-                  </label>
-
-                  <label className="space-y-1">
-                    <div className="flex justify-between text-[11px]">
-                      <span className="text-[var(--cg-ink-muted)]">Fade in</span>
-                      <span className="font-mono tabular-nums">{track.fadeIn.toFixed(1)}s</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={5}
-                      step={0.1}
-                      value={track.fadeIn}
-                      onChange={(e) => updateTrack({ fadeIn: Number(e.target.value) })}
-                      className="w-full accent-[var(--cg-accent)]"
-                    />
-                  </label>
-
-                  <label className="space-y-1">
-                    <div className="flex justify-between text-[11px]">
-                      <span className="text-[var(--cg-ink-muted)]">Fade out</span>
-                      <span className="font-mono tabular-nums">{track.fadeOut.toFixed(1)}s</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={5}
-                      step={0.1}
-                      value={track.fadeOut}
-                      onChange={(e) => updateTrack({ fadeOut: Number(e.target.value) })}
-                      className="w-full accent-[var(--cg-accent)]"
-                    />
-                  </label>
+                  <RangeSlider
+                    label="Início"
+                    valueLabel={`${track.trimStart.toFixed(1)}s`}
+                    min={0}
+                    max={Math.max(0, track.trimEnd - 0.1)}
+                    step={0.1}
+                    value={track.trimStart}
+                    resetValue={0}
+                    onReset={(v) => updateTrack({ trimStart: v })}
+                    onChange={(e) => updateTrack({ trimStart: Number(e.target.value) })}
+                  />
+                  <RangeSlider
+                    label="Fim"
+                    valueLabel={`${track.trimEnd.toFixed(1)}s`}
+                    min={Math.min(audioBuffer.duration, track.trimStart + 0.1)}
+                    max={audioBuffer.duration}
+                    step={0.1}
+                    value={track.trimEnd}
+                    resetValue={audioBuffer.duration}
+                    onReset={(v) => updateTrack({ trimEnd: v })}
+                    onChange={(e) => updateTrack({ trimEnd: Number(e.target.value) })}
+                  />
+                  <RangeSlider
+                    label="Fade in"
+                    valueLabel={`${track.fadeIn.toFixed(1)}s`}
+                    min={0}
+                    max={5}
+                    step={0.1}
+                    value={track.fadeIn}
+                    resetValue={0}
+                    onReset={(v) => updateTrack({ fadeIn: v })}
+                    onChange={(e) => updateTrack({ fadeIn: Number(e.target.value) })}
+                  />
+                  <RangeSlider
+                    label="Fade out"
+                    valueLabel={`${track.fadeOut.toFixed(1)}s`}
+                    min={0}
+                    max={5}
+                    step={0.1}
+                    value={track.fadeOut}
+                    resetValue={0}
+                    onReset={(v) => updateTrack({ fadeOut: v })}
+                    onChange={(e) => updateTrack({ fadeOut: Number(e.target.value) })}
+                  />
                 </div>
               </div>
 
-              <div className="space-y-3 p-4 rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)]">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                  Ganho, Velocidade &amp; EQ
+              <div className="space-y-3 p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                    Ganho, Velocidade &amp; EQ
+                  </span>
+                  <span className="text-[10px] font-mono text-[var(--text-secondary)]">
+                    {track.eqLow > 0 ? `+${track.eqLow}` : track.eqLow} /{' '}
+                    {track.eqMid > 0 ? `+${track.eqMid}` : track.eqMid} /{' '}
+                    {track.eqHigh > 0 ? `+${track.eqHigh}` : track.eqHigh} dB
+                  </span>
                 </div>
                 <div className="grid sm:grid-cols-2 gap-3">
-                  <label className="space-y-1">
-                    <div className="flex justify-between text-[11px]">
-                      <span className="text-[var(--cg-ink-muted)]">Volume / Ganho</span>
-                      <span className="font-mono tabular-nums">{Math.round(track.gain * 100)}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={2.5}
-                      step={0.05}
-                      value={track.gain}
-                      onChange={(e) => updateTrack({ gain: Number(e.target.value) })}
-                      className="w-full accent-[var(--cg-accent)]"
-                    />
-                  </label>
-
-                  <label className="space-y-1">
-                    <div className="flex justify-between text-[11px]">
-                      <span className="text-[var(--cg-ink-muted)]">Pitch / Velocidade</span>
-                      <span className="font-mono tabular-nums">{track.speed.toFixed(2)}×</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0.5}
-                      max={2}
-                      step={0.05}
-                      value={track.speed}
-                      onChange={(e) => updateTrack({ speed: Number(e.target.value) })}
-                      className="w-full accent-[var(--cg-accent)]"
-                    />
-                  </label>
+                  <RangeSlider
+                    label="Volume / Ganho"
+                    valueLabel={`${Math.round(track.gain * 100)}%`}
+                    min={0}
+                    max={2.5}
+                    step={0.05}
+                    value={track.gain}
+                    resetValue={1}
+                    onReset={(v) => updateTrack({ gain: v })}
+                    onChange={(e) => updateTrack({ gain: Number(e.target.value) })}
+                  />
+                  <RangeSlider
+                    label="Pitch / Velocidade"
+                    valueLabel={`${track.speed.toFixed(2)}×`}
+                    min={0.5}
+                    max={2}
+                    step={0.05}
+                    value={track.speed}
+                    resetValue={1}
+                    onReset={(v) => updateTrack({ speed: v })}
+                    onChange={(e) => updateTrack({ speed: Number(e.target.value) })}
+                  />
                 </div>
 
-                <div className="grid grid-cols-3 gap-3 pt-2 border-t border-[var(--border-subtle)]">
+                {/* Visual 3-band EQ Curve */}
+                <div className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/60 px-2 flex items-center">
+                  <svg viewBox="0 0 180 36" className="w-full h-8 overflow-visible" aria-hidden="true">
+                    <line x1="0" y1="18" x2="180" y2="18" stroke="var(--border-subtle)" strokeDasharray="3 3" />
+                    <path
+                      d={`M 0 ${18 - track.eqLow * 1.1} C 45 ${18 - track.eqLow * 1.1}, 60 ${18 - track.eqMid * 1.1}, 90 ${18 - track.eqMid * 1.1} C 120 ${18 - track.eqMid * 1.1}, 135 ${18 - track.eqHigh * 1.1}, 180 ${18 - track.eqHigh * 1.1}`}
+                      fill="none"
+                      stroke="var(--accent-primary)"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                    />
+                    <circle cx="20" cy={18 - track.eqLow * 1.1} r="2.5" fill="var(--accent-primary)" />
+                    <circle cx="90" cy={18 - track.eqMid * 1.1} r="2.5" fill="var(--accent-primary)" />
+                    <circle cx="160" cy={18 - track.eqHigh * 1.1} r="2.5" fill="var(--accent-primary)" />
+                  </svg>
+                </div>
+
+                <div className="grid grid-cols-3 gap-3 pt-1">
                   {(
                     [
                       ['Graves', 'eqLow'],
@@ -1284,21 +1285,18 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
                       ['Agudos', 'eqHigh'],
                     ] as const
                   ).map(([lbl, key]) => (
-                    <label key={key} className="space-y-1">
-                      <div className="flex justify-between text-[11px]">
-                        <span className="text-[var(--cg-ink-muted)]">{lbl}</span>
-                        <span className="font-mono tabular-nums">{track[key]} dB</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={-12}
-                        max={12}
-                        step={1}
-                        value={track[key]}
-                        onChange={(e) => updateTrack({ [key]: Number(e.target.value) })}
-                        className="w-full accent-[var(--cg-accent)]"
-                      />
-                    </label>
+                    <RangeSlider
+                      key={key}
+                      label={lbl}
+                      valueLabel={`${track[key]} dB`}
+                      min={-12}
+                      max={12}
+                      step={1}
+                      value={track[key]}
+                      resetValue={0}
+                      onReset={(v) => updateTrack({ [key]: v })}
+                      onChange={(e) => updateTrack({ [key]: Number(e.target.value) })}
+                    />
                   ))}
                 </div>
               </div>

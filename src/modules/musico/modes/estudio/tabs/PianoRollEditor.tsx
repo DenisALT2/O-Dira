@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Keyboard, Play, Plus, Square, Trash2, Wand2 } from 'lucide-react';
-import { AccessibleTooltip } from '../../../../../shared/ui';
+import { AccessibleTooltip, Button, IconButton, RangeSlider } from '../../../../../shared/ui';
 import { triggerBlobDownload } from '../../../../../core/store/blobDb';
 import { generateId } from '../../../../../shared/utils/vaultLogic';
+import { MusicAudioHub } from '../../../engine/audioHub';
 import {
   createDefaultSynthParams,
   midiToName,
@@ -186,7 +187,19 @@ export function PianoRollEditor({
     setIsPlaying(false);
     setPlayheadStep(null);
     synthRef.current?.panic();
+    if (MusicAudioHub.getActiveOwner() === 'pianoroll') {
+      MusicAudioHub.stopOwner('pianoroll');
+    }
   }, []);
+
+  useEffect(() => {
+    const unregister = MusicAudioHub.registerCleanup('pianoroll', stopPlayback);
+    return () => {
+      unregister();
+      stopPlayback();
+      synthRef.current?.dispose();
+    };
+  }, [stopPlayback]);
 
   const togglePlayback = useCallback(() => {
     if (isPlaying) {
@@ -195,6 +208,7 @@ export function PianoRollEditor({
     }
     const synth = getSynth();
     const ctx = synth.getContext();
+    MusicAudioHub.claimPlayback('pianoroll', stopPlayback);
     void ctx.resume().then(() => {
       setIsPlaying(true);
       const LOOKAHEAD_MS = 25;
