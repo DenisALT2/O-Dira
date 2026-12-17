@@ -522,7 +522,9 @@ export type CasualGameId =
   | 'fnaf1'
   | 'campo_minado'
   | 'fnf'
-  | 'soul_battle';
+  | 'soul_battle'
+  | 'gartic'
+  | 'ragdoll';
 
 // --- Visual Module (Galeria, MoodBoard Milanote, Novo Px/Vetor/Personagem, Edição, 3D) ---
 
@@ -1291,9 +1293,78 @@ export interface CasualWorkspaceData {
     pocketDexCaught?: number;
     fnfBestScore?: number;
     soulBattleWins?: number;
+    garticWins?: number;
+    ragdollBestInteractions?: number;
   };
   unlockedDinoSkins: string[];
   selectedDinoSkin: string;
+  quime?: QuimeSaveData;
+}
+
+export interface QuimeAvatarConfig {
+  trainerName: string;
+  skinTone: string;
+  hairStyle: 'spiky' | 'bob' | 'long' | 'cap' | 'ponytail';
+  hairColor: string;
+  shirtColor: string;
+  pantsColor: string;
+  accentColor: string;
+}
+
+export interface QuimeNpcMemorySave {
+  npcId: string;
+  shortMemories: string[];
+  longSummary: string;
+  affinity: number;
+}
+
+export interface QuimePocketMonsterSave {
+  uid: string;
+  speciesId: string;
+  nickname: string;
+  level: number;
+  xp: number;
+  xpToNext: number;
+  hp: number;
+  maxHp: number;
+  atk: number;
+  def: number;
+  spd: number;
+  status: 'none' | 'par' | 'brn' | 'psn' | 'slp' | 'frz';
+  movePps: number[];
+  isShiny?: boolean;
+}
+
+export interface QuimePocketSave {
+  starterChosen: boolean;
+  party: QuimePocketMonsterSave[];
+  storage: QuimePocketMonsterSave[];
+  seenIds: string[];
+  caughtIds: string[];
+  defeatedTrainers: string[];
+  collectedPickups: string[];
+  badges: number;
+  badgeNames: string[];
+  inventory: {
+    pokeball: number;
+    superball: number;
+    ultraball: number;
+    potion: number;
+    super_potion: number;
+    hyper_potion: number;
+    antidote: number;
+    revive: number;
+    coins: number;
+  };
+}
+
+export interface QuimeSaveData {
+  avatar: QuimeAvatarConfig;
+  playerX: number;
+  playerY: number;
+  facing: 'up' | 'down' | 'left' | 'right';
+  pocket: QuimePocketSave;
+  npcMemories: Record<string, QuimeNpcMemorySave>;
 }
 
 // --- WordCraft document comments ---

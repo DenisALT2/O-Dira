@@ -3,6 +3,7 @@ import { lazy, Suspense, useState } from 'react';
 import {
   ArrowLeft,
   Bomb,
+  Box,
   Camera,
   Compass,
   Crown,
@@ -13,7 +14,7 @@ import {
   Home,
   MessageCircle,
   Music,
-  Play,
+  PenLine,
   ScanEye,
   Sparkles,
   Trophy,
@@ -27,7 +28,18 @@ import type {
 import { resolveUnlockedDinoSkins } from '../../shared/utils/casualGamesLogic';
 import { AccessibleTooltip } from '../../shared/ui';
 import { ModuleErrorBoundary } from '../../shared/components/ModuleErrorBoundary';
-import { useCustomization } from '../../core/contexts/CustomizationProvider';
+
+const QuimeWorldView = lazy(() =>
+  import('./quime/QuimeWorldView').then((m) => ({ default: m.QuimeWorldView }))
+);
+const GarticGamePanel = lazy(() =>
+  import('./modes/games/GarticGame').then((m) => ({ default: m.GarticGamePanel }))
+);
+const RagdollPlaygroundGame = lazy(() =>
+  import('./modes/games/RagdollPlaygroundGame').then((m) => ({
+    default: m.RagdollPlaygroundGame,
+  }))
+);
 
 const ArkanyamonView = lazy(() =>
   import('./modes/games/arkanyamon/ArkanyamonView').then((m) => ({ default: m.ArkanyamonView }))
@@ -43,9 +55,6 @@ const FireWaterGame = lazy(() =>
 );
 const NotMyNeighborGame = lazy(() =>
   import('./modes/games/NotMyNeighborGame').then((m) => ({ default: m.NotMyNeighborGame }))
-);
-const PocketRoutesGame = lazy(() =>
-  import('./modes/games/PocketRoutesGame').then((m) => ({ default: m.PocketRoutesGame }))
 );
 const ChessGamePanel = lazy(() =>
   import('./modes/games/ChessGame').then((m) => ({ default: m.ChessGamePanel }))
@@ -226,152 +235,25 @@ const GAME_LIST: CasualGameMeta[] = [
     icon: Heart,
     getRecordLabel: (d) => `${d.highScores.soulBattleWins || 0} vitórias`,
   },
+  {
+    id: 'gartic',
+    label: 'Gartic IA',
+    tier: 'arcade',
+    desc: 'Desenhe e desafie a IA ou amigos a adivinhar.',
+    accent: '#38BDF8',
+    icon: PenLine,
+    getRecordLabel: (d) => `${d.highScores.garticWins || 0} acertos`,
+  },
+  {
+    id: 'ragdoll',
+    label: 'Playground Ragdoll',
+    tier: 'arcade',
+    desc: 'Sandbox de física com bonecos, molas, bombas e avatares.',
+    accent: '#C084FC',
+    icon: Box,
+    getRecordLabel: (d) => `${d.highScores.ragdollBestInteractions || 0} ações`,
+  },
 ];
-
-function GameCardArtwork({ gameId, accent }: { gameId: CasualGameId; accent: string }) {
-  switch (gameId) {
-    case 'arkanyamon':
-      return (
-        <svg viewBox="0 0 180 76" className="w-full h-full" fill="none" aria-hidden="true">
-          <rect x="44" y="14" width="36" height="50" rx="5" transform="rotate(-12 44 14)" fill={accent} opacity="0.2" stroke={accent} strokeWidth="1.4" />
-          <rect x="72" y="10" width="38" height="54" rx="5" fill={accent} opacity="0.32" stroke={accent} strokeWidth="1.6" />
-          <rect x="102" y="16" width="36" height="50" rx="5" transform="rotate(11 102 16)" fill={accent} opacity="0.2" stroke={accent} strokeWidth="1.4" />
-          <path d="M91 25 L94 33 L102 36 L94 39 L91 47 L88 39 L80 36 L88 33 Z" fill={accent} />
-        </svg>
-      );
-    case 'pocket_monsters':
-      return (
-        <svg viewBox="0 0 180 76" className="w-full h-full" fill="none" aria-hidden="true">
-          <path d="M16 56 Q56 26 90 42 T164 24" stroke={accent} strokeWidth="1.6" strokeDasharray="4 4" opacity="0.55" />
-          <circle cx="90" cy="38" r="21" stroke={accent} strokeWidth="2" fill={accent} opacity="0.14" />
-          <path d="M69 38 H111" stroke={accent} strokeWidth="2" />
-          <circle cx="90" cy="38" r="6" fill="var(--cg-surface)" stroke={accent} strokeWidth="2" />
-        </svg>
-      );
-    case 'fogo_agua':
-      return (
-        <svg viewBox="0 0 180 76" className="w-full h-full" fill="none" aria-hidden="true">
-          <path d="M58 58 C46 46 50 30 62 18 C64 28 74 32 72 48 C71 54 65 58 58 58 Z" fill="#F97316" opacity="0.72" />
-          <path d="M122 18 C134 34 136 52 122 58 C108 52 110 34 122 18 Z" fill="#38BDF8" opacity="0.72" />
-          <rect x="26" y="60" width="128" height="6" rx="3" fill={accent} opacity="0.25" />
-        </svg>
-      );
-    case 'xadrez':
-      return (
-        <svg viewBox="0 0 180 76" className="w-full h-full" fill="none" aria-hidden="true">
-          {[0, 1, 2, 3, 4, 5].map((c) =>
-            [0, 1, 2].map((r) =>
-              (c + r) % 2 === 0 ? (
-                <rect key={`${c}-${r}`} x={30 + c * 20} y={10 + r * 18} width="20" height="18" fill={accent} opacity="0.18" />
-              ) : null
-            )
-          )}
-          <path d="M74 52 L79 26 L90 36 L101 26 L106 52 Z" fill={accent} opacity="0.75" />
-        </svg>
-      );
-    case 'snake':
-      return (
-        <svg viewBox="0 0 180 76" className="w-full h-full" fill="none" aria-hidden="true">
-          <path d="M28 52 H78 V28 H122 V46" stroke={accent} strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" opacity="0.78" />
-          <circle cx="148" cy="46" r="6" fill="#EF4444" />
-        </svg>
-      );
-    case 'dino':
-      return (
-        <svg viewBox="0 0 180 76" className="w-full h-full" fill="none" aria-hidden="true">
-          <line x1="18" y1="60" x2="162" y2="60" stroke={accent} strokeWidth="2" opacity="0.55" />
-          <rect x="44" y="28" width="22" height="22" rx="4" fill={accent} opacity="0.75" />
-          <rect x="52" y="18" width="18" height="12" rx="3" fill={accent} opacity="0.88" />
-          <rect x="122" y="38" width="8" height="22" rx="2" fill={accent} opacity="0.5" />
-          <rect x="115" y="44" width="6" height="8" rx="1.5" fill={accent} opacity="0.4" />
-        </svg>
-      );
-    case 'velha':
-      return (
-        <svg viewBox="0 0 180 76" className="w-full h-full" fill="none" aria-hidden="true">
-          <line x1="76" y1="14" x2="76" y2="62" stroke={accent} strokeWidth="2" opacity="0.45" />
-          <line x1="104" y1="14" x2="104" y2="62" stroke={accent} strokeWidth="2" opacity="0.45" />
-          <line x1="56" y1="30" x2="124" y2="30" stroke={accent} strokeWidth="2" opacity="0.45" />
-          <line x1="56" y1="46" x2="124" y2="46" stroke={accent} strokeWidth="2" opacity="0.45" />
-          <circle cx="90" cy="38" r="6" stroke={accent} strokeWidth="2.2" />
-          <path d="M62 18 L70 26 M70 18 L62 26" stroke="#FBCFE8" strokeWidth="2.2" strokeLinecap="round" />
-        </svg>
-      );
-    case 'memoria':
-      return (
-        <svg viewBox="0 0 180 76" className="w-full h-full" fill="none" aria-hidden="true">
-          {[36, 70, 104, 138].map((x, idx) => (
-            <rect
-              key={x}
-              x={x - 12}
-              y="18"
-              width="24"
-              height="38"
-              rx="5"
-              fill={accent}
-              opacity={idx === 1 || idx === 2 ? 0.36 : 0.14}
-              stroke={accent}
-              strokeWidth="1.4"
-            />
-          ))}
-        </svg>
-      );
-    case 'fnaf1':
-      return (
-        <svg viewBox="0 0 180 76" className="w-full h-full" fill="none" aria-hidden="true">
-          <rect x="28" y="14" width="124" height="48" rx="6" stroke={accent} strokeWidth="1.5" opacity="0.55" />
-          <circle cx="44" cy="26" r="4" fill={accent} />
-          <line x1="34" y1="38" x2="146" y2="38" stroke={accent} strokeWidth="1" strokeDasharray="3 3" opacity="0.35" />
-          <circle cx="90" cy="40" r="9" stroke={accent} strokeWidth="1.6" opacity="0.8" />
-        </svg>
-      );
-    case 'campo_minado':
-      return (
-        <svg viewBox="0 0 180 76" className="w-full h-full" fill="none" aria-hidden="true">
-          {[0, 1, 2, 3].map((c) =>
-            [0, 1, 2].map((r) => (
-              <rect key={`${c}-${r}`} x={50 + c * 20} y={14 + r * 16} width="17" height="13" rx="3" fill={accent} opacity="0.2" stroke={accent} strokeWidth="1" />
-            ))
-          )}
-          <circle cx="98" cy="36" r="5" fill="#EC4899" />
-        </svg>
-      );
-    case 'fnf':
-      return (
-        <svg viewBox="0 0 180 76" className="w-full h-full" fill="none" aria-hidden="true">
-          {[
-            { x: 48, c: '#DB2777', y: 26 },
-            { x: 76, c: '#EC4899', y: 42 },
-            { x: 104, c: '#F472B6', y: 20 },
-            { x: 132, c: '#FBCFE8', y: 36 },
-          ].map((lane) => (
-            <g key={lane.x}>
-              <line x1={lane.x} y1="10" x2={lane.x} y2="66" stroke={lane.c} strokeWidth="1.4" opacity="0.3" />
-              <circle cx={lane.x} cy={lane.y} r="7" fill={lane.c} opacity="0.78" />
-            </g>
-          ))}
-        </svg>
-      );
-    case 'soul_battle':
-      return (
-        <svg viewBox="0 0 180 76" className="w-full h-full" fill="none" aria-hidden="true">
-          <rect x="44" y="14" width="92" height="48" rx="4" stroke={accent} strokeWidth="2" opacity="0.65" />
-          <path d="M90 48 C90 48 76 39 76 31 C76 26 80 24 84 24 C87 24 89 26 90 28 C91 26 93 24 96 24 C100 24 104 26 104 31 C104 39 90 48 90 48 Z" fill={accent} />
-        </svg>
-      );
-    case 'vizinho':
-    default:
-      return (
-        <svg viewBox="0 0 180 76" className="w-full h-full" fill="none" aria-hidden="true">
-          <rect x="46" y="14" width="88" height="48" rx="7" fill={accent} opacity="0.16" stroke={accent} strokeWidth="1.4" />
-          <circle cx="68" cy="34" r="9" fill={accent} opacity="0.45" />
-          <line x1="86" y1="28" x2="122" y2="28" stroke={accent} strokeWidth="2" opacity="0.65" />
-          <line x1="86" y1="38" x2="116" y2="38" stroke={accent} strokeWidth="2" opacity="0.45" />
-          <line x1="86" y1="48" x2="110" y2="48" stroke={accent} strokeWidth="2" opacity="0.35" />
-        </svg>
-      );
-  }
-}
 
 export function CasualGamesView({
   data,
@@ -387,30 +269,18 @@ export function CasualGamesView({
   onRequestGoogleSignIn,
   onMajorChange,
 }: CasualGamesViewProps) {
-  const customization = useCustomization();
-  const showDesc = Boolean(customization?.settings.chrome.showCardDescriptions);
   const [internalShowHub, setInternalShowHub] = useState(true);
   const showHub = controlledShowHub ?? internalShowHub;
   const setShowHub = (next: boolean) => {
     if (onShowHubChange) onShowHubChange(next);
     else setInternalShowHub(next);
   };
-  const [genreFilter, setGenreFilter] = useState<'todos' | 'acao' | 'estrategia' | 'rpg' | 'p2p'>('todos');
+  const isShowingQuimeWorld = showHub || activeGame === 'pocket_monsters';
   const activeGameMeta = GAME_LIST.find((g) => g.id === activeGame) || GAME_LIST[0];
-  const rawDestaques = GAME_LIST.filter((g) => g.tier === 'destaque');
-  const rawArcadeGames = GAME_LIST.filter((g) => g.tier === 'arcade');
-  const destaques = customization
-    ? customization.orderItems('casual_home_destaques', rawDestaques, (g) => g.id)
-    : rawDestaques;
-  const arcadeGames = customization
-    ? customization.orderItems('casual_home_arcade', rawArcadeGames, (g) => g.id)
-    : rawArcadeGames;
-  const orderedDestaqueIds = destaques.map((g) => g.id);
-  const orderedArcadeIds = arcadeGames.map((g) => g.id);
 
   const openGame = (gid: CasualGameId) => {
     onSelectGame(gid);
-    setShowHub(false);
+    setShowHub(gid === 'pocket_monsters');
   };
 
   return (
@@ -422,26 +292,26 @@ export function CasualGamesView({
         className="hidden md:flex h-12 items-center justify-between gap-2 px-4 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] shrink-0"
       >
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          {!showHub ? (
-            <AccessibleTooltip content="Voltar à Sala de Jogos (Início)" side="bottom">
+          {!isShowingQuimeWorld ? (
+            <AccessibleTooltip content="Voltar para o mundo de Quimê" side="bottom">
               <button
                 type="button"
                 onClick={() => setShowHub(true)}
-                aria-label="Voltar à Sala de Jogos"
+                aria-label="Voltar a Quimê"
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[#EC4899]/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
-                <span className="cg-legend">Início · Jogos</span>
+                <span className="cg-legend">Voltar a Quimê</span>
               </button>
             </AccessibleTooltip>
           ) : (
             <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--cg-ink)] whitespace-nowrap shrink-0">
               <Home className="w-3.5 h-3.5 text-[#EC4899] shrink-0" />
-              <span className="tabular-nums">Sala de Jogos ({GAME_LIST.length})</span>
+              <span className="tabular-nums">Mundo Quimê · 14 Estabelecimentos + Poké Sabor</span>
             </div>
           )}
 
-          {!showHub && (
+          {!isShowingQuimeWorld && (
             <div className="flex items-center gap-2 text-xs font-semibold text-[var(--cg-ink)] whitespace-nowrap shrink-0">
               <activeGameMeta.icon className="w-3.5 h-3.5 text-[#EC4899] shrink-0" />
               <span>{activeGameMeta.label}</span>
@@ -467,178 +337,29 @@ export function CasualGamesView({
         )}
       </div>
 
-      {/* Hub Sala de Jogos OR Active Lazy-Loaded Game */}
-      <div className="flex-1 min-h-0 overflow-y-auto">
-        {showHub ? (
-          <div className="max-w-6xl mx-auto px-4 py-4 sm:px-5 sm:py-6 md:px-8 md:py-8 space-y-5 sm:space-y-7 odira-view-enter">
-            {/* Transparent Editorial Header */}
-            <header className="odira-plain-header flex flex-wrap items-end justify-between gap-3 sm:gap-4 bg-transparent">
-              <div className="space-y-0.5 sm:space-y-1">
-                <h1 className="font-editorial text-2xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-[var(--cg-ink)]">
-                  Sala de <span className="text-[#EC4899]">Jogos</span>
-                </h1>
-                <p className="text-[11px] sm:text-sm text-[var(--cg-ink-muted)] font-mono tabular-nums">
-                  {GAME_LIST.length} jogos · offline &amp; P2P
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowHub(false)}
-                className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 text-xs font-semibold rounded-xl bg-[#EC4899] text-white hover:brightness-105 whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition"
-              >
-                <Play className="w-3.5 h-3.5 fill-current" />
-                <span>Continuar: {activeGameMeta.label}</span>
-              </button>
-            </header>
-
-            {/* Destaques */}
-            <section className="space-y-2.5 sm:space-y-3">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                <Sparkles className="w-3.5 h-3.5 text-[#EC4899]" />
-                <span>Destaques</span>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3.5">
-                {destaques.map((g) => {
-                  const Icon = g.icon;
-                  const isCurrent = g.id === activeGame;
-                  return (
-                    <div key={g.id} className="h-full">
-                      <AccessibleTooltip title={g.label} content={g.desc} side="top">
-                        <button
-                          type="button"
-                          onClick={() => openGame(g.id)}
-                          className={`odira-surface-card group w-full h-full text-left rounded-2xl border overflow-hidden cursor-pointer bg-[var(--cg-surface)] hover:border-[#EC4899]/60 transition-all flex flex-col ${
-                            isCurrent ? 'border-[#EC4899]/70 ring-1 ring-[#EC4899]/40' : 'border-[var(--cg-border)]'
-                          }`}
-                        >
-                          <div className="hidden sm:flex h-24 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-2.5 items-center justify-center overflow-hidden">
-                            <div className="w-full h-full group-hover:scale-105 transition-transform duration-300">
-                              <GameCardArtwork gameId={g.id} accent={g.accent} />
-                            </div>
-                          </div>
-                          <div className="p-2.5 sm:p-3.5 space-y-1 sm:space-y-1.5">
-                            <div className="flex items-center gap-2 sm:gap-2.5">
-                              <span
-                                className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
-                                style={{ backgroundColor: `${g.accent}20`, color: g.accent }}
-                              >
-                                <Icon className="w-4 h-4" />
-                              </span>
-                              <div className="min-w-0 flex-1">
-                                <div className="text-xs sm:text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#EC4899] transition-colors truncate">
-                                  {g.label}
-                                </div>
-                                <div className="text-[10px] sm:text-[11px] font-mono tabular-nums text-[var(--cg-ink-muted)] truncate">
-                                  {g.getRecordLabel(data, arkanyamonData)}
-                                </div>
-                              </div>
-                            </div>
-                            {showDesc && (
-                              <p className="hidden sm:block text-[11px] text-[var(--cg-ink-muted)] line-clamp-2">
-                                {g.desc}
-                              </p>
-                            )}
-                          </div>
-                        </button>
-                      </AccessibleTooltip>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* Arcade, Estratégia & Tabuleiro */}
-            <section className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                  <Gamepad2 className="w-3.5 h-3.5 text-[#EC4899]" />
-                  <span>Arcade, Estratégia &amp; Tabuleiro</span>
+      {/* Quimê Overworld Hub OR Active Lazy-Loaded Game */}
+      <div className="flex-1 min-h-0 overflow-hidden">
+        {isShowingQuimeWorld ? (
+          <ModuleErrorBoundary
+            moduleName="Mundo Quimê"
+            asyncScope="casual:quime"
+            layer="module"
+          >
+            <Suspense
+              fallback={
+                <div className="h-full flex items-center justify-center text-xs text-[var(--cg-ink-muted)]">
+                  Carregando Mundo Quimê...
                 </div>
-                <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 text-xs overflow-x-auto no-scrollbar max-w-full pb-0.5 sm:pb-0">
-                  {(
-                    [
-                      { id: 'todos', label: 'Todos' },
-                      { id: 'acao', label: 'Ação & Ritmo' },
-                      { id: 'estrategia', label: 'Estratégia' },
-                      { id: 'rpg', label: 'RPG & Cartas' },
-                      { id: 'p2p', label: 'P2P' },
-                    ] as const
-                  ).map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setGenreFilter(tab.id)}
-                      className={`px-3 py-1 rounded-xl border transition cursor-pointer whitespace-nowrap ${
-                        genreFilter === tab.id
-                          ? 'border-[#EC4899] bg-[#EC4899] text-white font-semibold'
-                          : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[#EC4899]/40'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                {arcadeGames
-                  .filter((g) => {
-                    if (genreFilter === 'todos') return true;
-                    if (genreFilter === 'acao') {
-                      return ['fogo_agua', 'snake', 'dino', 'fnf', 'soul_battle', 'fnaf1'].includes(g.id);
-                    }
-                    if (genreFilter === 'estrategia') {
-                      return ['xadrez', 'velha', 'memoria', 'campo_minado', 'vizinho'].includes(g.id);
-                    }
-                    if (genreFilter === 'rpg') {
-                      return ['arkanyamon', 'pocket_monsters'].includes(g.id);
-                    }
-                    if (genreFilter === 'p2p') {
-                      return ['xadrez', 'velha', 'fogo_agua', 'arkanyamon'].includes(g.id);
-                    }
-                    return true;
-                  })
-                  .map((g) => {
-                    const Icon = g.icon;
-                    const isCurrent = g.id === activeGame;
-                    return (
-                      <div key={g.id} className="h-full">
-                        <AccessibleTooltip title={g.label} content={g.desc} side="top">
-                          <button
-                            type="button"
-                            onClick={() => openGame(g.id)}
-                            className={`odira-surface-card group w-full h-full text-left rounded-2xl border overflow-hidden cursor-pointer bg-[var(--cg-surface)] hover:border-[#EC4899]/60 transition-all flex flex-col ${
-                              isCurrent ? 'border-[#EC4899]/70 ring-1 ring-[#EC4899]/40' : 'border-[var(--cg-border)]'
-                            }`}
-                          >
-                            <div className="hidden sm:flex h-20 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-2 items-center justify-center overflow-hidden">
-                              <div className="w-full h-full group-hover:scale-105 transition-transform duration-300">
-                                <GameCardArtwork gameId={g.id} accent={g.accent} />
-                              </div>
-                            </div>
-                            <div className="p-2.5 space-y-1">
-                              <div className="flex items-center gap-2">
-                                <span
-                                  className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0"
-                                  style={{ backgroundColor: `${g.accent}20`, color: g.accent }}
-                                >
-                                  <Icon className="w-3.5 h-3.5" />
-                                </span>
-                                <div className="text-xs font-semibold text-[var(--cg-ink)] group-hover:text-[#EC4899] transition-colors truncate">
-                                  {g.label}
-                                </div>
-                              </div>
-                              <div className="text-[10px] font-mono tabular-nums text-[var(--cg-ink-muted)] truncate">
-                                {g.getRecordLabel(data, arkanyamonData)}
-                              </div>
-                            </div>
-                          </button>
-                        </AccessibleTooltip>
-                      </div>
-                    );
-                  })}
-              </div>
-            </section>
-          </div>
+              }
+            >
+              <QuimeWorldView
+                data={data}
+                onUpdateCasual={onUpdateCasual}
+                onEnterGame={(gid) => openGame(gid)}
+                onNotify={onNotify}
+              />
+            </Suspense>
+          </ModuleErrorBoundary>
         ) : (
           <div className="h-full flex flex-col min-h-0">
             <div className="flex-1 min-h-0">
@@ -700,23 +421,6 @@ export function CasualGamesView({
                   }));
                   onNotify(`Turno ${shiftNum} de Três Batidinhas Na Porta concluído!`);
                 }}
-              />
-            )}
-            {activeGame === 'pocket_monsters' && (
-              <PocketRoutesGame
-                bestDexCaught={data.highScores.pocketDexCaught || 0}
-                onRecordDexCaught={(caughtCount) =>
-                  onUpdateCasual((prev) => ({
-                    ...prev,
-                    highScores: {
-                      ...prev.highScores,
-                      pocketDexCaught: Math.max(
-                        prev.highScores.pocketDexCaught || 0,
-                        caughtCount
-                      ),
-                    },
-                  }))
-                }
               />
             )}
             {activeGame === 'xadrez' && (
@@ -874,6 +578,39 @@ export function CasualGamesView({
                   }))
                 }
                 onNotify={onNotify}
+              />
+            )}
+            {activeGame === 'gartic' && (
+              <GarticGamePanel
+                wins={data.highScores.garticWins || 0}
+                onWin={() =>
+                  onUpdateCasual((prev) => ({
+                    ...prev,
+                    highScores: {
+                      ...prev.highScores,
+                      garticWins: (prev.highScores.garticWins || 0) + 1,
+                    },
+                  }))
+                }
+                onInviteFriend={onInviteFriend ? () => onInviteFriend('gartic') : undefined}
+                onNotify={onNotify}
+              />
+            )}
+            {activeGame === 'ragdoll' && (
+              <RagdollPlaygroundGame
+                bestInteractions={data.highScores.ragdollBestInteractions || 0}
+                onRecordInteractions={(count) =>
+                  onUpdateCasual((prev) => ({
+                    ...prev,
+                    highScores: {
+                      ...prev.highScores,
+                      ragdollBestInteractions: Math.max(
+                        prev.highScores.ragdollBestInteractions || 0,
+                        count
+                      ),
+                    },
+                  }))
+                }
               />
             )}
                 </Suspense>
