@@ -34,7 +34,9 @@ import {
 import {
   getGemmaStatus,
   getLocalGemmaApiKey,
+  getPreferredGemmaModel,
   setLocalGemmaApiKey,
+  setPreferredGemmaModel,
   subscribeGemmaStatus,
   testGemmaConnection,
   type GemmaConnectionTestResult,
@@ -144,6 +146,7 @@ export function QuimeWorldView({
   const [gemmaStatus, setGemmaStatus] = useState<GemmaStatusSnapshot>(() => getGemmaStatus());
   const [showAiPopover, setShowAiPopover] = useState(false);
   const [keyDraft, setKeyDraft] = useState(() => getLocalGemmaApiKey());
+  const [modelDraft, setModelDraft] = useState(() => getPreferredGemmaModel());
   const [testingKey, setTestingKey] = useState(false);
   const [testResult, setTestResult] = useState<GemmaConnectionTestResult | null>(null);
 
@@ -575,6 +578,7 @@ export function QuimeWorldView({
             type="button"
             onClick={() => {
               setKeyDraft(getLocalGemmaApiKey());
+              setModelDraft(getPreferredGemmaModel());
               setTestResult(null);
               setShowAiPopover((v) => !v);
             }}
@@ -687,6 +691,7 @@ export function QuimeWorldView({
             </div>
             <p className="text-[11px] text-[var(--cg-ink-muted)] leading-snug">
               Status: <strong className="text-[var(--cg-ink)]">{statusMeta.label}</strong>
+              {gemmaStatus.model ? ` · Modelo: ${gemmaStatus.model}` : ''}
               {gemmaStatus.lastErrorMessage ? ` — ${gemmaStatus.lastErrorMessage}` : ''}
             </p>
             <input
@@ -698,11 +703,29 @@ export function QuimeWorldView({
               spellCheck={false}
               className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs text-[var(--cg-ink)] focus:outline-none focus:border-[#EC4899]"
             />
+            <select
+              value={modelDraft}
+              onChange={(e) => {
+                const next = e.target.value;
+                setModelDraft(next);
+                setPreferredGemmaModel(next);
+              }}
+              aria-label="Selecionar modelo de IA"
+              className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs text-[var(--cg-ink)] focus:outline-none focus:border-[#EC4899]"
+            >
+              <option value="">Automático — melhor Gemma disponível</option>
+              {gemmaStatus.availableModels.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.id} {m.isGemma ? '(Gemma)' : '(Gemini)'}
+                </option>
+              ))}
+            </select>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => {
                   setLocalGemmaApiKey(keyDraft);
+                  setPreferredGemmaModel(modelDraft);
                   setTestResult(null);
                   onNotify(keyDraft.trim() ? 'Chave Gemma salva localmente!' : 'Chave Gemma removida.');
                 }}
@@ -715,8 +738,9 @@ export function QuimeWorldView({
                 disabled={testingKey || !keyDraft.trim()}
                 onClick={async () => {
                   setLocalGemmaApiKey(keyDraft);
+                  setPreferredGemmaModel(modelDraft);
                   setTestingKey(true);
-                  const res = await testGemmaConnection(keyDraft);
+                  const res = await testGemmaConnection(keyDraft, modelDraft);
                   setTestResult(res);
                   setTestingKey(false);
                 }}

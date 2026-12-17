@@ -1,12 +1,17 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Bot, CheckCircle2, Eye, EyeOff, KeyRound, ShieldAlert, Trash2, Wifi, XCircle } from 'lucide-react';
 import type { AppSettings } from '../../core/types/vault';
 import {
+  getGemmaStatus,
   getLocalGemmaApiKey,
+  getPreferredGemmaModel,
   LOCAL_GEMMA_KEY_STORAGE,
   setLocalGemmaApiKey,
+  setPreferredGemmaModel,
+  subscribeGemmaStatus,
   testGemmaConnection,
   type GemmaConnectionTestResult,
+  type GemmaStatusSnapshot,
 } from '../../services/gemmaCityAi';
 import {
   SETTINGS_BTN_PRIMARY_CLS,
@@ -44,6 +49,10 @@ export function AiSettingsSection({
   const [showKey, setShowKey] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<GemmaConnectionTestResult | null>(null);
+  const [preferredModel, setPreferredModel] = useState<string>(() => getPreferredGemmaModel());
+  const [gemmaStatus, setGemmaStatus] = useState<GemmaStatusSnapshot>(() => getGemmaStatus());
+
+  useEffect(() => subscribeGemmaStatus(setGemmaStatus), []);
 
   const handleSaveKey = () => {
     setLocalGemmaApiKey(apiKeyInput);
@@ -66,7 +75,8 @@ export function AiSettingsSection({
     setTesting(true);
     setTestResult(null);
     try {
-      const res = await testGemmaConnection(apiKeyInput);
+      setLocalGemmaApiKey(apiKeyInput);
+      const res = await testGemmaConnection(apiKeyInput, preferredModel);
       setTestResult(res);
     } finally {
       setTesting(false);
@@ -111,6 +121,35 @@ export function AiSettingsSection({
             >
               {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             </button>
+          </div>
+
+          <div className="pt-2 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-xs font-medium text-[var(--text-primary)]">
+                Modelo Preferido (ListModels)
+              </label>
+              {gemmaStatus.model && (
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                  Detectado: {gemmaStatus.model}
+                </span>
+              )}
+            </div>
+            <select
+              value={preferredModel}
+              onChange={(e) => {
+                const next = e.target.value;
+                setPreferredModel(next);
+                setPreferredGemmaModel(next);
+              }}
+              className={SETTINGS_FIELD_CLS}
+            >
+              <option value="">Automático — melhor Gemma disponível</option>
+              {gemmaStatus.availableModels.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.id} {m.isGemma ? '(Gemma)' : '(Gemini)'}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 pt-1">

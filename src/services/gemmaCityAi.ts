@@ -1,18 +1,28 @@
 export const LOCAL_GEMMA_KEY_STORAGE = 'odira_gemma_api_key';
+export const LOCAL_GEMMA_MODEL_STORAGE = 'odira_gemma_model_override';
 
 const LEGACY_GEMINI_KEY_STORAGE = 'odira_gemini_api_key';
-export const GEMMA_MODELS = [
+export const GEMMA_FALLBACK_SEEDS = [
   'gemma-4-26b-a4b-it',
   'gemma-4-31b-it',
   'gemma-3-27b-it',
+  'gemini-2.5-flash-lite',
 ] as const;
-const GEMMA_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+const GEMMA_API_V1BETA = 'https://generativelanguage.googleapis.com/v1beta';
 
 const DEFAULT_MIN_COOLDOWN_MS = 4500;
 const PLAYER_DEBOUNCE_MS = 700;
 const WINDOW_MS = 60_000;
 const DEFAULT_MAX_CALLS_PER_WINDOW = 10;
 const REQUEST_TIMEOUT_MS = 15_000;
+const DISCOVERY_CACHE_TTL_MS = 10 * 60_000;
+
+export interface DiscoveredModelInfo {
+  id: string;
+  name: string;
+  displayName: string;
+  isGemma: boolean;
+}
 
 export interface GemmaRuntimeConfig {
   enabled: boolean;
@@ -33,11 +43,22 @@ export interface GemmaStatusSnapshot {
   model: string | null;
   lastHttpStatus: number | null;
   lastErrorMessage: string | null;
+  availableModels: DiscoveredModelInfo[];
+  discoveredCount: number | null;
   updatedAt: number;
 }
 
 type GemmaStatusListener = (snapshot: GemmaStatusSnapshot) => void;
 const statusListeners = new Set<GemmaStatusListener>();
+
+interface DiscoveryCacheEntry {
+  models: DiscoveredModelInfo[];
+  fetchedAt: number;
+  httpStatus: number;
+  errorMessage?: string;
+}
+
+const discoveryCache = new Map<string, DiscoveryCacheEntry>();
 
 function computeInitialStatus(): GemmaStatusSnapshot {
   if (!runtimeConfig.enabled) {
@@ -46,15 +67,20 @@ function computeInitialStatus(): GemmaStatusSnapshot {
       model: null,
       lastHttpStatus: null,
       lastErrorMessage: 'IA dos NPCs desativada nas Configurações.',
+      availableModels: [],
+      discoveredCount: null,
       updatedAt: Date.now(),
     };
   }
   const key = getLocalGemmaApiKey();
+  const preferred = getPreferredGemmaModel();
   return {
     state: key ? 'idle' : 'no_key',
-    model: key ? GEMMA_MODELS[0] : null,
+    model: key ? (preferred || null) : null,
     lastHttpStatus: null,
     lastErrorMessage: null,
+    availableModels: [],
+    discoveredCount: null,
     updatedAt: Date.now(),
   };
 }
@@ -96,6 +122,34 @@ export function subscribeGemmaStatus(listener: GemmaStatusListener): () => void 
   };
 }
 
+export function getPreferredGemmaModel(): string {
+  if (typeof window === 'undefined' || !window.localStorage) return '';
+  try {
+    return window.localStorage.getItem(LOCAL_GEMMA_MODEL_STORAGE)?.trim() ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function setPreferredGemmaModel(modelId: string): void {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      const clean = modelId.trim().replace(/^models\//, '');
+      if (clean) {
+        window.localStorage.setItem(LOCAL_GEMMA_MODEL_STORAGE, clean);
+      } else {
+        window.localStorage.removeItem(LOCAL_GEMMA_MODEL_STORAGE);
+      }
+    } catch {
+      // Ignore storage write errors
+    }
+  }
+  const clean = modelId.trim().replace(/^models\//, '');
+  if (clean) {
+    updateGemmaStatus({ model: clean });
+  }
+}
+
 export function configureGemmaRuntime(config: Partial<GemmaRuntimeConfig>): void {
   if (typeof config.enabled === 'boolean') {
     runtimeConfig.enabled = config.enabled;
@@ -115,7 +169,7 @@ export function configureGemmaRuntime(config: Partial<GemmaRuntimeConfig>): void
   } else if (!hasKey) {
     updateGemmaStatus({ state: 'no_key', model: null, lastHttpStatus: null, lastErrorMessage: null });
   } else if (ensureStatus().state === 'disabled') {
-    updateGemmaStatus({ state: 'idle', model: GEMMA_MODELS[0], lastErrorMessage: null });
+    updateGemmaStatus({ state: 'idle', lastErrorMessage: null });
   }
 }
 
@@ -159,6 +213,20 @@ interface GemmaGenerateContentResponse {
     code?: number;
     message?: string;
     status?: string;
+  };
+}
+
+interface RawListModelItem {
+  name?: string;
+  displayName?: string;
+  supportedGenerationMethods?: string[];
+}
+
+interface ListModelsResponse {
+  models?: RawListModelItem[];
+  error?: {
+    code?: number;
+    message?: string;
   };
 }
 
@@ -215,23 +283,187 @@ export function setLocalGemmaApiKey(key: string): void {
     }
   }
 
+  discoveryCache.clear();
   const resolved = getLocalGemmaApiKey();
   if (!runtimeConfig.enabled) {
     updateGemmaStatus({ state: 'disabled' });
   } else if (!resolved) {
-    updateGemmaStatus({ state: 'no_key', model: null, lastHttpStatus: null, lastErrorMessage: null });
+    updateGemmaStatus({
+      state: 'no_key',
+      model: null,
+      lastHttpStatus: null,
+      lastErrorMessage: null,
+      availableModels: [],
+      discoveredCount: null,
+    });
   } else {
     updateGemmaStatus({
       state: 'idle',
-      model: GEMMA_MODELS[0],
+      model: getPreferredGemmaModel() || null,
       lastHttpStatus: null,
       lastErrorMessage: null,
+      availableModels: [],
+      discoveredCount: null,
     });
   }
 }
 
 export function hasLocalGemmaApiKey(): boolean {
   return getLocalGemmaApiKey().length > 0;
+}
+
+// ============================================================================
+// DYNAMIC MODEL AUTO-DISCOVERY VIA ListModels
+// ============================================================================
+
+function scoreDiscoveredModel(id: string): number {
+  const lower = id.toLowerCase();
+
+  // Deprioritize non-chat / specialized media / embedding models
+  if (
+    lower.includes('embedding') ||
+    lower.includes('aqa') ||
+    lower.includes('-tts') ||
+    lower.includes('-image') ||
+    lower.includes('imagen') ||
+    lower.includes('veo') ||
+    lower.includes('lyria') ||
+    lower.includes('robotics')
+  ) {
+    return -1000;
+  }
+
+  // 1st priority: Gemma models (prefer newer versions & instruction-tuned `-it`)
+  if (lower.includes('gemma')) {
+    let score = 1000;
+    if (lower.startsWith('gemma-4')) score += 400;
+    else if (lower.startsWith('gemma-3')) score += 300;
+    else if (lower.startsWith('gemma-2')) score += 200;
+    if (lower.endsWith('-it') || lower.includes('-it')) score += 50;
+    if (lower.includes('26b')) score += 30;
+    else if (lower.includes('27b')) score += 28;
+    else if (lower.includes('31b')) score += 26;
+    else if (lower.includes('12b')) score += 20;
+    else if (lower.includes('4b')) score += 10;
+    return score;
+  }
+
+  // 2nd priority: Lightweight free-tier Gemini Flash-Lite & Flash models
+  if (lower.includes('gemini')) {
+    let score = 500;
+    if (lower.includes('flash-lite')) score += 150;
+    else if (lower.includes('flash')) score += 100;
+    else if (lower.includes('pro')) score += 40;
+
+    if (lower.includes('2.5')) score += 30;
+    else if (lower.includes('2.0')) score += 20;
+    else if (lower.includes('1.5')) score += 10;
+
+    if (lower.includes('exp') || lower.includes('preview')) score -= 5;
+    return score;
+  }
+
+  return 100;
+}
+
+export async function discoverAvailableModels(
+  apiKey: string,
+  forceRefresh = false
+): Promise<DiscoveredModelInfo[]> {
+  const cleanKey = apiKey.trim();
+  if (!cleanKey) return [];
+
+  const cached = discoveryCache.get(cleanKey);
+  if (!forceRefresh && cached && Date.now() - cached.fetchedAt < DISCOVERY_CACHE_TTL_MS) {
+    return cached.models;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+  try {
+    const url = `${GEMMA_API_V1BETA}/models?pageSize=200&key=${encodeURIComponent(cleanKey)}`;
+    const response = await fetch(url, {
+      method: 'GET',
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      let apiMsg = `HTTP ${response.status}`;
+      try {
+        const errJson = (await response.json()) as ListModelsResponse;
+        if (errJson?.error?.message) {
+          apiMsg = errJson.error.message;
+        }
+      } catch {
+        // Ignore parse error
+      }
+      discoveryCache.set(cleanKey, {
+        models: [],
+        fetchedAt: Date.now(),
+        httpStatus: response.status,
+        errorMessage: apiMsg,
+      });
+      updateGemmaStatus({
+        availableModels: [],
+        discoveredCount: 0,
+        lastHttpStatus: response.status,
+        lastErrorMessage: `ListModels falhou (${response.status}): ${apiMsg}`,
+      });
+      return [];
+    }
+
+    const data = (await response.json()) as ListModelsResponse;
+    const rawModels = Array.isArray(data.models) ? data.models : [];
+
+    const filtered: DiscoveredModelInfo[] = rawModels
+      .filter(
+        (m) =>
+          typeof m.name === 'string' &&
+          Array.isArray(m.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes('generateContent')
+      )
+      .map((m) => {
+        const fullName = m.name!.startsWith('models/') ? m.name! : `models/${m.name!}`;
+        const id = fullName.replace(/^models\//, '');
+        return {
+          id,
+          name: fullName,
+          displayName: m.displayName?.trim() || id,
+          isGemma: id.toLowerCase().includes('gemma'),
+        };
+      })
+      .filter((m) => scoreDiscoveredModel(m.id) > -500)
+      .sort((a, b) => scoreDiscoveredModel(b.id) - scoreDiscoveredModel(a.id));
+
+    discoveryCache.set(cleanKey, {
+      models: filtered,
+      fetchedAt: Date.now(),
+      httpStatus: response.status,
+    });
+
+    updateGemmaStatus({
+      availableModels: filtered,
+      discoveredCount: filtered.length,
+      model: getPreferredGemmaModel() || filtered[0]?.id || ensureStatus().model,
+    });
+
+    return filtered;
+  } catch (err) {
+    const msg =
+      err instanceof Error && err.name === 'AbortError'
+        ? 'Timeout ao consultar ListModels.'
+        : 'Falha de rede ao consultar ListModels.';
+    discoveryCache.set(cleanKey, {
+      models: [],
+      fetchedAt: Date.now(),
+      httpStatus: 0,
+      errorMessage: msg,
+    });
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function pruneRollingWindow(now: number): void {
@@ -278,13 +510,17 @@ interface FetchModelResult {
 }
 
 function buildGemmaRequestBody(
-  model: string,
+  modelId: string,
   systemPrompt: string,
   userPrompt: string,
   maxOutputTokens: number,
+  allowSystemInstruction: boolean,
   history?: Array<{ role: 'user' | 'model'; text: string }>
 ): Record<string, unknown> {
-  const isGemma4 = model.startsWith('gemma-4');
+  const cleanId = modelId.replace(/^models\//, '').toLowerCase();
+  const supportsSystemInstruction =
+    allowSystemInstruction && !cleanId.startsWith('gemma-3') && !cleanId.startsWith('gemma-2');
+
   const contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
 
   if (history && history.length > 0) {
@@ -297,20 +533,17 @@ function buildGemmaRequestBody(
     }
   }
 
-  const finalUserText = isGemma4 || !systemPrompt.trim()
-    ? userPrompt
-    : `${systemPrompt.trim()}\n\n${userPrompt}`;
-
-  // Gemma 3 does not support systemInstruction (causes HTTP 400).
-  // Gemma 4 requires role: "system" inside systemInstruction (omitting role causes HTTP 500).
-  if (!isGemma4 && contents.length > 0 && contents[0].role === 'user' && systemPrompt.trim()) {
+  if (supportsSystemInstruction) {
+    contents.push({ role: 'user', parts: [{ text: userPrompt }] });
+  } else if (contents.length > 0 && contents[0].role === 'user' && systemPrompt.trim()) {
     contents[0] = {
       role: 'user',
       parts: [{ text: `${systemPrompt.trim()}\n\n${contents[0].parts[0].text}` }],
     };
     contents.push({ role: 'user', parts: [{ text: userPrompt }] });
   } else {
-    contents.push({ role: 'user', parts: [{ text: finalUserText }] });
+    const merged = systemPrompt.trim() ? `${systemPrompt.trim()}\n\n${userPrompt}` : userPrompt;
+    contents.push({ role: 'user', parts: [{ text: merged }] });
   }
 
   const body: Record<string, unknown> = {
@@ -321,7 +554,7 @@ function buildGemmaRequestBody(
     },
   };
 
-  if (isGemma4 && systemPrompt.trim()) {
+  if (supportsSystemInstruction && systemPrompt.trim()) {
     body.systemInstruction = {
       role: 'system',
       parts: [{ text: systemPrompt.trim() }],
@@ -335,7 +568,7 @@ function extractGemmaText(data: GemmaGenerateContentResponse): string | null {
   const parts = data.candidates?.[0]?.content?.parts;
   if (!Array.isArray(parts) || parts.length === 0) return null;
 
-  // Gemma 4 may emit internal reasoning parts with { thought: true }; filter them out.
+  // Ignore internal reasoning parts (`thought === true`) emitted by Gemma 4 / Gemini thinking models
   const visibleText = parts
     .filter((part) => part && part.thought !== true && typeof part.text === 'string')
     .map((part) => part.text ?? '')
@@ -348,20 +581,31 @@ function extractGemmaText(data: GemmaGenerateContentResponse): string | null {
   return visibleText || null;
 }
 
-async function fetchGemmaModel(
-  model: string,
+async function fetchSingleGenerateContent(
+  modelIdOrName: string,
   apiKey: string,
   systemPrompt: string,
   userPrompt: string,
   maxOutputTokens: number,
+  allowSystemInstruction: boolean,
   history?: Array<{ role: 'user' | 'model'; text: string }>
 ): Promise<FetchModelResult> {
+  const normalizedName = modelIdOrName.startsWith('models/')
+    ? modelIdOrName
+    : `models/${modelIdOrName}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
-    const url = `${GEMMA_API_BASE}/${model}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
-    const body = buildGemmaRequestBody(model, systemPrompt, userPrompt, maxOutputTokens, history);
+    const url = `${GEMMA_API_V1BETA}/${normalizedName}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+    const body = buildGemmaRequestBody(
+      normalizedName,
+      systemPrompt,
+      userPrompt,
+      maxOutputTokens,
+      allowSystemInstruction,
+      history
+    );
 
     const response = await fetch(url, {
       method: 'POST',
@@ -378,7 +622,7 @@ async function fetchGemmaModel(
           apiMsg = errJson.error.message;
         }
       } catch {
-        // Ignore JSON parse errors on error body
+        // Ignore parse error
       }
       return { status: response.status, text: null, errorMessage: apiMsg };
     }
@@ -393,7 +637,7 @@ async function fetchGemmaModel(
   } catch (err) {
     const msg =
       err instanceof Error && err.name === 'AbortError'
-        ? 'Tempo esgotado (timeout) ao consultar a API Gemma.'
+        ? 'Tempo esgotado (timeout) ao consultar a API.'
         : 'Falha de rede ao conectar com a API do Google.';
     return { status: 0, text: null, errorMessage: msg };
   } finally {
@@ -401,20 +645,84 @@ async function fetchGemmaModel(
   }
 }
 
-async function callGemmaWithFallback(
+async function fetchModelWithSystemFallback(
+  modelId: string,
   apiKey: string,
   systemPrompt: string,
   userPrompt: string,
   maxOutputTokens: number,
   history?: Array<{ role: 'user' | 'model'; text: string }>
-): Promise<{ text: string | null; model?: string; status: number; errorMessage?: string }> {
-  let lastStatus = 0;
-  let lastError: string | undefined;
+): Promise<FetchModelResult> {
+  const first = await fetchSingleGenerateContent(
+    modelId,
+    apiKey,
+    systemPrompt,
+    userPrompt,
+    maxOutputTokens,
+    true,
+    history
+  );
+  if (first.text) return first;
 
-  for (const model of GEMMA_MODELS) {
-    const res = await fetchGemmaModel(
-      model,
+  // If model rejected systemInstruction with 400 or 500, retry once injecting system into user turn
+  const cleanId = modelId.replace(/^models\//, '').toLowerCase();
+  const usedSystem = !cleanId.startsWith('gemma-3') && !cleanId.startsWith('gemma-2');
+  if (usedSystem && (first.status === 400 || first.status === 500) && systemPrompt.trim()) {
+    return fetchSingleGenerateContent(
+      modelId,
       apiKey,
+      systemPrompt,
+      userPrompt,
+      maxOutputTokens,
+      false,
+      history
+    );
+  }
+
+  return first;
+}
+
+async function callGemmaWithFallback(
+  apiKey: string,
+  systemPrompt: string,
+  userPrompt: string,
+  maxOutputTokens: number,
+  history?: Array<{ role: 'user' | 'model'; text: string }>,
+  explicitModelOverride?: string,
+  forceDiscoveryRefresh = false
+): Promise<{
+  text: string | null;
+  model?: string;
+  status: number;
+  errorMessage?: string;
+  availableModels: DiscoveredModelInfo[];
+  discoveredCount: number;
+}> {
+  const cleanKey = apiKey.trim();
+  const discovered = await discoverAvailableModels(cleanKey, forceDiscoveryRefresh);
+  const cacheEntry = discoveryCache.get(cleanKey);
+
+  const preferred = (explicitModelOverride ?? getPreferredGemmaModel()).trim().replace(/^models\//, '');
+  const candidateIds: string[] = [];
+  if (preferred) candidateIds.push(preferred);
+  for (const m of discovered) {
+    if (!candidateIds.includes(m.id)) candidateIds.push(m.id);
+  }
+  if (candidateIds.length === 0) {
+    for (const seed of GEMMA_FALLBACK_SEEDS) {
+      if (!candidateIds.includes(seed)) candidateIds.push(seed);
+    }
+  }
+
+  let lastModel = candidateIds[0] ?? 'desconhecido';
+  let lastStatus = cacheEntry?.httpStatus ?? 0;
+  let lastError = cacheEntry?.errorMessage;
+
+  for (const modelId of candidateIds.slice(0, 6)) {
+    lastModel = modelId;
+    const res = await fetchModelWithSystemFallback(
+      modelId,
+      cleanKey,
       systemPrompt,
       userPrompt,
       maxOutputTokens,
@@ -426,27 +734,45 @@ async function callGemmaWithFallback(
     if (res.text) {
       updateGemmaStatus({
         state: 'online',
-        model,
+        model: modelId,
         lastHttpStatus: res.status,
         lastErrorMessage: null,
+        availableModels: discovered,
+        discoveredCount: discovered.length,
       });
-      return { text: res.text, model, status: res.status };
+      return {
+        text: res.text,
+        model: modelId,
+        status: res.status,
+        availableModels: discovered,
+        discoveredCount: discovered.length,
+      };
     }
 
-    // Stop early on invalid API key / auth errors
     if (res.status === 401 || res.status === 403) {
       break;
     }
-    // Otherwise try next fallback model (404, 429, 500, 503, 400, or empty response)
   }
+
+  const diagnostic = `Modelo tentado: ${lastModel} · HTTP ${lastStatus} (${lastError ?? 'erro desconhecido'}) · ListModels retornou ${discovered.length} modelo(s) válido(s).`;
 
   updateGemmaStatus({
     state: 'error',
+    model: lastModel,
     lastHttpStatus: lastStatus || null,
-    lastErrorMessage: lastError ?? 'Falha ao consultar modelos Gemma.',
+    lastErrorMessage: diagnostic,
+    availableModels: discovered,
+    discoveredCount: discovered.length,
   });
 
-  return { text: null, status: lastStatus, errorMessage: lastError };
+  return {
+    text: null,
+    model: lastModel,
+    status: lastStatus,
+    errorMessage: diagnostic,
+    availableModels: discovered,
+    discoveredCount: discovered.length,
+  };
 }
 
 async function callGemmaWithRateLimit(
@@ -487,9 +813,14 @@ export interface GemmaConnectionTestResult {
   latencyMs: number;
   status: number;
   message: string;
+  availableModels?: DiscoveredModelInfo[];
+  discoveredCount?: number;
 }
 
-export async function testGemmaConnection(explicitKey?: string): Promise<GemmaConnectionTestResult> {
+export async function testGemmaConnection(
+  explicitKey?: string,
+  explicitModelOverride?: string
+): Promise<GemmaConnectionTestResult> {
   const apiKey = (explicitKey ?? getLocalGemmaApiKey()).trim();
   if (!apiKey) {
     updateGemmaStatus({ state: 'no_key', model: null, lastHttpStatus: null, lastErrorMessage: null });
@@ -497,7 +828,7 @@ export async function testGemmaConnection(explicitKey?: string): Promise<GemmaCo
       ok: false,
       latencyMs: 0,
       status: 0,
-      message: 'Nenhuma chave da API Gemma informada.',
+      message: 'Nenhuma chave da API Gemma/Gemini informada.',
     };
   }
 
@@ -506,7 +837,10 @@ export async function testGemmaConnection(explicitKey?: string): Promise<GemmaCo
     apiKey,
     'Você é um verificador de conectividade.',
     'Responda exatamente com: OK',
-    16
+    16,
+    undefined,
+    explicitModelOverride,
+    true
   );
   const latencyMs = Date.now() - startedAt;
 
@@ -516,36 +850,20 @@ export async function testGemmaConnection(explicitKey?: string): Promise<GemmaCo
       model: res.model,
       latencyMs,
       status: res.status,
-      message: `Conexão confirmada com ${res.model} (${latencyMs} ms).`,
-    };
-  }
-
-  if (res.status === 400 || res.status === 401 || res.status === 403) {
-    return {
-      ok: false,
-      latencyMs,
-      status: res.status,
-      message: `Chave inválida ou sem permissão (HTTP ${res.status}): ${res.errorMessage ?? 'Verifique a chave.'}`,
-    };
-  }
-
-  if (res.status === 429) {
-    return {
-      ok: false,
-      latencyMs,
-      status: res.status,
-      message: `Limite de requisições (429): ${res.errorMessage ?? 'Tente novamente em instantes.'}`,
+      availableModels: res.availableModels,
+      discoveredCount: res.discoveredCount,
+      message: `Conexão confirmada com ${res.model} (${latencyMs} ms · ${res.discoveredCount} modelos disponíveis).`,
     };
   }
 
   return {
     ok: false,
+    model: res.model,
     latencyMs,
     status: res.status,
-    message:
-      res.status === 0
-        ? res.errorMessage ?? 'Falha de rede ou timeout ao conectar com a API do Google.'
-        : `Erro HTTP ${res.status}: ${res.errorMessage ?? 'Falha inesperada.'}`,
+    availableModels: res.availableModels,
+    discoveredCount: res.discoveredCount,
+    message: res.errorMessage ?? `Erro HTTP ${res.status} ao testar conexão.`,
   };
 }
 
