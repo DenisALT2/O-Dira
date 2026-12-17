@@ -136,44 +136,44 @@ export function getBaseBodyMetrics(bodyType?: CharacterAvatarConfig['bodyType'])
   switch (bodyType) {
     case 'esguio':
       return {
-        neckW: 9.8,
-        shoulderJointW: 44,
-        shoulderW: 54,
+        neckW: 10.6,
+        shoulderJointW: 37,
+        shoulderW: 43,
         chestW: 32,
-        waistW: 24,
-        chestY: 198,
-        trapY: 158,
+        waistW: 26,
+        chestY: 202,
+        trapY: 162,
       };
     case 'atletico':
       return {
-        neckW: 12.8,
-        shoulderJointW: 57,
-        shoulderW: 68,
-        chestW: 42,
-        waistW: 31,
-        chestY: 196,
-        trapY: 156,
+        neckW: 13.4,
+        shoulderJointW: 48,
+        shoulderW: 55,
+        chestW: 41,
+        waistW: 33,
+        chestY: 200,
+        trapY: 160,
       };
     case 'robusto':
       return {
-        neckW: 14.4,
-        shoulderJointW: 63,
-        shoulderW: 74,
-        chestW: 47,
-        waistW: 37,
-        chestY: 198,
-        trapY: 156,
+        neckW: 14.8,
+        shoulderJointW: 53,
+        shoulderW: 61,
+        chestW: 46,
+        waistW: 39,
+        chestY: 202,
+        trapY: 160,
       };
     case 'padrao':
     default:
       return {
-        neckW: 11.2,
-        shoulderJointW: 50,
-        shoulderW: 60,
-        chestW: 36,
-        waistW: 28,
-        chestY: 198,
-        trapY: 157,
+        neckW: 11.8,
+        shoulderJointW: 41,
+        shoulderW: 47,
+        chestW: 35.5,
+        waistW: 30,
+        chestY: 202,
+        trapY: 161,
       };
   }
 }
@@ -195,7 +195,7 @@ export function resolveArmSpec(pose: string | undefined, side: 'left' | 'right')
       return { upperAngle: 16 * s, lowerAngle: -28 * s, handAngle: -12 * s };
     case 'relaxado':
     default:
-      return { upperAngle: 17 * s, lowerAngle: -3 * s, handAngle: 4 * s };
+      return { upperAngle: 20 * s, lowerAngle: -2.5 * s, handAngle: 4 * s };
   }
 }
 
@@ -254,57 +254,57 @@ export function computeAvatarAnatomy(
           ? 1.07
           : 1;
 
-  const headHeight = 95;
+  const headHeight = 104;
   const crownY = 34;
-  const chinY = 129;
-  const neckTopY = 122;
-  const neckBaseY = 154;
-  const shoulderY = 166;
+  const chinY = 138;
+  const neckTopY = 132;
+  const neckBaseY = 158;
+  const shoulderY = 169;
   const chestY = m.chestY;
-  const waistY = 250;
-  const pelvisTopY = 250;
-  const hipJointY = 304;
-  const pelvisBotY = 324;
+  const waistY = 258;
+  const pelvisTopY = 254;
+  const hipJointY = 294;
+  const pelvisBotY = 314;
 
-  const neckHalfW = m.neckW * (0.9 + (torsoW - 1) * 0.35) * (isProfile ? 0.86 : isThreeQuarter ? 0.94 : 1);
+  const neckHalfW = m.neckW * (0.9 + (torsoW - 1) * 0.35) * (isProfile ? 0.88 : isThreeQuarter ? 0.94 : 1);
   const shoulderJointW = m.shoulderJointW * torsoW * hScale;
   const shoulderHalfW = m.shoulderW * torsoW * hScale;
   const chestHalfW = m.chestW * torsoW * hScale;
   const waistHalfW = m.waistW * torsoW * hScale;
-  const hipHalfW = (m.waistW + 9) * hipW * pelvisBonus * hScale;
+  const hipHalfW = (m.waistW + 6.5) * hipW * pelvisBonus * hScale;
 
-  const deltoidR = 9.8 * armThick * (isProfile ? 0.95 : 1);
-  const upperArmHalf = 7.8 * armThick * (isProfile ? 0.95 : 1);
-  const elbowHalf = 6.2 * armThick;
-  const forearmHalf = 6.5 * armThick;
-  const wristHalf = 4.6 * armThick;
+  const deltoidR = 9.4 * armThick * (isProfile ? 0.96 : 1);
+  const upperArmHalf = 8.4 * armThick * (isProfile ? 0.96 : 1);
+  const elbowHalf = 7.0 * armThick;
+  const forearmHalf = 6.9 * armThick;
+  const wristHalf = 5.0 * armThick;
 
-  const upperArmLen = 84 * armLen;
-  const forearmLen = 74 * armLen;
+  const upperArmLen = 78 * armLen;
+  const forearmLen = 72 * armLen;
   const handLen = 36 * handScale;
 
-  const thighLen = 144 * legLen;
+  const thighLen = 134 * legLen;
   const shinLen = 136 * legLen;
   const kneeY = hipJointY + thighLen;
   const ankleY = kneeY + shinLen;
   const footHeight = 28;
   const footSoleY = ankleY + footHeight;
 
-  const thighHalf = 13.8 * legThick * (isProfile ? 0.94 : 1);
-  const kneeHalf = 10.2 * legThick;
-  const calfHalf = 10.9 * legThick;
-  const ankleHalf = 7.0 * legThick;
+  const thighHalf = 15.6 * legThick * (isProfile ? 0.95 : 1);
+  const kneeHalf = 12.0 * legThick;
+  const calfHalf = 12.4 * legThick;
+  const ankleHalf = 8.4 * legThick;
 
   const leftShoulder: JointPoint = isProfile
-    ? { x: cx - profileDir * 3, y: shoulderY }
+    ? { x: cx - profileDir * 2, y: shoulderY + 2 }
     : isThreeQuarter
-      ? { x: cx - shoulderJointW * 0.92 + 4, y: shoulderY }
+      ? { x: cx - shoulderJointW * 0.90 + 3, y: shoulderY }
       : { x: cx - shoulderJointW, y: shoulderY };
 
   const rightShoulder: JointPoint = isProfile
-    ? { x: cx + profileDir * 2, y: shoulderY }
+    ? { x: cx + profileDir * 2, y: shoulderY + 2 }
     : isThreeQuarter
-      ? { x: cx + shoulderJointW * 0.96 + 4, y: shoulderY }
+      ? { x: cx + shoulderJointW * 0.94 + 3, y: shoulderY }
       : { x: cx + shoulderJointW, y: shoulderY };
 
   const leftArmSpec = resolveArmSpec(c.armPoseLeft, 'left');
@@ -313,24 +313,24 @@ export function computeAvatarAnatomy(
   const leftChain = computeArmChain(leftShoulder, upperArmLen, forearmLen, leftArmSpec);
   const rightChain = computeArmChain(rightShoulder, upperArmLen, forearmLen, rightArmSpec);
 
-  const hipLx = isProfile ? cx - 3 * profileDir : cx - hipHalfW * 0.46;
-  const hipRx = isProfile ? cx + 4 * profileDir : cx + hipHalfW * 0.46;
+  const hipLx = isProfile ? cx - 2 * profileDir : cx - hipHalfW * 0.50;
+  const hipRx = isProfile ? cx + 3 * profileDir : cx + hipHalfW * 0.50;
 
   const leftKnee: JointPoint = {
-    x: isProfile ? hipLx - 2 * profileDir : hipLx + 2.5,
+    x: isProfile ? hipLx - 1.5 * profileDir : hipLx + 1.4,
     y: kneeY,
   };
   const rightKnee: JointPoint = {
-    x: isProfile ? hipRx + 3 * profileDir : hipRx - 2.5,
+    x: isProfile ? hipRx + 2.5 * profileDir : hipRx - 1.4,
     y: kneeY,
   };
 
   const leftAnkle: JointPoint = {
-    x: isProfile ? leftKnee.x - 1.5 * profileDir : leftKnee.x + 0.5,
+    x: isProfile ? leftKnee.x - 1 * profileDir : leftKnee.x + 0.6,
     y: ankleY,
   };
   const rightAnkle: JointPoint = {
-    x: isProfile ? rightKnee.x + 2.5 * profileDir : rightKnee.x - 0.5,
+    x: isProfile ? rightKnee.x + 2 * profileDir : rightKnee.x - 0.6,
     y: ankleY,
   };
 

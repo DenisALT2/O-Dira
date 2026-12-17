@@ -1227,7 +1227,7 @@ export function createDefaultAvatarConfig(): CharacterAvatarConfig {
     frame: 'nenhum',
     speechBubble: '',
     nameplate: false,
-    outlineColor: '#6E2818',
+    outlineColor: '#2E1B16',
     outlineWidth: 2.2,
     shadowIntensity: 0.42,
     renderStyle: 'ilustrado',

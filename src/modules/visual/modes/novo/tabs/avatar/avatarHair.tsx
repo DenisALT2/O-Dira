@@ -128,21 +128,44 @@ export function renderHairBack(ctx: HairRenderCtx) {
     );
   };
 
+  const renderInternalDepth = () => {
+    const { hair, shadowScale } = ctx;
+    if (shadowScale < 0.08) return null;
+    return (
+      <g pointerEvents="none" stroke="none">
+        {/* Soft curved lower-interior depth shadow (smooth organic arc, no flat horizontal cut) */}
+        <path
+          d="M90,224 C140,256 260,256 310,224 L310,440 L90,440 Z"
+          fill={hair.deep}
+          opacity={Math.min(0.32, 0.22 * shadowScale)}
+        />
+      </g>
+    );
+  };
+
+  const clipId = `hairBackClip_${uid}`;
+
   return (
     <g
       transform={dy ? `translate(0,${dy})` : undefined}
-      fill={backFill}
-      stroke={ink}
-      strokeWidth={sw}
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      {renderMass()}
+      <defs>
+        <clipPath id={clipId}>{renderMass()}</clipPath>
+      </defs>
+      <g fill={backFill} stroke="none">
+        {renderMass()}
+      </g>
       {isSplit && (
-        <g clipPath={`url(#rightHalf_${uid})`} fill={secCol} stroke={ink} strokeWidth={sw}>
+        <g clipPath={`url(#rightHalf_${uid})`} fill={secCol} stroke="none">
           {renderMass()}
         </g>
       )}
+      <g clipPath={`url(#${clipId})`}>{renderInternalDepth()}</g>
+      <g fill="none" stroke={ink} strokeWidth={sw}>
+        {renderMass()}
+      </g>
     </g>
   );
 }
@@ -194,27 +217,60 @@ export function renderHairFront(ctx: HairRenderCtx) {
       );
     }
 
-    // Default: signature chunky layered indie bangs framing eyes (Image 4 row 1 #4/#5 & Image 7!)
+    // Default: organic curved indie layered bangs with soft swooping clumps framing eyes (busto_com_cabelo.png & cabelo_camada_franja.png)
     return (
-      <path d="M118,176 C116,92 154,64 200,64 C246,64 284,92 282,176 C278,204 268,226 254,238 C254,204 250,172 242,154 L228,178 L216,146 L198,178 L184,148 L168,176 L156,154 C148,172 146,204 146,238 C132,226 122,204 118,176 Z" />
+      <path d="M114,174 C112,88 152,58 200,58 C248,58 288,88 286,174 C284,206 274,230 258,242 C258,214 256,182 250,152 C244,160 234,164 226,154 C222,166 212,174 204,176 C206,164 206,152 202,140 C196,156 186,168 176,172 C178,158 178,146 174,136 C166,150 156,158 148,154 C144,182 142,214 142,242 C126,230 116,206 114,174 Z" />
     );
   };
+
+  const clipId = `hairFrontClip_${uid}`;
+  const { hair, shadowScale } = ctx;
+  const shineOp = Math.min(0.65, 0.22 + (c.hairShine ?? 0) * 0.55);
 
   return (
     <g
       transform={dy ? `translate(0,${dy})` : undefined}
-      fill={mainFill}
-      stroke={ink}
-      strokeWidth={sw}
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      {renderBangs()}
+      <defs>
+        <clipPath id={clipId}>{renderBangs()}</clipPath>
+      </defs>
+      <g fill={mainFill} stroke="none">
+        {renderBangs()}
+      </g>
       {isSplit && (
-        <g clipPath={`url(#rightHalf_${uid})`} fill={secCol} stroke={ink} strokeWidth={sw}>
+        <g clipPath={`url(#rightHalf_${uid})`} fill={secCol} stroke="none">
           {renderBangs()}
         </g>
       )}
+      <g clipPath={`url(#${clipId})`} pointerEvents="none">
+        {/* Lower-tip cel-shading for layered clump volume */}
+        {shadowScale > 0.08 && (
+          <path
+            d="M110,164 Q200,150 290,164 L290,256 L110,256 Z"
+            fill={hair.midShade}
+            opacity={Math.min(0.42, 0.28 * shadowScale)}
+            stroke="none"
+          />
+        )}
+        {/* Soft illustrated crown highlight ribbon */}
+        <path
+          d="M138,118 C156,94 182,86 200,88 C218,86 244,94 262,118 C242,106 220,100 200,102 C180,100 158,106 138,118 Z"
+          fill={hair.highlight}
+          opacity={shineOp}
+          stroke="none"
+        />
+        {/* Clean internal strand crease lines matching cabelo_camada_franja.png */}
+        <g fill="none" stroke={ink} strokeWidth={Math.max(1.2, sw * 0.48)} opacity="0.48">
+          <path d="M168,86 C160,114 156,142 156,162" />
+          <path d="M200,82 C198,112 198,142 200,174" />
+          <path d="M232,86 C240,114 244,142 244,162" />
+        </g>
+      </g>
+      <g fill="none" stroke={ink} strokeWidth={sw}>
+        {renderBangs()}
+      </g>
     </g>
   );
 }
@@ -314,22 +370,37 @@ export function renderAnimalEars(ctx: HairRenderCtx) {
   const inner = skin.innerEar;
 
   if (e === 'coelho' || e === 'coelho_caido') {
+    const droopy = e === 'coelho_caido';
     return (
       <g fill={fill} stroke={ink} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
-        <path d="M150,96 C132,36 146,-4 166,10 C180,22 176,66 172,96 Z" />
-        <path d="M250,96 C268,36 254,-4 234,10 C220,22 224,66 228,96 Z" />
-        <path d="M154,84 C146,44 152,20 162,24 C168,30 168,62 166,84 Z" fill={inner} stroke="none" />
-        <path d="M246,84 C254,44 248,20 238,24 C232,30 232,62 234,84 Z" fill={inner} stroke="none" />
+        {droopy ? (
+          <>
+            <path d="M148,96 C118,108 102,162 114,226 C128,236 144,218 148,174 C150,144 156,116 164,96 Z" />
+            <path d="M252,96 C282,108 298,162 286,226 C272,236 256,218 252,174 C250,144 244,116 236,96 Z" />
+            <path d="M144,118 C126,134 116,176 122,212 C132,212 138,192 142,162 Z" fill={inner} stroke="none" />
+            <path d="M256,118 C274,134 284,176 278,212 C268,212 262,192 258,162 Z" fill={inner} stroke="none" />
+          </>
+        ) : (
+          <>
+            <path d="M150,96 C130,36 144,-6 166,10 C182,22 178,66 172,96 Z" />
+            <path d="M250,96 C270,36 256,-6 234,10 C218,22 222,66 228,96 Z" />
+            <path d="M154,84 C144,44 150,20 162,24 C170,30 168,62 166,84 Z" fill={inner} stroke="none" />
+            <path d="M246,84 C256,44 250,20 238,24 C230,30 232,62 234,84 Z" fill={inner} stroke="none" />
+          </>
+        )}
       </g>
     );
   }
 
+  // Sculpted fluffy cat/wolf/fox ears matching hibridos_orelhas.png (organic curved silhouette + cream inner fluff)
   return (
     <g fill={fill} stroke={ink} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
-      <path d="M134,116 L124,52 L176,84 Z" />
-      <path d="M266,116 L276,52 L224,84 Z" />
-      <path d="M140,106 L134,68 L166,88 Z" fill={inner} stroke="none" />
-      <path d="M260,106 L266,68 L234,88 Z" fill={inner} stroke="none" />
+      <path d="M126,120 C116,90 118,62 130,44 C148,50 168,66 178,86 C162,96 144,108 126,120 Z" />
+      <path d="M274,120 C284,90 282,62 270,44 C252,50 232,66 222,86 C238,96 256,108 274,120 Z" />
+      <path d="M134,108 C128,86 129,68 136,56 C148,62 160,72 167,86 C156,94 146,100 134,108 Z" fill="#FBF2E6" stroke="none" />
+      <path d="M266,108 C272,86 271,68 264,56 C252,62 240,72 233,86 C244,94 254,100 266,108 Z" fill="#FBF2E6" stroke="none" />
+      <path d="M138,102 C136,88 138,76 144,70 C150,76 156,82 160,88 Z" fill={inner} opacity="0.6" stroke="none" />
+      <path d="M262,102 C264,88 262,76 256,70 C250,76 244,82 240,88 Z" fill={inner} opacity="0.6" stroke="none" />
     </g>
   );
 }

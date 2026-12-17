@@ -1418,7 +1418,7 @@ export function CharacterStudioView({
             <div
               role="toolbar"
               aria-label="Modos de edição direta no busto"
-              className="hidden md:flex absolute top-2.5 left-2.5 flex-col items-center gap-1"
+              className="hidden md:flex absolute top-12 left-2.5 flex-col items-center gap-1"
             >
               <AccessibleTooltip
                 content="Modo deformar · Puxe cada linha para moldar (Shift espelha)"
@@ -1518,7 +1518,7 @@ export function CharacterStudioView({
             </div>
 
             {/* Desktop floating quick-camera controls */}
-            <div className="hidden md:flex absolute top-2.5 right-2.5 items-center gap-1">
+            <div className="hidden md:flex absolute top-20 right-2.5 items-center gap-1">
               <AccessibleTooltip content={config.flipX ? 'Desespelhar retrato' : 'Espelhar retrato'} side="bottom">
                 <button
                   type="button"

@@ -138,41 +138,42 @@ export function shiftColor(hex: string, dHue: number, dSat: number, dLight: numb
  */
 export function deriveColoredLineArt(
   baseHex: string,
-  outlineTint = '#2d1c14',
+  outlineTint = '#2e1b16',
   opts?: { darkness?: number; satBoost?: number; tintMix?: number }
 ): string {
   const hsl = rgbToHsl(parseHex(baseHex));
-  const darkness = opts?.darkness ?? 34;
-  const satBoost = opts?.satBoost ?? 14;
-  const tintMix = opts?.tintMix ?? 0.14;
+  const darkness = opts?.darkness ?? 38;
+  const satBoost = opts?.satBoost ?? 12;
+  const tintMix = opts?.tintMix ?? 0.44;
 
-  // Hue shift for painterly colored ink (warm hues lean slightly red/plum, cool lean slightly violet/navy)
+  // Hue shift for warm illustrated ink (skin/warm hues shift gently toward deep mahogany/espresso,
+  // cool hues shift slightly toward indigo/plum) so all parts share cohesive dark lineart.
   const hueShift =
     hsl.s < 8
       ? 0
       : hsl.h >= 15 && hsl.h <= 65
-        ? -12
+        ? -10
         : hsl.h > 65 && hsl.h <= 170
-          ? 12
+          ? 10
           : hsl.h > 170 && hsl.h <= 265
             ? 8
             : -6;
 
-  // For very dark surfaces (obsidian, black hair), keep line-art subtly lifted or ultra-deep chromatic
+  // Keep lineart consistently deep and rich (l=11..23%) even on very pale skin/clothes,
+  // matching the unified espresso ink of the reference sheets while staying chromatic & non-black.
   const targetL =
     hsl.l <= 16
-      ? Math.max(5, hsl.l - 5)
-      : clamp(hsl.l - darkness, 12, 42);
+      ? Math.max(6, hsl.l - 5)
+      : clamp(Math.min(hsl.l - darkness, 10 + hsl.l * 0.14), 11, 24);
 
   const chromaticInk = rgbToHex(
     hslToRgb({
       h: hsl.h + hueShift,
-      s: hsl.s < 6 ? clamp(hsl.s + 4, 0, 18) : clamp(hsl.s + satBoost, 22, 72),
+      s: hsl.s < 6 ? clamp(hsl.s + 6, 4, 18) : clamp(hsl.s + satBoost, 22, 58),
       l: targetL,
     })
   );
 
-  // Only let outlineTint nudge slightly so colored line-art stays true to the surface
   return mixHex(chromaticInk, outlineTint, tintMix);
 }
 
@@ -204,30 +205,30 @@ export function deriveSkinRamp(
   // Crisp cel-shaded highlight: warm bounce for natural skins, crisp pale lift for fantasy skins
   const highlight = shiftColor(skinHex, isWarmSkin ? 4 : -4, -6, hsl.l > 82 ? 7 : 11);
 
-  // Crisp cel-shaded primary shadow (under chin, under bangs, neck, ears)
+  // Crisp cel-shaded primary shadow (warm saturated peach/terracotta shift, never muddy gray)
   const autoMid = isWarmSkin
-    ? shiftColor(skinHex, -8, 15, hsl.l < 30 ? -9 : -14)
+    ? shiftColor(skinHex, -8, 22, hsl.l < 30 ? -10 : hsl.l > 86 ? -13 : -15)
     : isFantasyCool
-      ? shiftColor(skinHex, 10, 12, hsl.l < 30 ? -9 : -13)
-      : shiftColor(skinHex, -4, 6, -12);
+      ? shiftColor(skinHex, 10, 16, hsl.l < 30 ? -10 : -14)
+      : shiftColor(skinHex, -4, 8, -13);
 
   const midShade =
     explicitShade && explicitShade.startsWith('#') && explicitShade.length >= 4
-      ? mixHex(explicitShade, autoMid, 0.2)
+      ? mixHex(explicitShade, autoMid, 0.35)
       : autoMid;
 
   // Deep cel-shadow (neck hollow, ear cavity, deepest chin shadow)
   const deepShade = isWarmSkin
-    ? shiftColor(midShade, -10, 12, hsl.l < 28 ? -10 : -14)
-    : shiftColor(midShade, 12, 10, hsl.l < 28 ? -10 : -14);
+    ? shiftColor(midShade, -10, 14, hsl.l < 28 ? -10 : -15)
+    : shiftColor(midShade, 12, 12, hsl.l < 28 ? -10 : -15);
 
   // Ambient occlusion crease (nostril, lash root, inner ear)
-  const occlusion = shiftColor(deepShade, isWarmSkin ? -8 : 8, 8, -12);
+  const occlusion = shiftColor(deepShade, isWarmSkin ? -8 : 8, 8, -14);
 
   // Subtle blush/terminator subsurface tint
   const subsurface = isWarmSkin
-    ? mixHex(skinHex, '#ea8c6b', hsl.l < 42 ? 0.26 : 0.22)
-    : mixHex(skinHex, '#9d6be0', 0.2);
+    ? mixHex(skinHex, '#eb8668', hsl.l < 42 ? 0.28 : 0.24)
+    : mixHex(skinHex, '#9d6be0', 0.22);
 
   const innerEar = mixHex(subsurface, midShade, 0.45);
 
@@ -236,11 +237,11 @@ export function deriveSkinRamp(
     : mixHex(skinHex, '#7e63ad', 0.35);
   const lipShadow = shiftColor(lipNatural, -6, 10, -18);
 
-  // Colored line-art derived from skin tone mixed gently with espresso ink
+  // Unified rich espresso-tinted colored line-art derived from skin tone
   const ink = deriveColoredLineArt(skinHex, outlineBase, {
-    darkness: hsl.l > 72 ? 46 : hsl.l > 45 ? 38 : 26,
-    satBoost: isWarmSkin ? 16 : 14,
-    tintMix: 0.32,
+    darkness: hsl.l > 72 ? 58 : hsl.l > 45 ? 44 : 28,
+    satBoost: isWarmSkin ? 12 : 10,
+    tintMix: 0.48,
   });
 
   return {

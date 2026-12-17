@@ -9,3 +9,4 @@ coverage/
 *.local
 odira-backup-*.json
 odira-cofre.json
+_refs_estilo/

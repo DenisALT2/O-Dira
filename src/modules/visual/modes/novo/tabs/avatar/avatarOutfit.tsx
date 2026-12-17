@@ -277,11 +277,42 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
   const skinOutlineL = segsToPath(skinTorso.left);
   const skinOutlineR = segsToPath(skinTorso.right);
 
-  const shirtShell = buildClosedTorso(a, off, 2.2, true, shirtHemY, 15, 7).path;
+  const shirtShell = buildClosedTorso(a, off, 2.6, true, shirtHemY, 15, 7).path;
   const ink = outfit.ink;
   const cInk = collar.ink;
-  const detailSw = Math.max(1.1, sw * 0.72);
+  const detailSw = Math.max(1.1, sw * 0.68);
   const neckColMat = makeMat(c.necklaceColor || c.earringsColor || '#d4ad55', c.outlineColor);
+  const torsoClipId = `torsoClip_${ctx.uid}`;
+  const shirtClipId = `shirtClip_${ctx.uid}`;
+  const shSide = ctx.rimSide >= 0 ? 1 : -1;
+
+  const renderShirtFoldsAndShade = () => {
+    if (shadowScale <= 0.05) return null;
+    const shOp = Math.min(0.46, 0.3 * shadowScale);
+    return (
+      <g clipPath={`url(#${shirtClipId})`} pointerEvents="none">
+        {/* Directional cel-shading band along shadow side of shirt */}
+        <path
+          d={
+            shSide > 0
+              ? `M${f2(cx + a.chestHalfW * 0.42)},${nY - 6} C${f2(cx + a.chestHalfW * 0.56)},${a.chestY} ${f2(cx + a.waistHalfW * 0.52)},${wY - 6} ${f2(cx + a.waistHalfW * 0.44)},${shirtHemY + 12} L${f2(cx + a.shoulderHalfW + 18)},${shirtHemY + 12} L${f2(cx + a.shoulderHalfW + 18)},${nY - 6} Z`
+              : `M${f2(cx - a.chestHalfW * 0.42)},${nY - 6} C${f2(cx - a.chestHalfW * 0.56)},${a.chestY} ${f2(cx - a.waistHalfW * 0.52)},${wY - 6} ${f2(cx - a.waistHalfW * 0.44)},${shirtHemY + 12} L${f2(cx - a.shoulderHalfW - 18)},${shirtHemY + 12} L${f2(cx - a.shoulderHalfW - 18)},${nY - 6} Z`
+          }
+          fill={outfit.shade}
+          opacity={shOp}
+          stroke="none"
+        />
+        {/* Crisp minimal illustrated fabric fold lines matching blusas_camada_1/2.png */}
+        {!a.isBack && (
+          <g fill="none" stroke={ink} strokeWidth={Math.max(0.95, sw * 0.54)} opacity={Math.min(0.55, 0.36 * shadowScale)}>
+            <path d={`M${f2(cx - a.chestHalfW + 3)},${f2(a.chestY + 6)} Q${f2(cx - a.chestHalfW * 0.58)},${f2(a.chestY + 14)} ${f2(cx - a.chestHalfW * 0.32)},${f2(a.chestY + 24)}`} />
+            <path d={`M${f2(cx + a.chestHalfW - 3)},${f2(a.chestY + 12)} Q${f2(cx + a.chestHalfW * 0.52)},${f2(a.chestY + 24)} ${f2(cx + a.chestHalfW * 0.14)},${f2(wY - 12)}`} />
+            <path d={`M${f2(cx - a.waistHalfW + 6)},${f2(wY - 8)} Q${f2(cx - 4)},${f2(wY - 2)} ${f2(cx + 8)},${f2(wY - 6)}`} opacity="0.65" />
+          </g>
+        )}
+      </g>
+    );
+  };
 
   const renderTop = () => {
     if (!hasOutfit) return null;
@@ -291,8 +322,12 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
       return (
         <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
           <path d={shirtShell} fill={outfit.base} strokeWidth={sw} />
-          <path d={`M${f2(nL - 2.5)},${f2(nY - 1)} Q${cx},${f2(nY + 16)} ${f2(nR + 2.5)},${f2(nY - 1)}`} fill="none" strokeWidth={sw} />
-          {o === 'camiseta_estampada' && (
+          <path
+            d={`M${f2(nL - 2.5)},${f2(nY - 1)} Q${cx},${f2(a.isBack ? nY + 6 : nY + 16)} ${f2(nR + 2.5)},${f2(nY - 1)}`}
+            fill="none"
+            strokeWidth={sw}
+          />
+          {o === 'camiseta_estampada' && !a.isBack && !a.isProfile && (
             <g stroke="none">
               {/* Crisp indie cat-creature graphic silhouette matching Reference Image 1 & 2 */}
               <path
@@ -512,20 +547,61 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
 
   return (
     <g strokeLinecap="round" strokeLinejoin="round">
-      {/* Clean flat-cel bare neck & torso */}
+      <defs>
+        <clipPath id={torsoClipId}>
+          <path d={skinTorso.path} />
+        </clipPath>
+        <clipPath id={shirtClipId}>
+          <path d={shirtShell} />
+        </clipPath>
+      </defs>
+      {/* Clean illustrated cel-shaded bare neck & torso */}
       <g data-export-part="body_skin">
         <path d={skinTorso.path} fill={skin.base} stroke="none" />
+        <g clipPath={`url(#${torsoClipId})`} pointerEvents="none">
+          {/* Lateral torso cel-shading */}
+          {shadowScale > 0.08 && (
+            <path
+              d={
+                shSide > 0
+                  ? `M${f2(cx + a.chestHalfW * 0.44)},${a.neckTopY} C${f2(cx + a.chestHalfW * 0.6)},${a.chestY} ${f2(cx + a.waistHalfW * 0.56)},${wY} ${f2(cx + a.waistHalfW * 0.48)},${wY + 24} L${f2(cx + a.shoulderHalfW + 14)},${wY + 24} L${f2(cx + a.shoulderHalfW + 14)},${a.neckTopY} Z`
+                  : `M${f2(cx - a.chestHalfW * 0.44)},${a.neckTopY} C${f2(cx - a.chestHalfW * 0.6)},${a.chestY} ${f2(cx - a.waistHalfW * 0.56)},${wY} ${f2(cx - a.waistHalfW * 0.48)},${wY + 24} L${f2(cx - a.shoulderHalfW - 14)},${wY + 24} L${f2(cx - a.shoulderHalfW - 14)},${a.neckTopY} Z`
+              }
+              fill={skin.midShade}
+              opacity={Math.min(0.42, 0.28 * shadowScale)}
+            />
+          )}
+          {/* Crisp under-chin cel shadow on neck */}
+          <path
+            d={`M${f2(nL - 2)},${a.neckTopY} Q${cx},${a.chinY + 12} ${f2(nR + 2)},${a.neckTopY} L${f2(nR + 2)},${a.neckTopY + 15} Q${cx},${a.chinY + 18} ${f2(nL - 2)},${a.neckTopY + 15} Z`}
+            fill={skin.midShade}
+            opacity={Math.min(0.58, 0.42 * shadowScale)}
+          />
+          {/* Subtle collarbone ticks on front/3-4 view */}
+          {!a.isBack && !a.isProfile && (
+            <g fill="none" stroke={skin.ink} strokeWidth={Math.max(0.9, sw * 0.48)} opacity="0.32">
+              <path d={`M${f2(cx - 5)},${f2(nY + 10)} Q${f2(cx - 15)},${f2(nY + 12)} ${f2(cx - 24)},${f2(nY + 8)}`} />
+              <path d={`M${f2(cx + 5)},${f2(nY + 10)} Q${f2(cx + 15)},${f2(nY + 12)} ${f2(cx + 24)},${f2(nY + 8)}`} />
+            </g>
+          )}
+        </g>
         <path d={`${skinOutlineL} ${skinOutlineR}`} fill="none" stroke={skin.ink} strokeWidth={sw} />
-        {/* Crisp subtle under-chin cel shadow */}
-        <path
-          d={`M${f2(nL + 0.6)},${a.neckTopY + 2} Q${cx},${a.chinY + 8} ${f2(nR - 0.6)},${a.neckTopY + 2} L${f2(nR)},${a.neckTopY + 11} Q${cx},${a.chinY + 14} ${f2(nL)},${a.neckTopY + 11} Z`}
-          fill={skin.midShade}
-          opacity={Math.min(0.42, 0.3 * shadowScale)}
-        />
         {c.faceDetail === 'pinta_pescoco' && <circle cx={f2(nR - 3)} cy={nY - 6} r="1.4" fill={skin.ink} opacity="0.85" />}
       </g>
 
+      {/* Soft cast shadow under shirt hem onto pelvis */}
+      {hasOutfit && shadowScale > 0.08 && (
+        <path
+          d={`M${f2(wL - 2)},${shirtHemY} Q${cx},${shirtHemY + 8} ${f2(wR + 2)},${shirtHemY} L${f2(wR + 2)},${shirtHemY + 6} Q${cx},${shirtHemY + 14} ${f2(wL - 2)},${shirtHemY + 6} Z`}
+          fill={skin.midShade}
+          opacity={Math.min(0.36, 0.25 * shadowScale)}
+          stroke="none"
+          pointerEvents="none"
+        />
+      )}
+
       {renderTop()}
+      {hasOutfit && renderShirtFoldsAndShade()}
       {renderCollarLayer()}
 
       {/* Concise stylized necklaces & ties */}

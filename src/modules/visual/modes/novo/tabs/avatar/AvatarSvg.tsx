@@ -83,30 +83,30 @@ interface AvatarSvgProps {
  */
 const AVATAR_ANCHORS = {
   cx: 160,
-  crownY: 39,
-  browY: 86,
-  eyeY: 98,
-  eyeHalfSpan: 16,
-  earLx: 125.5,
-  earRx: 194.5,
-  noseY: 119,
-  mouthY: 132,
-  chinY: 147,
-  neckTopY: 143,
-  neckBottomY: 169,
-  shoulderY: 174,
-  headPivotY: 98,
+  crownY: 34,
+  browY: 82,
+  eyeY: 96,
+  eyeHalfSpan: 17.5,
+  earLx: 121.5,
+  earRx: 198.5,
+  noseY: 112,
+  mouthY: 124,
+  chinY: 138,
+  neckTopY: 132,
+  neckBottomY: 158,
+  shoulderY: 169,
+  headPivotY: 96,
   bodyPivotY: 182,
-  bustViewBox: '68 12 184 184',
+  bustViewBox: '64 10 192 184',
   fullViewBox: '0 0 320 640',
-  cartoonStrokeWidth: 1.75,
+  cartoonStrokeWidth: 2.0,
 } as const;
 
 /** Maps legacy 200-centered cranium/face space (temples 136..264, eyeY=180, crown=94, chin=256) onto 160-centered 320×640 space */
-const HEAD_SUBMODULE_XF = 'translate(160,98) scale(0.56,0.635) translate(-200,-180)';
+const HEAD_SUBMODULE_XF = 'translate(160,96) scale(0.61,0.625) translate(-200,-180)';
 
-/** Scales the whole head assembly to the ~6.1-head body proportion (crown 39→34, chin 147→129) */
-const HEAD_PROPORTION_XF = 'translate(160,34) scale(0.88) translate(-160,-39)';
+/** Head is authored natively at the ~5.4-head indie/Picrew proportion (crown=34, chin=138) */
+const HEAD_PROPORTION_XF = '';
 
 interface FaceLineOffsets {
   top?: { dx?: number; dy?: number };
@@ -125,131 +125,131 @@ function buildFaceGeometry(
   const jw = jawDelta * 0.55;
   const fl = lengthDelta * 0.62;
 
-  let templeW = 35.5;
-  let cheekW = 34.8;
-  let cheekY = 110;
-  let jawW = 24.2 + jw;
-  let jawY = 131 + fl * 0.45;
-  let chinW = 8.8 + jw * 0.42;
+  let templeW = 38.5;
+  let cheekW = 37.8;
+  let cheekY = 104;
+  let jawW = 28.0 + jw;
+  let jawY = 123 + fl * 0.45;
+  let chinW = 10.2 + jw * 0.42;
   let chinY = AVATAR_ANCHORS.chinY + fl;
 
   switch (shape) {
     case 'suave':
-      templeW = 35.5;
-      cheekW = 34.6;
-      cheekY = 110;
-      jawW = 23.8 + jw;
-      jawY = 130.5 + fl * 0.45;
-      chinW = 8.2 + jw * 0.4;
-      chinY = 147.5 + fl;
+      templeW = 38.6;
+      cheekW = 37.8;
+      cheekY = 104;
+      jawW = 27.6 + jw;
+      jawY = 122.5 + fl * 0.45;
+      chinW = 9.8 + jw * 0.4;
+      chinY = 138 + fl;
       break;
     case 'anime':
-      templeW = 34.5;
-      cheekW = 33.5;
-      cheekY = 114;
-      jawW = 22.5 + jw;
-      jawY = 133 + fl * 0.45;
-      chinW = 5.5 + jw * 0.3;
-      chinY = 151 + fl;
+      templeW = 37.5;
+      cheekW = 36.4;
+      cheekY = 106;
+      jawW = 25.0 + jw;
+      jawY = 124 + fl * 0.45;
+      chinW = 6.5 + jw * 0.3;
+      chinY = 140 + fl;
       break;
     case 'diamante':
-      templeW = 33;
-      cheekW = 36.8;
-      cheekY = 112;
-      jawW = 23.5 + jw;
-      jawY = 133 + fl * 0.45;
-      chinW = 7.2 + jw * 0.35;
-      chinY = 151.5 + fl;
+      templeW = 36.2;
+      cheekW = 39.2;
+      cheekY = 105;
+      jawW = 26.2 + jw;
+      jawY = 124 + fl * 0.45;
+      chinW = 8.2 + jw * 0.35;
+      chinY = 140.5 + fl;
       break;
     case 'angular':
-      templeW = 35;
-      cheekW = 35;
-      cheekY = 111;
-      jawW = 29.8 + jw;
-      jawY = 135 + fl * 0.45;
-      chinW = 11.5 + jw * 0.45;
-      chinY = 152 + fl;
+      templeW = 38.0;
+      cheekW = 37.8;
+      cheekY = 104;
+      jawW = 31.8 + jw;
+      jawY = 126 + fl * 0.45;
+      chinW = 12.2 + jw * 0.45;
+      chinY = 141 + fl;
       break;
     case 'quadrado':
-      templeW = 35;
-      cheekW = 34.5;
-      cheekY = 112;
-      jawW = 29.8 + jw;
-      jawY = 136 + fl * 0.45;
-      chinW = 13.2 + jw * 0.48;
-      chinY = 151 + fl;
+      templeW = 38.0;
+      cheekW = 37.5;
+      cheekY = 105;
+      jawW = 32.0 + jw;
+      jawY = 127 + fl * 0.45;
+      chinW = 14.0 + jw * 0.48;
+      chinY = 140 + fl;
       break;
     case 'coracao':
-      templeW = 36.2;
-      cheekW = 35.5;
-      cheekY = 111;
-      jawW = 23 + jw;
-      jawY = 132 + fl * 0.45;
-      chinW = 6.8 + jw * 0.3;
-      chinY = 150 + fl;
+      templeW = 39.2;
+      cheekW = 38.0;
+      cheekY = 104;
+      jawW = 25.6 + jw;
+      jawY = 123 + fl * 0.45;
+      chinW = 7.6 + jw * 0.3;
+      chinY = 139.5 + fl;
       break;
     case 'redondo':
-      templeW = 36.2;
-      cheekW = 37.8;
-      cheekY = 115;
-      jawW = 30 + jw;
-      jawY = 135 + fl * 0.4;
-      chinW = 13 + jw * 0.45;
-      chinY = 147 + fl;
+      templeW = 39.4;
+      cheekW = 40.4;
+      cheekY = 107;
+      jawW = 32.5 + jw;
+      jawY = 125 + fl * 0.4;
+      chinW = 14.2 + jw * 0.45;
+      chinY = 137 + fl;
       break;
     case 'alongado':
-      templeW = 33;
-      cheekW = 33;
-      cheekY = 114;
-      jawW = 26 + jw;
-      jawY = 137 + fl * 0.5;
-      chinW = 10 + jw * 0.4;
-      chinY = 155 + fl;
+      templeW = 36.0;
+      cheekW = 35.8;
+      cheekY = 106;
+      jawW = 28.0 + jw;
+      jawY = 128 + fl * 0.5;
+      chinW = 10.6 + jw * 0.4;
+      chinY = 144 + fl;
       break;
     case 'chibi':
-      templeW = 36.8;
-      cheekW = 38.2;
-      cheekY = 118;
-      jawW = 29.5 + jw;
-      jawY = 135 + fl * 0.35;
-      chinW = 11.5 + jw * 0.4;
-      chinY = 145.5 + fl;
+      templeW = 40.0;
+      cheekW = 41.0;
+      cheekY = 109;
+      jawW = 32.2 + jw;
+      jawY = 125 + fl * 0.35;
+      chinW = 13.0 + jw * 0.4;
+      chinY = 136 + fl;
       break;
     case 'gacha_redondo':
-      templeW = 36.4;
-      cheekW = 38.0;
-      cheekY = 116;
-      jawW = 28.8 + jw;
-      jawY = 134 + fl * 0.38;
-      chinW = 10.0 + jw * 0.38;
-      chinY = 146.5 + fl;
+      templeW = 39.6;
+      cheekW = 40.6;
+      cheekY = 108;
+      jawW = 31.4 + jw;
+      jawY = 124 + fl * 0.38;
+      chinW = 11.4 + jw * 0.38;
+      chinY = 137 + fl;
       break;
     case 'felino_afiado':
-      templeW = 35.5;
-      cheekW = 36.4;
-      cheekY = 111;
-      jawW = 21.5 + jw;
-      jawY = 132 + fl * 0.45;
-      chinW = 4.6 + jw * 0.25;
-      chinY = 152 + fl;
+      templeW = 38.4;
+      cheekW = 38.8;
+      cheekY = 104;
+      jawW = 24.4 + jw;
+      jawY = 124 + fl * 0.45;
+      chinW = 5.6 + jw * 0.25;
+      chinY = 141 + fl;
       break;
     case 'suave_longo':
-      templeW = 33.4;
-      cheekW = 33.8;
-      cheekY = 115;
-      jawW = 24.8 + jw;
-      jawY = 136 + fl * 0.5;
-      chinW = 8.4 + jw * 0.35;
-      chinY = 154 + fl;
+      templeW = 36.4;
+      cheekW = 36.6;
+      cheekY = 107;
+      jawW = 27.2 + jw;
+      jawY = 127 + fl * 0.5;
+      chinW = 9.2 + jw * 0.35;
+      chinY = 143 + fl;
       break;
     case 'robusto_firme':
-      templeW = 35.8;
-      cheekW = 36.2;
-      cheekY = 113;
-      jawW = 31.8 + jw;
-      jawY = 137 + fl * 0.45;
-      chinW = 14.4 + jw * 0.5;
-      chinY = 151.5 + fl;
+      templeW = 38.8;
+      cheekW = 39.0;
+      cheekY = 105;
+      jawW = 33.8 + jw;
+      jawY = 127 + fl * 0.45;
+      chinW = 15.2 + jw * 0.5;
+      chinY = 140.5 + fl;
       break;
     case 'oval':
     default:
@@ -270,9 +270,9 @@ function buildFaceGeometry(
   const topY = AVATAR_ANCHORS.crownY + topDy;
 
   const lxT = cx - templeW + leftDx * 0.55;
-  const lyT = 88 + leftDy * 0.4;
+  const lyT = 82 + leftDy * 0.4;
   const rxT = cx + templeW + rightDx * 0.55;
-  const ryT = 88 + rightDy * 0.4;
+  const ryT = 82 + rightDy * 0.4;
 
   const lxC = cx - cheekW + leftDx;
   const lyC = cheekY + leftDy;
@@ -665,22 +665,22 @@ function getEyeSpec(style: string, side: 'left' | 'right') {
       break;
   }
 
-  // Stylize proportions into expressive, clean cartoonish eye shapes matching the cel-shaded character
+  // Stylize proportions into expressive, punchy indie/Picrew eye shapes matching busto_com_cabelo.png & olhos_sheet_1.png
   return {
     mode: 'open' as const,
     w: +(w * 1.06).toFixed(2),
-    topH: +(topH * 1.28).toFixed(2),
-    botH: +(botH * 1.24).toFixed(2),
-    innerY: +(innerY * 0.85).toFixed(2),
-    outerY: +(outerY * 0.92).toFixed(2),
-    lashThick: +(lashThick * 1.32).toFixed(2),
-    wingLen: +(wingLen * 1.08).toFixed(2),
-    wingLift: +(wingLift * 1.05).toFixed(2),
-    irisR: +(irisR * 1.2).toFixed(2),
+    topH: +(topH * 1.62).toFixed(2),
+    botH: +(botH * 1.54).toFixed(2),
+    innerY: +(innerY * 0.8).toFixed(2),
+    outerY: +(outerY * 0.9).toFixed(2),
+    lashThick: +(lashThick * 1.75).toFixed(2),
+    wingLen: +(wingLen * 0.95).toFixed(2),
+    wingLift: +(wingLift * 0.95).toFixed(2),
+    irisR: +(irisR * 1.64).toFixed(2),
     irisY: +(irisY + 0.15).toFixed(2),
-    lidDrop: +(lidDrop * 0.9).toFixed(2),
-    creaseGap: +(creaseGap * 1.05).toFixed(2),
-    lowerLash: Math.min(0.62, lowerLash * 0.88),
+    lidDrop: +(lidDrop * 0.85).toFixed(2),
+    creaseGap: +(creaseGap * 1.1).toFixed(2),
+    lowerLash: Math.min(0.26, lowerLash * 0.36),
     extraLashes,
     darkSclera,
   };
@@ -708,13 +708,28 @@ export function AvatarSvg({
   const c = normalizeAvatarConfig(resolvedRaw);
   const isBackView = activeAngle === 'costas';
   const isProfileView = activeAngle === 'perfil_dir' || activeAngle === 'perfil_esq';
+  const isThreeQuarter = activeAngle === 'tres_quartos';
   const profileDir = activeAngle === 'perfil_esq' ? -1 : 1;
-  const angleHeadXf =
-    activeAngle === 'tres_quartos'
-      ? `translate(${AVATAR_ANCHORS.cx},98) scale(0.94,1) translate(${-AVATAR_ANCHORS.cx + 6},-98)`
-      : isProfileView
-        ? `translate(${AVATAR_ANCHORS.cx},98) scale(${0.76 * profileDir},1) translate(${-AVATAR_ANCHORS.cx + 10},-98)`
-        : undefined;
+  // Genuine profile head silhouette (forehead -> brow -> cute button nose -> lips -> chin -> jaw)
+  const profileFacePath = (() => {
+    const d = profileDir;
+    const x = (offset: number) => Number((160 + d * offset).toFixed(2));
+    return [
+      `M ${x(-34)},82`,
+      `C ${x(-36)},46 ${x(-14)},34 ${x(4)},34`,
+      `C ${x(22)},34 ${x(35)},48 ${x(36)},76`,
+      `C ${x(36.5)},86 ${x(35)},92 ${x(38)},99`,
+      `C ${x(42)},106 ${x(43)},110 ${x(36.5)},112`,
+      `C ${x(35)},115 ${x(37.5)},119 ${x(35)},122`,
+      `C ${x(37)},125 ${x(35)},128 ${x(32)},130`,
+      `C ${x(33)},135 ${x(28)},138.5 ${x(18)},138.5`,
+      `C ${x(4)},138.5 ${x(-14)},133 ${x(-24)},122`,
+      `C ${x(-32)},112 ${x(-34)},98 ${x(-34)},82 Z`,
+    ].join(' ');
+  })();
+  const angleHeadXf = isThreeQuarter
+    ? `translate(${AVATAR_ANCHORS.cx},96) scale(0.95,1) translate(${-AVATAR_ANCHORS.cx + 3},-96)`
+    : undefined;
 
   const shadowScale = computeShadowScale(c.shadowIntensity);
   const isHq = shadowScale >= 1.5;
@@ -749,7 +764,7 @@ export function AvatarSvg({
     right: c.sculptOffsets?.face_right,
     chin: c.sculptOffsets?.face_chin,
   });
-  const facePath = faceGeo.fullPath;
+  const facePath = isProfileView ? profileFacePath : faceGeo.fullPath;
 
   const zoom = clamp(c.zoom ?? 1, 0.85, 1.45);
   const camY = clamp(c.offsetY ?? 0, -36, 36) * 0.62;
@@ -832,14 +847,14 @@ export function AvatarSvg({
 
   const chinBottomY =
     (c.faceShape === 'alongado'
-      ? 155
+      ? 144
       : c.faceShape === 'angular'
-        ? 152
+        ? 141
         : c.faceShape === 'redondo'
-          ? 147
+          ? 137
           : c.faceShape === 'chibi'
-            ? 145.5
-            : 150) +
+            ? 136
+            : 138) +
     faceL * 0.62;
 
   const hidden = c.hiddenParts || {};
@@ -929,7 +944,7 @@ export function AvatarSvg({
         {e === 'humano' && (
           <g>
             <path
-              d="M126.5,91 C119,88 114.5,94 115.5,104 C116.5,113.5 119.5,119.5 124,119 C126,118.5 127,115.5 127.5,112.5 Z"
+              d="M123.5,91 C115.5,88.5 111.5,95 112.8,104.5 C114,113.5 117.5,118.5 122,117.5 C124,117 124.8,114 125.2,111 Z"
               fill={skin.base}
               stroke={skin.ink}
               strokeWidth={sw}
@@ -937,12 +952,18 @@ export function AvatarSvg({
               strokeLinejoin="round"
             />
             <path
-              d="M124.2,98.5 C121.2,98 119.8,101.8 120.8,106.5"
+              d="M122.2,95 C117.8,94.5 115.6,98.8 116.8,105.5 C117.8,110.5 120.2,113 122.8,112.5 Z"
+              fill={skin.innerEar}
+              opacity="0.48"
+              stroke="none"
+            />
+            <path
+              d="M121.6,98.5 C118.4,98.2 117.2,102 118.4,106.8"
               fill="none"
               stroke={skin.ink}
-              strokeWidth={Math.max(0.95, sw * 0.55)}
+              strokeWidth={Math.max(1.0, sw * 0.56)}
               strokeLinecap="round"
-              opacity="0.45"
+              opacity="0.58"
             />
           </g>
         )}
@@ -1794,20 +1815,20 @@ export function AvatarSvg({
           {/* Matte 2-tone cel iris with crisp circular catchlights */}
           <g transform={`translate(${ixPos},${iyPos})`}>
             {/* Espresso iris outline rim */}
-            <circle cx="0" cy="0" r={irisR + 0.55} fill={isPaleBlind ? '#8d99aa' : iris.limbal} />
-            {/* Clean iris fill */}
+            <circle cx="0" cy="0" r={irisR + 0.65} fill={isPaleBlind ? '#8d99aa' : iris.limbal} />
+            {/* Rich 2-tone iris fill */}
             <circle
               cx="0"
               cy="0"
-              r={irisR - 0.35}
-              fill={isPaleBlind ? '#d2dae6' : c.renderStyle === 'anime_nitido' ? `url(#${irisGradId})` : iris.base}
+              r={irisR - 0.3}
+              fill={isPaleBlind ? '#d2dae6' : `url(#${irisGradId})`}
             />
-            {/* Lower crescent shine only when hairShine > 0.25 or anime_nitido */}
-            {!isPaleBlind && (c.renderStyle === 'anime_nitido' || (c.hairShine ?? 0) > 0.25) && (
+            {/* Lower luminous crescent reflection */}
+            {!isPaleBlind && (
               <path
-                d={`M${-irisR * 0.64},${irisR * 0.18} A${irisR * 0.7},${irisR * 0.68} 0 0 0 ${irisR * 0.64},${irisR * 0.18} Q0,${irisR * 0.56} ${-irisR * 0.64},${irisR * 0.18} Z`}
+                d={`M${-irisR * 0.64},${irisR * 0.16} A${irisR * 0.7},${irisR * 0.68} 0 0 0 ${irisR * 0.64},${irisR * 0.16} Q0,${irisR * 0.54} ${-irisR * 0.64},${irisR * 0.16} Z`}
                 fill={iris.causticCore}
-                opacity="0.58"
+                opacity="0.52"
               />
             )}
             {/* Clean cel top iris shadow band */}
@@ -1817,23 +1838,23 @@ export function AvatarSvg({
               rx={irisR * 1.05}
               ry={irisR * 0.56}
               fill={isPaleBlind ? '#7c8798' : iris.upperShadow}
-              opacity="0.58"
+              opacity="0.62"
             />
             {renderPupil()}
-            {/* Two crisp circular cartoon specular catchlights (Maddel_art signature) */}
+            {/* Two crisp circular cartoon specular catchlights (busto_com_cabelo & olhos_sheet_1 signature) */}
             <circle
-              cx={catchX * 0.85}
-              cy={catchY * 0.78}
-              r={c.pupil === 'brilho' ? 2.55 : 2.25}
+              cx={catchX * 0.8}
+              cy={catchY * 0.75}
+              r={c.pupil === 'brilho' ? 2.65 : 2.35}
               fill="#ffffff"
               opacity={isPaleBlind ? 0.7 : 1}
             />
             <circle
               cx={-catchX * 0.72}
-              cy={Math.max(1.35, -catchY * 0.82)}
-              r={c.pupil === 'brilho' ? 1.2 : 1.0}
+              cy={Math.max(1.45, -catchY * 0.8)}
+              r={c.pupil === 'brilho' ? 1.25 : 1.05}
               fill="#ffffff"
-              opacity={isPaleBlind ? 0.55 : 0.98}
+              opacity={isPaleBlind ? 0.55 : 0.96}
             />
           </g>
 
@@ -1845,13 +1866,13 @@ export function AvatarSvg({
           />
         </g>
 
-        {/* Concise lower lid line keeping the eye open and expressive */}
+        {/* Delicate lower lid hint keeping the eye bright and cute (like busto_com_cabelo.png) */}
         <path
-          d={`M${ox},${outerY + 0.2} C${-w * 0.54 * dir},${botH * 1.12} ${w * 0.56 * dir},${botH * 1.08} ${ix},${innerY}`}
+          d={`M${ox * 0.82},${outerY + 0.8} C${-w * 0.44 * dir},${botH * 1.12} ${w * 0.46 * dir},${botH * 1.08} ${ix * 0.82},${innerY + 0.4}`}
           fill="none"
           stroke={lashInk}
-          strokeWidth={Math.max(0.95, sw * 0.55)}
-          opacity={Math.max(0.58, lowerLash)}
+          strokeWidth={Math.max(0.75, sw * 0.38)}
+          opacity={Math.max(0.28, lowerLash)}
           strokeLinecap="round"
         />
 
@@ -2018,15 +2039,14 @@ export function AvatarSvg({
         )}
         {n === 'traco' && (
           <>
-            {/* Signature Maddel_art tapered vertical bridge + soft cel shadow + curved tip hook */}
-            <path d={`M${-s * 1.2},-24 L${s * 2.6},-1.8 C${s * 3.8},2.2 -1.2,4.4 -3.2,2.6 C-1.4,1.2 ${-s * 0.8},-9 ${-s * 1.2},-24 Z`} fill={shCol} opacity={shOp * 0.76} />
+            {/* Signature minimalist indie curved L-hook nose matching exemplo_proporcao_corpo.png & busto_com_cabelo.png */}
+            <path d={`M${-s * 1.2},-5.5 L${s * 3.8},1.2 C${s * 2.2},4.0 -2.4,4.0 -3.4,1.6 Z`} fill={shCol} opacity={shOp * 0.75} />
             <path
-              d={`M${s * 0.8},-23.5 C${s * 1.6},-13 ${s * 2.4},-4.5 ${s * 2.1},0.2 C${s * 1.8},2.6 ${-s * 0.8},3.6 ${-s * 2.4},2.7`}
+              d={`M${-s * 1.6},-5.5 C${-s * 2.0},-1.8 ${-s * 1.8},1.4 0.2,2.4 C2.0,3.2 3.8,2.2 4.6,0.6`}
               fill="none"
               stroke={noseInk}
-              strokeWidth={lineSw * 1.18}
+              strokeWidth={lineSw * 1.38}
             />
-            <path d={`M${s * 1.1},-15 C${s * 1.9},-8 ${s * 2.6},-2.2 ${s * 2.1},0.6`} fill="none" stroke={noseInk} strokeWidth={lineSw * 0.55} opacity="0.65" />
           </>
         )}
         {n === 'sombra' && (
@@ -2321,7 +2341,7 @@ export function AvatarSvg({
           d={`M${lx},${ly} Q${lx * 0.35},${midY + 0.5} 0,${midY + 0.9} Q${rx * 0.35},${midY + 0.5} ${rx},${ry}`}
           fill="none"
           stroke={hasTintedLips ? lipLine : skin.ink}
-          strokeWidth={Math.max(1.15, sw * 0.82)}
+          strokeWidth={Math.max(1.65, sw * 0.92)}
           strokeLinecap="round"
         />
       </g>
@@ -3121,24 +3141,31 @@ export function AvatarSvg({
             <g id="rig-head" data-rig-bone="head" data-pivot-x="160" data-pivot-y="129" data-sculpt-head="true" transform={fullHeadTransform}>
               {/* Independent Left & Right Side Ears, extra hybrid ears & earrings */}
               <g transform={scEars}>
-                {!hidden.ears && (
+                {!hidden.ears && !isProfileView && (
                   <g data-export-part="ears">
                     <g transform={scEarLeft}>
                       {renderSideEars('left')}
                       {renderContourHit(
                         'ear_left',
-                        'M125.5,94 C118.5,92 114.5,101 116.5,110 C118.5,117 123.5,119 127.5,116',
+                        'M122.5,92 C115.5,90 111.5,99 113.5,108 C115.5,115 120.5,117 124.5,114',
                         11
                       )}
                     </g>
-                    <g transform={scEarRight}>
-                      {renderSideEars('right')}
-                      {renderContourHit(
-                        'ear_right',
-                        'M194.5,94 C201.5,92 205.5,101 203.5,110 C201.5,117 196.5,119 192.5,116',
-                        11
-                      )}
-                    </g>
+                    {!isThreeQuarter && (
+                      <g transform={scEarRight}>
+                        {renderSideEars('right')}
+                        {renderContourHit(
+                          'ear_right',
+                          'M197.5,92 C204.5,90 208.5,99 206.5,108 C204.5,115 199.5,117 195.5,114',
+                          11
+                        )}
+                      </g>
+                    )}
+                    {isThreeQuarter && (
+                      <g transform={`translate(-3,0) ${scEarRight || ''}`} opacity="0.92">
+                        {renderSideEars('right')}
+                      </g>
+                    )}
                   </g>
                 )}
                 {!hidden.hybrid_ears && (
@@ -3166,6 +3193,15 @@ export function AvatarSvg({
                       strokeLinejoin="round"
                     />
                     {!isBackView && renderFaceShading()}
+                    {/* In profile view, draw ONE side ear seated over the jawline */}
+                    {isProfileView && !hidden.ears && (
+                      <g
+                        data-export-part="ears"
+                        transform={`translate(${cx - profileDir * 10},104) scale(${profileDir * 0.92},0.96) translate(-120,-104)`}
+                      >
+                        {renderSideEars('left')}
+                      </g>
+                    )}
                   </g>
                 )}
                 {!isBackView && !hidden.age_detail && (
@@ -3205,55 +3241,97 @@ export function AvatarSvg({
 
               {/* Independent Left & Right Eyes */}
               {!isBackView && !hidden.eyes && (
-                <g id="rig-expression" data-rig-bone="expression" data-pivot-x="160" data-pivot-y="108" data-export-part="eyes" transform={scEyes}>
+                <g
+                  id="rig-expression"
+                  data-rig-bone="expression"
+                  data-pivot-x="160"
+                  data-pivot-y="108"
+                  data-export-part="eyes"
+                  transform={[scEyes, isThreeQuarter ? 'translate(6,0)' : ''].filter(Boolean).join(' ') || undefined}
+                >
                   <g transform={xfEyes}>
-                    <g transform={scEyeLeft}>
-                      {renderEye('left')}
-                      {(() => {
-                        const rx = 10.5 * eyeScale;
-                        const ry = 5.5 * eyeScale;
-                        const dL = `M${eyeLx - rx},${eyeY} Q${eyeLx},${eyeY - ry * 1.4} ${eyeLx + rx},${eyeY} Q${eyeLx},${eyeY + ry} ${eyeLx - rx},${eyeY} Z`;
-                        return renderContourHit('eye_left', dL, 9);
-                      })()}
-                    </g>
-                    <g transform={scEyeRight}>
-                      {renderEye('right')}
-                      {(() => {
-                        const rx = 10.5 * eyeScale;
-                        const ry = 5.5 * eyeScale;
-                        const dR = `M${eyeRx - rx},${eyeY} Q${eyeRx},${eyeY - ry * 1.4} ${eyeRx + rx},${eyeY} Q${eyeRx},${eyeY + ry} ${eyeRx - rx},${eyeY} Z`;
-                        return renderContourHit('eye_right', dR, 9);
-                      })()}
-                    </g>
+                    {isProfileView ? (
+                      <g
+                        transform={`translate(${cx + profileDir * 22},${eyeY}) scale(${0.66 * profileDir},0.98) translate(${-eyeRx},${-eyeY})`}
+                      >
+                        {renderEye('right')}
+                      </g>
+                    ) : (
+                      <>
+                        <g transform={scEyeLeft}>
+                          {renderEye('left')}
+                          {(() => {
+                            const rx = 10.5 * eyeScale;
+                            const ry = 5.5 * eyeScale;
+                            const dL = `M${eyeLx - rx},${eyeY} Q${eyeLx},${eyeY - ry * 1.4} ${eyeLx + rx},${eyeY} Q${eyeLx},${eyeY + ry} ${eyeLx - rx},${eyeY} Z`;
+                            return renderContourHit('eye_left', dL, 9);
+                          })()}
+                        </g>
+                        <g
+                          transform={
+                            [
+                              isThreeQuarter ? `translate(${eyeRx},${eyeY}) scale(0.86,1) translate(${-eyeRx},${-eyeY})` : '',
+                              scEyeRight || '',
+                            ]
+                              .filter(Boolean)
+                              .join(' ') || undefined
+                          }
+                        >
+                          {renderEye('right')}
+                          {(() => {
+                            const rx = 10.5 * eyeScale;
+                            const ry = 5.5 * eyeScale;
+                            const dR = `M${eyeRx - rx},${eyeY} Q${eyeRx},${eyeY - ry * 1.4} ${eyeRx + rx},${eyeY} Q${eyeRx},${eyeY + ry} ${eyeRx - rx},${eyeY} Z`;
+                            return renderContourHit('eye_right', dR, 9);
+                          })()}
+                        </g>
+                      </>
+                    )}
                   </g>
                 </g>
               )}
 
               {/* Independent Left & Right Eyebrows */}
               {!isBackView && !hidden.eyebrows && (
-                <g data-export-part="eyebrows" transform={scBrows}>
-                  <g transform={scBrowLeft}>
-                    {renderEyebrows('left')}
-                    {(() => {
-                      const bw = 11 * browScale;
-                      const dBL = `M${eyeLx - bw},${browY + 1} Q${eyeLx},${browY - 3.5} ${eyeLx + bw * 0.9},${browY + 0.5}`;
-                      return renderContourHit('brow_left', dBL, 9);
-                    })()}
-                  </g>
-                  <g transform={scBrowRight}>
-                    {renderEyebrows('right')}
-                    {(() => {
-                      const bw = 11 * browScale;
-                      const dBR = `M${eyeRx - bw * 0.9},${browY + 0.5} Q${eyeRx},${browY - 3.5} ${eyeRx + bw},${browY + 1}`;
-                      return renderContourHit('brow_right', dBR, 9);
-                    })()}
-                  </g>
+                <g
+                  data-export-part="eyebrows"
+                  transform={[scBrows, isThreeQuarter ? 'translate(6,0)' : ''].filter(Boolean).join(' ') || undefined}
+                >
+                  {isProfileView ? (
+                    <g
+                      transform={`translate(${cx + profileDir * 23},${browY}) scale(${0.62 * profileDir},1) translate(${-eyeRx},${-browY})`}
+                    >
+                      {renderEyebrows('right')}
+                    </g>
+                  ) : (
+                    <>
+                      <g transform={scBrowLeft}>
+                        {renderEyebrows('left')}
+                        {(() => {
+                          const bw = 11 * browScale;
+                          const dBL = `M${eyeLx - bw},${browY + 1} Q${eyeLx},${browY - 3.5} ${eyeLx + bw * 0.9},${browY + 0.5}`;
+                          return renderContourHit('brow_left', dBL, 9);
+                        })()}
+                      </g>
+                      <g transform={scBrowRight}>
+                        {renderEyebrows('right')}
+                        {(() => {
+                          const bw = 11 * browScale;
+                          const dBR = `M${eyeRx - bw * 0.9},${browY + 0.5} Q${eyeRx},${browY - 3.5} ${eyeRx + bw},${browY + 1}`;
+                          return renderContourHit('brow_right', dBR, 9);
+                        })()}
+                      </g>
+                    </>
+                  )}
                 </g>
               )}
 
-              {/* 3D-plane nose */}
-              {!isBackView && !hidden.nose && (
-                <g data-export-part="nose" transform={scNose}>
+              {/* 3D-plane nose (omitted in side profile where head contour defines the nose bridge/tip) */}
+              {!isBackView && !isProfileView && !hidden.nose && (
+                <g
+                  data-export-part="nose"
+                  transform={[scNose, isThreeQuarter ? 'translate(7,0)' : ''].filter(Boolean).join(' ') || undefined}
+                >
                   {renderNose()}
                   {(() => {
                     const nh = 9 * noseScale;
@@ -3273,17 +3351,34 @@ export function AvatarSvg({
 
               {/* Sculpted lips, mouth & combinable hybrid fangs */}
               {!isBackView && (
-              <g data-export-part="mouth" transform={scMouth}>
-                <g transform={xfMouth}>
-                  {!hidden.mouth && renderMouth()}
-                  {!hidden.hybrid_fangs && renderHybridFangs(c, mouthY, mouthScale * 0.58, mouthTilt, lipLine)}
+                <g
+                  data-export-part="mouth"
+                  transform={[scMouth, isThreeQuarter ? 'translate(6,0)' : ''].filter(Boolean).join(' ') || undefined}
+                >
+                  {isProfileView ? (
+                    !hidden.mouth && (
+                      <path
+                        d={`M${cx + profileDir * 33},${mouthY - 0.5} Q${cx + profileDir * 27},${mouthY + 1.4} ${cx + profileDir * 22},${mouthY - 0.8}`}
+                        fill="none"
+                        stroke={skin.ink}
+                        strokeWidth={Math.max(1.5, sw * 0.82)}
+                        strokeLinecap="round"
+                      />
+                    )
+                  ) : (
+                    <>
+                      <g transform={xfMouth}>
+                        {!hidden.mouth && renderMouth()}
+                        {!hidden.hybrid_fangs && renderHybridFangs(c, mouthY, mouthScale * 0.58, mouthTilt, lipLine)}
+                      </g>
+                      {!hidden.mouth && (() => {
+                        const mw = 11.5 * mouthScale;
+                        const dMouth = `M${cx - mw},${mouthY} Q${cx},${mouthY + 4.2 * mouthScale} ${cx + mw},${mouthY} Q${cx},${mouthY - 2.6 * mouthScale} ${cx - mw},${mouthY}`;
+                        return renderContourHit('mouth', dMouth, 10);
+                      })()}
+                    </>
+                  )}
                 </g>
-                {!hidden.mouth && (() => {
-                  const mw = 11.5 * mouthScale;
-                  const dMouth = `M${cx - mw},${mouthY} Q${cx},${mouthY + 4.2 * mouthScale} ${cx + mw},${mouthY} Q${cx},${mouthY - 2.6 * mouthScale} ${cx - mw},${mouthY}`;
-                  return renderContourHit('mouth', dMouth, 10);
-                })()}
-              </g>
               )}
 
               {/* Face-framing side hair (Layer 2: Mechas Laterais) */}
@@ -3310,7 +3405,23 @@ export function AvatarSvg({
 
               {/* Front hair & crown shine (Layer 3: Franja) */}
               {!isBackView && !hidden.hair_front && (
-                <g id="rig-hair-front" data-rig-bone="hair_front" data-pivot-x="160" data-pivot-y="82" data-export-part="hair_front" transform={scHair}>
+                <g
+                  id="rig-hair-front"
+                  data-rig-bone="hair_front"
+                  data-pivot-x="160"
+                  data-pivot-y="82"
+                  data-export-part="hair_front"
+                  transform={
+                    [
+                      scHair || '',
+                      isProfileView
+                        ? `translate(${cx - profileDir * 9},80) scale(0.84,0.92) translate(${-cx},-80)`
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ') || undefined
+                  }
+                >
                   <g transform={xfHair}>
                     <g transform={scHairFront}>
                       <g transform={xfHairFront} {...hairLayerInteractiveProps('hair_front', c.hairFront !== 'nenhum')}>
