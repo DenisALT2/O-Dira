@@ -4,11 +4,11 @@ import type {
   VaultNote,
   WorldBibleEntry,
   WorldLocation,
-} from '../types/vault';
+} from '../core/types/vault';
 import {
   buildRoleplayApiPayload,
   compileCharacterSystemPrompt,
-} from '../utils/characterChatLogic';
+} from '../shared/utils/characterChatLogic';
 
 export interface SendCharacterChatTurnParams {
   character: VaultNote;

@@ -3,25 +3,25 @@ import type {
   CalendarSection,
   CalendarWorkspaceData,
   StudySubTab,
-} from '../../types/vault';
+} from '../../core/types/vault';
 
 const CalendarHomeView = lazy(() =>
-  import('../../components/calendar/CalendarHomeView').then((m) => ({
+  import('./modes/inicio/CalendarHomeView').then((m) => ({
     default: m.CalendarHomeView,
   }))
 );
 const SamsungCalendarView = lazy(() =>
-  import('../../components/calendar/SamsungCalendarView').then((m) => ({
+  import('./modes/agenda/SamsungCalendarView').then((m) => ({
     default: m.SamsungCalendarView,
   }))
 );
 const CalendarTodosView = lazy(() =>
-  import('../../components/calendar/CalendarTodosView').then((m) => ({
+  import('./modes/tarefas/CalendarTodosView').then((m) => ({
     default: m.CalendarTodosView,
   }))
 );
 const StudiesHubView = lazy(() =>
-  import('../../components/calendar/StudiesHubView').then((m) => ({
+  import('./modes/estudos/StudiesHubView').then((m) => ({
     default: m.StudiesHubView,
   }))
 );

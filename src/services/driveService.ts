@@ -14,9 +14,9 @@
  * downloaded binary assets cached in IndexedDB.
  */
 
-import type { VaultDatabase } from '../types/vault';
-import { getBlob, saveBlob } from '../store/blobDb';
-import { deepSanitizeVault } from '../utils/assetUrlSanitizer';
+import type { VaultDatabase } from '../core/types/vault';
+import { getBlob, saveBlob } from '../core/store/blobDb';
+import { deepSanitizeVault } from '../shared/utils/assetUrlSanitizer';
 import {
   clearDriveAccessToken,
   connectGoogleDriveWithCodeClient,

@@ -6,7 +6,7 @@ import {
   deriveMaterialRamp,
   deriveSkinRamp,
   parseHex,
-} from '../utils/avatarColors.ts';
+} from '../shared/utils/avatarColors.ts';
 import {
   AVATAR_EARS,
   AVATAR_HAIR_AHOGE,
@@ -24,7 +24,7 @@ import {
   createDefaultAvatarConfig,
   normalizeAvatarConfig,
   randomizeAvatarConfig,
-} from '../utils/avatarCatalog.ts';
+} from '../shared/utils/avatarCatalog.ts';
 
 test('deriveColoredLineArt produces darker chromatic non-black ink derived from base surface', () => {
   const skinInk = deriveColoredLineArt('#F2C9A8');

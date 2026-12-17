@@ -15,8 +15,8 @@ import {
   where,
   type Timestamp,
 } from 'firebase/firestore';
-import type { ArtModuleId, CasualGameId } from '../types/vault';
-import { deepSanitizeVault } from '../utils/assetUrlSanitizer';
+import type { ArtModuleId, CasualGameId } from '../core/types/vault';
+import { deepSanitizeVault } from '../shared/utils/assetUrlSanitizer';
 import {
   db,
   FIRESTORE_QUOTA_WARNING,

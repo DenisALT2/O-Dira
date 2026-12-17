@@ -18,11 +18,10 @@ import type {
   VaultNote,
   WorldBibleEntry,
   WorldMap,
-} from '../../types/vault';
-import { computeBookProgress } from '../../utils/craftLogic';
-import { useCustomization } from '../../components/CustomizationProvider';
-import { ReorderableItem } from '../../components/common/Reorderable';
-import { ModuleFormatConverterButton } from '../../components/common/ModuleFormatConverter';
+} from '../../core/types/vault';
+import { computeBookProgress } from '../../shared/utils/craftLogic';
+import { useCustomization } from '../../core/contexts/CustomizationProvider';
+import { ModuleFormatConverterButton } from '../../shared/components/ModuleFormatConverter';
 import { playUiSound } from '../../services/uiSoundService';
 
 interface LiteraryHomeViewProps {
@@ -423,16 +422,9 @@ export function LiteraryHomeView({
         {/* Grade visual das ferramentas literárias */}
         <section className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-2.5 sm:gap-3.5">
           {orderedToolItems.map((item) => (
-            <ReorderableItem
-              key={item.id}
-              groupKey="literary_home_cards"
-              itemId={item.id}
-              orderedIds={orderedIds}
-              label={item.label}
-              className="h-full"
-            >
+            <div key={item.id} className="h-full">
               {item.node}
-            </ReorderableItem>
+            </div>
           ))}
         </section>
 

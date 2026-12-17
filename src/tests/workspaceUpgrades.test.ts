@@ -9,13 +9,17 @@ import {
   replaceFileExtension,
   resolveEffectiveDisplayName,
   toWebpFilename,
-} from '../utils/mediaConvert';
+} from '../shared/utils/mediaConvert';
 import {
   createQuickNoteItem,
   mergeDefaultOrder,
   moveItemByStep,
   sortAndFilterQuickNotes,
-} from '../utils/reorderLogic';
+} from '../shared/utils/reorderLogic';
+import { createEmptyVault, DEFAULT_SETTINGS } from '../core/data/settingsDefaults';
+import { createDefaultStudioData } from '../shared/utils/craftLogic';
+import { normalizeLoadedVault } from '../services/storageService';
+import type { VaultDatabase } from '../core/types/vault';
 
 describe('Custom Display Name & Greeting helpers', () => {
   it('prefers customDisplayName over Google account name and email', () => {
@@ -124,5 +128,67 @@ describe('Drag-and-drop / Reorder mode & Quick Notes helpers', () => {
       visualOnly.map((n) => n.id),
       ['q1']
     );
+  });
+
+  it('migrates legacy cinematico universes and preserves studioData on vault load', () => {
+    const baseVault = createEmptyVault(DEFAULT_SETTINGS);
+    const legacyStudio = createDefaultStudioData();
+    legacyStudio.projects[0].name = 'Meu Filme Legado';
+
+    const rawVault = {
+      ...baseVault,
+      schemaVersion: 5,
+      universes: [
+        {
+          id: 'u_cin',
+          name: 'Curta',
+          kind: 'cinematico',
+          modules: ['base', 'cinematico'],
+          createdAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      studioData: { u_cin: legacyStudio },
+      quickNotes: [
+        {
+          id: 'qn_1',
+          universeId: 'u_cin',
+          text: 'Cena 1',
+          moduleTag: 'cinematico',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      crossLinks: [
+        {
+          id: 'cl_1',
+          fromModule: 'cinematico',
+          fromId: 'proj_1',
+          fromLabel: 'Projeto',
+          toModule: 'musico',
+          toId: 'trk_1',
+          toLabel: 'Trilha',
+          createdAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      settings: {
+        ...DEFAULT_SETTINGS,
+        elementOrder: {
+          cinematic_home_modes: ['video', 'sound'],
+          cinematic_home_projects: ['proj_1'],
+          visual_home_cards: ['galeria', 'video'],
+        },
+      },
+    } as unknown as VaultDatabase;
+
+    const migrated = normalizeLoadedVault(rawVault);
+    assert.equal(migrated.schemaVersion, 6);
+    assert.equal(migrated.universes[0].kind, 'arte');
+    assert.deepEqual(migrated.universes[0].modules, ['base', 'visual', 'musico']);
+    assert.equal(migrated.studioData?.u_cin.projects[0].name, 'Meu Filme Legado');
+    assert.equal(migrated.quickNotes?.[0].moduleTag, 'visual');
+    assert.equal(migrated.crossLinks?.[0].fromModule, 'visual');
+    assert.equal(migrated.settings?.elementOrder?.cinematic_home_modes, undefined);
+    assert.equal(migrated.settings?.elementOrder?.cinematic_home_projects, undefined);
+    assert.deepEqual(migrated.settings?.elementOrder?.visual_home_cards, ['galeria', 'video']);
   });
 });

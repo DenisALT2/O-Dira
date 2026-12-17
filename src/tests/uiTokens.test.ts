@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeContrastColor } from '../data/settingsDefaults';
-import { computeSliderPercent, stepSliderValue } from '../utils/uiHelpers';
+import { computeContrastColor } from '../core/data/settingsDefaults';
+import { computeSliderPercent, stepSliderValue } from '../shared/utils/uiHelpers';
 
 test('computeContrastColor returns readable foreground for dark and light accents', () => {
   assert.equal(computeContrastColor('#3B82F6'), '#FFFFFF');

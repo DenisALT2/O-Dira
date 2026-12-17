@@ -5,7 +5,7 @@ import {
   sanitizeRichHtml,
   sanitizeSvg,
   STORY_EXPORT_CSP_META,
-} from '../utils/xssSanitizer';
+} from '../shared/utils/xssSanitizer';
 import {
   chunkBinaryPayload,
   createSignalingExpireAt,
@@ -13,20 +13,20 @@ import {
   P2P_BINARY_CHUNK_SIZE,
   reassembleBinaryChunks,
 } from '../services/p2pSessionService';
-import { shouldTriggerShortcut } from '../contexts/ShortcutManagerContext';
+import { shouldTriggerShortcut } from '../core/contexts/ShortcutManagerContext';
 import {
   computeFsrsIntervalDays,
   computeFsrsRetrievability,
   createNewFsrsCard,
   reviewFsrsCard,
   reviewSm2Card,
-} from '../utils/fsrsEngine';
+} from '../shared/utils/fsrsEngine';
 import {
   AI_MODEL_CASCADE,
   applyCharacterChatTokenBudget,
   GEMMA_TPM_CEILING,
   runWithModelCascade,
-} from '../utils/tokenBudget';
+} from '../shared/utils/tokenBudget';
 
 describe('P1: XSS Sanitization (SVG, contentEditable HTML, Story Engine Export)', () => {
   it('strips foreignObject, script, animate, set and inline event handlers from SVG', () => {

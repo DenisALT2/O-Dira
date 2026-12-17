@@ -4,33 +4,37 @@
 
 import type {
   ArkanyamonWorkspaceData,
+  ArtModuleId,
   CalendarWorkspaceData,
   CasualWorkspaceData,
+  CrossModuleLink,
   GalleryWorkspaceData,
   LibraryWorkspaceData,
   MusicWorkspaceData,
+  QuickNoteItem,
   StudioWorkspaceData,
+  Universe,
   VaultDatabase,
   VisualWorkspaceData,
-} from '../types/vault';
-import { createEmptyVault, mergeSettings } from '../data/settingsDefaults';
-import { normalizeCalendarData } from '../utils/calendarLogic';
+} from '../core/types/vault';
+import { createEmptyVault, mergeSettings } from '../core/data/settingsDefaults';
+import { normalizeCalendarData } from '../shared/utils/calendarLogic';
 import {
   createDefaultStudioData,
   normalizeLibraryData,
   normalizeStudioData,
-} from '../utils/craftLogic';
+} from '../shared/utils/craftLogic';
 import {
   normalizeArkanyamonData,
   normalizeCasualData,
   normalizeGalleryData,
   normalizeMusicData,
   normalizeVisualData,
-} from '../utils/workspaceExtrasLogic';
-import { pruneOrphanBlobs } from '../store/blobDb';
-import { triggerFileDownload } from '../store/vaultDb';
-import { todayIsoDate } from '../utils/vaultLogic';
-import { deepSanitizeVault, sanitizeAssetUrl } from '../utils/assetUrlSanitizer';
+} from '../shared/utils/workspaceExtrasLogic';
+import { pruneOrphanBlobs } from '../core/store/blobDb';
+import { triggerFileDownload } from '../core/store/vaultDb';
+import { todayIsoDate } from '../shared/utils/vaultLogic';
+import { deepSanitizeVault, sanitizeAssetUrl } from '../shared/utils/assetUrlSanitizer';
 
 export {
   clearLocalVaultStorage,
@@ -56,7 +60,7 @@ export {
   triggerFileDownload,
   type StorageEstimateInfo,
   type VaultSaveResult,
-} from '../store/vaultDb';
+} from '../core/store/vaultDb';
 
 export {
   deleteBlob,
@@ -64,7 +68,7 @@ export {
   pruneOrphanBlobs,
   saveBlob,
   selectLruEvictions,
-} from '../store/blobDb';
+} from '../core/store/blobDb';
 
 export {
   checkLocalFolderPermission,
@@ -83,7 +87,7 @@ export {
   writeVaultToLocalFolder,
   writeVaultToOpfs,
   type LocalFolderStatus,
-} from '../store/localFolderDb';
+} from '../core/store/localFolderDb';
 
 export {
   BLOCKED_ASSET_URL_EVENT,
@@ -92,7 +96,7 @@ export {
   isBlockedLocalFileUrl,
   LOCAL_FILE_URL_WARNING,
   sanitizeAssetUrl,
-} from '../utils/assetUrlSanitizer';
+} from '../shared/utils/assetUrlSanitizer';
 
 export function createWorkspaceStudioData(
   defaultTab: 'inicio' | 'photo' | 'film' | 'sound' | 'vector' = 'inicio'
@@ -106,9 +110,42 @@ export function createWorkspaceStudioData(
   };
 }
 
+export function migrateLegacyModuleId(id: string): ArtModuleId {
+  return id === 'cinematico' ? 'visual' : (id as ArtModuleId);
+}
+
+function migrateLegacyUniverse(u: Universe): Universe {
+  const rawKind = String(u.kind || '');
+  const nextKind = rawKind === 'cinematico' ? 'arte' : u.kind;
+  let nextModules = u.modules;
+
+  if (Array.isArray(u.modules)) {
+    const out: ArtModuleId[] = [];
+    for (const mod of u.modules as string[]) {
+      if (mod === 'cinematico') {
+        if (!out.includes('visual')) out.push('visual');
+        if (!out.includes('musico')) out.push('musico');
+      } else {
+        const cast = mod as ArtModuleId;
+        if (!out.includes(cast)) out.push(cast);
+      }
+    }
+    nextModules = out;
+  } else if (rawKind === 'cinematico') {
+    nextModules = ['base', 'visual', 'musico'];
+  }
+
+  return {
+    ...u,
+    kind: nextKind,
+    ...(nextModules ? { modules: nextModules } : {}),
+  };
+}
+
 export function normalizeLoadedVault(rawInput: VaultDatabase): VaultDatabase {
   const raw = deepSanitizeVault(rawInput);
-  const universes = Array.isArray(raw.universes) ? raw.universes : [];
+  const rawUniverses = Array.isArray(raw.universes) ? raw.universes : [];
+  const universes = rawUniverses.map(migrateLegacyUniverse);
   const nextVisual: Record<string, VisualWorkspaceData> = {};
   const nextMusic: Record<string, MusicWorkspaceData> = {};
   const nextCasual: Record<string, CasualWorkspaceData> = {};
@@ -120,16 +157,45 @@ export function normalizeLoadedVault(rawInput: VaultDatabase): VaultDatabase {
 
   for (const u of universes) {
     nextVisual[u.id] = normalizeVisualData(raw.visualData?.[u.id]);
+    if (nextVisual[u.id].moodboards?.length) {
+      nextVisual[u.id] = {
+        ...nextVisual[u.id],
+        moodboards: nextVisual[u.id].moodboards.map((mb) => ({
+          ...mb,
+          cards: mb.cards.map((c) =>
+            String(c.linkedModule || '') === 'cinematico'
+              ? { ...c, linkedModule: 'visual' }
+              : c
+          ),
+        })),
+      };
+    }
     nextMusic[u.id] = normalizeMusicData(raw.musicData?.[u.id]);
     nextCasual[u.id] = normalizeCasualData(raw.casualData?.[u.id]);
     nextCalendar[u.id] = normalizeCalendarData(raw.calendarData?.[u.id]);
     nextLibrary[u.id] = normalizeLibraryData(raw.libraryData?.[u.id]);
     nextStudio[u.id] = normalizeStudioData(raw.studioData?.[u.id]);
     nextGallery[u.id] = normalizeGalleryData(raw.galleryData?.[u.id]);
+    if (nextGallery[u.id].items?.length) {
+      nextGallery[u.id] = {
+        ...nextGallery[u.id],
+        items: nextGallery[u.id].items.map((item) =>
+          String(item.linkedModule || '') === 'cinematico'
+            ? { ...item, linkedModule: 'visual' }
+            : item
+        ),
+      };
+    }
     nextArk[u.id] = normalizeArkanyamonData(raw.arkanyamonData?.[u.id]);
   }
 
   const nextSettings = mergeSettings(raw.settings);
+  if (nextSettings.elementOrder) {
+    const cleanedOrder = { ...nextSettings.elementOrder };
+    delete cleanedOrder.cinematic_home_modes;
+    delete cleanedOrder.cinematic_home_projects;
+    nextSettings.elementOrder = cleanedOrder;
+  }
   if (nextSettings.background?.imageUrl) {
     nextSettings.background = {
       ...nextSettings.background,
@@ -150,7 +216,7 @@ export function normalizeLoadedVault(rawInput: VaultDatabase): VaultDatabase {
     ...createEmptyVault(nextSettings),
     ...raw,
     version: 4,
-    schemaVersion: Math.max(5, Number(raw.schemaVersion) || 0),
+    schemaVersion: Math.max(6, Number(raw.schemaVersion) || 0),
     activeUniverseId:
       raw.activeUniverseId && universes.some((u) => u.id === raw.activeUniverseId)
         ? raw.activeUniverseId
@@ -190,8 +256,20 @@ export function normalizeLoadedVault(rawInput: VaultDatabase): VaultDatabase {
     whiteboards: Array.isArray(raw.whiteboards) ? raw.whiteboards : [],
     standaloneTasks: Array.isArray(raw.standaloneTasks) ? raw.standaloneTasks : [],
     inboxItems: Array.isArray(raw.inboxItems) ? raw.inboxItems : [],
-    quickNotes: Array.isArray(raw.quickNotes) ? raw.quickNotes : [],
-    crossLinks: Array.isArray(raw.crossLinks) ? raw.crossLinks : [],
+    quickNotes: Array.isArray(raw.quickNotes)
+      ? raw.quickNotes.map((qn: QuickNoteItem) =>
+          String(qn.moduleTag || '') === 'cinematico'
+            ? { ...qn, moduleTag: 'visual' }
+            : qn
+        )
+      : [],
+    crossLinks: Array.isArray(raw.crossLinks)
+      ? raw.crossLinks.map((cl: CrossModuleLink) => ({
+          ...cl,
+          fromModule: migrateLegacyModuleId(String(cl.fromModule)),
+          toModule: migrateLegacyModuleId(String(cl.toModule)),
+        }))
+      : [],
     visualData: nextVisual,
     musicData: nextMusic,
     casualData: nextCasual,

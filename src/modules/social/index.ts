@@ -1,4 +1,4 @@
-export { GlobalChatView } from '../../components/chat/GlobalChatView';
+export { GlobalChatView } from '../../space/chat/GlobalChatView';
 export {
   P2pSessionRoom,
   createP2pRoomCode,

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { CharacterChatModelId } from '../types/vault';
+import type { CharacterChatModelId } from '../core/types/vault';
 
 export type AiModelId = CharacterChatModelId;
 

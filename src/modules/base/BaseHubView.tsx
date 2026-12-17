@@ -13,7 +13,6 @@ import type {
   MusicSubTool,
   MusicWorkspaceData,
   QuickNoteItem,
-  StudioWorkspaceData,
   TimelineEvent,
   Universe,
   VaultNote,
@@ -21,9 +20,9 @@ import type {
   VisualWorkspaceData,
   WorldBibleEntry,
   WorldMap,
-} from '../../types/vault';
-import { ART_MODULES, getModuleAccentCss } from '../../data/workspaceFormats';
-import { AccessibleTooltip } from '../../components/ui';
+} from '../../core/types/vault';
+import { ART_MODULES, getModuleAccentCss } from '../../core/registry/workspaceFormats';
+import { AccessibleTooltip } from '../../shared/ui';
 
 export interface BaseHubViewProps {
   universe: Universe;
@@ -43,7 +42,6 @@ export interface BaseHubViewProps {
   galleryData: GalleryWorkspaceData;
   libraryData: LibraryWorkspaceData;
   musicData: MusicWorkspaceData;
-  studioData: StudioWorkspaceData;
   calendarData: CalendarWorkspaceData;
   casualData: CasualWorkspaceData;
   activeCasualGame: CasualGameId;

@@ -894,10 +894,6 @@ html.odira-reduced-motion .odira-solid-blooms {
 .odira-mod-card[data-mod="musico"][data-selected="true"] .odira-mod-icon {
   animation: odira-icon-bounce-note 1.45s ease-in-out infinite;
 }
-.odira-mod-card[data-mod="cinematico"]:hover .odira-mod-icon,
-.odira-mod-card[data-mod="cinematico"][data-selected="true"] .odira-mod-icon {
-  animation: odira-icon-pulse-soft 1.75s ease-in-out infinite;
-}
 .odira-mod-card[data-mod="casual"]:hover .odira-mod-icon,
 .odira-mod-card[data-mod="casual"][data-selected="true"] .odira-mod-icon {
   animation: odira-icon-tilt 1.35s ease-in-out infinite;
@@ -1136,7 +1132,7 @@ html.odira-reduced-motion *::after {
 /* ==========================================================================
    Official Per-Module Accent Color Schemes (dark + light, respects iridescent)
    Visual: #EF4444 | Literário: #F59E0B | Músico: #34D399
-   Cinemático: #F472B6 | Casual: #A78BFA | Pontual: #38BDF8
+   Casual: #A78BFA | Pontual: #38BDF8
    ========================================================================== */
 :root:not([data-cg-iridescent-accent="1"]) [data-odira-module="visual"] {
   --cg-accent: #EF4444;
@@ -1186,23 +1182,6 @@ html.odira-reduced-motion *::after {
   --cg-accent-soft: rgba(5, 150, 105, 0.12);
   --cg-accent-text: #047857;
   --accent-primary: #059669;
-  --accent-contrast: #FFFFFF;
-}
-
-:root:not([data-cg-iridescent-accent="1"]) [data-odira-module="cinematico"] {
-  --cg-accent: #F472B6;
-  --cg-accent-hover: #EC4899;
-  --cg-accent-soft: rgba(244, 114, 182, 0.14);
-  --cg-accent-text: #F9A8D4;
-  --accent-primary: #F472B6;
-  --accent-contrast: #09090B;
-}
-:root:not(.dark):not([data-cg-iridescent-accent="1"]) [data-odira-module="cinematico"] {
-  --cg-accent: #DB2777;
-  --cg-accent-hover: #BE185D;
-  --cg-accent-soft: rgba(219, 39, 119, 0.12);
-  --cg-accent-text: #BE185D;
-  --accent-primary: #DB2777;
   --accent-contrast: #FFFFFF;
 }
 

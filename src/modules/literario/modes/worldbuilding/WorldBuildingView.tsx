@@ -1,0 +1,305 @@
+import { useState } from 'react';
+import { BookOpen, Clock, Languages, Map as MapIcon, MapPin, Users } from 'lucide-react';
+import type {
+  AppSettings,
+  CharacterAvatar,
+  ConlangDictionary,
+  CrossModuleLink,
+  GalleryMediaItem,
+  MoodBoard,
+  Scene3DData,
+  TimelineEra,
+  TimelineEvent,
+  Universe,
+  VaultNote,
+  WorldBibleEntry,
+  WorldBuildingSubTab,
+  WorldLocation,
+  WorldMap,
+} from '../../../../core/types/vault';
+import { generateId } from '../../../../shared/utils/vaultLogic';
+import { TimelineView } from './tabs/TimelineView';
+import { MapView } from './tabs/MapView';
+import { LocationsView } from './tabs/LocationsView';
+import { WorldBibleView } from './tabs/WorldBibleView';
+import { ConlangDictionaryView } from './tabs/ConlangDictionaryView';
+import { CharactersView } from './tabs/CharactersView';
+import { DEFAULT_SETTINGS } from '../../../../core/data/settingsDefaults';
+
+interface WorldBuildingViewProps {
+  activeSubTab: WorldBuildingSubTab;
+  onChangeSubTab: (tab: WorldBuildingSubTab) => void;
+  universe: Universe;
+  notes: VaultNote[];
+  avatars: CharacterAvatar[];
+  events: TimelineEvent[];
+  maps: WorldMap[];
+  locations: WorldLocation[];
+  bibleEntries: WorldBibleEntry[];
+  conlangDictionaries: ConlangDictionary[];
+  galleryItems: GalleryMediaItem[];
+  moodboards: MoodBoard[];
+  scenes3d: Scene3DData[];
+  crossLinks: CrossModuleLink[];
+  darkMode: boolean;
+  settings?: AppSettings;
+  onSaveEvent: (ev: TimelineEvent) => void;
+  onDeleteEvent: (id: string) => void;
+  onUpdateEras: (eras: TimelineEra[]) => void;
+  onSelectNote: (noteId: string) => void;
+  onCreateCharacterNote: (created: VaultNote) => void;
+  onUpdateNote: (id: string, patch: Partial<VaultNote>) => void;
+  onDeleteNote: (id: string) => void;
+  onSaveAvatar: (avatar: CharacterAvatar, isNew: boolean) => void;
+  onDeleteAvatar: (id: string) => void;
+  onApplyAvatarToNote: (noteId: string, previewDataUrl: string, avatarId?: string) => void;
+  onCreateLinkedNote: (title: string, initialBody?: string) => string;
+  onCreateMap: (map: WorldMap) => void;
+  onUpdateMap: (mapId: string, updater: (map: WorldMap) => WorldMap) => void;
+  onDeleteMap: (mapId: string) => void;
+  onCreateLocation: (loc: WorldLocation) => void;
+  onUpdateLocation: (id: string, patch: Partial<WorldLocation>) => void;
+  onDeleteLocation: (id: string) => void;
+  onSaveBibleEntry: (entry: WorldBibleEntry) => void;
+  onDeleteBibleEntry: (id: string) => void;
+  onSaveConlangDict: (dict: ConlangDictionary) => void;
+  onDeleteConlangDict: (id: string) => void;
+  onNotify?: (msg: string) => void;
+}
+
+const SUBTABS: Array<{
+  id: WorldBuildingSubTab;
+  label: string;
+  accent: string;
+  icon: typeof Clock;
+}> = [
+  { id: 'biblia', label: 'Bíblia', accent: '#F59E0B', icon: BookOpen },
+  { id: 'personagens', label: 'Personagens', accent: '#F59E0B', icon: Users },
+  { id: 'dicionario', label: 'Dicionário', accent: '#FBBF24', icon: Languages },
+  { id: 'mapas', label: 'Mapas', accent: '#D97706', icon: MapIcon },
+  { id: 'locais', label: 'Locais', accent: '#F59E0B', icon: MapPin },
+  { id: 'cronologia', label: 'Cronologia', accent: '#FBBF24', icon: Clock },
+];
+
+export function WorldBuildingView({
+  activeSubTab,
+  onChangeSubTab,
+  universe,
+  notes,
+  avatars,
+  events,
+  maps,
+  locations,
+  bibleEntries,
+  conlangDictionaries,
+  galleryItems,
+  moodboards,
+  scenes3d,
+  crossLinks,
+  darkMode,
+  settings,
+  onSaveEvent,
+  onDeleteEvent,
+  onUpdateEras,
+  onSelectNote,
+  onCreateCharacterNote,
+  onUpdateNote,
+  onDeleteNote,
+  onSaveAvatar,
+  onDeleteAvatar,
+  onApplyAvatarToNote,
+  onCreateLinkedNote,
+  onCreateMap,
+  onUpdateMap,
+  onDeleteMap,
+  onCreateLocation,
+  onUpdateLocation,
+  onDeleteLocation,
+  onSaveBibleEntry,
+  onDeleteBibleEntry,
+  onSaveConlangDict,
+  onDeleteConlangDict,
+  onNotify,
+}: WorldBuildingViewProps) {
+  const [focusedBibleId, setFocusedBibleId] = useState<string | null>(null);
+  const [focusedLocationId, setFocusedLocationId] = useState<string | null>(null);
+  const characterCount = notes.filter((n) => n.type === 'personagem').length;
+
+  const handleOpenLocationOrBible = (kind: 'location' | 'bible', id: string) => {
+    if (kind === 'location') {
+      setFocusedLocationId(id);
+      onChangeSubTab('locais');
+    } else {
+      setFocusedBibleId(id);
+      onChangeSubTab('biblia');
+    }
+  };
+
+  return (
+    <div className="flex flex-col h-full min-h-0 bg-transparent">
+      <div className="px-3 sm:px-4 py-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+        {SUBTABS.map(({ id, label, accent, icon: Icon }) => {
+          const active = activeSubTab === id;
+          const count =
+            id === 'biblia'
+              ? bibleEntries.length
+              : id === 'personagens'
+              ? characterCount
+              : id === 'dicionario'
+              ? conlangDictionaries.reduce((acc, d) => acc + d.entries.length, 0)
+              : id === 'cronologia'
+              ? events.length
+              : id === 'mapas'
+              ? maps.length
+              : locations.length;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => onChangeSubTab(id)}
+              style={
+                active
+                  ? {
+                      backgroundColor: `${accent}18`,
+                      borderColor: `${accent}50`,
+                      color: accent,
+                    }
+                  : undefined
+              }
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                active
+                  ? ''
+                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] border-transparent'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" style={{ color: active ? accent : undefined }} />
+              <span>{label}</span>
+              {count > 0 && (
+                <span className="font-mono text-[10px] opacity-70 tabular-nums">{count}</span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-hidden">
+        {activeSubTab === 'biblia' && (
+          <WorldBibleView
+            universeId={universe.id}
+            entries={bibleEntries}
+            notes={notes}
+            locations={locations}
+            selectedEntryId={focusedBibleId}
+            onSelectEntryId={setFocusedBibleId}
+            onSaveEntry={onSaveBibleEntry}
+            onDeleteEntry={onDeleteBibleEntry}
+            onNotify={onNotify}
+          />
+        )}
+
+        {activeSubTab === 'personagens' && (
+          <CharactersView
+            universeId={universe.id}
+            notes={notes}
+            avatars={avatars}
+            locations={locations}
+            bibleEntries={bibleEntries}
+            galleryItems={galleryItems}
+            moodboards={moodboards}
+            scenes3d={scenes3d}
+            crossLinks={crossLinks}
+            onSelectNote={onSelectNote}
+            onCreateCharacter={() => {
+              const now = new Date().toISOString();
+              const created: VaultNote = {
+                id: generateId('note'),
+                universeId: universe.id,
+                title: `Personagem ${characterCount + 1}`,
+                aliases: [],
+                type: 'personagem',
+                supertags: [],
+                summary: '',
+                editorMode: 'documento',
+                blocks: [{ id: generateId('b'), type: 'paragraph', content: '', indent: 0 }],
+                properties: {
+                  status: 'rascunho',
+                  mundoNome: universe.name,
+                  importancia: 3,
+                  custom: {},
+                },
+                snapshots: [],
+                createdAt: now,
+                updatedAt: now,
+              };
+              onCreateCharacterNote(created);
+              return created;
+            }}
+            onUpdateNote={onUpdateNote}
+            onDeleteNote={onDeleteNote}
+            onSaveAvatar={onSaveAvatar}
+            onDeleteAvatar={onDeleteAvatar}
+            onApplyAvatarToNote={onApplyAvatarToNote}
+            onSaveBibleEntry={onSaveBibleEntry}
+            onNotify={(msg) => onNotify?.(msg)}
+          />
+        )}
+
+        {activeSubTab === 'dicionario' && (
+          <ConlangDictionaryView
+            universeId={universe.id}
+            dictionaries={conlangDictionaries}
+            onSaveDictionary={onSaveConlangDict}
+            onDeleteDictionary={onDeleteConlangDict}
+            onNotify={onNotify}
+          />
+        )}
+
+        {activeSubTab === 'cronologia' && (
+          <TimelineView
+            universeId={universe.id}
+            eras={universe.eras}
+            events={events}
+            notes={notes}
+            settings={settings}
+            onSaveEvent={onSaveEvent}
+            onDeleteEvent={onDeleteEvent}
+            onUpdateEras={onUpdateEras}
+            onSelectNote={onSelectNote}
+          />
+        )}
+
+        {activeSubTab === 'mapas' && (
+          <MapView
+            universeId={universe.id}
+            maps={maps}
+            notes={notes}
+            locations={locations}
+            bibleEntries={bibleEntries}
+            galleryItems={galleryItems}
+            darkMode={darkMode}
+            settings={settings ?? DEFAULT_SETTINGS}
+            onCreateMap={onCreateMap}
+            onUpdateMap={onUpdateMap}
+            onDeleteMap={onDeleteMap}
+            onSelectNote={onSelectNote}
+            onCreateLinkedNote={onCreateLinkedNote}
+            onOpenLocationOrBible={handleOpenLocationOrBible}
+          />
+        )}
+
+        {activeSubTab === 'locais' && (
+          <LocationsView
+            universeId={universe.id}
+            locations={locations}
+            maps={maps}
+            selectedLocationId={focusedLocationId}
+            onSelectLocationId={setFocusedLocationId}
+            onCreateLocation={onCreateLocation}
+            onUpdateLocation={onUpdateLocation}
+            onDeleteLocation={onDeleteLocation}
+          />
+        )}
+      </div>
+    </div>
+  );
+}

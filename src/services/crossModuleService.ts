@@ -1,5 +1,5 @@
 // Cross-module integration engine connecting Visual, Literário, Músico,
-// Cinemático, Casual, and Pontual assets, wiki-links, and Obsidian-style backlinks.
+// Casual, and Pontual assets, wiki-links, and Obsidian-style backlinks.
 
 import type {
   ArtModuleId,
@@ -14,8 +14,8 @@ import type {
   VaultNote,
   WorldBibleEntry,
   WorldLocation,
-} from '../types/vault';
-import { generateId } from '../utils/vaultLogic';
+} from '../core/types/vault';
+import { generateId } from '../shared/utils/vaultLogic';
 
 export interface CrossModuleAssetRef {
   id: string;
@@ -120,9 +120,9 @@ export function buildCrossModuleAssetList(params: {
     list.push({
       id: proj.id,
       label: proj.name,
-      module: 'cinematico',
+      module: 'visual',
       kind: 'film',
-      subtitle: `FilmCraft (${proj.aspect})`,
+      subtitle: `Vídeo (${proj.aspect})`,
     });
   }
 

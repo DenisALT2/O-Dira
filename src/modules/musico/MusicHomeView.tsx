@@ -6,14 +6,14 @@ import {
   Pause,
   Play,
   Radio,
+  SlidersHorizontal,
   Volume2,
 } from 'lucide-react';
-import type { MusicAlbum, MusicSubTool, MusicWorkspaceData } from '../../types/vault';
+import type { MusicAlbum, MusicSubTool, MusicWorkspaceData } from '../../core/types/vault';
 import { playUiSound } from '../../services/uiSoundService';
-import { useCustomization } from '../../components/CustomizationProvider';
-import { ReorderableItem } from '../../components/common/Reorderable';
-import { ModuleFormatConverterButton } from '../../components/common/ModuleFormatConverter';
-import { AccessibleTooltip } from '../../components/ui';
+import { useCustomization } from '../../core/contexts/CustomizationProvider';
+import { ModuleFormatConverterButton } from '../../shared/components/ModuleFormatConverter';
+import { AccessibleTooltip } from '../../shared/ui';
 
 interface MusicHomeViewProps {
   data: MusicWorkspaceData;
@@ -83,6 +83,48 @@ export function MusicHomeView({
                 </div>
                 <div className="hidden sm:block text-[11px] text-[var(--cg-ink-muted)] truncate">
                   DAW, Piano-Roll e Bateria
+                </div>
+              </div>
+            </div>
+          </button>
+        </AccessibleTooltip>
+      ),
+    },
+    {
+      id: 'audio',
+      label: 'Áudio & Equalização',
+      node: (
+        <AccessibleTooltip
+          content="Abrir editor de áudio com waveform, cortes, fade, equalização 3 bandas e exportação WAV"
+          side="bottom"
+        >
+          <button
+            type="button"
+            onClick={() => jump('audio')}
+            aria-label="Abrir Áudio e Equalização"
+            className="odira-surface-card odira-card-interactive group w-full h-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#34D399]/60 overflow-hidden text-left transition-all cursor-pointer flex flex-col"
+          >
+            <div className="hidden sm:flex h-32 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-4 items-center justify-center">
+              <div className="flex items-end justify-center gap-1.5 h-16 w-full px-3">
+                {[28, 62, 86, 44, 96, 70, 38, 84, 56, 92, 48, 72].map((pct, idx) => (
+                  <span
+                    key={idx}
+                    className="flex-1 rounded-full bg-[#34D399]/65 group-hover:bg-[#34D399] transition-all"
+                    style={{ height: `${pct}%` }}
+                  />
+                ))}
+              </div>
+            </div>
+            <div className="p-3 sm:p-3.5 flex items-center gap-2 sm:gap-2.5">
+              <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#34D399]/15 text-[#34D399] flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105">
+                <SlidersHorizontal className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#34D399] transition-colors truncate">
+                  Áudio &amp; Equalização
+                </div>
+                <div className="hidden sm:block text-[11px] text-[var(--cg-ink-muted)] truncate">
+                  Cortes, EQ 3 bandas e WAV
                 </div>
               </div>
             </div>
@@ -203,7 +245,6 @@ export function MusicHomeView({
   const orderedMusicCards = customization
     ? customization.orderItems('music_home_cards', musicCards, (c) => c.id)
     : musicCards;
-  const orderedIds = orderedMusicCards.map((c) => c.id);
 
   return (
     <div className="max-w-6xl mx-auto w-full px-1 py-1 sm:py-2 space-y-5 sm:space-y-7 odira-view-enter">
@@ -263,19 +304,12 @@ export function MusicHomeView({
         </div>
       </header>
 
-      {/* 3 cards visuais principais (Estúdio, Vitrola & Vinis, Banco & Pastas SFX) */}
-      <section className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3.5">
+      {/* 4 cards visuais principais */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
         {orderedMusicCards.map((card) => (
-          <ReorderableItem
-            key={card.id}
-            groupKey="music_home_cards"
-            itemId={card.id}
-            orderedIds={orderedIds}
-            label={card.label}
-            className="h-full"
-          >
+          <div key={card.id} className="h-full">
             {card.node}
-          </ReorderableItem>
+          </div>
         ))}
       </section>
 

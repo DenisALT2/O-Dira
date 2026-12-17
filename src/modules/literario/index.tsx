@@ -20,26 +20,26 @@ import type {
   WorldBuildingSubTab,
   WorldLocation,
   WorldMap,
-} from '../../types/vault';
-import { generateId } from '../../utils/vaultLogic';
+} from '../../core/types/vault';
+import { generateId } from '../../shared/utils/vaultLogic';
 import { LiteraryHomeView } from './LiteraryHomeView';
 
 const LibraryView = lazy(() =>
-  import('../../components/library/LibraryView').then((m) => ({ default: m.LibraryView }))
+  import('./modes/biblioteca/LibraryView').then((m) => ({ default: m.LibraryView }))
 );
 const DocumentsView = lazy(() =>
-  import('../../components/universe/DocumentsView').then((m) => ({ default: m.DocumentsView }))
+  import('./modes/documentos/DocumentsView').then((m) => ({ default: m.DocumentsView }))
 );
 const WorldBuildingView = lazy(() =>
-  import('../../components/universe/WorldBuildingView').then((m) => ({
+  import('./modes/worldbuilding/WorldBuildingView').then((m) => ({
     default: m.WorldBuildingView,
   }))
 );
 const MoodBoardView = lazy(() =>
-  import('../../components/visual/MoodBoardView').then((m) => ({ default: m.MoodBoardView }))
+  import('../visual/modes/moodboard/MoodBoardView').then((m) => ({ default: m.MoodBoardView }))
 );
 const QuickNotesView = lazy(() =>
-  import('../../components/universe/QuickNotesView').then((m) => ({ default: m.QuickNotesView }))
+  import('./modes/notas-rapidas/QuickNotesView').then((m) => ({ default: m.QuickNotesView }))
 );
 
 export interface LiteraryModuleViewProps {

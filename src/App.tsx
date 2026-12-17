@@ -1,30 +1,30 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Cloud, Menu } from 'lucide-react';
-import { CustomizationProvider } from './components/CustomizationProvider';
-import { ContextMenuProvider } from './components/ContextMenu';
-import { Sidebar } from './components/Sidebar';
-import { MobileHeaderModeBar } from './components/MobileHeaderModeBar';
-import { getModuleAccentCss, getUniverseModules } from './data/workspaceFormats';
-import type { ArtModuleId } from './types/vault';
+import { CustomizationProvider } from './core/contexts/CustomizationProvider';
+import { ContextMenuProvider } from './shared/ui/ContextMenu';
+import { Sidebar } from './shared/layout/Sidebar';
+import { MobileHeaderModeBar } from './shared/layout/MobileHeaderModeBar';
+import { getModuleAccentCss, getUniverseModules } from './core/registry/workspaceFormats';
+import type { ArtModuleId } from './core/types/vault';
 import {
   closeModuleWindow,
   openModuleWindow,
   resolveInitialOpenModules,
-} from './utils/sidebarWindowsLogic';
-import { EmptyUniverseView } from './components/EmptyUniverseView';
-import { DriveVaultStatusCard, FirebaseCloudPanel } from './components/FirebaseCloudPanel';
-import { CommandPalette } from './components/CommandPalette';
-import { CrossSpaceAssetModal } from './components/CrossSpaceAssetModal';
-import { NewNoteModal, NewUniverseModal, QuickCaptureModal } from './components/QuickModals';
-import { ModuleErrorBoundary } from './components/ModuleErrorBoundary';
-import { ConfirmDialog } from './components/ConfirmDialog';
-import { DriveConflictModal } from './components/DriveConflictModal';
-import { ThematicBackground } from './components/ThematicBackground';
-import { AnimatedBackgroundLayer } from './components/AnimatedBackgroundLayer';
-import { CursorAmbientGlow, useCursorGlowTracker } from './components/CursorAmbientGlow';
-import { GlobalAudioProvider, GlobalMiniPlayer } from './contexts/GlobalAudioContext';
-import { useVaultApp } from './hooks/useVaultApp';
-import { DEFAULT_SETTINGS, mergeSettings } from './data/settingsDefaults';
+} from './shared/utils/sidebarWindowsLogic';
+import { EmptyUniverseView } from './space/EmptyUniverseView';
+import { DriveVaultStatusCard, FirebaseCloudPanel } from './shared/components/FirebaseCloudPanel';
+import { CommandPalette } from './shared/components/CommandPalette';
+import { CrossSpaceAssetModal } from './shared/components/CrossSpaceAssetModal';
+import { NewNoteModal, NewUniverseModal, QuickCaptureModal } from './shared/components/QuickModals';
+import { ModuleErrorBoundary } from './shared/components/ModuleErrorBoundary';
+import { ConfirmDialog } from './shared/ui/ConfirmDialog';
+import { DriveConflictModal } from './shared/components/DriveConflictModal';
+import { ThematicBackground } from './shared/components/ThematicBackground';
+import { AnimatedBackgroundLayer } from './shared/components/AnimatedBackgroundLayer';
+import { CursorAmbientGlow, useCursorGlowTracker } from './shared/components/CursorAmbientGlow';
+import { GlobalAudioProvider, GlobalMiniPlayer } from './core/contexts/GlobalAudioContext';
+import { useVaultApp } from './core/hooks/useVaultApp';
+import { DEFAULT_SETTINGS, mergeSettings } from './core/data/settingsDefaults';
 import {
   isUiSoundEnabled,
   playUiSound,
@@ -41,14 +41,13 @@ const BaseHubView = lazy(() => import('./modules/base/BaseHubView'));
 const VisualModuleView = lazy(() => import('./modules/visual'));
 const LiteraryModuleView = lazy(() => import('./modules/literario'));
 const MusicModuleView = lazy(() => import('./modules/musico'));
-const CinematicModuleView = lazy(() => import('./modules/cinematico'));
 const CasualModuleView = lazy(() => import('./modules/casual'));
 const PontualModuleView = lazy(() => import('./modules/pontual'));
 const GlobalChatView = lazy(() =>
-  import('./components/chat/GlobalChatView').then((m) => ({ default: m.GlobalChatView }))
+  import('./space/chat/GlobalChatView').then((m) => ({ default: m.GlobalChatView }))
 );
 const SettingsView = lazy(() =>
-  import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
+  import('./space/SettingsView').then((m) => ({ default: m.SettingsView }))
 );
 
 function ODirãLoadingFallback() {
@@ -297,20 +296,6 @@ function ODirãShell() {
               app.setMusicTool(tool);
             }}
             musicData={app.activeMusicData}
-            studioData={app.activeStudioData}
-            onSelectCinematicTab={(tab) => {
-              setShowBaseHub(false);
-              app.handleUpdateStudio((prev) => {
-                const targetId = prev.activeProjectId || prev.projects[0]?.id;
-                if (!targetId) return prev;
-                return {
-                  ...prev,
-                  projects: prev.projects.map((p) =>
-                    p.id === targetId ? { ...p, activeTab: tab } : p
-                  ),
-                };
-              });
-            }}
             galleryData={app.activeGalleryData}
             activeCasualGame={app.activeCasualGame}
             casualShowHub={app.casualShowHub}
@@ -370,20 +355,6 @@ function ODirãShell() {
                   onSelectMusicTool={(tool) => {
                     setShowBaseHub(false);
                     app.setMusicTool(tool);
-                  }}
-                  studioData={app.activeStudioData}
-                  onSelectCinematicTab={(tab) => {
-                    setShowBaseHub(false);
-                    app.handleUpdateStudio((prev) => {
-                      const targetId = prev.activeProjectId || prev.projects[0]?.id;
-                      if (!targetId) return prev;
-                      return {
-                        ...prev,
-                        projects: prev.projects.map((p) =>
-                          p.id === targetId ? { ...p, activeTab: tab } : p
-                        ),
-                      };
-                    });
                   }}
                   activeCasualGame={app.activeCasualGame}
                   casualShowHub={app.casualShowHub}
@@ -589,7 +560,6 @@ function ODirãShell() {
                           galleryData={app.activeGalleryData}
                           libraryData={app.activeLibraryData}
                           musicData={app.activeMusicData}
-                          studioData={app.activeStudioData}
                           calendarData={app.activeCalendarData}
                           casualData={app.activeCasualData}
                           activeCasualGame={app.activeCasualGame}
@@ -657,10 +627,12 @@ function ODirãShell() {
                           universeId={app.activeUniverse.id}
                           visualData={app.activeVisualData}
                           galleryData={app.activeGalleryData}
+                          studioData={app.activeStudioData}
                           avatars={app.spaceAvatars}
                           characterNotes={app.spaceNotes.filter((n) => n.type === 'personagem')}
                           onUpdateVisual={app.handleUpdateVisual}
                           onUpdateGallery={app.handleUpdateGallery}
+                          onUpdateStudio={app.handleUpdateStudio}
                           onSaveAvatar={app.handleSaveAvatar}
                           onDeleteAvatar={app.handleDeleteAvatar}
                           onApplyToCharacterNote={app.handleApplyAvatarToNote}
@@ -744,20 +716,13 @@ function ODirãShell() {
                       {app.activeArtModule === 'musico' && (
                         <MusicModuleView
                           data={app.activeMusicData}
+                          studioData={app.activeStudioData}
                           activeTool={app.musicTool}
                           onChangeTool={app.setMusicTool}
                           onUpdateData={app.handleUpdateMusic}
+                          onUpdateStudio={app.handleUpdateStudio}
                           onNotify={app.showNotice}
                           onMajorChange={app.markMajorChange}
-                        />
-                      )}
-
-                      {app.activeArtModule === 'cinematico' && (
-                        <CinematicModuleView
-                          data={app.activeStudioData}
-                          onUpdateData={app.handleUpdateStudio}
-                          onNotify={app.showNotice}
-                          onRequestGoogleSignIn={app.handleFirebaseSignIn}
                         />
                       )}
 
