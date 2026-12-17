@@ -720,6 +720,12 @@ export interface Scene3DModelInstance {
   joints?: Record<string, [number, number, number]>; // Euler XYZ radians for neck, spine, shoulders, elbows, wrists, hips, knees, ankles
   leftFingers?: MannequinFingerCurl;
   rightFingers?: MannequinFingerCurl;
+  garmentTop?: 'nenhum' | 'camiseta' | 'jaqueta' | 'capa';
+  garmentBottom?: 'nenhum' | 'calca' | 'saia' | 'vestido';
+  garmentColor?: string;
+  garmentSecondaryColor?: string;
+  expression?: 'neutro' | 'feliz' | 'serio' | 'surpreso' | 'triste' | 'raiva';
+  clothPhysics?: boolean;
   usdzPreset?: 'procedural';
   externalFormat?: 'obj' | 'gltf' | 'glb';
   externalBlobId?: string;
@@ -1401,6 +1407,18 @@ export interface ConlangDictionary {
 
 // --- Character Avatar Studio (Picrew + Gacha Life 2 — 666+ opções) ---
 
+export type CharacterViewAngle =
+  | 'frente'
+  | 'tres_quartos'
+  | 'perfil_dir'
+  | 'perfil_esq'
+  | 'costas';
+
+export type CharacterAvatarBaseConfig = Omit<
+  CharacterAvatarConfig,
+  'activeAngle' | 'angleOverrides'
+>;
+
 export interface CharacterAvatarConfig {
   pose: string;
   bodyScale: number;
@@ -1544,6 +1562,35 @@ export interface CharacterAvatarConfig {
     { dx?: number; dy?: number; sx?: number; sy?: number; rot?: number }
   >;
   hiddenParts?: Record<string, boolean>;
+  // 360° view & unidirectional inheritance
+  activeAngle?: CharacterViewAngle;
+  angleOverrides?: Partial<
+    Record<
+      Exclude<CharacterViewAngle, 'frente'>,
+      Partial<Omit<CharacterAvatarConfig, 'activeAngle' | 'angleOverrides'>>
+    >
+  >;
+  // Full anatomy customization
+  torsoShape?: string;
+  torsoWidth?: number;
+  pelvisShape?: string;
+  hipWidth?: number;
+  legLength?: number;
+  legThickness?: number;
+  footStyle?: string;
+  handSize?: number;
+  // Full-body outfits, details & hybrid tail
+  outerwear?: string;
+  outerwearColor?: string;
+  bottomOutfit?: string;
+  bottomColor?: string;
+  bottomAccent?: string;
+  footwear?: string;
+  footwearColor?: string;
+  legDetail?: string;
+  legDetailColor?: string;
+  hybridTail?: string;
+  hybridTailColor?: string;
 }
 
 export interface CharacterAvatar {

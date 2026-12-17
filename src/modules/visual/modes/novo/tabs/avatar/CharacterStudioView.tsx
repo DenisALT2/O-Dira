@@ -37,6 +37,7 @@ import {
 import type {
   CharacterAvatar,
   CharacterAvatarConfig,
+  CharacterViewAngle,
   VaultNote,
 } from '../../../../../../core/types/vault';
 import {
@@ -44,6 +45,7 @@ import {
   AVATAR_BACKDROPS,
   AVATAR_BACK_ACCESSORIES,
   AVATAR_BODY_TYPES,
+  AVATAR_BOTTOM_OUTFITS,
   AVATAR_COLLARS,
   AVATAR_EARRINGS,
   AVATAR_EARS,
@@ -54,6 +56,7 @@ import {
   AVATAR_FACE_DETAILS,
   AVATAR_FACE_MARKS,
   AVATAR_FACIAL_HAIR,
+  AVATAR_FOOT_STYLES,
   AVATAR_FRAMES,
   AVATAR_GLASSES,
   AVATAR_HAIR_AHOGE,
@@ -66,14 +69,19 @@ import {
   AVATAR_HYBRID_FANGS,
   AVATAR_HYBRID_HORNS,
   AVATAR_HYBRID_MARKS,
+  AVATAR_HYBRID_TAILS,
   AVATAR_HYBRID_WINGS,
+  AVATAR_LEG_DETAILS,
   AVATAR_LIGHT_DIRS,
   AVATAR_MAKEUP,
   AVATAR_MOUTHS,
   AVATAR_NECKLACES,
   AVATAR_NOSES,
   AVATAR_OUTFITS,
+  AVATAR_OUTERWEAR,
+  AVATAR_PELVIS_SHAPES,
   AVATAR_PUPILS,
+  AVATAR_TORSO_SHAPES,
   countTotalAvatarOptions,
   createDefaultAvatarConfig,
   EXPRESSION_PRESETS,
@@ -114,6 +122,17 @@ import { generateId } from '../../../../../../shared/utils/vaultLogic';
 import { triggerFileDownload } from '../../../../../../core/store/vaultDb';
 import { AccessibleTooltip, ChromaticTrianglePicker } from '../../../../../../shared/ui';
 import { AvatarSvg } from './AvatarSvg';
+import { AvatarCameraStage } from './AvatarCameraStage';
+import {
+  patchAvatarForAngle,
+  resetAngleOverrides,
+  resolveAvatarForAngle,
+} from '../../../../../../shared/utils/avatarAngleEngine';
+import {
+  buildAvatarRigManifest,
+  renderAvatarSvgToPngBlob,
+  serializeRig2dSvg,
+} from '../../../../../../shared/utils/avatarRigBridge';
 import { MobileCompactToggleButton } from '../../../../shared/MobileCompactToggleButton';
 import { downloadImageAsWebp, svgElementToWebpBlob } from '../../../../../../shared/utils/mediaConvert';
 
@@ -127,6 +146,13 @@ interface CharacterStudioViewProps {
   onSaveAvatar: (avatar: CharacterAvatar, isNew: boolean) => void;
   onDeleteAvatar: (id: string) => void;
   onApplyToCharacterNote: (noteId: string, previewDataUrl: string, avatarId?: string) => void;
+  onSendToStudio?: (payload: {
+    target: 'pixel_anim' | 'vector' | 'video';
+    name: string;
+    svgText: string;
+    pngBlob?: Blob;
+    rigJson: string;
+  }) => void;
   onCloseStudio?: () => void;
   onNotify: (msg: string) => void;
 }
@@ -397,6 +423,7 @@ export function CharacterStudioView({
   onSaveAvatar,
   onDeleteAvatar,
   onApplyToCharacterNote,
+  onSendToStudio,
   onCloseStudio,
   onNotify,
 }: CharacterStudioViewProps) {
@@ -419,6 +446,9 @@ export function CharacterStudioView({
   const [history, setHistory] = useState<CharacterAvatarConfig[]>([initialCfg]);
   const [histIdx, setHistIdx] = useState(0);
   const [tab, setTab] = useState<StudioTab>('corpo');
+  const [activeAngle, setActiveAngle] = useState<CharacterViewAngle>('frente');
+  const [corpoSubTab, setCorpoSubTab] = useState<'estrutura' | 'anatomia'>('estrutura');
+  const [accSubTab, setAccSubTab] = useState<'superior' | 'inferior' | 'acessorios'>('superior');
   const [hairEditorSubTab, setHairEditorSubTab] = useState<HairEditorSubTab>('hair_front');
   const [hairTypeFilter, setHairTypeFilter] = useState<HairTypeCategory | 'todos'>('todos');
   const [hairLengthFilter, setHairLengthFilter] = useState<HairLengthCategory | 'todos'>('todos');
@@ -473,8 +503,60 @@ export function CharacterStudioView({
     [histIdx, history]
   );
 
+  const resolvedConfig = useMemo(
+    () => resolveAvatarForAngle(config, activeAngle),
+    [config, activeAngle]
+  );
+
   const patch = (partial: Partial<CharacterAvatarConfig>) => {
-    commitConfig({ ...config, ...partial });
+    commitConfig(patchAvatarForAngle(config, activeAngle, partial));
+  };
+
+  const handleResetAngle = (angle: CharacterViewAngle) => {
+    commitConfig(resetAngleOverrides(config, angle));
+    onNotify('Ângulo restaurado para herdar 100% da visão frontal.');
+  };
+
+  const handleSendToStudio = async (target: 'pixel_anim' | 'vector' | 'video' | 'rig_json') => {
+    const svgEl = svgRef.current;
+    if (!svgEl) {
+      onNotify('Renderize o personagem antes de enviar.');
+      return;
+    }
+    const svgText = serializeRig2dSvg(svgEl);
+    const manifest = buildAvatarRigManifest(name, resolvedConfig);
+    const rigJson = JSON.stringify(manifest, null, 2);
+
+    if (target === 'rig_json') {
+      const slug = sanitizePartSlug(name || 'personagem');
+      triggerFileDownload(`${slug}-rig2d.svg`, svgText, 'image/svg+xml;charset=utf-8');
+      triggerFileDownload(`${slug}-rig2d.json`, rigJson, 'application/json;charset=utf-8');
+      onNotify('Rig 2D (SVG com ossos/pivôs + manifesto JSON) baixado!');
+      return;
+    }
+
+    if (!onSendToStudio) {
+      onNotify('Estúdio de destino indisponível nesta tela.');
+      return;
+    }
+
+    let pngBlob: Blob | undefined;
+    if (target === 'pixel_anim' || target === 'video') {
+      try {
+        pngBlob = await renderAvatarSvgToPngBlob(svgEl);
+      } catch {
+        onNotify('Não foi possível rasterizar o personagem em PNG.');
+        return;
+      }
+    }
+
+    onSendToStudio({
+      target,
+      name: name || 'Personagem',
+      svgText,
+      pngBlob,
+      rigJson,
+    });
   };
 
   const isPartHidden = (partKey: string) => Boolean(config.hiddenParts?.[partKey]);
@@ -1262,12 +1344,17 @@ export function CharacterStudioView({
                 : undefined
             }
           >
-            <AvatarSvg
+            <AvatarCameraStage
               svgRef={svgRef}
               config={config}
               name={name}
-              transparent={transparentExport}
-              className="w-full h-full block select-none"
+              activeAngle={activeAngle}
+              onChangeAngle={(ang) => {
+                setActiveAngle(ang);
+                setConfig((prev) => ({ ...prev, activeAngle: ang }));
+              }}
+              onResetAngleOverrides={handleResetAngle}
+              onSendToStudio={handleSendToStudio}
               sculptInteractive={{
                 enabled: true,
                 toolMode: sculptTool,
@@ -1530,6 +1617,107 @@ export function CharacterStudioView({
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
           {tab === 'corpo' && (
             <>
+              <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-border)]">
+                {[
+                  { id: 'estrutura' as const, label: 'Estrutura & Pele' },
+                  { id: 'anatomia' as const, label: 'Torso, Pernas & Mãos' },
+                ].map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => setCorpoSubTab(sub.id)}
+                    className={`flex-1 py-1.5 px-2.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+                      corpoSubTab === sub.id
+                        ? 'bg-[#EF4444] text-white'
+                        : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                    }`}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+              {corpoSubTab === 'anatomia' ? (
+                <div className="space-y-4">
+                  <OptionSection
+                    title="Formato do Torso"
+                    options={AVATAR_TORSO_SHAPES}
+                    value={resolvedConfig.torsoShape || 'padrao'}
+                    onChange={(v) => patch({ torsoShape: v })}
+                    columns={3}
+                  />
+                  <OptionSection
+                    title="Formato da Pélvis"
+                    options={AVATAR_PELVIS_SHAPES}
+                    value={resolvedConfig.pelvisShape || 'padrao'}
+                    onChange={(v) => patch({ pelvisShape: v })}
+                    columns={4}
+                  />
+                  <section className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <SliderField
+                      label="Largura do Torso"
+                      value={resolvedConfig.torsoWidth ?? 1}
+                      min={0.82}
+                      max={1.22}
+                      step={0.02}
+                      format={(v) => `${Math.round(v * 100)}%`}
+                      onChange={(v) => patch({ torsoWidth: v })}
+                    />
+                    <SliderField
+                      label="Largura do Quadril"
+                      value={resolvedConfig.hipWidth ?? 1}
+                      min={0.82}
+                      max={1.25}
+                      step={0.02}
+                      format={(v) => `${Math.round(v * 100)}%`}
+                      onChange={(v) => patch({ hipWidth: v })}
+                    />
+                    <SliderField
+                      label="Comprimento dos Braços"
+                      value={resolvedConfig.armLength ?? 1}
+                      min={0.85}
+                      max={1.16}
+                      step={0.02}
+                      format={(v) => `${Math.round(v * 100)}%`}
+                      onChange={(v) => patch({ armLength: v })}
+                    />
+                    <SliderField
+                      label="Tamanho das Mãos"
+                      value={resolvedConfig.handSize ?? 1}
+                      min={0.8}
+                      max={1.24}
+                      step={0.02}
+                      format={(v) => `${Math.round(v * 100)}%`}
+                      onChange={(v) => patch({ handSize: v })}
+                    />
+                    <SliderField
+                      label="Comprimento das Pernas"
+                      value={resolvedConfig.legLength ?? 1}
+                      min={0.85}
+                      max={1.16}
+                      step={0.02}
+                      format={(v) => `${Math.round(v * 100)}%`}
+                      onChange={(v) => patch({ legLength: v })}
+                    />
+                    <SliderField
+                      label="Espessura das Pernas"
+                      value={resolvedConfig.legThickness ?? 1}
+                      min={0.8}
+                      max={1.25}
+                      step={0.02}
+                      format={(v) => `${Math.round(v * 100)}%`}
+                      onChange={(v) => patch({ legThickness: v })}
+                    />
+                  </section>
+                  <OptionSection
+                    title="Estilo dos Pés"
+                    options={AVATAR_FOOT_STYLES}
+                    value={resolvedConfig.footStyle || 'tenis'}
+                    onChange={(v) => patch({ footStyle: v, footwear: v })}
+                    columns={3}
+                  />
+                </div>
+              ) : (
+                <>
               <section className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <SliderField
                   label="Espessura da linha"
@@ -1571,6 +1759,8 @@ export function CharacterStudioView({
                 isHidden={isPartHidden('ears')}
                 onToggleHidden={() => toggleHidePart('ears')}
               />
+              </>
+              )}
 
               <section data-testid="char-section-skin" className="space-y-2">
                 <div className="flex items-center justify-between">
@@ -2088,6 +2278,22 @@ export function CharacterStudioView({
                 isHidden={isPartHidden('hybrid_fangs')}
                 onToggleHidden={() => toggleHidePart('hybrid_fangs')}
               />
+              <OptionSection
+                title="Caudas Híbridas"
+                options={AVATAR_HYBRID_TAILS}
+                value={resolvedConfig.hybridTail || 'nenhum'}
+                onChange={(v) => patch({ hybridTail: v })}
+                columns={4}
+                colorPicker={
+                  resolvedConfig.hybridTail && resolvedConfig.hybridTail !== 'nenhum'
+                    ? {
+                        label: 'Cor da cauda',
+                        value: resolvedConfig.hybridTailColor || resolvedConfig.hairColor || '#f59e0b',
+                        onChange: (v) => patch({ hybridTailColor: v }),
+                      }
+                    : undefined
+                }
+              />
               <section className="space-y-2">
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs font-medium text-[var(--cg-ink-muted)]">
@@ -2485,6 +2691,90 @@ export function CharacterStudioView({
 
           {tab === 'acessorios' && (
             <>
+              <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-border)]">
+                {[
+                  { id: 'superior' as const, label: 'Superior & Casacos' },
+                  { id: 'inferior' as const, label: 'Calças, Saias & Pés' },
+                  { id: 'acessorios' as const, label: 'Óculos & Cabeça' },
+                ].map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => setAccSubTab(sub.id)}
+                    className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                      accSubTab === sub.id
+                        ? 'bg-[#EF4444] text-white'
+                        : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                    }`}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+              {accSubTab === 'inferior' && (
+                <div className="space-y-4">
+                  <OptionSection
+                    title="Calças, Shorts & Saias"
+                    options={AVATAR_BOTTOM_OUTFITS}
+                    value={resolvedConfig.bottomOutfit || 'calca_reta'}
+                    onChange={(v) => patch({ bottomOutfit: v })}
+                    columns={3}
+                    colorPicker={{
+                      label: 'Cor principal',
+                      value: resolvedConfig.bottomColor || '#1e293b',
+                      onChange: (v) => patch({ bottomColor: v }),
+                    }}
+                  />
+                  <OptionSection
+                    title="Calçados"
+                    options={AVATAR_FOOT_STYLES}
+                    value={resolvedConfig.footwear || 'tenis'}
+                    onChange={(v) => patch({ footwear: v, footStyle: v })}
+                    columns={3}
+                    colorPicker={{
+                      label: 'Cor do calçado',
+                      value: resolvedConfig.footwearColor || '#f8fafc',
+                      onChange: (v) => patch({ footwearColor: v }),
+                    }}
+                  />
+                  <OptionSection
+                    title="Detalhes de Perna & Meias"
+                    options={AVATAR_LEG_DETAILS}
+                    value={resolvedConfig.legDetail || 'nenhum'}
+                    onChange={(v) => patch({ legDetail: v })}
+                    columns={3}
+                    colorPicker={
+                      resolvedConfig.legDetail && resolvedConfig.legDetail !== 'nenhum'
+                        ? {
+                            label: 'Cor do detalhe',
+                            value: resolvedConfig.legDetailColor || '#e2e8f0',
+                            onChange: (v) => patch({ legDetailColor: v }),
+                          }
+                        : undefined
+                    }
+                  />
+                </div>
+              )}
+              {accSubTab === 'superior' && (
+                <OptionSection
+                  title="Sobretudos, Jaquetas & Capas"
+                  options={AVATAR_OUTERWEAR}
+                  value={resolvedConfig.outerwear || 'nenhum'}
+                  onChange={(v) => patch({ outerwear: v })}
+                  columns={3}
+                  colorPicker={
+                    resolvedConfig.outerwear && resolvedConfig.outerwear !== 'nenhum'
+                      ? {
+                          label: 'Cor do casaco',
+                          value: resolvedConfig.outerwearColor || '#334155',
+                          onChange: (v) => patch({ outerwearColor: v }),
+                        }
+                      : undefined
+                  }
+                />
+              )}
+              {accSubTab !== 'inferior' && (
+                <>
               <OptionSection
                 title="Roupas / Camisas"
                 options={AVATAR_OUTFITS}
@@ -2616,6 +2906,8 @@ export function CharacterStudioView({
                     : undefined
                 }
               />
+              </>
+              )}
             </>
           )}
 

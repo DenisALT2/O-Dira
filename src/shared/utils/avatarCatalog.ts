@@ -1,4 +1,15 @@
 import type { CharacterAvatarConfig } from '../../core/types/vault';
+import {
+  AVATAR_BOTTOM_OUTFITS,
+  AVATAR_FOOT_STYLES,
+  AVATAR_HYBRID_TAILS,
+  AVATAR_LEG_DETAILS,
+  AVATAR_OUTERWEAR,
+  AVATAR_PELVIS_SHAPES,
+  AVATAR_TORSO_SHAPES,
+} from './avatarCatalogs/bodyOutfitCatalog.ts';
+
+export * from './avatarCatalogs/bodyOutfitCatalog.ts';
 
 export type HairTypeCategory =
   | 'crespo'
@@ -1040,6 +1051,46 @@ export const EXPRESSION_PRESETS: Array<{
     label: 'Piscando',
     patch: { eyes: 'piscando', eyebrows: 'arqueada', mouth: 'ladino', eyebrowOffsetY: -1, eyebrowTilt: 0, eyeTilt: 0 },
   },
+  {
+    id: 'apaixonado',
+    label: 'Apaixonado',
+    patch: { eyes: 'gacha_estrela', eyebrows: 'suave', mouth: 'sorriso_suave', blushIntensity: 0.45, eyebrowOffsetY: -1, eyebrowTilt: -2, eyeTilt: 2 },
+  },
+  {
+    id: 'travesso',
+    label: 'Travesso',
+    patch: { eyes: 'felino', eyebrows: 'levantada', mouth: 'gato', eyebrowOffsetY: -1, eyebrowTilt: 3, eyeTilt: -3 },
+  },
+  {
+    id: 'sonolento',
+    label: 'Sonolento',
+    patch: { eyes: 'sonolento', eyebrows: 'reta', mouth: 'bocejo', eyebrowOffsetY: 1, eyebrowTilt: -2, eyeTilt: 3 },
+  },
+  {
+    id: 'determinado',
+    label: 'Determinado',
+    patch: { eyes: 'anime_foco', eyebrows: 'dramatica', mouth: 'determinado', eyebrowOffsetY: 2, eyebrowTilt: 5, eyeTilt: -3 },
+  },
+  {
+    id: 'timido',
+    label: 'Tímido',
+    patch: { eyes: 'meigo', eyebrows: 'triste', mouth: 'ondulado', blushIntensity: 0.38, eyebrowOffsetY: -1, eyebrowTilt: -3, eyeTilt: 2 },
+  },
+  {
+    id: 'furioso',
+    label: 'Furioso',
+    patch: { eyes: 'duro', eyebrows: 'brava', mouth: 'presa', eyebrowOffsetY: 3, eyebrowTilt: 7, eyeTilt: -5 },
+  },
+  {
+    id: 'radiante',
+    label: 'Radiante',
+    patch: { eyes: 'fechado_feliz', eyebrows: 'gacha_alta', mouth: 'sorriso_dente', eyebrowOffsetY: -3, eyebrowTilt: -2, eyeTilt: 0 },
+  },
+  {
+    id: 'desconfiado',
+    label: 'Desconfiado',
+    patch: { eyes: 'semicerrado', eyebrows: 'corte', mouth: 'serio', eyebrowOffsetY: 1, eyebrowTilt: 4, eyeTilt: -1 },
+  },
 ];
 
 export const SKIN_PALETTE: Array<{ skin: string; shade: string; label?: string; fantasy?: boolean }> = [
@@ -1235,6 +1286,26 @@ export function createDefaultAvatarConfig(): CharacterAvatarConfig {
     handPropSide: 'direita',
     armThickness: 1,
     armLength: 1,
+    activeAngle: 'frente',
+    torsoShape: 'padrao',
+    torsoWidth: 1,
+    pelvisShape: 'padrao',
+    hipWidth: 1,
+    legLength: 1,
+    legThickness: 1,
+    footStyle: 'tenis',
+    handSize: 1,
+    outerwear: 'nenhum',
+    outerwearColor: '#334155',
+    bottomOutfit: 'calca_reta',
+    bottomColor: '#1e293b',
+    bottomAccent: '#64748b',
+    footwear: 'tenis',
+    footwearColor: '#f8fafc',
+    legDetail: 'nenhum',
+    legDetailColor: '#e2e8f0',
+    hybridTail: 'nenhum',
+    hybridTailColor: '#f59e0b',
     zoom: 1,
     offsetY: 0,
     flipX: false,
@@ -1321,6 +1392,27 @@ export function normalizeAvatarConfig(raw: Partial<CharacterAvatarConfig>): Char
     handPropSide: raw.handPropSide || def.handPropSide,
     armThickness: raw.armThickness ?? 1,
     armLength: raw.armLength ?? 1,
+    activeAngle: raw.activeAngle || def.activeAngle,
+    ...(raw.angleOverrides ? { angleOverrides: raw.angleOverrides } : {}),
+    torsoShape: raw.torsoShape || def.torsoShape,
+    torsoWidth: raw.torsoWidth ?? def.torsoWidth,
+    pelvisShape: raw.pelvisShape || def.pelvisShape,
+    hipWidth: raw.hipWidth ?? def.hipWidth,
+    legLength: raw.legLength ?? def.legLength,
+    legThickness: raw.legThickness ?? def.legThickness,
+    footStyle: raw.footStyle || def.footStyle,
+    handSize: raw.handSize ?? def.handSize,
+    outerwear: raw.outerwear || def.outerwear,
+    outerwearColor: raw.outerwearColor || def.outerwearColor,
+    bottomOutfit: raw.bottomOutfit || def.bottomOutfit,
+    bottomColor: raw.bottomColor || def.bottomColor,
+    bottomAccent: raw.bottomAccent || def.bottomAccent,
+    footwear: raw.footwear || def.footwear,
+    footwearColor: raw.footwearColor || def.footwearColor,
+    legDetail: raw.legDetail || def.legDetail,
+    legDetailColor: raw.legDetailColor || def.legDetailColor,
+    hybridTail: raw.hybridTail || def.hybridTail,
+    hybridTailColor: raw.hybridTailColor || def.hybridTailColor,
     zoom: raw.zoom ?? 1,
     offsetY: raw.offsetY ?? 0,
     flipX: Boolean(raw.flipX),
@@ -2314,6 +2406,13 @@ export function countTotalAvatarOptions(): number {
     AVATAR_EARRINGS.length +
     AVATAR_NECKLACES.length +
     AVATAR_BACK_ACCESSORIES.length +
+    AVATAR_TORSO_SHAPES.length +
+    AVATAR_PELVIS_SHAPES.length +
+    AVATAR_FOOT_STYLES.length +
+    AVATAR_OUTERWEAR.length +
+    AVATAR_BOTTOM_OUTFITS.length +
+    AVATAR_LEG_DETAILS.length +
+    AVATAR_HYBRID_TAILS.length +
     AVATAR_BACKDROPS.length +
     AVATAR_EFFECTS.length +
     AVATAR_FRAMES.length +

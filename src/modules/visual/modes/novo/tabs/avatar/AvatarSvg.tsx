@@ -1,6 +1,8 @@
 import { useId } from 'react';
-import type { CharacterAvatarConfig } from '../../../../../../core/types/vault';
+import type { CharacterAvatarConfig, CharacterViewAngle } from '../../../../../../core/types/vault';
 import { normalizeAvatarConfig } from '../../../../../../shared/utils/avatarCatalog';
+import { resolveAvatarForAngle } from '../../../../../../shared/utils/avatarAngleEngine';
+import { getAngleHorizontalScale, renderFullBodyLowerAndArms } from './avatarFullBody';
 import {
   clamp,
   deriveHairRamp,
@@ -67,6 +69,9 @@ interface AvatarSvgProps {
   className?: string;
   svgRef?: React.Ref<SVGSVGElement>;
   sculptInteractive?: AvatarSculptInteractive;
+  cropMode?: 'bust' | 'full';
+  viewBoxOverride?: string;
+  angleOverride?: CharacterViewAngle;
 }
 
 /**
@@ -92,6 +97,7 @@ const AVATAR_ANCHORS = {
   headPivotY: 98,
   bodyPivotY: 182,
   bustViewBox: '64 12 192 192',
+  fullViewBox: '0 0 320 640',
   cartoonStrokeWidth: 1.75,
 } as const;
 
@@ -674,9 +680,24 @@ export function AvatarSvg({
   className,
   svgRef,
   sculptInteractive,
+  cropMode = 'bust',
+  viewBoxOverride,
+  angleOverride,
 }: AvatarSvgProps) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
-  const c = normalizeAvatarConfig(rawConfig);
+  const activeAngle: CharacterViewAngle = angleOverride ?? rawConfig.activeAngle ?? 'frente';
+  const resolvedRaw = resolveAvatarForAngle(rawConfig, activeAngle);
+  const c = normalizeAvatarConfig(resolvedRaw);
+  const isBackView = activeAngle === 'costas';
+  const isProfileView = activeAngle === 'perfil_dir' || activeAngle === 'perfil_esq';
+  const profileDir = activeAngle === 'perfil_esq' ? -1 : 1;
+  const angleHeadXf =
+    activeAngle === 'tres_quartos'
+      ? `translate(${AVATAR_ANCHORS.cx},98) scale(0.94,1) translate(${-AVATAR_ANCHORS.cx + 6},-98)`
+      : isProfileView
+        ? `translate(${AVATAR_ANCHORS.cx},98) scale(${0.76 * profileDir},1) translate(${-AVATAR_ANCHORS.cx + 10},-98)`
+        : undefined;
+  const angleBodyHScale = getAngleHorizontalScale(activeAngle);
 
   const shadowScale = computeShadowScale(c.shadowIntensity);
   const isHq = shadowScale >= 1.5;
@@ -2879,7 +2900,7 @@ export function AvatarSvg({
   return (
     <svg
       ref={svgRef}
-      viewBox={AVATAR_ANCHORS.bustViewBox}
+      viewBox={viewBoxOverride || (cropMode === 'full' ? AVATAR_ANCHORS.fullViewBox : AVATAR_ANCHORS.bustViewBox)}
       xmlns="http://www.w3.org/2000/svg"
       className={className}
       role="img"
@@ -3004,17 +3025,27 @@ export function AvatarSvg({
         {renderCustomPicrewLayer('fundo')}
 
         {/* 2. Character camera & pose root */}
-        <g transform={cameraTransform}>
+        <g transform={cropMode === 'full' ? undefined : cameraTransform}>
           <g transform={poseMeta.body || undefined}>
             {/* Back accessories & bust-framed hybrid shoulder wings/plumes/flames */}
-            <g data-export-part="back_accessory" transform={xfAccessories}>
+            <g id="rig-wings" data-rig-bone="wings" data-pivot-x="160" data-pivot-y="204" data-export-part="back_accessory" transform={xfAccessories}>
               {!hidden.back_accessory && renderBackAccessory(outfitCtx)}
               {!hidden.hybrid_wings && renderHybridShoulderWings(hybridCtx)}
             </g>
 
+            {/* Full-body lower anatomy (pelvis, legs, feet, arms, outerwear, tail) */}
+            {cropMode === 'full' && !hidden.body && renderFullBodyLowerAndArms({
+              c,
+              angle: activeAngle,
+              skin,
+              sw,
+              shadowScale,
+              hidden,
+            })}
+
             {/* Back hair mass (Layer 1: Traseiro) */}
-            {!hidden.hair_back && (
-              <g data-export-part="hair_back" transform={headTransform}>
+            {!hidden.hair_back && !isBackView && (
+              <g id="rig-hair-back" data-rig-bone="hair_back" data-pivot-x="160" data-pivot-y="94" data-export-part="hair_back" transform={headTransform}>
                 <g transform={scHair}>
                   <g transform={xfHair}>
                     <g transform={scHairBack}>
@@ -3029,7 +3060,13 @@ export function AvatarSvg({
 
             {/* Neck, collarbone, torso, outfit, necklace & collar */}
             {!hidden.body && (
-              <g transform={bodyScaleTransform}>
+              <g
+                id="rig-torso"
+                data-rig-bone="torso"
+                data-pivot-x="160"
+                data-pivot-y="264"
+                transform={`${bodyScaleTransform} translate(${cx},180) scale(${angleBodyHScale},1) translate(${-cx},-180)`}
+              >
                 {renderBodyAndOutfit(outfitCtx)}
                 {/* Subtle jaw rim occlusion (primary soft neck shadow & clavicles are drawn inside renderBodyAndOutfit) */}
                 <g pointerEvents="none">
@@ -3055,7 +3092,7 @@ export function AvatarSvg({
             )}
 
             {/* Head & face assembly */}
-            <g data-sculpt-head="true" transform={headTransform}>
+            <g id="rig-head" data-rig-bone="head" data-pivot-x="160" data-pivot-y="142" data-sculpt-head="true" transform={angleHeadXf ? `${headTransform} ${angleHeadXf}` : headTransform}>
               {/* Independent Left & Right Side Ears, extra hybrid ears & earrings */}
               <g transform={scEars}>
                 {!hidden.ears && (
@@ -3102,18 +3139,20 @@ export function AvatarSvg({
                       strokeLinecap="round"
                       strokeLinejoin="round"
                     />
-                    {renderFaceShading()}
+                    {!isBackView && renderFaceShading()}
                   </g>
                 )}
-                {!hidden.age_detail && (
+                {!isBackView && !hidden.age_detail && (
                   <g data-export-part="head_base">{renderAgeDetails()}</g>
                 )}
+                {!isBackView && (
                 <g data-export-part="face_marks">
                   {!hidden.makeup && renderMakeup()}
                   {!hidden.face_mark && renderFaceMarks()}
                   {!hidden.face_detail && renderFaceDetails()}
                   {!hidden.hybrid_marks && renderHybridMarks(hybridCtx)}
                 </g>
+                )}
                 {/* Independent Per-Line Face Contour Hit Paths (plus full-face area in move/rotate modes) */}
                 {!hidden.face && sculptInteractive?.enabled && (
                   <g data-sculpt-ui="true">
@@ -3139,8 +3178,8 @@ export function AvatarSvg({
               </g>
 
               {/* Independent Left & Right Eyes */}
-              {!hidden.eyes && (
-                <g data-export-part="eyes" transform={scEyes}>
+              {!isBackView && !hidden.eyes && (
+                <g id="rig-expression" data-rig-bone="expression" data-pivot-x="160" data-pivot-y="108" data-export-part="eyes" transform={scEyes}>
                   <g transform={xfEyes}>
                     <g transform={scEyeLeft}>
                       {renderEye('left')}
@@ -3165,7 +3204,7 @@ export function AvatarSvg({
               )}
 
               {/* Independent Left & Right Eyebrows */}
-              {!hidden.eyebrows && (
+              {!isBackView && !hidden.eyebrows && (
                 <g data-export-part="eyebrows" transform={scBrows}>
                   <g transform={scBrowLeft}>
                     {renderEyebrows('left')}
@@ -3187,7 +3226,7 @@ export function AvatarSvg({
               )}
 
               {/* 3D-plane nose */}
-              {!hidden.nose && (
+              {!isBackView && !hidden.nose && (
                 <g data-export-part="nose" transform={scNose}>
                   {renderNose()}
                   {(() => {
@@ -3200,13 +3239,14 @@ export function AvatarSvg({
               )}
 
               {/* Facial hair */}
-              {!hidden.facial_hair && (
+              {!isBackView && !hidden.facial_hair && (
                 <g data-export-part="facial_hair" transform={scFace}>
                   {renderFacialHair()}
                 </g>
               )}
 
               {/* Sculpted lips, mouth & combinable hybrid fangs */}
+              {!isBackView && (
               <g data-export-part="mouth" transform={scMouth}>
                 <g transform={xfMouth}>
                   {!hidden.mouth && renderMouth()}
@@ -3218,6 +3258,7 @@ export function AvatarSvg({
                   return renderContourHit('mouth', dMouth, 10);
                 })()}
               </g>
+              )}
 
               {/* Face-framing side hair (Layer 2: Mechas Laterais) */}
               {!hidden.hair_side && (
@@ -3233,7 +3274,7 @@ export function AvatarSvg({
               )}
 
               {/* Glasses / visor / eyepatch / mask */}
-              {!hidden.glasses && (
+              {!isBackView && !hidden.glasses && (
                 <g data-export-part="glasses" transform={fineAccXf}>
                   <g transform={xfGlasses}>
                     <g transform={HEAD_SUBMODULE_XF}>{renderGlasses(headAccCtx)}</g>
@@ -3242,8 +3283,8 @@ export function AvatarSvg({
               )}
 
               {/* Front hair & crown shine (Layer 3: Franja) */}
-              {!hidden.hair_front && (
-                <g data-export-part="hair_front" transform={scHair}>
+              {!isBackView && !hidden.hair_front && (
+                <g id="rig-hair-front" data-rig-bone="hair_front" data-pivot-x="160" data-pivot-y="82" data-export-part="hair_front" transform={scHair}>
                   <g transform={xfHair}>
                     <g transform={scHairFront}>
                       <g transform={xfHairFront} {...hairLayerInteractiveProps('hair_front', c.hairFront !== 'nenhum')}>
@@ -3299,6 +3340,19 @@ export function AvatarSvg({
                 </g>
               )}
 
+              {isBackView && !hidden.hair_back && (
+                <g id="rig-hair-back" data-rig-bone="hair_back" data-pivot-x="160" data-pivot-y="94" data-export-part="hair_back">
+                  <g transform={scHair}>
+                    <g transform={xfHair}>
+                      <g transform={scHairBack}>
+                        <g transform={xfHairBack} {...hairLayerInteractiveProps('hair_back', c.hairBack !== 'nenhum')}>
+                          <g transform={HEAD_SUBMODULE_XF}>{renderHairBack(hairCtx)}</g>
+                        </g>
+                      </g>
+                    </g>
+                  </g>
+                </g>
+              )}
               {renderCustomPicrewLayer('acessorios')}
             </g>
           </g>

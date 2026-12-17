@@ -182,6 +182,7 @@ interface VisualNewViewProps {
     height?: number;
     categories?: string[];
   }) => Promise<void>;
+  onSendCharacterToVideo?: (payload: { name: string; pngBlob: Blob }) => Promise<void> | void;
   onNotify: (msg: string) => void;
 }
 
@@ -440,6 +441,7 @@ export function VisualNewView({
   onDeleteAvatar,
   onApplyToCharacterNote,
   onSaveImageToGallery,
+  onSendCharacterToVideo,
   onNotify,
 }: VisualNewViewProps) {
   const activeProj = useMemo(
@@ -5271,6 +5273,70 @@ export function VisualNewView({
             }}
             onDeleteAvatar={onDeleteAvatar}
             onApplyToCharacterNote={onApplyToCharacterNote}
+            onSendToStudio={async ({ target, name, svgText, pngBlob }) => {
+              if (target === 'video') {
+                if (pngBlob && onSendCharacterToVideo) {
+                  await onSendCharacterToVideo({ name, pngBlob });
+                } else {
+                  onNotify('Estúdio de Vídeo indisponível.');
+                }
+                return;
+              }
+              if (target === 'vector') {
+                const parsed = parseSvgStringToVectorShapes(svgText);
+                let targetId = activeProj?.mode === 'vector' ? activeProj.id : '';
+                if (!targetId) {
+                  targetId = onCreatePaintProject('vector', 640, 1280, `${name} (Rig Vetor)`);
+                  onSelectPaintProject(targetId);
+                }
+                onUpdatePaintProject(targetId, (p) => ({
+                  ...p,
+                  vectorShapes: [...(p.vectorShapes || []), ...parsed.shapes],
+                  updatedAt: new Date().toISOString(),
+                }));
+                setMode('vector');
+                onNotify(`"${name}" enviado para o Estúdio Vetorial!`);
+                return;
+              }
+              if (target === 'pixel_anim' && pngBlob) {
+                let targetId = activeProj?.mode === 'pixel' ? activeProj.id : '';
+                let targetW = activeProj?.width || 640;
+                let targetH = activeProj?.height || 1280;
+                let targetLayerId = activeLayerId;
+                if (!targetId) {
+                  targetW = 640;
+                  targetH = 1280;
+                  targetId = onCreatePaintProject('pixel', targetW, targetH, `${name} (Animação 2D)`);
+                  onSelectPaintProject(targetId);
+                }
+                const url = URL.createObjectURL(pngBlob);
+                try {
+                  const img = await new Promise<HTMLImageElement>((res, rej) => {
+                    const el = new Image();
+                    el.onload = () => res(el);
+                    el.onerror = rej;
+                    el.src = url;
+                  });
+                  const tmp = document.createElement('canvas');
+                  tmp.width = targetW;
+                  tmp.height = targetH;
+                  const tctx = tmp.getContext('2d');
+                  if (tctx) {
+                    const scale = Math.min(targetW / Math.max(1, img.width), targetH / Math.max(1, img.height));
+                    const dw = img.width * scale;
+                    const dh = img.height * scale;
+                    tctx.drawImage(img, (targetW - dw) / 2, (targetH - dh) / 2, dw, dh);
+                    const imgData = tctx.getImageData(0, 0, targetW, targetH);
+                    setFillLayers((prev) => ({ ...prev, [targetLayerId]: imgData }));
+                  }
+                  setMode('pixel');
+                  setTimelineOpen(true);
+                  onNotify(`"${name}" carregado na Timeline de Animação 2D!`);
+                } finally {
+                  URL.revokeObjectURL(url);
+                }
+              }
+            }}
             onNotify={onNotify}
           />
         </div>

@@ -19,6 +19,7 @@ import type {
 } from '../../core/types/vault';
 import { VISUAL_MODES } from '../../core/registry/moduleModesRegistry';
 import { cloneScene3D, detectVisualFormatMode, pushVisualRecentFile } from '../../shared/utils/visualLogic';
+import { createStudioProject } from '../../shared/utils/craftLogic';
 import { generateId } from '../../shared/utils/vaultLogic';
 import { saveBlob } from '../../core/store/blobDb';
 import { GalleryView } from './modes/galeria/GalleryView';
@@ -229,6 +230,50 @@ export function VisualModuleView({
     onNotify(`Cena 3D "${item.name}" restaurada no editor!`);
   };
 
+  const handleSendCharacterToVideo = async (payload: { name: string; pngBlob: Blob }) => {
+    const clipId = generateId('clip');
+    const blobId = `char_vid_${clipId}`;
+    await saveBlob(blobId, payload.pngBlob, {
+      name: `${payload.name}.png`,
+      type: 'image/png',
+    });
+    const thumbUrl = await blobToSmallThumb(payload.pngBlob);
+    onUpdateStudio((prev) => {
+      const targetProj =
+        prev.projects.find((p) => p.id === prev.activeProjectId) ||
+        prev.projects[0] ||
+        createStudioProject(generateId('st'), 'Animação de Personagem');
+      const newClip = {
+        id: clipId,
+        name: payload.name || 'Personagem',
+        kind: 'image' as const,
+        blobId,
+        thumbUrl,
+        duration: 4,
+        trimStart: 0,
+        trimEnd: 4,
+        filter: 'none' as const,
+        speed: 1,
+        fit: 'contain' as const,
+      };
+      const exists = prev.projects.some((p) => p.id === targetProj.id);
+      const nextProjects = exists
+        ? prev.projects.map((p) =>
+            p.id === targetProj.id
+              ? { ...p, filmClips: [...p.filmClips, newClip], updatedAt: new Date().toISOString() }
+              : p
+          )
+        : [{ ...targetProj, filmClips: [newClip] }, ...prev.projects];
+      return {
+        ...prev,
+        activeProjectId: targetProj.id,
+        projects: nextProjects,
+      };
+    });
+    setActiveTool('video');
+    onNotify(`"${payload.name}" enviado para o Estúdio de Vídeo/VFX!`);
+  };
+
   return (
     <ModuleShell>
       {/* Sub-Tool Viewport */}
@@ -330,7 +375,51 @@ export function VisualModuleView({
                                 accent: '#F97316',
                               };
 
-                  return (
+                  const handleSendCharacterToVideo = async (payload: { name: string; pngBlob: Blob }) => {
+    const clipId = generateId('clip');
+    const blobId = `char_vid_${clipId}`;
+    await saveBlob(blobId, payload.pngBlob, {
+      name: `${payload.name}.png`,
+      type: 'image/png',
+    });
+    const thumbUrl = await blobToSmallThumb(payload.pngBlob);
+    onUpdateStudio((prev) => {
+      const targetProj =
+        prev.projects.find((p) => p.id === prev.activeProjectId) ||
+        prev.projects[0] ||
+        createStudioProject(generateId('st'), 'Animação de Personagem');
+      const newClip = {
+        id: clipId,
+        name: payload.name || 'Personagem',
+        kind: 'image' as const,
+        blobId,
+        thumbUrl,
+        duration: 4,
+        trimStart: 0,
+        trimEnd: 4,
+        filter: 'none' as const,
+        speed: 1,
+        fit: 'contain' as const,
+      };
+      const exists = prev.projects.some((p) => p.id === targetProj.id);
+      const nextProjects = exists
+        ? prev.projects.map((p) =>
+            p.id === targetProj.id
+              ? { ...p, filmClips: [...p.filmClips, newClip], updatedAt: new Date().toISOString() }
+              : p
+          )
+        : [{ ...targetProj, filmClips: [newClip] }, ...prev.projects];
+      return {
+        ...prev,
+        activeProjectId: targetProj.id,
+        projects: nextProjects,
+      };
+    });
+    setActiveTool('video');
+    onNotify(`"${payload.name}" enviado para o Estúdio de Vídeo/VFX!`);
+  };
+
+  return (
                     <div
                       key={card.id}
                       className="h-full w-full flex"
@@ -762,6 +851,7 @@ export function VisualModuleView({
             onDeleteAvatar={onDeleteAvatar}
             onApplyToCharacterNote={onApplyToCharacterNote}
             onSaveImageToGallery={(p) => saveImageToGallery(p)}
+            onSendCharacterToVideo={handleSendCharacterToVideo}
             onNotify={onNotify}
           />
         )}

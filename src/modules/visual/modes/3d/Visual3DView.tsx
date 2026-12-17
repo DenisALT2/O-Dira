@@ -38,7 +38,6 @@ import {
 } from 'lucide-react';
 import type {
   MannequinDeform,
-  MannequinFingerCurl,
   Scene3DData,
   Scene3DModelInstance,
 } from '../../../../core/types/vault';
@@ -54,12 +53,9 @@ import {
 import {
   applyDragDeformToZone,
   areDeformsClose,
-  computeHeadFacialLandmarks,
-  computePelvisYForDeform,
   DEFAULT_MANNEQUIN_DEFORM,
   DEFORM_ZONE_LABELS,
   deformToLegacyMass,
-  getEffectiveSegmentScales,
   MANNEQUIN_DEFORM_PRESETS,
   resolveDeformZoneFromPart,
   resolveMannequinDeform,
@@ -79,6 +75,17 @@ import { generateId } from '../../../../shared/utils/vaultLogic';
 import { AccessibleTooltip, CollapsibleInspectorPanel } from '../../../../shared/ui';
 import { downloadImageAsWebp } from '../../../../shared/utils/mediaConvert';
 import { MobileCompactToggleButton } from '../../shared/MobileCompactToggleButton';
+import {
+  buildMannequinObject,
+  disposeSharedMannequinTextures,
+  getSharedClayBumpTexture,
+} from './mannequinMeshBuilder';
+import { MANNEQUIN_EXPRESSION_PRESETS } from './mannequinExpressions';
+import {
+  GARMENT_BOTTOM_OPTIONS,
+  GARMENT_TOP_OPTIONS,
+  updateMannequinClothPhysics,
+} from './mannequinGarments';
 
 interface Visual3DViewProps {
   sceneData: Scene3DData;
@@ -374,676 +381,6 @@ function disposeThreeObject(root: THREE.Object3D, protectedTextures?: Set<THREE.
   });
 }
 
-function tagMesh(mesh: THREE.Object3D, modelId: string, jointKey: string, partName: string): THREE.Object3D {
-  mesh.userData = {
-    isMannequinPart: true,
-    modelId,
-    jointKey,
-    partName,
-  };
-  return mesh;
-}
-
-// Cached procedural micro-grain bump map & soft radial contact shadow texture
-let cachedClayBumpTexture: THREE.CanvasTexture | null = null;
-function getClayBumpTexture(): THREE.CanvasTexture {
-  if (cachedClayBumpTexture) return cachedClayBumpTexture;
-  const size = 128;
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const ctx = c.getContext('2d');
-  if (ctx) {
-    const img = ctx.createImageData(size, size);
-    let seed = 1337;
-    for (let i = 0; i < img.data.length; i += 4) {
-      seed = (seed * 16807) % 2147483647;
-      const v = 122 + (seed % 14);
-      img.data[i] = v;
-      img.data[i + 1] = v;
-      img.data[i + 2] = v;
-      img.data[i + 3] = 255;
-    }
-    ctx.putImageData(img, 0, 0);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(3, 3);
-  cachedClayBumpTexture = tex;
-  return tex;
-}
-
-function disposeSharedTextures() {
-  if (cachedClayBumpTexture) {
-    cachedClayBumpTexture.dispose();
-    cachedClayBumpTexture = null;
-  }
-}
-
-function makeSculptedLathe(
-  pts: Array<[number, number]>,
-  segments = 24,
-  scaleX = 1,
-  scaleZ = 1
-): THREE.LatheGeometry {
-  const vecs = pts.map(([r, y]) => new THREE.Vector2(Math.max(0.001, r), y));
-  const geo = new THREE.LatheGeometry(vecs, segments);
-  if (scaleX !== 1 || scaleZ !== 1) {
-    geo.scale(scaleX, 1, scaleZ);
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
-/**
- * Sleek Matte Ivory/Cream Studio Mannequin (~1.80m tall, zero breasts).
- * Uses sculpted elliptical lathe geometry, recessed dark-slate facial points
- * (eyes, nose, mouth), and neutral articulated studio finish (#DFD7C8).
- */
-function buildMannequinObject(inst: Scene3DModelInstance): THREE.Group {
-  const root = new THREE.Group();
-  root.userData = { modelId: inst.id };
-  const deform = resolveMannequinDeform(inst);
-  const segScales = getEffectiveSegmentScales(deform);
-  const basePelvisY = computePelvisYForDeform(deform);
-  const joints = inst.joints || MANNEQUIN_BODY_PRESETS.neutro;
-  const showFacePoints = inst.showFacePoints !== false;
-  const segs = 26;
-  const clayBump = getClayBumpTexture();
-
-  // Warm matte studio ivory/cream (#DFD7C8) matching the reference mannequin aesthetic
-  const bodyColor =
-    !inst.color ||
-    inst.color.toUpperCase() === '#D8C7B6' ||
-    inst.color.toUpperCase() === '#ECE6DC' ||
-    inst.color.toUpperCase() === '#EAE4DA'
-      ? '#DFD7C8'
-      : inst.color;
-
-  const mat = new THREE.MeshStandardMaterial({
-    color: bodyColor,
-    roughness: 0.78,
-    metalness: 0.01,
-    bumpMap: clayBump,
-    bumpScale: 0.0004,
-  });
-
-  // Subtle tonal internal cores & hairline articulated seams
-  const jointMat = new THREE.MeshStandardMaterial({
-    color: '#CFC5B2',
-    roughness: 0.72,
-    metalness: 0.02,
-  });
-
-  const seamMat = new THREE.MeshStandardMaterial({
-    color: '#A99F8E',
-    roughness: 0.65,
-    metalness: 0.02,
-  });
-
-  const facePointMat = new THREE.MeshStandardMaterial({
-    color: '#2B313B',
-    roughness: 0.45,
-    metalness: 0.08,
-  });
-
-  const applyJoint = (obj: THREE.Object3D, key: string) => {
-    const rot = clampMannequinJoint(key, joints[key] || [0, 0, 0]);
-    obj.rotation.set(rot[0], rot[1], rot[2]);
-    obj.userData = { isJointPivot: true, modelId: inst.id, jointKey: key };
-  };
-
-  // Pelvis anchor dynamically grounded so soles rest flush on y = 0.000m regardless of leg deformation
-  const pelvisPivot = new THREE.Group();
-  pelvisPivot.position.set(0, basePelvisY, 0);
-  pelvisPivot.userData = { isPelvisRoot: true, modelId: inst.id, basePelvisY };
-  root.add(pelvisPivot);
-
-  const torsoW = deform.torsoWidth;
-  const torsoLen = segScales.torsoLength;
-  const waistW = deform.waist;
-  const shouldersW = deform.shoulders;
-  const hipsW = deform.hips;
-  const armsW = deform.armsThickness;
-  const armsLen = segScales.armLength;
-  const legsW = deform.legsThickness;
-  const legsLen = segScales.legLength;
-
-  // Sculpted Pelvis & Hips (smooth ergonomic transition into thigh sockets)
-  const pelvisGeo = makeSculptedLathe(
-    [
-      [0.012, -0.092],
-      [0.056 * hipsW, -0.082],
-      [0.104 * hipsW, -0.056],
-      [0.123 * hipsW, -0.022],
-      [0.125 * hipsW, 0.012],
-      [0.114 * hipsW, 0.044],
-      [0.098 * waistW, 0.072],
-      [0.094 * waistW, 0.077],
-    ],
-    segs,
-    1.0,
-    0.72
-  );
-  const pelvisMesh = new THREE.Mesh(pelvisGeo, mat);
-  tagMesh(pelvisMesh, inst.id, 'spine', 'Pélvis');
-  pelvisPivot.add(pelvisMesh);
-
-  // Clean horizontal waist articulation seam
-  const waistSeam = new THREE.Mesh(
-    withComputedNormals(new THREE.TorusGeometry(0.097 * waistW, 0.0012, 8, segs)),
-    seamMat
-  );
-  waistSeam.rotation.x = Math.PI / 2;
-  waistSeam.scale.set(1.0, 0.72, 1);
-  waistSeam.position.set(0, 0.077, 0);
-  tagMesh(waistSeam, inst.id, 'spine', 'Cintura');
-  pelvisPivot.add(waistSeam);
-
-  // Spine -> Neutral Sculpted Torso (zero breasts, smooth flat chest) -> Neck -> Head
-  const spineGroup = new THREE.Group();
-  spineGroup.position.set(0, 0.077, 0);
-  applyJoint(spineGroup, 'spine');
-  pelvisPivot.add(spineGroup);
-
-  const waistCoreSphere = new THREE.Mesh(
-    withComputedNormals(new THREE.SphereGeometry(0.068 * waistW, 18, 12)),
-    jointMat
-  );
-  waistCoreSphere.scale.set(1.0, 0.7, 0.72);
-  tagMesh(waistCoreSphere, inst.id, 'spine', 'Lombar / Cintura');
-  spineGroup.add(waistCoreSphere);
-
-  // Unified flat-chest sculptural torso
-  const ribMidW = waistW * 0.45 + torsoW * 0.55;
-  const chestTopW = torsoW * 0.48 + shouldersW * 0.52;
-  const torsoGeo = makeSculptedLathe(
-    [
-      [0.094 * waistW, 0.002],
-      [0.098 * waistW, 0.012],
-      [0.094 * waistW, 0.06 * torsoLen],
-      [0.104 * ribMidW, 0.135 * torsoLen],
-      [0.119 * ribMidW, 0.215 * torsoLen],
-      [0.137 * chestTopW, 0.295 * torsoLen],
-      [0.145 * shouldersW, 0.345 * torsoLen],
-      [0.122 * shouldersW, 0.382 * torsoLen],
-      [0.08 * shouldersW, 0.412 * torsoLen],
-      [0.052 * torsoW, 0.43 * torsoLen],
-    ],
-    segs,
-    1.0,
-    0.69
-  );
-  const chestMesh = new THREE.Mesh(torsoGeo, mat);
-  tagMesh(chestMesh, inst.id, 'spine', 'Tórax');
-  spineGroup.add(chestMesh);
-
-  // Neck -> Sculpted Head
-  const neckGroup = new THREE.Group();
-  neckGroup.position.set(0, 0.425 * torsoLen, 0);
-  applyJoint(neckGroup, 'neck');
-  spineGroup.add(neckGroup);
-
-  const neckGeo = makeSculptedLathe(
-    [
-      [0.058, -0.016],
-      [0.047, 0.008],
-      [0.041, 0.04],
-      [0.039, 0.072],
-      [0.042, 0.092],
-    ],
-    segs,
-    0.96,
-    0.96
-  );
-  const neckMesh = new THREE.Mesh(neckGeo, mat);
-  tagMesh(neckMesh, inst.id, 'neck', 'Pescoço');
-  neckGroup.add(neckMesh);
-
-  const neckSeam = new THREE.Mesh(
-    withComputedNormals(new THREE.TorusGeometry(0.046, 0.001, 8, segs)),
-    seamMat
-  );
-  neckSeam.rotation.x = Math.PI / 2;
-  neckSeam.position.set(0, 0.008, 0);
-  tagMesh(neckSeam, inst.id, 'neck', 'Base do Pescoço');
-  neckGroup.add(neckSeam);
-
-  const headX = segScales.headX;
-  const headY = segScales.headY;
-  const headZ = segScales.headZ;
-  const lm = computeHeadFacialLandmarks(headX, headY, headZ);
-
-  // Smooth unified studio mannequin head (continuous from cranium down through tapered jaw/chin)
-  const headGeo = makeSculptedLathe(
-    [
-      [0.002, -0.108],
-      [0.02, -0.102],
-      [0.04, -0.086],
-      [0.056, -0.064],
-      [0.068, -0.038],
-      [0.075, -0.014],
-      [0.077, 0.008],
-      [0.076, 0.032],
-      [0.071, 0.056],
-      [0.06, 0.078],
-      [0.044, 0.095],
-      [0.022, 0.107],
-      [0.002, 0.111],
-    ],
-    32,
-    0.87 * headX,
-    1.04 * headZ
-  );
-  headGeo.scale(1, headY, 1);
-  const headMesh = new THREE.Mesh(headGeo, mat);
-  headMesh.position.set(0, lm.headCenterY, 0.008);
-  tagMesh(headMesh, inst.id, 'neck', 'Cabeça');
-  neckGroup.add(headMesh);
-
-  // Subtle nose bridge matching classic abstract studio mannequins
-  const noseBridge = new THREE.Mesh(
-    withComputedNormals(new THREE.CapsuleGeometry(0.0072 * headX, 0.025 * headY, 4, 10)),
-    mat
-  );
-  noseBridge.position.set(...lm.noseRidgePos);
-  noseBridge.rotation.x = -0.22;
-  tagMesh(noseBridge, inst.id, 'neck', 'Nariz');
-  neckGroup.add(noseBridge);
-
-  // Minimalist Facial Landmark Points (Eyes, Nose, Mouth)
-  if (showFacePoints) {
-    const ptR = lm.pointRadius;
-    const eyeGeo = withComputedNormals(new THREE.SphereGeometry(ptR, 12, 10));
-
-    const leftEyePoint = new THREE.Mesh(eyeGeo, facePointMat);
-    leftEyePoint.position.set(...lm.leftEyePos);
-    leftEyePoint.scale.set(1.05, 0.85, 0.55);
-    tagMesh(leftEyePoint, inst.id, 'neck', 'Olho Esquerdo');
-    neckGroup.add(leftEyePoint);
-
-    const rightEyePoint = new THREE.Mesh(eyeGeo, facePointMat);
-    rightEyePoint.position.set(...lm.rightEyePos);
-    rightEyePoint.scale.set(1.05, 0.85, 0.55);
-    tagMesh(rightEyePoint, inst.id, 'neck', 'Olho Direito');
-    neckGroup.add(rightEyePoint);
-
-    const nosePoint = new THREE.Mesh(
-      withComputedNormals(new THREE.SphereGeometry(ptR * 0.92, 12, 10)),
-      facePointMat
-    );
-    nosePoint.position.set(...lm.nosePointPos);
-    nosePoint.scale.set(1.0, 0.9, 0.65);
-    tagMesh(nosePoint, inst.id, 'neck', 'Ponto do Nariz');
-    neckGroup.add(nosePoint);
-
-    const mouthPoint = new THREE.Mesh(
-      withComputedNormals(new THREE.SphereGeometry(ptR * 0.96, 12, 10)),
-      facePointMat
-    );
-    mouthPoint.position.set(...lm.mouthPointPos);
-    mouthPoint.scale.set(1.45, 0.72, 0.55);
-    tagMesh(mouthPoint, inst.id, 'neck', 'Ponto da Boca');
-    neckGroup.add(mouthPoint);
-  }
-
-  // Subtle tucked ears so profile silhouettes read cleanly
-  const earGeo = withComputedNormals(new THREE.SphereGeometry(0.013, 10, 10));
-  const leftEar = new THREE.Mesh(earGeo, mat);
-  leftEar.scale.set(0.32 * headX, 1.35 * headY, 0.72 * headZ);
-  leftEar.position.set(...lm.earLeftPos);
-  tagMesh(leftEar, inst.id, 'neck', 'Orelha Esquerda');
-  neckGroup.add(leftEar);
-
-  const rightEar = new THREE.Mesh(earGeo, mat);
-  rightEar.scale.set(0.32 * headX, 1.35 * headY, 0.72 * headZ);
-  rightEar.position.set(...lm.earRightPos);
-  tagMesh(rightEar, inst.id, 'neck', 'Orelha Direita');
-  neckGroup.add(rightEar);
-
-  // Arms & Articulated Hands
-  const buildArm = (side: 'left' | 'right') => {
-    const sign = side === 'left' ? 1 : -1;
-    const shoulderKey = side === 'left' ? 'leftShoulder' : 'rightShoulder';
-    const elbowKey = side === 'left' ? 'leftElbow' : 'rightElbow';
-    const wristKey = side === 'left' ? 'leftWrist' : 'rightWrist';
-    const sideLabel = side === 'left' ? 'Esquerdo' : 'Direito';
-    const fingers = side === 'left' ? inst.leftFingers : inst.rightFingers;
-
-    const shoulderPivot = new THREE.Group();
-    shoulderPivot.position.set(sign * 0.141 * shouldersW, 0.342 * torsoLen, 0);
-    applyJoint(shoulderPivot, shoulderKey);
-    spineGroup.add(shoulderPivot);
-
-    // Flush anatomical shoulder deltoid cap matching body color
-    const shoulderCap = new THREE.Mesh(
-      withComputedNormals(new THREE.SphereGeometry(0.036 * armsW, 18, 14)),
-      mat
-    );
-    shoulderCap.scale.set(0.92, 0.96, 0.92);
-    shoulderCap.position.set(sign * 0.005, -0.002, 0);
-    tagMesh(shoulderCap, inst.id, shoulderKey, `Ombro ${sideLabel}`);
-    shoulderPivot.add(shoulderCap);
-
-    const shoulderSeam = new THREE.Mesh(
-      withComputedNormals(new THREE.TorusGeometry(0.035 * armsW, 0.001, 8, segs)),
-      seamMat
-    );
-    shoulderSeam.rotation.y = Math.PI / 2;
-    shoulderSeam.rotation.z = -sign * 0.18;
-    shoulderSeam.position.set(-sign * 0.001, -0.002, 0);
-    tagMesh(shoulderSeam, inst.id, shoulderKey, `Ombro ${sideLabel}`);
-    shoulderPivot.add(shoulderSeam);
-
-    const upperArmGeo = makeSculptedLathe(
-      [
-        [0.025 * armsW, -0.295 * armsLen],
-        [0.029 * armsW, -0.22 * armsLen],
-        [0.035 * armsW, -0.11 * armsLen],
-        [0.037 * armsW, -0.02 * armsLen],
-        [0.032 * armsW, 0.002],
-      ],
-      segs,
-      0.95,
-      1.0
-    );
-    const upperArm = new THREE.Mesh(upperArmGeo, mat);
-    upperArm.position.set(sign * 0.005, 0, 0);
-    tagMesh(upperArm, inst.id, shoulderKey, `Braço ${sideLabel}`);
-    shoulderPivot.add(upperArm);
-
-    const elbowPivot = new THREE.Group();
-    elbowPivot.position.set(sign * 0.005, -0.295 * armsLen, 0);
-    applyJoint(elbowPivot, elbowKey);
-    shoulderPivot.add(elbowPivot);
-
-    // Smooth matching-color elbow joint with delicate cut line
-    const elbowSphere = new THREE.Mesh(
-      withComputedNormals(new THREE.SphereGeometry(0.0255 * armsW, 16, 12)),
-      mat
-    );
-    tagMesh(elbowSphere, inst.id, elbowKey, `Cotovelo ${sideLabel}`);
-    elbowPivot.add(elbowSphere);
-
-    const elbowSeam = new THREE.Mesh(
-      withComputedNormals(new THREE.TorusGeometry(0.0255 * armsW, 0.0009, 8, 20)),
-      seamMat
-    );
-    elbowSeam.rotation.x = Math.PI / 2;
-    tagMesh(elbowSeam, inst.id, elbowKey, `Cotovelo ${sideLabel}`);
-    elbowPivot.add(elbowSeam);
-
-    const forearmGeo = makeSculptedLathe(
-      [
-        [0.018 * armsW, -0.265 * armsLen],
-        [0.022 * armsW, -0.19 * armsLen],
-        [0.029 * armsW, -0.095 * armsLen],
-        [0.03 * armsW, -0.035 * armsLen],
-        [0.024 * armsW, 0.0],
-      ],
-      segs,
-      0.94,
-      1.02
-    );
-    const forearm = new THREE.Mesh(forearmGeo, mat);
-    tagMesh(forearm, inst.id, elbowKey, `Antebraço ${sideLabel}`);
-    elbowPivot.add(forearm);
-
-    const wristPivot = new THREE.Group();
-    wristPivot.position.set(0, -0.265 * armsLen, 0);
-    applyJoint(wristPivot, wristKey);
-    elbowPivot.add(wristPivot);
-
-    const wristSphere = new THREE.Mesh(
-      withComputedNormals(new THREE.SphereGeometry(0.0175 * armsW, 14, 10)),
-      mat
-    );
-    wristSphere.scale.set(0.95, 1, 1.08);
-    tagMesh(wristSphere, inst.id, wristKey, `Punho ${sideLabel}`);
-    wristPivot.add(wristSphere);
-
-    const wristSeam = new THREE.Mesh(
-      withComputedNormals(new THREE.TorusGeometry(0.0185 * armsW, 0.0009, 8, 18)),
-      seamMat
-    );
-    wristSeam.rotation.x = Math.PI / 2;
-    wristSeam.scale.set(0.95, 1.08, 1);
-    wristPivot.add(wristSeam);
-
-    const palmGeo = makeSculptedLathe(
-      [
-        [0.006, -0.078],
-        [0.029, -0.07],
-        [0.032, -0.042],
-        [0.026, -0.015],
-        [0.018, 0.0],
-      ],
-      18,
-      0.38,
-      1.0
-    );
-    const palm = new THREE.Mesh(palmGeo, mat);
-    tagMesh(palm, inst.id, wristKey, `Mão ${sideLabel}`);
-    wristPivot.add(palm);
-
-    // 5 graceful articulated fingers matching the reference mannequin hands
-    const fingerSpecs: Array<{
-      key: keyof MannequinFingerCurl;
-      offset: [number, number, number];
-      len: number;
-      isThumb?: boolean;
-    }> = [
-      { key: 'polegar', offset: [0, -0.021, 0.028], len: 0.03, isThumb: true },
-      { key: 'indicador', offset: [0, -0.073, 0.019], len: 0.043 },
-      { key: 'medio', offset: [0, -0.076, 0.006], len: 0.047 },
-      { key: 'anelar', offset: [0, -0.073, -0.007], len: 0.042 },
-      { key: 'minimo', offset: [0, -0.067, -0.019], len: 0.033 },
-    ];
-
-    fingerSpecs.forEach((f) => {
-      const rawCurl = fingers?.[f.key] ?? 15;
-      const curlDeg = Math.max(0, Math.min(f.isThumb ? 95 : 105, rawCurl));
-      const curlRad = (curlDeg * Math.PI) / 180;
-
-      const basePivot = new THREE.Group();
-      basePivot.position.set(f.offset[0], f.offset[1], f.offset[2]);
-      if (f.isThumb) {
-        basePivot.rotation.set(0.24 + curlRad * 0.42, 0, -sign * (0.28 + curlRad * 0.58));
-      } else {
-        basePivot.rotation.set(0, 0, -sign * curlRad * 0.88);
-      }
-      wristPivot.add(basePivot);
-
-      const seg1 = new THREE.Mesh(
-        withComputedNormals(new THREE.CapsuleGeometry(0.0045, f.len * 0.42, 4, 8)),
-        mat
-      );
-      seg1.position.set(0, -f.len * 0.28, 0);
-      tagMesh(seg1, inst.id, wristKey, `Dedo ${f.key} (${sideLabel})`);
-      basePivot.add(seg1);
-
-      const midPivot = new THREE.Group();
-      midPivot.position.set(0, -f.len * 0.56, 0);
-      midPivot.rotation.set(0, 0, -sign * curlRad * 0.92);
-      basePivot.add(midPivot);
-
-      const knuckleHint = new THREE.Mesh(
-        withComputedNormals(new THREE.SphereGeometry(0.0044, 8, 8)),
-        seamMat
-      );
-      midPivot.add(knuckleHint);
-
-      const seg2 = new THREE.Mesh(
-        withComputedNormals(new THREE.CapsuleGeometry(0.0038, f.len * 0.34, 4, 8)),
-        mat
-      );
-      seg2.position.set(0, -f.len * 0.22, 0);
-      tagMesh(seg2, inst.id, wristKey, `Dedo ${f.key} (${sideLabel})`);
-      midPivot.add(seg2);
-    });
-  };
-
-  buildArm('left');
-  buildArm('right');
-
-  // Legs & Sculpted Grounded Feet (soles flush at y = 0.000m)
-  const buildLeg = (side: 'left' | 'right') => {
-    const sign = side === 'left' ? 1 : -1;
-    const hipKey = side === 'left' ? 'leftHip' : 'rightHip';
-    const kneeKey = side === 'left' ? 'leftKnee' : 'rightKnee';
-    const ankleKey = side === 'left' ? 'leftAnkle' : 'rightAnkle';
-    const sideLabel = side === 'left' ? 'Esquerdo' : 'Direito';
-
-    const hipPivot = new THREE.Group();
-    hipPivot.position.set(sign * 0.076 * hipsW, -0.015, 0);
-    applyJoint(hipPivot, hipKey);
-    pelvisPivot.add(hipPivot);
-
-    // Seamless hip sphere blending naturally into pelvis hip socket
-    const hipSphere = new THREE.Mesh(
-      withComputedNormals(new THREE.SphereGeometry(0.06 * legsW, 18, 14)),
-      mat
-    );
-    hipSphere.scale.set(0.95, 1.05, 0.98);
-    tagMesh(hipSphere, inst.id, hipKey, `Quadril ${sideLabel}`);
-    hipPivot.add(hipSphere);
-
-    const thighGeo = makeSculptedLathe(
-      [
-        [0.042 * legsW, -0.445 * legsLen],
-        [0.048 * legsW, -0.35 * legsLen],
-        [0.06 * legsW, -0.21 * legsLen],
-        [0.069 * legsW, -0.08 * legsLen],
-        [0.066 * legsW, -0.015 * legsLen],
-        [0.056 * legsW, 0.015],
-      ],
-      segs,
-      0.95,
-      1.04
-    );
-    const thigh = new THREE.Mesh(thighGeo, mat);
-    tagMesh(thigh, inst.id, hipKey, `Coxa ${sideLabel}`);
-    hipPivot.add(thigh);
-
-    const kneePivot = new THREE.Group();
-    kneePivot.position.set(0, -0.445 * legsLen, 0);
-    applyJoint(kneePivot, kneeKey);
-    hipPivot.add(kneePivot);
-
-    // Smooth anatomical knee (slight patella forward curve, clean even at 90deg seated bends)
-    const kneeSphere = new THREE.Mesh(
-      withComputedNormals(new THREE.SphereGeometry(0.042 * legsW, 18, 14)),
-      mat
-    );
-    kneeSphere.scale.set(0.95, 1.04, 1.02);
-    tagMesh(kneeSphere, inst.id, kneeKey, `Joelho ${sideLabel}`);
-    kneePivot.add(kneeSphere);
-
-    const kneeSeam = new THREE.Mesh(
-      withComputedNormals(new THREE.TorusGeometry(0.041 * legsW, 0.0009, 8, 22)),
-      seamMat
-    );
-    kneeSeam.rotation.x = Math.PI / 2;
-    kneeSeam.scale.set(0.95, 1.02, 1);
-    tagMesh(kneeSeam, inst.id, kneeKey, `Joelho ${sideLabel}`);
-    kneePivot.add(kneeSeam);
-
-    const shinGeo = makeSculptedLathe(
-      [
-        [0.027 * legsW, -0.422 * legsLen],
-        [0.03 * legsW, -0.34 * legsLen],
-        [0.042 * legsW, -0.22 * legsLen],
-        [0.049 * legsW, -0.125 * legsLen],
-        [0.045 * legsW, -0.05 * legsLen],
-        [0.041 * legsW, 0.008],
-      ],
-      segs,
-      0.92,
-      1.04
-    );
-    const shin = new THREE.Mesh(shinGeo, mat);
-    tagMesh(shin, inst.id, kneeKey, `Canela ${sideLabel}`);
-    kneePivot.add(shin);
-
-    const anklePivot = new THREE.Group();
-    anklePivot.position.set(0, -0.422 * legsLen, 0);
-    applyJoint(anklePivot, ankleKey);
-    kneePivot.add(anklePivot);
-
-    const ankleSphere = new THREE.Mesh(
-      withComputedNormals(new THREE.SphereGeometry(0.0265 * legsW, 14, 12)),
-      mat
-    );
-    tagMesh(ankleSphere, inst.id, ankleKey, `Tornozelo ${sideLabel}`);
-    anklePivot.add(ankleSphere);
-
-    // Delicate mannequin ankle cut seam
-    const ankleSeam = new THREE.Mesh(
-      withComputedNormals(new THREE.TorusGeometry(0.0272 * legsW, 0.001, 8, 20)),
-      seamMat
-    );
-    ankleSeam.rotation.x = Math.PI / 2;
-    ankleSeam.position.set(0, 0.008, 0);
-    tagMesh(ankleSeam, inst.id, ankleKey, `Tornozelo ${sideLabel}`);
-    anklePivot.add(ankleSeam);
-
-    // Sculpted ground-flush foot (bottoms at -0.078m in anklePivot => world y = 0.000m)
-    const footGroup = new THREE.Group();
-
-    const heel = new THREE.Mesh(
-      withComputedNormals(new THREE.SphereGeometry(0.03, 14, 12)),
-      mat
-    );
-    heel.scale.set(0.9 * legsW, 0.85, 1.15);
-    heel.position.set(0, -0.052, -0.012);
-    tagMesh(heel, inst.id, ankleKey, `Pé ${sideLabel}`);
-    footGroup.add(heel);
-
-    const ankleBridge = new THREE.Mesh(
-      withComputedNormals(new THREE.CylinderGeometry(0.024 * legsW, 0.027 * legsW, 0.052, 16)),
-      mat
-    );
-    ankleBridge.position.set(0, -0.026, -0.002);
-    tagMesh(ankleBridge, inst.id, ankleKey, `Pé ${sideLabel}`);
-    footGroup.add(ankleBridge);
-
-    const instep = new THREE.Mesh(
-      withComputedNormals(new THREE.CapsuleGeometry(0.026, 0.068, 6, 12)),
-      mat
-    );
-    instep.rotation.x = Math.PI / 2 + 0.24;
-    instep.scale.set(1.0 * legsW, 1.0, 0.72);
-    instep.position.set(0, -0.048, 0.042);
-    tagMesh(instep, inst.id, ankleKey, `Pé ${sideLabel}`);
-    footGroup.add(instep);
-
-    const forefoot = new THREE.Mesh(
-      withComputedNormals(new THREE.SphereGeometry(0.033, 16, 12)),
-      mat
-    );
-    forefoot.scale.set(1.02 * legsW, 0.42, 1.88);
-    forefoot.position.set(0, -0.064, 0.088);
-    tagMesh(forefoot, inst.id, ankleKey, `Pé ${sideLabel}`);
-    footGroup.add(forefoot);
-
-    anklePivot.add(footGroup);
-  };
-
-  buildLeg('left');
-  buildLeg('right');
-
-  // Enable self-shadowing solely on the mannequin meshes (no floor or grid receives shadows)
-  root.traverse((obj) => {
-    if ((obj as THREE.Mesh).isMesh) {
-      obj.castShadow = true;
-      obj.receiveShadow = true;
-    }
-  });
-
-  return root;
-}
-
 export function Visual3DView({
   sceneData,
   onUpdateScene,
@@ -1271,7 +608,7 @@ export function Visual3DView({
 
   const getProtectedTextures = useCallback((): Set<THREE.Texture> => {
     const protectedTex = new Set<THREE.Texture>();
-    if (cachedClayBumpTexture) protectedTex.add(cachedClayBumpTexture);
+    protectedTex.add(getSharedClayBumpTexture());
     return protectedTex;
   }, []);
 
@@ -1284,6 +621,12 @@ export function Visual3DView({
       deform: normDeform,
       leftFingers: inst.leftFingers,
       rightFingers: inst.rightFingers,
+      showFacePoints: inst.showFacePoints !== false,
+      garmentTop: inst.garmentTop ?? 'nenhum',
+      garmentBottom: inst.garmentBottom ?? 'nenhum',
+      garmentColor: inst.garmentColor ?? '#3B4252',
+      garmentSecondaryColor: inst.garmentSecondaryColor ?? '#88A0B8',
+      expression: inst.expression ?? 'neutro',
     });
   }, []);
 
@@ -1452,6 +795,16 @@ export function Visual3DView({
         lastPose = pose;
         applySampledPoseDirect(pose);
       }
+      if (heroModelIdRef.current) {
+        const entry = modelEntriesRef.current.get(heroModelIdRef.current);
+        const heroInst = sceneDataRef.current.models.find((m) => m.id === heroModelIdRef.current);
+        if (entry && heroInst?.clothPhysics) {
+          updateMannequinClothPhysics(entry.obj, dt, curr, true);
+          if (rendererRef.current && sceneRef.current && cameraRef.current) {
+            rendererRef.current.render(sceneRef.current, cameraRef.current);
+          }
+        }
+      }
       rafId = requestAnimationFrame(tick);
     };
 
@@ -1484,6 +837,46 @@ export function Visual3DView({
     applySampledPoseDirect,
     updateModel,
   ]);
+
+  // Lightweight O(1) Cloth Physics Loop when clothPhysics is active and animation is idle
+  useEffect(() => {
+    const heroId = heroModel?.id;
+    const clothEnabled = Boolean(heroModel?.clothPhysics);
+    if (!heroId) return;
+
+    const entry = modelEntriesRef.current.get(heroId);
+    if (!clothEnabled) {
+      if (entry) {
+        updateMannequinClothPhysics(entry.obj, 0.016, 0, false);
+        requestRender();
+      }
+      return;
+    }
+
+    if (animPlaying) return;
+
+    let rafId = 0;
+    let lastTs = performance.now();
+    let elapsed = 0;
+
+    const stepCloth = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+      lastTs = now;
+      elapsed += dt;
+
+      const curEntry = modelEntriesRef.current.get(heroId);
+      if (curEntry) {
+        updateMannequinClothPhysics(curEntry.obj, dt, elapsed, true);
+        if (rendererRef.current && sceneRef.current && cameraRef.current) {
+          rendererRef.current.render(sceneRef.current, cameraRef.current);
+        }
+      }
+      rafId = requestAnimationFrame(stepCloth);
+    };
+
+    rafId = requestAnimationFrame(stepCloth);
+    return () => cancelAnimationFrame(rafId);
+  }, [heroModel?.id, heroModel?.clothPhysics, heroModel?.garmentTop, heroModel?.garmentBottom, animPlaying, requestRender]);
 
   // Initialize Three.js WebGL stage once with software-renderer & headless safety
   useEffect(() => {
@@ -1561,8 +954,14 @@ export function Visual3DView({
     controls.addEventListener('change', handleControlsChange);
     controlsRef.current = controls;
 
-    // Clean Void Studio Backdrop — no floor disc, no contact shadow plane, no grid helper.
-    // Shadows project exclusively onto the mannequin itself (self-shadowing).
+    // Subtle studio floor shadow plane for grounded contact & crisp mannequin shadows
+    const shadowFloorGeo = new THREE.PlaneGeometry(8, 8);
+    const shadowFloorMat = new THREE.ShadowMaterial({ opacity: 0.28 });
+    const shadowFloor = new THREE.Mesh(shadowFloorGeo, shadowFloorMat);
+    shadowFloor.rotation.x = -Math.PI / 2;
+    shadowFloor.position.y = 0.001;
+    shadowFloor.receiveShadow = true;
+    scene.add(shadowFloor);
 
     // 3-Point Studio Lighting Rig
     const hemi = new THREE.HemisphereLight('#DCEBFF', '#1A1F2B', 0.48);
@@ -1573,17 +972,16 @@ export function Visual3DView({
       sceneData.lightIntensity || 1.5
     );
     dirLight.castShadow = true;
-    const shadowRes = isSoftware ? 512 : 2048;
-    dirLight.shadow.mapSize.set(shadowRes, shadowRes);
-    dirLight.shadow.camera.near = 1.0;
+    dirLight.shadow.mapSize.set(2048, 2048);
+    dirLight.shadow.camera.near = 0.5;
     dirLight.shadow.camera.far = 14;
-    dirLight.shadow.camera.left = -1.6;
-    dirLight.shadow.camera.right = 1.6;
+    dirLight.shadow.camera.left = -2.2;
+    dirLight.shadow.camera.right = 2.2;
     dirLight.shadow.camera.top = 2.2;
-    dirLight.shadow.camera.bottom = -0.3;
-    dirLight.shadow.bias = -0.0005;
-    dirLight.shadow.normalBias = 0.025;
-    dirLight.shadow.radius = 2.5;
+    dirLight.shadow.camera.bottom = -2.2;
+    dirLight.shadow.bias = -0.0004;
+    dirLight.shadow.normalBias = 0.018;
+    dirLight.shadow.radius = 2.0;
     dirLight.target.position.set(0, 0.95, 0);
     scene.add(dirLight.target);
     scene.add(dirLight);
@@ -1663,7 +1061,7 @@ export function Visual3DView({
       modelEntriesRef.current.clear();
       jointPivotMapRef.current.clear();
       pelvisPivotRef.current = null;
-      disposeSharedTextures();
+      disposeSharedMannequinTextures();
 
       envTex.dispose();
       pmrem.dispose();
@@ -4338,6 +3736,136 @@ export function Visual3DView({
                           aria-label="Cor da argila do manequim"
                           className="w-7 h-6 rounded cursor-pointer border border-[var(--cg-border)]"
                         />
+                      </div>
+                    </div>
+
+                    {/* Roupas & Expressão (Estudo) */}
+                    <div className="pt-2 border-t border-[var(--cg-border)] space-y-2.5">
+                      <span className="text-[10px] uppercase tracking-wider font-semibold text-[var(--cg-ink-muted)] block">
+                        Roupas &amp; Expressão (Estudo)
+                      </span>
+
+                      <div className="space-y-1">
+                        <span className="text-[10px] text-[var(--cg-ink-muted)] block">Expressão Facial</span>
+                        <div className="grid grid-cols-3 gap-1">
+                          {MANNEQUIN_EXPRESSION_PRESETS.map((expr) => {
+                            const active = (heroModel.expression ?? 'neutro') === expr.id;
+                            return (
+                              <button
+                                key={expr.id}
+                                type="button"
+                                onClick={() =>
+                                  updateModel(heroModel.id, (m) => ({ ...m, expression: expr.id }))
+                                }
+                                className={`px-1.5 py-1 rounded border text-[10px] font-medium transition-colors ${
+                                  active
+                                    ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)] text-[var(--cg-accent)]'
+                                    : 'bg-[var(--cg-surface-soft)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                                }`}
+                              >
+                                {expr.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1">
+                        <span className="text-[10px] text-[var(--cg-ink-muted)] block">Peça Superior</span>
+                        <div className="grid grid-cols-4 gap-1">
+                          {GARMENT_TOP_OPTIONS.map((opt) => {
+                            const active = (heroModel.garmentTop ?? 'nenhum') === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() =>
+                                  updateModel(heroModel.id, (m) => ({ ...m, garmentTop: opt.id }))
+                                }
+                                className={`px-1 py-1 rounded border text-[10px] font-medium transition-colors ${
+                                  active
+                                    ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)] text-[var(--cg-accent)]'
+                                    : 'bg-[var(--cg-surface-soft)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1">
+                        <span className="text-[10px] text-[var(--cg-ink-muted)] block">Peça Inferior / Corpo</span>
+                        <div className="grid grid-cols-4 gap-1">
+                          {GARMENT_BOTTOM_OPTIONS.map((opt) => {
+                            const active = (heroModel.garmentBottom ?? 'nenhum') === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() =>
+                                  updateModel(heroModel.id, (m) => ({ ...m, garmentBottom: opt.id }))
+                                }
+                                className={`px-1 py-1 rounded border text-[10px] font-medium transition-colors ${
+                                  active
+                                    ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)] text-[var(--cg-accent)]'
+                                    : 'bg-[var(--cg-surface-soft)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] text-[var(--cg-ink-muted)]">Cor</span>
+                          <input
+                            type="color"
+                            value={heroModel.garmentColor || '#3B4252'}
+                            onChange={(e) =>
+                              updateModel(heroModel.id, (m) => ({ ...m, garmentColor: e.target.value }))
+                            }
+                            aria-label="Cor principal da roupa"
+                            className="w-6 h-5 rounded cursor-pointer border border-[var(--cg-border)]"
+                          />
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] text-[var(--cg-ink-muted)]">Detalhe</span>
+                          <input
+                            type="color"
+                            value={heroModel.garmentSecondaryColor || '#88A0B8'}
+                            onChange={(e) =>
+                              updateModel(heroModel.id, (m) => ({
+                                ...m,
+                                garmentSecondaryColor: e.target.value,
+                              }))
+                            }
+                            aria-label="Cor secundária da roupa"
+                            className="w-6 h-5 rounded cursor-pointer border border-[var(--cg-border)]"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] text-[var(--cg-ink-muted)]">Física de Tecido</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateModel(heroModel.id, (m) => ({ ...m, clothPhysics: !m.clothPhysics }))
+                          }
+                          aria-label="Alternar física de tecido"
+                          className={`px-2 py-0.5 rounded border text-[10px] font-medium transition-colors ${
+                            heroModel.clothPhysics
+                              ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)] text-[var(--cg-accent)]'
+                              : 'bg-[var(--cg-surface-soft)] border-[var(--cg-border)] text-[var(--cg-ink-muted)]'
+                          }`}
+                        >
+                          {heroModel.clothPhysics ? 'Ativa' : 'Desligada'}
+                        </button>
                       </div>
                     </div>
                   </div>
