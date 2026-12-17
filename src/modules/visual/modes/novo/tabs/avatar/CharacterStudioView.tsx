@@ -126,6 +126,8 @@ import { AccessibleTooltip, ChromaticTrianglePicker } from '../../../../../../sh
 import { AvatarSvg } from './AvatarSvg';
 import { AvatarCameraStage, type CanvasInteractionMode } from './AvatarCameraStage';
 import { AvatarPosePanel } from './AvatarPosePanel';
+import { AvatarHairCreatorPanel, type HairDrawSettings } from './AvatarHairCreatorPanel';
+import { AvatarFineTuneDrawer } from './AvatarFineTuneDrawer';
 import { normalizeRigPose, type RigJointId } from '../../../../../../shared/utils/avatarPoseEngine';
 import {
   buildAvatarRigManifest,
@@ -506,8 +508,35 @@ export function CharacterStudioView({
 
   const resolvedConfig = config;
 
+  const [hairCreatorOpen, setHairCreatorOpen] = useState(false);
+  const [hairDrawSettings, setHairDrawSettings] = useState<HairDrawSettings>({
+    enabled: false,
+    layer: 'front',
+    mirror: false,
+    width: 18,
+    color: '',
+  });
+
   const patch = (partial: Partial<CharacterAvatarConfig>) => {
     commitConfig({ ...config, ...partial });
+  };
+
+  const handleCommitHairStroke = (headPoints: Array<{ x: number; y: number }>) => {
+    const prev = config.customHairStrands ?? [];
+    const nextStrand = {
+      id: `draw_${Date.now().toString(36)}`,
+      kind: 'freehand' as const,
+      layer: hairDrawSettings.layer,
+      points: headPoints,
+      x: 200,
+      y: 140,
+      scale: 1,
+      rotation: 0,
+      width: hairDrawSettings.width,
+      color: hairDrawSettings.color || undefined,
+      mirror: hairDrawSettings.mirror,
+    };
+    patch({ customHairStrands: [...prev, nextStrand] });
   };
 
   const handleSendToStudio = async (target: 'pixel_anim' | 'vector' | 'video' | 'rig_json') => {
@@ -1341,6 +1370,7 @@ export function CharacterStudioView({
               svgRef={svgRef}
               config={config}
               name={name}
+              transparent={transparentExport}
               canvasMode={canvasMode}
               onChangeCanvasMode={(m) => {
                 setCanvasMode(m);
@@ -1350,6 +1380,10 @@ export function CharacterStudioView({
               onSelectJoint={setSelectedJoint}
               onChangeRigPose={(nextPose) => patch({ rigPose: nextPose })}
               onSendToStudio={handleSendToStudio}
+              hairDrawConfig={{
+                enabled: tab === 'cabelo' && hairCreatorOpen && hairDrawSettings.enabled,
+                onCommitStroke: handleCommitHairStroke,
+              }}
               sculptInteractive={{
                 enabled: canvasMode === 'esculpir',
                 toolMode: sculptTool,
@@ -1934,6 +1968,38 @@ export function CharacterStudioView({
 
             return (
               <>
+                {/* Custom Hair Creator Toggle + Collapsible Fine-Tune Drawer */}
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHairCreatorOpen((v) => {
+                        if (v) setHairDrawSettings((d) => ({ ...d, enabled: false }));
+                        return !v;
+                      });
+                    }}
+                    className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                      hairCreatorOpen
+                        ? 'bg-[#EF4444] border-[#EF4444] text-white shadow-xs'
+                        : 'bg-[var(--cg-surface)] border-[var(--cg-border)] text-[var(--cg-ink)] hover:border-[#EF4444]/60'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{hairCreatorOpen ? 'Fechar Criador de Cabelo' : 'Criar / Montar Cabelo'}</span>
+                  </button>
+                </div>
+
+                {hairCreatorOpen && (
+                  <AvatarHairCreatorPanel
+                    config={config}
+                    drawSettings={hairDrawSettings}
+                    onChangeDrawSettings={setHairDrawSettings}
+                    onPatchConfig={patch}
+                  />
+                )}
+
+                <AvatarFineTuneDrawer scope="cabelo" config={config} onPatchConfig={patch} />
+
                 {/* 4 Hair Layer Tabs (Cor tab removed & distributed across layers) */}
                 <div
                   role="tablist"
@@ -2353,6 +2419,8 @@ export function CharacterStudioView({
 
           {tab === 'rosto' && (
             <>
+              <AvatarFineTuneDrawer scope="rosto" config={config} onPatchConfig={patch} />
+
               {/* 1-click Expression presets */}
               <section className="space-y-2">
                 <h3 className="text-xs font-medium text-[var(--cg-ink-muted)] inline-flex items-center gap-1.5">
@@ -2693,6 +2761,12 @@ export function CharacterStudioView({
 
           {tab === 'acessorios' && (
             <>
+              <AvatarFineTuneDrawer
+                scope={accSubTab === 'acessorios' ? 'acessorios' : 'roupa'}
+                config={config}
+                onPatchConfig={patch}
+              />
+
               <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-border)]">
                 {[
                   { id: 'superior' as const, label: 'Superior & Casacos' },
@@ -2970,6 +3044,8 @@ export function CharacterStudioView({
               selectedJoint={selectedJoint}
               onSelectJoint={(j) => setSelectedJoint(j)}
               onChangePose={(nextPose) => patch({ rigPose: nextPose })}
+              bangsOpacity={config.hairFrontOpacity ?? 1}
+              onChangeBangsOpacity={(v) => patch({ hairFrontOpacity: v })}
             />
           )}
 

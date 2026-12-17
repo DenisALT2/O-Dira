@@ -24,17 +24,25 @@ export type HandGestureId = 'relaxada' | 'aberta' | 'punho' | 'apontando' | 'paz
 
 export type LimbDepthSide = 'front' | 'back';
 
+export interface AvatarLayerDepth {
+  neck: LimbDepthSide; // 'back' = atrás da gola (padrão), 'front' = na frente da gola
+  leftArm: LimbDepthSide;
+  rightArm: LimbDepthSide;
+  leftLeg: LimbDepthSide;
+  rightLeg: LimbDepthSide;
+  bangs: LimbDepthSide; // 'front' = na frente dos olhos (padrão), 'back' = atrás dos olhos
+  ears: LimbDepthSide; // 'back' = atrás do cabelo lateral (padrão), 'front' = na frente
+  pantsOverBoots: 'auto' | 'over' | 'inside'; // 'auto' | 'over' (por cima) | 'inside' (por dentro)
+  outerwearOverHair: LimbDepthSide; // 'back' = atrás do cabelo traseiro (padrão), 'front' = na frente
+  neckAccessory: LimbDepthSide; // 'front' = na frente da gola (padrão), 'back' = atrás da gola
+}
+
 export interface AvatarRigPose {
   presetId?: string;
   rootOffset: { x: number; y: number };
   joints: Record<RigJointId, number>;
   handGestures: { left: HandGestureId; right: HandGestureId };
-  limbDepth: {
-    leftArm: LimbDepthSide;
-    rightArm: LimbDepthSide;
-    leftLeg: LimbDepthSide;
-    rightLeg: LimbDepthSide;
-  };
+  limbDepth: AvatarLayerDepth;
   unlockLimits?: boolean;
 }
 
@@ -126,18 +134,28 @@ export function createNeutralJoints(): Record<RigJointId, number> {
   };
 }
 
+export function createDefaultLayerDepth(): AvatarLayerDepth {
+  return {
+    neck: 'back',
+    leftArm: 'front',
+    rightArm: 'front',
+    leftLeg: 'front',
+    rightLeg: 'front',
+    bangs: 'front',
+    ears: 'back',
+    pantsOverBoots: 'auto',
+    outerwearOverHair: 'back',
+    neckAccessory: 'front',
+  };
+}
+
 export function createNeutralRigPose(): AvatarRigPose {
   return {
     presetId: 'neutra',
     rootOffset: { x: 0, y: 0 },
     joints: createNeutralJoints(),
     handGestures: { left: 'relaxada', right: 'relaxada' },
-    limbDepth: {
-      leftArm: 'front',
-      rightArm: 'front',
-      leftLeg: 'front',
-      rightLeg: 'front',
-    },
+    limbDepth: createDefaultLayerDepth(),
     unlockLimits: false,
   };
 }
@@ -166,10 +184,8 @@ export function normalizeRigPose(raw?: Partial<AvatarRigPose> | null): AvatarRig
       right: raw.handGestures?.right ?? def.handGestures.right,
     },
     limbDepth: {
-      leftArm: raw.limbDepth?.leftArm ?? def.limbDepth.leftArm,
-      rightArm: raw.limbDepth?.rightArm ?? def.limbDepth.rightArm,
-      leftLeg: raw.limbDepth?.leftLeg ?? def.limbDepth.leftLeg,
-      rightLeg: raw.limbDepth?.rightLeg ?? def.limbDepth.rightLeg,
+      ...def.limbDepth,
+      ...(raw.limbDepth ?? {}),
     },
     unlockLimits: Boolean(raw.unlockLimits),
   };
@@ -206,6 +222,7 @@ export function mirrorRigPose(pose: AvatarRigPose): AvatarRigPose {
       right: pose.handGestures.left,
     },
     limbDepth: {
+      ...pose.limbDepth,
       leftArm: pose.limbDepth.rightArm,
       rightArm: pose.limbDepth.leftArm,
       leftLeg: pose.limbDepth.rightLeg,
@@ -430,10 +447,8 @@ const makePose = (
   joints: { ...createNeutralJoints(), ...overrides },
   handGestures: opts?.handGestures ?? { left: 'relaxada', right: 'relaxada' },
   limbDepth: {
-    leftArm: opts?.limbDepth?.leftArm ?? 'front',
-    rightArm: opts?.limbDepth?.rightArm ?? 'front',
-    leftLeg: opts?.limbDepth?.leftLeg ?? 'front',
-    rightLeg: opts?.limbDepth?.rightLeg ?? 'front',
+    ...createDefaultLayerDepth(),
+    ...(opts?.limbDepth ?? {}),
   },
 });
 

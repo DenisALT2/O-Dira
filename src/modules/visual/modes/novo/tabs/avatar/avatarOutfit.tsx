@@ -283,10 +283,105 @@ export function renderBackAccessory(ctx: OutfitRenderCtx) {
 }
 
 /**
- * From-scratch stylized flat-cel torso, neck, tops, collars & necklaces.
- * Authored natively in `0 0 320 640` space matching the 7 reference sheets (bold uniform ink, crisp hems).
+ * Split torso renderer: bare torso skin only (renders behind neck & clothing).
  */
-export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
+export function renderTorsoSkinOnly(ctx: OutfitRenderCtx) {
+  const { c, skin, sw, shadowScale } = ctx;
+  const a = computeAvatarAnatomy(c);
+  const cx = a.cx;
+  const off = sideOffsets(c);
+  const nY = a.neckBaseY;
+  const wY = a.waistY;
+  const skinTorso = buildClosedTorso(a, off, 0, true, wY + 16, 4, 4);
+  const skinOutlineL = segsToPath(skinTorso.left);
+  const skinOutlineR = segsToPath(skinTorso.right);
+  const torsoClipId = `torsoClip_${ctx.uid}`;
+  const shSide = ctx.rimSide >= 0 ? 1 : -1;
+
+  return (
+    <g strokeLinecap="round" strokeLinejoin="round">
+      <defs>
+        <clipPath id={torsoClipId}>
+          <path d={skinTorso.path} />
+        </clipPath>
+      </defs>
+      <g data-export-part="body_skin">
+        <path d={skinTorso.path} fill={skin.base} stroke="none" />
+        <g clipPath={`url(#${torsoClipId})`} pointerEvents="none">
+          {shadowScale > 0.08 && (
+            <path
+              d={
+                shSide > 0
+                  ? `M${f2(cx + a.chestHalfW * 0.44)},${a.neckTopY} C${f2(cx + a.chestHalfW * 0.6)},${a.chestY} ${f2(cx + a.waistHalfW * 0.56)},${wY} ${f2(cx + a.waistHalfW * 0.48)},${wY + 24} L${f2(cx + a.shoulderHalfW + 14)},${wY + 24} L${f2(cx + a.shoulderHalfW + 14)},${a.neckTopY} Z`
+                  : `M${f2(cx - a.chestHalfW * 0.44)},${a.neckTopY} C${f2(cx - a.chestHalfW * 0.6)},${a.chestY} ${f2(cx - a.waistHalfW * 0.56)},${wY} ${f2(cx - a.waistHalfW * 0.48)},${wY + 24} L${f2(cx - a.shoulderHalfW - 14)},${wY + 24} L${f2(cx - a.shoulderHalfW - 14)},${a.neckTopY} Z`
+              }
+              fill={skin.midShade}
+              opacity={Math.min(0.42, 0.28 * shadowScale)}
+            />
+          )}
+          <g fill="none" stroke={skin.ink} strokeWidth={Math.max(0.9, sw * 0.48)} opacity="0.32">
+            <path d={`M${f2(cx - 5)},${f2(nY + 10)} Q${f2(cx - 15)},${f2(nY + 12)} ${f2(cx - 24)},${f2(nY + 8)}`} />
+            <path d={`M${f2(cx + 5)},${f2(nY + 10)} Q${f2(cx + 15)},${f2(nY + 12)} ${f2(cx + 24)},${f2(nY + 8)}`} />
+          </g>
+        </g>
+        <path d={`${skinOutlineL} ${skinOutlineR}`} fill="none" stroke={skin.ink} strokeWidth={sw} />
+      </g>
+    </g>
+  );
+}
+
+/**
+ * Split neck accessories renderer (chokers, necklaces, ties, bowties).
+ * Can be placed either in front of or behind the collar via layer depth settings.
+ */
+export function renderNeckAccessoriesOnly(ctx: OutfitRenderCtx) {
+  const { c, sw } = ctx;
+  const hidden = ctx.hidden || {};
+  if (hidden.necklace || c.necklace === 'nenhum') return null;
+  const a = computeAvatarAnatomy(c);
+  const cx = a.cx;
+  const nL = cx - a.neckHalfW;
+  const nR = cx + a.neckHalfW;
+  const nY = a.neckBaseY;
+  const detailSw = Math.max(1.1, sw * 0.68);
+  const neckColMat = makeMat(c.necklaceColor || c.earringsColor || '#d4ad55', c.outlineColor);
+
+  return (
+    <g data-export-part="necklace" stroke={neckColMat.ink} strokeLinecap="round" strokeLinejoin="round">
+      {c.necklace === 'gravata' && (
+        <g>
+          <polygon points={`${cx - 4},${nY + 6} ${cx + 4},${nY + 6} ${cx + 3},${nY + 14} ${cx - 3},${nY + 14}`} fill={neckColMat.base} strokeWidth={detailSw} />
+          <polygon points={`${cx - 3},${nY + 14} ${cx + 3},${nY + 14} ${cx + 6},${nY + 46} ${cx},${nY + 54} ${cx - 6},${nY + 46}`} fill={neckColMat.base} strokeWidth={detailSw} />
+        </g>
+      )}
+      {c.necklace === 'laco_borboleta' && (
+        <g>
+          <polygon points={`${cx - 12},${nY + 2} ${cx - 2},${nY + 8} ${cx - 12},${nY + 14}`} fill={neckColMat.base} strokeWidth={detailSw} />
+          <polygon points={`${cx + 12},${nY + 2} ${cx + 2},${nY + 8} ${cx + 12},${nY + 14}`} fill={neckColMat.base} strokeWidth={detailSw} />
+          <circle cx={cx} cy={nY + 8} r="2.8" fill={neckColMat.shade} strokeWidth={detailSw} />
+        </g>
+      )}
+      {(c.necklace === 'choker' || c.necklace === 'choker_laco' || c.necklace === 'gargantilha_renda') && (
+        <g>
+          <path d={`M${f2(nL - 1)},${nY - 8} Q${cx},${nY - 3} ${f2(nR + 1)},${nY - 8} L${f2(nR + 2)},${nY - 1} Q${cx},${nY + 4} ${f2(nL - 2)},${nY - 1} Z`} fill="#1E1410" strokeWidth={detailSw} />
+          <circle cx={cx} cy={nY - 3} r="2.5" fill={neckColMat.highlight} strokeWidth={detailSw * 0.8} />
+        </g>
+      )}
+      {c.necklace !== 'gravata' && c.necklace !== 'laco_borboleta' && c.necklace !== 'choker' && c.necklace !== 'choker_laco' && c.necklace !== 'gargantilha_renda' && (
+        <g>
+          <path d={`M${f2(nL)},${nY + 2} Q${cx},${nY + 22} ${f2(nR)},${nY + 2}`} fill="none" stroke={neckColMat.ink} strokeWidth={detailSw} />
+          <circle cx={cx} cy={nY + 16} r="3.6" fill={neckColMat.base} strokeWidth={detailSw * 0.85} />
+        </g>
+      )}
+    </g>
+  );
+}
+
+/**
+ * Split torso clothing renderer: tops, shirts, turtlenecks, hoodies, collars & folds.
+ * Renders ABOVE `rig-neck` by default so collars hug the neck naturally.
+ */
+export function renderTorsoClothingOnly(ctx: OutfitRenderCtx) {
   const { c, skin, outfit, accent, collar, sw, shadowScale } = ctx;
   const a = computeAvatarAnatomy(c);
   const cx = a.cx;
@@ -294,6 +389,7 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
   const hidden = ctx.hidden || {};
   const hasOutfit = !hidden.outfit && c.outfit !== 'nenhum' && c.outfit !== 'sem_camisa';
   const hasCollar = !hidden.collar && c.collar !== 'nenhum';
+  if (!hasOutfit && !hasCollar) return null;
 
   const nL = cx - a.neckHalfW;
   const nR = cx + a.neckHalfW;
@@ -308,17 +404,10 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
   const isOversized = c.outfit === 'camiseta_oversized' || c.outfit === 'sueter' || c.outfit === 'moletom';
   const shirtHemY = isCropped ? wY - 14 : isOversized ? wY + 24 : wY + 14;
 
-  // Torso skin starts at neckBase (the neck bone itself lives in `rig-neck` so it pivots cleanly!)
-  const skinTorso = buildClosedTorso(a, off, 0, true, wY + 16, 4, 4);
-  const skinOutlineL = segsToPath(skinTorso.left);
-  const skinOutlineR = segsToPath(skinTorso.right);
-
   const shirtShell = buildClosedTorso(a, off, isOversized ? 5.2 : 2.6, true, shirtHemY, 15, 7).path;
   const ink = outfit.ink;
   const cInk = collar.ink;
   const detailSw = Math.max(1.1, sw * 0.68);
-  const neckColMat = makeMat(c.necklaceColor || c.earringsColor || '#d4ad55', c.outlineColor);
-  const torsoClipId = `torsoClip_${ctx.uid}`;
   const shirtClipId = `shirtClip_${ctx.uid}`;
   const shSide = ctx.rimSide >= 0 ? 1 : -1;
 
@@ -327,7 +416,6 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
     const shOp = Math.min(0.46, 0.3 * shadowScale);
     return (
       <g clipPath={`url(#${shirtClipId})`} pointerEvents="none">
-        {/* Directional cel-shading band along shadow side of shirt */}
         <path
           d={
             shSide > 0
@@ -338,7 +426,6 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
           opacity={shOp}
           stroke="none"
         />
-        {/* Crisp minimal illustrated fabric fold lines matching blusas_camada_1/2.png */}
         {!a.isBack && (
           <g fill="none" stroke={ink} strokeWidth={Math.max(0.95, sw * 0.54)} opacity={Math.min(0.55, 0.36 * shadowScale)}>
             <path d={`M${f2(cx - a.chestHalfW + 3)},${f2(a.chestY + 6)} Q${f2(cx - a.chestHalfW * 0.58)},${f2(a.chestY + 14)} ${f2(cx - a.chestHalfW * 0.32)},${f2(a.chestY + 24)}`} />
@@ -382,7 +469,6 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
             fill={outfit.base}
             strokeWidth={sw}
           />
-          {/* Boning seams + center criss-cross lacing */}
           <path d={`M${f2(cx - a.waistHalfW * 0.52)},${topY + 4} L${f2(cx - a.waistHalfW * 0.48)},${wY + 10} M${f2(cx + a.waistHalfW * 0.52)},${topY + 4} L${f2(cx + a.waistHalfW * 0.48)},${wY + 10}`} fill="none" stroke={ink} strokeWidth={detailSw * 0.85} opacity="0.65" />
           <path d={`M${cx - 5},${topY + 12} L${cx + 5},${topY + 22} M${cx + 5},${topY + 12} L${cx - 5},${topY + 22} M${cx - 5},${topY + 26} L${cx + 5},${topY + 36} M${cx + 5},${topY + 26} L${cx - 5},${topY + 36} M${cx - 5},${topY + 40} L${cx + 5},${topY + 50} M${cx + 5},${topY + 40} L${cx - 5},${topY + 50}`} fill="none" stroke={accent.highlight} strokeWidth={detailSw} />
         </g>
@@ -393,7 +479,6 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
       return (
         <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
           <path d={shirtShell} fill={outfit.base} strokeWidth={sw} />
-          {/* Ruffled Victorian jabot */}
           <path d={`M${cx - 9},${nY + 4} Q${cx},${nY + 12} ${cx + 9},${nY + 4} L${cx + 12},${a.chestY + 18} Q${cx + 6},${a.chestY + 24} ${cx},${a.chestY + 20} Q${cx - 6},${a.chestY + 24} ${cx - 12},${a.chestY + 18} Z`} fill={accent.highlight} strokeWidth={detailSw} />
           <path d={`M${cx - 10},${a.chestY + 4} Q${cx},${a.chestY + 10} ${cx + 10},${a.chestY + 4}`} fill="none" strokeWidth={detailSw * 0.85} />
           <circle cx={cx} cy={nY + 11} r="3" fill={accent.base} strokeWidth={detailSw * 0.8} />
@@ -432,7 +517,6 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
             fill={outfit.base}
             strokeWidth={sw}
           />
-          {/* Sporty contrast hem band (Image 2 row 2) */}
           <path
             d={`M${f2(wL - 1.5)},${shirtHemY - 7} Q${cx},${shirtHemY} ${f2(wR + 1.5)},${shirtHemY - 7} L${f2(wR + 2)},${shirtHemY} Q${cx},${shirtHemY + 7} ${f2(wL - 2)},${shirtHemY} Z`}
             fill={accent.base}
@@ -485,7 +569,6 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
       return (
         <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
           <path d={shirtShell} fill={outfit.base} strokeWidth={sw} />
-          {/* Crisp pointed camp/polo collar (Image 2 row 1 & row 3) */}
           <path
             d={`M${f2(nL - 3)},${nY - 1} L${cx - 2},${nY + 15} L${f2(nL - 12)},${nY + 19} Z M${f2(nR + 3)},${nY - 1} L${cx + 2},${nY + 15} L${f2(nR + 12)},${nY + 19} Z`}
             fill={outfit.highlight}
@@ -510,10 +593,18 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
               <line x1={f2(wL + 1)} y1={wY - 12} x2={f2(wR - 1)} y2={wY - 12} />
             </g>
           )}
+          {/* Turtleneck collar hugging the neck cleanly */}
           <path
-            d={`M${f2(nL - 1.5)},${nY - 11} Q${cx},${nY - 7} ${f2(nR + 1.5)},${nY - 11} L${f2(nR + 3)},${nY + 4} Q${cx},${nY + 10} ${f2(nL - 3)},${nY + 4} Z`}
+            d={`M${f2(nL - 2)},${nY - 14} Q${cx},${nY - 9} ${f2(nR + 2)},${nY - 14} L${f2(nR + 3.5)},${nY + 5} Q${cx},${nY + 11} ${f2(nL - 3.5)},${nY + 5} Z`}
             fill={outfit.base}
             strokeWidth={sw}
+          />
+          <path
+            d={`M${f2(nL - 1.2)},${nY - 6} Q${cx},${nY - 2} ${f2(nR + 1.2)},${nY - 6}`}
+            fill="none"
+            stroke={ink}
+            strokeWidth={detailSw * 0.78}
+            opacity="0.55"
           />
         </g>
       );
@@ -524,7 +615,6 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
       return (
         <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
           <path d={shirtShell} fill={outfit.base} strokeWidth={sw} />
-          {/* Clean bottom ribbed hem (Image 2 track jacket & zip hoodie) */}
           <path
             d={`M${f2(wL - 2)},${shirtHemY - 8} Q${cx},${shirtHemY - 1} ${f2(wR + 2)},${shirtHemY - 8} L${f2(wR + 2.5)},${shirtHemY} Q${cx},${shirtHemY + 7} ${f2(wL - 2.5)},${shirtHemY} Z`}
             fill={isZip ? outfit.shade : accent.base}
@@ -534,7 +624,7 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
             <g>
               <line x1={cx} y1={nY + 8} x2={cx} y2={shirtHemY + 3} stroke={accent.highlight} strokeWidth={sw * 0.95} />
               <path
-                d={`M${f2(nL - 2)},${nY - 5} Q${cx},${nY + 6} ${f2(nR + 2)},${nY - 5} L${f2(nR + 4)},${nY + 7} Q${cx},${nY + 15} ${f2(nL - 4)},${nY + 7} Z`}
+                d={`M${f2(nL - 2.5)},${nY - 7} Q${cx},${nY + 5} ${f2(nR + 2.5)},${nY - 7} L${f2(nR + 4.5)},${nY + 8} Q${cx},${nY + 16} ${f2(nL - 4.5)},${nY + 8} Z`}
                 fill={outfit.shade}
                 strokeWidth={sw * 0.9}
               />
@@ -542,13 +632,12 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
           ) : (
             <g>
               <path
-                d={`M${f2(nL - 6)},${nY - 1} Q${cx},${nY + 19} ${f2(nR + 6)},${nY - 1} Q${cx},${nY + 10} ${f2(nL - 6)},${nY - 1} Z`}
+                d={`M${f2(nL - 6.5)},${nY - 3} Q${cx},${nY + 19} ${f2(nR + 6.5)},${nY - 3} Q${cx},${nY + 9} ${f2(nL - 6.5)},${nY - 3} Z`}
                 fill={accent.base}
                 strokeWidth={sw * 0.9}
               />
               {o === 'moletom' && (
                 <g>
-                  {/* Hoodie drawstrings + front kangaroo pocket */}
                   <path d={`M${cx - 6},${nY + 13} L${cx - 7},${a.chestY + 14} M${cx + 6},${nY + 13} L${cx + 7},${a.chestY + 14}`} fill="none" stroke={accent.highlight} strokeWidth={detailSw * 1.15} />
                   <path d={`M${f2(wL + 8)},${shirtHemY - 8} L${f2(wL + 12)},${wY - 10} L${f2(wR - 12)},${wY - 10} L${f2(wR - 8)},${shirtHemY - 8} Z`} fill={outfit.shade} strokeWidth={detailSw} opacity="0.82" />
                 </g>
@@ -570,7 +659,6 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
       );
     }
 
-    // Default clean stylized top (covers armadura, paladino, gola_corrente, etc.)
     return (
       <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
         <path d={shirtShell} fill={outfit.base} strokeWidth={sw} />
@@ -622,7 +710,6 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
       );
     }
 
-    // Crisp collar / hood / capelet fallback
     return (
       <g data-export-part="collar" stroke={cInk} strokeLinecap="round" strokeLinejoin="round">
         <path
@@ -637,39 +724,10 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
   return (
     <g strokeLinecap="round" strokeLinejoin="round">
       <defs>
-        <clipPath id={torsoClipId}>
-          <path d={skinTorso.path} />
-        </clipPath>
         <clipPath id={shirtClipId}>
           <path d={shirtShell} />
         </clipPath>
       </defs>
-      {/* Clean illustrated cel-shaded bare neck & torso */}
-      <g data-export-part="body_skin">
-        <path d={skinTorso.path} fill={skin.base} stroke="none" />
-        <g clipPath={`url(#${torsoClipId})`} pointerEvents="none">
-          {/* Lateral torso cel-shading */}
-          {shadowScale > 0.08 && (
-            <path
-              d={
-                shSide > 0
-                  ? `M${f2(cx + a.chestHalfW * 0.44)},${a.neckTopY} C${f2(cx + a.chestHalfW * 0.6)},${a.chestY} ${f2(cx + a.waistHalfW * 0.56)},${wY} ${f2(cx + a.waistHalfW * 0.48)},${wY + 24} L${f2(cx + a.shoulderHalfW + 14)},${wY + 24} L${f2(cx + a.shoulderHalfW + 14)},${a.neckTopY} Z`
-                  : `M${f2(cx - a.chestHalfW * 0.44)},${a.neckTopY} C${f2(cx - a.chestHalfW * 0.6)},${a.chestY} ${f2(cx - a.waistHalfW * 0.56)},${wY} ${f2(cx - a.waistHalfW * 0.48)},${wY + 24} L${f2(cx - a.shoulderHalfW - 14)},${wY + 24} L${f2(cx - a.shoulderHalfW - 14)},${a.neckTopY} Z`
-              }
-              fill={skin.midShade}
-              opacity={Math.min(0.42, 0.28 * shadowScale)}
-            />
-          )}
-          {/* Subtle collarbone ticks on front torso */}
-          <g fill="none" stroke={skin.ink} strokeWidth={Math.max(0.9, sw * 0.48)} opacity="0.32">
-            <path d={`M${f2(cx - 5)},${f2(nY + 10)} Q${f2(cx - 15)},${f2(nY + 12)} ${f2(cx - 24)},${f2(nY + 8)}`} />
-            <path d={`M${f2(cx + 5)},${f2(nY + 10)} Q${f2(cx + 15)},${f2(nY + 12)} ${f2(cx + 24)},${f2(nY + 8)}`} />
-          </g>
-        </g>
-        <path d={`${skinOutlineL} ${skinOutlineR}`} fill="none" stroke={skin.ink} strokeWidth={sw} />
-      </g>
-
-      {/* Soft cast shadow under shirt hem onto pelvis */}
       {hasOutfit && shadowScale > 0.08 && (
         <path
           d={`M${f2(wL - 2)},${shirtHemY} Q${cx},${shirtHemY + 8} ${f2(wR + 2)},${shirtHemY} L${f2(wR + 2)},${shirtHemY + 6} Q${cx},${shirtHemY + 14} ${f2(wL - 2)},${shirtHemY + 6} Z`}
@@ -679,41 +737,22 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
           pointerEvents="none"
         />
       )}
-
       {renderTop()}
       {hasOutfit && renderShirtFoldsAndShade()}
       {renderCollarLayer()}
+    </g>
+  );
+}
 
-      {/* Concise stylized necklaces & ties */}
-      {!hidden.necklace && c.necklace !== 'nenhum' && (
-        <g data-export-part="necklace" stroke={neckColMat.ink} strokeLinecap="round" strokeLinejoin="round">
-          {c.necklace === 'gravata' && (
-            <g>
-              <polygon points={`${cx - 4},${nY + 6} ${cx + 4},${nY + 6} ${cx + 3},${nY + 14} ${cx - 3},${nY + 14}`} fill={neckColMat.base} strokeWidth={detailSw} />
-              <polygon points={`${cx - 3},${nY + 14} ${cx + 3},${nY + 14} ${cx + 6},${nY + 46} ${cx},${nY + 54} ${cx - 6},${nY + 46}`} fill={neckColMat.base} strokeWidth={detailSw} />
-            </g>
-          )}
-          {c.necklace === 'laco_borboleta' && (
-            <g>
-              <polygon points={`${cx - 12},${nY + 2} ${cx - 2},${nY + 8} ${cx - 12},${nY + 14}`} fill={neckColMat.base} strokeWidth={detailSw} />
-              <polygon points={`${cx + 12},${nY + 2} ${cx + 2},${nY + 8} ${cx + 12},${nY + 14}`} fill={neckColMat.base} strokeWidth={detailSw} />
-              <circle cx={cx} cy={nY + 8} r="2.8" fill={neckColMat.shade} strokeWidth={detailSw} />
-            </g>
-          )}
-          {(c.necklace === 'choker' || c.necklace === 'choker_laco' || c.necklace === 'gargantilha_renda') && (
-            <g>
-              <path d={`M${f2(nL - 1)},${nY - 8} Q${cx},${nY - 3} ${f2(nR + 1)},${nY - 8} L${f2(nR + 2)},${nY - 1} Q${cx},${nY + 4} ${f2(nL - 2)},${nY - 1} Z`} fill="#1E1410" strokeWidth={detailSw} />
-              <circle cx={cx} cy={nY - 3} r="2.5" fill={neckColMat.highlight} strokeWidth={detailSw * 0.8} />
-            </g>
-          )}
-          {c.necklace !== 'gravata' && c.necklace !== 'laco_borboleta' && c.necklace !== 'choker' && c.necklace !== 'choker_laco' && c.necklace !== 'gargantilha_renda' && (
-            <g>
-              <path d={`M${f2(nL)},${nY + 2} Q${cx},${nY + 22} ${f2(nR)},${nY + 2}`} fill="none" stroke={neckColMat.ink} strokeWidth={detailSw} />
-              <circle cx={cx} cy={nY + 16} r="3.6" fill={neckColMat.base} strokeWidth={detailSw * 0.85} />
-            </g>
-          )}
-        </g>
-      )}
+/**
+ * Legacy combined wrapper (skin + clothing + neck accessories).
+ */
+export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
+  return (
+    <g>
+      {renderTorsoSkinOnly(ctx)}
+      {renderTorsoClothingOnly(ctx)}
+      {renderNeckAccessoriesOnly(ctx)}
     </g>
   );
 }

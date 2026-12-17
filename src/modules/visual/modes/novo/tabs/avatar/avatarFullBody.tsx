@@ -522,8 +522,9 @@ export function renderArticulatedLeg(ctx: FullBodyRenderCtx, side: 'left' | 'rig
         data-pivot-y={f2(a.thighLen)}
         transform={`translate(0,${f2(a.thighLen)}) rotate(${shinDeg})`}
       >
-        {/* Smart Z-order: wide pants drape OVER boot shaft; tight/bare legs let boot shaft sit OVER shin */}
-        {isWidePants ? (
+        {/* Smart Z-order: honors explicit pantsOverBoots ('over' | 'inside' | 'auto') */}
+        {(pose.limbDepth.pantsOverBoots === 'over' ||
+          (pose.limbDepth.pantsOverBoots !== 'inside' && isWidePants)) ? (
           <>
             <g
               id={`rig-foot-${tag}`}

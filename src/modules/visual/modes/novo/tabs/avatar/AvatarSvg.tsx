@@ -28,6 +28,8 @@ import {
 import {
   renderAnimalEars,
   renderBangsShadow,
+  renderCustomHairExtras,
+  renderCustomHairStrands,
   renderHairAhoge,
   renderHairBack,
   renderHairFront,
@@ -36,8 +38,10 @@ import {
 } from './avatarHair';
 import {
   renderBackAccessory,
-  renderBodyAndOutfit,
+  renderNeckAccessoriesOnly,
   renderNeckBone,
+  renderTorsoClothingOnly,
+  renderTorsoSkinOnly,
   getBodyContourPaths,
   type OutfitRenderCtx,
 } from './avatarOutfit';
@@ -2996,14 +3000,17 @@ export function AvatarSvg({
 
         <linearGradient id={`hairGrad_${uid}`} x1="0.5" y1="0" x2="0.5" y2="1">
           <stop offset="0%" stopColor={hair.base} />
-          <stop offset="48%" stopColor={hair.base} />
-          <stop offset="78%" stopColor={hairMode === 'ombre' ? mixHex(hair.base, hairSecColor, 0.58) : hair.base} />
+          <stop offset={`${Math.round(clamp(c.hairGradientStop ?? 0.55, 0.15, 0.85) * 100)}%`} stopColor={hair.base} />
+          <stop
+            offset={`${Math.min(95, Math.round(clamp(c.hairGradientStop ?? 0.55, 0.15, 0.85) * 100) + 22)}%`}
+            stopColor={hairMode === 'ombre' ? mixHex(hair.base, hairSecColor, 0.58) : hair.base}
+          />
           <stop offset="100%" stopColor={hairMode === 'ombre' ? hairSecColor : hair.midShade} />
         </linearGradient>
 
         <linearGradient id={`hairBackGrad_${uid}`} x1="0.5" y1="0" x2="0.5" y2="1">
           <stop offset="0%" stopColor={hair.root} />
-          <stop offset="44%" stopColor={hair.root} />
+          <stop offset={`${Math.round(clamp(c.hairGradientStop ?? 0.55, 0.15, 0.85) * 100)}%`} stopColor={hair.root} />
           <stop offset="100%" stopColor={hairMode === 'ombre' ? shiftColor(hairSecColor, -8, 10, -14) : hair.deep} />
         </linearGradient>
 
@@ -3077,9 +3084,9 @@ export function AvatarSvg({
               transform={cropMode === 'full' ? pelvisTransform : undefined}
             >
               <g id="rig-body-root" transform={bodyScaleTransform}>
-                {/* Back accessories, hybrid tail & back outerwear/cape layer */}
+                {/* Back accessories, hybrid tail & back outerwear/cape layer (behind back hair when outerwearOverHair !== 'front') */}
                 {cropMode === 'full' && !hidden.body && renderHybridTail(fullBodyCtx)}
-                {cropMode === 'full' && !hidden.body && renderOuterwearBackLayer(fullBodyCtx)}
+                {cropMode === 'full' && !hidden.body && rigPose.limbDepth.outerwearOverHair !== 'front' && renderOuterwearBackLayer(fullBodyCtx)}
 
                 {/* Back-depth legs (when limbDepth === 'back') */}
                 {cropMode === 'full' && !hidden.body && rigPose.limbDepth.leftLeg === 'back' && renderArticulatedLeg(fullBodyCtx, 'left')}
@@ -3106,7 +3113,7 @@ export function AvatarSvg({
                     {!hidden.hybrid_wings && renderHybridShoulderWings(hybridCtx)}
                   </g>
 
-                  {/* Back hair mass synced to neck -> head -> hairBack sway, layered cleanly behind torso */}
+                  {/* Back hair mass + custom back strands/extras synced to neck -> head -> hairBack sway */}
                   {!hidden.hair_back && (
                     <g transform={cropMode === 'full' ? neckTransform : undefined}>
                       <g transform={cropMode === 'full' ? headRigTransform : undefined}>
@@ -3116,7 +3123,11 @@ export function AvatarSvg({
                               <g transform={xfHair}>
                                 <g transform={scHairBack}>
                                   <g transform={xfHairBack} {...hairLayerInteractiveProps('hair_back', c.hairBack !== 'nenhum')}>
-                                    <g transform={HEAD_SUBMODULE_XF}>{renderHairBack(hairCtx)}</g>
+                                    <g transform={HEAD_SUBMODULE_XF}>
+                                      {renderHairBack(hairCtx)}
+                                      {renderCustomHairExtras(hairCtx, 'back')}
+                                      {renderCustomHairStrands(hairCtx, 'back')}
+                                    </g>
                                   </g>
                                 </g>
                               </g>
@@ -3127,14 +3138,36 @@ export function AvatarSvg({
                     </g>
                   )}
 
+                  {/* Optional outerwear/cape back layer OVER back hair */}
+                  {cropMode === 'full' && !hidden.body && rigPose.limbDepth.outerwearOverHair === 'front' && renderOuterwearBackLayer(fullBodyCtx)}
+
                   {/* Back-depth arms (behind torso for hands-behind-back / dynamic poses) */}
                   {cropMode === 'full' && !hidden.body && rigPose.limbDepth.leftArm === 'back' && renderArticulatedArm(fullBodyCtx, 'left')}
                   {cropMode === 'full' && !hidden.body && rigPose.limbDepth.rightArm === 'back' && renderArticulatedArm(fullBodyCtx, 'right')}
 
-                  {/* Torso skin, tops, collars, necklaces, outerwear front & chest harness */}
+                  {/* 1. Bare Torso Skin (always behind neck & clothing) */}
+                  {!hidden.body && renderTorsoSkinOnly(outfitCtx)}
+
+                  {/* 2. Neck Bone BEHIND Collar (DEFAULT so turtlenecks/hoodies/collars wrap naturally over neck!) */}
+                  {!hidden.body && rigPose.limbDepth.neck !== 'front' && (
+                    <g
+                      id="rig-neck"
+                      data-rig-bone="neck"
+                      data-pivot-x={anatomy.JOINTS.neckBase.x}
+                      data-pivot-y={anatomy.JOINTS.neckBase.y}
+                      transform={cropMode === 'full' ? neckTransform : undefined}
+                    >
+                      {renderNeckBone(outfitCtx)}
+                    </g>
+                  )}
+
+                  {/* 3. Optional Neck Accessory BEHIND Collar */}
+                  {!hidden.body && rigPose.limbDepth.neckAccessory === 'back' && renderNeckAccessoriesOnly(outfitCtx)}
+
+                  {/* 4. Torso Clothing (tops, turtlenecks, hoodies, collars, outerwear front & chest harness) */}
                   {!hidden.body && (
                     <g>
-                      {renderBodyAndOutfit(outfitCtx)}
+                      {renderTorsoClothingOnly(outfitCtx)}
                       {cropMode === 'full' && renderTorsoOuterwearAndHarness(fullBodyCtx)}
                       {renderCustomPicrewLayer('corpo')}
                       {sculptInteractive?.enabled && (
@@ -3146,17 +3179,24 @@ export function AvatarSvg({
                     </g>
                   )}
 
-                  {/* Nested Neck Bone (pivots at neckBase) */}
-                  <g
-                    id="rig-neck"
-                    data-rig-bone="neck"
-                    data-pivot-x={anatomy.JOINTS.neckBase.x}
-                    data-pivot-y={anatomy.JOINTS.neckBase.y}
-                    transform={cropMode === 'full' ? neckTransform : undefined}
-                  >
-                    {!hidden.body && renderNeckBone(outfitCtx)}
+                  {/* 5. Optional Neck Bone IN FRONT OF Collar (when user toggles Pescoço/Gola -> Na Frente) */}
+                  {!hidden.body && rigPose.limbDepth.neck === 'front' && (
+                    <g
+                      id="rig-neck"
+                      data-rig-bone="neck"
+                      data-pivot-x={anatomy.JOINTS.neckBase.x}
+                      data-pivot-y={anatomy.JOINTS.neckBase.y}
+                      transform={cropMode === 'full' ? neckTransform : undefined}
+                    >
+                      {renderNeckBone(outfitCtx)}
+                    </g>
+                  )}
 
-                    {/* Nested Head Bone (pivots at top of neck) */}
+                  {/* 6. Default Neck Accessory IN FRONT OF Collar */}
+                  {!hidden.body && rigPose.limbDepth.neckAccessory !== 'back' && renderNeckAccessoriesOnly(outfitCtx)}
+
+                  {/* 7. Head Bone attached cleanly to the tip of the Neck Bone (ALWAYS above collar & synced with neck rotation!) */}
+                  <g transform={cropMode === 'full' ? neckTransform : undefined}>
                     <g
                       id="rig-head"
                       data-rig-bone="head"
@@ -3165,39 +3205,41 @@ export function AvatarSvg({
                       data-sculpt-head="true"
                       transform={[cropMode === 'full' ? headRigTransform : '', fullHeadTransform].filter(Boolean).join(' ') || undefined}
                     >
-                      {/* Independent Left & Right Side Ears, extra hybrid ears & earrings */}
-                      <g transform={scEars}>
-                        {!hidden.ears && (
-                          <g data-export-part="ears">
-                            <g transform={scEarLeft}>
-                              {renderSideEars('left')}
-                              {renderContourHit(
-                                'ear_left',
-                                'M122.5,92 C115.5,90 111.5,99 113.5,108 C115.5,115 120.5,117 124.5,114',
-                                11
-                              )}
+                      {/* Independent Left & Right Side Ears (behind hair_side by default) */}
+                      {rigPose.limbDepth.ears !== 'front' && (
+                        <g transform={scEars}>
+                          {!hidden.ears && (
+                            <g data-export-part="ears">
+                              <g transform={scEarLeft}>
+                                {renderSideEars('left')}
+                                {renderContourHit(
+                                  'ear_left',
+                                  'M122.5,92 C115.5,90 111.5,99 113.5,108 C115.5,115 120.5,117 124.5,114',
+                                  11
+                                )}
+                              </g>
+                              <g transform={scEarRight}>
+                                {renderSideEars('right')}
+                                {renderContourHit(
+                                  'ear_right',
+                                  'M197.5,92 C204.5,90 208.5,99 206.5,108 C204.5,115 199.5,117 195.5,114',
+                                  11
+                                )}
+                              </g>
                             </g>
-                            <g transform={scEarRight}>
-                              {renderSideEars('right')}
-                              {renderContourHit(
-                                'ear_right',
-                                'M197.5,92 C204.5,90 208.5,99 206.5,108 C204.5,115 199.5,117 195.5,114',
-                                11
-                              )}
+                          )}
+                          {!hidden.hybrid_ears && (
+                            <g data-export-part="ears">{renderHybridExtraEars(hybridCtx)}</g>
+                          )}
+                          {!hidden.earrings && (
+                            <g data-export-part="earrings" transform={fineAccXf}>
+                              <g transform={xfAccessories}>
+                                <g transform={HEAD_SUBMODULE_XF}>{renderEarrings(headAccCtx)}</g>
+                              </g>
                             </g>
-                          </g>
-                        )}
-                        {!hidden.hybrid_ears && (
-                          <g data-export-part="ears">{renderHybridExtraEars(hybridCtx)}</g>
-                        )}
-                        {!hidden.earrings && (
-                          <g data-export-part="earrings" transform={fineAccXf}>
-                            <g transform={xfAccessories}>
-                              <g transform={HEAD_SUBMODULE_XF}>{renderEarrings(headAccCtx)}</g>
-                            </g>
-                          </g>
-                        )}
-                      </g>
+                          )}
+                        </g>
+                      )}
 
                       {/* Sculpted head base + face details */}
                       <g transform={scFace}>
@@ -3245,6 +3287,27 @@ export function AvatarSvg({
                           </g>
                         )}
                       </g>
+
+                      {/* Optional Front Hair BEHIND Eyes (when limbDepth.bangs === 'back') */}
+                      {!hidden.hair_front && rigPose.limbDepth.bangs === 'back' && (
+                        <g
+                          id="rig-hair-front"
+                          data-rig-bone="hair_front"
+                          data-pivot-x="160"
+                          data-pivot-y="82"
+                          data-export-part="hair_front"
+                          opacity={c.hairFrontOpacity ?? 1}
+                          transform={scHair}
+                        >
+                          <g transform={xfHair}>
+                            <g transform={scHairFront}>
+                              <g transform={xfHairFront} {...hairLayerInteractiveProps('hair_front', c.hairFront !== 'nenhum')}>
+                                <g transform={HEAD_SUBMODULE_XF}>{renderHairFront(hairCtx)}</g>
+                              </g>
+                            </g>
+                          </g>
+                        </g>
+                      )}
 
                       {/* Independent Left & Right Eyes */}
                       {!hidden.eyes && (
@@ -3340,6 +3403,28 @@ export function AvatarSvg({
                         </g>
                       )}
 
+                      {/* Optional Side Ears IN FRONT OF Side Hair (when limbDepth.ears === 'front') */}
+                      {rigPose.limbDepth.ears === 'front' && (
+                        <g transform={scEars}>
+                          {!hidden.ears && (
+                            <g data-export-part="ears">
+                              <g transform={scEarLeft}>{renderSideEars('left')}</g>
+                              <g transform={scEarRight}>{renderSideEars('right')}</g>
+                            </g>
+                          )}
+                          {!hidden.hybrid_ears && (
+                            <g data-export-part="ears">{renderHybridExtraEars(hybridCtx)}</g>
+                          )}
+                          {!hidden.earrings && (
+                            <g data-export-part="earrings" transform={fineAccXf}>
+                              <g transform={xfAccessories}>
+                                <g transform={HEAD_SUBMODULE_XF}>{renderEarrings(headAccCtx)}</g>
+                              </g>
+                            </g>
+                          )}
+                        </g>
+                      )}
+
                       {/* Glasses */}
                       {!hidden.glasses && (
                         <g data-export-part="glasses" transform={fineAccXf}>
@@ -3349,9 +3434,17 @@ export function AvatarSvg({
                         </g>
                       )}
 
-                      {/* Front hair (Layer 3) */}
-                      {!hidden.hair_front && (
-                        <g id="rig-hair-front" data-rig-bone="hair_front" data-pivot-x="160" data-pivot-y="82" data-export-part="hair_front" transform={scHair}>
+                      {/* Front hair (Layer 3 — default IN FRONT OF eyes, with optional translucency) */}
+                      {!hidden.hair_front && rigPose.limbDepth.bangs !== 'back' && (
+                        <g
+                          id="rig-hair-front"
+                          data-rig-bone="hair_front"
+                          data-pivot-x="160"
+                          data-pivot-y="82"
+                          data-export-part="hair_front"
+                          opacity={c.hairFrontOpacity ?? 1}
+                          transform={scHair}
+                        >
                           <g transform={xfHair}>
                             <g transform={scHairFront}>
                               <g transform={xfHairFront} {...hairLayerInteractiveProps('hair_front', c.hairFront !== 'nenhum')}>
@@ -3362,7 +3455,7 @@ export function AvatarSvg({
                         </g>
                       )}
 
-                      {/* Layer 4: Top / Buns / Ahoge */}
+                      {/* Layer 4: Top / Buns / Ahoge + Custom Front Extras & Drawn/Stamped Strands */}
                       {!hidden.hair_top && (
                         <g data-export-part="hair_top" transform={scHair}>
                           <g transform={xfHair}>
@@ -3374,7 +3467,11 @@ export function AvatarSvg({
                                   (c.hairTop || c.hairAhoge) !== 'nenhum'
                                 )}
                               >
-                                <g transform={HEAD_SUBMODULE_XF}>{renderHairAhoge(hairCtx)}</g>
+                                <g transform={HEAD_SUBMODULE_XF}>
+                                  {renderHairAhoge(hairCtx)}
+                                  {renderCustomHairExtras(hairCtx, 'front')}
+                                  {renderCustomHairStrands(hairCtx, 'front')}
+                                </g>
                               </g>
                             </g>
                           </g>

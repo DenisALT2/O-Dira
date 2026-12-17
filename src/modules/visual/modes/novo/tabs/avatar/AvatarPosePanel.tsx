@@ -17,6 +17,8 @@ interface AvatarPosePanelProps {
   selectedJoint: RigJointId | null;
   onSelectJoint: (joint: RigJointId) => void;
   onChangePose: (next: AvatarRigPose) => void;
+  bangsOpacity?: number;
+  onChangeBangsOpacity?: (opacity: number) => void;
 }
 
 const EDITABLE_JOINTS: RigJointId[] = [
@@ -33,6 +35,8 @@ export function AvatarPosePanel({
   selectedJoint,
   onSelectJoint,
   onChangePose,
+  bangsOpacity = 1,
+  onChangeBangsOpacity,
 }: AvatarPosePanelProps) {
   const activeJoint: RigJointId = selectedJoint ?? 'torso';
   const [minDeg, maxDeg] = pose.unlockLimits ? [-180, 180] : RIG_JOINT_LIMITS[activeJoint];
@@ -60,13 +64,28 @@ export function AvatarPosePanel({
     });
   };
 
-  const toggleDepth = (key: keyof AvatarRigPose['limbDepth']) => {
+  const toggleDepth = (
+    key: Exclude<keyof AvatarRigPose['limbDepth'], 'pantsOverBoots'>
+  ) => {
     onChangePose({
       ...pose,
       presetId: undefined,
       limbDepth: {
         ...pose.limbDepth,
         [key]: pose.limbDepth[key] === 'front' ? 'back' : 'front',
+      },
+    });
+  };
+
+  const cyclePantsOverBoots = () => {
+    const cur = pose.limbDepth.pantsOverBoots ?? 'auto';
+    const next = cur === 'auto' ? 'over' : cur === 'over' ? 'inside' : 'auto';
+    onChangePose({
+      ...pose,
+      presetId: undefined,
+      limbDepth: {
+        ...pose.limbDepth,
+        pantsOverBoots: next,
       },
     });
   };
@@ -166,36 +185,83 @@ export function AvatarPosePanel({
         ))}
       </section>
 
-      {/* Z-Order / Limb Depth (Front vs Back of Torso) */}
-      <section className="space-y-2">
-        <h3 className="text-xs font-medium text-[var(--cg-ink-muted)]">Profundidade por Membro (Frente / Trás)</h3>
+      {/* Z-Order / Expanded Depth & Layering Controls */}
+      <section className="space-y-2.5">
+        <h3 className="text-xs font-medium text-[var(--cg-ink-muted)]">Profundidade / Camadas (Frente / Trás)</h3>
         <div className="grid grid-cols-2 gap-1.5">
           {(
             [
-              { key: 'leftArm' as const, label: 'Braço Esq.' },
-              { key: 'rightArm' as const, label: 'Braço Dir.' },
-              { key: 'leftLeg' as const, label: 'Perna Esq.' },
-              { key: 'rightLeg' as const, label: 'Perna Dir.' },
+              { key: 'leftArm' as const, label: 'Braço Esq.', frontLabel: 'Frente', backLabel: 'Trás' },
+              { key: 'rightArm' as const, label: 'Braço Dir.', frontLabel: 'Frente', backLabel: 'Trás' },
+              { key: 'leftLeg' as const, label: 'Perna Esq.', frontLabel: 'Frente', backLabel: 'Trás' },
+              { key: 'rightLeg' as const, label: 'Perna Dir.', frontLabel: 'Frente', backLabel: 'Trás' },
+              { key: 'neck' as const, label: 'Pescoço / Gola', frontLabel: 'Na Frente', backLabel: 'Atrás da Gola' },
+              { key: 'bangs' as const, label: 'Franja / Olhos', frontLabel: 'Na Frente', backLabel: 'Atrás Olhos' },
+              { key: 'ears' as const, label: 'Orelhas / Cabelo', frontLabel: 'Na Frente', backLabel: 'Atrás Cabelo' },
+              { key: 'outerwearOverHair' as const, label: 'Casaco / Cabelo', frontLabel: 'Na Frente', backLabel: 'Atrás Cabelo' },
+              { key: 'neckAccessory' as const, label: 'Colar / Gola', frontLabel: 'Na Frente', backLabel: 'Atrás da Gola' },
             ]
           ).map((item) => {
             const isBack = pose.limbDepth[item.key] === 'back';
+            const isHighlighted = item.key === 'neck' || item.key === 'ears' || item.key === 'outerwearOverHair' ? !isBack : isBack;
             return (
               <button
                 key={item.key}
                 type="button"
                 onClick={() => toggleDepth(item.key)}
-                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border flex items-center justify-between transition cursor-pointer ${
-                  isBack
+                className={`px-2 py-1.5 rounded-lg text-[10.5px] font-medium border flex items-center justify-between gap-1 transition cursor-pointer ${
+                  isHighlighted
                     ? 'bg-sky-500/15 border-sky-500/40 text-sky-300'
                     : 'bg-[var(--cg-surface)] border-[var(--cg-border)] text-[var(--cg-ink)]'
                 }`}
               >
-                <span>{item.label}</span>
-                <span className="text-[10px] opacity-80">{isBack ? 'Trás' : 'Frente'}</span>
+                <span className="truncate">{item.label}</span>
+                <span className="text-[9.5px] opacity-80 shrink-0">
+                  {isBack ? item.backLabel : item.frontLabel}
+                </span>
               </button>
             );
           })}
+
+          {/* Calça vs Cano da Bota (Auto / Por Cima / Por Dentro) */}
+          <button
+            type="button"
+            onClick={cyclePantsOverBoots}
+            className={`px-2 py-1.5 rounded-lg text-[10.5px] font-medium border flex items-center justify-between gap-1 transition cursor-pointer ${
+              (pose.limbDepth.pantsOverBoots ?? 'auto') !== 'auto'
+                ? 'bg-sky-500/15 border-sky-500/40 text-sky-300'
+                : 'bg-[var(--cg-surface)] border-[var(--cg-border)] text-[var(--cg-ink)]'
+            }`}
+          >
+            <span className="truncate">Calça / Bota</span>
+            <span className="text-[9.5px] opacity-80 shrink-0">
+              {pose.limbDepth.pantsOverBoots === 'over'
+                ? 'Por Cima'
+                : pose.limbDepth.pantsOverBoots === 'inside'
+                  ? 'Por Dentro'
+                  : 'Automático'}
+            </span>
+          </button>
         </div>
+
+        {/* Semi-transparent bangs slider so eyes can peek softly through bangs */}
+        {onChangeBangsOpacity && (
+          <label className="block space-y-1 pt-1">
+            <div className="flex items-center justify-between text-[10.5px] text-[var(--cg-ink-muted)]">
+              <span>Transparência da Franja (Olhos)</span>
+              <span className="font-mono text-[var(--cg-ink)]">{Math.round(bangsOpacity * 100)}%</span>
+            </div>
+            <input
+              type="range"
+              min={0.35}
+              max={1}
+              step={0.05}
+              value={bangsOpacity}
+              onChange={(e) => onChangeBangsOpacity(Number(e.target.value))}
+              className="w-full accent-[#EF4444]"
+            />
+          </label>
+        )}
       </section>
 
       {/* Fine-tune Joint Slider + Root Position */}

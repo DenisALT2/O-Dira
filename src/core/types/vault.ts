@@ -1662,8 +1662,43 @@ export interface CharacterAvatarConfig {
   beltColor?: string;
   hybridTail?: string;
   hybridTailColor?: string;
-  /** Articulated 2D rig pose (root offset, per-joint angles, hand gestures, limb Z-order) */
+  /** Articulated 2D rig pose (root offset, per-joint angles, hand gestures, limb & layer Z-order) */
   rigPose?: import('../../shared/utils/avatarPoseEngine').AvatarRigPose;
+  /** Front bangs opacity (0.3..1) for semi-transparent anime bangs over eyes */
+  hairFrontOpacity?: number;
+  /** Ombré gradient transition stop (0.25..0.85) */
+  hairGradientStop?: number;
+  /** Custom freehand or stamped hair strands authored in the Custom Hair Creator */
+  customHairStrands?: CustomHairStrand[];
+  /** Extra modular mix-and-match hair attachments (up to 3) */
+  customHairExtras?: CustomHairExtra[];
+}
+
+export interface CustomHairStrand {
+  id: string;
+  kind: 'freehand' | 'curl' | 'coil' | 'braid' | 'puff' | 'lock';
+  layer: 'front' | 'back';
+  points?: Array<{ x: number; y: number }>;
+  x: number;
+  y: number;
+  scale: number;
+  rotation: number;
+  width: number;
+  color?: string;
+  mirror?: boolean;
+}
+
+export interface CustomHairExtra {
+  id: string;
+  styleId: string;
+  layer: 'front' | 'back';
+  dx: number;
+  dy: number;
+  sx: number;
+  sy: number;
+  rot: number;
+  flipX?: boolean;
+  color?: string;
 }
 
 export interface CharacterAvatar {

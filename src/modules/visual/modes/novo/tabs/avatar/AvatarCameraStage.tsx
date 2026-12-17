@@ -4,7 +4,6 @@ import {
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
-  type WheelEvent as ReactWheelEvent,
 } from 'react';
 import {
   Eye,
@@ -46,8 +45,8 @@ interface ViewBoxRect {
 }
 
 const FOCUS_PRESETS: Record<CameraFocusRegion, { label: string; box: ViewBoxRect }> = {
-  corpo: { label: 'Corpo Inteiro', box: { x: 0, y: 0, w: 320, h: 640 } },
-  cabeca: { label: 'Cabeça', box: { x: 64, y: 10, w: 192, h: 184 } },
+  corpo: { label: 'Corpo Inteiro', box: { x: -16, y: -36, w: 352, h: 684 } },
+  cabeca: { label: 'Cabeça', box: { x: 52, y: -26, w: 216, h: 224 } },
   torso: { label: 'Torso', box: { x: 40, y: 132, w: 240, h: 210 } },
   maos: { label: 'Mãos', box: { x: 24, y: 240, w: 272, h: 175 } },
   pernas: { label: 'Pernas/Pés', box: { x: 40, y: 296, w: 240, h: 336 } },
@@ -55,9 +54,15 @@ const FOCUS_PRESETS: Record<CameraFocusRegion, { label: string; box: ViewBoxRect
 
 const UPWARD_BONES = new Set<RigJointId>(['pelvis', 'torso', 'neck', 'head']);
 
+export interface AvatarHairDrawConfig {
+  enabled: boolean;
+  onCommitStroke: (headPoints: Array<{ x: number; y: number }>) => void;
+}
+
 export interface AvatarCameraStageProps {
   config: CharacterAvatarConfig;
   name?: string;
+  transparent?: boolean;
   canvasMode: CanvasInteractionMode;
   onChangeCanvasMode: (mode: CanvasInteractionMode) => void;
   selectedJoint: RigJointId | null;
@@ -65,6 +70,7 @@ export interface AvatarCameraStageProps {
   onChangeRigPose: (nextPose: AvatarRigPose) => void;
   svgRef?: React.Ref<SVGSVGElement>;
   sculptInteractive?: AvatarSculptInteractive;
+  hairDrawConfig?: AvatarHairDrawConfig;
   onSendToStudio?: (target: 'pixel_anim' | 'vector' | 'video' | 'rig_json') => void;
 }
 
@@ -81,6 +87,7 @@ function clientToSvgPoint(svg: SVGSVGElement, clientX: number, clientY: number):
 export function AvatarCameraStage({
   config,
   name,
+  transparent = false,
   canvasMode,
   onChangeCanvasMode,
   selectedJoint,
@@ -88,6 +95,7 @@ export function AvatarCameraStage({
   onChangeRigPose,
   svgRef,
   sculptInteractive,
+  hairDrawConfig,
   onSendToStudio,
 }: AvatarCameraStageProps) {
   const [focus, setFocus] = useState<CameraFocusRegion>('corpo');
@@ -95,10 +103,12 @@ export function AvatarCameraStage({
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [ikEnabled, setIkEnabled] = useState(true);
   const [sendMenuOpen, setSendMenuOpen] = useState(false);
+  const [liveHairStroke, setLiveHairStroke] = useState<Array<{ x: number; y: number }>>([]);
 
   const localSvgRef = useRef<SVGSVGElement | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const panDragRef = useRef<{ startX: number; startY: number; origPan: { x: number; y: number } } | null>(null);
+  const hairDrawRef = useRef<Array<{ x: number; y: number }> | null>(null);
   const poseDragRef = useRef<
     | { kind: 'root'; startSvg: { x: number; y: number }; origOffset: { x: number; y: number } }
     | { kind: 'joint'; joint: RigJointId; startPose: AvatarRigPose }
@@ -135,15 +145,18 @@ export function AvatarCameraStage({
   const custom = useCustomization();
   const avatarZoomSens = Math.max(0.5, Math.min(2.0, Number(custom?.settings.visual?.avatarZoomSensitivity ?? 1)));
 
-  const handleWheel = useCallback(
-    (e: ReactWheelEvent<HTMLDivElement>) => {
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const onNativeWheel = (e: WheelEvent) => {
       e.preventDefault();
       const step = 1 + 0.12 * avatarZoomSens;
       const factor = e.deltaY < 0 ? step : 1 / step;
       setZoom((z) => Math.max(0.65, Math.min(4.2, Number((z * factor).toFixed(3)))));
-    },
-    [avatarZoomSens]
-  );
+    };
+    el.addEventListener('wheel', onNativeWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onNativeWheel);
+  }, [avatarZoomSens]);
 
   const handleRootPointerDown = useCallback(
     (e: ReactPointerEvent<SVGElement>) => {
@@ -179,6 +192,15 @@ export function AvatarCameraStage({
 
   const handlePointerDown = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (hairDrawConfig?.enabled && e.button === 0 && localSvgRef.current) {
+        const pt = clientToSvgPoint(localSvgRef.current, e.clientX, e.clientY);
+        if (pt) {
+          hairDrawRef.current = [pt];
+          setLiveHairStroke([pt]);
+          e.currentTarget.setPointerCapture(e.pointerId);
+          return;
+        }
+      }
       const targetEl = e.target as Element | null;
       if (canvasMode === 'esculpir' && sculptInteractive?.enabled && e.button === 0 && targetEl?.closest('[data-sculpt-part]')) {
         return;
@@ -190,11 +212,25 @@ export function AvatarCameraStage({
       panDragRef.current = { startX: e.clientX, startY: e.clientY, origPan: { ...pan } };
       e.currentTarget.setPointerCapture(e.pointerId);
     },
-    [canvasMode, pan, sculptInteractive?.enabled]
+    [canvasMode, hairDrawConfig?.enabled, pan, sculptInteractive?.enabled]
   );
 
   const handlePointerMove = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>) => {
+      // 0. Freehand Custom Hair Strand Drawing
+      if (hairDrawRef.current && localSvgRef.current) {
+        const pt = clientToSvgPoint(localSvgRef.current, e.clientX, e.clientY);
+        if (pt) {
+          const prev = hairDrawRef.current[hairDrawRef.current.length - 1];
+          if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) >= 3.5) {
+            const next = [...hairDrawRef.current, pt];
+            hairDrawRef.current = next;
+            setLiveHairStroke(next);
+          }
+        }
+        return;
+      }
+
       // 1. Pose Mode direct manipulation (Root drag, 2-Bone IK, or FK rotation)
       if (poseDragRef.current && localSvgRef.current) {
         const pt = clientToSvgPoint(localSvgRef.current, e.clientX, e.clientY);
@@ -306,17 +342,34 @@ export function AvatarCameraStage({
     [config, effH, effW, ikEnabled, onChangeRigPose, rigPose]
   );
 
-  const handlePointerUp = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
-    poseDragRef.current = null;
-    if (panDragRef.current) {
-      panDragRef.current = null;
-    }
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-      // Ignore if not captured
-    }
-  }, []);
+  const handlePointerUp = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (hairDrawRef.current) {
+        const pts = hairDrawRef.current;
+        hairDrawRef.current = null;
+        setLiveHairStroke([]);
+        if (pts.length >= 2 && hairDrawConfig?.onCommitStroke) {
+          // Map 320x640 world SVG space into 200-centered head hair submodule space:
+          // inverse of translate(160,96) scale(0.61,0.625) translate(-200,-180)
+          const headPts = pts.map((p) => ({
+            x: Number((200 + (p.x - 160) / 0.61).toFixed(1)),
+            y: Number((180 + (p.y - 96) / 0.625).toFixed(1)),
+          }));
+          hairDrawConfig.onCommitStroke(headPts);
+        }
+      }
+      poseDragRef.current = null;
+      if (panDragRef.current) {
+        panDragRef.current = null;
+      }
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore if not captured
+      }
+    },
+    [hairDrawConfig]
+  );
 
   useEffect(() => {
     if (!sendMenuOpen) return;
@@ -483,23 +536,51 @@ export function AvatarCameraStage({
       {/* Interactive Zoom / Pan / Pose / Sculpt SVG Stage */}
       <div
         ref={stageRef}
-        onWheel={handleWheel}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        className="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden cursor-grab active:cursor-grabbing bg-[radial-gradient(circle_at_50%_42%,rgba(255,255,255,0.03),transparent_72%)]"
+        className={`relative flex-1 min-h-0 flex items-center justify-center overflow-hidden ${
+          hairDrawConfig?.enabled
+            ? 'cursor-crosshair'
+            : 'cursor-grab active:cursor-grabbing'
+        } bg-[radial-gradient(circle_at_50%_42%,rgba(255,255,255,0.03),transparent_72%)]`}
       >
         <AvatarSvg
           svgRef={setMergedSvgRef}
           config={config}
           name={name}
+          transparent={transparent}
           cropMode="full"
           viewBoxOverride={viewBoxStr}
           sculptInteractive={effectiveSculpt}
           poseInteractive={poseInteractive}
           className="w-full h-full max-w-full max-h-full transition-[viewBox] duration-150"
         />
+
+        {/* Live stroke preview while drawing a custom hair strand */}
+        {hairDrawConfig?.enabled && liveHairStroke.length >= 2 && (
+          <svg
+            viewBox={viewBoxStr}
+            className="absolute inset-0 w-full h-full pointer-events-none"
+          >
+            <path
+              d={liveHairStroke.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}
+              fill="none"
+              stroke={config.hairColor || '#262426'}
+              strokeWidth="6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity="0.72"
+            />
+          </svg>
+        )}
+
+        {hairDrawConfig?.enabled && (
+          <div className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-[#EF4444]/90 text-white text-[10.5px] font-semibold shadow-sm pointer-events-none">
+            Modo Desenhar Mecha: clique e arraste na cabeça
+          </div>
+        )}
 
         {/* Subtle Zoom Indicator */}
         <div className="absolute top-2.5 right-2.5 flex items-center gap-1 rounded-lg bg-black/45 backdrop-blur-xs border border-white/10 px-1.5 py-1 text-[10px] font-mono text-white/80">
