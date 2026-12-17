@@ -18,51 +18,83 @@ export const AVATAR_PELVIS_SHAPES: AvatarOption[] = [
 ];
 
 export const AVATAR_FOOT_STYLES: AvatarOption[] = [
+  // Botas (8 estilos dedicados)
+  { id: 'coturno', label: 'Coturno Militar' },
+  { id: 'bota_plataforma', label: 'Bota Plataforma' },
+  { id: 'bota_alta', label: 'Bota Cano Longo' },
+  { id: 'bota_aventura', label: 'Bota Aventura RPG' },
+  { id: 'bota_curta', label: 'Bota Chelsea' },
+  { id: 'bota_vitoriana', label: 'Bota Vitoriana' },
+  { id: 'bota_pele', label: 'Bota c/ Pele' },
+  { id: 'bota_blindada', label: 'Bota Blindada' },
+  // Outros calçados essenciais (6 estilos)
+  { id: 'tenis', label: 'Tênis Cano Alto' },
+  { id: 'tenis_chunky', label: 'Tênis Chunky' },
+  { id: 'sapato_social', label: 'Mary Jane / Social' },
+  { id: 'sandalia', label: 'Sandália Tiras' },
+  { id: 'sapatilha', label: 'Sapatilha' },
   { id: 'descalco', label: 'Descalço' },
   { id: 'meia', label: 'Meias' },
-  { id: 'bota_curta', label: 'Bota Curta' },
-  { id: 'bota_alta', label: 'Bota Alta' },
-  { id: 'tenis', label: 'Tênis' },
-  { id: 'sapato_social', label: 'Sapato Social' },
-  { id: 'sapatilha', label: 'Sapatilha' },
-  { id: 'sandalia', label: 'Sandália' },
   { id: 'pata_animal', label: 'Pata Animal' },
 ];
 
 export const AVATAR_OUTERWEAR: AvatarOption[] = [
   { id: 'nenhum', label: 'Nenhum' },
+  { id: 'jaqueta_couro', label: 'Jaqueta Couro' },
   { id: 'jaqueta_jeans', label: 'Jaqueta Jeans' },
-  { id: 'sobretudo', label: 'Sobretudo' },
-  { id: 'colete', label: 'Colete' },
-  { id: 'cardiga', label: 'Cardigã' },
-  { id: 'capa_curta', label: 'Capa Curta' },
-  { id: 'capa_longa', label: 'Capa Longa' },
+  { id: 'bomber', label: 'Bomber Street' },
+  { id: 'sobretudo', label: 'Sobretudo / Trench' },
+  { id: 'blazer_fraque', label: 'Blazer / Fraque' },
+  { id: 'colete', label: 'Colete Aberto' },
+  { id: 'cardiga', label: 'Cardigã Longo' },
   { id: 'moletom_aberto', label: 'Moletom Aberto' },
-  { id: 'kimono_haori', label: 'Kimono Haori' },
+  { id: 'kimono_haori', label: 'Haori / Kimono' },
+  { id: 'capa_curta', label: 'Capa Curta' },
+  { id: 'capa_longa', label: 'Capa / Manto' },
   { id: 'armadura_leve', label: 'Armadura Leve' },
 ];
 
 export const AVATAR_BOTTOM_OUTFITS: AvatarOption[] = [
-  { id: 'calca_reta', label: 'Calça Reta' },
-  { id: 'calca_larga', label: 'Calça Larga' },
-  { id: 'jeans_skinny', label: 'Jeans Skinny' },
-  { id: 'short_casual', label: 'Short Casual' },
-  { id: 'bermuda', label: 'Bermuda' },
-  { id: 'saia_pregas', label: 'Saia de Pregas' },
-  { id: 'saia_longa', label: 'Saia Longa' },
+  { id: 'nenhum', label: 'Nenhuma' },
+  { id: 'calca_reta', label: 'Calça Reta / Jeans' },
+  { id: 'calca_cargo', label: 'Calça Cargo / Baggy' },
+  { id: 'calca_larga', label: 'Calça Wide-Leg' },
+  { id: 'jeans_skinny', label: 'Calça Skinny' },
+  { id: 'legging', label: 'Legging Justa' },
+  { id: 'calca_alfaiataria', label: 'Alfaiataria Alta' },
+  { id: 'short_casual', label: 'Shorts Casual' },
+  { id: 'bermuda', label: 'Shorts Cargo' },
+  { id: 'saia_pregas', label: 'Saia Plissada' },
+  { id: 'saia_longa', label: 'Saia Longa Fluida' },
   { id: 'saia_assim', label: 'Saia Assimétrica' },
-  { id: 'legging', label: 'Legging' },
-  { id: 'calca_cargo', label: 'Calça Cargo' },
+  { id: 'jardineira', label: 'Jardineira c/ Alças' },
 ];
 
 export const AVATAR_LEG_DETAILS: AvatarOption[] = [
   { id: 'nenhum', label: 'Nenhum' },
-  { id: 'meia_alta', label: 'Meia Alta' },
+  { id: 'meia_calca_lisa', label: 'Meia-calça Lisa' },
   { id: 'meia_arrastao', label: 'Meia Arrastão' },
-  { id: 'faixas_atleta', label: 'Faixas Atléticas' },
+  { id: 'meia_rasgada', label: 'Meia Rasgada' },
+  { id: 'meia_alta', label: 'Meião Joelho' },
+  { id: 'meia_acima_joelho', label: 'Meião Listrado' },
+  { id: 'cinto_coxa', label: 'Leg Belt / Coxa' },
   { id: 'joelheira', label: 'Joelheira' },
-  { id: 'cinto_coxa', label: 'Cinto de Coxa' },
-  { id: 'tatuagem_perna', label: 'Tatuagem na Perna' },
+  { id: 'faixas_atleta', label: 'Faixas Atléticas' },
+  { id: 'tatuagem_perna', label: 'Tatuagem Perna' },
+];
+
+export const AVATAR_BELTS: AvatarOption[] = [
+  { id: 'nenhum', label: 'Nenhum' },
+  { id: 'cinto_classico', label: 'Cinto Clássico' },
+  { id: 'cinto_tachas', label: 'Cinto Tachas / Duplo' },
+  { id: 'arnes_peitoral', label: 'Arnês / Harness' },
+];
+
+export const AVATAR_GLOVES_OPTIONS: AvatarOption[] = [
+  { id: 'nenhuma', label: 'Sem Luvas' },
+  { id: 'sem_dedos', label: 'Sem Dedos' },
+  { id: 'curtas', label: 'Luvas Sociais' },
+  { id: 'longas', label: 'Luvas Longas' },
 ];
 
 export const AVATAR_HYBRID_TAILS: AvatarOption[] = [
@@ -285,9 +317,8 @@ export const AVATAR_CATALOG_HIERARCHY: readonly AvatarCatalogCategory[] = [
     subcategories: [
       {
         id: 'visao_luz',
-        label: 'Ângulo 360° & Luz',
+        label: 'Traço & Luz',
         fields: [
-          { key: 'activeAngle', label: 'Ângulo Ativo' },
           { key: 'renderStyle', label: 'Estilo de Traço' },
           { key: 'lightDir', label: 'Direção da Luz' },
           { key: 'rimLight', label: 'Luz de Recorte' },

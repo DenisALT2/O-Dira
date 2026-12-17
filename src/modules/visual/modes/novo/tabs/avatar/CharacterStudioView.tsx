@@ -37,13 +37,13 @@ import {
 import type {
   CharacterAvatar,
   CharacterAvatarConfig,
-  CharacterViewAngle,
   VaultNote,
 } from '../../../../../../core/types/vault';
 import {
   AVATAR_AGE_DETAILS,
   AVATAR_BACKDROPS,
   AVATAR_BACK_ACCESSORIES,
+  AVATAR_BELTS,
   AVATAR_BODY_TYPES,
   AVATAR_BOTTOM_OUTFITS,
   AVATAR_COLLARS,
@@ -58,7 +58,9 @@ import {
   AVATAR_FACIAL_HAIR,
   AVATAR_FOOT_STYLES,
   AVATAR_FRAMES,
+  AVATAR_FULL_PIECES,
   AVATAR_GLASSES,
+  AVATAR_GLOVES_OPTIONS,
   AVATAR_HAIR_AHOGE,
   AVATAR_HAIR_BACK,
   AVATAR_HAIR_COLOR_MODES,
@@ -122,12 +124,9 @@ import { generateId } from '../../../../../../shared/utils/vaultLogic';
 import { triggerFileDownload } from '../../../../../../core/store/vaultDb';
 import { AccessibleTooltip, ChromaticTrianglePicker } from '../../../../../../shared/ui';
 import { AvatarSvg } from './AvatarSvg';
-import { AvatarCameraStage } from './AvatarCameraStage';
-import {
-  patchAvatarForAngle,
-  resetAngleOverrides,
-  resolveAvatarForAngle,
-} from '../../../../../../shared/utils/avatarAngleEngine';
+import { AvatarCameraStage, type CanvasInteractionMode } from './AvatarCameraStage';
+import { AvatarPosePanel } from './AvatarPosePanel';
+import { normalizeRigPose, type RigJointId } from '../../../../../../shared/utils/avatarPoseEngine';
 import {
   buildAvatarRigManifest,
   renderAvatarSvgToPngBlob,
@@ -157,7 +156,7 @@ interface CharacterStudioViewProps {
   onNotify: (msg: string) => void;
 }
 
-type StudioTab = AvatarCategoryKey;
+type StudioTab = AvatarCategoryKey | 'poses';
 
 function HairTabIcon({ className }: { className?: string }) {
   return (
@@ -189,6 +188,7 @@ const TABS: Array<{
   { id: 'rosto', label: 'Rosto', renderIcon: (c) => <Smile className={c} /> },
   { id: 'detalhes', label: 'Detalhes', renderIcon: (c) => <Sparkles className={c} /> },
   { id: 'acessorios', label: 'Roupas & Acessórios', renderIcon: (c) => <Glasses className={c} /> },
+  { id: 'poses', label: 'Poses & Rig 2D', renderIcon: (c) => <Move className={c} /> },
   { id: 'cena', label: 'Cena', renderIcon: (c) => <ImageIcon className={c} /> },
 ];
 
@@ -446,7 +446,8 @@ export function CharacterStudioView({
   const [history, setHistory] = useState<CharacterAvatarConfig[]>([initialCfg]);
   const [histIdx, setHistIdx] = useState(0);
   const [tab, setTab] = useState<StudioTab>('corpo');
-  const [activeAngle, setActiveAngle] = useState<CharacterViewAngle>('frente');
+  const [canvasMode, setCanvasMode] = useState<CanvasInteractionMode>('esculpir');
+  const [selectedJoint, setSelectedJoint] = useState<RigJointId | null>('leftForearm');
   const [corpoSubTab, setCorpoSubTab] = useState<'estrutura' | 'anatomia'>('estrutura');
   const [accSubTab, setAccSubTab] = useState<'superior' | 'inferior' | 'acessorios'>('superior');
   const [hairEditorSubTab, setHairEditorSubTab] = useState<HairEditorSubTab>('hair_front');
@@ -503,18 +504,10 @@ export function CharacterStudioView({
     [histIdx, history]
   );
 
-  const resolvedConfig = useMemo(
-    () => resolveAvatarForAngle(config, activeAngle),
-    [config, activeAngle]
-  );
+  const resolvedConfig = config;
 
   const patch = (partial: Partial<CharacterAvatarConfig>) => {
-    commitConfig(patchAvatarForAngle(config, activeAngle, partial));
-  };
-
-  const handleResetAngle = (angle: CharacterViewAngle) => {
-    commitConfig(resetAngleOverrides(config, angle));
-    onNotify('Ângulo restaurado para herdar 100% da visão frontal.');
+    commitConfig({ ...config, ...partial });
   };
 
   const handleSendToStudio = async (target: 'pixel_anim' | 'vector' | 'video' | 'rig_json') => {
@@ -1348,15 +1341,17 @@ export function CharacterStudioView({
               svgRef={svgRef}
               config={config}
               name={name}
-              activeAngle={activeAngle}
-              onChangeAngle={(ang) => {
-                setActiveAngle(ang);
-                setConfig((prev) => ({ ...prev, activeAngle: ang }));
+              canvasMode={canvasMode}
+              onChangeCanvasMode={(m) => {
+                setCanvasMode(m);
+                if (m === 'posar') setTab('poses');
               }}
-              onResetAngleOverrides={handleResetAngle}
+              selectedJoint={selectedJoint}
+              onSelectJoint={setSelectedJoint}
+              onChangeRigPose={(nextPose) => patch({ rigPose: nextPose })}
               onSendToStudio={handleSendToStudio}
               sculptInteractive={{
-                enabled: true,
+                enabled: canvasMode === 'esculpir',
                 toolMode: sculptTool,
                 activePart: activeSculptPart,
                 hoveredPart: hoveredSculptPart,
@@ -1366,7 +1361,8 @@ export function CharacterStudioView({
               }}
             />
 
-            {/* Mobile compact single sculpt-mode toggle (top-left) */}
+            {/* Mobile compact single sculpt-mode toggle (top-left, visible only in Esculpir mode) */}
+            {canvasMode === 'esculpir' && (
             <div className="md:hidden absolute top-2 left-2">
               <MobileCompactToggleButton
                 testId="mobile-char-sculpt-toggle"
@@ -1413,8 +1409,10 @@ export function CharacterStudioView({
                 ]}
               />
             </div>
+            )}
 
             {/* Desktop top-left fixed 3-mode vertical tool strip: Deformar (Mão), Mover, Rotacionar */}
+            {canvasMode === 'esculpir' && (
             <div
               role="toolbar"
               aria-label="Modos de edição direta no busto"
@@ -1477,6 +1475,7 @@ export function CharacterStudioView({
                 </button>
               </AccessibleTooltip>
             </div>
+            )}
 
             {/* Mobile compact view toggle (top-right) */}
             <div className="md:hidden absolute top-2 right-2">
@@ -1579,7 +1578,7 @@ export function CharacterStudioView({
           >
             {TABS.map((t) => {
               const active = tab === t.id;
-              const isLocked = Boolean(locks[t.id]);
+              const isLocked = t.id !== 'poses' && Boolean(locks[t.id]);
               return (
                 <AccessibleTooltip key={t.id} content={t.label} side="bottom">
                   <button
@@ -1589,6 +1588,9 @@ export function CharacterStudioView({
                     aria-label={t.label}
                     onClick={() => {
                       setTab(t.id);
+                      if (t.id === 'poses') {
+                        setCanvasMode('posar');
+                      }
                       if (t.id === 'cabelo') {
                         setActiveSculptPart(isHairLayerEquipped(hairEditorSubTab) ? hairEditorSubTab : null);
                       }
@@ -2726,19 +2728,25 @@ export function CharacterStudioView({
                     }}
                   />
                   <OptionSection
-                    title="Calçados"
+                    title="Botas & Calçados"
                     options={AVATAR_FOOT_STYLES}
                     value={resolvedConfig.footwear || 'tenis'}
                     onChange={(v) => patch({ footwear: v, footStyle: v })}
                     columns={3}
                     colorPicker={{
-                      label: 'Cor do calçado',
+                      label: 'Cor principal',
                       value: resolvedConfig.footwearColor || '#f8fafc',
                       onChange: (v) => patch({ footwearColor: v }),
                     }}
                   />
+                  <ColorPaletteSection
+                    title="Cor secundária (Sola / Cadarço / Fivelas)"
+                    colors={OUTFIT_PALETTE.slice(0, 18)}
+                    value={resolvedConfig.footwearAccent || '#334155'}
+                    onChange={(v) => patch({ footwearAccent: v })}
+                  />
                   <OptionSection
-                    title="Detalhes de Perna & Meias"
+                    title="Meias & Detalhes de Perna"
                     options={AVATAR_LEG_DETAILS}
                     value={resolvedConfig.legDetail || 'nenhum'}
                     onChange={(v) => patch({ legDetail: v })}
@@ -2753,25 +2761,70 @@ export function CharacterStudioView({
                         : undefined
                     }
                   />
+                  <OptionSection
+                    title="Cintos & Arnês Peitoral"
+                    options={AVATAR_BELTS}
+                    value={resolvedConfig.beltStyle || 'nenhum'}
+                    onChange={(v) => patch({ beltStyle: v })}
+                    columns={3}
+                    colorPicker={
+                      resolvedConfig.beltStyle && resolvedConfig.beltStyle !== 'nenhum'
+                        ? {
+                            label: 'Cor do cinto',
+                            value: resolvedConfig.beltColor || '#3b241a',
+                            onChange: (v) => patch({ beltColor: v }),
+                          }
+                        : undefined
+                    }
+                  />
+                  <OptionSection
+                    title="Luvas"
+                    options={AVATAR_GLOVES_OPTIONS}
+                    value={resolvedConfig.gloves || 'nenhuma'}
+                    onChange={(v) => patch({ gloves: v })}
+                    columns={3}
+                    colorPicker={
+                      resolvedConfig.gloves && resolvedConfig.gloves !== 'nenhuma' && resolvedConfig.gloves !== 'nenhum'
+                        ? {
+                            label: 'Cor das luvas',
+                            value: resolvedConfig.glovesColor || '#1d2432',
+                            onChange: (v) => patch({ glovesColor: v }),
+                          }
+                        : undefined
+                    }
+                  />
                 </div>
               )}
               {accSubTab === 'superior' && (
-                <OptionSection
-                  title="Sobretudos, Jaquetas & Capas"
-                  options={AVATAR_OUTERWEAR}
-                  value={resolvedConfig.outerwear || 'nenhum'}
-                  onChange={(v) => patch({ outerwear: v })}
-                  columns={3}
-                  colorPicker={
-                    resolvedConfig.outerwear && resolvedConfig.outerwear !== 'nenhum'
-                      ? {
-                          label: 'Cor do casaco',
-                          value: resolvedConfig.outerwearColor || '#334155',
-                          onChange: (v) => patch({ outerwearColor: v }),
-                        }
-                      : undefined
-                  }
-                />
+                <div className="space-y-4">
+                  <OptionSection
+                    title="Sobretudos, Jaquetas & Capas"
+                    options={AVATAR_OUTERWEAR}
+                    value={resolvedConfig.outerwear || 'nenhum'}
+                    onChange={(v) => patch({ outerwear: v })}
+                    columns={3}
+                    colorPicker={
+                      resolvedConfig.outerwear && resolvedConfig.outerwear !== 'nenhum'
+                        ? {
+                            label: 'Cor do casaco',
+                            value: resolvedConfig.outerwearColor || '#334155',
+                            onChange: (v) => patch({ outerwearColor: v }),
+                          }
+                        : undefined
+                    }
+                  />
+                  <OptionSection
+                    title="Vestidos & Peças Inteiras"
+                    options={AVATAR_FULL_PIECES}
+                    value={
+                      AVATAR_FULL_PIECES.some((p) => p.id === config.outfit)
+                        ? config.outfit
+                        : 'nenhum'
+                    }
+                    onChange={(v) => patchAndUnhide('outfit', { outfit: v })}
+                    columns={3}
+                  />
+                </div>
               )}
               {accSubTab !== 'inferior' && (
                 <>
@@ -2909,6 +2962,15 @@ export function CharacterStudioView({
               </>
               )}
             </>
+          )}
+
+          {tab === 'poses' && (
+            <AvatarPosePanel
+              pose={normalizeRigPose(config.rigPose)}
+              selectedJoint={selectedJoint}
+              onSelectJoint={(j) => setSelectedJoint(j)}
+              onChangePose={(nextPose) => patch({ rigPose: nextPose })}
+            />
           )}
 
           {tab === 'cena' && (

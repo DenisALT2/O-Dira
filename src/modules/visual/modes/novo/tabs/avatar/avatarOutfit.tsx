@@ -1,4 +1,4 @@
-import type { CharacterAvatarConfig, CharacterViewAngle } from '../../../../../../core/types/vault';
+import type { CharacterAvatarConfig } from '../../../../../../core/types/vault';
 import type { deriveMaterialRamp, deriveSkinRamp } from '../../../../../../shared/utils/avatarColors';
 import { deriveMaterialRamp as makeMat } from '../../../../../../shared/utils/avatarColors';
 import {
@@ -13,7 +13,6 @@ import {
 
 export interface OutfitRenderCtx {
   c: CharacterAvatarConfig;
-  angle?: CharacterViewAngle;
   uid: string;
   skin: ReturnType<typeof deriveSkinRamp>;
   outfit: ReturnType<typeof deriveMaterialRamp>;
@@ -104,8 +103,8 @@ function buildClosedTorso(
   };
 }
 
-export function getBodyContourPaths(c: CharacterAvatarConfig, angle: CharacterViewAngle = 'frente') {
-  const a = computeAvatarAnatomy(c, angle);
+export function getBodyContourPaths(c: CharacterAvatarConfig) {
+  const a = computeAvatarAnatomy(c);
   const off = sideOffsets(c);
   const left = buildTorsoSide(a, -1, off.left, 0, false, a.waistY + 12);
   const right = buildTorsoSide(a, 1, off.right, 0, false, a.waistY + 12);
@@ -115,6 +114,40 @@ export function getBodyContourPaths(c: CharacterAvatarConfig, angle: CharacterVi
     leftAnchor: left[2].p1,
     rightAnchor: right[2].p1,
   };
+}
+
+/**
+ * Dedicated neck bone mesh (rendered inside `rig-neck` so rotating the neck pivots cleanly at `neckBase`).
+ */
+export function renderNeckBone(ctx: OutfitRenderCtx) {
+  const { c, skin, sw, shadowScale } = ctx;
+  const a = computeAvatarAnatomy(c);
+  const cx = a.cx;
+  const nL = cx - a.neckHalfW;
+  const nR = cx + a.neckHalfW;
+  const topY = a.neckTopY - 8;
+  const botY = a.neckBaseY + 10;
+  const neckFill = `M${f2(nL)},${f2(topY)} L${f2(nL - 1.5)},${f2(botY)} Q${cx},${f2(botY + 7)} ${f2(nR + 1.5)},${f2(botY)} L${f2(nR)},${f2(topY)} Z`;
+
+  return (
+    <g data-export-part="body_skin" strokeLinecap="round" strokeLinejoin="round">
+      <path d={neckFill} fill={skin.base} stroke="none" />
+      {shadowScale > 0.08 && (
+        <path
+          d={`M${f2(nL)},${f2(a.neckTopY)} Q${cx},${f2(a.chinY + 11)} ${f2(nR)},${f2(a.neckTopY)} L${f2(nR)},${f2(a.neckTopY + 14)} Q${cx},${f2(a.chinY + 17)} ${f2(nL)},${f2(a.neckTopY + 14)} Z`}
+          fill={skin.midShade}
+          opacity={Math.min(0.55, 0.4 * shadowScale)}
+        />
+      )}
+      <path
+        d={`M${f2(nL)},${f2(a.neckTopY)} L${f2(nL - 0.8)},${f2(a.neckBaseY)} M${f2(nR)},${f2(a.neckTopY)} L${f2(nR + 0.8)},${f2(a.neckBaseY)}`}
+        fill="none"
+        stroke={skin.ink}
+        strokeWidth={sw}
+      />
+      {c.faceDetail === 'pinta_pescoco' && <circle cx={f2(nR - 3)} cy={a.neckBaseY - 6} r="1.4" fill={skin.ink} opacity="0.85" />}
+    </g>
+  );
 }
 
 /** Clean flat-cel back accessories (wings, halos, tails, capes) in native 320x640 space */
@@ -255,7 +288,7 @@ export function renderBackAccessory(ctx: OutfitRenderCtx) {
  */
 export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
   const { c, skin, outfit, accent, collar, sw, shadowScale } = ctx;
-  const a = computeAvatarAnatomy(c, ctx.angle ?? 'frente');
+  const a = computeAvatarAnatomy(c);
   const cx = a.cx;
   const off = sideOffsets(c);
   const hidden = ctx.hidden || {};
@@ -271,13 +304,16 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
   const nY = a.neckBaseY;
   const shY = a.shoulderY;
   const wY = a.waistY;
-  const shirtHemY = wY + 14;
+  const isCropped = c.outfit === 'cropped';
+  const isOversized = c.outfit === 'camiseta_oversized' || c.outfit === 'sueter' || c.outfit === 'moletom';
+  const shirtHemY = isCropped ? wY - 14 : isOversized ? wY + 24 : wY + 14;
 
-  const skinTorso = buildClosedTorso(a, off, 0, false, wY + 16, 5, 4);
+  // Torso skin starts at neckBase (the neck bone itself lives in `rig-neck` so it pivots cleanly!)
+  const skinTorso = buildClosedTorso(a, off, 0, true, wY + 16, 4, 4);
   const skinOutlineL = segsToPath(skinTorso.left);
   const skinOutlineR = segsToPath(skinTorso.right);
 
-  const shirtShell = buildClosedTorso(a, off, 2.6, true, shirtHemY, 15, 7).path;
+  const shirtShell = buildClosedTorso(a, off, isOversized ? 5.2 : 2.6, true, shirtHemY, 15, 7).path;
   const ink = outfit.ink;
   const cInk = collar.ink;
   const detailSw = Math.max(1.1, sw * 0.68);
@@ -318,18 +354,13 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
     if (!hasOutfit) return null;
     const o = c.outfit;
 
-    if (o === 'camiseta' || o === 'camiseta_estampada') {
+    if (o === 'camiseta' || o === 'camiseta_oversized' || o === 'camiseta_estampada' || o === 'cropped') {
       return (
         <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
           <path d={shirtShell} fill={outfit.base} strokeWidth={sw} />
-          <path
-            d={`M${f2(nL - 2.5)},${f2(nY - 1)} Q${cx},${f2(a.isBack ? nY + 6 : nY + 16)} ${f2(nR + 2.5)},${f2(nY - 1)}`}
-            fill="none"
-            strokeWidth={sw}
-          />
-          {o === 'camiseta_estampada' && !a.isBack && !a.isProfile && (
+          <path d={`M${f2(nL - 2.5)},${f2(nY - 1)} Q${cx},${f2(nY + 16)} ${f2(nR + 2.5)},${f2(nY - 1)}`} fill="none" strokeWidth={sw} />
+          {o === 'camiseta_estampada' && (
             <g stroke="none">
-              {/* Crisp indie cat-creature graphic silhouette matching Reference Image 1 & 2 */}
               <path
                 d={`M${cx - 18},${shY + 38} C${cx - 20},${shY + 28} ${cx - 12},${shY + 22} ${cx - 5},${shY + 26} C${cx + 2},${shY + 22} ${cx + 10},${shY + 24} ${cx + 12},${shY + 32} C${cx + 17},${shY + 26} ${cx + 22},${shY + 18} ${cx + 20},${shY + 12} C${cx + 25},${shY + 15} ${cx + 24},${shY + 28} ${cx + 17},${shY + 38} L${cx + 15},${shY + 50} L${cx + 9},${shY + 50} L${cx + 8},${shY + 43} L${cx - 7},${shY + 43} L${cx - 8},${shY + 50} L${cx - 14},${shY + 50} Z`}
                 fill="#141110"
@@ -338,6 +369,55 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
               <circle cx={cx - 5} cy={shY + 31} r="1.8" fill="#ffffff" />
             </g>
           )}
+        </g>
+      );
+    }
+
+    if (o === 'corset') {
+      const topY = a.chestY - 8;
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path
+            d={`M${f2(wL - 1)},${wY + 10} C${f2(wL - 2)},${wY - 16} ${f2(cx - a.chestHalfW)},${a.chestY + 2} ${f2(cx - a.chestHalfW + 2)},${topY} Q${cx - 10},${topY - 5} ${cx},${topY + 5} Q${cx + 10},${topY - 5} ${f2(cx + a.chestHalfW - 2)},${topY} C${f2(cx + a.chestHalfW)},${a.chestY + 2} ${f2(wR + 2)},${wY - 16} ${f2(wR + 1)},${wY + 10} Q${cx},${wY + 18} ${f2(wL - 1)},${wY + 10} Z`}
+            fill={outfit.base}
+            strokeWidth={sw}
+          />
+          {/* Boning seams + center criss-cross lacing */}
+          <path d={`M${f2(cx - a.waistHalfW * 0.52)},${topY + 4} L${f2(cx - a.waistHalfW * 0.48)},${wY + 10} M${f2(cx + a.waistHalfW * 0.52)},${topY + 4} L${f2(cx + a.waistHalfW * 0.48)},${wY + 10}`} fill="none" stroke={ink} strokeWidth={detailSw * 0.85} opacity="0.65" />
+          <path d={`M${cx - 5},${topY + 12} L${cx + 5},${topY + 22} M${cx + 5},${topY + 12} L${cx - 5},${topY + 22} M${cx - 5},${topY + 26} L${cx + 5},${topY + 36} M${cx + 5},${topY + 26} L${cx - 5},${topY + 36} M${cx - 5},${topY + 40} L${cx + 5},${topY + 50} M${cx + 5},${topY + 40} L${cx - 5},${topY + 50}`} fill="none" stroke={accent.highlight} strokeWidth={detailSw} />
+        </g>
+      );
+    }
+
+    if (o === 'camisa_vitoriana') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={shirtShell} fill={outfit.base} strokeWidth={sw} />
+          {/* Ruffled Victorian jabot */}
+          <path d={`M${cx - 9},${nY + 4} Q${cx},${nY + 12} ${cx + 9},${nY + 4} L${cx + 12},${a.chestY + 18} Q${cx + 6},${a.chestY + 24} ${cx},${a.chestY + 20} Q${cx - 6},${a.chestY + 24} ${cx - 12},${a.chestY + 18} Z`} fill={accent.highlight} strokeWidth={detailSw} />
+          <path d={`M${cx - 10},${a.chestY + 4} Q${cx},${a.chestY + 10} ${cx + 10},${a.chestY + 4}`} fill="none" strokeWidth={detailSw * 0.85} />
+          <circle cx={cx} cy={nY + 11} r="3" fill={accent.base} strokeWidth={detailSw * 0.8} />
+        </g>
+      );
+    }
+
+    if (o === 'tunica') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={shirtShell} fill={outfit.base} strokeWidth={sw} />
+          <path d={`M${f2(nL - 3)},${nY} L${cx},${shY + 28} L${f2(nR + 3)},${nY}`} fill="none" stroke={accent.base} strokeWidth={sw * 1.1} />
+          <path d={`M${cx - 4},${shY + 14} L${cx + 4},${shY + 19} M${cx + 4},${shY + 14} L${cx - 4},${shY + 19}`} fill="none" stroke={accent.highlight} strokeWidth={detailSw} />
+        </g>
+      );
+    }
+
+    if (o === 'peitoral_tatico') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={shirtShell} fill={outfit.shade} strokeWidth={sw} />
+          <path d={`M${f2(cx - a.chestHalfW + 2)},${a.chestY - 8} L${f2(cx + a.chestHalfW - 2)},${a.chestY - 8} L${f2(wR - 2)},${wY - 4} L${f2(wL + 2)},${wY - 4} Z`} fill={outfit.base} strokeWidth={sw * 0.92} />
+          <rect x={f2(cx - a.waistHalfW + 6)} y={wY - 22} width="12" height="14" rx="2" fill={accent.base} strokeWidth={detailSw} />
+          <rect x={f2(cx + a.waistHalfW - 18)} y={wY - 22} width="12" height="14" rx="2" fill={accent.base} strokeWidth={detailSw} />
         </g>
       );
     }
@@ -460,11 +540,20 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
               />
             </g>
           ) : (
-            <path
-              d={`M${f2(nL - 6)},${nY - 1} Q${cx},${nY + 19} ${f2(nR + 6)},${nY - 1} Q${cx},${nY + 10} ${f2(nL - 6)},${nY - 1} Z`}
-              fill={accent.base}
-              strokeWidth={sw * 0.9}
-            />
+            <g>
+              <path
+                d={`M${f2(nL - 6)},${nY - 1} Q${cx},${nY + 19} ${f2(nR + 6)},${nY - 1} Q${cx},${nY + 10} ${f2(nL - 6)},${nY - 1} Z`}
+                fill={accent.base}
+                strokeWidth={sw * 0.9}
+              />
+              {o === 'moletom' && (
+                <g>
+                  {/* Hoodie drawstrings + front kangaroo pocket */}
+                  <path d={`M${cx - 6},${nY + 13} L${cx - 7},${a.chestY + 14} M${cx + 6},${nY + 13} L${cx + 7},${a.chestY + 14}`} fill="none" stroke={accent.highlight} strokeWidth={detailSw * 1.15} />
+                  <path d={`M${f2(wL + 8)},${shirtHemY - 8} L${f2(wL + 12)},${wY - 10} L${f2(wR - 12)},${wY - 10} L${f2(wR - 8)},${shirtHemY - 8} Z`} fill={outfit.shade} strokeWidth={detailSw} opacity="0.82" />
+                </g>
+              )}
+            </g>
           )}
         </g>
       );
@@ -571,22 +660,13 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
               opacity={Math.min(0.42, 0.28 * shadowScale)}
             />
           )}
-          {/* Crisp under-chin cel shadow on neck */}
-          <path
-            d={`M${f2(nL - 2)},${a.neckTopY} Q${cx},${a.chinY + 12} ${f2(nR + 2)},${a.neckTopY} L${f2(nR + 2)},${a.neckTopY + 15} Q${cx},${a.chinY + 18} ${f2(nL - 2)},${a.neckTopY + 15} Z`}
-            fill={skin.midShade}
-            opacity={Math.min(0.58, 0.42 * shadowScale)}
-          />
-          {/* Subtle collarbone ticks on front/3-4 view */}
-          {!a.isBack && !a.isProfile && (
-            <g fill="none" stroke={skin.ink} strokeWidth={Math.max(0.9, sw * 0.48)} opacity="0.32">
-              <path d={`M${f2(cx - 5)},${f2(nY + 10)} Q${f2(cx - 15)},${f2(nY + 12)} ${f2(cx - 24)},${f2(nY + 8)}`} />
-              <path d={`M${f2(cx + 5)},${f2(nY + 10)} Q${f2(cx + 15)},${f2(nY + 12)} ${f2(cx + 24)},${f2(nY + 8)}`} />
-            </g>
-          )}
+          {/* Subtle collarbone ticks on front torso */}
+          <g fill="none" stroke={skin.ink} strokeWidth={Math.max(0.9, sw * 0.48)} opacity="0.32">
+            <path d={`M${f2(cx - 5)},${f2(nY + 10)} Q${f2(cx - 15)},${f2(nY + 12)} ${f2(cx - 24)},${f2(nY + 8)}`} />
+            <path d={`M${f2(cx + 5)},${f2(nY + 10)} Q${f2(cx + 15)},${f2(nY + 12)} ${f2(cx + 24)},${f2(nY + 8)}`} />
+          </g>
         </g>
         <path d={`${skinOutlineL} ${skinOutlineR}`} fill="none" stroke={skin.ink} strokeWidth={sw} />
-        {c.faceDetail === 'pinta_pescoco' && <circle cx={f2(nR - 3)} cy={nY - 6} r="1.4" fill={skin.ink} opacity="0.85" />}
       </g>
 
       {/* Soft cast shadow under shirt hem onto pelvis */}

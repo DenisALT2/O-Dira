@@ -1,4 +1,4 @@
-import type { CharacterAvatarConfig, CharacterViewAngle } from '../../core/types/vault';
+import type { CharacterAvatarConfig } from '../../core/types/vault';
 import { clamp } from './avatarColors';
 
 export interface JointPoint {
@@ -118,18 +118,8 @@ export function mirrorSegs(segs: CubicSeg[], cx: number): CubicSeg[] {
   return segs.map((s) => ({ p0: m(s.p0), c1: m(s.c1), c2: m(s.c2), p1: m(s.p1) }));
 }
 
-export function getAngleHorizontalScale(angle: CharacterViewAngle): number {
-  switch (angle) {
-    case 'perfil_dir':
-    case 'perfil_esq':
-      return 0.54;
-    case 'tres_quartos':
-      return 0.86;
-    case 'costas':
-    case 'frente':
-    default:
-      return 1;
-  }
+export function getAngleHorizontalScale(): number {
+  return 1;
 }
 
 export function getBaseBodyMetrics(bodyType?: CharacterAvatarConfig['bodyType']): BodyMetrics {
@@ -225,16 +215,13 @@ function computeArmChain(
  * Every body part, limb, and 2D rig pivot derives from this single source of truth so
  * sliders, angles, and poses never detach limbs or open gaps.
  */
-export function computeAvatarAnatomy(
-  c: CharacterAvatarConfig,
-  angle: CharacterViewAngle = 'frente'
-): AvatarAnatomy {
+export function computeAvatarAnatomy(c: CharacterAvatarConfig): AvatarAnatomy {
   const cx = 160;
-  const hScale = getAngleHorizontalScale(angle);
-  const isProfile = angle === 'perfil_dir' || angle === 'perfil_esq';
-  const isBack = angle === 'costas';
-  const isThreeQuarter = angle === 'tres_quartos';
-  const profileDir: 1 | -1 = angle === 'perfil_esq' ? -1 : 1;
+  const hScale = 1;
+  const isProfile = false;
+  const isBack = false;
+  const isThreeQuarter = false;
+  const profileDir: 1 | -1 = 1;
 
   const m = getBaseBodyMetrics(c.bodyType);
   const torsoW = clamp(c.torsoWidth ?? 1, 0.8, 1.25);
@@ -247,12 +234,31 @@ export function computeAvatarAnatomy(
 
   const pelvisBonus =
     c.pelvisShape === 'larga'
-      ? 1.12
+      ? 1.14
       : c.pelvisShape === 'estreita'
         ? 0.88
         : c.pelvisShape === 'arredondada'
-          ? 1.07
+          ? 1.08
           : 1;
+
+  // Parametric Torso Shape modifiers (dynamically reshape joints & garment contours!)
+  const torsoMod = (() => {
+    switch (c.torsoShape) {
+      case 'ampulheta':
+        return { sh: 0.98, ch: 1.08, wa: 0.78, hip: 1.14, legL: 1.0, legT: 1.04, waistDy: 0 };
+      case 'triangulo_inv':
+        return { sh: 1.16, ch: 1.14, wa: 0.90, hip: 0.88, legL: 1.0, legT: 0.98, waistDy: 0 };
+      case 'retangular':
+        return { sh: 0.96, ch: 0.98, wa: 1.10, hip: 0.96, legL: 1.0, legT: 1.0, waistDy: 0 };
+      case 'chibi_compacto':
+        return { sh: 0.90, ch: 0.96, wa: 1.08, hip: 1.04, legL: 0.86, legT: 1.08, waistDy: -10 };
+      case 'atletico_largo':
+        return { sh: 1.18, ch: 1.16, wa: 1.04, hip: 1.02, legL: 1.02, legT: 1.10, waistDy: 2 };
+      case 'padrao':
+      default:
+        return { sh: 1, ch: 1, wa: 1, hip: 1, legL: 1, legT: 1, waistDy: 0 };
+    }
+  })();
 
   const headHeight = 104;
   const crownY = 34;
@@ -261,17 +267,17 @@ export function computeAvatarAnatomy(
   const neckBaseY = 158;
   const shoulderY = 169;
   const chestY = m.chestY;
-  const waistY = 258;
-  const pelvisTopY = 254;
-  const hipJointY = 294;
-  const pelvisBotY = 314;
+  const waistY = 258 + torsoMod.waistDy;
+  const pelvisTopY = 254 + torsoMod.waistDy;
+  const hipJointY = 294 + torsoMod.waistDy;
+  const pelvisBotY = 314 + torsoMod.waistDy;
 
   const neckHalfW = m.neckW * (0.9 + (torsoW - 1) * 0.35) * (isProfile ? 0.88 : isThreeQuarter ? 0.94 : 1);
-  const shoulderJointW = m.shoulderJointW * torsoW * hScale;
-  const shoulderHalfW = m.shoulderW * torsoW * hScale;
-  const chestHalfW = m.chestW * torsoW * hScale;
-  const waistHalfW = m.waistW * torsoW * hScale;
-  const hipHalfW = (m.waistW + 6.5) * hipW * pelvisBonus * hScale;
+  const shoulderJointW = m.shoulderJointW * torsoW * torsoMod.sh * hScale;
+  const shoulderHalfW = m.shoulderW * torsoW * torsoMod.sh * hScale;
+  const chestHalfW = m.chestW * torsoW * torsoMod.ch * hScale;
+  const waistHalfW = m.waistW * torsoW * torsoMod.wa * hScale;
+  const hipHalfW = (m.waistW + 6.5) * hipW * pelvisBonus * torsoMod.hip * hScale;
 
   const deltoidR = 9.4 * armThick * (isProfile ? 0.96 : 1);
   const upperArmHalf = 8.4 * armThick * (isProfile ? 0.96 : 1);
@@ -279,21 +285,21 @@ export function computeAvatarAnatomy(
   const forearmHalf = 6.9 * armThick;
   const wristHalf = 5.0 * armThick;
 
-  const upperArmLen = 78 * armLen;
-  const forearmLen = 72 * armLen;
+  const upperArmLen = 78 * armLen * (c.torsoShape === 'chibi_compacto' ? 0.92 : 1);
+  const forearmLen = 72 * armLen * (c.torsoShape === 'chibi_compacto' ? 0.92 : 1);
   const handLen = 36 * handScale;
 
-  const thighLen = 134 * legLen;
-  const shinLen = 136 * legLen;
+  const thighLen = 134 * legLen * torsoMod.legL;
+  const shinLen = 136 * legLen * torsoMod.legL;
   const kneeY = hipJointY + thighLen;
   const ankleY = kneeY + shinLen;
   const footHeight = 28;
   const footSoleY = ankleY + footHeight;
 
-  const thighHalf = 15.6 * legThick * (isProfile ? 0.95 : 1);
-  const kneeHalf = 12.0 * legThick;
-  const calfHalf = 12.4 * legThick;
-  const ankleHalf = 8.4 * legThick;
+  const thighHalf = 15.6 * legThick * torsoMod.legT * (isProfile ? 0.95 : 1);
+  const kneeHalf = 12.0 * legThick * torsoMod.legT;
+  const calfHalf = 12.4 * legThick * torsoMod.legT;
+  const ankleHalf = 8.4 * legThick * torsoMod.legT;
 
   const leftShoulder: JointPoint = isProfile
     ? { x: cx - profileDir * 2, y: shoulderY + 2 }

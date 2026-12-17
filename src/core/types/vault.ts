@@ -1649,15 +1649,21 @@ export interface CharacterAvatarConfig {
   // Full-body outfits, details & hybrid tail
   outerwear?: string;
   outerwearColor?: string;
+  outerwearAccent?: string;
   bottomOutfit?: string;
   bottomColor?: string;
   bottomAccent?: string;
   footwear?: string;
   footwearColor?: string;
+  footwearAccent?: string;
   legDetail?: string;
   legDetailColor?: string;
+  beltStyle?: string;
+  beltColor?: string;
   hybridTail?: string;
   hybridTailColor?: string;
+  /** Articulated 2D rig pose (root offset, per-joint angles, hand gestures, limb Z-order) */
+  rigPose?: import('../../shared/utils/avatarPoseEngine').AvatarRigPose;
 }
 
 export interface CharacterAvatar {

@@ -1,5 +1,6 @@
 import type { CharacterAvatarConfig } from '../../core/types/vault';
 import { computeAvatarAnatomy } from './avatarAnatomy';
+import { normalizeRigPose, type AvatarRigPose } from './avatarPoseEngine';
 
 export type RigBoneId =
   | 'pelvis'
@@ -33,10 +34,11 @@ export interface RigBoneDescriptor {
 }
 
 export interface AvatarRigManifest {
-  version: '1.0';
+  version: '2.0';
   characterName: string;
   viewBox: string;
   bones: RigBoneDescriptor[];
+  pose: AvatarRigPose;
   configSnapshot: CharacterAvatarConfig;
 }
 
@@ -68,7 +70,8 @@ export function buildAvatarRigManifest(
   characterName: string,
   config: CharacterAvatarConfig
 ): AvatarRigManifest {
-  const anatomy = computeAvatarAnatomy(config, config.activeAngle ?? 'frente');
+  const anatomy = computeAvatarAnatomy(config);
+  const pose = normalizeRigPose(config.rigPose);
   const J = anatomy.JOINTS;
   const bones: RigBoneDescriptor[] = [
     { id: 'pelvis', parent: null, label: 'Pélvis (Raiz)', pivotX: J.pelvisCenter.x, pivotY: J.pelvisCenter.y },
@@ -95,10 +98,11 @@ export function buildAvatarRigManifest(
   ];
 
   return {
-    version: '1.0',
+    version: '2.0',
     characterName: characterName || 'Personagem',
     viewBox: '0 0 320 640',
     bones,
+    pose,
     configSnapshot: config,
   };
 }

@@ -1,4 +1,5 @@
 import type { CharacterAvatarConfig } from '../../core/types/vault';
+import { createNeutralRigPose, normalizeRigPose } from './avatarPoseEngine';
 import {
   AVATAR_BOTTOM_OUTFITS,
   AVATAR_FOOT_STYLES,
@@ -644,30 +645,38 @@ export const AVATAR_FACE_DETAILS: AvatarOption[] = [
 
 export const AVATAR_OUTFITS: AvatarOption[] = [
   { id: 'nenhum', label: 'Sem roupa (Manequim)' },
-  { id: 'camiseta', label: 'Camiseta' },
+  { id: 'camiseta', label: 'Camiseta Básica' },
+  { id: 'camiseta_oversized', label: 'Camiseta Oversized' },
   { id: 'camiseta_estampada', label: 'Camiseta Estampada' },
-  { id: 'ombro_caido', label: 'Ombro Caído' },
+  { id: 'regata', label: 'Regata Justa' },
   { id: 'regata_alcinha', label: 'Alcinha' },
-  { id: 'regata', label: 'Regata' },
+  { id: 'cropped', label: 'Cropped Estilizado' },
+  { id: 'gola_alta', label: 'Gola Alta' },
+  { id: 'listrada_gola', label: 'Listrada Gola Alta' },
+  { id: 'camisa_aberta', label: 'Camisa Social' },
+  { id: 'camisa_vitoriana', label: 'Vitoriana c/ Babados' },
+  { id: 'moletom', label: 'Moletom / Hoodie' },
+  { id: 'sueter', label: 'Suéter Oversized' },
+  { id: 'ombro_caido', label: 'Ombro Caído' },
+  { id: 'corset', label: 'Corset Estruturado' },
+  { id: 'tunica', label: 'Túnica RPG' },
+  { id: 'peitoral_tatico', label: 'Peitoral Tático' },
   { id: 'decote_v', label: 'Decote V' },
   { id: 'gola_corrente', label: 'Gola c/ Corrente' },
-  { id: 'camisa_aberta', label: 'Camisa Social' },
-  { id: 'listrada_gola', label: 'Listrada Gola Alta' },
-  { id: 'gola_alta', label: 'Gola Alta' },
-  { id: 'sueter', label: 'Suéter Tricô' },
-  { id: 'moletom', label: 'Moletom' },
   { id: 'jaqueta', label: 'Jaqueta' },
   { id: 'couro', label: 'Casaco Couro' },
   { id: 'trench', label: 'Sobretudo' },
   { id: 'blazer', label: 'Blazer' },
   { id: 'colegial', label: 'Colegial' },
   { id: 'esportivo', label: 'Esportivo' },
-  { id: 'vestido', label: 'Vestido' },
+  { id: 'vestido', label: 'Vestido Casual' },
+  { id: 'vestido_gotico', label: 'Vestido Gótico' },
+  { id: 'vestido_longo', label: 'Vestido Longo Fluido' },
+  { id: 'macacao_utilitario', label: 'Macacão Utilitário' },
+  { id: 'mago', label: 'Robe / Manto Mago' },
   { id: 'gotico', label: 'Vitoriano' },
   { id: 'realeza', label: 'Realeza' },
-  { id: 'mago', label: 'Manto Arcano' },
   { id: 'sacerdote', label: 'Clérigo' },
-  { id: 'tunica', label: 'Túnica' },
   { id: 'armadura', label: 'Armadura' },
   { id: 'paladino', label: 'Paladino' },
   { id: 'assassino', label: 'Assassino' },
@@ -676,6 +685,15 @@ export const AVATAR_OUTFITS: AvatarOption[] = [
   { id: 'kimono', label: 'Kimono' },
   { id: 'samurai', label: 'Samurai' },
   { id: 'cyber', label: 'Cyber Tech' },
+];
+
+export const AVATAR_FULL_PIECES: AvatarOption[] = [
+  { id: 'nenhum', label: 'Nenhuma' },
+  { id: 'vestido', label: 'Vestido Casual' },
+  { id: 'vestido_gotico', label: 'Vestido Gótico' },
+  { id: 'vestido_longo', label: 'Vestido Longo Fluido' },
+  { id: 'macacao_utilitario', label: 'Macacão Utilitário' },
+  { id: 'mago', label: 'Robe / Manto Mago' },
 ];
 
 export const AVATAR_COLLARS: AvatarOption[] = [
@@ -1286,7 +1304,6 @@ export function createDefaultAvatarConfig(): CharacterAvatarConfig {
     handPropSide: 'direita',
     armThickness: 1,
     armLength: 1,
-    activeAngle: 'frente',
     torsoShape: 'padrao',
     torsoWidth: 1,
     pelvisShape: 'padrao',
@@ -1297,24 +1314,44 @@ export function createDefaultAvatarConfig(): CharacterAvatarConfig {
     handSize: 1,
     outerwear: 'nenhum',
     outerwearColor: '#334155',
+    outerwearAccent: '#94a3b8',
     bottomOutfit: 'calca_reta',
     bottomColor: '#1e293b',
     bottomAccent: '#64748b',
     footwear: 'tenis',
     footwearColor: '#f8fafc',
+    footwearAccent: '#334155',
     legDetail: 'nenhum',
     legDetailColor: '#e2e8f0',
+    beltStyle: 'nenhum',
+    beltColor: '#3b241a',
     hybridTail: 'nenhum',
     hybridTailColor: '#f59e0b',
+    rigPose: createNeutralRigPose(),
     zoom: 1,
     offsetY: 0,
     flipX: false,
   };
 }
 
-/** Merge any legacy/partial avatar config safely with all current cel-shaded bust defaults */
-export function normalizeAvatarConfig(raw: Partial<CharacterAvatarConfig>): CharacterAvatarConfig {
+/**
+ * Merge any legacy/partial avatar config safely with all current defaults.
+ * Retrocompatibilidade 360°: se o objeto salvo vier com `baseAttributes` ou `angleOverrides`/`activeAngle`,
+ * extrai os atributos frontais limpos sem perda de dados.
+ */
+export function normalizeAvatarConfig(
+  rawInput: Partial<CharacterAvatarConfig> & { baseAttributes?: Partial<CharacterAvatarConfig> }
+): CharacterAvatarConfig {
   const def = createDefaultAvatarConfig();
+  const mergedLegacy: Partial<CharacterAvatarConfig> = rawInput?.baseAttributes
+    ? { ...rawInput.baseAttributes, ...rawInput }
+    : { ...rawInput };
+  const {
+    activeAngle: _legacyAngle,
+    angleOverrides: _legacyOverrides,
+    ...raw
+  } = mergedLegacy as Partial<CharacterAvatarConfig> & { baseAttributes?: unknown };
+  delete (raw as { baseAttributes?: unknown }).baseAttributes;
   const legacyMode = raw.hairColorMode
     ? raw.hairColorMode
     : raw.hairStreak === 'bicolor'
@@ -1329,6 +1366,7 @@ export function normalizeAvatarConfig(raw: Partial<CharacterAvatarConfig>): Char
   return {
     ...def,
     ...raw,
+    rigPose: normalizeRigPose(raw.rigPose),
     outfit: raw.outfit || def.outfit,
     collar: raw.collar || def.collar,
     outlineWidth: raw.outlineWidth ?? def.outlineWidth,
@@ -1392,8 +1430,6 @@ export function normalizeAvatarConfig(raw: Partial<CharacterAvatarConfig>): Char
     handPropSide: raw.handPropSide || def.handPropSide,
     armThickness: raw.armThickness ?? 1,
     armLength: raw.armLength ?? 1,
-    activeAngle: raw.activeAngle || def.activeAngle,
-    ...(raw.angleOverrides ? { angleOverrides: raw.angleOverrides } : {}),
     torsoShape: raw.torsoShape || def.torsoShape,
     torsoWidth: raw.torsoWidth ?? def.torsoWidth,
     pelvisShape: raw.pelvisShape || def.pelvisShape,
