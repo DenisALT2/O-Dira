@@ -372,7 +372,7 @@ export function Sidebar({
         <div className="flex items-center gap-1.5">
           {activeUniverse ? (
             <AccessibleTooltip
-              content="Abrir busca global de notas, arquivos e comandos"
+              content="Buscar em todos os espaços, módulos e itens"
               shortcut={settings.interaction.enableKeyboardShortcuts ? 'Ctrl K' : undefined}
               side="right"
             >
@@ -1352,7 +1352,7 @@ export function Sidebar({
 
         {activeUniverse && (
           <AccessibleTooltip
-            content="Busca global"
+            content="Buscar em todos os espaços, módulos e itens"
             shortcut={settings.interaction.enableKeyboardShortcuts ? 'Ctrl K' : undefined}
             side={isRightSide ? 'left' : 'right'}
             delayMs={200}

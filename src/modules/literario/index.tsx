@@ -53,8 +53,10 @@ export interface LiteraryModuleViewProps {
   avatars: CharacterAvatar[];
   events: TimelineEvent[];
   maps: WorldMap[];
-  locations: WorldLocation[];
+  locations?: WorldLocation[];
   bibleEntries: WorldBibleEntry[];
+  focusedBibleId?: string | null;
+  onClearFocusedBibleId?: () => void;
   conlangDictionaries: ConlangDictionary[];
   libraryData: LibraryWorkspaceData;
   activeBookId: string | null;
@@ -86,9 +88,9 @@ export interface LiteraryModuleViewProps {
   onCreateMap: (map: WorldMap) => void;
   onUpdateMap: (mapId: string, updater: (m: WorldMap) => WorldMap) => void;
   onDeleteMap: (mapId: string) => void;
-  onCreateLocation: (loc: WorldLocation) => void;
-  onUpdateLocation: (id: string, patch: Partial<WorldLocation>) => void;
-  onDeleteLocation: (id: string) => void;
+  onCreateLocation?: (loc: WorldLocation) => void;
+  onUpdateLocation?: (id: string, patch: Partial<WorldLocation>) => void;
+  onDeleteLocation?: (id: string) => void;
   onSaveBibleEntry: (entry: WorldBibleEntry) => void;
   onDeleteBibleEntry: (id: string) => void;
   onSaveConlangDict: (dict: ConlangDictionary) => void;
@@ -123,8 +125,10 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
     avatars,
     events,
     maps,
-    locations,
+    locations = [],
     bibleEntries,
+    focusedBibleId,
+    onClearFocusedBibleId,
     conlangDictionaries,
     libraryData,
     activeBookId,
@@ -154,9 +158,6 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
     onCreateMap,
     onUpdateMap,
     onDeleteMap,
-    onCreateLocation,
-    onUpdateLocation,
-    onDeleteLocation,
     onSaveBibleEntry,
     onDeleteBibleEntry,
     onSaveConlangDict,
@@ -263,6 +264,8 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
           maps={maps}
           locations={locations}
           bibleEntries={bibleEntries}
+          focusedBibleId={focusedBibleId}
+          onClearFocusedBibleId={onClearFocusedBibleId}
           conlangDictionaries={conlangDictionaries}
           galleryItems={galleryItems}
           moodboards={moodboards}
@@ -287,9 +290,6 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
           onCreateMap={onCreateMap}
           onUpdateMap={onUpdateMap}
           onDeleteMap={onDeleteMap}
-          onCreateLocation={onCreateLocation}
-          onUpdateLocation={onUpdateLocation}
-          onDeleteLocation={onDeleteLocation}
           onSaveBibleEntry={onSaveBibleEntry}
           onDeleteBibleEntry={onDeleteBibleEntry}
           onSaveConlangDict={onSaveConlangDict}

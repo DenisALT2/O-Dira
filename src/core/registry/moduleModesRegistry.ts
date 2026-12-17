@@ -53,14 +53,14 @@ export const VISUAL_MODES: Array<ModuleModeItem<Exclude<VisualSubTool, 'edicao'>
   {
     id: 'galeria',
     label: 'Galeria',
-    desc: 'Pastas visuais, importação do Pinterest e Google Photos, pessoas e árvore genealógica.',
+    desc: 'Pastas visuais, importação do Pinterest e Google Photos e pessoas.',
     accent: '#EF4444',
     icon: ImageIcon,
   },
   {
     id: 'moodboard',
     label: 'MoodBoard',
-    desc: 'Quadro infinito com notas, conexões diretas, tabelas coladas e grupos.',
+    desc: 'Quadro infinito com notas, notas Árvore, conexões diretas, tabelas coladas e grupos.',
     accent: '#F87171',
     icon: Grid2x2,
   },

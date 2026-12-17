@@ -35,6 +35,8 @@ import { pruneOrphanBlobs } from '../core/store/blobDb';
 import { triggerFileDownload } from '../core/store/vaultDb';
 import { todayIsoDate } from '../shared/utils/vaultLogic';
 import { deepSanitizeVault, sanitizeAssetUrl } from '../shared/utils/assetUrlSanitizer';
+import { migrateLocationsToBible } from '../shared/utils/literaryMigrations';
+import { migrateGalleryTreesToMoodBoards } from '../shared/utils/visualMigrations';
 
 export {
   clearLocalVaultStorage,
@@ -212,11 +214,13 @@ export function normalizeLoadedVault(rawInput: VaultDatabase): VaultDatabase {
     nextSettings.perWorkspaceBackgrounds = cleanedWsBgs;
   }
 
-  return {
+  const normalized: VaultDatabase = {
     ...createEmptyVault(nextSettings),
     ...raw,
     version: 4,
     schemaVersion: Math.max(6, Number(raw.schemaVersion) || 0),
+    tombstones: raw.tombstones && typeof raw.tombstones === 'object' ? raw.tombstones : {},
+    migrations: raw.migrations ? { ...raw.migrations } : {},
     activeUniverseId:
       raw.activeUniverseId && universes.some((u) => u.id === raw.activeUniverseId)
         ? raw.activeUniverseId
@@ -280,6 +284,8 @@ export function normalizeLoadedVault(rawInput: VaultDatabase): VaultDatabase {
     arkanyamonData: nextArk,
     settings: nextSettings,
   };
+
+  return migrateGalleryTreesToMoodBoards(migrateLocationsToBible(normalized));
 }
 
 export function collectReferencedBlobIds(vault: VaultDatabase): Set<string> {

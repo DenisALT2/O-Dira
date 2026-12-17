@@ -90,7 +90,6 @@ import {
   clearCachedDriveFolders,
   connectGoogleDriveWithCodeClient,
   createDebouncedVaultSaver,
-  createDriveConflictCopy,
   DRIVE_DEBOUNCE_MS,
   DRIVE_ROOT_FOLDER_NAME,
   DriveAuthExpiredError,
@@ -105,8 +104,8 @@ import {
   saveVaultToDrive,
   setPendingDriveSync,
   type DebouncedVaultSaver,
-  type DriveVaultRevisionMeta,
 } from '../../services/driveService';
+import type { GlobalSearchTarget } from '../../shared/components/CommandPalette';
 import { resolveBackgroundStyles, resolveWorkspaceBackground } from '../../shared/utils/customizationLogic';
 import { generateId, serializeNoteToMarkdown, todayIsoDate } from '../../shared/utils/vaultLogic';
 import { normalizeLiteraryNavigation } from '../../shared/utils/literaryLogic';
@@ -167,6 +166,7 @@ export function useVaultApp() {
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
   const [pendingDocFolderId, setPendingDocFolderId] = useState<string | null>(null);
   const [worldSubTab, setWorldSubTab] = useState<WorldBuildingSubTab>('biblia');
+  const [focusedBibleId, setFocusedBibleId] = useState<string | null>(null);
   const [musicTool, setMusicTool] = useState<MusicSubTool>('inicio');
   const [activeCasualGame, setActiveCasualGame] = useState<CasualGameId>('arkanyamon');
   const [casualShowHub, setCasualShowHub] = useState<boolean>(true);
@@ -276,12 +276,6 @@ export function useVaultApp() {
     };
   }, []);
 
-  const [driveConflict, setDriveConflict] = useState<{
-    remoteMeta: DriveVaultRevisionMeta;
-    localMeta: DriveVaultRevisionMeta | null;
-  } | null>(null);
-  const [driveConflictBusy, setDriveConflictBusy] = useState(false);
-
   // Persist vault to IndexedDB / localStorage on changes (Offline-First, commit-confirmed)
   useEffect(() => {
     if (!hydrated) return;
@@ -308,8 +302,6 @@ export function useVaultApp() {
         setPendingDriveSync(false);
         setFirebasePending(false);
         setFirebaseLastSyncedAt(msg.updatedAt);
-      } else if (msg.type === 'conflict_resolved') {
-        setDriveConflict(null);
       }
     });
     const onQuota = (ev: Event) => {
@@ -413,24 +405,33 @@ export function useVaultApp() {
           } catch (err) {
             if (err instanceof DriveConflictError) {
               try {
-                const remote = await loadVaultFromDrive();
-                if (remote) {
+                const remote = await loadVaultFromDrive(uid);
+                if (remote?.vault) {
                   const merged = normalizeLoadedVault(
                     mergeVaultDatabases(vaultRef.current, remote.vault)
                   );
                   setVault(merged);
-                  await saveVaultToDrive(merged, { force: true, userKey: uid });
-                  setDriveConflict(null);
+                  await saveVaultToStorage(merged);
+                  const mergedRes = await saveVaultToDrive(merged, {
+                    force: true,
+                    skipPreflight: true,
+                    userKey: uid,
+                  });
+                  setPendingDriveSync(false);
+                  setFirebasePending(false);
                   setFirebaseError(null);
+                  setFirebaseLastSyncedAt(mergedRes.syncedAt);
+                  broadcastVaultSyncEvent('drive_synced', mergedRes.hash);
                   return;
                 }
-              } catch {
-                // fallback to manual conflict prompt if auto-merge fails
+              } catch (mergeErr) {
+                setFirebaseError(
+                  mergeErr instanceof Error
+                    ? mergeErr.message
+                    : 'Erro ao mesclar alterações do Google Drive.'
+                );
+                return;
               }
-              setDriveConflict({
-                remoteMeta: err.remoteMeta,
-                localMeta: err.localMeta,
-              });
               setFirebaseError(err.message);
               return;
             }
@@ -581,88 +582,39 @@ export function useVaultApp() {
       showNotice('Cofre sincronizado com o Google Drive!');
     } catch (err) {
       if (err instanceof DriveConflictError) {
-        setDriveConflict({ remoteMeta: err.remoteMeta, localMeta: err.localMeta });
-        showNotice('Conflito detectado no Google Drive. Escolha como resolver.');
-      } else {
-        setFirebaseError(err instanceof Error ? err.message : 'Erro ao sincronizar Drive.');
-        showNotice(err instanceof Error ? err.message : 'Erro ao sincronizar Drive.');
+        try {
+          const remote = await loadVaultFromDrive(firebaseUser.uid);
+          if (remote?.vault) {
+            const merged = normalizeLoadedVault(
+              mergeVaultDatabases(vaultRef.current, remote.vault)
+            );
+            setVault(merged);
+            await saveVaultToStorage(merged);
+            const mergedRes = await saveVaultToDrive(merged, {
+              force: true,
+              skipPreflight: true,
+              userKey: firebaseUser.uid,
+            });
+            setPendingDriveSync(false);
+            setFirebasePending(false);
+            setFirebaseError(null);
+            setFirebaseLastSyncedAt(mergedRes.syncedAt);
+            broadcastVaultSyncEvent('drive_synced', mergedRes.hash);
+            showNotice('Cofre sincronizado e mesclado automaticamente!');
+            return;
+          }
+        } catch (mergeErr) {
+          const msg =
+            mergeErr instanceof Error ? mergeErr.message : 'Erro ao mesclar cofres do Drive.';
+          setFirebaseError(msg);
+          showNotice(msg);
+          return;
+        }
       }
+      setFirebaseError(err instanceof Error ? err.message : 'Erro ao sincronizar Drive.');
+      showNotice(err instanceof Error ? err.message : 'Erro ao sincronizar Drive.');
     } finally {
       setFirebaseSyncing(false);
-    }
-  }, [firebaseUser, showNotice]);
-
-  const resolveDriveConflictKeepLocal = useCallback(async () => {
-    if (!firebaseUser?.uid) return;
-    setDriveConflictBusy(true);
-    try {
-      await createDriveConflictCopy(vaultRef.current, { userKey: firebaseUser.uid });
-      const result = await saveVaultToDrive(vaultRef.current, {
-        force: true,
-        skipPreflight: true,
-        userKey: firebaseUser.uid,
-      });
-      setDriveConflict(null);
-      setPendingDriveSync(false);
-      setFirebasePending(false);
-      setFirebaseLastSyncedAt(result.syncedAt);
-      broadcastVaultSyncEvent('conflict_resolved', result.hash);
-      showNotice('Cópia de conflito salva em backups/ e versão local enviada ao Drive!');
-    } catch (err) {
-      showNotice(err instanceof Error ? err.message : 'Falha ao resolver conflito.');
-    } finally {
-      setDriveConflictBusy(false);
-    }
-  }, [firebaseUser, showNotice]);
-
-  const resolveDriveConflictDownloadCloud = useCallback(async () => {
-    if (!firebaseUser?.uid) return;
-    setDriveConflictBusy(true);
-    try {
-      const remote = await loadVaultFromDrive(firebaseUser.uid);
-      if (remote?.vault) {
-        const normalized = normalizeLoadedVault(remote.vault);
-        setVault(normalized);
-        await saveVaultToStorage(normalized);
-        setDriveConflict(null);
-        setPendingDriveSync(false);
-        setFirebasePending(false);
-        setFirebaseLastSyncedAt(new Date().toISOString());
-        broadcastVaultSyncEvent('conflict_resolved', remote.hash);
-        showNotice('Versão do Google Drive carregada com sucesso!');
-      }
-    } catch (err) {
-      showNotice(err instanceof Error ? err.message : 'Falha ao baixar versão da nuvem.');
-    } finally {
-      setDriveConflictBusy(false);
-    }
-  }, [firebaseUser, showNotice]);
-
-  const resolveDriveConflictMerge = useCallback(async () => {
-    if (!firebaseUser?.uid) return;
-    setDriveConflictBusy(true);
-    try {
-      const remote = await loadVaultFromDrive(firebaseUser.uid);
-      if (remote?.vault) {
-        const merged = normalizeLoadedVault(mergeVaultDatabases(vaultRef.current, remote.vault));
-        setVault(merged);
-        await saveVaultToStorage(merged);
-        const result = await saveVaultToDrive(merged, {
-          force: true,
-          skipPreflight: true,
-          userKey: firebaseUser.uid,
-        });
-        setDriveConflict(null);
-        setPendingDriveSync(false);
-        setFirebasePending(false);
-        setFirebaseLastSyncedAt(result.syncedAt);
-        broadcastVaultSyncEvent('conflict_resolved', result.hash);
-        showNotice('Cofre local e da nuvem mesclados e sincronizados!');
-      }
-    } catch (err) {
-      showNotice(err instanceof Error ? err.message : 'Falha ao mesclar cofres.');
-    } finally {
-      setDriveConflictBusy(false);
     }
   }, [firebaseUser, showNotice]);
 
@@ -1568,7 +1520,15 @@ export function useVaultApp() {
 
   const handleDeleteNote = useCallback(
     (id: string) => {
-      updateVault((prev) => ({ ...prev, notes: prev.notes.filter((n) => n.id !== id) }), true);
+      const now = new Date().toISOString();
+      updateVault(
+        (prev) => ({
+          ...prev,
+          notes: prev.notes.filter((n) => n.id !== id),
+          tombstones: { ...(prev.tombstones || {}), [`notes:${id}`]: now },
+        }),
+        true
+      );
       if (activeNoteId === id) setActiveNoteId(null);
     },
     [updateVault, activeNoteId]
@@ -1638,9 +1598,11 @@ export function useVaultApp() {
 
   const handleDeleteEvent = useCallback(
     (id: string) => {
+      const now = new Date().toISOString();
       updateVault((prev) => ({
         ...prev,
         timelineEvents: prev.timelineEvents.filter((e) => e.id !== id),
+        tombstones: { ...(prev.tombstones || {}), [`timelineEvents:${id}`]: now },
       }));
     },
     [updateVault]
@@ -1676,7 +1638,15 @@ export function useVaultApp() {
 
   const handleDeleteMap = useCallback(
     (mapId: string) => {
-      updateVault((prev) => ({ ...prev, maps: prev.maps.filter((m) => m.id !== mapId) }), true);
+      const now = new Date().toISOString();
+      updateVault(
+        (prev) => ({
+          ...prev,
+          maps: prev.maps.filter((m) => m.id !== mapId),
+          tombstones: { ...(prev.tombstones || {}), [`maps:${mapId}`]: now },
+        }),
+        true
+      );
     },
     [updateVault]
   );
@@ -1728,10 +1698,12 @@ export function useVaultApp() {
 
   const handleDeleteBibleEntry = useCallback(
     (id: string) => {
+      const now = new Date().toISOString();
       updateVault(
         (prev) => ({
           ...prev,
           worldBibleEntries: (prev.worldBibleEntries || []).filter((e) => e.id !== id),
+          tombstones: { ...(prev.tombstones || {}), [`worldBibleEntries:${id}`]: now },
         }),
         true
       );
@@ -1978,10 +1950,12 @@ export function useVaultApp() {
           delete copy[id];
           return copy;
         };
+        const now = new Date().toISOString();
         return {
           ...prev,
           activeUniverseId: nextActive,
           universes: remaining,
+          tombstones: { ...(prev.tombstones || {}), [`universes:${id}`]: now },
           notes: prev.notes.filter((n) => n.universeId !== id),
           folders: (prev.folders || []).filter((f) => f.universeId !== id),
           locations: (prev.locations || []).filter((l) => l.universeId !== id),
@@ -2229,6 +2203,90 @@ export function useVaultApp() {
   const showEmptyHome =
     !activeUniverse && activeSection !== 'chat' && activeSection !== 'configuracoes';
 
+  const navigateToGlobalTarget = useCallback(
+    (target: GlobalSearchTarget) => {
+      const targetUniverse = vaultRef.current.universes.find((u) => u.id === target.universeId);
+      if (targetUniverse && targetUniverse.id !== vaultRef.current.activeUniverseId) {
+        updateVault((prev) => ({ ...prev, activeUniverseId: targetUniverse.id }));
+      }
+      if (targetUniverse) {
+        const mods = getUniverseModules(targetUniverse);
+        if (!mods.includes(target.moduleId)) {
+          const nextMods = [...mods, target.moduleId];
+          updateVault(
+            (prev) => ({
+              ...prev,
+              universes: prev.universes.map((u) =>
+                u.id === targetUniverse.id
+                  ? { ...u, modules: nextMods, autoIcon: resolveAutoSpaceIcon(nextMods) }
+                  : u
+              ),
+            }),
+            true
+          );
+        }
+      }
+      setActiveArtModule(target.moduleId);
+      setActiveSection('inicio');
+
+      if (target.moduleId === 'literario') {
+        const tool = (target.subTool as LiterarySubTool) || 'inicio';
+        setLiteraryTool(tool);
+        if (target.subTab) {
+          setWorldSubTab(target.subTab as WorldBuildingSubTab);
+        }
+        if (target.itemType === 'note' && target.itemId) {
+          setActiveNoteId(target.itemId);
+        } else if (target.itemType === 'bible' && target.itemId) {
+          setWorldSubTab('biblia');
+          setLiteraryTool('worldbuilding');
+          setFocusedBibleId(target.itemId);
+        } else if (target.itemType === 'book' && target.itemId) {
+          setActiveBookId(target.itemId);
+        } else if (target.itemType === 'mindmap' && target.itemId) {
+          updateVault((prev) => ({
+            ...prev,
+            libraryData: {
+              ...(prev.libraryData || {}),
+              [target.universeId]: {
+                ...normalizeLibraryData(prev.libraryData?.[target.universeId]),
+                activeMindMapId: target.itemId,
+              },
+            },
+          }));
+        }
+      } else if (target.moduleId === 'visual') {
+        const tool = (target.subTool as VisualSubTool) || 'inicio';
+        setVisualTool(tool);
+        if (target.itemType === 'moodboard' && target.itemId) {
+          const boardId = target.itemId;
+          updateVault((prev) => ({
+            ...prev,
+            visualData: {
+              ...(prev.visualData || {}),
+              [target.universeId]: {
+                ...normalizeVisualData(prev.visualData?.[target.universeId]),
+                activeMoodboardId: boardId,
+              },
+            },
+          }));
+        }
+      } else if (target.moduleId === 'musico') {
+        setMusicTool((target.subTool as MusicSubTool) || 'inicio');
+      } else if (target.moduleId === 'casual') {
+        if (target.itemType === 'game' && target.itemId) {
+          setActiveCasualGame(target.itemId as CasualGameId);
+          setCasualShowHub(false);
+        } else {
+          setCasualShowHub(true);
+        }
+      } else if (target.moduleId === 'pontual') {
+        setCalendarSection((target.subTool as CalendarSection) || 'cal_inicio');
+      }
+    },
+    [updateVault]
+  );
+
   return {
     vault,
     setVault,
@@ -2263,6 +2321,9 @@ export function useVaultApp() {
     setPendingDocFolderId,
     worldSubTab,
     setWorldSubTab,
+    focusedBibleId,
+    setFocusedBibleId,
+    navigateToGlobalTarget,
     musicTool,
     setMusicTool,
     activeCasualGame,
@@ -2295,13 +2356,7 @@ export function useVaultApp() {
     firebaseLoggingIn,
     driveConnected,
     driveNeedsReauth: Boolean(firebaseUser && !driveConnected),
-    driveConflict,
-    driveConflictBusy,
-    dismissDriveConflict: () => setDriveConflict(null),
     handleDrivePillSync,
-    resolveDriveConflictKeepLocal,
-    resolveDriveConflictDownloadCloud,
-    resolveDriveConflictMerge,
     driveFolderId,
     driveFolderName: DRIVE_ROOT_FOLDER_NAME,
     firestoreCircuitOpen,

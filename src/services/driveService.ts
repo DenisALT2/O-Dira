@@ -17,6 +17,7 @@
 import type { VaultDatabase } from '../core/types/vault';
 import { getBlob, saveBlob } from '../core/store/blobDb';
 import { deepSanitizeVault } from '../shared/utils/assetUrlSanitizer';
+import { mergeVaultDeterministic } from '../shared/utils/vaultMerge';
 import {
   clearDriveAccessToken,
   connectGoogleDriveWithCodeClient,
@@ -631,57 +632,13 @@ export async function createDriveConflictCopy(
 }
 
 /**
- * Additive merge between local and remote vaults (preserves both sides, preferring newer records).
+ * Deterministic merge between local and remote vaults (LWW + tombstones + recovery buffer).
  */
 export function mergeVaultDatabases(
   localVault: VaultDatabase,
   remoteVault: VaultDatabase
 ): VaultDatabase {
-  const mergeById = <T extends { id: string; updatedAt?: string }>(
-    localList: T[] = [],
-    remoteList: T[] = []
-  ): T[] => {
-    const map = new Map<string, T>();
-    for (const item of remoteList) map.set(item.id, item);
-    for (const item of localList) {
-      const existing = map.get(item.id);
-      if (!existing) {
-        map.set(item.id, item);
-      } else {
-        const localTs = item.updatedAt || '';
-        const remoteTs = existing.updatedAt || '';
-        map.set(item.id, localTs >= remoteTs ? item : existing);
-      }
-    }
-    return Array.from(map.values());
-  };
-
-  return {
-    ...remoteVault,
-    ...localVault,
-    universes: mergeById(localVault.universes, remoteVault.universes),
-    folders: mergeById(localVault.folders, remoteVault.folders),
-    locations: mergeById(localVault.locations, remoteVault.locations),
-    worldBibleEntries: mergeById(localVault.worldBibleEntries, remoteVault.worldBibleEntries),
-    conlangDictionaries: mergeById(localVault.conlangDictionaries, remoteVault.conlangDictionaries),
-    characterAvatars: mergeById(localVault.characterAvatars, remoteVault.characterAvatars),
-    notes: mergeById(localVault.notes, remoteVault.notes),
-    timelineEvents: mergeById(localVault.timelineEvents, remoteVault.timelineEvents),
-    maps: mergeById(localVault.maps, remoteVault.maps),
-    genealogyTrees: mergeById(localVault.genealogyTrees, remoteVault.genealogyTrees),
-    whiteboards: mergeById(localVault.whiteboards, remoteVault.whiteboards),
-    standaloneTasks: mergeById(localVault.standaloneTasks, remoteVault.standaloneTasks),
-    inboxItems: mergeById(localVault.inboxItems, remoteVault.inboxItems),
-    crossLinks: mergeById(localVault.crossLinks, remoteVault.crossLinks),
-    visualData: { ...remoteVault.visualData, ...localVault.visualData },
-    musicData: { ...remoteVault.musicData, ...localVault.musicData },
-    casualData: { ...remoteVault.casualData, ...localVault.casualData },
-    calendarData: { ...remoteVault.calendarData, ...localVault.calendarData },
-    libraryData: { ...remoteVault.libraryData, ...localVault.libraryData },
-    studioData: { ...remoteVault.studioData, ...localVault.studioData },
-    galleryData: { ...remoteVault.galleryData, ...localVault.galleryData },
-    arkanyamonData: { ...remoteVault.arkanyamonData, ...localVault.arkanyamonData },
-  };
+  return mergeVaultDeterministic(localVault, remoteVault);
 }
 
 /**

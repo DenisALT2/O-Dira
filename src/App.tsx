@@ -18,7 +18,6 @@ import { CrossSpaceAssetModal } from './shared/components/CrossSpaceAssetModal';
 import { NewNoteModal, NewUniverseModal, QuickCaptureModal } from './shared/components/QuickModals';
 import { ModuleErrorBoundary } from './shared/components/ModuleErrorBoundary';
 import { ConfirmDialog } from './shared/ui/ConfirmDialog';
-import { DriveConflictModal } from './shared/components/DriveConflictModal';
 import { ThematicBackground } from './shared/components/ThematicBackground';
 import { AnimatedBackgroundLayer } from './shared/components/AnimatedBackgroundLayer';
 import { CursorAmbientGlow, useCursorGlowTracker } from './shared/components/CursorAmbientGlow';
@@ -649,6 +648,8 @@ function ODirãShell() {
                           universe={app.activeUniverse}
                           literaryTool={app.literaryTool}
                           worldSubTab={app.worldSubTab}
+                          focusedBibleId={app.focusedBibleId}
+                          onClearFocusedBibleId={() => app.setFocusedBibleId(null)}
                           darkMode={app.themePreset.dark}
                           settings={app.appSettings}
                           notes={app.spaceNotes}
@@ -777,6 +778,7 @@ function ODirãShell() {
           <CommandPalette
             open={app.searchOpen}
             onClose={() => app.setSearchOpen(false)}
+            vault={app.vault}
             universes={app.vault.universes}
             activeUniverseId={app.activeSpaceId}
             notes={app.spaceNotes}
@@ -788,6 +790,10 @@ function ODirãShell() {
             trees={app.spaceTrees}
             settings={app.appSettings}
             onToggleFocus={() => undefined}
+            onNavigateTarget={(target) => {
+              setShowBaseHub(false);
+              app.navigateToGlobalTarget(target);
+            }}
             onSwitchUniverse={(id) => {
               setShowBaseHub(false);
               app.handleSwitchUniverse(id);
@@ -897,17 +903,6 @@ function ODirãShell() {
               app.ensureModuleAndOpen('musico');
               app.setMusicTool('albuns');
             }}
-          />
-
-          <DriveConflictModal
-            open={Boolean(app.driveConflict)}
-            remoteMeta={app.driveConflict?.remoteMeta ?? null}
-            localMeta={app.driveConflict?.localMeta ?? null}
-            busy={app.driveConflictBusy}
-            onKeepLocal={() => void app.resolveDriveConflictKeepLocal()}
-            onDownloadCloud={() => void app.resolveDriveConflictDownloadCloud()}
-            onMerge={() => void app.resolveDriveConflictMerge()}
-            onClose={app.dismissDriveConflict}
           />
 
           {app.driveNeedsReauth && app.firebasePending && (

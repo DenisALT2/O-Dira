@@ -6,7 +6,6 @@ import {
   useState,
   type DragEvent,
   type FormEvent,
-  type PointerEvent,
 } from 'react';
 import {
   Box,
@@ -24,8 +23,6 @@ import {
   Link2,
   List,
   Loader2,
-  Maximize2,
-  Minus,
   Pencil,
   Play,
   Plus,
@@ -34,7 +31,6 @@ import {
   SlidersHorizontal,
   Tag,
   Trash2,
-  Trees,
   Upload,
   UserPlus,
   Users,
@@ -46,14 +42,11 @@ import type {
   GalleryMediaItem,
   GalleryWorkspaceData,
   GenealogyMember,
-  GenealogyRelation,
   LifeStatus,
   MuseumGallery,
-  RelationKind,
 } from '../../../../core/types/vault';
 import { ART_MODULES } from '../../../../core/registry/workspaceFormats';
 import { canRestore3DFromGalleryItem } from '../../../../shared/utils/visualLogic';
-import { computeAutoFamilyTreeLayout } from '../../../../shared/utils/familyTreeLayout';
 import { deleteBlob, getBlob, saveBlob, triggerBlobDownload } from '../../../../core/store/blobDb';
 import { downloadImageAsWebp } from '../../../../shared/utils/mediaConvert';
 import {
@@ -78,7 +71,7 @@ import { MediaImportModal } from '../../../../shared/components/MediaImportModal
 import { AccessibleTooltip } from '../../../../shared/ui';
 import { MobileCompactToggleButton } from '../../shared/MobileCompactToggleButton';
 
-export type GalleryTab = 'midia' | 'pessoas' | 'arvore';
+export type GalleryTab = 'midia' | 'pessoas';
 
 interface GalleryViewProps {
   data: GalleryWorkspaceData;
@@ -240,13 +233,6 @@ function formatDuration(sec?: number): string {
   const s = Math.floor(sec % 60);
   return `${m}:${String(s).padStart(2, '0')}`;
 }
-
-const RELATION_STYLES: Record<RelationKind, { label: string; color: string; dashed?: boolean }> = {
-  filiacao: { label: 'Filiação', color: '#60a5fa' },
-  uniao: { label: 'União', color: '#fb7185' },
-  adocao: { label: 'Adoção', color: '#34d399', dashed: true },
-  alianca: { label: 'Vínculo', color: '#fbbf24', dashed: true },
-};
 
 const PERSON_COLORS = [
   '#38bdf8',
@@ -881,9 +867,9 @@ export function GalleryView({
         )}
       </div>
 
-      {/* Desktop Top Navigation & Controls (Standardized across Mídia, Pessoas, Árvore) */}
+      {/* Desktop Top Navigation & Controls (Standardized across Mídia, Pessoas) */}
       <div className="hidden md:flex min-h-[54px] px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex-wrap items-center gap-2.5 shrink-0">
-        {/* Sub-mode switcher: Mídia, Pessoas, Árvore */}
+        {/* Sub-mode switcher: Mídia, Pessoas */}
         <div className="flex items-center bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] rounded-lg p-0.5 shrink-0">
           <button
             type="button"
@@ -908,18 +894,6 @@ export function GalleryView({
           >
             <Users className="w-3.5 h-3.5" />
             <span>Pessoas</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('arvore')}
-            className={`inline-flex items-center gap-1.5 h-7 px-3 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-              tab === 'arvore'
-                ? 'bg-[var(--cg-accent)] text-white shadow-xs'
-                : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-            }`}
-          >
-            <Trees className="w-3.5 h-3.5" />
-            <span>Árvore</span>
           </button>
         </div>
 
@@ -1100,38 +1074,6 @@ export function GalleryView({
               </button>
             </div>
           </>
-        )}
-
-        {tab === 'arvore' && (
-          <div className="ml-auto flex items-center gap-2">
-            <span className="text-xs font-mono text-[var(--cg-ink-muted)] tabular-nums shrink-0">
-              {data.people.length} {data.people.length === 1 ? 'pessoa' : 'pessoas'} · {data.relations.length}{' '}
-              {data.relations.length === 1 ? 'laço' : 'laços'}
-            </span>
-            <button
-              type="button"
-              onClick={() =>
-                setEditingPerson({
-                  id: generateId('person'),
-                  name: '',
-                  epithet: '',
-                  house: '',
-                  birthYear: '',
-                  deathYear: '',
-                  status: 'vivo',
-                  generation: 0,
-                  x: 160 + (data.people.length % 5) * 210,
-                  y: 120 + Math.floor(data.people.length / 5) * 160,
-                  color: PERSON_COLORS[data.people.length % PERSON_COLORS.length],
-                  notes: '',
-                })
-              }
-              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium cursor-pointer shrink-0"
-            >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>Nova pessoa</span>
-            </button>
-          </div>
         )}
       </div>
 
@@ -1542,7 +1484,7 @@ export function GalleryView({
                   Nenhuma pessoa cadastrada
                 </div>
                 <p className="text-xs text-[var(--cg-ink-muted)]">
-                  Adicione pessoas para organizar retratos, vincular mídias e gerar a Árvore automaticamente.
+                  Adicione pessoas para organizar retratos e vincular mídias na Galeria.
                 </p>
               </div>
               <button
@@ -1705,27 +1647,6 @@ export function GalleryView({
             </div>
           )}
         </div>
-      )}
-
-      {/* TAB 3: INTERACTIVE FAMILY TREE */}
-      {tab === 'arvore' && (
-        <FamilyTreeCanvas
-          people={data.people}
-          relations={data.relations}
-          items={data.items}
-          onChangePeople={(updater) =>
-            onUpdateData((prev) => ({ ...prev, people: updater(prev.people) }))
-          }
-          onChangeRelations={(updater) =>
-            onUpdateData((prev) => ({ ...prev, relations: updater(prev.relations) }))
-          }
-          onEditPerson={(p) => setEditingPerson(p)}
-          onFilterPhotos={(pid) => {
-            setPersonFilter(pid);
-            setIncludeSubfolders(true);
-            setTab('midia');
-          }}
-        />
       )}
 
       {/* Drag drop overlay */}
@@ -1896,14 +1817,14 @@ export function GalleryView({
         <MobileCompactToggleButton
           testId="mobile-gallery-tab-toggle"
           ariaLabel="Alternar aba da Galeria (toque alterna · segure lista)"
-          title={tab === 'midia' ? 'Mídia' : tab === 'pessoas' ? 'Pessoas' : 'Árvore'}
+          title={tab === 'midia' ? 'Mídia' : 'Pessoas'}
           active
           activeStyle="soft"
           widthClass="w-9"
           heightClass="h-9"
           iconClassName="w-4 h-4"
-          icon={tab === 'pessoas' ? Users : tab === 'arvore' ? Trees : ImageIcon}
-          onTap={() => setTab(tab === 'midia' ? 'pessoas' : tab === 'pessoas' ? 'arvore' : 'midia')}
+          icon={tab === 'pessoas' ? Users : ImageIcon}
+          onTap={() => setTab(tab === 'midia' ? 'pessoas' : 'midia')}
           options={[
             {
               id: 'midia',
@@ -1918,13 +1839,6 @@ export function GalleryView({
               icon: Users,
               active: tab === 'pessoas',
               onSelect: () => setTab('pessoas'),
-            },
-            {
-              id: 'arvore',
-              label: 'Árvore',
-              icon: Trees,
-              active: tab === 'arvore',
-              onSelect: () => setTab('arvore'),
             },
           ]}
         />
@@ -2105,12 +2019,6 @@ export function GalleryView({
               <UserPlus className="w-4 h-4" />
             </button>
           </>
-        )}
-
-        {tab === 'arvore' && (
-          <span className="text-xs font-medium text-[var(--cg-ink-muted)] truncate">
-            Árvore genealógica
-          </span>
         )}
       </div>
     </div>
@@ -2751,371 +2659,3 @@ function PersonEditModal({
   );
 }
 
-function FamilyTreeCanvas({
-  people,
-  relations,
-  items,
-  onChangeRelations,
-  onEditPerson,
-  onFilterPhotos,
-}: {
-  people: GenealogyMember[];
-  relations: GenealogyRelation[];
-  items: GalleryMediaItem[];
-  onChangePeople: (fn: (prev: GenealogyMember[]) => GenealogyMember[]) => void;
-  onChangeRelations: (fn: (prev: GenealogyRelation[]) => GenealogyRelation[]) => void;
-  onEditPerson: (p: GenealogyMember) => void;
-  onFilterPhotos: (personId: string) => void;
-}) {
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [fromId, setFromId] = useState<string>('');
-  const [toId, setToId] = useState<string>('');
-  const [relKind, setRelKind] = useState<RelationKind>('filiacao');
-  const [quickLinkOrigin, setQuickLinkOrigin] = useState<string | null>(null);
-  const [panDrag, setPanDrag] = useState<{
-    startX: number;
-    startY: number;
-    origX: number;
-    origY: number;
-  } | null>(null);
-
-  // Automatic Cronologia-like generational tree computed purely from relations
-  const layout = useMemo(
-    () => computeAutoFamilyTreeLayout(people, relations),
-    [people, relations]
-  );
-
-  const addRelation = (aId: string, bId: string, kind: RelationKind) => {
-    if (!aId || !bId || aId === bId) return;
-    const exists = relations.some(
-      (r) =>
-        (r.fromId === aId && r.toId === bId && r.kind === kind) ||
-        (kind === 'uniao' && r.fromId === bId && r.toId === aId && r.kind === 'uniao')
-    );
-    if (exists) return;
-    onChangeRelations((prev) => [
-      ...prev,
-      { id: generateId('rel'), fromId: aId, toId: bId, kind },
-    ]);
-  };
-
-  const handleAddInlineRelation = (e: FormEvent) => {
-    e.preventDefault();
-    if (!fromId || !toId || fromId === toId) return;
-    addRelation(fromId, toId, relKind);
-    setToId('');
-  };
-
-  const handleStageDown = (e: PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest('[data-tree-node="true"]')) return;
-    setPanDrag({ startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y });
-  };
-
-  const handleStageMove = (e: PointerEvent<HTMLDivElement>) => {
-    if (!panDrag) return;
-    setPan({
-      x: panDrag.origX + (e.clientX - panDrag.startX),
-      y: panDrag.origY + (e.clientY - panDrag.startY),
-    });
-  };
-
-  const handleStageUp = () => setPanDrag(null);
-
-  return (
-    <div className="flex-1 flex flex-col overflow-hidden relative">
-      {/* Secondary bar for kinship links (primary +Nova pessoa lives in the standardized main header) */}
-      <div className="px-4 py-2 border-b border-[var(--cg-border)]/70 bg-[var(--cg-surface)]/40 flex flex-wrap items-center gap-2 text-xs z-10">
-        {people.length >= 2 && (
-          <form onSubmit={handleAddInlineRelation} className="flex flex-wrap items-center gap-1.5">
-            <select
-              value={fromId}
-              onChange={(e) => setFromId(e.target.value)}
-              aria-label="Pessoa de origem"
-              className="px-2 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] max-w-[130px]"
-            >
-              <option value="">De...</option>
-              {people.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name || 'Sem nome'}
-                </option>
-              ))}
-            </select>
-            <select
-              value={relKind}
-              onChange={(e) => setRelKind(e.target.value as RelationKind)}
-              aria-label="Parentesco"
-              className="px-2 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-            >
-              <option value="filiacao">Pai/Mãe → Filho(a)</option>
-              <option value="uniao">União / Casal</option>
-              <option value="adocao">Adoção</option>
-              <option value="alianca">Vínculo / Aliança</option>
-            </select>
-            <select
-              value={toId}
-              onChange={(e) => setToId(e.target.value)}
-              aria-label="Pessoa de destino"
-              className="px-2 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] max-w-[130px]"
-            >
-              <option value="">Para...</option>
-              {people
-                .filter((p) => p.id !== fromId)
-                .map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name || 'Sem nome'}
-                  </option>
-                ))}
-            </select>
-            <button
-              type="submit"
-              disabled={!fromId || !toId || fromId === toId}
-              className="px-2.5 py-1 rounded-lg border border-[var(--cg-accent)]/50 bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium disabled:opacity-40 cursor-pointer"
-            >
-              Vincular
-            </button>
-          </form>
-        )}
-
-        {quickLinkOrigin && (
-          <button
-            type="button"
-            onClick={() => setQuickLinkOrigin(null)}
-            className="px-2 py-1 rounded-lg bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/40 cursor-pointer"
-          >
-            Clique na outra pessoa para vincular · Cancelar
-          </button>
-        )}
-
-        <div className="ml-auto flex items-center gap-1">
-          <AccessibleTooltip content="Centralizar árvore" side="bottom">
-            <button
-              type="button"
-              onClick={() => {
-                setPan({ x: 0, y: 0 });
-                setZoom(1);
-              }}
-              aria-label="Centralizar árvore"
-              className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-            </button>
-          </AccessibleTooltip>
-          <AccessibleTooltip content="Diminuir zoom" side="bottom">
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.1).toFixed(2)))}
-              aria-label="Diminuir zoom"
-              className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
-            >
-              <Minus className="w-3.5 h-3.5" />
-            </button>
-          </AccessibleTooltip>
-          <span className="font-mono text-[11px] w-10 text-center tabular-nums text-[var(--cg-ink-muted)]">
-            {Math.round(zoom * 100)}%
-          </span>
-          <AccessibleTooltip content="Aumentar zoom" side="bottom">
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.min(1.5, +(z + 0.1).toFixed(2)))}
-              aria-label="Aumentar zoom"
-              className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
-          </AccessibleTooltip>
-        </div>
-      </div>
-
-      {/* Automatic Generational Tree Stage (Cronologia-inspired lanes) */}
-      <div
-        onPointerDown={handleStageDown}
-        onPointerMove={handleStageMove}
-        onPointerUp={handleStageUp}
-        onPointerLeave={handleStageUp}
-        className="flex-1 overflow-auto relative cursor-grab active:cursor-grabbing select-none"
-      >
-        {people.length === 0 ? (
-          <div className="h-full min-h-[340px] flex flex-col items-center justify-center gap-3 text-center px-6">
-            <div className="w-14 h-14 rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] flex items-center justify-center text-[var(--cg-accent-text)]">
-              <Trees className="w-7 h-7" />
-            </div>
-            <div className="text-sm font-semibold text-[var(--cg-ink)]">
-              Árvore Genealógica Automática
-            </div>
-            <p className="text-xs text-[var(--cg-ink-muted)] max-w-sm">
-              Adicione pessoas e defina os parentescos. As gerações e ramos são organizados automaticamente como uma linha cronológica.
-            </p>
-          </div>
-        ) : (
-          <div
-            style={{
-              width: layout.width,
-              height: layout.height,
-              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-              transformOrigin: 'top center',
-            }}
-            className="relative mx-auto"
-          >
-            {/* Generation Horizontal Bands (like Cronologia tracks) */}
-            {layout.generations.map((band, idx) => (
-              <div
-                key={band.generation}
-                style={{ top: band.y, height: band.height }}
-                className={`absolute left-4 right-4 rounded-2xl border border-dashed pointer-events-none transition-colors ${
-                  idx % 2 === 0
-                    ? 'bg-[var(--cg-surface)]/35 border-[var(--cg-border)]/70'
-                    : 'bg-transparent border-[var(--cg-border)]/45'
-                }`}
-              >
-                <div className="absolute top-2 left-3 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                  <span>{band.label}</span>
-                  <span className="font-mono opacity-65">· {band.count}</span>
-                </div>
-              </div>
-            ))}
-
-            {/* Kinship Curves */}
-            <svg
-              width={layout.width}
-              height={layout.height}
-              className="absolute inset-0 overflow-visible pointer-events-none"
-            >
-              {layout.edges.map((edge) => {
-                const style = RELATION_STYLES[edge.kind] || RELATION_STYLES.filiacao;
-                return (
-                  <g key={edge.id} className="pointer-events-auto cursor-pointer group">
-                    <path
-                      d={edge.pathD}
-                      fill="none"
-                      stroke="transparent"
-                      strokeWidth={14}
-                      onClick={() =>
-                        onChangeRelations((prev) => prev.filter((r) => r.id !== edge.id))
-                      }
-                    >
-                      <title>{style.label} — clique para remover vínculo</title>
-                    </path>
-                    <path
-                      d={edge.pathD}
-                      fill="none"
-                      stroke={style.color}
-                      strokeWidth={edge.kind === 'uniao' ? 2.6 : 2}
-                      strokeDasharray={style.dashed ? '6 5' : undefined}
-                      className="transition-opacity group-hover:opacity-60"
-                    />
-                  </g>
-                );
-              })}
-            </svg>
-
-            {/* Auto-placed Person Cards */}
-            {layout.nodes.map((node) => {
-              const person = node.member;
-              const count = items.filter((i) => i.personIds.includes(person.id)).length;
-              const isOrigin = quickLinkOrigin === person.id;
-
-              return (
-                <div
-                  key={person.id}
-                  data-tree-node="true"
-                  onClick={() => {
-                    if (quickLinkOrigin && quickLinkOrigin !== person.id) {
-                      addRelation(quickLinkOrigin, person.id, relKind);
-                      setQuickLinkOrigin(null);
-                    }
-                  }}
-                  onDoubleClick={() => onEditPerson(person)}
-                  style={{
-                    left: node.x,
-                    top: node.y,
-                    width: node.width,
-                    height: node.height,
-                    borderColor: isOrigin ? 'var(--cg-accent)' : `${person.color}aa`,
-                  }}
-                  className={`absolute rounded-2xl bg-[var(--cg-surface)] border-2 shadow-lg px-3 py-2 flex items-center gap-2.5 transition-all hover:shadow-xl ${
-                    isOrigin
-                      ? 'ring-2 ring-[var(--cg-accent)]/50 scale-[1.03]'
-                      : quickLinkOrigin
-                        ? 'cursor-pointer hover:scale-[1.02]'
-                        : ''
-                  }`}
-                >
-                  <div
-                    className="w-11 h-11 rounded-xl overflow-hidden shrink-0 flex items-center justify-center text-sm font-bold text-white border"
-                    style={{
-                      backgroundColor: `${person.color}33`,
-                      borderColor: `${person.color}88`,
-                    }}
-                  >
-                    {person.portraitUrl ? (
-                      <img src={person.portraitUrl} alt="" className="w-full h-full object-cover" />
-                    ) : (
-                      (person.name || '?').slice(0, 1).toUpperCase()
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-semibold text-[var(--cg-ink)] truncate">
-                      {person.name || 'Sem nome'}
-                    </div>
-                    <div className="text-[10px] text-[var(--cg-ink-muted)] truncate">
-                      {person.birthYear
-                        ? `${person.birthYear}${person.deathYear ? `–${person.deathYear}` : ''}`
-                        : person.epithet || person.house || `Geração ${node.generation + 1}`}
-                    </div>
-                    <div className="mt-1 flex items-center gap-1.5">
-                      <AccessibleTooltip content="Vincular parentesco a partir desta pessoa" side="bottom">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setQuickLinkOrigin(isOrigin ? null : person.id);
-                          }}
-                          aria-label={`Vincular parentesco de ${person.name}`}
-                          className={`p-0.5 rounded transition-colors cursor-pointer ${
-                            isOrigin
-                              ? 'text-[var(--cg-accent-text)] bg-[var(--cg-accent-soft)]'
-                              : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-accent-text)]'
-                          }`}
-                        >
-                          <Link2 className="w-3 h-3" />
-                        </button>
-                      </AccessibleTooltip>
-                      <AccessibleTooltip content="Editar pessoa" side="bottom">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onEditPerson(person);
-                          }}
-                          aria-label={`Editar ${person.name}`}
-                          className="p-0.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
-                        >
-                          <Pencil className="w-3 h-3" />
-                        </button>
-                      </AccessibleTooltip>
-                      <AccessibleTooltip content={`Ver ${count} mídia(s) desta pessoa`} side="bottom">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onFilterPhotos(person.id);
-                          }}
-                          aria-label={`Ver mídias de ${person.name}`}
-                          className="text-[10px] font-mono text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] inline-flex items-center gap-0.5 cursor-pointer"
-                        >
-                          <ImageIcon className="w-2.5 h-2.5" />
-                          {count}
-                        </button>
-                      </AccessibleTooltip>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}

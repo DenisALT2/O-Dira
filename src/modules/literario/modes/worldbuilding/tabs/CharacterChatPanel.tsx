@@ -40,7 +40,7 @@ interface CharacterChatPanelProps {
   character: VaultNote;
   linkedAvatar: CharacterAvatar | null;
   allNotes: VaultNote[];
-  locations: WorldLocation[];
+  locations?: WorldLocation[];
   bibleEntries: WorldBibleEntry[];
   onUpdateCharacterChats: (chats: CharacterChatSession[]) => void;
   onExportToWordCraft?: (title: string, body: string) => void;
@@ -79,7 +79,7 @@ export function CharacterChatPanel({
   character,
   linkedAvatar,
   allNotes,
-  locations,
+  locations = [],
   bibleEntries,
   onUpdateCharacterChats,
   onExportToWordCraft,
@@ -96,6 +96,33 @@ export function CharacterChatPanel({
   // Inline message editing
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
   const [editingDraft, setEditingDraft] = useState('');
+
+  const resolvedLocations = useMemo<WorldLocation[]>(() => {
+    const bibleLocs: WorldLocation[] = bibleEntries
+      .filter((e) => e.category === 'local')
+      .map((e) => ({
+        id: e.id,
+        universeId: e.universeId,
+        name: e.title,
+        region: e.locationMeta?.region || '',
+        kind: e.locationMeta?.kind || '',
+        climate: e.locationMeta?.climate,
+        population: e.locationMeta?.population,
+        government: e.locationMeta?.government,
+        summary: e.summary,
+        lore: e.lore,
+        coverImage: e.coverImage,
+        parentLocationId: e.locationMeta?.parentLocationId ?? null,
+        linkedMapId: e.locationMeta?.linkedMapId,
+        linkedNoteIds: e.linkedNoteIds || [],
+        tags: e.tags || [],
+        folder: e.folder,
+        createdAt: e.createdAt,
+        updatedAt: e.updatedAt,
+      }));
+    const seen = new Set(bibleLocs.map((l) => l.id));
+    return [...bibleLocs, ...locations.filter((l) => !seen.has(l.id))];
+  }, [bibleEntries, locations]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -167,7 +194,7 @@ export function CharacterChatPanel({
       const result = await sendCharacterChatTurn({
         character,
         allNotes,
-        locations,
+        locations: resolvedLocations,
         bibleEntries,
         scenario: activeSession.scenario,
         model: activeSession.model,
@@ -213,7 +240,7 @@ export function CharacterChatPanel({
       const result = await sendCharacterChatTurn({
         character,
         allNotes,
-        locations,
+        locations: resolvedLocations,
         bibleEntries,
         scenario: activeSession.scenario,
         model: activeSession.model,

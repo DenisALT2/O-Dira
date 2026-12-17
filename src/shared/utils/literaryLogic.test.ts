@@ -268,9 +268,9 @@ test('BOARD_CREATE_OPTION_VALUE and normalizeLiteraryNavigation handle board sel
   assert.equal(fromChar.tool, 'worldbuilding');
   assert.equal(fromChar.worldSubTab, 'personagens');
 
-  const fromWorld = normalizeLiteraryNavigation('worldbuilding', 'locais');
+  const fromWorld = normalizeLiteraryNavigation('worldbuilding', 'mapas');
   assert.equal(fromWorld.tool, 'worldbuilding');
-  assert.equal(fromWorld.worldSubTab, 'locais');
+  assert.equal(fromWorld.worldSubTab, 'mapas');
 });
 
 test('organizeBibleEntries sorts alphabetically and groups by type or folder', () => {

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { BookOpen, Clock, Languages, Map as MapIcon, MapPin, Users } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { BookOpen, Clock, Languages, Map as MapIcon, Users } from 'lucide-react';
 import type {
   AppSettings,
   CharacterAvatar,
@@ -20,7 +20,6 @@ import type {
 import { generateId } from '../../../../shared/utils/vaultLogic';
 import { TimelineView } from './tabs/TimelineView';
 import { MapView } from './tabs/MapView';
-import { LocationsView } from './tabs/LocationsView';
 import { WorldBibleView } from './tabs/WorldBibleView';
 import { ConlangDictionaryView } from './tabs/ConlangDictionaryView';
 import { CharactersView } from './tabs/CharactersView';
@@ -34,8 +33,10 @@ interface WorldBuildingViewProps {
   avatars: CharacterAvatar[];
   events: TimelineEvent[];
   maps: WorldMap[];
-  locations: WorldLocation[];
+  locations?: WorldLocation[];
   bibleEntries: WorldBibleEntry[];
+  focusedBibleId?: string | null;
+  onClearFocusedBibleId?: () => void;
   conlangDictionaries: ConlangDictionary[];
   galleryItems: GalleryMediaItem[];
   moodboards: MoodBoard[];
@@ -57,9 +58,9 @@ interface WorldBuildingViewProps {
   onCreateMap: (map: WorldMap) => void;
   onUpdateMap: (mapId: string, updater: (map: WorldMap) => WorldMap) => void;
   onDeleteMap: (mapId: string) => void;
-  onCreateLocation: (loc: WorldLocation) => void;
-  onUpdateLocation: (id: string, patch: Partial<WorldLocation>) => void;
-  onDeleteLocation: (id: string) => void;
+  onCreateLocation?: (loc: WorldLocation) => void;
+  onUpdateLocation?: (id: string, patch: Partial<WorldLocation>) => void;
+  onDeleteLocation?: (id: string) => void;
   onSaveBibleEntry: (entry: WorldBibleEntry) => void;
   onDeleteBibleEntry: (id: string) => void;
   onSaveConlangDict: (dict: ConlangDictionary) => void;
@@ -77,7 +78,6 @@ const SUBTABS: Array<{
   { id: 'personagens', label: 'Personagens', accent: '#F59E0B', icon: Users },
   { id: 'dicionario', label: 'Dicionário', accent: '#FBBF24', icon: Languages },
   { id: 'mapas', label: 'Mapas', accent: '#D97706', icon: MapIcon },
-  { id: 'locais', label: 'Locais', accent: '#F59E0B', icon: MapPin },
   { id: 'cronologia', label: 'Cronologia', accent: '#FBBF24', icon: Clock },
 ];
 
@@ -89,8 +89,10 @@ export function WorldBuildingView({
   avatars,
   events,
   maps,
-  locations,
+  locations = [],
   bibleEntries,
+  focusedBibleId: externalFocusedBibleId,
+  onClearFocusedBibleId,
   conlangDictionaries,
   galleryItems,
   moodboards,
@@ -112,27 +114,26 @@ export function WorldBuildingView({
   onCreateMap,
   onUpdateMap,
   onDeleteMap,
-  onCreateLocation,
-  onUpdateLocation,
-  onDeleteLocation,
   onSaveBibleEntry,
   onDeleteBibleEntry,
   onSaveConlangDict,
   onDeleteConlangDict,
   onNotify,
 }: WorldBuildingViewProps) {
-  const [focusedBibleId, setFocusedBibleId] = useState<string | null>(null);
-  const [focusedLocationId, setFocusedLocationId] = useState<string | null>(null);
+  const [internalFocusedBibleId, setInternalFocusedBibleId] = useState<string | null>(null);
   const characterCount = notes.filter((n) => n.type === 'personagem').length;
 
-  const handleOpenLocationOrBible = (kind: 'location' | 'bible', id: string) => {
-    if (kind === 'location') {
-      setFocusedLocationId(id);
-      onChangeSubTab('locais');
-    } else {
-      setFocusedBibleId(id);
-      onChangeSubTab('biblia');
+  useEffect(() => {
+    if (externalFocusedBibleId) {
+      setInternalFocusedBibleId(externalFocusedBibleId);
     }
+  }, [externalFocusedBibleId]);
+
+  const focusedBibleId = externalFocusedBibleId || internalFocusedBibleId;
+
+  const handleOpenLocationOrBible = (_kind: 'location' | 'bible', id: string) => {
+    setInternalFocusedBibleId(id);
+    onChangeSubTab('biblia');
   };
 
   return (
@@ -149,9 +150,7 @@ export function WorldBuildingView({
               ? conlangDictionaries.reduce((acc, d) => acc + d.entries.length, 0)
               : id === 'cronologia'
               ? events.length
-              : id === 'mapas'
-              ? maps.length
-              : locations.length;
+              : maps.length;
           return (
             <button
               key={id}
@@ -169,7 +168,7 @@ export function WorldBuildingView({
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
                 active
                   ? ''
-                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] border-transparent'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] border-transparent'
               }`}
             >
               <Icon className="w-3.5 h-3.5 shrink-0" style={{ color: active ? accent : undefined }} />
@@ -188,9 +187,15 @@ export function WorldBuildingView({
             universeId={universe.id}
             entries={bibleEntries}
             notes={notes}
+            maps={maps}
             locations={locations}
             selectedEntryId={focusedBibleId}
-            onSelectEntryId={setFocusedBibleId}
+            onSelectEntryId={(id) => {
+              setInternalFocusedBibleId(id);
+              if (externalFocusedBibleId && id !== externalFocusedBibleId) {
+                onClearFocusedBibleId?.();
+              }
+            }}
             onSaveEntry={onSaveBibleEntry}
             onDeleteEntry={onDeleteBibleEntry}
             onNotify={onNotify}
@@ -284,19 +289,6 @@ export function WorldBuildingView({
             onSelectNote={onSelectNote}
             onCreateLinkedNote={onCreateLinkedNote}
             onOpenLocationOrBible={handleOpenLocationOrBible}
-          />
-        )}
-
-        {activeSubTab === 'locais' && (
-          <LocationsView
-            universeId={universe.id}
-            locations={locations}
-            maps={maps}
-            selectedLocationId={focusedLocationId}
-            onSelectLocationId={setFocusedLocationId}
-            onCreateLocation={onCreateLocation}
-            onUpdateLocation={onUpdateLocation}
-            onDeleteLocation={onDeleteLocation}
           />
         )}
       </div>

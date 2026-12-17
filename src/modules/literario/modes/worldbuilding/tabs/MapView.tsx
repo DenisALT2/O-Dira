@@ -1581,8 +1581,9 @@ export function MapView({
                 const linkedLocation = pin.linkedLocationId
                   ? locations.find((l) => l.id === pin.linkedLocationId) || null
                   : null;
-                const linkedBible = pin.linkedBibleEntryId
-                  ? bibleEntries.find((b) => b.id === pin.linkedBibleEntryId) || null
+                const targetBibleId = pin.linkedBibleEntryId || pin.linkedLocationId;
+                const linkedBible = targetBibleId
+                  ? bibleEntries.find((b) => b.id === targetBibleId) || null
                   : null;
                 const childMap = pin.childMapId
                   ? maps.find((m) => m.id === pin.childMapId) || null
@@ -1735,8 +1736,8 @@ export function MapView({
                           setSelectedPinId(null);
                           setZoom(1);
                           setPan({ x: 0, y: 0 });
-                        } else if (pin.linkedLocationId && onOpenLocationOrBible) {
-                          onOpenLocationOrBible('location', pin.linkedLocationId);
+                        } else if ((pin.linkedBibleEntryId || pin.linkedLocationId) && onOpenLocationOrBible) {
+                          onOpenLocationOrBible('bible', (pin.linkedBibleEntryId || pin.linkedLocationId)!);
                         } else if (pin.linkedNoteId) {
                           onSelectNote(pin.linkedNoteId);
                         }
@@ -2029,71 +2030,91 @@ export function MapView({
                       </AccessibleTooltip>
                     )}
 
-                    {locations.length > 0 && (
-                      <select
-                        aria-label="Local da Bíblia vinculado"
-                        value={selectedPin.linkedLocationId || ''}
-                        onChange={(e) =>
-                          onUpdateMap(activeMap.id, (m) => ({
-                            ...m,
-                            pins: m.pins.map((p) =>
-                              p.id === selectedPin.id
-                                ? { ...p, linkedLocationId: e.target.value || undefined }
-                                : p
-                            ),
-                          }))
-                        }
-                        className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D] mb-1.5"
-                      >
-                        <option value="">Sem Local vinculado</option>
-                        {locations.map((l) => (
-                          <option key={l.id} value={l.id}>
-                            Local: {l.name}
-                          </option>
-                        ))}
-                      </select>
-                    )}
+                    {(() => {
+                      const localBibleEntries = bibleEntries.filter((b) => b.category === 'local');
+                      const bibleLocalIds = new Set(localBibleEntries.map((b) => b.id));
+                      const unmigratedLocations = locations.filter((l) => !bibleLocalIds.has(l.id));
+                      const currentLinkedId =
+                        selectedPin.linkedBibleEntryId || selectedPin.linkedLocationId || '';
 
-                    {bibleEntries.length > 0 && (
-                      <select
-                        aria-label="Verbete da Bíblia vinculado"
-                        value={selectedPin.linkedBibleEntryId || ''}
-                        onChange={(e) =>
-                          onUpdateMap(activeMap.id, (m) => ({
-                            ...m,
-                            pins: m.pins.map((p) =>
-                              p.id === selectedPin.id
-                                ? { ...p, linkedBibleEntryId: e.target.value || undefined }
-                                : p
-                            ),
-                          }))
-                        }
-                        className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D] mb-1.5"
-                      >
-                        <option value="">Sem verbete da Bíblia</option>
-                        {bibleEntries.map((b) => (
-                          <option key={b.id} value={b.id}>
-                            Bíblia: {b.title}
-                          </option>
-                        ))}
-                      </select>
-                    )}
+                      return (
+                        <>
+                          {(localBibleEntries.length > 0 || unmigratedLocations.length > 0) && (
+                            <select
+                              aria-label="Local da Bíblia vinculado"
+                              value={currentLinkedId}
+                              onChange={(e) =>
+                                onUpdateMap(activeMap.id, (m) => ({
+                                  ...m,
+                                  pins: m.pins.map((p) =>
+                                    p.id === selectedPin.id
+                                      ? {
+                                          ...p,
+                                          linkedBibleEntryId: e.target.value || undefined,
+                                          linkedLocationId: undefined,
+                                        }
+                                      : p
+                                  ),
+                                }))
+                              }
+                              className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D] mb-1.5"
+                            >
+                              <option value="">Sem Local vinculado</option>
+                              {localBibleEntries.map((b) => (
+                                <option key={b.id} value={b.id}>
+                                  Local: {b.title}
+                                </option>
+                              ))}
+                              {unmigratedLocations.map((l) => (
+                                <option key={l.id} value={l.id}>
+                                  Local (legado): {l.name}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+
+                          {bibleEntries.length > 0 && (
+                            <select
+                              aria-label="Verbete da Bíblia vinculado"
+                              value={selectedPin.linkedBibleEntryId || ''}
+                              onChange={(e) =>
+                                onUpdateMap(activeMap.id, (m) => ({
+                                  ...m,
+                                  pins: m.pins.map((p) =>
+                                    p.id === selectedPin.id
+                                      ? { ...p, linkedBibleEntryId: e.target.value || undefined }
+                                      : p
+                                  ),
+                                }))
+                              }
+                              className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D] mb-1.5"
+                            >
+                              <option value="">Sem verbete da Bíblia</option>
+                              {bibleEntries.map((b) => (
+                                <option key={b.id} value={b.id}>
+                                  Bíblia: {b.title}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </>
+                      );
+                    })()}
 
                     {(selectedPin.linkedLocationId || selectedPin.linkedBibleEntryId) &&
                       onOpenLocationOrBible && (
                         <button
                           type="button"
                           onClick={() => {
-                            if (selectedPin.linkedLocationId) {
-                              onOpenLocationOrBible('location', selectedPin.linkedLocationId);
-                            } else if (selectedPin.linkedBibleEntryId) {
-                              onOpenLocationOrBible('bible', selectedPin.linkedBibleEntryId);
+                            const targetId = selectedPin.linkedBibleEntryId || selectedPin.linkedLocationId;
+                            if (targetId) {
+                              onOpenLocationOrBible('bible', targetId);
                             }
                           }}
                           className="w-full mb-2 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-amber-300 border border-amber-500/35 rounded-lg hover:bg-amber-500/10"
                         >
                           <BookOpen className="w-3.5 h-3.5" />
-                          <span>Abrir Local / Bíblia</span>
+                          <span>Abrir na Bíblia</span>
                         </button>
                       )}
 

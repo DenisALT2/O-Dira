@@ -15,6 +15,7 @@ import type { CharacterAvatar, VaultNote, WorldBibleEntry } from '../../../../..
 import type { BacklinkMatch } from '../../../../../services/crossModuleService';
 import { playUiSound } from '../../../../../services/uiSoundService';
 import { AvatarSvg } from '../../../../visual/modes/novo/tabs/avatar/AvatarSvg';
+import { getBibleCategorySchema } from '../bibleSchemas';
 import { getRelationKindColor } from './CharacterRelationsBoard';
 
 function GeometricSvgDivider() {
@@ -571,7 +572,7 @@ export function BibleDossierView({
         <div className="flex items-center justify-between gap-3 mb-5 pb-3 border-b border-[var(--border-subtle)]">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-[0.18em] font-semibold text-[var(--cg-accent-text)]">
-              <BookOpen className="w-3.5 h-3.5" /> Enciclopédia · {entry.category}
+              <BookOpen className="w-3.5 h-3.5" /> Enciclopédia · {getBibleCategorySchema(entry.category).shortLabel}
             </span>
             {entry.folder && (
               <span className="px-2 py-0.5 rounded-md text-[10px] bg-white/[0.05] border border-[var(--cg-border)] text-[var(--cg-ink-muted)]">

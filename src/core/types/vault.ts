@@ -496,7 +496,7 @@ export type LegacyWorkspaceKind =
   | 'arkanyamon';
 
 export type ArchiveSection = 'arq_inicio' | 'arq_biblioteca' | 'arq_museu';
-export type WorldBuildingSubTab = 'biblia' | 'personagens' | 'dicionario' | 'mapas' | 'locais' | 'cronologia';
+export type WorldBuildingSubTab = 'biblia' | 'personagens' | 'dicionario' | 'mapas' | 'cronologia';
 export type StudySubTab = 'horarios' | 'professores' | 'materiais' | 'lousa';
 
 export type VisualSubTool = 'inicio' | 'galeria' | 'moodboard' | 'novo' | 'edicao' | '3d' | 'video';
@@ -526,7 +526,26 @@ export type CasualGameId =
 
 // --- Visual Module (Galeria, MoodBoard Milanote, Novo Px/Vetor/Personagem, Edição, 3D) ---
 
-export type MoodCardKind = 'note' | 'column' | 'image' | 'link' | 'todo' | 'board' | 'heading' | 'color';
+export type MoodCardKind =
+  | 'note'
+  | 'column'
+  | 'image'
+  | 'link'
+  | 'todo'
+  | 'board'
+  | 'heading'
+  | 'color'
+  | 'tree';
+
+export interface MoodTreeNode {
+  id: string;
+  parentId: string | null;
+  label: string;
+  subtitle?: string;
+  color?: string;
+  collapsed?: boolean;
+  order?: number;
+}
 
 export interface MoodCard {
   id: string;
@@ -548,6 +567,7 @@ export interface MoodCard {
   order?: number;
   collapsed?: boolean;
   tableData?: { headers: string[]; rows: string[][] };
+  treeData?: { nodes: MoodTreeNode[]; migratedFrom?: string };
 }
 
 export type MoodCardSide = 'top' | 'right' | 'bottom' | 'left';
@@ -1293,9 +1313,13 @@ export interface DocComment {
 // --- Worldbuilding Bible & Tabular Conlang Dictionary ---
 
 export type WorldBibleCategory =
+  | 'personagem'
+  | 'local'
+  | 'faccoes'
+  | 'artefato'
+  | 'evento'
   | 'cosmologia'
   | 'magia'
-  | 'faccoes'
   | 'bestiario'
   | 'idiomas'
   | 'religioes';
@@ -1304,6 +1328,16 @@ export interface WorldBibleField {
   id: string;
   label: string;
   value: string;
+}
+
+export interface WorldBibleLocationMeta {
+  region?: string;
+  kind?: string;
+  climate?: string;
+  population?: string;
+  government?: string;
+  parentLocationId?: string | null;
+  linkedMapId?: string;
 }
 
 export interface WorldBibleEntry {
@@ -1318,6 +1352,9 @@ export interface WorldBibleEntry {
   fields: WorldBibleField[];
   coverImage?: string;
   folder?: string;
+  linkedNoteIds?: string[];
+  linkedEntryIds?: string[];
+  locationMeta?: WorldBibleLocationMeta;
   createdAt: string;
   updatedAt: string;
 }
@@ -1996,10 +2033,26 @@ export interface QuickNoteItem {
   updatedAt: string;
 }
 
+export interface VaultMergeRecoveryItem {
+  id: string;
+  collection: string;
+  entityId: string;
+  title: string;
+  overwrittenAt: string;
+  winnerUpdatedAt: string;
+  source: 'local' | 'remote';
+  snapshot: unknown;
+}
+
 export interface VaultDatabase {
   version: number;
   schemaVersion?: number;
   activeUniverseId: string;
+  tombstones?: Record<string, string>;
+  migrations?: {
+    locationsToBibleV1?: boolean;
+    galleryTreesToMoodBoardV1?: boolean;
+  };
   universes: Universe[];
   notes: VaultNote[];
   folders?: VaultFolder[];

@@ -24,6 +24,7 @@ import {
   ExternalLink,
   FolderKanban,
   Frame,
+  GitFork,
   GripVertical,
   Group,
   Heading2,
@@ -44,6 +45,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { MobileCompactToggleButton } from '../../shared/MobileCompactToggleButton';
+import { TreeNoteBlock, countVisibleTreeNodes } from './TreeNoteBlock';
 import type {
   ArtModuleId,
   GalleryMediaItem,
@@ -131,6 +133,10 @@ function estimateCardHeight(card: MoodCard): number {
   if (card.kind === 'color') return 172;
   if (card.kind === 'image') return 220;
   if (card.kind === 'todo') return 110 + (card.todos?.length || 0) * 26;
+  if (card.kind === 'tree') {
+    const visibleCount = countVisibleTreeNodes(card.treeData?.nodes ?? []);
+    return Math.max(150, 88 + visibleCount * 28);
+  }
   if (card.tableData) return Math.max(150, 72 + (card.tableData.rows.length + 1) * 30);
   if (card.kind === 'column') return 320;
   return 150;
@@ -425,6 +431,8 @@ export function MoodBoardView({
             ? 300
             : kind === 'color'
             ? 216
+            : kind === 'tree'
+            ? 340
             : 250),
         height: extra?.height,
         title:
@@ -439,6 +447,8 @@ export function MoodBoardView({
             ? 'Checklist'
             : kind === 'board'
             ? 'Sub-quadro'
+            : kind === 'tree'
+            ? 'Árvore'
             : 'Título'),
         content:
           extra?.content ??
@@ -458,6 +468,13 @@ export function MoodBoardView({
                 { id: generateId('td'), text: 'Explorar silhuetas', done: false },
                 { id: generateId('td'), text: 'Definir iluminação', done: false },
               ]
+            : undefined),
+        treeData:
+          extra?.treeData ??
+          (kind === 'tree'
+            ? {
+                nodes: [{ id: generateId('tn'), parentId: null, label: 'Raiz', order: 0 }],
+              }
             : undefined),
         nestedBoardId,
         order: count,
@@ -1126,6 +1143,12 @@ export function MoodBoardView({
       label: 'Título',
       icon: <Heading2 className="w-3.5 h-3.5" />,
       onSelect: () => addCard('heading', { x: coords.x, y: coords.y }),
+    },
+    {
+      id: 'ctx-add-tree',
+      label: 'Árvore',
+      icon: <GitFork className="w-3.5 h-3.5" />,
+      onSelect: () => addCard('tree', { x: coords.x, y: coords.y }),
     },
     {
       id: 'ctx-add-board',
@@ -2422,6 +2445,7 @@ export function MoodBoardView({
                   { kind: 'color' as const, icon: Palette, label: 'Cor (#HEX)' },
                   { kind: 'todo' as const, icon: CheckSquare, label: 'Checklist' },
                   { kind: 'heading' as const, icon: Heading2, label: 'Título' },
+                  { kind: 'tree' as const, icon: GitFork, label: 'Árvore' },
                   { kind: 'board' as const, icon: FolderKanban, label: 'Sub-quadro' },
                 ].map((item) => {
                   const Icon = item.icon;
@@ -3228,6 +3252,21 @@ export function MoodBoardView({
                                 + Adicionar item
                               </button>
                             </div>
+                          )}
+
+                          {card.kind === 'tree' && (
+                            <TreeNoteBlock
+                              nodes={card.treeData?.nodes || []}
+                              onChangeNodes={(nodes) =>
+                                updateCard(card.id, (c) => ({
+                                  ...c,
+                                  treeData: {
+                                    ...c.treeData,
+                                    nodes,
+                                  },
+                                }))
+                              }
+                            />
                           )}
 
                           {/* Legacy link card support (no longer in creation menus) */}
