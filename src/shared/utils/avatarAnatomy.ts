@@ -195,7 +195,7 @@ export function resolveArmSpec(pose: string | undefined, side: 'left' | 'right')
       return { upperAngle: 16 * s, lowerAngle: -28 * s, handAngle: -12 * s };
     case 'relaxado':
     default:
-      return { upperAngle: 7 * s, lowerAngle: -4 * s, handAngle: 0 };
+      return { upperAngle: 17 * s, lowerAngle: -3 * s, handAngle: 4 * s };
   }
 }
 
@@ -273,11 +273,11 @@ export function computeAvatarAnatomy(
   const waistHalfW = m.waistW * torsoW * hScale;
   const hipHalfW = (m.waistW + 9) * hipW * pelvisBonus * hScale;
 
-  const deltoidR = 11.5 * armThick * (isProfile ? 0.95 : 1);
-  const upperArmHalf = 8.8 * armThick * (isProfile ? 0.95 : 1);
-  const elbowHalf = 6.8 * armThick;
-  const forearmHalf = 7.4 * armThick;
-  const wristHalf = 4.8 * armThick;
+  const deltoidR = 9.8 * armThick * (isProfile ? 0.95 : 1);
+  const upperArmHalf = 7.8 * armThick * (isProfile ? 0.95 : 1);
+  const elbowHalf = 6.2 * armThick;
+  const forearmHalf = 6.5 * armThick;
+  const wristHalf = 4.6 * armThick;
 
   const upperArmLen = 84 * armLen;
   const forearmLen = 74 * armLen;
@@ -290,10 +290,10 @@ export function computeAvatarAnatomy(
   const footHeight = 28;
   const footSoleY = ankleY + footHeight;
 
-  const thighHalf = 15.8 * legThick * (isProfile ? 0.94 : 1);
-  const kneeHalf = 10.6 * legThick;
-  const calfHalf = 12.6 * legThick;
-  const ankleHalf = 6.8 * legThick;
+  const thighHalf = 13.8 * legThick * (isProfile ? 0.94 : 1);
+  const kneeHalf = 10.2 * legThick;
+  const calfHalf = 10.9 * legThick;
+  const ankleHalf = 7.0 * legThick;
 
   const leftShoulder: JointPoint = isProfile
     ? { x: cx - profileDir * 3, y: shoulderY }

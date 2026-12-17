@@ -929,24 +929,20 @@ export function AvatarSvg({
         {e === 'humano' && (
           <g>
             <path
-              d="M126.5,90 C119,86.5 114.5,93 115.5,104 C116.5,113.5 119.5,120 124,119.5 C126,119 127,115.5 127.5,112.5 Z"
+              d="M126.5,91 C119,88 114.5,94 115.5,104 C116.5,113.5 119.5,119.5 124,119 C126,118.5 127,115.5 127.5,112.5 Z"
               fill={skin.base}
               stroke={skin.ink}
-              strokeWidth={sw * 0.92}
+              strokeWidth={sw}
+              strokeLinecap="round"
               strokeLinejoin="round"
             />
             <path
-              d="M125,94 C120.5,92.5 118,97 118.6,104.5 C119.2,111 122,115.5 125,114.5 Z"
-              fill={skin.innerEar}
-              opacity="0.78"
-            />
-            <path
-              d="M124.5,98 C121,97.5 119.6,101.5 120.6,106.5 C121.3,110 123.5,111 125,110"
+              d="M124.2,98.5 C121.2,98 119.8,101.8 120.8,106.5"
               fill="none"
-              stroke={skin.deepAO}
-              strokeWidth={Math.max(0.75, sw * 0.55)}
+              stroke={skin.ink}
+              strokeWidth={Math.max(0.95, sw * 0.55)}
               strokeLinecap="round"
-              opacity="0.65"
+              opacity="0.45"
             />
           </g>
         )}
@@ -1792,8 +1788,8 @@ export function AvatarSvg({
         </defs>
 
         <g clipPath={`url(#${clipId})`}>
-          {/* Warm ivory paper sclera matching Picrew aesthetic */}
-          <path d={aperturePath} fill={darkSclera ? '#141824' : '#F2EAD9'} />
+          {/* Clean bright sclera for crisp stylized eye contrast */}
+          <path d={aperturePath} fill={darkSclera ? '#141824' : '#FAF8F5'} />
 
           {/* Matte 2-tone cel iris with crisp circular catchlights */}
           <g transform={`translate(${ixPos},${iyPos})`}>
@@ -1849,18 +1845,18 @@ export function AvatarSvg({
           />
         </g>
 
-        {/* Crisp lower lid line closing smoothly across the bottom */}
+        {/* Concise lower lid line keeping the eye open and expressive */}
         <path
           d={`M${ox},${outerY + 0.2} C${-w * 0.54 * dir},${botH * 1.12} ${w * 0.56 * dir},${botH * 1.08} ${ix},${innerY}`}
           fill="none"
           stroke={lashInk}
-          strokeWidth={Math.max(1.15, sw * 0.68)}
-          opacity={Math.max(0.86, lowerLash)}
+          strokeWidth={Math.max(0.95, sw * 0.55)}
+          opacity={Math.max(0.58, lowerLash)}
           strokeLinecap="round"
         />
 
         {/* Bold stylized upper lash */}
-        <path d={upperLashPath} fill={lashInk} />
+        <path d={upperLashPath} fill={lashInk} stroke={lashInk} strokeWidth="0.65" strokeLinejoin="round" />
 
         {extraLashes && (
           <g stroke={lashInk} strokeLinecap="round">

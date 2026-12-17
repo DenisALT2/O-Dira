@@ -515,8 +515,8 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
   const hasCollar = !hidden.collar && c.collar !== 'nenhum';
   const ink = outfit.ink;
   const cInk = collar.ink;
-  const foldStroke = Math.max(0.75, sw * 0.45);
-  const seamSw = Math.max(1.2, sw * 0.9);
+  const foldStroke = Math.max(0.95, sw * 0.55);
+  const seamSw = sw;
   const fullShoulderTorso = buildClosedTorso(legacyFrame, off.left, off.right, 2, true, 16).path;
 
   const renderShirtLayer = () => {
@@ -527,33 +527,23 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
       return (
         <g data-export-part="outfit" stroke={ink} strokeLinejoin="round" strokeLinecap="round">
           <path d={fullShoulderTorso} fill={outfit.base} strokeWidth={seamSw} />
-          {/* Soft sleeve fold shadows */}
+          {/* Crisp crew neckline */}
           <path
-            d={`M${sL + 5},${chestYL} Q${sL + 16},200 ${sL + 10},226 M${sR - 5},${chestYR} Q${sR - 16},200 ${sR - 10},226`}
+            d={`M${nL - 3},166 Q${cx},184 ${nR + 3},166`}
             fill="none"
             stroke={ink}
-            strokeWidth={foldStroke}
-            opacity="0.65"
-          />
-          {/* Crew-neck ribbed neckband matching image_c7a603d9 */}
-          <path
-            d={`M${nL - 3},167 Q${cx},189 ${nR + 3},167 C${nR + 6},170 ${nR + 7},174 ${nR + 4},176 Q${cx},196 ${nL - 4},176 C${nL - 7},174 ${nL - 6},170 ${nL - 3},167 Z`}
-            fill={outfit.base}
-            strokeWidth={seamSw * 0.85}
-          />
-          <path
-            d={`M${cx - 12},198 L${cx + 4},189 M${cx + 18},196 L${cx + 26},186`}
-            fill="none"
-            stroke={ink}
-            strokeWidth={foldStroke}
-            opacity="0.58"
+            strokeWidth={seamSw * 0.92}
           />
           {o === 'camiseta_estampada' && (
             <g>
-              <polygon points={`${cx - 24},190 ${cx - 17},188 ${cx - 15},204 ${cx - 21},205`} fill="#ea580c" stroke="none" />
-              <polygon points={`${cx - 14},188 ${cx - 8},187 ${cx - 7},204 ${cx - 13},204`} fill="#f97316" stroke="none" />
-              <polygon points={`${cx - 5},187 ${cx + 1},188 ${cx},204 ${cx - 5},204`} fill="#dc2626" stroke="none" />
-              <rect x={cx + 5} y="189" width="16" height="14" rx="2" fill="#d9c6b0" stroke={ink} strokeWidth={foldStroke} />
+              {/* Stylized indie graphic silhouette on chest (Image 1/2 inspired) */}
+              <path
+                d={`M${cx - 14},214 C${cx - 16},206 ${cx - 10},200 ${cx - 4},202 C${cx + 2},198 ${cx + 10},200 ${cx + 12},208 C${cx + 16},204 ${cx + 20},198 ${cx + 18},194 C${cx + 22},196 ${cx + 22},206 ${cx + 16},214 L${cx + 14},224 L${cx + 8},224 L${cx + 8},218 L${cx - 6},218 L${cx - 6},224 L${cx - 12},224 Z`}
+                fill={accent.deep}
+                stroke="none"
+              />
+              <circle cx={cx - 8} cy="208" r="1.6" fill="#ffffff" stroke="none" />
+              <circle cx={cx - 3} cy="208" r="1.6" fill="#ffffff" stroke="none" />
             </g>
           )}
         </g>
@@ -980,9 +970,9 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
 
   return (
     <g>
-      {/* Bare anatomical neck, trapezius, ribcage & waist (real frame, seamless into the pelvis) */}
+      {/* Bare anatomical neck, trapezius, ribcage & waist (flat cel fill matching face seamlessly) */}
       <g data-export-part="body_skin">
-        <path d={skinTorso.path} fill={`url(#skinGrad_${uid})`} stroke="none" />
+        <path d={skinTorso.path} fill={skin.base} stroke="none" />
         <path
           d={`${skinOutlineL} ${skinOutlineR}`}
           fill="none"
@@ -996,20 +986,11 @@ export function renderBodyAndOutfit(ctx: OutfitRenderCtx) {
       {/* Garment & detail layers authored in the legacy frame, mapped onto the real anatomy */}
       <g transform={`translate(${cx},0) scale(${hs},1) translate(${-cx},${-LEGACY_DY})`}>
       <g data-export-part="body_skin">
-        {/* Soft under-chin cast shadow onto the neck */}
+        {/* Clean cel under-chin shadow onto neck */}
         <path
-          d={`M${nL + 0.5},141 Q${cx},158 ${nR - 0.5},141 L${nR},155 Q${cx},165 ${nL},155 Z`}
+          d={`M${nL + 0.5},141 Q${cx},155 ${nR - 0.5},141 L${nR},151 Q${cx},160 ${nL},151 Z`}
           fill={skin.midShade}
-          opacity={Math.min(0.66, 0.52 * shadowScale)}
-        />
-        {/* Subtle neck tendon contour (clean Picrew single neck line) */}
-        <path
-          d={`M${cx - 5.5},160 Q${cx - 2.6},170 ${cx},178`}
-          fill="none"
-          stroke={skin.ink}
-          strokeWidth={Math.max(0.75, sw * 0.46)}
-          opacity={Math.min(0.75, 0.52 * Math.max(0.4, shadowScale))}
-          strokeLinecap="round"
+          opacity={Math.min(0.45, 0.34 * shadowScale)}
         />
         {c.faceDetail === 'pinta_pescoco' && (
           <circle cx={nR - 4} cy="166" r="1.4" fill={skin.ink} opacity="0.85" />
