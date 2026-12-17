@@ -61,11 +61,9 @@ export function CustomizationProvider({
   onUpdateSettings: (updater: (prev: AppSettings) => AppSettings) => void;
   children: ReactNode;
 }) {
-  const [reorderMode, setReorderMode] = useState(false);
-
-  const toggleReorderMode = useCallback(() => {
-    setReorderMode((v) => !v);
-  }, []);
+  const reorderMode = false;
+  const setReorderMode = useCallback((_on: boolean) => {}, []);
+  const toggleReorderMode = useCallback(() => {}, []);
 
   // Sync typography, spacing scale, density, and glass blur variables on :root
   useEffect(() => {

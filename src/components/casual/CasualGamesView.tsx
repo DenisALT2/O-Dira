@@ -106,7 +106,7 @@ const GAME_LIST: CasualGameMeta[] = [
     label: 'Arkanyamon',
     tier: 'destaque',
     desc: 'Coleção por franquias, construtor de baralhos e Arena 2P / Bot.',
-    accent: '#A78BFA',
+    accent: '#EC4899',
     icon: Sparkles,
     getRecordLabel: (_d, ark) =>
       `${ark.cards?.length || 0} cartas · ${ark.decks?.length || 0} baralhos`,
@@ -116,7 +116,7 @@ const GAME_LIST: CasualGameMeta[] = [
     label: 'Poké Sabor',
     tier: 'destaque',
     desc: '8 rotas de Kanto, capturas, evoluções, Shiny e Pokédex 151.',
-    accent: '#C084FC',
+    accent: '#F472B6',
     icon: Compass,
     getRecordLabel: (d) => `Pokédex: ${d.highScores.pocketDexCaught || 0}/151`,
   },
@@ -125,7 +125,7 @@ const GAME_LIST: CasualGameMeta[] = [
     label: 'SharkLava e BoyGirl',
     tier: 'destaque',
     desc: '5 fases no Templo Elemental + modo fase aleatória.',
-    accent: '#8B5CF6',
+    accent: '#DB2777',
     icon: Flame,
     getRecordLabel: (d) => `${d.highScores.fireWaterLevelsCleared || 0}/5 fases`,
   },
@@ -135,7 +135,7 @@ const GAME_LIST: CasualGameMeta[] = [
     label: 'Três Batidinhas Na Porta',
     tier: 'arcade',
     desc: 'Inspeção de documentos e fotos para detectar doppelgängers.',
-    accent: '#A78BFA',
+    accent: '#EC4899',
     icon: ScanEye,
     getRecordLabel: (d) => `${d.highScores.neighborShiftsCleared || 0} turnos`,
   },
@@ -144,7 +144,7 @@ const GAME_LIST: CasualGameMeta[] = [
     label: 'Xadrez',
     tier: 'arcade',
     desc: 'Partida clássica completa com notação algébrica e saldo material.',
-    accent: '#C084FC',
+    accent: '#F472B6',
     icon: Crown,
     getRecordLabel: (d) => `${d.highScores.chessWins || 0} vitórias`,
   },
@@ -153,7 +153,7 @@ const GAME_LIST: CasualGameMeta[] = [
     label: 'Lúcia, A Cobra',
     tier: 'arcade',
     desc: 'Arcade retrô 60 FPS com maçãs douradas e 3 modos.',
-    accent: '#8B5CF6',
+    accent: '#DB2777',
     icon: Gamepad2,
     getRecordLabel: (d) => `Recorde: ${d.highScores.snake || 0} pts`,
   },
@@ -162,7 +162,7 @@ const GAME_LIST: CasualGameMeta[] = [
     label: 'Jurassir: Projeto Verão',
     tier: 'arcade',
     desc: 'Corrida infinita com pulo duplo e skins desbloqueáveis.',
-    accent: '#A78BFA',
+    accent: '#EC4899',
     icon: Zap,
     getRecordLabel: (d) => `Recorde: ${d.highScores.dino || 0} pts`,
   },
@@ -171,7 +171,7 @@ const GAME_LIST: CasualGameMeta[] = [
     label: 'Asilo',
     tier: 'arcade',
     desc: 'Modo clássico imbatível e Modo Infinito (Bolt).',
-    accent: '#C084FC',
+    accent: '#F472B6',
     icon: Grid3X3,
     getRecordLabel: (d) => `${d.highScores.tttWins || 0} vitórias`,
   },
@@ -180,7 +180,7 @@ const GAME_LIST: CasualGameMeta[] = [
     label: 'Alzheimer',
     tier: 'arcade',
     desc: 'Desafio de pares cronometrado em 3 tamanhos de tabuleiro.',
-    accent: '#8B5CF6',
+    accent: '#DB2777',
     icon: Trophy,
     getRecordLabel: (d) =>
       d.highScores.memoryBestMoves > 0
@@ -192,7 +192,7 @@ const GAME_LIST: CasualGameMeta[] = [
     label: 'PHP Extreme',
     tier: 'arcade',
     desc: '12 animatrônicos (IA 0–20) até 6:00 AM + Crie sua Pizzaria.',
-    accent: '#A78BFA',
+    accent: '#EC4899',
     icon: Camera,
     getRecordLabel: (d) =>
       `Noites: ${d.highScores.fnafNightsCleared || 0} · IA: ${d.highScores.fnafBestCustomTotal || 0}`,
@@ -202,7 +202,7 @@ const GAME_LIST: CasualGameMeta[] = [
     label: 'Menção Honrosa',
     tier: 'arcade',
     desc: 'Dedução lógica clássica com cronômetro e 3 dificuldades.',
-    accent: '#C084FC',
+    accent: '#F472B6',
     icon: Bomb,
     getRecordLabel: (d) =>
       d.highScores.minesweeperIniciante != null
@@ -214,7 +214,7 @@ const GAME_LIST: CasualGameMeta[] = [
     label: 'Five Night Fucking Slá',
     tier: 'arcade',
     desc: 'Ritmo 60 FPS com 4 pistas, notas hold/perigo, áudio próprio e Chart Editor.',
-    accent: '#8B5CF6',
+    accent: '#DB2777',
     icon: Music,
     getRecordLabel: (d) => `Recorde: ${d.highScores.fnfBestScore || 0} pts`,
   },
@@ -223,7 +223,7 @@ const GAME_LIST: CasualGameMeta[] = [
     label: 'Conto de Baixo',
     tier: 'arcade',
     desc: 'Turnos + bullet-hell estilo Undertale com Lutar, Agir (IA), Item e Poupar.',
-    accent: '#A78BFA',
+    accent: '#EC4899',
     icon: Heart,
     getRecordLabel: (d) => `${d.highScores.soulBattleWins || 0} vitórias`,
   },
@@ -295,7 +295,7 @@ function GameCardArtwork({ gameId, accent }: { gameId: CasualGameId; accent: str
           <line x1="56" y1="30" x2="124" y2="30" stroke={accent} strokeWidth="2" opacity="0.45" />
           <line x1="56" y1="46" x2="124" y2="46" stroke={accent} strokeWidth="2" opacity="0.45" />
           <circle cx="90" cy="38" r="6" stroke={accent} strokeWidth="2.2" />
-          <path d="M62 18 L70 26 M70 18 L62 26" stroke="#DDD6FE" strokeWidth="2.2" strokeLinecap="round" />
+          <path d="M62 18 L70 26 M70 18 L62 26" stroke="#FBCFE8" strokeWidth="2.2" strokeLinecap="round" />
         </svg>
       );
     case 'memoria':
@@ -334,17 +334,17 @@ function GameCardArtwork({ gameId, accent }: { gameId: CasualGameId; accent: str
               <rect key={`${c}-${r}`} x={50 + c * 20} y={14 + r * 16} width="17" height="13" rx="3" fill={accent} opacity="0.2" stroke={accent} strokeWidth="1" />
             ))
           )}
-          <circle cx="98" cy="36" r="5" fill="#A78BFA" />
+          <circle cx="98" cy="36" r="5" fill="#EC4899" />
         </svg>
       );
     case 'fnf':
       return (
         <svg viewBox="0 0 180 76" className="w-full h-full" fill="none" aria-hidden="true">
           {[
-            { x: 48, c: '#8B5CF6', y: 26 },
-            { x: 76, c: '#A78BFA', y: 42 },
-            { x: 104, c: '#C084FC', y: 20 },
-            { x: 132, c: '#DDD6FE', y: 36 },
+            { x: 48, c: '#DB2777', y: 26 },
+            { x: 76, c: '#EC4899', y: 42 },
+            { x: 104, c: '#F472B6', y: 20 },
+            { x: 132, c: '#FBCFE8', y: 36 },
           ].map((lane) => (
             <g key={lane.x}>
               <line x1={lane.x} y1="10" x2={lane.x} y2="66" stroke={lane.c} strokeWidth="1.4" opacity="0.3" />
@@ -416,11 +416,11 @@ export function CasualGamesView({
 
   return (
     <div className="flex flex-col h-full bg-transparent">
-      {/* Unified Single Header Bar */}
+      {/* Desktop Header Bar (Mobile uses unified top header mode/game shortcuts) */}
       <div
         data-custom-id="cas:header"
         data-custom-label="Cabeçalho Casual"
-        className="h-11 sm:h-12 flex items-center justify-between gap-2 px-2.5 sm:px-4 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] shrink-0"
+        className="hidden md:flex h-12 items-center justify-between gap-2 px-4 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] shrink-0"
       >
         <div className="flex items-center gap-2 min-w-0 flex-1">
           {!showHub ? (
@@ -429,51 +429,25 @@ export function CasualGamesView({
                 type="button"
                 onClick={() => setShowHub(true)}
                 aria-label="Voltar à Sala de Jogos"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[#A78BFA]/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[#EC4899]/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
-                <span className="cg-legend hidden sm:inline">Início · Jogos</span>
-                <span className="cg-legend sm:hidden">Jogos</span>
+                <span className="cg-legend">Início · Jogos</span>
               </button>
             </AccessibleTooltip>
           ) : (
             <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--cg-ink)] whitespace-nowrap shrink-0">
-              <Home className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
-              <span className="tabular-nums">
-                <span className="hidden sm:inline">Sala de </span>Jogos ({GAME_LIST.length})
-              </span>
+              <Home className="w-3.5 h-3.5 text-[#EC4899] shrink-0" />
+              <span className="tabular-nums">Sala de Jogos ({GAME_LIST.length})</span>
             </div>
           )}
 
           {!showHub && (
-            <div className="hidden md:flex items-center gap-2 text-xs font-semibold text-[var(--cg-ink)] whitespace-nowrap shrink-0">
-              <activeGameMeta.icon className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--cg-ink)] whitespace-nowrap shrink-0">
+              <activeGameMeta.icon className="w-3.5 h-3.5 text-[#EC4899] shrink-0" />
               <span>{activeGameMeta.label}</span>
             </div>
           )}
-
-          <div className="flex md:hidden flex-1 min-w-0 items-center gap-1 overflow-x-auto no-scrollbar">
-            {GAME_LIST.map(({ id, label, desc, icon: Icon }) => {
-              const active = !showHub && activeGame === id;
-              return (
-                <AccessibleTooltip key={id} title={label} content={desc} side="bottom">
-                  <button
-                    type="button"
-                    onClick={() => openGame(id)}
-                    aria-label={label}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-xl whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-[#A78BFA]/18 text-[#A78BFA]'
-                        : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5 shrink-0" />
-                    <span className="cg-legend">{label}</span>
-                  </button>
-                </AccessibleTooltip>
-              );
-            })}
-          </div>
         </div>
 
         {onInviteFriend && (
@@ -485,10 +459,10 @@ export function CasualGamesView({
               data-custom-id="cas:invite"
               data-custom-label="Convidar"
               data-custom-icon="message-circle"
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs font-medium text-[#A78BFA] hover:border-[#A78BFA]/60 whitespace-nowrap shrink-0 transition-colors cursor-pointer active:scale-[0.97]"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs font-medium text-[#EC4899] hover:border-[#EC4899]/60 whitespace-nowrap shrink-0 transition-colors cursor-pointer active:scale-[0.97]"
             >
               <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline cg-legend">Desafiar no Chat</span>
+              <span className="cg-legend">Desafiar no Chat</span>
             </button>
           </AccessibleTooltip>
         )}
@@ -497,21 +471,21 @@ export function CasualGamesView({
       {/* Hub Sala de Jogos OR Active Lazy-Loaded Game */}
       <div className="flex-1 min-h-0 overflow-y-auto">
         {showHub ? (
-          <div className="max-w-6xl mx-auto px-5 py-6 md:px-8 md:py-8 space-y-7 odira-view-enter">
+          <div className="max-w-6xl mx-auto px-4 py-4 sm:px-5 sm:py-6 md:px-8 md:py-8 space-y-5 sm:space-y-7 odira-view-enter">
             {/* Transparent Editorial Header */}
-            <header className="odira-plain-header flex flex-wrap items-end justify-between gap-4 bg-transparent">
-              <div className="space-y-1">
-                <h1 className="font-editorial text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-[var(--cg-ink)]">
-                  Sala de <span className="text-[#A78BFA]">Jogos</span>
+            <header className="odira-plain-header flex flex-wrap items-end justify-between gap-3 sm:gap-4 bg-transparent">
+              <div className="space-y-0.5 sm:space-y-1">
+                <h1 className="font-editorial text-2xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-[var(--cg-ink)]">
+                  Sala de <span className="text-[#EC4899]">Jogos</span>
                 </h1>
-                <p className="text-xs sm:text-sm text-[var(--cg-ink-muted)] font-mono tabular-nums">
-                  {GAME_LIST.length} jogos prontos · offline e multiplayer P2P
+                <p className="text-[11px] sm:text-sm text-[var(--cg-ink-muted)] font-mono tabular-nums">
+                  {GAME_LIST.length} jogos · offline &amp; P2P
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowHub(false)}
-                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-xl bg-[#A78BFA] text-zinc-950 hover:brightness-105 whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition"
+                className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 text-xs font-semibold rounded-xl bg-[#EC4899] text-white hover:brightness-105 whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
                 <span>Continuar: {activeGameMeta.label}</span>
@@ -519,12 +493,12 @@ export function CasualGamesView({
             </header>
 
             {/* Destaques */}
-            <section className="space-y-3">
+            <section className="space-y-2.5 sm:space-y-3">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                <Sparkles className="w-3.5 h-3.5 text-[#A78BFA]" />
+                <Sparkles className="w-3.5 h-3.5 text-[#EC4899]" />
                 <span>Destaques</span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3.5">
                 {destaques.map((g) => {
                   const Icon = g.icon;
                   const isCurrent = g.id === activeGame;
@@ -541,17 +515,17 @@ export function CasualGamesView({
                         <button
                           type="button"
                           onClick={() => openGame(g.id)}
-                          className={`odira-surface-card group w-full h-full text-left rounded-2xl border overflow-hidden cursor-pointer bg-[var(--cg-surface)] hover:border-[#A78BFA]/60 transition-all flex flex-col ${
-                            isCurrent ? 'border-[#A78BFA]/70 ring-1 ring-[#A78BFA]/40' : 'border-[var(--cg-border)]'
+                          className={`odira-surface-card group w-full h-full text-left rounded-2xl border overflow-hidden cursor-pointer bg-[var(--cg-surface)] hover:border-[#EC4899]/60 transition-all flex flex-col ${
+                            isCurrent ? 'border-[#EC4899]/70 ring-1 ring-[#EC4899]/40' : 'border-[var(--cg-border)]'
                           }`}
                         >
-                          <div className="h-24 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-2.5 flex items-center justify-center overflow-hidden">
+                          <div className="hidden sm:flex h-24 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-2.5 items-center justify-center overflow-hidden">
                             <div className="w-full h-full group-hover:scale-105 transition-transform duration-300">
                               <GameCardArtwork gameId={g.id} accent={g.accent} />
                             </div>
                           </div>
-                          <div className="p-3.5 space-y-1.5">
-                            <div className="flex items-center gap-2.5">
+                          <div className="p-2.5 sm:p-3.5 space-y-1 sm:space-y-1.5">
+                            <div className="flex items-center gap-2 sm:gap-2.5">
                               <span
                                 className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
                                 style={{ backgroundColor: `${g.accent}20`, color: g.accent }}
@@ -559,16 +533,16 @@ export function CasualGamesView({
                                 <Icon className="w-4 h-4" />
                               </span>
                               <div className="min-w-0 flex-1">
-                                <div className="text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#A78BFA] transition-colors truncate">
+                                <div className="text-xs sm:text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#EC4899] transition-colors truncate">
                                   {g.label}
                                 </div>
-                                <div className="text-[11px] font-mono tabular-nums text-[var(--cg-ink-muted)] truncate">
+                                <div className="text-[10px] sm:text-[11px] font-mono tabular-nums text-[var(--cg-ink-muted)] truncate">
                                   {g.getRecordLabel(data, arkanyamonData)}
                                 </div>
                               </div>
                             </div>
                             {showDesc && (
-                              <p className="text-[11px] text-[var(--cg-ink-muted)] line-clamp-2">
+                              <p className="hidden sm:block text-[11px] text-[var(--cg-ink-muted)] line-clamp-2">
                                 {g.desc}
                               </p>
                             )}
@@ -585,7 +559,7 @@ export function CasualGamesView({
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                  <Gamepad2 className="w-3.5 h-3.5 text-[#A78BFA]" />
+                  <Gamepad2 className="w-3.5 h-3.5 text-[#EC4899]" />
                   <span>Arcade, Estratégia &amp; Tabuleiro</span>
                 </div>
                 <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 text-xs overflow-x-auto no-scrollbar max-w-full pb-0.5 sm:pb-0">
@@ -604,8 +578,8 @@ export function CasualGamesView({
                       onClick={() => setGenreFilter(tab.id)}
                       className={`px-3 py-1 rounded-xl border transition cursor-pointer whitespace-nowrap ${
                         genreFilter === tab.id
-                          ? 'border-[#A78BFA] bg-[#A78BFA] text-zinc-950 font-semibold'
-                          : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[#A78BFA]/40'
+                          ? 'border-[#EC4899] bg-[#EC4899] text-white font-semibold'
+                          : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[#EC4899]/40'
                       }`}
                     >
                       {tab.label}
@@ -647,11 +621,11 @@ export function CasualGamesView({
                           <button
                             type="button"
                             onClick={() => openGame(g.id)}
-                            className={`odira-surface-card group w-full h-full text-left rounded-2xl border overflow-hidden cursor-pointer bg-[var(--cg-surface)] hover:border-[#A78BFA]/60 transition-all flex flex-col ${
-                              isCurrent ? 'border-[#A78BFA]/70 ring-1 ring-[#A78BFA]/40' : 'border-[var(--cg-border)]'
+                            className={`odira-surface-card group w-full h-full text-left rounded-2xl border overflow-hidden cursor-pointer bg-[var(--cg-surface)] hover:border-[#EC4899]/60 transition-all flex flex-col ${
+                              isCurrent ? 'border-[#EC4899]/70 ring-1 ring-[#EC4899]/40' : 'border-[var(--cg-border)]'
                             }`}
                           >
-                            <div className="h-20 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-2 flex items-center justify-center overflow-hidden">
+                            <div className="hidden sm:flex h-20 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-2 items-center justify-center overflow-hidden">
                               <div className="w-full h-full group-hover:scale-105 transition-transform duration-300">
                                 <GameCardArtwork gameId={g.id} accent={g.accent} />
                               </div>
@@ -664,7 +638,7 @@ export function CasualGamesView({
                                 >
                                   <Icon className="w-3.5 h-3.5" />
                                 </span>
-                                <div className="text-xs font-semibold text-[var(--cg-ink)] group-hover:text-[#A78BFA] transition-colors truncate">
+                                <div className="text-xs font-semibold text-[var(--cg-ink)] group-hover:text-[#EC4899] transition-colors truncate">
                                   {g.label}
                                 </div>
                               </div>

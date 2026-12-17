@@ -15,7 +15,9 @@ import {
   isCreateBoardOption,
   lookupDictionaryEntry,
   normalizeLiteraryNavigation,
+  organizeBibleEntries,
   paginateBlocksForPreview,
+  paginateDictionaryEntries,
   parseCsvToConlangEntries,
   parseMarkdownTableToConlangEntries,
   sanitizeInlineHtml,
@@ -270,4 +272,48 @@ test('BOARD_CREATE_OPTION_VALUE and normalizeLiteraryNavigation handle board sel
   assert.equal(fromWorld.tool, 'worldbuilding');
   assert.equal(fromWorld.worldSubTab, 'locais');
 });
+
+test('organizeBibleEntries sorts alphabetically and groups by type or folder', () => {
+  const entries = [
+    { id: 'e1', title: 'Zéfiro', category: 'magia', folder: 'Arcana' },
+    { id: 'e2', title: 'Alvorada', category: 'local', folder: undefined },
+    { id: 'e3', title: 'Bastilha', category: 'local', folder: 'Cidades' },
+  ];
+  const categoryLabels: Record<string, string> = { local: 'Locais', magia: 'Magia' };
+
+  const alpha = organizeBibleEntries(entries, 'alfabetica', categoryLabels);
+  assert.equal(alpha.length, 1);
+  assert.deepEqual(alpha[0].items.map((e) => e.title), ['Alvorada', 'Bastilha', 'Zéfiro']);
+
+  const byType = organizeBibleEntries(entries, 'tipo', categoryLabels);
+  assert.deepEqual(byType.map((g) => g.label), ['Locais', 'Magia']);
+  assert.deepEqual(byType[0].items.map((e) => e.title), ['Alvorada', 'Bastilha']);
+
+  const byFolder = organizeBibleEntries(entries, 'pasta', categoryLabels);
+  assert.deepEqual(byFolder.map((g) => g.label), ['Arcana', 'Cidades', 'Sem pasta']);
+  assert.deepEqual(byFolder[2].items.map((e) => e.title), ['Alvorada']);
+});
+
+test('paginateDictionaryEntries slices entries cleanly and clamps out-of-bounds pages', () => {
+  const items = Array.from({ length: 13 }, (_, idx) => ({ id: `w_${idx + 1}` }));
+
+  const first = paginateDictionaryEntries(items, 1, 6);
+  assert.equal(first.totalPages, 3);
+  assert.equal(first.page, 1);
+  assert.equal(first.startIndex, 0);
+  assert.equal(first.endIndex, 6);
+  assert.equal(first.items.length, 6);
+
+  const last = paginateDictionaryEntries(items, 99, 6);
+  assert.equal(last.page, 3);
+  assert.equal(last.startIndex, 12);
+  assert.equal(last.endIndex, 13);
+  assert.deepEqual(last.items.map((i) => i.id), ['w_13']);
+
+  const empty = paginateDictionaryEntries([], 4, 6);
+  assert.equal(empty.totalPages, 1);
+  assert.equal(empty.page, 1);
+  assert.equal(empty.items.length, 0);
+});
+
 

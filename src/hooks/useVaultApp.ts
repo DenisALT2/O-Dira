@@ -2245,7 +2245,9 @@ export function useVaultApp() {
 
   const thematicBgContext: ThematicBackgroundContext = useMemo(() => {
     if (activeArtModule === 'literario') {
-      return literaryTool === 'inicio' ? 'biblioteca' : literaryTool;
+      if (literaryTool === 'inicio') return 'biblioteca';
+      if (literaryTool === 'notas_rapidas') return 'documentos';
+      return literaryTool;
     }
     return activeArtModule;
   }, [activeArtModule, literaryTool]);

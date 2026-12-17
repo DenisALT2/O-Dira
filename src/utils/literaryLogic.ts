@@ -1435,3 +1435,91 @@ export function normalizeLiteraryNavigation(
   };
 }
 
+// --- 7. Bible Organization (by Type, Folder, or Alphabetical) ---
+
+export type BibleOrganizeMode = 'alfabetica' | 'tipo' | 'pasta';
+
+export interface BibleEntryGroup<T> {
+  key: string;
+  label: string;
+  items: T[];
+}
+
+export function organizeBibleEntries<
+  T extends { id: string; title: string; category: string; folder?: string }
+>(
+  entries: T[],
+  mode: BibleOrganizeMode,
+  categoryLabels: Record<string, string>
+): BibleEntryGroup<T>[] {
+  const sortAlpha = (list: T[]) =>
+    [...list].sort((a, b) =>
+      (a.title || '').localeCompare(b.title || '', 'pt-BR', { sensitivity: 'base' })
+    );
+
+  if (mode === 'alfabetica') {
+    const sorted = sortAlpha(entries);
+    return sorted.length > 0 ? [{ key: 'all', label: 'Ordem alfabética', items: sorted }] : [];
+  }
+
+  const buckets = new Map<string, { label: string; items: T[] }>();
+  for (const entry of entries) {
+    if (mode === 'tipo') {
+      const cat = entry.category || 'outro';
+      const label = categoryLabels[cat] || cat;
+      const existing = buckets.get(cat);
+      if (existing) existing.items.push(entry);
+      else buckets.set(cat, { label, items: [entry] });
+    } else {
+      const folderName = (entry.folder || '').trim();
+      const key = folderName ? `folder:${folderName.toLowerCase()}` : 'folder:__sem_pasta__';
+      const label = folderName || 'Sem pasta';
+      const existing = buckets.get(key);
+      if (existing) existing.items.push(entry);
+      else buckets.set(key, { label, items: [entry] });
+    }
+  }
+
+  return Array.from(buckets.entries())
+    .sort(([keyA, a], [keyB, b]) => {
+      if (keyA === 'folder:__sem_pasta__') return 1;
+      if (keyB === 'folder:__sem_pasta__') return -1;
+      return a.label.localeCompare(b.label, 'pt-BR', { sensitivity: 'base' });
+    })
+    .map(([key, bucket]) => ({
+      key,
+      label: bucket.label,
+      items: sortAlpha(bucket.items),
+    }));
+}
+
+// --- 8. Dictionary Page Pagination ("Páginas" Mode) ---
+
+export interface DictionaryPageSlice<T> {
+  page: number;
+  totalPages: number;
+  items: T[];
+  startIndex: number;
+  endIndex: number;
+}
+
+export function paginateDictionaryEntries<T>(
+  entries: T[],
+  requestedPage: number,
+  pageSize = 6
+): DictionaryPageSlice<T> {
+  const safeSize = Math.max(1, Math.floor(pageSize));
+  const totalPages = Math.max(1, Math.ceil(entries.length / safeSize));
+  const page = Math.min(totalPages, Math.max(1, Math.floor(requestedPage)));
+  const startIndex = (page - 1) * safeSize;
+  const items = entries.slice(startIndex, startIndex + safeSize);
+  return {
+    page,
+    totalPages,
+    items,
+    startIndex,
+    endIndex: startIndex + items.length,
+  };
+}
+
+

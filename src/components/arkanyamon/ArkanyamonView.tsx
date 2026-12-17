@@ -70,7 +70,8 @@ import { shuffleArray } from '../../utils/workspaceExtrasLogic';
 import { triggerFileDownload } from '../../store/vaultDb';
 import { generateId } from '../../utils/vaultLogic';
 import { MediaImportModal } from '../MediaImportModal';
-import { CardBackSlot, EssenceGlyphOrb, EssenceOrbsRow, SpecialistCard } from './SpecialistCard';
+import { CardBackSlot, EssenceGlyphOrb, SpecialistCard } from './SpecialistCard';
+import { applyFighterHover, resolveInspectedCardId } from '../../utils/arkanyamonPreviewLogic';
 import { ArkanyamonArena } from './ArkanyamonArena';
 import {
   ARK_SYNTH_SFX_PRESETS,
@@ -159,6 +160,135 @@ function createEmptyAccountDraft(): ArkAccount {
   };
 }
 
+function FighterSelectTile({
+  card,
+  selected,
+  inDeck,
+  onClick,
+  onDoubleClick,
+  onEdit,
+  onHoverChange,
+}: {
+  card: ArkCard;
+  selected?: boolean;
+  inDeck?: boolean;
+  onClick: () => void;
+  onDoubleClick?: () => void;
+  onEdit: () => void;
+  onHoverChange?: (hovering: boolean) => void;
+}) {
+  const stats = resolveCardBattleStats(card);
+  const badge = getCardFranchiseBadge(card);
+  const safeArt = card.artUrl ? sanitizeAssetUrl(card.artUrl) : '';
+  const monogram = (card.name || 'AR').slice(0, 2).toUpperCase();
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      onDoubleClick={onDoubleClick}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onEdit();
+      }}
+      onMouseEnter={() => onHoverChange?.(true)}
+      onMouseLeave={() => onHoverChange?.(false)}
+      onFocus={() => onHoverChange?.(true)}
+      onBlur={() => onHoverChange?.(false)}
+      aria-pressed={Boolean(selected)}
+      aria-label={`${card.name} — HP ${stats.hp}, Ataque ${stats.atk1}. Clique para selecionar, botão direito para editar.`}
+      data-ark-fighter={card.id}
+      className={`group relative aspect-square w-full rounded-xl overflow-hidden text-left select-none cursor-pointer transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EC4899] ${
+        selected
+          ? 'ring-2 ring-[#EC4899] ring-offset-2 ring-offset-[var(--cg-bg)] scale-[1.02] shadow-[0_0_20px_rgba(236,72,153,0.38)] z-10'
+          : 'border border-white/12 hover:border-[#EC4899]/80 hover:scale-[1.02] hover:z-10 shadow-sm'
+      }`}
+      style={{
+        background: `linear-gradient(145deg, ${safeHexColor(card.colorPrimary, '#1e1624')} 0%, #0d0d12 100%)`,
+      }}
+    >
+      {/* Franchise accent edge */}
+      <span
+        aria-hidden="true"
+        className="absolute inset-x-0 top-0 h-1 z-20"
+        style={{ backgroundColor: badge.color }}
+      />
+
+      {/* Full-bleed character square portrait */}
+      {safeArt ? (
+        <img
+          src={safeArt}
+          alt={card.name}
+          loading="lazy"
+          className="w-full h-full object-cover object-top transition-transform duration-300 group-hover:scale-105"
+        />
+      ) : (
+        <div
+          className="w-full h-full flex items-center justify-center font-black text-2xl tracking-tight text-white/80"
+          style={{
+            background: `radial-gradient(circle at 30% 25%, ${badge.color}55, transparent 70%)`,
+          }}
+        >
+          {monogram}
+        </div>
+      )}
+
+      {/* Deck marker */}
+      {inDeck && (
+        <span className="absolute top-2 left-2 z-20 px-1.5 py-0.5 rounded-md bg-emerald-500 text-zinc-950 text-[9px] font-black tracking-wide shadow-sm">
+          DECK
+        </span>
+      )}
+
+      {/* Selected fighter corner tag */}
+      {selected && (
+        <span className="absolute top-2 right-2 z-20 w-5 h-5 rounded-md bg-[#EC4899] text-white flex items-center justify-center shadow">
+          <Check className="w-3 h-3 stroke-[3]" />
+        </span>
+      )}
+
+      {/* Base nameplate (always visible when not hovered) */}
+      <div className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/92 via-black/60 to-transparent px-2 pt-6 pb-1.5 transition-opacity duration-150 group-hover:opacity-0 group-focus-visible:opacity-0">
+        <div className="text-[11px] font-bold text-white leading-tight truncate drop-shadow">
+          {card.name}
+        </div>
+      </div>
+
+      {/* Fighting-game hover stats overlay */}
+      <div className="absolute inset-0 z-20 bg-zinc-950/90 backdrop-blur-[2px] p-2 flex flex-col justify-between gap-1 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-150">
+        <div className="pt-0.5 space-y-0.5 min-w-0">
+          <div className="text-[11px] font-bold text-white truncate leading-tight">
+            {card.name}
+          </div>
+          <div
+            className="text-[10px] font-mono font-extrabold tabular-nums leading-none"
+            style={{ color: stats.corHp }}
+          >
+            HP {stats.hp}
+          </div>
+        </div>
+
+        <div className="space-y-1 min-w-0">
+          <div className="grid grid-cols-2 gap-1 text-[10px] font-mono tabular-nums">
+            <div className="rounded bg-white/[0.09] px-1 py-0.5 flex items-center justify-between gap-0.5">
+              <span className="text-zinc-400 text-[8.5px]">A1</span>
+              <span className="font-bold text-white">{stats.atk1}</span>
+            </div>
+            <div className="rounded bg-white/[0.09] px-1 py-0.5 flex items-center justify-between gap-0.5">
+              <span className="text-zinc-400 text-[8.5px]">A2</span>
+              <span className="font-bold text-white">{stats.atk2 > 0 ? stats.atk2 : '—'}</span>
+            </div>
+          </div>
+          <div className="text-[9px] text-zinc-300 truncate leading-tight" title={stats.habNome}>
+            ✦ {stats.habNome}
+          </div>
+        </div>
+      </div>
+    </button>
+  );
+}
+
 export function ArkanyamonView({
   data,
   activeTab: controlledTab,
@@ -187,6 +317,8 @@ export function ArkanyamonView({
     customizadas: true,
   });
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
+  const [previewCardId, setPreviewCardId] = useState<string | null>(null);
+  const [onlyInDeck, setOnlyInDeck] = useState(false);
   const [zoomedCard, setZoomedCard] = useState<ArkCard | null>(null);
 
   // Card Creator / Editor modal
@@ -310,7 +442,6 @@ export function ArkanyamonView({
       ...prev,
       cards: [...prev.cards, ...toAdd],
     }));
-    if (!selectedCardId && toAdd[0]) setSelectedCardId(toAdd[0].id);
     onMajorChange?.();
     onNotify(`${toAdd.length} carta(s) oficial(is) importada(s)!`);
   };
@@ -518,6 +649,7 @@ export function ArkanyamonView({
       })),
     }));
     if (selectedCardId === cardId) setSelectedCardId(null);
+    if (previewCardId === cardId) setPreviewCardId(null);
     onMajorChange?.();
     if (target) onNotify(`"${target.name}" removida.`);
   };
@@ -746,10 +878,11 @@ export function ArkanyamonView({
     setExpandedFolders((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const selectedCard = useMemo(
-    () => data.cards.find((c) => c.id === selectedCardId) || null,
-    [data.cards, selectedCardId]
-  );
+  const inspectedCard = useMemo(() => {
+    const validIds = new Set(data.cards.map((c) => c.id));
+    const resolvedId = resolveInspectedCardId(previewCardId, selectedCardId, validIds);
+    return resolvedId ? data.cards.find((c) => c.id === resolvedId) || null : null;
+  }, [data.cards, previewCardId, selectedCardId]);
 
   const activeDeckAccount = useMemo(
     () => data.accounts.find((a) => a.id === deckAccountId) || data.accounts[0] || null,
@@ -839,7 +972,7 @@ export function ArkanyamonView({
                   aria-label={label}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
                     tab === id
-                      ? 'bg-gradient-to-r from-[#d8004c] to-[#8a0082] text-white shadow-[0_2px_10px_rgba(216,0,76,0.32)]'
+                      ? 'bg-gradient-to-r from-[#EC4899] to-[#DB2777] text-white shadow-[0_2px_10px_rgba(236,72,153,0.32)]'
                       : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04]'
                   }`}
                 >
@@ -857,7 +990,7 @@ export function ArkanyamonView({
                 onClick={handleImportOfficials}
                 title={`Importar ${missingOfficialCount} especialistas oficiais do Arkanyamon`}
                 aria-label={`Importar ${missingOfficialCount} especialistas oficiais`}
-                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-semibold bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/45 text-rose-200 transition-colors"
+                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-semibold bg-pink-600/20 hover:bg-pink-600/35 border border-pink-500/45 text-pink-200 transition-colors"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>+{missingOfficialCount}</span>
@@ -890,7 +1023,7 @@ export function ArkanyamonView({
                 data-custom-id="cas:invite"
                 data-custom-label="Convidar"
                 data-custom-icon="message-circle"
-                className="h-8 w-8 rounded-lg border border-[var(--cg-border)] hover:border-[var(--cg-accent)] hover:bg-[var(--cg-surface-soft)] text-[#38BDF8] flex items-center justify-center transition-colors"
+                className="h-8 w-8 rounded-lg border border-[var(--cg-border)] hover:border-[var(--cg-accent)] hover:bg-[var(--cg-surface-soft)] text-[#EC4899] flex items-center justify-center transition-colors"
               >
                 <MessageCircle className="w-3.5 h-3.5" />
               </button>
@@ -900,7 +1033,7 @@ export function ArkanyamonView({
               onClick={openNewCardCreator}
               title="Nova carta"
               aria-label="Nova carta"
-              className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-xs font-semibold bg-gradient-to-r from-[#d8004c] to-[#9b0b7a] hover:brightness-110 text-white shadow-sm transition-all"
+              className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-xs font-semibold bg-gradient-to-r from-[#EC4899] to-[#DB2777] hover:brightness-110 text-white shadow-sm transition-all"
             >
               <Plus className="w-3.5 h-3.5" />
               <span className="cg-legend">Nova carta</span>
@@ -913,18 +1046,28 @@ export function ArkanyamonView({
       {tab === 'cartas' && (
         <div className="flex-1 min-h-0 flex overflow-hidden">
           <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
-            {/* Clean search & franchise strip */}
-            <div className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-bg)]/60 shrink-0">
-              <div className="flex flex-wrap items-center gap-2.5">
+            {/* Clean search, quick filters & fighter-select hint strip */}
+            <div className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-bg)]/60 shrink-0 space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <div className="relative flex-1 min-w-[200px] max-w-sm">
                   <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--cg-ink-muted)]" />
                   <input
-                    type="search"
+                    type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Buscar especialista, golpe ou habilidade..."
-                    className="w-full h-8.5 pl-8.5 pr-3 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] focus:border-[var(--cg-accent)] focus:outline-none text-xs text-[var(--cg-ink)] placeholder:text-[var(--cg-ink-muted)] transition-colors"
+                    placeholder="Buscar personagem, golpe ou habilidade..."
+                    className="w-full h-8.5 pl-8.5 pr-8 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] focus:border-[#EC4899] focus:outline-none text-xs text-[var(--cg-ink)] placeholder:text-[var(--cg-ink-muted)] transition-colors"
                   />
+                  {search && (
+                    <button
+                      type="button"
+                      onClick={() => setSearch('')}
+                      aria-label="Limpar busca"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
                 <select
                   value={franchiseFilter}
@@ -939,7 +1082,20 @@ export function ArkanyamonView({
                     </option>
                   ))}
                 </select>
-                <div className="ml-auto flex items-center gap-2.5">
+                {activeDeckAccount && (
+                  <button
+                    type="button"
+                    onClick={() => setOnlyInDeck((v) => !v)}
+                    className={`h-8.5 px-2.5 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                      onlyInDeck
+                        ? 'bg-emerald-500/15 border-emerald-400/60 text-emerald-300'
+                        : 'bg-[var(--cg-surface)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                    }`}
+                  >
+                    No deck ({(activeDeckAccount.deckCardIds || []).length}/{ARK_MAX_DECK})
+                  </button>
+                )}
+                <div className="ml-auto flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -949,27 +1105,38 @@ export function ArkanyamonView({
                       ) as Record<ArkFranchiseId, boolean>;
                       setExpandedFolders(next);
                     }}
-                    className="h-8 px-2.5 rounded-lg text-[11px] font-medium border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface)] transition-colors"
+                    className="h-8 px-2.5 rounded-lg text-[11px] font-medium border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface)] transition-colors cursor-pointer"
                   >
                     {ARK_FRANCHISES.every((f) => expandedFolders[f.id])
                       ? 'Recolher tudo'
                       : 'Expandir tudo'}
                   </button>
                   <span className="text-[11px] font-mono tabular-nums px-2 py-1 rounded-md bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)]">
-                    {filteredCards.length}
+                    {onlyInDeck && activeDeckAccount
+                      ? filteredCards.filter((c) => activeDeckAccount.deckCardIds?.includes(c.id)).length
+                      : filteredCards.length}
                   </span>
                 </div>
               </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--cg-ink-muted)]">
+                <span>
+                  Passe o mouse para ver stats · <strong className="text-[var(--cg-ink)] font-medium">Clique</strong> para selecionar · <strong className="text-[var(--cg-ink)] font-medium">Clique duplo</strong> para deck · <strong className="text-[#F472B6] font-medium">Botão direito</strong> para editar
+                </span>
+              </div>
             </div>
 
-            {/* 8 Collapsible Franchise Folders */}
+            {/* 8 Collapsible Franchise Rosters (Fighting-Game Select Squares) */}
             <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
               {ARK_FRANCHISES.filter(
                 (fr) => franchiseFilter === 'TODAS' || franchiseFilter === fr.id
               ).map((fr) => {
-                const folderCards = cardsByFranchise[fr.id] || [];
-                const isOpen = Boolean(search.trim()) || expandedFolders[fr.id];
-                if (search.trim() && folderCards.length === 0) return null;
+                const rawFolderCards = cardsByFranchise[fr.id] || [];
+                const folderCards =
+                  onlyInDeck && activeDeckAccount
+                    ? rawFolderCards.filter((c) => activeDeckAccount.deckCardIds?.includes(c.id))
+                    : rawFolderCards;
+                const isOpen = Boolean(search.trim()) || onlyInDeck || expandedFolders[fr.id];
+                if ((search.trim() || onlyInDeck) && folderCards.length === 0) return null;
 
                 return (
                   <section
@@ -980,7 +1147,7 @@ export function ArkanyamonView({
                       type="button"
                       onClick={() => toggleFolder(fr.id)}
                       aria-expanded={isOpen}
-                      className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-white/[0.03] transition-colors text-left relative"
+                      className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-white/[0.03] transition-colors text-left relative cursor-pointer"
                     >
                       <span
                         className="w-1 self-stretch rounded-full shrink-0"
@@ -1017,27 +1184,40 @@ export function ArkanyamonView({
                     </button>
 
                     {isOpen && (
-                      <div className="px-4 pb-4 pt-2 border-t border-[var(--cg-border)]/80 bg-black/15">
+                      <div className="px-3.5 pb-3.5 pt-2.5 border-t border-[var(--cg-border)]/80 bg-black/15">
                         {folderCards.length === 0 ? (
-                          <div className="py-6 text-center text-xs text-[var(--cg-ink-muted)]">
+                          <div className="py-5 text-center text-xs text-[var(--cg-ink-muted)]">
                             {fr.id === 'customizadas'
                               ? 'Nenhuma carta customizada ainda. Clique em "Nova carta" para criar.'
                               : 'Nenhuma carta nesta pasta.'}
                           </div>
                         ) : (
-                          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-3.5 pt-1">
+                          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8 gap-2.5">
                             {folderCards.map((card) => (
-                              <SpecialistCard
+                              <FighterSelectTile
                                 key={card.id}
                                 card={card}
-                                size="medio"
                                 selected={selectedCardId === card.id}
                                 inDeck={Boolean(activeDeckAccount?.deckCardIds?.includes(card.id))}
-                                onClick={() => setSelectedCardId(card.id)}
-                                onDoubleClick={() => {
-                                  if (activeDeckAccount)
-                                    toggleCardInAccountDeck(activeDeckAccount.id, card.id);
+                                onClick={() => {
+                                  setSelectedCardId(card.id);
+                                  setPreviewCardId(card.id);
                                 }}
+                                onDoubleClick={() => {
+                                  if (activeDeckAccount) {
+                                    toggleCardInAccountDeck(activeDeckAccount.id, card.id);
+                                  }
+                                }}
+                                onEdit={() => {
+                                  setSelectedCardId(card.id);
+                                  setPreviewCardId(card.id);
+                                  openEditCard(card);
+                                }}
+                                onHoverChange={(hovering) =>
+                                  setPreviewCardId((prev) =>
+                                    applyFighterHover(prev, card.id, hovering)
+                                  )
+                                }
                               />
                             ))}
                           </div>
@@ -1050,174 +1230,145 @@ export function ArkanyamonView({
             </div>
           </div>
 
-          {/* Right Specialist Profile Inspector */}
-          {selectedCard && (() => {
-            const st = resolveCardBattleStats(selectedCard);
-            const badge = getCardFranchiseBadge(selectedCard);
-            return (
-              <aside className="w-76 xl:w-84 shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-y-auto p-4 space-y-4 hidden lg:block">
-                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--cg-border)]/70">
-                  <div className="min-w-0">
-                    <span
-                      className="text-[10px] font-bold uppercase tracking-wider"
-                      style={{ color: badge.color }}
-                    >
-                      {ARK_FRANCHISE_MAP[badge.franchise].nome}
-                    </span>
-                    <h3 className="text-base font-bold text-[var(--cg-ink)] truncate">
-                      {selectedCard.name}
-                    </h3>
+          {/* Right PC Card Preview Column (always keeps reserved empty space; sticky hover + full trading-card layout) */}
+          <aside
+            data-testid="arkanyamon-card-preview"
+            data-preview-card-id={inspectedCard?.id || ''}
+            className="w-[300px] xl:w-[324px] shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-y-auto p-4 hidden lg:flex flex-col"
+          >
+            {inspectedCard && (() => {
+              const st = resolveCardBattleStats(inspectedCard);
+              return (
+                <div className="space-y-3.5">
+                  {/* Full Trading-Card Layout Preview */}
+                  <div
+                    className="w-full max-w-[264px] mx-auto"
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      openEditCard(inspectedCard);
+                    }}
+                  >
+                    <SpecialistCard
+                      card={inspectedCard}
+                      size="grande"
+                      interactiveHolo
+                      selected={selectedCardId === inspectedCard.id}
+                      onClick={() => setZoomedCard(inspectedCard)}
+                      ariaLabel={`Ampliar carta ${inspectedCard.name}`}
+                    />
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setZoomedCard(selectedCard)}
-                      title="Inspecionar em tela cheia (efeito holográfico)"
-                      aria-label="Ampliar carta com efeito holográfico"
-                      className="p-1.5 rounded-md hover:bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-                    >
-                      <Maximize2 className="w-3.5 h-3.5" />
-                    </button>
-                    {selectedCard.soundUrl && (
+
+                  {/* Quick utility actions */}
+                  <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-[var(--cg-border)]/70">
+                    <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => playPreviewAudio(selectedCard.soundUrl)}
-                        title="Ouvir áudio de entrada"
-                        className="p-1.5 rounded-md hover:bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                        onClick={() => setZoomedCard(inspectedCard)}
+                        title="Ampliar carta (holográfica)"
+                        aria-label="Ampliar carta com efeito holográfico"
+                        className="h-8 w-8 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] hover:bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] inline-flex items-center justify-center cursor-pointer"
                       >
-                        <Volume2 className="w-3.5 h-3.5" />
+                        <Maximize2 className="w-3.5 h-3.5" />
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setSelectedCardId(null)}
-                      title="Fechar perfil"
-                      className="p-1.5 rounded-md hover:bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="max-w-[230px] mx-auto">
-                  <SpecialistCard
-                    card={selectedCard}
-                    size="grande"
-                    interactiveHolo
-                    onClick={() => setZoomedCard(selectedCard)}
-                    ariaLabel={`Ampliar ${selectedCard.name}`}
-                  />
-                </div>
-
-                {/* Attacks summary */}
-                <div className="space-y-1.5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                    Golpes
-                  </span>
-                  <div className="rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] p-2.5 flex items-center justify-between gap-2">
-                    <div className="min-w-0 space-y-1">
-                      <div className="text-xs font-semibold truncate">{st.nomeAtk1}</div>
-                      <EssenceOrbsRow cost={st.custo1} size="sm" />
+                      {inspectedCard.soundUrl && (
+                        <button
+                          type="button"
+                          onClick={() => playPreviewAudio(inspectedCard.soundUrl)}
+                          title="Ouvir áudio de entrada"
+                          aria-label="Ouvir áudio de entrada"
+                          className="h-8 w-8 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] hover:bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] inline-flex items-center justify-center cursor-pointer"
+                        >
+                          <Volume2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
-                    <span className="text-sm font-extrabold font-mono tabular-nums" style={{ color: st.corHp }}>
-                      {st.atk1}
-                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openEditCard(inspectedCard)}
+                        title="Editar carta"
+                        className="h-8 px-2.5 rounded-lg text-[11px] font-medium border border-[#EC4899]/40 bg-[#EC4899]/10 text-[#F472B6] hover:bg-[#EC4899]/20 inline-flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDuplicateCard(inspectedCard)}
+                        title="Duplicar carta"
+                        aria-label="Duplicar carta"
+                        className="h-8 w-8 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] hover:bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] inline-flex items-center justify-center cursor-pointer"
+                      >
+                        <Copy className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCard(inspectedCard.id)}
+                        title="Excluir carta"
+                        aria-label="Excluir carta"
+                        className="h-8 w-8 rounded-lg border border-rose-500/40 text-rose-300 hover:bg-rose-500/15 inline-flex items-center justify-center cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
                   </div>
-                  {st.atk2 > 0 && st.custo2.length > 0 && (
-                    <div className="rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] p-2.5 flex items-center justify-between gap-2">
-                      <div className="min-w-0 space-y-1">
-                        <div className="text-xs font-semibold truncate">{st.nomeAtk2}</div>
-                        <EssenceOrbsRow cost={st.custo2} size="sm" />
-                      </div>
-                      <span className="text-sm font-extrabold font-mono tabular-nums" style={{ color: st.corHp }}>
-                        {st.atk2}
+
+                  {/* Ability summary (complementing the card face) */}
+                  <div className="rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] p-2.5 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[var(--cg-ink)] truncate">
+                        {st.habNome}
                       </span>
+                      <span className="text-[10px] font-mono text-[var(--cg-ink-muted)] shrink-0">
+                        {ARK_ABILITY_TYPE_SHORT[st.habTipo]} · {st.habCargaMax}t
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[var(--cg-ink-muted)] leading-relaxed">
+                      {st.habDesc || `${ARK_ABILITY_EFFECT_LABELS[st.habEfeito]} (${st.habValor})`}
+                    </p>
+                  </div>
+
+                  {inspectedCard.lore && (
+                    <p className="text-[11px] italic text-[var(--cg-ink-muted)] border-l-2 border-[var(--cg-border)] pl-2.5">
+                      {inspectedCard.lore}
+                    </p>
+                  )}
+
+                  {/* Quick toggle in accounts' decks */}
+                  {data.accounts.length > 0 && (
+                    <div className="space-y-1.5">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                        Decks das contas
+                      </span>
+                      <div className="flex flex-col gap-1">
+                        {data.accounts.map((acc) => {
+                          const inAccDeck = (acc.deckCardIds || []).includes(inspectedCard.id);
+                          return (
+                            <button
+                              key={acc.id}
+                              type="button"
+                              onClick={() => toggleCardInAccountDeck(acc.id, inspectedCard.id)}
+                              className={`h-8 px-2.5 rounded-lg text-xs font-medium border flex items-center justify-between transition-colors cursor-pointer ${
+                                inAccDeck
+                                  ? 'bg-emerald-500/15 border-emerald-400/60 text-emerald-200'
+                                  : 'bg-[var(--cg-bg)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                              }`}
+                            >
+                              <span className="truncate">{acc.name}</span>
+                              <span className="text-[10px] font-mono shrink-0">
+                                {inAccDeck ? 'No deck ✓' : `+ (${(acc.deckCardIds || []).length}/${ARK_MAX_DECK})`}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
                 </div>
-
-                {/* Ability summary */}
-                <div className="rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] p-3 space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-[var(--cg-ink)] truncate">
-                      {st.habNome}
-                    </span>
-                    <span className="text-[10px] font-mono text-[var(--cg-ink-muted)] shrink-0">
-                      {ARK_ABILITY_TYPE_SHORT[st.habTipo]} · {st.habCargaMax}t
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-[var(--cg-ink-muted)] leading-relaxed">
-                    {st.habDesc || `${ARK_ABILITY_EFFECT_LABELS[st.habEfeito]} (${st.habValor})`}
-                  </p>
-                </div>
-
-                {selectedCard.lore && (
-                  <p className="text-[11px] italic text-[var(--cg-ink-muted)] border-l-2 border-[var(--cg-border)] pl-2.5">
-                    {selectedCard.lore}
-                  </p>
-                )}
-
-                {/* Quick toggle in accounts' decks */}
-                {data.accounts.length > 0 && (
-                  <div className="space-y-1.5">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                      Decks das contas
-                    </span>
-                    <div className="flex flex-col gap-1">
-                      {data.accounts.map((acc) => {
-                        const inAccDeck = (acc.deckCardIds || []).includes(selectedCard.id);
-                        return (
-                          <button
-                            key={acc.id}
-                            type="button"
-                            onClick={() => toggleCardInAccountDeck(acc.id, selectedCard.id)}
-                            className={`h-8 px-2.5 rounded-lg text-xs font-medium border flex items-center justify-between transition-colors ${
-                              inAccDeck
-                                ? 'bg-emerald-500/15 border-emerald-400/60 text-emerald-200'
-                                : 'bg-[var(--cg-bg)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                            }`}
-                          >
-                            <span className="truncate">{acc.name}</span>
-                            <span className="text-[10px] font-mono shrink-0">
-                              {inAccDeck ? 'No deck ✓' : `+ (${(acc.deckCardIds || []).length}/${ARK_MAX_DECK})`}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Actions */}
-                <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-[var(--cg-border)]">
-                  <button
-                    type="button"
-                    onClick={() => openEditCard(selectedCard)}
-                    className="h-8 rounded-lg text-[11px] font-medium border border-[var(--cg-border)] hover:bg-[var(--cg-surface-soft)] inline-flex items-center justify-center gap-1"
-                  >
-                    <Pencil className="w-3 h-3" />
-                    Editar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDuplicateCard(selectedCard)}
-                    className="h-8 rounded-lg text-[11px] font-medium border border-[var(--cg-border)] hover:bg-[var(--cg-surface-soft)] inline-flex items-center justify-center gap-1"
-                  >
-                    <Copy className="w-3 h-3" />
-                    Copiar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteCard(selectedCard.id)}
-                    className="h-8 rounded-lg text-[11px] font-medium border border-rose-500/40 text-rose-300 hover:bg-rose-500/15 inline-flex items-center justify-center gap-1"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                    Excluir
-                  </button>
-                </div>
-              </aside>
-            );
-          })()}
+              );
+            })()}
+          </aside>
         </div>
       )}
 
@@ -1556,16 +1707,16 @@ export function ArkanyamonView({
                         </button>
                       </div>
                     ) : (
-                      <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2.5">
+                      <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8 gap-2">
                         {deckFilteredCatalog.map((card) => {
                           const inDeck = (activeDeckAccount.deckCardIds || []).includes(card.id);
                           return (
-                            <SpecialistCard
+                            <FighterSelectTile
                               key={card.id}
                               card={card}
-                              size="compacta"
                               inDeck={inDeck}
                               onClick={() => toggleCardInAccountDeck(activeDeckAccount.id, card.id)}
+                              onEdit={() => openEditCard(card)}
                             />
                           );
                         })}

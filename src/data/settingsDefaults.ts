@@ -697,7 +697,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     showScaleBar: true,
     showCoordinates: true,
     enableVisualCreator: true,
-    defaultScaleUnit: 'léguas',
+    defaultScaleUnit: 'Km',
   },
   genealogy: {
     defaultHighlightLineage: true,

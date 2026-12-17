@@ -881,16 +881,16 @@ export function GalleryView({
         )}
       </div>
 
-      {/* Desktop Top Navigation & Controls */}
-      <div className="hidden md:flex px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex-wrap items-center gap-2 shrink-0">
-        {/* Sub-mode switcher: Fotos (raiz), Pessoas, Árvore */}
-        <div className="flex items-center bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] rounded-lg p-0.5">
+      {/* Desktop Top Navigation & Controls (Standardized across Mídia, Pessoas, Árvore) */}
+      <div className="hidden md:flex min-h-[54px] px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex-wrap items-center gap-2.5 shrink-0">
+        {/* Sub-mode switcher: Mídia, Pessoas, Árvore */}
+        <div className="flex items-center bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] rounded-lg p-0.5 shrink-0">
           <button
             type="button"
             onClick={() => setTab('midia')}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium ${
+            className={`inline-flex items-center gap-1.5 h-7 px-3 rounded-md text-xs font-medium transition-colors cursor-pointer ${
               tab === 'midia'
-                ? 'bg-[var(--cg-accent)] text-white'
+                ? 'bg-[var(--cg-accent)] text-white shadow-xs'
                 : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
             }`}
           >
@@ -900,9 +900,9 @@ export function GalleryView({
           <button
             type="button"
             onClick={() => setTab('pessoas')}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium ${
+            className={`inline-flex items-center gap-1.5 h-7 px-3 rounded-md text-xs font-medium transition-colors cursor-pointer ${
               tab === 'pessoas'
-                ? 'bg-[var(--cg-accent)] text-white'
+                ? 'bg-[var(--cg-accent)] text-white shadow-xs'
                 : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
             }`}
           >
@@ -912,9 +912,9 @@ export function GalleryView({
           <button
             type="button"
             onClick={() => setTab('arvore')}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 h-7 px-3 rounded-md text-xs font-medium transition-colors cursor-pointer ${
               tab === 'arvore'
-                ? 'bg-[var(--cg-accent)] text-white'
+                ? 'bg-[var(--cg-accent)] text-white shadow-xs'
                 : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
             }`}
           >
@@ -925,14 +925,14 @@ export function GalleryView({
 
         {tab === 'midia' && (
           <>
-            <div className="relative flex-1 min-w-[140px] max-w-xs">
+            <div className="relative flex-1 min-w-[160px] max-w-xs">
               <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--cg-ink-muted)]" />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Buscar fotos e vídeos..."
-                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
               />
             </div>
 
@@ -940,7 +940,7 @@ export function GalleryView({
               value={kindFilter}
               onChange={(e) => setKindFilter(e.target.value as 'all' | 'image' | 'video')}
               aria-label="Tipo de mídia"
-              className="px-2 py-1.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+              className="h-8 px-2.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
             >
               <option value="all">Tudo</option>
               <option value="image">Fotos</option>
@@ -952,7 +952,7 @@ export function GalleryView({
                 value={personFilter}
                 onChange={(e) => setPersonFilter(e.target.value)}
                 aria-label="Filtrar por pessoa"
-                className="px-2 py-1.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] max-w-[140px]"
+                className="h-8 px-2.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] max-w-[140px]"
               >
                 <option value="all">Todas pessoas</option>
                 {data.people.map((p) => (
@@ -963,7 +963,10 @@ export function GalleryView({
               </select>
             )}
 
-            <div className="ml-auto flex items-center gap-1">
+            <div className="ml-auto flex items-center gap-1.5">
+              <span className="hidden xl:inline text-xs font-mono text-[var(--cg-ink-muted)] tabular-nums mr-1">
+                {visibleItems.length} {visibleItems.length === 1 ? 'item' : 'itens'}
+              </span>
               <AccessibleTooltip
                 content={`Alternar visualização (atual: ${viewMode === 'grid' ? 'Grade' : viewMode === 'timeline' ? 'Linha do tempo' : 'Lista'})`}
                 side="bottom"
@@ -982,7 +985,7 @@ export function GalleryView({
                     }))
                   }
                   aria-label="Alternar modo de visualização"
-                  className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] cursor-pointer"
+                  className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] cursor-pointer"
                 >
                   {viewMode === 'timeline' ? (
                     <Calendar className="w-3.5 h-3.5" />
@@ -998,7 +1001,7 @@ export function GalleryView({
                   type="button"
                   onClick={() => setNewFolderOpen(true)}
                   aria-label="Nova pasta"
-                  className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
+                  className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
                 >
                   <FolderPlus className="w-3.5 h-3.5" />
                 </button>
@@ -1011,7 +1014,7 @@ export function GalleryView({
                     setMediaModalOpen(true);
                   }}
                   aria-label="Importar do Google Photos"
-                  className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[#60A5FA] hover:border-[#2563EB] cursor-pointer"
+                  className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[#60A5FA] hover:border-[#2563EB] cursor-pointer"
                 >
                   <Camera className="w-3.5 h-3.5" />
                 </button>
@@ -1024,7 +1027,7 @@ export function GalleryView({
                     setMediaModalOpen(true);
                   }}
                   aria-label="Importar por URL ou Pinterest"
-                  className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
+                  className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
                 >
                   <Link2 className="w-3.5 h-3.5" />
                 </button>
@@ -1034,7 +1037,7 @@ export function GalleryView({
                   type="button"
                   onClick={() => folderInputRef.current?.click()}
                   aria-label="Enviar pasta inteira"
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
                 >
                   <Folder className="w-3.5 h-3.5" />
                   <span className="hidden md:inline">Pasta</span>
@@ -1045,7 +1048,7 @@ export function GalleryView({
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   aria-label="Enviar arquivos"
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium cursor-pointer"
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Enviar</span>
@@ -1056,21 +1059,54 @@ export function GalleryView({
         )}
 
         {tab === 'pessoas' && (
-          <div className="flex-1 flex items-center justify-end gap-2 min-w-[200px]">
-            {data.people.length > 0 && (
-              <div className="relative flex-1 max-w-xs">
-                <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--cg-ink-muted)]" />
-                <input
-                  type="text"
-                  value={peopleQuery}
-                  onChange={(e) => setPeopleQuery(e.target.value)}
-                  placeholder="Filtrar pessoas ou famílias..."
-                  className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-                />
-              </div>
-            )}
+          <>
+            <div className="relative flex-1 min-w-[160px] max-w-xs">
+              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--cg-ink-muted)]" />
+              <input
+                type="text"
+                value={peopleQuery}
+                onChange={(e) => setPeopleQuery(e.target.value)}
+                placeholder="Buscar pessoas ou famílias..."
+                className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+              />
+            </div>
+
+            <div className="ml-auto flex items-center gap-2">
+              <span className="text-xs font-mono text-[var(--cg-ink-muted)] tabular-nums shrink-0">
+                {data.people.length} {data.people.length === 1 ? 'pessoa' : 'pessoas'}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setEditingPerson({
+                    id: generateId('person'),
+                    name: '',
+                    epithet: '',
+                    house: '',
+                    birthYear: '',
+                    deathYear: '',
+                    status: 'vivo',
+                    generation: 0,
+                    x: 160 + (data.people.length % 5) * 210,
+                    y: 120 + Math.floor(data.people.length / 5) * 160,
+                    color: PERSON_COLORS[data.people.length % PERSON_COLORS.length],
+                    notes: '',
+                  })
+                }
+                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium cursor-pointer shrink-0"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>Nova pessoa</span>
+              </button>
+            </div>
+          </>
+        )}
+
+        {tab === 'arvore' && (
+          <div className="ml-auto flex items-center gap-2">
             <span className="text-xs font-mono text-[var(--cg-ink-muted)] tabular-nums shrink-0">
-              {data.people.length} pessoa(s)
+              {data.people.length} {data.people.length === 1 ? 'pessoa' : 'pessoas'} · {data.relations.length}{' '}
+              {data.relations.length === 1 ? 'laço' : 'laços'}
             </span>
             <button
               type="button"
@@ -1090,7 +1126,7 @@ export function GalleryView({
                   notes: '',
                 })
               }
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white text-xs font-medium cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium cursor-pointer shrink-0"
             >
               <UserPlus className="w-3.5 h-3.5" />
               <span>Nova pessoa</span>
@@ -1210,9 +1246,12 @@ export function GalleryView({
               </form>
             )}
 
-            {/* Subfolders grid — visual tabbed folder cards */}
+            {/* Subfolders grid — compact square grid on mobile, enlarged tabbed folder cards on sm+ */}
             {childFolders.length > 0 && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
+              <div
+                data-testid="gallery-folders-grid"
+                className="grid grid-cols-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-5"
+              >
                 {childFolders.map((folder) => {
                   const total = countFolderItems(folder.id);
                   const folderAccent = folder.color || '#EF4444';
@@ -1255,22 +1294,22 @@ export function GalleryView({
                         }
                       }}
                       aria-label={`Abrir pasta ${folder.name} (${total} itens)`}
-                      className={`group relative pt-3 cursor-pointer select-none transition-transform duration-200 hover:-translate-y-0.5 ${
+                      className={`group relative pt-2.5 sm:pt-4 cursor-pointer select-none transition-transform duration-200 hover:-translate-y-1 ${
                         isDropTarget ? 'scale-[1.03]' : ''
                       }`}
                     >
                       {/* Protruding Top Folder Tab */}
                       <div
-                        className="absolute top-0 left-0 w-[44%] h-4 rounded-t-xl border-t border-l border-r transition-colors"
+                        className="absolute top-0 left-0 w-[46%] h-3 sm:h-5 rounded-t-lg sm:rounded-t-xl border-t border-l border-r transition-colors"
                         style={{
                           backgroundColor: `${folderAccent}33`,
                           borderColor: isDropTarget ? folderAccent : `${folderAccent}66`,
                         }}
                       />
 
-                      {/* Back Folder Pocket + Peeking Thumbnails */}
+                      {/* Back Folder Pocket + Peeking Thumbnails (square on mobile) */}
                       <div
-                        className="relative rounded-b-2xl rounded-tr-2xl border overflow-hidden shadow-md transition-all"
+                        className="relative aspect-square sm:aspect-auto flex flex-col rounded-b-xl rounded-tr-xl sm:rounded-b-2xl sm:rounded-tr-2xl border overflow-hidden shadow-md sm:shadow-lg transition-all"
                         style={{
                           backgroundColor: 'var(--cg-surface)',
                           borderColor: isDropTarget ? folderAccent : `${folderAccent}55`,
@@ -1279,17 +1318,17 @@ export function GalleryView({
                       >
                         {/* Inner Thumbnail Pocket */}
                         <div
-                          className="h-24 px-2.5 pt-2.5 pb-1.5 flex items-end justify-center gap-1.5 overflow-hidden relative"
+                          className="flex-1 min-h-0 sm:flex-none sm:h-40 px-1.5 pt-1.5 pb-1 sm:px-3 sm:pt-3 sm:pb-2 flex items-end justify-center gap-1 sm:gap-2 overflow-hidden relative"
                           style={{
                             background: `linear-gradient(180deg, ${folderAccent}22 0%, ${folderAccent}0a 100%)`,
                           }}
                         >
                           {previews.length > 0 ? (
-                            <div className="w-full h-full flex items-end justify-center gap-1">
+                            <div className="w-full h-full flex items-end justify-center gap-1 sm:gap-1.5">
                               {previews.map((prevItem, idx) => (
                                 <div
                                   key={prevItem.id}
-                                  className="flex-1 h-[92%] rounded-t-lg overflow-hidden border border-white/15 bg-black/40 shadow-sm transition-transform duration-200 group-hover:-translate-y-1"
+                                  className="flex-1 h-[92%] rounded-t-md sm:rounded-t-xl overflow-hidden border border-white/15 bg-black/40 shadow-sm transition-transform duration-200 group-hover:-translate-y-1.5"
                                   style={{
                                     transform:
                                       previews.length === 3
@@ -1297,7 +1336,7 @@ export function GalleryView({
                                           ? 'rotate(-3deg)'
                                           : idx === 2
                                             ? 'rotate(3deg)'
-                                            : 'translateY(-3px)'
+                                            : 'translateY(-4px)'
                                         : undefined,
                                   }}
                                 >
@@ -1310,11 +1349,11 @@ export function GalleryView({
                               ))}
                             </div>
                           ) : (
-                            <div className="w-full h-full flex items-center justify-center opacity-45">
+                            <div className="w-full h-full flex items-center justify-center opacity-50">
                               <Folder
-                                className="w-9 h-9"
+                                className="w-8 h-8 sm:w-14 sm:h-14"
                                 style={{ color: folderAccent }}
-                                strokeWidth={1.4}
+                                strokeWidth={1.35}
                               />
                             </div>
                           )}
@@ -1327,26 +1366,27 @@ export function GalleryView({
                                 void handleDeleteFolder(folder);
                               }}
                               aria-label={`Excluir pasta ${folder.name}`}
-                              className="opacity-0 group-hover:opacity-100 absolute top-1.5 right-1.5 p-1 rounded-md bg-black/70 text-white/80 hover:text-rose-400 transition-opacity cursor-pointer"
+                              className="opacity-0 group-hover:opacity-100 absolute top-1.5 right-1.5 sm:top-2 sm:right-2 p-1 sm:p-1.5 rounded-lg bg-black/70 text-white/80 hover:text-rose-400 transition-opacity cursor-pointer"
                             >
-                              <Trash2 className="w-3 h-3" />
+                              <Trash2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                             </button>
                           </AccessibleTooltip>
                         </div>
 
                         {/* Front Folder Flap */}
                         <div
-                          className="px-3 py-2 border-t flex items-center justify-between gap-2"
+                          className="px-2 py-1.5 sm:px-4 sm:py-3 border-t flex items-center justify-between gap-1 sm:gap-2 shrink-0"
                           style={{
                             borderColor: `${folderAccent}38`,
                             background: `linear-gradient(180deg, ${folderAccent}18 0%, transparent 100%)`,
                           }}
                         >
-                          <span className="text-xs font-semibold text-[var(--cg-ink)] truncate">
+                          <span className="text-[11px] sm:text-sm font-semibold text-[var(--cg-ink)] truncate">
                             {folder.name}
                           </span>
-                          <span className="text-[10px] font-mono tabular-nums text-[var(--cg-ink-muted)] shrink-0">
+                          <span className="text-[10px] sm:text-xs font-mono tabular-nums text-[var(--cg-ink-muted)] shrink-0">
                             {total}
+                            <span className="hidden sm:inline"> {total === 1 ? 'item' : 'itens'}</span>
                           </span>
                         </div>
                       </div>
@@ -2784,32 +2824,8 @@ function FamilyTreeCanvas({
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden relative">
-      {/* Simplified Cronologia-style Top Bar: auto-built from kinship links */}
-      <div className="px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center gap-2 text-xs z-10">
-        <button
-          type="button"
-          onClick={() =>
-            onEditPerson({
-              id: generateId('person'),
-              name: '',
-              epithet: '',
-              house: '',
-              birthYear: '',
-              deathYear: '',
-              status: 'vivo',
-              generation: 0,
-              x: 0,
-              y: 0,
-              color: PERSON_COLORS[people.length % PERSON_COLORS.length],
-              notes: '',
-            })
-          }
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white font-medium cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Pessoa</span>
-        </button>
-
+      {/* Secondary bar for kinship links (primary +Nova pessoa lives in the standardized main header) */}
+      <div className="px-4 py-2 border-b border-[var(--cg-border)]/70 bg-[var(--cg-surface)]/40 flex flex-wrap items-center gap-2 text-xs z-10">
         {people.length >= 2 && (
           <form onSubmit={handleAddInlineRelation} className="flex flex-wrap items-center gap-1.5">
             <select

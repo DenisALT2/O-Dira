@@ -27,12 +27,12 @@ export const ART_MODULES: ArtModuleMeta[] = [
   {
     id: 'base',
     label: 'Início',
-    subtitle: 'Painel Modular · Widgets · Visão Geral',
+    subtitle: 'Acesso Rápido · Módulos do Espaço',
     description:
-      'Tela inicial modular conectada aos módulos ativos do seu espaço.',
+      'Tela inicial limpa para acessar diretamente os módulos do seu espaço.',
     icon: Home,
     iconName: 'home',
-    accentColor: '#FFFFFF',
+    accentColor: '#A855F7',
   },
   {
     id: 'visual',
@@ -47,9 +47,9 @@ export const ART_MODULES: ArtModuleMeta[] = [
   {
     id: 'literario',
     label: 'Literário',
-    subtitle: 'Biblioteca · Documentos · Worldbuilding · Personagens · Mapa Mental',
+    subtitle: 'Biblioteca · Documentos · Worldbuilding · Notas Rápidas · Mapa Mental',
     description:
-      'Estante de livros com leitura em PDF, editor em prosa para livros, construção de mundo, fichas de personagens e mapa mental.',
+      'Estante de livros com leitura em PDF, editor em prosa para documentos, construção de mundo, notas rápidas e mapa mental.',
     icon: BookOpen,
     iconName: 'book-open',
     accentColor: '#F59E0B',
@@ -82,7 +82,7 @@ export const ART_MODULES: ArtModuleMeta[] = [
       'Jogos completos com UI limpa para pausas criativas ou desafios pelo Chat.',
     icon: Gamepad,
     iconName: 'gamepad-2',
-    accentColor: '#A78BFA',
+    accentColor: '#EC4899',
   },
   {
     id: 'pontual',
@@ -106,10 +106,10 @@ export function getArtModuleMeta(id: ArtModuleId): ArtModuleMeta {
 
 /**
  * Contrast-safe CSS color value for a module.
- * Início uses pure white on dark themes and deep slate on light themes via CSS token.
+ * Início uses purple across dark and light themes via CSS token.
  */
 export function getModuleAccentCss(id: ArtModuleId): string {
-  if (id === 'base') return 'var(--odira-mod-base-color, #FFFFFF)';
+  if (id === 'base') return 'var(--odira-mod-base-color, #A855F7)';
   return getArtModuleMeta(id).accentColor;
 }
 

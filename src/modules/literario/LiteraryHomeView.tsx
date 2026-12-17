@@ -6,6 +6,7 @@ import {
   GitBranch,
   Globe,
   Plus,
+  StickyNote,
 } from 'lucide-react';
 import type {
   CharacterAvatar,
@@ -33,6 +34,7 @@ interface LiteraryHomeViewProps {
   bibleEntries: WorldBibleEntry[];
   conlangDictionaries: ConlangDictionary[];
   libraryData: LibraryWorkspaceData;
+  quickNotesCount?: number;
   onSelectTool: (tool: LiterarySubTool) => void;
   onOpenBook: (bookId: string) => void;
   onOpenNote: (noteId: string) => void;
@@ -48,6 +50,7 @@ export function LiteraryHomeView({
   bibleEntries,
   conlangDictionaries,
   libraryData,
+  quickNotesCount = 0,
   onSelectTool,
   onOpenBook,
   onOpenNote,
@@ -115,7 +118,7 @@ export function LiteraryHomeView({
           aria-label="Abrir Biblioteca"
           className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#F59E0B]/60 overflow-hidden text-left transition-all cursor-pointer flex flex-col"
         >
-          <div className="h-32 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-3 flex items-end justify-center gap-2.5 overflow-hidden">
+          <div className="hidden sm:flex h-32 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-3 items-end justify-center gap-2.5 overflow-hidden">
             {recentBooks.length > 0 ? (
               recentBooks.slice(0, 4).map((b) => (
                 <div
@@ -145,16 +148,16 @@ export function LiteraryHomeView({
               </svg>
             )}
           </div>
-          <div className="p-3.5 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#F59E0B]/15 text-[#F59E0B] flex items-center justify-center shrink-0">
+          <div className="p-3 sm:p-3.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+              <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#F59E0B]/15 text-[#F59E0B] flex items-center justify-center shrink-0">
                 <Book className="w-4 h-4" />
               </span>
               <div className="min-w-0">
-                <div className="text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#F59E0B] transition-colors truncate">
+                <div className="text-xs sm:text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#F59E0B] transition-colors truncate">
                   Biblioteca
                 </div>
-                <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
+                <div className="hidden sm:block text-[11px] text-[var(--cg-ink-muted)] truncate">
                   Leitor PDF, EPUB e estantes
                 </div>
               </div>
@@ -168,16 +171,16 @@ export function LiteraryHomeView({
     },
     {
       id: 'documentos',
-      label: 'Documentos & Livros',
+      label: 'Documentos',
       node: (
         <button
           type="button"
           onClick={() => jump('documentos')}
-          aria-label="Abrir Documentos e Livros"
+          aria-label="Abrir Documentos"
           className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#F59E0B]/60 overflow-hidden text-left transition-all cursor-pointer flex flex-col"
         >
           <div
-            className="h-32 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-4 flex flex-col justify-center gap-2 overflow-hidden"
+            className="hidden sm:flex h-32 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-4 flex-col justify-center gap-2 overflow-hidden"
             style={{
               backgroundImage:
                 'repeating-linear-gradient(to bottom, transparent 0px, transparent 21px, color-mix(in srgb, var(--cg-border) 50%, transparent) 21px, color-mix(in srgb, var(--cg-border) 50%, transparent) 22px)',
@@ -202,22 +205,64 @@ export function LiteraryHomeView({
               </div>
             )}
           </div>
-          <div className="p-3.5 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#F59E0B]/15 text-[#F59E0B] flex items-center justify-center shrink-0">
+          <div className="p-3 sm:p-3.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+              <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#F59E0B]/15 text-[#F59E0B] flex items-center justify-center shrink-0">
                 <FileText className="w-4 h-4" />
               </span>
               <div className="min-w-0">
-                <div className="text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#F59E0B] transition-colors truncate">
-                  Documentos &amp; Livros
+                <div className="text-xs sm:text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#F59E0B] transition-colors truncate">
+                  Documentos
                 </div>
-                <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
+                <div className="hidden sm:block text-[11px] text-[var(--cg-ink-muted)] truncate">
                   Capítulos, notas e manuscritos
                 </div>
               </div>
             </div>
             <span className="text-xs font-mono tabular-nums text-[var(--cg-ink-muted)] shrink-0">
               {docs.length}
+            </span>
+          </div>
+        </button>
+      ),
+    },
+    {
+      id: 'notas_rapidas',
+      label: 'Notas Rápidas',
+      node: (
+        <button
+          type="button"
+          onClick={() => jump('notas_rapidas')}
+          aria-label="Abrir Notas Rápidas"
+          className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#F59E0B]/60 overflow-hidden text-left transition-all cursor-pointer flex flex-col"
+        >
+          <div className="hidden sm:flex h-32 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-3 items-center justify-center gap-2 overflow-hidden">
+            <svg viewBox="0 0 190 88" className="w-full h-full text-[#F59E0B]" fill="none" aria-hidden="true">
+              <rect x="16" y="14" width="68" height="58" rx="8" fill="currentColor" opacity="0.14" stroke="currentColor" strokeWidth="1.3" transform="rotate(-4 16 14)" />
+              <line x1="28" y1="30" x2="66" y2="27" stroke="currentColor" strokeWidth="1.6" opacity="0.65" strokeLinecap="round" />
+              <line x1="29" y1="41" x2="60" y2="39" stroke="currentColor" strokeWidth="1.4" opacity="0.4" strokeLinecap="round" />
+              <rect x="96" y="16" width="76" height="58" rx="8" fill="currentColor" opacity="0.22" stroke="currentColor" strokeWidth="1.4" transform="rotate(3 96 16)" />
+              <line x1="108" y1="34" x2="156" y2="36" stroke="currentColor" strokeWidth="1.7" opacity="0.78" strokeLinecap="round" />
+              <line x1="107" y1="45" x2="146" y2="47" stroke="currentColor" strokeWidth="1.4" opacity="0.48" strokeLinecap="round" />
+              <line x1="106" y1="56" x2="134" y2="57" stroke="currentColor" strokeWidth="1.4" opacity="0.35" strokeLinecap="round" />
+            </svg>
+          </div>
+          <div className="p-3 sm:p-3.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+              <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#F59E0B]/15 text-[#F59E0B] flex items-center justify-center shrink-0">
+                <StickyNote className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#F59E0B] transition-colors truncate">
+                  Notas Rápidas
+                </div>
+                <div className="hidden sm:block text-[11px] text-[var(--cg-ink-muted)] truncate">
+                  Rascunhos e ideias instantâneas
+                </div>
+              </div>
+            </div>
+            <span className="text-xs font-mono tabular-nums text-[var(--cg-ink-muted)] shrink-0">
+              {quickNotesCount}
             </span>
           </div>
         </button>
@@ -233,7 +278,7 @@ export function LiteraryHomeView({
           aria-label="Abrir Mapa Mental"
           className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#F59E0B]/60 overflow-hidden text-left transition-all cursor-pointer flex flex-col"
         >
-          <div className="h-32 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-3 flex items-center justify-center overflow-hidden">
+          <div className="hidden sm:flex h-32 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-3 items-center justify-center overflow-hidden">
             <svg viewBox="0 0 220 92" className="w-full h-full text-[#F59E0B]" fill="none" aria-hidden="true">
               <line x1="110" y1="46" x2="46" y2="24" stroke="currentColor" strokeWidth="1.5" opacity="0.55" />
               <line x1="110" y1="46" x2="48" y2="70" stroke="currentColor" strokeWidth="1.5" opacity="0.55" />
@@ -246,16 +291,16 @@ export function LiteraryHomeView({
               <rect x="152" y="58" width="44" height="18" rx="5" fill="currentColor" opacity="0.12" stroke="currentColor" strokeWidth="1.2" />
             </svg>
           </div>
-          <div className="p-3.5 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#F59E0B]/15 text-[#F59E0B] flex items-center justify-center shrink-0">
+          <div className="p-3 sm:p-3.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+              <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#F59E0B]/15 text-[#F59E0B] flex items-center justify-center shrink-0">
                 <GitBranch className="w-4 h-4" />
               </span>
               <div className="min-w-0">
-                <div className="text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#F59E0B] transition-colors truncate">
+                <div className="text-xs sm:text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#F59E0B] transition-colors truncate">
                   Mapa Mental
                 </div>
-                <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
+                <div className="hidden sm:block text-[11px] text-[var(--cg-ink-muted)] truncate">
                   Conexões de enredo e ideias
                 </div>
               </div>
@@ -277,7 +322,7 @@ export function LiteraryHomeView({
           aria-label="Abrir WorldBuilding"
           className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#F59E0B]/60 overflow-hidden text-left transition-all cursor-pointer flex flex-col"
         >
-          <div className="h-32 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-3 flex items-center justify-center gap-3 overflow-hidden">
+          <div className="hidden sm:flex h-32 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-3 items-center justify-center gap-3 overflow-hidden">
             {characters.length > 0 ? (
               characters.slice(0, 3).map((ch) => {
                 const av = avatars.find((a) => a.id === ch.avatarId) || null;
@@ -311,16 +356,16 @@ export function LiteraryHomeView({
               </svg>
             )}
           </div>
-          <div className="p-3.5 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#F59E0B]/15 text-[#F59E0B] flex items-center justify-center shrink-0">
+          <div className="p-3 sm:p-3.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+              <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#F59E0B]/15 text-[#F59E0B] flex items-center justify-center shrink-0">
                 <Globe className="w-4 h-4" />
               </span>
               <div className="min-w-0">
-                <div className="text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#F59E0B] transition-colors truncate">
+                <div className="text-xs sm:text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#F59E0B] transition-colors truncate">
                   WorldBuilding
                 </div>
-                <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
+                <div className="hidden sm:block text-[11px] text-[var(--cg-ink-muted)] truncate">
                   Bíblia, personagens, mapas, línguas e eras
                 </div>
               </div>
@@ -340,24 +385,26 @@ export function LiteraryHomeView({
   const orderedIds = orderedToolItems.map((c) => c.id);
 
   return (
-    <div className="h-full w-full overflow-y-auto bg-transparent px-5 py-6 md:px-8 md:py-8">
-      <div className="max-w-6xl mx-auto space-y-7 odira-view-enter">
+    <div className="h-full w-full overflow-y-auto bg-transparent px-4 py-4 sm:px-5 sm:py-6 md:px-8 md:py-8">
+      <div className="max-w-6xl mx-auto space-y-5 sm:space-y-7 odira-view-enter">
         {/* Header editorial limpa e transparente */}
-        <header className="odira-plain-header flex flex-wrap items-end justify-between gap-4 bg-transparent">
-          <div className="space-y-1">
-            <h1 className="font-editorial text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-[var(--cg-ink)]">
+        <header className="odira-plain-header flex flex-wrap items-end justify-between gap-3 sm:gap-4 bg-transparent">
+          <div className="space-y-0.5 sm:space-y-1">
+            <h1 className="font-editorial text-2xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-[var(--cg-ink)]">
               Estúdio <span className="text-[#F59E0B]">Literário</span>
             </h1>
-            <p className="text-xs sm:text-sm text-[var(--cg-ink-muted)] font-mono tabular-nums">
-              {universe.name} · {libraryData.books.length} livros · {docs.length} documentos · {characters.length} personagens
+            <p className="text-[11px] sm:text-sm text-[var(--cg-ink-muted)] font-mono tabular-nums">
+              {universe.name} · {libraryData.books.length} livros · {docs.length} docs
             </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap shrink-0">
-            <ModuleFormatConverterButton
-              domain="document"
-              accentHex="#F59E0B"
-              existingDocs={docConverterSources}
-            />
+            <div className="hidden sm:block">
+              <ModuleFormatConverterButton
+                domain="document"
+                accentHex="#F59E0B"
+                existingDocs={docConverterSources}
+              />
+            </div>
             <button
               type="button"
               onClick={() => {
@@ -365,16 +412,16 @@ export function LiteraryHomeView({
                 onCreateDocument();
               }}
               aria-label="Criar novo documento"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-[#F59E0B] text-zinc-950 hover:brightness-105 active:scale-[0.98] transition cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-semibold bg-[#F59E0B] text-zinc-950 hover:brightness-105 active:scale-[0.98] transition cursor-pointer shrink-0"
             >
-              <Plus className="w-4 h-4" strokeWidth={2.2} />
+              <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" strokeWidth={2.2} />
               <span>Novo documento</span>
             </button>
           </div>
         </header>
 
         {/* Grade visual das ferramentas literárias */}
-        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <section className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-2.5 sm:gap-3.5">
           {orderedToolItems.map((item) => (
             <ReorderableItem
               key={item.id}

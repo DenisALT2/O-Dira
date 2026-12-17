@@ -289,7 +289,7 @@ export function CalendarHomeView({
           </div>
         </header>
 
-        {/* Quiet Portal Row — Single-Elevation Surfaces (No Nested Boxes) */}
+        {/* Quiet Portal Row — Compact 3-col shortcuts on mobile, rich single-elevation surfaces on sm+ */}
         {(() => {
           const portalCards = [
             {
@@ -300,9 +300,9 @@ export function CalendarHomeView({
                   type="button"
                   onClick={() => onNavigate('cal_agenda')}
                   aria-label="Abrir Agenda"
-                  className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[#38BDF8]/45 p-5 text-left transition-colors cursor-pointer flex flex-col justify-between gap-4"
+                  className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[#38BDF8]/45 p-3 sm:p-5 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2 sm:gap-4"
                 >
-                  <div className="grid grid-cols-7 gap-1 pt-0.5">
+                  <div className="hidden sm:grid grid-cols-7 gap-1 pt-0.5">
                     {weekStrip.map((d) => (
                       <div
                         key={d.iso}
@@ -322,19 +322,19 @@ export function CalendarHomeView({
                       </div>
                     ))}
                   </div>
-                  <div className="pt-3 border-t border-[var(--border-subtle)]/60 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="sm:pt-3 sm:border-t sm:border-[var(--border-subtle)]/60 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2.5 min-w-0">
                       <CalendarDays className="w-4 h-4 text-[#38BDF8] shrink-0" />
                       <div className="min-w-0">
-                        <div className="text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#7DD3FC] transition-colors truncate">
+                        <div className="text-xs sm:text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#7DD3FC] transition-colors truncate">
                           Agenda
                         </div>
-                        <div className="text-xs text-[var(--cg-ink-muted)] tabular-nums">
+                        <div className="text-[10px] sm:text-xs text-[var(--cg-ink-muted)] tabular-nums truncate">
                           {data.events.length} eventos
                         </div>
                       </div>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-[var(--cg-ink-muted)] group-hover:text-[#38BDF8] shrink-0 transition-transform group-hover:translate-x-0.5" />
+                    <ArrowRight className="hidden sm:block w-4 h-4 text-[var(--cg-ink-muted)] group-hover:text-[#38BDF8] shrink-0 transition-transform group-hover:translate-x-0.5" />
                   </div>
                 </button>
               ),
@@ -347,9 +347,9 @@ export function CalendarHomeView({
                   type="button"
                   onClick={() => onNavigate('cal_tarefas')}
                   aria-label="Abrir Tarefas"
-                  className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[#38BDF8]/45 p-5 text-left transition-colors cursor-pointer flex flex-col justify-between gap-4"
+                  className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[#38BDF8]/45 p-3 sm:p-5 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2 sm:gap-4"
                 >
-                  <div className="py-2 space-y-2.5">
+                  <div className="hidden sm:block py-2 space-y-2.5">
                     <div className="flex items-center justify-between text-xs tabular-nums">
                       <span className="text-[var(--cg-ink-muted)]">Ritmo de tarefas</span>
                       <span className="font-mono font-medium text-[#7DD3FC]">
@@ -363,19 +363,19 @@ export function CalendarHomeView({
                       />
                     </div>
                   </div>
-                  <div className="pt-3 border-t border-[var(--border-subtle)]/60 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="sm:pt-3 sm:border-t sm:border-[var(--border-subtle)]/60 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2.5 min-w-0">
                       <CheckSquare className="w-4 h-4 text-[#38BDF8] shrink-0" />
                       <div className="min-w-0">
-                        <div className="text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#7DD3FC] transition-colors truncate">
+                        <div className="text-xs sm:text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#7DD3FC] transition-colors truncate">
                           Tarefas
                         </div>
-                        <div className="text-xs text-[var(--cg-ink-muted)] tabular-nums">
-                          {pendingTodos.length} pendentes
+                        <div className="text-[10px] sm:text-xs text-[var(--cg-ink-muted)] tabular-nums truncate">
+                          {pendingTodos.length} pend.
                         </div>
                       </div>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-[var(--cg-ink-muted)] group-hover:text-[#38BDF8] shrink-0 transition-transform group-hover:translate-x-0.5" />
+                    <ArrowRight className="hidden sm:block w-4 h-4 text-[var(--cg-ink-muted)] group-hover:text-[#38BDF8] shrink-0 transition-transform group-hover:translate-x-0.5" />
                   </div>
                 </button>
               ),
@@ -388,9 +388,9 @@ export function CalendarHomeView({
                   type="button"
                   onClick={() => onNavigate('cal_estudos')}
                   aria-label="Abrir Estudos"
-                  className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[#38BDF8]/45 p-5 text-left transition-colors cursor-pointer flex flex-col justify-between gap-4"
+                  className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[#38BDF8]/45 p-3 sm:p-5 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2 sm:gap-4"
                 >
-                  <div className="py-1.5 grid grid-cols-3 divide-x divide-[var(--border-subtle)]/60 text-center font-mono tabular-nums">
+                  <div className="hidden sm:grid py-1.5 grid-cols-3 divide-x divide-[var(--border-subtle)]/60 text-center font-mono tabular-nums">
                     <div>
                       <div className="text-lg font-semibold text-[var(--cg-ink)]">{data.professors.length}</div>
                       <div className="text-[11px] text-[var(--cg-ink-muted)]">profs</div>
@@ -404,19 +404,19 @@ export function CalendarHomeView({
                       <div className="text-[11px] text-[var(--cg-ink-muted)]">horários</div>
                     </div>
                   </div>
-                  <div className="pt-3 border-t border-[var(--border-subtle)]/60 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="sm:pt-3 sm:border-t sm:border-[var(--border-subtle)]/60 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2.5 min-w-0">
                       <BookOpen className="w-4 h-4 text-[#38BDF8] shrink-0" />
                       <div className="min-w-0">
-                        <div className="text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#7DD3FC] transition-colors truncate">
+                        <div className="text-xs sm:text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#7DD3FC] transition-colors truncate">
                           Estudos
                         </div>
-                        <div className="text-xs text-[var(--cg-ink-muted)] truncate">
-                          Horários e matérias
+                        <div className="text-[10px] sm:text-xs text-[var(--cg-ink-muted)] truncate">
+                          {data.studyDocs.length} mat.
                         </div>
                       </div>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-[var(--cg-ink-muted)] group-hover:text-[#38BDF8] shrink-0 transition-transform group-hover:translate-x-0.5" />
+                    <ArrowRight className="hidden sm:block w-4 h-4 text-[var(--cg-ink-muted)] group-hover:text-[#38BDF8] shrink-0 transition-transform group-hover:translate-x-0.5" />
                   </div>
                 </button>
               ),
@@ -427,7 +427,7 @@ export function CalendarHomeView({
             : portalCards;
           const orderedIds = orderedPortals.map((c) => c.id);
           return (
-            <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <section className="grid grid-cols-3 gap-2 sm:gap-4">
               {orderedPortals.map((p) => (
                 <ReorderableItem
                   key={p.id}

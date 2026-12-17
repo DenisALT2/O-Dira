@@ -83,210 +83,260 @@ function ResidentPortraitSvg({
       className={`shrink-0 ${dimmed ? 'opacity-65' : ''}`}
     >
       <defs>
-        <radialGradient id={`${uid}_bg`} cx="50%" cy="38%" r="70%">
-          <stop offset="0%" stopColor="#353D34" />
-          <stop offset="68%" stopColor="#222821" />
-          <stop offset="100%" stopColor="#141814" />
-        </radialGradient>
-        <radialGradient id={`${uid}_skin`} cx="38%" cy="32%" r="72%">
-          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.34" />
-          <stop offset="35%" stopColor={skinColor} />
-          <stop offset="85%" stopColor={skinColor} />
-          <stop offset="100%" stopColor="#000000" stopOpacity="0.35" />
-        </radialGradient>
-        <linearGradient id={`${uid}_shirt`} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.22" />
-          <stop offset="35%" stopColor={shirtColor} />
-          <stop offset="100%" stopColor="#090D16" stopOpacity="0.45" />
+        <linearGradient id={`${uid}_bg`} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#2A312C" />
+          <stop offset="100%" stopColor="#171C19" />
         </linearGradient>
-        <linearGradient id={`${uid}_hair`} x1="25%" y1="0%" x2="75%" y2="100%">
-          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.28" />
-          <stop offset="38%" stopColor={hairColor} />
-          <stop offset="100%" stopColor="#09090B" stopOpacity="0.42" />
-        </linearGradient>
-        <pattern id={`${uid}_weave`} width="6" height="6" patternUnits="userSpaceOnUse">
-          <path d="M 0 3 L 6 3 M 3 0 L 3 6" stroke="rgba(255,255,255,0.08)" strokeWidth="0.7" />
-        </pattern>
+        <clipPath id={`${uid}_frame`}>
+          <rect x="6" y="6" width="148" height="148" rx="8" />
+        </clipPath>
       </defs>
 
-      {/* Photo Frame & Subtle Studio Vignette */}
-      <rect width="160" height="160" rx="9" fill="#151915" />
-      <rect x="6" y="6" width="148" height="148" rx="6" fill={`url(#${uid}_bg)`} stroke="#424B40" strokeWidth="2" />
-      <rect x="10" y="10" width="140" height="140" rx="4" fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="1" />
+      {/* Clean ID Photo Frame */}
+      <rect width="160" height="160" rx="11" fill="#131715" />
+      <rect x="6" y="6" width="148" height="148" rx="8" fill={`url(#${uid}_bg)`} />
 
-      {/* Shoulders / Textured Shirt + Lapel */}
-      <path d="M 26 155 Q 33 116 80 116 Q 127 116 134 155 Z" fill={shirtColor} />
-      <path d="M 26 155 Q 33 116 80 116 Q 127 116 134 155 Z" fill={`url(#${uid}_shirt)`} />
-      <path d="M 26 155 Q 33 116 80 116 Q 127 116 134 155 Z" fill={`url(#${uid}_weave)`} />
-      <path d="M 65 117 L 80 138 L 95 117 Z" fill="#F1F5F9" opacity="0.9" />
-      <path d="M 64 117 L 75 138 L 69 141 L 58 121 Z" fill="rgba(0,0,0,0.22)" />
-      <path d="M 96 117 L 85 138 L 91 141 L 102 121 Z" fill="rgba(0,0,0,0.22)" />
-      <line x1="80" y1="138" x2="80" y2="154" stroke="rgba(0,0,0,0.28)" strokeWidth="1.4" />
-      <circle cx="80" cy="145" r="1.8" fill="rgba(255,255,255,0.55)" />
+      <g clipPath={`url(#${uid}_frame)`}>
+        {/* Subtle studio backdrop halo */}
+        <circle cx="80" cy="70" r="56" fill="#FFFFFF" opacity="0.045" />
 
-      {/* Neck with cast jaw shadow */}
-      <rect x="68" y="95" width="24" height="25" rx="8" fill={skinColor} />
-      <rect x="68" y="95" width="24" height="25" rx="8" fill={`url(#${uid}_skin)`} />
-      <ellipse cx="80" cy="103" rx="13" ry="6" fill="rgba(0,0,0,0.22)" />
-
-      {/* Hair back */}
-      {hairStyle === 'ondulado' && (
-        <>
-          <ellipse cx="80" cy="65" rx="42" ry="45" fill={hairColor} />
-          <ellipse cx="80" cy="65" rx="42" ry="45" fill={`url(#${uid}_hair)`} />
-        </>
-      )}
-      {hairStyle === 'coque' && (
-        <>
-          <circle cx="80" cy="24" r="16" fill={hairColor} />
-          <circle cx="80" cy="24" r="16" fill={`url(#${uid}_hair)`} />
-          <ellipse cx="80" cy="60" rx="36" ry="34" fill={hairColor} />
-        </>
-      )}
-
-      {/* Ears with inner depth */}
-      <circle cx="44" cy="70" r="7.2" fill={skinColor} stroke="rgba(15,23,42,0.45)" strokeWidth="1" />
-      <circle cx="44.8" cy="70.5" r="3.4" fill="rgba(0,0,0,0.16)" />
-      <circle cx="116" cy="70" r="7.2" fill={skinColor} stroke="rgba(15,23,42,0.45)" strokeWidth="1" />
-      <circle cx="115.2" cy="70.5" r="3.4" fill="rgba(0,0,0,0.16)" />
-      {accessory === 'brinco' && (
-        <>
-          <circle cx="44" cy="79" r="3.6" fill="#FACC15" stroke="#713F12" strokeWidth="1.1" />
-          <circle cx="43.2" cy="78.2" r="1.1" fill="#FEF9C3" />
-          <circle cx="116" cy="79" r="3.6" fill="#FACC15" stroke="#713F12" strokeWidth="1.1" />
-          <circle cx="115.2" cy="78.2" r="1.1" fill="#FEF9C3" />
-        </>
-      )}
-
-      {/* Face with sculpted gradient & warm cheeks */}
-      <ellipse cx="80" cy="68" rx="33" ry="38" fill={skinColor} />
-      <ellipse cx="80" cy="68" rx="33" ry="38" fill={`url(#${uid}_skin)`} stroke="#1F2937" strokeWidth="1.5" />
-      <ellipse cx="58" cy="78" rx="7.5" ry="4" fill="#FB7185" opacity="0.18" />
-      <ellipse cx="102" cy="78" rx="7.5" ry="4" fill="#FB7185" opacity="0.18" />
-
-      {/* Hair front with highlight sheen */}
-      {hairStyle === 'curto' && (
-        <>
-          <path d="M 47 56 Q 52 25 80 25 Q 108 25 113 56 Q 98 42 80 44 Q 62 42 47 56 Z" fill={hairColor} />
-          <path d="M 47 56 Q 52 25 80 25 Q 108 25 113 56 Q 98 42 80 44 Q 62 42 47 56 Z" fill={`url(#${uid}_hair)`} />
-          <path d="M 58 37 Q 76 30 96 36" stroke="rgba(255,255,255,0.28)" strokeWidth="2.5" fill="none" strokeLinecap="round" />
-        </>
-      )}
-      {hairStyle === 'franja' && (
-        <>
-          <path d="M 45 64 Q 46 24 80 24 Q 114 24 115 64 L 106 50 L 94 56 L 80 48 L 66 56 L 54 50 Z" fill={hairColor} />
-          <path d="M 45 64 Q 46 24 80 24 Q 114 24 115 64 L 106 50 L 94 56 L 80 48 L 66 56 L 54 50 Z" fill={`url(#${uid}_hair)`} />
-          <path d="M 56 36 Q 78 29 102 36" stroke="rgba(255,255,255,0.25)" strokeWidth="2.4" fill="none" strokeLinecap="round" />
-        </>
-      )}
-      {hairStyle === 'ondulado' && (
-        <>
-          <path d="M 46 58 Q 52 24 80 24 Q 108 24 114 58 Q 96 42 80 44 Q 64 42 46 58 Z" fill={hairColor} />
-          <path d="M 46 58 Q 52 24 80 24 Q 108 24 114 58 Q 96 42 80 44 Q 64 42 46 58 Z" fill={`url(#${uid}_hair)`} />
-          <path d="M 58 35 Q 80 28 100 35" stroke="rgba(255,255,255,0.26)" strokeWidth="2.4" fill="none" strokeLinecap="round" />
-        </>
-      )}
-      {hairStyle === 'coque' && (
-        <>
-          <path d="M 48 54 Q 54 28 80 28 Q 106 28 112 54 Q 95 40 80 42 Q 65 40 48 54 Z" fill={hairColor} />
-          <path d="M 48 54 Q 54 28 80 28 Q 106 28 112 54 Q 95 40 80 42 Q 65 40 48 54 Z" fill={`url(#${uid}_hair)`} />
-        </>
-      )}
-
-      {/* Eyes with glassy catchlights */}
-      {eyeAnomaly === 'oco' ? (
-        <>
-          <ellipse cx="66" cy="66" rx="7.2" ry="6.2" fill="#050505" />
-          <ellipse cx="94" cy="66" rx="7.2" ry="6.2" fill="#050505" />
-        </>
-      ) : eyeAnomaly === 'desalinhado' ? (
-        <>
-          <circle cx="65" cy="61" r="6" fill="#F8FAFC" stroke="#111827" strokeWidth="1.2" />
-          <circle cx="66" cy="61" r="3" fill={eyeColor} />
-          <circle cx="66" cy="61" r="1.4" fill="#09090B" />
-          <circle cx="64.8" cy="59.6" r="1" fill="#FFFFFF" />
-          <circle cx="95" cy="72" r="6" fill="#F8FAFC" stroke="#111827" strokeWidth="1.2" />
-          <circle cx="94" cy="72" r="3" fill={eyeColor} />
-          <circle cx="94" cy="72" r="1.4" fill="#09090B" />
-          <circle cx="92.8" cy="70.6" r="1" fill="#FFFFFF" />
-        </>
-      ) : (
-        <>
-          <circle cx="66" cy="66" r="5.8" fill="#F8FAFC" stroke="#111827" strokeWidth="1.2" />
-          <circle
-            cx="66"
-            cy="66"
-            r="3.1"
-            fill={eyeAnomaly === 'vermelho' ? '#DC2626' : eyeColor}
+        {/* Back Hair Layer */}
+        {hairStyle === 'ondulado' && (
+          <path
+            d="M 41 62 C 37 32 54 20 80 20 C 106 20 123 32 119 62 C 122 80 124 98 117 113 C 108 117 101 112 97 104 L 63 104 C 59 112 52 117 43 113 C 36 98 38 80 41 62 Z"
+            fill={hairColor}
+            stroke="#111827"
+            strokeWidth="1.6"
           />
-          <circle cx="66" cy="66" r="1.4" fill="#09090B" />
-          <circle cx="64.5" cy="64.5" r="1.1" fill="#FFFFFF" />
-          <circle cx="94" cy="66" r="5.8" fill="#F8FAFC" stroke="#111827" strokeWidth="1.2" />
-          <circle
-            cx="94"
-            cy="66"
-            r="3.1"
-            fill={eyeAnomaly === 'vermelho' ? '#DC2626' : eyeColor}
+        )}
+        {hairStyle === 'coque' && (
+          <g>
+            <circle cx="80" cy="24" r="14.5" fill={hairColor} stroke="#111827" strokeWidth="1.6" />
+            <path d="M 71 21 Q 80 15 89 21" stroke="#FFFFFF" strokeOpacity="0.22" strokeWidth="2" fill="none" strokeLinecap="round" />
+            <ellipse cx="80" cy="58" rx="34" ry="30" fill={hairColor} />
+          </g>
+        )}
+
+        {/* Clean Bust & Tailored Collar */}
+        <path
+          d="M 24 156 C 28 123 47 115 80 115 C 113 115 132 123 136 156 Z"
+          fill={shirtColor}
+          stroke="#111827"
+          strokeWidth="1.6"
+        />
+        <path d="M 65 115 L 80 135 L 95 115 Z" fill="#F8FAFC" opacity="0.92" />
+        <path d="M 65 115 L 74 134 L 65 137 L 57 120 Z" fill="#000000" opacity="0.18" />
+        <path d="M 95 115 L 86 134 L 95 137 L 103 120 Z" fill="#000000" opacity="0.18" />
+        <line x1="80" y1="135" x2="80" y2="154" stroke="#000000" strokeOpacity="0.22" strokeWidth="1.5" />
+
+        {/* Neck & Clean Chin Cast Shadow */}
+        <path
+          d="M 68 95 L 92 95 L 92 118 Q 80 124 68 118 Z"
+          fill={skinColor}
+          stroke="#111827"
+          strokeWidth="1.4"
+        />
+        <path d="M 69 98 Q 80 110 91 98 L 91 106 Q 80 113 69 106 Z" fill="#000000" opacity="0.15" />
+
+        {/* Ears */}
+        <path
+          d="M 48 64 C 41 64 40 77 48 79"
+          fill={skinColor}
+          stroke="#111827"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+        />
+        <path
+          d="M 112 64 C 119 64 120 77 112 79"
+          fill={skinColor}
+          stroke="#111827"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+        />
+        {accessory === 'brinco' && (
+          <g>
+            <circle cx="44.5" cy="82" r="3.4" fill="#FACC15" stroke="#78350F" strokeWidth="1.2" />
+            <circle cx="115.5" cy="82" r="3.4" fill="#FACC15" stroke="#78350F" strokeWidth="1.2" />
+          </g>
+        )}
+
+        {/* Sculpted Minimalist Head Silhouette */}
+        <path
+          d="M 48 64 C 48 39 61 30 80 30 C 99 30 112 39 112 64 C 112 85 99 103 80 105 C 61 103 48 85 48 64 Z"
+          fill={skinColor}
+          stroke="#111827"
+          strokeWidth="1.7"
+        />
+
+        {/* Subtle Cheek Warmth */}
+        <ellipse cx="59" cy="78" rx="6.5" ry="3.2" fill="#F43F5E" opacity="0.14" />
+        <ellipse cx="101" cy="78" rx="6.5" ry="3.2" fill="#F43F5E" opacity="0.14" />
+
+        {/* Front Hair Silhouettes */}
+        {hairStyle === 'curto' && (
+          <g>
+            <path
+              d="M 47 58 C 46 34 60 24 80 24 C 100 24 114 34 113 58 C 106 46 95 41 80 42 C 65 41 54 46 47 58 Z"
+              fill={hairColor}
+              stroke="#111827"
+              strokeWidth="1.5"
+              strokeLinejoin="round"
+            />
+            <path d="M 60 34 Q 80 28 98 34" stroke="#FFFFFF" strokeOpacity="0.22" strokeWidth="2.2" fill="none" strokeLinecap="round" />
+          </g>
+        )}
+        {hairStyle === 'franja' && (
+          <g>
+            <path
+              d="M 45 64 C 45 34 58 24 80 24 C 102 24 115 34 115 64 L 106 48 L 95 54 L 82 47 L 68 54 L 54 48 Z"
+              fill={hairColor}
+              stroke="#111827"
+              strokeWidth="1.5"
+              strokeLinejoin="round"
+            />
+            <path d="M 59 34 Q 80 28 101 34" stroke="#FFFFFF" strokeOpacity="0.2" strokeWidth="2.2" fill="none" strokeLinecap="round" />
+          </g>
+        )}
+        {hairStyle === 'ondulado' && (
+          <g>
+            <path
+              d="M 46 60 C 48 33 61 24 80 24 C 99 24 112 33 114 60 C 102 45 92 41 80 43 C 68 41 58 45 46 60 Z"
+              fill={hairColor}
+              stroke="#111827"
+              strokeWidth="1.5"
+              strokeLinejoin="round"
+            />
+            <path d="M 60 33 Q 80 27 99 33" stroke="#FFFFFF" strokeOpacity="0.22" strokeWidth="2.2" fill="none" strokeLinecap="round" />
+          </g>
+        )}
+        {hairStyle === 'coque' && (
+          <path
+            d="M 48 56 C 50 35 63 28 80 28 C 97 28 110 35 112 56 C 100 44 91 41 80 42 C 69 41 60 44 48 56 Z"
+            fill={hairColor}
+            stroke="#111827"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
           />
-          <circle cx="94" cy="66" r="1.4" fill="#09090B" />
-          <circle cx="92.5" cy="64.5" r="1.1" fill="#FFFFFF" />
-        </>
-      )}
+        )}
 
-      {/* Eyebrows */}
-      <path d="M 57 56 Q 66 52.5 74 56" stroke="#1F2937" strokeWidth="2.3" fill="none" strokeLinecap="round" />
-      <path d="M 86 56 Q 94 52.5 103 56" stroke="#1F2937" strokeWidth="2.3" fill="none" strokeLinecap="round" />
+        {/* Facial Hair (Beard sits cleanly under mouth) */}
+        {facialFeature === 'barba' && (
+          <path
+            d="M 50 76 C 52 98 64 107 80 108 C 96 107 108 98 110 76 C 102 89 93 93 80 94 C 67 93 58 89 50 76 Z"
+            fill={hairColor}
+            stroke="#111827"
+            strokeWidth="1.2"
+          />
+        )}
 
-      {/* Sculpted Nose + soft shadow */}
-      <path d="M 80 68 L 77 79 L 83 79" stroke="#78350F" strokeWidth="1.6" fill="none" strokeLinecap="round" opacity="0.7" />
-      <ellipse cx="80" cy="81" rx="4" ry="1.6" fill="rgba(0,0,0,0.12)" />
+        {/* Eyebrows */}
+        <path d="M 58 56.5 Q 66 53.5 74 56" stroke="#18181B" strokeWidth="2.2" fill="none" strokeLinecap="round" />
+        <path d="M 86 56 Q 94 53.5 102 56.5" stroke="#18181B" strokeWidth="2.2" fill="none" strokeLinecap="round" />
 
-      {/* Facial Features */}
-      {facialFeature === 'pinta' && <circle cx="99" cy="83" r="2.3" fill="#292524" />}
-      {facialFeature === 'cicatriz' && (
-        <g>
-          <path d="M 55 75 L 65 86" stroke="#991B1B" strokeWidth="2.1" strokeLinecap="round" />
-          <path d="M 58 77 L 60 75 M 61 81 L 63 79" stroke="#7F1D1D" strokeWidth="1" strokeLinecap="round" />
-        </g>
-      )}
-      {facialFeature === 'bigode' && (
-        <path d="M 65 86 Q 73 80 80 84 Q 87 80 95 86 Q 87 90 80 87 Q 73 90 65 86 Z" fill={hairColor} stroke="rgba(0,0,0,0.25)" strokeWidth="0.6" />
-      )}
-      {facialFeature === 'barba' && (
-        <path d="M 51 80 Q 54 108 80 110 Q 106 108 109 80 Q 98 95 80 96 Q 62 95 51 80 Z" fill={hairColor} opacity="0.92" />
-      )}
+        {/* Eyes & Doppelgänger Eye Anomalies */}
+        {eyeAnomaly === 'oco' ? (
+          <g>
+            <ellipse cx="66" cy="66" rx="6.8" ry="5.6" fill="#09090B" />
+            <ellipse cx="94" cy="66" rx="6.8" ry="5.6" fill="#09090B" />
+          </g>
+        ) : eyeAnomaly === 'desalinhado' ? (
+          <g>
+            <ellipse cx="65" cy="61.5" rx="6" ry="5.2" fill="#FFFFFF" stroke="#111827" strokeWidth="1.4" />
+            <circle cx="65.5" cy="61.5" r="2.9" fill={eyeColor} />
+            <circle cx="65.5" cy="61.5" r="1.3" fill="#09090B" />
+            <circle cx="64.3" cy="60.3" r="0.9" fill="#FFFFFF" />
+            <ellipse cx="95" cy="71.5" rx="6" ry="5.2" fill="#FFFFFF" stroke="#111827" strokeWidth="1.4" />
+            <circle cx="94.5" cy="71.5" r="2.9" fill={eyeColor} />
+            <circle cx="94.5" cy="71.5" r="1.3" fill="#09090B" />
+            <circle cx="93.3" cy="70.3" r="0.9" fill="#FFFFFF" />
+          </g>
+        ) : (
+          <g>
+            <ellipse cx="66" cy="66" rx="5.8" ry="4.9" fill="#FFFFFF" stroke="#111827" strokeWidth="1.4" />
+            <circle cx="66" cy="66" r="2.9" fill={eyeAnomaly === 'vermelho' ? '#DC2626' : eyeColor} />
+            <circle cx="66" cy="66" r="1.3" fill="#09090B" />
+            <circle cx="64.7" cy="64.8" r="0.9" fill="#FFFFFF" />
 
-      {/* Mouth */}
-      {mouthAnomaly === 'sem_boca' ? null : mouthAnomaly === 'sorriso_largo' ? (
-        <path d="M 56 87 Q 80 105 104 87 Q 80 96 56 87 Z" fill="#111827" stroke="#F8FAFC" strokeWidth="1" />
-      ) : (
-        <path d="M 70 90 Q 80 95 90 90" stroke="#7C2D12" strokeWidth="2.1" fill="none" strokeLinecap="round" />
-      )}
+            <ellipse cx="94" cy="66" rx="5.8" ry="4.9" fill="#FFFFFF" stroke="#111827" strokeWidth="1.4" />
+            <circle cx="94" cy="66" r="2.9" fill={eyeAnomaly === 'vermelho' ? '#DC2626' : eyeColor} />
+            <circle cx="94" cy="66" r="1.3" fill="#09090B" />
+            <circle cx="92.7" cy="64.8" r="0.9" fill="#FFFFFF" />
+          </g>
+        )}
 
-      {/* Accessories */}
-      {accessory === 'oculos' && (
-        <g stroke="#1E293B" strokeWidth="2.2" fill="rgba(224,242,254,0.2)">
-          <rect x="55" y="59" width="21" height="14" rx="4" />
-          <rect x="84" y="59" width="21" height="14" rx="4" />
-          <line x1="76" y1="66" x2="84" y2="66" />
-          <line x1="58" y1="62" x2="63" y2="62" stroke="rgba(255,255,255,0.6)" strokeWidth="1.2" />
-          <line x1="87" y1="62" x2="92" y2="62" stroke="rgba(255,255,255,0.6)" strokeWidth="1.2" />
-        </g>
-      )}
-      {accessory === 'chapeu' && (
-        <g>
-          <ellipse cx="80" cy="36" rx="44" ry="8" fill="#374151" stroke="#111827" strokeWidth="1" />
-          <path d="M 52 36 L 58 14 L 102 14 L 108 36 Z" fill="#1F2937" stroke="#111827" strokeWidth="1" />
-          <rect x="55" y="29" width="50" height="5" fill="#D97706" />
-          <line x1="60" y1="18" x2="96" y2="18" stroke="rgba(255,255,255,0.16)" strokeWidth="1.5" />
-        </g>
-      )}
-      {accessory === 'boina' && (
-        <g>
-          <path d="M 44 44 Q 54 16 92 22 Q 118 26 112 44 Q 80 34 44 44 Z" fill="#991B1B" stroke="#450A0A" strokeWidth="1" />
-          <path d="M 56 32 Q 78 24 100 30" stroke="rgba(255,255,255,0.22)" strokeWidth="2" fill="none" strokeLinecap="round" />
-        </g>
-      )}
+        {/* Minimalist Nose */}
+        <path d="M 80 68 L 78 78 Q 80 79.5 82.5 78" stroke="#111827" strokeOpacity="0.48" strokeWidth="1.6" fill="none" strokeLinecap="round" />
+
+        {/* Facial Marks & Mustache */}
+        {facialFeature === 'pinta' && <circle cx="98.5" cy="82.5" r="2.2" fill="#27272A" />}
+        {facialFeature === 'cicatriz' && (
+          <g stroke="#991B1B" strokeLinecap="round">
+            <path d="M 55 75 L 65 86" strokeWidth="2.1" />
+            <path d="M 58 77.5 L 60.5 75.5 M 61 81 L 63.5 79" strokeWidth="1.1" />
+          </g>
+        )}
+        {facialFeature === 'bigode' && (
+          <path
+            d="M 65 85.5 Q 73 80.5 80 84 Q 87 80.5 95 85.5 Q 87 89.5 80 86.8 Q 73 89.5 65 85.5 Z"
+            fill={hairColor}
+            stroke="#111827"
+            strokeWidth="0.9"
+          />
+        )}
+
+        {/* Mouth & Mouth Anomalies */}
+        {mouthAnomaly === 'sem_boca' ? null : mouthAnomaly === 'sorriso_largo' ? (
+          <path
+            d="M 57 87 Q 80 104 103 87 Q 80 95 57 87 Z"
+            fill="#111827"
+            stroke="#F8FAFC"
+            strokeWidth="1.1"
+            strokeLinejoin="round"
+          />
+        ) : (
+          <path
+            d="M 71 90 Q 80 94.5 89 90"
+            stroke="#451A03"
+            strokeOpacity="0.82"
+            strokeWidth="2.1"
+            fill="none"
+            strokeLinecap="round"
+          />
+        )}
+
+        {/* Stylized Accessories */}
+        {accessory === 'oculos' && (
+          <g stroke="#18181B" strokeWidth="2.1" fill="rgba(224,242,254,0.18)">
+            <rect x="55" y="59.5" width="21" height="13" rx="4.5" />
+            <rect x="84" y="59.5" width="21" height="13" rx="4.5" />
+            <line x1="76" y1="66" x2="84" y2="66" />
+            <line x1="58.5" y1="62.5" x2="62.5" y2="62.5" stroke="#FFFFFF" strokeOpacity="0.65" strokeWidth="1.2" strokeLinecap="round" />
+            <line x1="87.5" y1="62.5" x2="91.5" y2="62.5" stroke="#FFFFFF" strokeOpacity="0.65" strokeWidth="1.2" strokeLinecap="round" />
+          </g>
+        )}
+        {accessory === 'chapeu' && (
+          <g>
+            <ellipse cx="80" cy="36" rx="42" ry="7.2" fill="#334155" stroke="#0F172A" strokeWidth="1.4" />
+            <path d="M 54 36 L 59 15 L 101 15 L 106 36 Z" fill="#1E293B" stroke="#0F172A" strokeWidth="1.4" strokeLinejoin="round" />
+            <rect x="56" y="29" width="48" height="4.8" fill="#D97706" />
+          </g>
+        )}
+        {accessory === 'boina' && (
+          <g>
+            <path
+              d="M 45 43 C 52 19 88 18 112 31 C 116 34 115 41 109 43 C 88 35 64 36 45 43 Z"
+              fill="#991B1B"
+              stroke="#450A0A"
+              strokeWidth="1.4"
+              strokeLinejoin="round"
+            />
+            <path d="M 59 31 Q 79 24 98 30" stroke="#FFFFFF" strokeOpacity="0.22" strokeWidth="2" fill="none" strokeLinecap="round" />
+          </g>
+        )}
+      </g>
+
+      {/* Crisp Frame Border */}
+      <rect x="6" y="6" width="148" height="148" rx="8" fill="none" stroke="#47524A" strokeWidth="1.8" />
     </svg>
   );
 }

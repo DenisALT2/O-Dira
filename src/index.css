@@ -71,8 +71,8 @@ select,
   --cursor-y: 50vh;
   --cursor-glow-opacity: 0;
 
-  /* Contrast-safe Início module color (pure white on dark, slate on light) */
-  --odira-mod-base-color: #FFFFFF;
+  /* Contrast-safe Início module color (purple) */
+  --odira-mod-base-color: #A855F7;
 
   /* Scrollbar tokens */
   --scrollbar-thumb: color-mix(in srgb, var(--text-secondary) 36%, transparent);
@@ -81,7 +81,7 @@ select,
 }
 
 :root:not(.dark) {
-  --odira-mod-base-color: #1E293B;
+  --odira-mod-base-color: #9333EA;
 }
 
 /* Visual density scaling controlled from Settings */

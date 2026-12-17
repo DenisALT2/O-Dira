@@ -1,10 +1,13 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownAZ,
   ArrowLeft,
   ArrowRight,
   ArrowUpAZ,
+  BookOpen,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Columns3,
   Download,
   FileSpreadsheet,
@@ -14,6 +17,7 @@ import {
   Plus,
   Search,
   Sparkles,
+  Table2,
   Trash2,
   Upload,
   Wand2,
@@ -30,6 +34,7 @@ import {
   combineAffixesToWord,
   exportConlangToCsv,
   exportConlangToMarkdownTable,
+  paginateDictionaryEntries,
   parseCsvToConlangEntries,
   parseMarkdownTableToConlangEntries,
 } from '../../utils/literaryLogic';
@@ -81,6 +86,8 @@ export function ConlangDictionaryView({
   const [posFilter, setPosFilter] = useState('all');
   const [sortField, setSortField] = useState<SortField>('word');
   const [sortAsc, setSortAsc] = useState(true);
+  const [viewMode, setViewMode] = useState<'tabela' | 'paginas'>('tabela');
+  const [dictPage, setDictPage] = useState(1);
   const [affixDrawerOpen, setAffixDrawerOpen] = useState(false);
   const [columnsDrawerOpen, setColumnsDrawerOpen] = useState(false);
   const [renamingDict, setRenamingDict] = useState(false);
@@ -289,6 +296,30 @@ export function ConlangDictionaryView({
     });
   }, [active, query, posFilter, sortField, sortAsc]);
 
+  const paginated = useMemo(
+    () => paginateDictionaryEntries(filteredEntries, dictPage, 6),
+    [filteredEntries, dictPage]
+  );
+
+  useEffect(() => {
+    setDictPage(1);
+  }, [active?.id, query, posFilter]);
+
+  useEffect(() => {
+    if (viewMode !== 'paginas') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'ArrowLeft') {
+        setDictPage((p) => Math.max(1, p - 1));
+      } else if (e.key === 'ArrowRight') {
+        setDictPage((p) => Math.min(paginated.totalPages, p + 1));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [viewMode, paginated.totalPages]);
+
   const handleExportCsv = () => {
     if (!active) return;
     const csv = exportConlangToCsv(active);
@@ -417,6 +448,42 @@ export function ConlangDictionaryView({
 
         {active && (
           <div className="flex flex-wrap items-center gap-1.5">
+            {/* Alternador de modo: Tabela / Páginas */}
+            <div
+              role="tablist"
+              aria-label="Modo de exibição do dicionário"
+              className="flex items-center gap-0.5 p-0.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] shrink-0"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === 'tabela'}
+                onClick={() => setViewMode('tabela')}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-colors ${
+                  viewMode === 'tabela'
+                    ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                <Table2 className="w-3.5 h-3.5" />
+                <span>Tabela</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === 'paginas'}
+                onClick={() => setViewMode('paginas')}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-colors ${
+                  viewMode === 'paginas'
+                    ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Páginas</span>
+              </button>
+            </div>
+
             <div className="relative">
               <Search className="w-3.5 h-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-[var(--cg-ink-muted)]" />
               <input
@@ -575,9 +642,149 @@ export function ConlangDictionaryView({
         </div>
       ) : (
         <div className="flex-1 min-h-0 flex overflow-hidden relative">
-          {/* Spreadsheet Table */}
-          <div className="flex-1 overflow-auto">
-            <table className="w-full border-collapse text-xs">
+          {viewMode === 'paginas' ? (
+            <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-8 flex flex-col items-center">
+              <div className="w-full max-w-3xl flex-1 flex flex-col rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] shadow-sm overflow-hidden">
+                {/* Dictionary Page Header with Guide Words */}
+                <div className="px-6 py-3.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface-soft)]/70 flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--cg-ink-muted)]">
+                      {active.name}
+                    </div>
+                    {paginated.items.length > 0 && (
+                      <div className="text-sm font-editorial font-bold text-[var(--cg-ink)] truncate">
+                        {paginated.items[0]?.word || '—'}
+                        {paginated.items.length > 1
+                          ? ` — ${paginated.items[paginated.items.length - 1]?.word || '—'}`
+                          : ''}
+                      </div>
+                    )}
+                  </div>
+                  <div className="text-[11px] font-mono tabular-nums text-[var(--cg-ink-muted)] shrink-0">
+                    Página {paginated.page} de {paginated.totalPages}
+                  </div>
+                </div>
+
+                {/* Dictionary Entries List */}
+                <div className="flex-1 p-6 sm:p-8 divide-y divide-[var(--cg-border)]/70">
+                  {paginated.items.length === 0 ? (
+                    <div className="py-16 text-center space-y-3">
+                      <BookOpen className="w-8 h-8 mx-auto text-[var(--cg-ink-muted)] opacity-40" />
+                      <p className="text-xs text-[var(--cg-ink-muted)]">
+                        Nenhuma palavra encontrada para exibir nesta página.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => handleAddEntry()}
+                        className="px-3 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white text-xs font-medium"
+                      >
+                        + Adicionar palavra
+                      </button>
+                    </div>
+                  ) : (
+                    paginated.items.map((entry, idx) => {
+                      const entryNumber = paginated.startIndex + idx + 1;
+                      const customEntries = (active.customColumns || [])
+                        .map((col) => ({
+                          id: col.id,
+                          label: col.label,
+                          value: entry.customValues?.[col.id] || '',
+                        }))
+                        .filter((c) => c.value.trim().length > 0);
+                      return (
+                        <article key={entry.id} className="py-4 first:pt-0 last:pb-0 space-y-1.5">
+                          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                            <h3 className="font-editorial text-xl font-bold text-[var(--cg-ink)] tracking-tight">
+                              {entry.word || '(Sem termo)'}
+                            </h3>
+                            {entry.ipa && (
+                              <span className="font-mono text-xs text-[var(--cg-accent-text)]">
+                                {entry.ipa.startsWith('/') ? entry.ipa : `/${entry.ipa}/`}
+                              </span>
+                            )}
+                            {entry.pos && (
+                              <span className="text-xs italic text-[var(--cg-ink-muted)]">
+                                {entry.pos.toLowerCase()}.
+                              </span>
+                            )}
+                            {entry.root && (
+                              <span className="text-[11px] text-[var(--cg-ink-muted)]">
+                                [raiz: <span className="font-mono">{entry.root}</span>]
+                              </span>
+                            )}
+                            <span className="ml-auto text-[10px] font-mono tabular-nums text-[var(--cg-ink-muted)]/60">
+                              #{entryNumber}
+                            </span>
+                          </div>
+
+                          <p className="text-sm text-[var(--cg-ink)] leading-relaxed">
+                            {entry.translation || (
+                              <span className="italic text-[var(--cg-ink-muted)]">Sem tradução registrada.</span>
+                            )}
+                          </p>
+
+                          {entry.example && (
+                            <p className="text-xs italic text-[var(--cg-ink-muted)] pl-3 border-l-2 border-[var(--cg-accent)]/40">
+                              “{entry.example}”
+                            </p>
+                          )}
+
+                          {entry.notes && (
+                            <p className="text-xs text-[var(--cg-ink-muted)] leading-relaxed">
+                              <span className="font-semibold not-italic">Nota:</span> {entry.notes}
+                            </p>
+                          )}
+
+                          {customEntries.length > 0 && (
+                            <div className="pt-1 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[var(--cg-ink-muted)]">
+                              {customEntries.map((cf) => (
+                                <span key={cf.id}>
+                                  <strong className="font-medium text-[var(--cg-ink)]">{cf.label}:</strong>{' '}
+                                  {cf.value}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </article>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Page-Turning Footer */}
+                <div className="px-6 py-3 border-t border-[var(--cg-border)] bg-[var(--cg-surface-soft)]/50 flex items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    disabled={paginated.page <= 1}
+                    onClick={() => setDictPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] text-xs font-medium text-[var(--cg-ink)] hover:border-[var(--cg-accent)] disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <span>Anterior</span>
+                  </button>
+
+                  <span className="text-xs font-mono tabular-nums text-[var(--cg-ink-muted)]">
+                    {filteredEntries.length === 0
+                      ? '0 verbetes'
+                      : `${paginated.startIndex + 1}–${paginated.endIndex} de ${filteredEntries.length} verbetes`}
+                  </span>
+
+                  <button
+                    type="button"
+                    disabled={paginated.page >= paginated.totalPages}
+                    onClick={() => setDictPage((p) => Math.min(paginated.totalPages, p + 1))}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] text-xs font-medium text-[var(--cg-ink)] hover:border-[var(--cg-accent)] disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                  >
+                    <span>Próxima</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            /* Spreadsheet Table */
+            <div className="flex-1 overflow-auto">
+              <table className="w-full border-collapse text-xs">
               <thead className="sticky top-0 z-10 bg-[var(--cg-surface)] border-b border-[var(--cg-border)] text-[11px] text-[var(--cg-ink-muted)]">
                 <tr>
                   {isBuiltinVisible('word') && (
@@ -863,6 +1070,7 @@ export function ConlangDictionaryView({
               </tbody>
             </table>
           </div>
+          )}
 
           {/* Slide-over Columns Customizer Drawer */}
           {columnsDrawerOpen && (

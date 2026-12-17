@@ -6,7 +6,6 @@ import {
   Box,
   Calendar,
   Camera,
-  Check,
   CheckSquare,
   ChevronDown,
   CircleDot,
@@ -31,9 +30,7 @@ import {
   Heart,
   Home,
   Image as ImageIcon,
-  Layers,
   MessageCircle,
-  Move,
   Music,
   PanelLeftClose,
   PanelLeftOpen,
@@ -44,10 +41,9 @@ import {
   Settings,
   SlidersHorizontal,
   Sparkles,
+  StickyNote,
   Trash2,
   User,
-  Volume2,
-  VolumeX,
   X,
   Zap,
 } from 'lucide-react';
@@ -101,6 +97,8 @@ interface SidebarProps {
   onDuplicateUniverse?: (id: string) => void;
   onDeleteUniverse?: (id: string) => void;
   onSelectArtModule: (modId: ArtModuleId) => void;
+  openModules?: ArtModuleId[];
+  onCloseOpenModule?: (modId: ArtModuleId) => void;
   onToggleSpaceModule: (modId: ArtModuleId) => void;
   onNavigate: (section: ActiveSection) => void;
   onOpenSearch: () => void;
@@ -152,7 +150,8 @@ const VISUAL_NAV: Array<{ id: VisualSubTool; label: string; icon: typeof Home }>
 const LITERARY_NAV: Array<{ id: LiterarySubTool; label: string; icon: typeof BookOpen }> = [
   { id: 'inicio', label: 'Início', icon: Home },
   { id: 'biblioteca', label: 'Biblioteca', icon: Book },
-  { id: 'documentos', label: 'Documentos & Livros', icon: FileText },
+  { id: 'documentos', label: 'Documentos', icon: FileText },
+  { id: 'notas_rapidas', label: 'Notas Rápidas', icon: StickyNote },
   { id: 'mapa_mental', label: 'Mapa Mental', icon: GitBranch },
   { id: 'worldbuilding', label: 'WorldBuilding', icon: Globe },
 ];
@@ -215,6 +214,8 @@ export function Sidebar({
   onDuplicateUniverse,
   onDeleteUniverse,
   onSelectArtModule,
+  openModules = [],
+  onCloseOpenModule,
   onToggleSpaceModule,
   onNavigate,
   onOpenSearch,
@@ -250,11 +251,8 @@ export function Sidebar({
   const { openMenu } = useContextMenu();
   const customization = useCustomization();
   const [universeMenuOpen, setUniverseMenuOpen] = useState(false);
-  const [modulePickerOpen, setModulePickerOpen] = useState(false);
   const [dragUnivId, setDragUnivId] = useState<string | null>(null);
   const [dropUnivId, setDropUnivId] = useState<string | null>(null);
-  const [dragModId, setDragModId] = useState<ArtModuleId | null>(null);
-  const [dropModId, setDropModId] = useState<ArtModuleId | null>(null);
 
   const isRightSide = settings.chrome.sidebarPosition === 'right';
   const sidebarWidth = Math.max(220, Math.min(340, settings.chrome.sidebarWidth || 256));
@@ -338,33 +336,6 @@ export function Sidebar({
     openMenu(e, entries, u.name);
   };
 
-  const openModuleContextMenu = (e: React.MouseEvent, modId: ArtModuleId, defaultLabel: string) => {
-    if (e.shiftKey) return;
-    const entries: ContextMenuEntry[] = [
-      {
-        id: `ctx_mod_custom_${modId}`,
-        label: 'Aparência & Temas',
-        icon: <Sparkles className="w-3.5 h-3.5" />,
-        onSelect: () => onOpenSettings(),
-      },
-    ];
-
-    if (enabledModules.length > 1) {
-      entries.push(
-        { type: 'divider', id: `ctx_mod_div_${modId}` },
-        {
-          id: `ctx_mod_del_${modId}`,
-          label: 'Remover módulo do espaço',
-          icon: <Trash2 className="w-3.5 h-3.5" />,
-          danger: true,
-          onSelect: () => onToggleSpaceModule(modId),
-        }
-      );
-    }
-
-    openMenu(e, entries, defaultLabel);
-  };
-
   const openShortcutContextMenu = (
     e: React.MouseEvent,
     opts: {
@@ -446,261 +417,199 @@ export function Sidebar({
         isRightSide ? 'border-l' : 'border-r'
       } border-[var(--border-subtle)] select-none`}
     >
-      {/* Topo: Marca + Seletor de Espaço */}
-      <div className="px-3.5 pt-3.5 pb-2.5 border-b border-[var(--border-subtle)] space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <AccessibleTooltip content={homeShortcutTooltip} side="right">
-            <button
-              type="button"
-              onClick={() => {
-                onGoHome();
-                onCloseMobile();
-              }}
-              onContextMenu={(e) =>
-                openShortcutContextMenu(e, {
-                  customId: 'sb:brand',
-                  defaultLabel: settings.identity.brandName || 'O-Dirã',
-                  defaultIcon: settings.identity.brandIcon || 'compass',
-                })
-              }
-              aria-label={`${settings.identity.brandName || 'O-Dirã'} — ${homeShortcutTooltip}`}
-              data-custom-id="sb:brand"
-              data-custom-label={settings.identity.brandName || 'O-Dirã'}
-              data-custom-icon={settings.identity.brandIcon || 'compass'}
-              style={
-                customization?.getElementMeta('sb:brand', {
-                  label: settings.identity.brandName || 'O-Dirã',
-                  icon: settings.identity.brandIcon || 'compass',
-                }).style
-              }
-              className="flex items-center gap-2 min-w-0 text-left cursor-pointer group"
+      {/* Topo: Busca rápida ao lado do botão de recolher a sidebar */}
+      <div className="px-3 pt-3 pb-2.5 border-b border-[var(--border-subtle)] space-y-2.5">
+        <div className="flex items-center gap-1.5">
+          {activeUniverse ? (
+            <AccessibleTooltip
+              content="Abrir busca global de notas, arquivos e comandos"
+              shortcut={settings.interaction.enableKeyboardShortcuts ? 'Ctrl K' : undefined}
+              side="right"
             >
-              <DynamicIcon
-                name={settings.identity.brandIcon || 'compass'}
-                className="w-[18px] h-[18px] shrink-0 odira-brand-icon-anim"
-              />
-              <div className="min-w-0 cg-legend">
-                <div className="font-editorial text-base font-semibold tracking-tight text-[var(--text-primary)] truncate leading-tight">
-                  {customization?.getElementMeta('sb:brand', {
-                    label: settings.identity.brandName || 'O-Dirã',
-                  }).label ||
-                    settings.identity.brandName ||
-                    'O-Dirã'}
-                </div>
-              </div>
-            </button>
-          </AccessibleTooltip>
-          <div className="flex items-center gap-1 shrink-0">
-            {onToggleCollapse && (
-              <AccessibleTooltip content="Recolher barra lateral" shortcut="Ctrl+\" side="right">
-                <button
-                  type="button"
-                  onClick={onToggleCollapse}
-                  aria-label="Recolher barra lateral"
-                  className="hidden md:inline-flex items-center justify-center w-7 h-7 text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] rounded-lg active:scale-[0.97] transition-all cursor-pointer"
-                >
-                  <PanelLeftClose className="w-4 h-4" />
-                </button>
-              </AccessibleTooltip>
-            )}
-            <AccessibleTooltip content="Fechar menu lateral" side="left">
               <button
                 type="button"
-                onClick={onCloseMobile}
-                aria-label="Fechar menu lateral"
-                className="md:hidden min-w-[40px] min-h-[40px] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] rounded-lg shrink-0"
+                onClick={() => {
+                  onOpenSearch();
+                  onCloseMobile();
+                }}
+                data-custom-id="sb:search"
+                data-custom-label="Buscar"
+                data-custom-icon="search"
+                className="flex-1 min-w-0 h-[34px] flex items-center justify-between gap-2 px-2.5 text-xs text-[var(--text-secondary)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-lg hover:text-[var(--text-primary)] hover:border-[var(--accent-primary)]/50 transition-colors cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <Search className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Buscar</span>
+                </span>
+                {settings.interaction.enableKeyboardShortcuts && (
+                  <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] shrink-0">
+                    Ctrl K
+                  </kbd>
+                )}
               </button>
             </AccessibleTooltip>
-          </div>
+          ) : (
+            <div className="flex-1" />
+          )}
+
+          {onToggleCollapse && (
+            <AccessibleTooltip content="Recolher barra lateral" shortcut="Ctrl+\" side="right">
+              <button
+                type="button"
+                onClick={onToggleCollapse}
+                aria-label="Recolher barra lateral"
+                className="hidden md:inline-flex items-center justify-center w-[34px] h-[34px] shrink-0 text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] rounded-lg active:scale-[0.97] transition-all cursor-pointer"
+              >
+                <PanelLeftClose className="w-4 h-4" />
+              </button>
+            </AccessibleTooltip>
+          )}
+          <AccessibleTooltip content="Fechar menu lateral" side="left">
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              aria-label="Fechar menu lateral"
+              className="md:hidden min-w-[36px] min-h-[36px] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] rounded-lg shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
         </div>
 
+        {/* Chat Global + Seletor de Espaço (no lugar onde ficava a search bar) */}
         <div className="flex items-center gap-1.5">
-          {/* Botão de Chat Global (somente ícone; texto apenas no ARIA) à esquerda do seletor / Criar espaço */}
-          {settings.modules.chat !== false && (() => {
-            const chatMeta = customization?.getElementMeta('sb:chat', {
-              label: 'Chat Global',
-              icon: 'message-circle',
-            });
-            if (chatMeta?.hidden) return null;
-            const chatLabel = chatMeta?.label || 'Chat Global';
-            return (
-              <AccessibleTooltip
-                title={chatLabel}
-                content="Conversar em tempo real, compartilhar obras e convidar para jogos"
-                side={isRightSide ? 'left' : 'right'}
+          {settings.modules.chat !== false && (
+            <AccessibleTooltip
+              title="Chat Global"
+              content="Conversar em tempo real, compartilhar obras e convidar para jogos"
+              side={isRightSide ? 'left' : 'right'}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigate('chat');
+                  onCloseMobile();
+                }}
+                aria-current={isChatOpen ? 'page' : undefined}
+                aria-label="Chat Global"
+                data-custom-id="sb:chat"
+                data-custom-label="Chat Global"
+                data-custom-icon="message-circle"
+                className={`w-[34px] h-[34px] shrink-0 flex items-center justify-center rounded-lg border transition-colors cursor-pointer active:scale-[0.97] ${
+                  isChatOpen
+                    ? 'bg-[var(--cg-accent-soft)] border-[var(--accent-primary)]/50 text-[var(--cg-accent-text)] shadow-xs'
+                    : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-primary)]/60 hover:bg-[var(--hover-tint)] shadow-[var(--surface-top-highlight)]'
+                }`}
               >
-                <button
-                  type="button"
-                  onClick={() => {
-                    onNavigate('chat');
-                    onCloseMobile();
-                  }}
-                  onContextMenu={(e) =>
-                    openShortcutContextMenu(e, {
-                      customId: 'sb:chat',
-                      defaultLabel: 'Chat Global',
-                      defaultIcon: 'message-circle',
-                    })
-                  }
-                  aria-current={isChatOpen ? 'page' : undefined}
-                  aria-label={chatLabel}
-                  data-custom-id="sb:chat"
-                  data-custom-label="Chat Global"
-                  data-custom-icon="message-circle"
-                  style={chatMeta?.style}
-                  className={`w-[34px] h-[34px] shrink-0 flex items-center justify-center rounded-lg border transition-colors cursor-pointer active:scale-[0.97] ${
-                    isChatOpen
-                      ? 'bg-[var(--cg-accent-soft)] border-[var(--accent-primary)]/50 text-[var(--cg-accent-text)] shadow-xs'
-                      : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-primary)]/60 hover:bg-[var(--hover-tint)] shadow-[var(--surface-top-highlight)]'
-                  }`}
-                >
-                  {chatMeta?.override?.icon ? (
-                    <DynamicIcon
-                      name={chatMeta.override.icon}
-                      className="w-4 h-4 shrink-0"
-                    />
-                  ) : (
-                    <MessageCircle className="w-4 h-4 shrink-0" />
-                  )}
-                </button>
-              </AccessibleTooltip>
-            );
-          })()}
+                <MessageCircle className="w-4 h-4 shrink-0" />
+              </button>
+            </AccessibleTooltip>
+          )}
 
           <div className="relative flex-1 min-w-0">
             {activeUniverse ? (
               <>
-                {(() => {
-                  const activeUnivMeta = customization?.getElementMeta(
-                    `sb_univ:${activeUniverse.id}`,
-                    {
-                      label: activeUniverse.name,
-                      icon: activeSpaceIcon,
-                    }
-                  );
-                  return (
-                    <AccessibleTooltip
-                      title={activeUnivMeta?.label || activeUniverse.name}
-                      content="Trocar de espaço ou criar um novo espaço"
-                      side={isRightSide ? 'left' : 'right'}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setUniverseMenuOpen((v) => !v);
-                          setModulePickerOpen(false);
-                        }}
-                        onContextMenu={(e) =>
-                          openUniverseContextMenu(e, activeUniverse, activeSpaceIcon)
-                        }
-                        aria-label={`Espaço ativo: ${activeUnivMeta?.label || activeUniverse.name}. Clique para trocar ou criar espaço`}
-                        data-custom-id={`sb_univ:${activeUniverse.id}`}
-                        data-custom-label={activeUniverse.name}
-                        data-custom-icon={activeSpaceIcon}
-                        style={activeUnivMeta?.style}
-                        aria-expanded={universeMenuOpen}
-                        className="w-full h-[34px] flex items-center justify-between gap-2 px-2.5 text-xs font-medium rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] shadow-[var(--surface-top-highlight)] hover:border-[var(--accent-primary)]/60 transition-colors cursor-pointer"
-                      >
-                        <span className="flex items-center gap-1.5 min-w-0">
-                          <DynamicIcon
-                            name={activeUnivMeta?.override?.icon || activeSpaceIcon}
-                            className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0"
-                          />
-                          <span className="truncate">
-                            {activeUnivMeta?.label || activeUniverse.name}
-                          </span>
-                        </span>
-                        <ChevronDown className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
-                      </button>
-                    </AccessibleTooltip>
-                  );
-                })()}
-
-              {universeMenuOpen && (
-                <div className="absolute left-0 right-0 mt-1 z-30 bg-[var(--bg-surface-elevated)]/95 backdrop-blur-md border border-[var(--border-subtle)] rounded-xl shadow-[var(--shadow-elevated)] py-1 odira-popover-enter">
-                  {universes.map((u) => {
-                    const mods = getUniverseModules(u);
-                    const uIcon = u.autoIcon || resolveAutoSpaceIcon(mods);
-                    const uMeta = customization?.getElementMeta(`sb_univ:${u.id}`, {
-                      label: u.name,
-                      icon: uIcon,
-                    });
-                    return (
-                      <button
-                        key={u.id}
-                        type="button"
-                        draggable={Boolean(onReorderUniverses)}
-                        onDragStart={(e) => handleUnivDragStart(e, u.id)}
-                        onDragOver={(e) => {
-                          e.preventDefault();
-                          if (dropUnivId !== u.id) setDropUnivId(u.id);
-                        }}
-                        onDragLeave={() => {
-                          if (dropUnivId === u.id) setDropUnivId(null);
-                        }}
-                        onDrop={(e) => {
-                          e.preventDefault();
-                          const src = dragUnivId || e.dataTransfer.getData('text/plain');
-                          if (src && src !== u.id) onReorderUniverses?.(src, u.id);
-                          setDragUnivId(null);
-                          setDropUnivId(null);
-                        }}
-                        onDragEnd={() => {
-                          setDragUnivId(null);
-                          setDropUnivId(null);
-                        }}
-                        onClick={() => {
-                          onSwitchUniverse(u.id);
-                          setUniverseMenuOpen(false);
-                          onCloseMobile();
-                        }}
-                        onContextMenu={(e) => openUniverseContextMenu(e, u, uIcon)}
-                        data-custom-id={`sb_univ:${u.id}`}
-                        data-custom-label={u.name}
-                        data-custom-icon={uIcon}
-                        style={uMeta?.style}
-                        className={`w-full flex items-center gap-2 text-left px-3 py-1.5 text-xs transition-colors border-t-2 ${
-                          dropUnivId === u.id && dragUnivId !== u.id
-                            ? 'border-[var(--cg-accent)]'
-                            : 'border-transparent'
-                        } ${
-                          u.id === activeUniverse.id
-                            ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
-                            : 'text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
-                        }`}
-                      >
-                        <DynamicIcon
-                          name={uMeta?.override?.icon || uIcon}
-                          className="w-3.5 h-3.5 opacity-80 shrink-0"
-                        />
-                        <span className="truncate flex-1">{uMeta?.label || u.name}</span>
-                        {onReorderUniverses && universes.length > 1 && (
-                          <GripVertical className="w-3 h-3 opacity-35 shrink-0" />
-                        )}
-                      </button>
-                    );
-                  })}
-                  <div className="my-1 border-t border-[var(--border-subtle)]" />
+                <AccessibleTooltip
+                  title={activeUniverse.name}
+                  content="Trocar de espaço ou criar um novo espaço"
+                  side={isRightSide ? 'left' : 'right'}
+                >
                   <button
                     type="button"
-                    onClick={() => {
-                      setUniverseMenuOpen(false);
-                      onOpenNewUniverse();
-                    }}
-                    className="w-full flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[var(--cg-accent-text)] hover:bg-[var(--hover-tint)] cursor-pointer"
+                    onClick={() => setUniverseMenuOpen((v) => !v)}
+                    onContextMenu={(e) =>
+                      openUniverseContextMenu(e, activeUniverse, activeSpaceIcon)
+                    }
+                    aria-label={`Espaço ativo: ${activeUniverse.name}. Clique para trocar ou criar espaço`}
+                    aria-expanded={universeMenuOpen}
+                    className="w-full h-[34px] flex items-center justify-between gap-2 px-2.5 text-xs font-medium rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] shadow-[var(--surface-top-highlight)] hover:border-[var(--accent-primary)]/60 transition-colors cursor-pointer"
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    Novo espaço
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <DynamicIcon
+                        name={activeSpaceIcon}
+                        className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0"
+                      />
+                      <span className="truncate">{activeUniverse.name}</span>
+                    </span>
+                    <ChevronDown className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
                   </button>
-                </div>
-              )}
-            </>
+                </AccessibleTooltip>
+
+                {universeMenuOpen && (
+                  <div className="absolute left-0 right-0 mt-1 z-30 bg-[var(--bg-surface-elevated)]/95 backdrop-blur-md border border-[var(--border-subtle)] rounded-xl shadow-[var(--shadow-elevated)] py-1 odira-popover-enter">
+                    {universes.map((u) => {
+                      const mods = getUniverseModules(u);
+                      const uIcon = u.autoIcon || resolveAutoSpaceIcon(mods);
+                      return (
+                        <button
+                          key={u.id}
+                          type="button"
+                          draggable={Boolean(onReorderUniverses)}
+                          onDragStart={(e) => handleUnivDragStart(e, u.id)}
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            if (dropUnivId !== u.id) setDropUnivId(u.id);
+                          }}
+                          onDragLeave={() => {
+                            if (dropUnivId === u.id) setDropUnivId(null);
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            const src = dragUnivId || e.dataTransfer.getData('text/plain');
+                            if (src && src !== u.id) onReorderUniverses?.(src, u.id);
+                            setDragUnivId(null);
+                            setDropUnivId(null);
+                          }}
+                          onDragEnd={() => {
+                            setDragUnivId(null);
+                            setDropUnivId(null);
+                          }}
+                          onClick={() => {
+                            onSwitchUniverse(u.id);
+                            setUniverseMenuOpen(false);
+                            onCloseMobile();
+                          }}
+                          onContextMenu={(e) => openUniverseContextMenu(e, u, uIcon)}
+                          className={`w-full flex items-center gap-2 text-left px-3 py-1.5 text-xs transition-colors border-t-2 ${
+                            dropUnivId === u.id && dragUnivId !== u.id
+                              ? 'border-[var(--cg-accent)]'
+                              : 'border-transparent'
+                          } ${
+                            u.id === activeUniverse.id
+                              ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                              : 'text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
+                          }`}
+                        >
+                          <DynamicIcon
+                            name={uIcon}
+                            className="w-3.5 h-3.5 opacity-80 shrink-0"
+                          />
+                          <span className="truncate flex-1">{u.name}</span>
+                          {onReorderUniverses && universes.length > 1 && (
+                            <GripVertical className="w-3 h-3 opacity-35 shrink-0" />
+                          )}
+                        </button>
+                      );
+                    })}
+                    <div className="my-1 border-t border-[var(--border-subtle)]" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUniverseMenuOpen(false);
+                        onOpenNewUniverse();
+                      }}
+                      className="w-full flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[var(--cg-accent-text)] hover:bg-[var(--hover-tint)] cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Novo espaço
+                    </button>
+                  </div>
+                )}
+              </>
             ) : (
               <AccessibleTooltip
                 title="Criar espaço"
-                content="Crie seu primeiro espaço combinando os módulos das artes que desejar"
+                content="Crie seu primeiro espaço de trabalho"
                 side={isRightSide ? 'left' : 'right'}
               >
                 <button
@@ -721,243 +630,56 @@ export function Sidebar({
         </div>
       </div>
 
-      {/* Busca rápida quando houver espaço */}
-      {activeUniverse && settings.chrome.showSearchButton && (() => {
-        const searchMeta = customization?.getElementMeta('sb:search', {
-          label: 'Buscar',
-          icon: 'search',
-        });
-        if (searchMeta?.hidden) return null;
-        return (
-          <div className="px-3 pt-2.5 pb-1">
-            <AccessibleTooltip
-              content="Abrir busca global de notas, arquivos e comandos"
-              shortcut={settings.interaction.enableKeyboardShortcuts ? 'Ctrl K' : undefined}
-              side="right"
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenSearch();
-                  onCloseMobile();
-                }}
-                onContextMenu={(e) =>
-                  openShortcutContextMenu(e, {
-                    customId: 'sb:search',
-                    defaultLabel: 'Buscar',
-                    defaultIcon: 'search',
-                  })
-                }
-                data-custom-id="sb:search"
-                data-custom-label="Buscar"
-                data-custom-icon="search"
-                style={searchMeta?.style}
-                className="w-full h-[34px] flex items-center justify-between gap-2 px-2.5 text-xs text-[var(--text-secondary)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-lg hover:text-[var(--text-primary)] hover:border-[var(--accent-primary)]/50 transition-colors cursor-pointer"
-              >
-                <span className="flex items-center gap-1.5">
-                  <Search className="w-3.5 h-3.5" />
-                  <span>{searchMeta?.label || 'Buscar'}</span>
-                </span>
-                {settings.interaction.enableKeyboardShortcuts && (
-                  <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
-                    Ctrl K
-                  </kbd>
-                )}
-              </button>
-            </AccessibleTooltip>
-          </div>
-        );
-      })()}
-
-      {/* Conteúdo rolável: Módulos do Espaço + Ferramentas + Chat Global */}
-      <div className="flex-1 overflow-y-auto px-2.5 py-2 space-y-4 odira-scroll">
+      {/* Conteúdo rolável: Acesso ao Início + Modos do módulo ativo */}
+      <div className="flex-1 overflow-y-auto px-2.5 py-2.5 space-y-3 odira-scroll">
         {activeUniverse && (
           <>
-            {/* Módulos das Artes habilitados no Espaço */}
-            <div className="space-y-1.5 relative">
-              <div className="flex items-center justify-between px-1.5">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]/85">
-                  Módulos do Espaço
-                </span>
-                <AccessibleTooltip
-                  title="Gerenciar módulos"
-                  content="Adicionar ou ocultar módulos das artes neste espaço"
-                  side={isRightSide ? 'left' : 'right'}
+            {/* Atalho limpo para o Início (central de módulos) */}
+            {(() => {
+              const baseColor = getModuleAccentCss('base');
+              const isInicioActive =
+                !isChatOpen && !isSettingsOpen && !showingBase && activeArtModule === 'base';
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onGoHome();
+                    onCloseMobile();
+                  }}
+                  aria-current={isInicioActive ? 'page' : undefined}
+                  style={
+                    isInicioActive
+                      ? {
+                          backgroundColor: `color-mix(in srgb, ${baseColor} 14%, transparent)`,
+                          borderColor: `color-mix(in srgb, ${baseColor} 45%, transparent)`,
+                        }
+                      : undefined
+                  }
+                  className={`relative w-full flex items-center gap-2.5 px-3 py-2 min-h-[38px] text-[13px] rounded-xl border transition-colors cursor-pointer ${
+                    isInicioActive
+                      ? 'text-[var(--text-primary)] font-semibold'
+                      : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
+                  }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => setModulePickerOpen((v) => !v)}
-                    aria-expanded={modulePickerOpen}
-                    aria-label="Adicionar ou remover módulos deste espaço"
-                    className="text-[11px] font-medium text-[var(--cg-accent-text)] hover:underline whitespace-nowrap cursor-pointer"
-                  >
-                    + Módulos
-                  </button>
-                </AccessibleTooltip>
-              </div>
+                  {isInicioActive && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-r-full"
+                      style={{ backgroundColor: baseColor }}
+                    />
+                  )}
+                  <Home
+                    className="w-4 h-4 shrink-0"
+                    strokeWidth={isInicioActive ? 2 : 1.75}
+                    style={{ color: baseColor }}
+                  />
+                  <span className="truncate">Início</span>
+                </button>
+              );
+            })()}
 
-              {modulePickerOpen && (
-                <div className="p-2 rounded-xl bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] shadow-[var(--shadow-elevated)] space-y-1.5 odira-popover-enter">
-                  {ART_MODULES.map((mod) => {
-                    const checked = enabledModules.includes(mod.id);
-                    const Icon = mod.icon;
-                    const modColor = getModuleAccentCss(mod.id);
-                    const isBaseWhite = mod.id === 'base';
-                    return (
-                      <button
-                        key={mod.id}
-                        type="button"
-                        role="checkbox"
-                        aria-checked={checked}
-                        data-mod={mod.id}
-                        data-selected={checked ? 'true' : 'false'}
-                        style={{ ['--mod-color' as string]: modColor } as CSSProperties}
-                        onClick={() => onToggleSpaceModule(mod.id)}
-                        className={`odira-mod-card odira-mod-card-nav w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg border text-xs text-left text-[var(--text-primary)] cursor-pointer ${
-                          checked ? '' : 'border-transparent hover:border-[var(--border-subtle)]'
-                        }`}
-                      >
-                        <Icon
-                          className="w-4 h-4 shrink-0 odira-mod-icon relative z-10"
-                          strokeWidth={1.7}
-                          style={{ color: modColor }}
-                        />
-                        <span className="flex-1 truncate font-medium relative z-10">{mod.label}</span>
-                        <span
-                          aria-hidden="true"
-                          style={
-                            checked
-                              ? {
-                                  backgroundColor: modColor,
-                                  borderColor: modColor,
-                                  color: isBaseWhite ? 'var(--cg-bg)' : '#FFFFFF',
-                                }
-                              : undefined
-                          }
-                          className={`relative z-10 w-6 h-6 rounded-lg border-2 flex items-center justify-center shrink-0 transition-all ${
-                            checked
-                              ? 'shadow-xs'
-                              : 'border-[var(--text-secondary)]/45 bg-[var(--bg-surface)]/85 text-transparent'
-                          }`}
-                        >
-                          <Check className="w-3.5 h-3.5" strokeWidth={2.75} />
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              <div className="space-y-0.5">
-                {enabledModules.map((modId) => {
-                  const meta = getArtModuleMeta(modId);
-                  const modColor = getModuleAccentCss(modId);
-                  const customMeta = customization?.getElementMeta(`sb_mod:${modId}`, {
-                    label: meta.label,
-                    icon: 'sparkles',
-                    description: meta.description,
-                  });
-                  if (customMeta?.hidden) return null;
-                  const Icon = meta.icon;
-                  const active = !isChatOpen && !isSettingsOpen && !showingBase && activeArtModule === modId;
-                  return (
-                    <AccessibleTooltip
-                      key={modId}
-                      title={customMeta?.label || meta.label}
-                      content={meta.description}
-                      side="right"
-                    >
-                      <button
-                        type="button"
-                        draggable
-                        onDragStart={(e) => {
-                          setDragModId(modId);
-                          e.dataTransfer.setData('text/plain', modId);
-                          e.dataTransfer.effectAllowed = 'move';
-                        }}
-                        onDragOver={(e) => {
-                          e.preventDefault();
-                          if (dropModId !== modId) setDropModId(modId);
-                        }}
-                        onDragLeave={() => {
-                          if (dropModId === modId) setDropModId(null);
-                        }}
-                        onDrop={(e) => {
-                          e.preventDefault();
-                          const src = (dragModId || e.dataTransfer.getData('text/plain')) as ArtModuleId;
-                          if (src && src !== modId) {
-                            customization?.reorderGroup('sidebar_modules', rawEnabledModules, src, modId);
-                          }
-                          setDragModId(null);
-                          setDropModId(null);
-                        }}
-                        onDragEnd={() => {
-                          setDragModId(null);
-                          setDropModId(null);
-                        }}
-                        onClick={() => {
-                          onSelectArtModule(modId);
-                          onNavigate('inicio');
-                          onCloseMobile();
-                        }}
-                        onContextMenu={(e) =>
-                          openModuleContextMenu(e, modId, customMeta?.label || meta.label)
-                        }
-                        aria-label={customMeta?.label || meta.label}
-                        data-mod={modId}
-                        data-selected={active ? 'true' : 'false'}
-                        data-custom-id={`sb_mod:${modId}`}
-                        data-custom-label={meta.label}
-                        data-custom-icon="sparkles"
-                        style={
-                          {
-                            ...customMeta?.style,
-                            ['--mod-color' as string]: modColor,
-                          } as CSSProperties
-                        }
-                        className={`odira-mod-card odira-mod-card-nav relative w-full flex items-center gap-3 px-3 py-2.5 min-h-[42px] text-[13.5px] rounded-xl transition-colors whitespace-nowrap cursor-pointer ${
-                          customization?.reorderMode
-                            ? 'ring-1 ring-dashed ring-[var(--accent-primary)]/50 cursor-grab'
-                            : ''
-                        } ${
-                          dropModId === modId && dragModId !== modId ? 'ring-1 ring-[var(--accent-primary)]' : ''
-                        } ${
-                          active
-                            ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold border'
-                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent'
-                        }`}
-                      >
-                      {active && (
-                        <span
-                          aria-hidden="true"
-                          className="absolute left-0 top-1/2 -translate-y-1/2 z-10 w-[3px] h-5 rounded-r-full"
-                          style={{ backgroundColor: modColor }}
-                        />
-                      )}
-                      {customMeta?.override?.icon ? (
-                        <DynamicIcon
-                          name={customMeta.override.icon}
-                          className="w-[18px] h-[18px] shrink-0 odira-mod-icon relative z-10"
-                          style={{ color: modColor, opacity: active ? 1 : 0.85 }}
-                        />
-                      ) : (
-                        <Icon
-                          className="w-[18px] h-[18px] shrink-0 odira-mod-icon relative z-10"
-                          strokeWidth={active ? 2 : 1.7}
-                          style={{ color: modColor, opacity: active ? 1 : 0.85 }}
-                        />
-                      )}
-                      <span className="cg-legend truncate relative z-10">{customMeta?.label || meta.label}</span>
-                    </button>
-                    </AccessibleTooltip>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Navegação contextual do módulo ativo (abas maiores e mais táteis) */}
-            {activeArtModule !== 'base' && (() => {
-              const activeModColor = getModuleAccentCss(activeArtModule);
+            {/* Módulos abertos como janelas (com botão X para fechar sem remover do espaço) */}
+            {openModules.length > 0 && (() => {
               const activeCinematicProject =
                 studioData?.projects.find((p) => p.id === studioData.activeProjectId) ||
                 studioData?.projects[0];
@@ -968,35 +690,104 @@ export function Sidebar({
                   ? 'sound'
                   : 'film';
 
-              const subTabBtnClass = (active: boolean) =>
-                `relative w-full flex items-center gap-2.5 px-3 py-2 min-h-[40px] text-[13px] rounded-xl border transition-all whitespace-nowrap cursor-pointer ${
-                  active
-                    ? 'text-[var(--text-primary)] font-semibold'
-                    : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
-                }`;
-
-              const subTabBtnStyle = (active: boolean, baseStyle?: CSSProperties): CSSProperties => ({
-                ...baseStyle,
-                ...(active
-                  ? {
-                      backgroundColor: `color-mix(in srgb, ${activeModColor} 14%, transparent)`,
-                      borderColor: `color-mix(in srgb, ${activeModColor} 38%, transparent)`,
-                    }
-                  : {}),
-              });
-
               return (
-              <div className="pt-2.5 border-t border-[var(--border-subtle)] space-y-2">
-                <div className="px-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]/85">
-                  <span
-                    aria-hidden="true"
-                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                    style={{ backgroundColor: activeModColor }}
-                  />
-                  <span>{activeModMeta.label}</span>
-                </div>
+                <div className="pt-2.5 border-t border-[var(--border-subtle)] space-y-2">
+                  {openModules.map((modId) => {
+                    const modMeta = getArtModuleMeta(modId);
+                    const ModIcon = modMeta.icon;
+                    const modColor = getModuleAccentCss(modId);
+                    const isModActive =
+                      !isChatOpen && !isSettingsOpen && !showingBase && activeArtModule === modId;
 
-                {activeArtModule === 'visual' && (
+                    const subTabBtnClass = (active: boolean) =>
+                      `relative w-full flex items-center gap-2.5 px-3 py-2 min-h-[38px] text-[13px] rounded-xl border transition-all whitespace-nowrap cursor-pointer ${
+                        active
+                          ? 'text-[var(--text-primary)] font-semibold'
+                          : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
+                      }`;
+
+                    const subTabBtnStyle = (
+                      active: boolean,
+                      baseStyle?: CSSProperties
+                    ): CSSProperties => ({
+                      ...baseStyle,
+                      ...(active
+                        ? {
+                            backgroundColor: `color-mix(in srgb, ${modColor} 14%, transparent)`,
+                            borderColor: `color-mix(in srgb, ${modColor} 38%, transparent)`,
+                          }
+                        : {}),
+                    });
+
+                    return (
+                      <div key={modId} className="space-y-1.5" data-testid={`sidebar-open-mod-${modId}`}>
+                        <div
+                          className={`group/win relative flex items-center gap-1 rounded-xl border transition-colors ${
+                            isModActive
+                              ? 'text-[var(--text-primary)] font-semibold'
+                              : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
+                          }`}
+                          style={
+                            isModActive
+                              ? {
+                                  backgroundColor: `color-mix(in srgb, ${modColor} 12%, transparent)`,
+                                  borderColor: `color-mix(in srgb, ${modColor} 38%, transparent)`,
+                                }
+                              : undefined
+                          }
+                        >
+                          {isModActive && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-r-full"
+                              style={{ backgroundColor: modColor }}
+                            />
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onNavigate('inicio');
+                              onSelectArtModule(modId);
+                              onCloseMobile();
+                            }}
+                            aria-current={isModActive ? 'page' : undefined}
+                            aria-label={`Abrir janela ${modMeta.label}`}
+                            className="flex-1 min-w-0 flex items-center gap-2.5 pl-3 pr-1 py-2 min-h-[38px] text-[13px] text-left cursor-pointer"
+                          >
+                            <ModIcon
+                              className="w-4 h-4 shrink-0"
+                              strokeWidth={isModActive ? 2 : 1.75}
+                              style={{ color: modColor }}
+                            />
+                            <span className="truncate">{modMeta.label}</span>
+                          </button>
+
+                          {onCloseOpenModule && (
+                            <AccessibleTooltip content={`Fechar ${modMeta.label}`} side="right">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  playUiSound('click');
+                                  onCloseOpenModule(modId);
+                                }}
+                                aria-label={`Fechar ${modMeta.label}`}
+                                data-testid={`sidebar-close-mod-${modId}`}
+                                className="mr-1.5 w-6 h-6 rounded-lg flex items-center justify-center text-[var(--text-secondary)]/75 hover:text-[var(--text-primary)] hover:bg-black/15 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </AccessibleTooltip>
+                          )}
+                        </div>
+
+                        {isModActive && (
+                          <div className="pl-2 space-y-1">
+                            {(() => {
+                              const activeModColor = modColor;
+                              return (
+                                <>
+                {modId === 'visual' && (
                   <nav aria-label="Ferramentas de Visual" className="space-y-1">
                     {VISUAL_NAV.map(({ id, label, icon: Icon }) => {
                       const cMeta = customization?.getElementMeta(`sb_vis:${id}`, { label });
@@ -1052,7 +843,7 @@ export function Sidebar({
                   </nav>
                 )}
 
-                {activeArtModule === 'literario' && (
+                {modId === 'literario' && (
                   <div className="space-y-2">
                     <nav aria-label="Ferramentas Literárias" className="space-y-1">
                       {LITERARY_NAV.map(({ id, label, icon: Icon }) => {
@@ -1147,7 +938,7 @@ export function Sidebar({
                   </div>
                 )}
 
-                {activeArtModule === 'musico' && (
+                {modId === 'musico' && (
                   <nav aria-label="Ferramentas de Músico" className="space-y-1">
                     {MUSIC_NAV.map(({ id, label, icon: Icon }) => {
                       const cMeta = customization?.getElementMeta(`sb_mus:${id}`, { label });
@@ -1211,7 +1002,7 @@ export function Sidebar({
                   </nav>
                 )}
 
-                {activeArtModule === 'cinematico' && (
+                {modId === 'cinematico' && (
                   <div className="space-y-2">
                     <nav aria-label="Ferramentas de Cinemático" className="space-y-1">
                       {CINEMATIC_NAV.map(({ id, label, icon: Icon }) => {
@@ -1267,7 +1058,7 @@ export function Sidebar({
                   </div>
                 )}
 
-                {activeArtModule === 'casual' && (
+                {modId === 'casual' && (
                   <nav aria-label="Jogos Casuais" className="space-y-1">
                     <button
                       type="button"
@@ -1339,7 +1130,7 @@ export function Sidebar({
                   </nav>
                 )}
 
-                {activeArtModule === 'pontual' && (
+                {modId === 'pontual' && (
                   <div className="space-y-2">
                     <nav aria-label="Seções de Pontual" className="space-y-1">
                       {CALENDAR_NAV.map(({ id, icon: Icon }) => {
@@ -1399,7 +1190,15 @@ export function Sidebar({
                     </nav>
                   </div>
                 )}
-              </div>
+                                </>
+                              );
+                            })()}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               );
             })()}
           </>
@@ -1434,84 +1233,6 @@ export function Sidebar({
               />
             </button>
           </AccessibleTooltip>
-
-          <AccessibleTooltip
-            title={
-              customization?.reorderMode
-                ? 'Concluir reorganização'
-                : 'Modo de Reorganização (Arrastar)'
-            }
-            content={
-              customization?.reorderMode
-                ? 'Clique para sair do modo arrastável'
-                : 'Ativa o modo arrastável para reorganizar cards, widgets e blocos'
-            }
-            side="top"
-          >
-            <button
-              type="button"
-              onClick={() => {
-                playUiSound('toggle');
-                customization?.toggleReorderMode();
-                onCloseMobile();
-              }}
-              aria-label="Alternar modo de reorganização"
-              aria-pressed={Boolean(customization?.reorderMode)}
-              className={`min-h-[38px] md:min-h-[34px] w-full flex items-center justify-center rounded-lg transition-all active:scale-[0.97] cursor-pointer ${
-                customization?.reorderMode
-                  ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] shadow-sm'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
-              }`}
-            >
-              <Move className="w-[17px] h-[17px]" strokeWidth={1.75} />
-            </button>
-          </AccessibleTooltip>
-
-          {onOpenCrossSpace && (
-            <AccessibleTooltip
-              title="Ativos entre espaços"
-              content="Buscar e reutilizar imagens, áudios e textos de qualquer espaço"
-              side="top"
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenCrossSpace();
-                  onCloseMobile();
-                }}
-                aria-label="Abrir seletor de ativos entre espaços"
-                className="min-h-[38px] md:min-h-[34px] w-full flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-all cursor-pointer"
-              >
-                <Layers className="w-[17px] h-[17px] text-[var(--accent-primary)]" strokeWidth={1.75} />
-              </button>
-            </AccessibleTooltip>
-          )}
-
-          {onToggleUiSound && (
-            <AccessibleTooltip
-              title={uiSoundOn ? 'Sons da interface (ativo)' : 'Sons da interface (desativado)'}
-              content={
-                uiSoundOn
-                  ? 'Clique para desativar os sons táteis ao interagir com botões'
-                  : 'Clique para ativar os sons táteis ao interagir com botões'
-              }
-              side="top"
-            >
-              <button
-                type="button"
-                onClick={onToggleUiSound}
-                aria-label={uiSoundOn ? 'Desativar sons da interface' : 'Ativar sons da interface'}
-                aria-pressed={uiSoundOn}
-                className="min-h-[38px] md:min-h-[34px] w-full flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-all cursor-pointer"
-              >
-                {uiSoundOn ? (
-                  <Volume2 className="w-[17px] h-[17px] text-[var(--accent-primary)]" strokeWidth={1.75} />
-                ) : (
-                  <VolumeX className="w-[17px] h-[17px] opacity-60" strokeWidth={1.75} />
-                )}
-              </button>
-            </AccessibleTooltip>
-          )}
 
           {onOpenDrive && (
             <AccessibleTooltip
@@ -1751,26 +1472,8 @@ export function Sidebar({
         isRightSide ? 'border-l' : 'border-r'
       } border-[var(--border-subtle)] select-none py-3 gap-2`}
     >
-      {/* Topo: Logo + Expandir */}
+      {/* Topo recolhido: Expandir + Busca */}
       <div className="flex flex-col items-center gap-1.5 pb-2 border-b border-[var(--border-subtle)] w-full px-1.5">
-        <AccessibleTooltip
-          content={`${settings.identity.brandName || 'O-Dirã'} — ${homeShortcutTooltip}`}
-          side={isRightSide ? 'left' : 'right'}
-          delayMs={200}
-        >
-          <button
-            type="button"
-            onClick={onGoHome}
-            aria-label={`${settings.identity.brandName || 'O-Dirã'} — ${homeShortcutTooltip}`}
-            className="w-10 h-10 rounded-xl flex items-center justify-center bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-[var(--surface-top-highlight)] hover:border-[var(--accent-primary)]/50 active:scale-[0.97] transition-all cursor-pointer group"
-          >
-            <DynamicIcon
-              name={settings.identity.brandIcon || 'compass'}
-              className="w-[19px] h-[19px] odira-brand-icon-anim"
-            />
-          </button>
-        </AccessibleTooltip>
-
         {onToggleCollapse && (
           <AccessibleTooltip
             content="Expandir barra lateral"
@@ -1782,17 +1485,58 @@ export function Sidebar({
               type="button"
               onClick={onToggleCollapse}
               aria-label="Expandir barra lateral"
-              className="w-10 h-8 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-all cursor-pointer"
+              className="w-10 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-all cursor-pointer"
             >
               <PanelLeftOpen className="w-4 h-4" />
             </button>
           </AccessibleTooltip>
         )}
+
+        {activeUniverse && (
+          <AccessibleTooltip
+            content="Busca global"
+            shortcut={settings.interaction.enableKeyboardShortcuts ? 'Ctrl K' : undefined}
+            side={isRightSide ? 'left' : 'right'}
+            delayMs={200}
+          >
+            <button
+              type="button"
+              onClick={onOpenSearch}
+              aria-label="Abrir busca global"
+              className="w-10 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-all cursor-pointer"
+            >
+              <Search className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
+        )}
       </div>
 
-      {/* Ícone do Espaço Ativo */}
-      {activeUniverse && (
-        <div className="pb-2 border-b border-[var(--border-subtle)] w-full flex justify-center px-1.5">
+      {/* Chat + Ícone do Espaço Ativo */}
+      <div className="pb-2 border-b border-[var(--border-subtle)] w-full flex flex-col items-center gap-1.5 px-1.5">
+        {settings.modules.chat !== false && (
+          <AccessibleTooltip
+            title="Chat Global"
+            content="Conversar em tempo real, compartilhar obras e convidar para jogos"
+            side={isRightSide ? 'left' : 'right'}
+            delayMs={200}
+          >
+            <button
+              type="button"
+              onClick={() => onNavigate('chat')}
+              aria-label="Chat Global"
+              aria-current={isChatOpen ? 'page' : undefined}
+              className={`w-10 h-9 rounded-lg flex items-center justify-center active:scale-[0.97] transition-all cursor-pointer ${
+                isChatOpen
+                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--accent-primary)]/40'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
+              }`}
+            >
+              <MessageCircle className="w-[17px] h-[17px]" strokeWidth={1.75} />
+            </button>
+          </AccessibleTooltip>
+        )}
+
+        {activeUniverse && (
           <AccessibleTooltip
             content={`Espaço: ${activeUniverse.name} (clique para expandir)`}
             side={isRightSide ? 'left' : 'right'}
@@ -1810,58 +1554,104 @@ export function Sidebar({
               <DynamicIcon name={activeSpaceIcon} className="w-[18px] h-[18px] text-[var(--text-primary)]" />
             </button>
           </AccessibleTooltip>
-        </div>
-      )}
+        )}
+      </div>
 
-      {/* Módulos do Espaço + Abas do módulo ativo (ícones permanecem ao recolher) */}
+      {/* Início + Modos do módulo ativo */}
       <div className="flex-1 min-h-0 overflow-y-auto w-full flex flex-col items-center gap-1.5 py-1 odira-scroll">
-        {enabledModules.map((modId) => {
-          const meta = getArtModuleMeta(modId);
-          const modColor = getModuleAccentCss(modId);
-          const ModIcon = meta.icon;
-          const isActive = activeSection === 'inicio' && !showingBase && activeArtModule === modId;
+        {activeUniverse && (() => {
+          const baseColor = getModuleAccentCss('base');
+          const isInicioActive = activeSection === 'inicio' && !showingBase && activeArtModule === 'base';
           return (
-            <div key={modId} className="relative w-full flex justify-center shrink-0">
-              {isActive && (
+            <div className="relative w-full flex justify-center shrink-0">
+              {isInicioActive && (
                 <span
                   aria-hidden="true"
                   className={railPillClass}
-                  style={{ backgroundColor: modColor }}
+                  style={{ backgroundColor: baseColor }}
                 />
               )}
               <AccessibleTooltip
-                title={meta.label}
-                content={meta.description}
+                title="Início"
+                content="Voltar à tela inicial de módulos"
                 side={isRightSide ? 'left' : 'right'}
                 delayMs={200}
               >
                 <button
                   type="button"
-                  onClick={() => {
-                    onNavigate('inicio');
-                    onSelectArtModule(modId);
-                  }}
-                  aria-label={meta.label}
-                  aria-current={isActive ? 'page' : undefined}
-                  data-mod={modId}
-                  data-selected={isActive ? 'true' : 'false'}
-                  style={{ ['--mod-color' as string]: modColor } as CSSProperties}
-                  className={`odira-mod-card odira-mod-card-nav w-11 h-11 rounded-xl flex items-center justify-center active:scale-[0.97] transition-all cursor-pointer ${
-                    isActive
-                      ? 'bg-[var(--bg-surface)] border shadow-sm'
-                      : 'border border-transparent'
+                  onClick={onGoHome}
+                  aria-label="Início"
+                  aria-current={isInicioActive ? 'page' : undefined}
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center active:scale-[0.97] transition-all cursor-pointer border ${
+                    isInicioActive
+                      ? 'bg-[var(--bg-surface)] border-[var(--odira-mod-base-color)]/50 shadow-sm'
+                      : 'border-transparent hover:bg-[var(--hover-tint)]'
                   }`}
                 >
-                  <ModIcon
-                    className="w-5 h-5 odira-mod-icon relative z-10"
-                    strokeWidth={isActive ? 2 : 1.7}
-                    style={{ color: modColor, opacity: isActive ? 1 : 0.84 }}
-                  />
+                  <Home className="w-5 h-5" style={{ color: baseColor }} strokeWidth={isInicioActive ? 2 : 1.75} />
                 </button>
               </AccessibleTooltip>
             </div>
           );
-        })}
+        })()}
+
+        {/* Janelas de módulos abertas na barra recolhida */}
+        {activeUniverse && openModules.length > 0 && (
+          <div className="w-full flex flex-col items-center gap-1.5 pt-1 border-t border-[var(--border-subtle)]">
+            {openModules.map((modId) => {
+              const meta = getArtModuleMeta(modId);
+              const ModIcon = meta.icon;
+              const modColor = getModuleAccentCss(modId);
+              const active = activeSection === 'inicio' && !showingBase && activeArtModule === modId;
+              return (
+                <div key={modId} className="relative w-full flex justify-center shrink-0">
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className={railPillClass}
+                      style={{ backgroundColor: modColor }}
+                    />
+                  )}
+                  <AccessibleTooltip
+                    title={meta.label}
+                    content={`Alternar para ${meta.label}`}
+                    side={isRightSide ? 'left' : 'right'}
+                    delayMs={180}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onNavigate('inicio');
+                        onSelectArtModule(modId);
+                      }}
+                      aria-label={meta.label}
+                      aria-current={active ? 'page' : undefined}
+                      style={
+                        active
+                          ? {
+                              backgroundColor: `color-mix(in srgb, ${modColor} 16%, transparent)`,
+                              borderColor: `color-mix(in srgb, ${modColor} 45%, transparent)`,
+                            }
+                          : undefined
+                      }
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center border active:scale-[0.96] transition-all cursor-pointer ${
+                        active
+                          ? 'shadow-sm'
+                          : 'border-transparent hover:bg-[var(--hover-tint)]'
+                      }`}
+                    >
+                      <ModIcon
+                        className="w-5 h-5"
+                        style={{ color: modColor }}
+                        strokeWidth={active ? 2 : 1.75}
+                      />
+                    </button>
+                  </AccessibleTooltip>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         {/* Ícones das abas do módulo ativo (visíveis mesmo com a barra recolhida) */}
         {collapsedSubTabs.length > 0 && (
@@ -1937,107 +1727,8 @@ export function Sidebar({
         )}
       </div>
 
-      {/* Rodapé: Chat, Ativos, Som, Nuvem, Configurações */}
+      {/* Rodapé: Nuvem e Configurações */}
       <div className="pt-2 border-t border-[var(--border-subtle)] w-full flex flex-col items-center gap-1">
-        {settings.modules.chat !== false && (
-          <div className="relative w-full flex justify-center">
-            {isChatOpen && <span aria-hidden="true" className={railPillClass} />}
-            <AccessibleTooltip
-              title="Chat Global"
-              content="Conversar em tempo real, compartilhar obras e convidar para jogos"
-              side={isRightSide ? 'left' : 'right'}
-              delayMs={200}
-            >
-              <button
-                type="button"
-                onClick={() => onNavigate('chat')}
-                aria-label="Chat Global"
-                aria-current={isChatOpen ? 'page' : undefined}
-                className={`w-9 h-9 rounded-lg flex items-center justify-center active:scale-[0.97] transition-all cursor-pointer ${
-                  isChatOpen
-                    ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--accent-primary)]/40'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
-                }`}
-              >
-                <MessageCircle className="w-[17px] h-[17px]" strokeWidth={1.75} />
-              </button>
-            </AccessibleTooltip>
-          </div>
-        )}
-
-        <AccessibleTooltip
-          title={
-            customization?.reorderMode
-              ? 'Concluir reorganização'
-              : 'Modo de Reorganização'
-          }
-          content="Ativar ou desativar arrastar e soltar blocos na tela"
-          side={isRightSide ? 'left' : 'right'}
-          delayMs={200}
-        >
-          <button
-            type="button"
-            onClick={() => {
-              playUiSound('toggle');
-              customization?.toggleReorderMode();
-            }}
-            aria-label="Alternar modo de reorganização"
-            aria-pressed={Boolean(customization?.reorderMode)}
-            className={`w-9 h-9 rounded-lg flex items-center justify-center active:scale-[0.97] transition-all cursor-pointer ${
-              customization?.reorderMode
-                ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] shadow-sm'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
-            }`}
-          >
-            <Move className="w-[17px] h-[17px]" strokeWidth={1.75} />
-          </button>
-        </AccessibleTooltip>
-
-        {onOpenCrossSpace && (
-          <AccessibleTooltip
-            title="Ativos entre espaços"
-            content="Buscar e reutilizar imagens, áudios e textos de qualquer espaço"
-            side={isRightSide ? 'left' : 'right'}
-            delayMs={200}
-          >
-            <button
-              type="button"
-              onClick={onOpenCrossSpace}
-              aria-label="Abrir seletor de ativos entre espaços"
-              className="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-all cursor-pointer"
-            >
-              <Layers className="w-[17px] h-[17px] text-[var(--accent-primary)]" strokeWidth={1.75} />
-            </button>
-          </AccessibleTooltip>
-        )}
-
-        {onToggleUiSound && (
-          <AccessibleTooltip
-            title={uiSoundOn ? 'Sons da interface (ativo)' : 'Sons da interface (desativado)'}
-            content={
-              uiSoundOn
-                ? 'Desativar os sons táteis da interface'
-                : 'Ativar os sons táteis da interface'
-            }
-            side={isRightSide ? 'left' : 'right'}
-            delayMs={200}
-          >
-            <button
-              type="button"
-              onClick={onToggleUiSound}
-              aria-label={uiSoundOn ? 'Desativar sons da interface' : 'Ativar sons da interface'}
-              aria-pressed={uiSoundOn}
-              className="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-all cursor-pointer"
-            >
-              {uiSoundOn ? (
-                <Volume2 className="w-[17px] h-[17px] text-[var(--accent-primary)]" strokeWidth={1.75} />
-              ) : (
-                <VolumeX className="w-[17px] h-[17px] opacity-60" strokeWidth={1.75} />
-              )}
-            </button>
-          </AccessibleTooltip>
-        )}
-
         {onOpenDrive && (
           <AccessibleTooltip
             title="Sincronizar na Nuvem"

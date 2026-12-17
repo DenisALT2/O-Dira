@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import type {
   AppSettings,
+  ArtModuleId,
   CharacterAvatar,
   ConlangDictionary,
   CrossModuleLink,
@@ -8,6 +9,7 @@ import type {
   LibraryWorkspaceData,
   LiterarySubTool,
   MoodBoard,
+  QuickNoteItem,
   Scene3DData,
   TimelineEra,
   TimelineEvent,
@@ -36,6 +38,9 @@ const WorldBuildingView = lazy(() =>
 const MoodBoardView = lazy(() =>
   import('../../components/visual/MoodBoardView').then((m) => ({ default: m.MoodBoardView }))
 );
+const QuickNotesView = lazy(() =>
+  import('../../components/universe/QuickNotesView').then((m) => ({ default: m.QuickNotesView }))
+);
 
 export interface LiteraryModuleViewProps {
   universe: Universe;
@@ -60,6 +65,7 @@ export interface LiteraryModuleViewProps {
   albums?: unknown[];
   sfxItems?: unknown[];
   crossLinks: CrossModuleLink[];
+  quickNotes: QuickNoteItem[];
   firebaseUid?: string | null;
   onChangeLiteraryTool: (tool: LiterarySubTool) => void;
   onChangeWorldSubTab: (tab: WorldBuildingSubTab) => void;
@@ -98,6 +104,9 @@ export interface LiteraryModuleViewProps {
   onSaveAvatar: (avatar: CharacterAvatar, isNew: boolean) => void;
   onDeleteAvatar: (id: string) => void;
   onApplyAvatarToNote: (noteId: string, previewDataUrl: string, avatarId?: string) => void;
+  onAddQuickNote: (text: string, options?: { moduleTag?: ArtModuleId; color?: string }) => void;
+  onUpdateQuickNote: (id: string, patch: Partial<Pick<QuickNoteItem, 'text' | 'moduleTag' | 'color' | 'pinned'>>) => void;
+  onDeleteQuickNote: (id: string) => void;
   onNotify: (msg: string) => void;
   onMajorChange: () => void;
 }
@@ -124,6 +133,7 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
     moodboards,
     scenes3d,
     crossLinks,
+    quickNotes,
     firebaseUid,
     onChangeLiteraryTool,
     onChangeWorldSubTab,
@@ -155,6 +165,9 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
     onSaveAvatar,
     onDeleteAvatar,
     onApplyAvatarToNote,
+    onAddQuickNote,
+    onUpdateQuickNote,
+    onDeleteQuickNote,
     onNotify,
     onMajorChange,
   } = props;
@@ -177,6 +190,7 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
           bibleEntries={bibleEntries}
           conlangDictionaries={conlangDictionaries}
           libraryData={libraryData}
+          quickNotesCount={quickNotes.length}
           onSelectTool={onChangeLiteraryTool}
           onOpenBook={(bookId) => {
             onSelectBook(bookId);
@@ -281,6 +295,15 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
           onSaveConlangDict={onSaveConlangDict}
           onDeleteConlangDict={onDeleteConlangDict}
           onNotify={onNotify}
+        />
+      )}
+
+      {literaryTool === 'notas_rapidas' && (
+        <QuickNotesView
+          notes={quickNotes}
+          onAddNote={onAddQuickNote}
+          onUpdateNote={onUpdateQuickNote}
+          onDeleteNote={onDeleteQuickNote}
         />
       )}
 

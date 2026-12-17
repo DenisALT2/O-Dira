@@ -4,7 +4,6 @@ import {
   Check,
   ChevronDown,
   Copy,
-  Dices,
   Download,
   Eye,
   EyeOff,
@@ -86,7 +85,6 @@ import {
   LIP_PALETTE,
   normalizeAvatarConfig,
   OUTFIT_PALETTE,
-  randomizeAvatarConfig,
   RIM_LIGHT_PALETTE,
   SKIN_PALETTE,
   type AvatarCategoryKey,
@@ -430,7 +428,7 @@ export function CharacterStudioView({
   const [partsTightCrop, setPartsTightCrop] = useState(true);
   const [exportingAllParts, setExportingAllParts] = useState(false);
   const [sculptTool, setSculptTool] = useState<SculptToolMode>('deform');
-  const [mobileSavedOpen, setMobileSavedOpen] = useState(false);
+  const [headerMenu, setHeaderMenu] = useState<'salvos' | 'export' | null>(null);
   const [activeSculptPart, setActiveSculptPart] = useState<SculptPartId | null>(null);
   const [hoveredSculptPart, setHoveredSculptPart] = useState<SculptPartId | null>(null);
   const sculptDragRef = useRef<{
@@ -513,38 +511,6 @@ export function CharacterStudioView({
         [layerKey]: { ...prevLayer, ...delta },
       },
     });
-  };
-
-  const randomizeSmart = () => {
-    const pal = HARMONIC_PALETTES[Math.floor(Math.random() * HARMONIC_PALETTES.length)];
-    const randomized = randomizeAvatarConfig(config, locks);
-    const merged: CharacterAvatarConfig = {
-      ...randomized,
-      ...(!locks.corpo ? { skinColor: pal.patch.skinColor || randomized.skinColor, skinShadeColor: pal.patch.skinShadeColor || randomized.skinShadeColor } : {}),
-      ...(!locks.cabelo
-        ? {
-            hairColor: pal.patch.hairColor || randomized.hairColor,
-            hairTipColor: pal.patch.hairTipColor || randomized.hairTipColor,
-            hairUseGradient: true,
-          }
-        : {}),
-      ...(!locks.rosto
-        ? {
-            eyebrowColor: pal.patch.eyebrowColor || randomized.eyebrowColor,
-            eyeColorLeft: pal.patch.eyeColorLeft || randomized.eyeColorLeft,
-            eyeColorRight: pal.patch.eyeColorRight || randomized.eyeColorRight,
-          }
-        : {}),
-      ...(!locks.cena
-        ? {
-            rimLightColor: pal.patch.rimLightColor || randomized.rimLightColor,
-            backdropColorA: pal.patch.backdropColorA || randomized.backdropColorA,
-            backdropColorB: pal.patch.backdropColorB || randomized.backdropColorB,
-          }
-        : {}),
-    };
-    commitConfig(merged);
-    onNotify(`Personagem harmônico gerado (${pal.label}).`);
   };
 
   const undo = useCallback(() => {
@@ -957,41 +923,55 @@ export function CharacterStudioView({
 
   return (
     <div className="h-full flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden bg-transparent pb-20 lg:pb-0">
-      {/* Left: Enlarged Live Bust Stage + Saved Avatars */}
-      <div className="lg:w-[52%] xl:w-[54%] flex flex-col border-b lg:border-b-0 lg:border-r border-[var(--cg-border)] bg-[var(--cg-surface)]/40 shrink-0 min-w-0">
-        {/* Top bar — single clean line on mobile (like Pixel/Vetor) */}
+      {/* Left: Full Left-Half Live Bust Stage + Unified Header */}
+      <div className="lg:w-1/2 flex flex-col border-b lg:border-b-0 lg:border-r border-[var(--cg-border)] bg-[var(--cg-surface)]/40 shrink-0 min-w-0 lg:h-full overflow-hidden">
+        {/* Top bar — name, history, saved characters, export/options (formerly footer), and save */}
         <div
           data-testid="char-studio-topbar"
-          className="px-2.5 sm:px-4 py-1.5 sm:py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center gap-1 sm:gap-1.5 flex-nowrap"
+          className="relative z-30 px-2.5 sm:px-3.5 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center gap-1.5 flex-nowrap shrink-0"
         >
+          <input
+            ref={importRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void handleImportJson(file);
+              e.target.value = '';
+            }}
+          />
+
           {onCloseStudio && (
             <AccessibleTooltip content="Voltar à ficha do personagem" side="bottom">
               <button
                 type="button"
                 onClick={onCloseStudio}
                 aria-label="Voltar à ficha"
-                className="w-8 h-8 sm:w-auto sm:h-auto sm:px-2.5 sm:py-1.5 inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--cg-border)] text-xs text-[var(--cg-ink-muted)] hover:text-white shrink-0 cursor-pointer"
+                className="w-8 h-8 sm:w-auto sm:h-8 sm:px-2.5 inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--cg-border)] text-xs text-[var(--cg-ink-muted)] hover:text-white shrink-0 cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Voltar à ficha</span>
+                <span className="hidden xl:inline">Voltar</span>
               </button>
             </AccessibleTooltip>
           )}
+
           <input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Nome do personagem"
             aria-label="Nome do personagem"
-            className="flex-1 min-w-0 h-8 sm:h-auto px-2 sm:px-2.5 py-1 sm:py-1.5 text-xs sm:text-sm font-medium rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+            className="flex-1 min-w-0 h-8 px-2.5 text-xs sm:text-sm font-medium rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
           />
+
           <AccessibleTooltip content="Desfazer (Ctrl+Z)" side="bottom">
             <button
               type="button"
               onClick={undo}
               disabled={histIdx <= 0}
               aria-label="Desfazer"
-              className="w-8 h-8 sm:w-auto sm:h-auto sm:p-1.5 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] disabled:opacity-30 transition-colors shrink-0 cursor-pointer"
+              className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] disabled:opacity-30 transition-colors shrink-0 cursor-pointer"
             >
               <Undo2 className="w-4 h-4" />
             </button>
@@ -1002,79 +982,251 @@ export function CharacterStudioView({
               onClick={redo}
               disabled={histIdx >= history.length - 1}
               aria-label="Refazer"
-              className="w-8 h-8 sm:w-auto sm:h-auto sm:p-1.5 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] disabled:opacity-30 transition-colors shrink-0 cursor-pointer"
+              className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] disabled:opacity-30 transition-colors shrink-0 cursor-pointer"
             >
               <Redo2 className="w-4 h-4" />
             </button>
           </AccessibleTooltip>
 
-          {/* Mobile compact randomizer/reset toggle (tap = aleatorizar, segure = menu) */}
-          <div className="md:hidden shrink-0">
-            <MobileCompactToggleButton
-              testId="mobile-char-random-toggle"
-              ariaLabel="Aleatorizar personagem — toque para sortear, segure para opções"
-              title="Aleatorizar"
-              active={false}
-              widthClass="w-8"
-              icon={Dices}
-              iconClassName="w-4 h-4"
-              onTap={() => commitConfig(randomizeAvatarConfig(config, locks))}
-              options={[
-                {
-                  id: 'random',
-                  label: 'Aleatorizar',
-                  icon: Dices,
-                  active: false,
-                  onSelect: () => commitConfig(randomizeAvatarConfig(config, locks)),
-                },
-                {
-                  id: 'harmonic',
-                  label: 'Paleta harmônica',
-                  icon: Sparkles,
-                  active: false,
-                  onSelect: randomizeSmart,
-                },
-                {
-                  id: 'reset',
-                  label: 'Restaurar padrão',
-                  icon: RotateCcw,
-                  active: false,
-                  onSelect: () => commitConfig(createDefaultAvatarConfig()),
-                },
-              ]}
-            />
+          {/* Salvos popover (transferred from footer) */}
+          <div className="relative shrink-0">
+            <AccessibleTooltip content="Personagens salvos e novo personagem" side="bottom">
+              <button
+                type="button"
+                onClick={() => setHeaderMenu((m) => (m === 'salvos' ? null : 'salvos'))}
+                aria-expanded={headerMenu === 'salvos'}
+                aria-label={`Personagens salvos (${avatars.length})`}
+                className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                  headerMenu === 'salvos'
+                    ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                    : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Salvos</span>
+                <span className="font-mono text-[11px] tabular-nums opacity-75">{avatars.length}</span>
+              </button>
+            </AccessibleTooltip>
+
+            {headerMenu === 'salvos' && (
+              <div className="absolute right-0 top-full mt-1.5 z-50 w-72 sm:w-80 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] shadow-2xl p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[var(--cg-ink)]">
+                    Personagens salvos ({avatars.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleNewAvatar();
+                      setHeaderMenu(null);
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[var(--cg-accent-soft)] text-[11px] font-medium text-[var(--cg-accent-text)] hover:brightness-110 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Novo</span>
+                  </button>
+                </div>
+
+                {avatars.length === 0 ? (
+                  <p className="text-[11px] text-[var(--cg-ink-muted)] py-2">
+                    Personalize e salve personagens para montar o elenco do seu universo.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-4 gap-2 max-h-60 overflow-y-auto pr-0.5">
+                    {avatars.map((av) => {
+                      const active = av.id === selectedId;
+                      return (
+                        <div
+                          key={av.id}
+                          className={`group relative rounded-lg border overflow-hidden transition-colors ${
+                            active
+                              ? 'border-[var(--cg-accent)] ring-1 ring-[var(--cg-accent)]/40'
+                              : 'border-[var(--cg-border)] hover:border-[var(--cg-ink-muted)]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              loadAvatar(av);
+                              setHeaderMenu(null);
+                            }}
+                            title={av.name}
+                            className="block w-full text-left bg-[var(--cg-surface-soft)] cursor-pointer"
+                          >
+                            <div className="aspect-square overflow-hidden">
+                              <AvatarSvg config={av.config} name={av.name} className="w-full h-full block" />
+                            </div>
+                            <div className="px-1 py-0.5 text-[10px] truncate text-[var(--cg-ink)]">
+                              {av.name}
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDeleteAvatar(av.id);
+                              if (selectedId === av.id) setSelectedId(null);
+                            }}
+                            title="Excluir avatar"
+                            aria-label={`Excluir ${av.name}`}
+                            className="absolute top-0.5 right-0.5 p-0.5 rounded bg-black/75 text-white/75 hover:text-rose-400 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                          >
+                            <Trash2 className="w-2.5 h-2.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
-          {/* Desktop separate randomizer buttons */}
-          <div className="hidden md:flex items-center gap-1.5 shrink-0">
-            <AccessibleTooltip content="Aleatorizar (respeita travas)" side="bottom">
+          {/* Export, link note, transparent bg & reset popover (transferred from footer) */}
+          <div className="relative shrink-0">
+            <AccessibleTooltip content="Exportar, vincular ficha e opções" side="bottom">
               <button
                 type="button"
-                onClick={() => commitConfig(randomizeAvatarConfig(config, locks))}
-                aria-label="Aleatorizar personagem"
-                className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors cursor-pointer"
+                onClick={() => setHeaderMenu((m) => (m === 'export' ? null : 'export'))}
+                aria-expanded={headerMenu === 'export'}
+                aria-label="Exportar e opções do personagem"
+                className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                  headerMenu === 'export'
+                    ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                    : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]'
+                }`}
               >
-                <Dices className="w-4 h-4" />
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <ChevronDown className="w-3 h-3 opacity-70" />
               </button>
             </AccessibleTooltip>
-            <AccessibleTooltip content="Gerar paleta harmônica" side="bottom">
-              <button
-                type="button"
-                onClick={randomizeSmart}
-                aria-label="Aleatorizar harmônico"
-                className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-accent-text)] hover:border-[var(--cg-accent)] transition-colors cursor-pointer"
-              >
-                <Sparkles className="w-4 h-4" />
-              </button>
-            </AccessibleTooltip>
+
+            {headerMenu === 'export' && (
+              <div className="absolute right-0 top-full mt-1.5 z-50 w-64 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] shadow-2xl p-2 space-y-1 text-xs">
+                {characterNotes.length > 0 && (
+                  <div className="px-2 py-1.5 space-y-1 border-b border-[var(--cg-border)]/70 mb-1">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                      <Link2 className="w-3 h-3" />
+                      Vincular à ficha
+                    </span>
+                    <select
+                      value={linkedNoteId}
+                      onChange={(e) => setLinkedNoteId(e.target.value)}
+                      aria-label="Vincular à ficha de personagem"
+                      className="w-full px-2 py-1 text-xs rounded-md bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+                    >
+                      <option value="">Sem ficha</option>
+                      {characterNotes.map((n) => (
+                        <option key={n.id} value={n.id}>
+                          {n.title || 'Sem título'}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHeaderMenu(null);
+                    void handleExportPng();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--cg-ink)] hover:bg-white/[0.06] text-left cursor-pointer"
+                >
+                  <ImageIcon className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
+                  <span>Baixar WebP (1024×1024)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHeaderMenu(null);
+                    handleExportSvg();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--cg-ink)] hover:bg-white/[0.06] text-left cursor-pointer"
+                >
+                  <FileCode2 className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
+                  <span>Baixar vetor SVG</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHeaderMenu(null);
+                    setPartsModalOpen(true);
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--cg-ink)] hover:bg-white/[0.06] text-left cursor-pointer"
+                >
+                  <Layers className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
+                  <span>Exportar partes separadas</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHeaderMenu(null);
+                    handleExportJson();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--cg-ink)] hover:bg-white/[0.06] text-left cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
+                  <span>Exportar JSON</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHeaderMenu(null);
+                    importRef.current?.click();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--cg-ink)] hover:bg-white/[0.06] text-left cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
+                  <span>Importar JSON</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHeaderMenu(null);
+                    void handleCopyCode();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--cg-ink)] hover:bg-white/[0.06] text-left cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
+                  <span>Copiar código JSON</span>
+                </button>
+
+                <div className="border-t border-[var(--cg-border)]/70 my-1 pt-1 space-y-1">
+                  <label className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--cg-ink)] hover:bg-white/[0.06] cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={transparentExport}
+                      onChange={(e) => setTransparentExport(e.target.checked)}
+                      className="accent-[var(--cg-accent)] rounded"
+                    />
+                    <span>Fundo transparente</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMenu(null);
+                      commitConfig(createDefaultAvatarConfig());
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-rose-400 hover:bg-rose-500/10 text-left cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Restaurar padrão</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           <AccessibleTooltip content="Salvar personagem (Ctrl+S)" side="bottom">
             <button
               type="button"
-              onClick={() => void handleSave()}
+              onClick={() => {
+                setHeaderMenu(null);
+                void handleSave();
+              }}
               aria-label="Salvar personagem"
-              className="inline-flex items-center justify-center gap-1.5 w-8 h-8 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium transition-colors shrink-0 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium transition-colors shrink-0 cursor-pointer"
             >
               <Save className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Salvar</span>
@@ -1082,8 +1234,13 @@ export function CharacterStudioView({
           </AccessibleTooltip>
         </div>
 
-        {/* Enlarged Interactive Bust Preview Stage */}
-        <div className="flex-1 flex flex-col items-center justify-center p-2 sm:p-3 gap-2 min-h-[280px] lg:min-h-[360px]">
+        {/* Full Left-Half Interactive Bust Preview Stage */}
+        <div
+          className="flex-1 flex flex-col min-h-[340px] lg:min-h-0 w-full overflow-hidden"
+          onPointerDown={() => {
+            if (headerMenu) setHeaderMenu(null);
+          }}
+        >
           <div
             data-testid="char-preview-box"
             onPointerMove={handleBustPointerMove}
@@ -1092,11 +1249,18 @@ export function CharacterStudioView({
             onPointerDown={(e) => {
               if (e.target === e.currentTarget) setActiveSculptPart(null);
             }}
-            className={`w-full max-w-[336px] sm:max-w-[430px] lg:max-w-[520px] xl:max-w-[560px] aspect-square rounded-2xl overflow-hidden border border-[var(--cg-border)] shadow-2xl relative touch-none select-none ${
+            className={`w-full h-full flex-1 overflow-hidden relative touch-none select-none flex items-center justify-center ${
               isTransparent
                 ? 'bg-[repeating-conic-gradient(#1f2430_0%_25%,#141821_0%_50%)] bg-[length:16px_16px]'
-                : 'bg-[var(--cg-bg)]'
+                : ''
             }`}
+            style={
+              !isTransparent
+                ? {
+                    background: `linear-gradient(155deg, ${config.backdropColorA || '#f3ede0'} 0%, ${config.backdropColorB || '#e7dfd0'} 100%)`,
+                  }
+                : undefined
+            }
           >
             <AvatarSvg
               svgRef={svgRef}
@@ -1313,308 +1477,6 @@ export function CharacterStudioView({
               </div>
             )}
           </div>
-
-          {/* Mobile single-line compact utility bar: Link note + Saved toggle + Export menu + New */}
-          <div
-            data-testid="mobile-char-utility-bar"
-            className="md:hidden w-full max-w-[336px] flex items-center justify-between gap-1.5 flex-nowrap"
-          >
-            <div className="flex items-center gap-1 min-w-0">
-              {characterNotes.length > 0 && (
-                <label
-                  title={
-                    linkedNoteId
-                      ? `Ficha vinculada: ${characterNotes.find((n) => n.id === linkedNoteId)?.title || ''}`
-                      : 'Vincular à ficha de personagem'
-                  }
-                  className={`relative inline-flex items-center gap-0.5 px-2 h-9 rounded-xl border text-xs cursor-pointer shrink-0 ${
-                    linkedNoteId
-                      ? 'border-[var(--cg-accent)]/55 bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
-                      : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)]'
-                  }`}
-                >
-                  <Link2 className="w-3.5 h-3.5 shrink-0" />
-                  <ChevronDown className="w-3 h-3 shrink-0" />
-                  <select
-                    value={linkedNoteId}
-                    onChange={(e) => setLinkedNoteId(e.target.value)}
-                    aria-label="Vincular à ficha de personagem"
-                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                  >
-                    <option value="">Sem ficha</option>
-                    {characterNotes.map((n) => (
-                      <option key={n.id} value={n.id}>
-                        {n.title || 'Sem título'}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setMobileSavedOpen((v) => !v)}
-                aria-expanded={mobileSavedOpen}
-                aria-label={`Personagens salvos (${avatars.length})`}
-                className={`inline-flex items-center gap-1 px-2.5 h-9 rounded-xl border text-xs font-medium transition-colors cursor-pointer shrink-0 ${
-                  mobileSavedOpen
-                    ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
-                    : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)]'
-                }`}
-              >
-                <Users className="w-3.5 h-3.5 shrink-0" />
-                <span className="font-mono tabular-nums">{avatars.length}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleNewAvatar}
-                aria-label="Novo personagem"
-                title="Novo personagem"
-                className="w-9 h-9 inline-flex items-center justify-center rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer shrink-0"
-              >
-                <Plus className="w-4 h-4" />
-              </button>
-            </div>
-
-            <MobileCompactToggleButton
-              testId="mobile-char-export-toggle"
-              ariaLabel="Exportar ou importar personagem — toque para WebP, segure para todas as opções"
-              title="Exportar"
-              active={false}
-              widthClass="w-10"
-              icon={Download}
-              iconClassName="w-4 h-4"
-              onTap={() => void handleExportPng()}
-              options={[
-                {
-                  id: 'webp',
-                  label: 'Baixar WebP',
-                  icon: ImageIcon,
-                  active: false,
-                  onSelect: () => void handleExportPng(),
-                },
-                {
-                  id: 'svg',
-                  label: 'Baixar SVG',
-                  icon: FileCode2,
-                  active: false,
-                  onSelect: handleExportSvg,
-                },
-                {
-                  id: 'parts',
-                  label: 'Exportar partes',
-                  icon: Layers,
-                  active: false,
-                  onSelect: () => setPartsModalOpen(true),
-                },
-                {
-                  id: 'json-out',
-                  label: 'Exportar JSON',
-                  icon: Download,
-                  active: false,
-                  onSelect: handleExportJson,
-                },
-                {
-                  id: 'json-in',
-                  label: 'Importar JSON',
-                  icon: Upload,
-                  active: false,
-                  onSelect: () => importRef.current?.click(),
-                },
-                {
-                  id: 'copy-code',
-                  label: 'Copiar código',
-                  icon: Copy,
-                  active: false,
-                  onSelect: () => void handleCopyCode(),
-                },
-              ]}
-            />
-          </div>
-
-          {/* Desktop single-row character note link + export strip */}
-          <div className="hidden md:flex w-full max-w-[520px] xl:max-w-[560px] items-center flex-nowrap gap-1.5">
-            {characterNotes.length > 0 && (
-              <div className="flex-1 min-w-0 flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)]">
-                <Link2 className="w-3 h-3 text-[var(--cg-ink-muted)] shrink-0" />
-                <select
-                  value={linkedNoteId}
-                  onChange={(e) => setLinkedNoteId(e.target.value)}
-                  aria-label="Vincular à ficha de personagem"
-                  title="Ao salvar, aplica este retrato como capa da ficha selecionada"
-                  className="flex-1 min-w-0 truncate bg-transparent text-[11px] text-[var(--cg-ink)] focus:outline-none"
-                >
-                  <option value="" className="bg-[var(--cg-surface)]">
-                    Sem ficha
-                  </option>
-                  {characterNotes.map((n) => (
-                    <option key={n.id} value={n.id} className="bg-[var(--cg-surface)]">
-                      {n.title || 'Sem título'}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-            <AccessibleTooltip content="Baixar WebP (1024×1024)" side="top">
-              <button
-                type="button"
-                onClick={() => void handleExportPng()}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[11px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors shrink-0"
-              >
-                <ImageIcon className="w-3 h-3" />
-                <span>WebP</span>
-              </button>
-            </AccessibleTooltip>
-            <AccessibleTooltip content="Baixar vetor SVG" side="top">
-              <button
-                type="button"
-                onClick={handleExportSvg}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[11px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors shrink-0"
-              >
-                <FileCode2 className="w-3 h-3" />
-                <span>SVG</span>
-              </button>
-            </AccessibleTooltip>
-            <AccessibleTooltip content="Baixar cada parte separadamente" side="top">
-              <button
-                type="button"
-                onClick={() => setPartsModalOpen(true)}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[11px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors shrink-0"
-              >
-                <Layers className="w-3 h-3" />
-                <span>Partes</span>
-              </button>
-            </AccessibleTooltip>
-            <AccessibleTooltip content="Exportar JSON" side="top">
-              <button
-                type="button"
-                onClick={handleExportJson}
-                aria-label="Exportar JSON"
-                className="p-1.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors shrink-0"
-              >
-                <Download className="w-3 h-3" />
-              </button>
-            </AccessibleTooltip>
-            <AccessibleTooltip content="Importar JSON" side="top">
-              <button
-                type="button"
-                onClick={() => importRef.current?.click()}
-                aria-label="Importar JSON"
-                className="p-1.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors shrink-0"
-              >
-                <Upload className="w-3 h-3" />
-              </button>
-            </AccessibleTooltip>
-            <AccessibleTooltip content="Copiar código JSON" side="top">
-              <button
-                type="button"
-                onClick={() => void handleCopyCode()}
-                aria-label="Copiar código"
-                className="p-1.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors shrink-0"
-              >
-                <Copy className="w-3 h-3" />
-              </button>
-            </AccessibleTooltip>
-          </div>
-
-          <input
-            ref={importRef}
-            type="file"
-            accept=".json,application/json"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) void handleImportJson(file);
-              e.target.value = '';
-            }}
-          />
-
-          {/* Desktop transparent export & reset row */}
-          <div className="hidden md:flex w-full max-w-[520px] xl:max-w-[560px] items-center justify-between text-[11px] text-[var(--cg-ink-muted)]">
-            <label className="inline-flex items-center gap-1.5 cursor-pointer select-none hover:text-[var(--cg-ink)]">
-              <input
-                type="checkbox"
-                checked={transparentExport}
-                onChange={(e) => setTransparentExport(e.target.checked)}
-                className="accent-[var(--cg-accent)] rounded"
-              />
-              <span>Fundo transparente</span>
-            </label>
-            <button
-              type="button"
-              onClick={() => commitConfig(createDefaultAvatarConfig())}
-              className="inline-flex items-center gap-1 hover:text-[var(--cg-ink)] transition-colors"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>Restaurar padrão</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Saved avatars strip (always shown on md+, collapsible on mobile via utility bar) */}
-        <div className={`${mobileSavedOpen ? 'block' : 'hidden'} md:block px-3.5 sm:px-4 py-2 sm:py-2.5 border-t border-[var(--cg-border)] bg-[var(--cg-surface)]`}>
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-medium text-[var(--cg-ink-muted)]">
-              Salvos ({avatars.length})
-            </span>
-            <button
-              type="button"
-              onClick={handleNewAvatar}
-              className="inline-flex items-center gap-1 text-[11px] text-[var(--cg-accent-text)] hover:underline"
-            >
-              <Plus className="w-3 h-3" />
-              <span>Novo</span>
-            </button>
-          </div>
-          {avatars.length === 0 ? (
-            <p className="text-[11px] text-[var(--cg-ink-muted)] py-1">
-              Personalize e salve personagens para montar o elenco do seu universo.
-            </p>
-          ) : (
-            <div className="flex items-center gap-2 overflow-x-auto pb-1">
-              {avatars.map((av) => {
-                const active = av.id === selectedId;
-                return (
-                  <div
-                    key={av.id}
-                    className={`group relative shrink-0 rounded-lg border overflow-hidden transition-colors ${
-                      active
-                        ? 'border-[var(--cg-accent)] ring-1 ring-[var(--cg-accent)]/40'
-                        : 'border-[var(--cg-border)] hover:border-[var(--cg-ink-muted)]'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => loadAvatar(av)}
-                      title={av.name}
-                      className="block w-14 text-left bg-[var(--cg-surface-soft)]"
-                    >
-                      <div className="w-14 h-14 overflow-hidden">
-                        <AvatarSvg config={av.config} name={av.name} className="w-full h-full block" />
-                      </div>
-                      <div className="px-1 py-0.5 text-[10px] truncate text-[var(--cg-ink)]">
-                        {av.name}
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDeleteAvatar(av.id);
-                        if (selectedId === av.id) setSelectedId(null);
-                      }}
-                      title="Excluir avatar"
-                      aria-label={`Excluir ${av.name}`}
-                      className="absolute top-0.5 right-0.5 p-0.5 rounded bg-black/75 text-white/75 hover:text-rose-400 opacity-0 group-hover:opacity-100 transition-opacity"
-                    >
-                      <Trash2 className="w-2.5 h-2.5" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
         </div>
       </div>
 

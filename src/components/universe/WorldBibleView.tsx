@@ -28,6 +28,7 @@ import type {
   WorldLocation,
 } from '../../types/vault';
 import { generateId } from '../../utils/vaultLogic';
+import { organizeBibleEntries, type BibleOrganizeMode } from '../../utils/literaryLogic';
 import { AccessibleTooltip } from '../ui';
 import { BibleDossierView } from './DossierReaderOverlay';
 
@@ -76,6 +77,7 @@ export function WorldBibleView({
   const [wikiOpen, setWikiOpen] = useState(false);
   const [dossierMode, setDossierMode] = useState(false);
   const [folderFilter, setFolderFilter] = useState<string>('all');
+  const [organizeBy, setOrganizeBy] = useState<BibleOrganizeMode>('alfabetica');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [fieldsOpen, setFieldsOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -112,6 +114,19 @@ export function WorldBibleView({
       })
       .sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'));
   }, [entries, catFilter, folderFilter, query]);
+
+  const categoryLabels = useMemo(() => {
+    const map: Record<string, string> = {};
+    CATEGORIES.forEach((c) => {
+      map[c.id] = c.label;
+    });
+    return map;
+  }, []);
+
+  const organizedGroups = useMemo(
+    () => organizeBibleEntries(filtered, organizeBy, categoryLabels),
+    [filtered, organizeBy, categoryLabels]
+  );
 
   const active = useMemo(
     () => entries.find((e) => e.id === activeId) || filtered[0] || null,
@@ -312,6 +327,31 @@ export function WorldBibleView({
             </button>
           </div>
 
+          {/* Organizar verbetes */}
+          <div className="flex items-center gap-1" role="group" aria-label="Organizar verbetes da Bíblia">
+            {(
+              [
+                { id: 'alfabetica', label: 'A–Z' },
+                { id: 'tipo', label: 'Tipo' },
+                { id: 'pasta', label: 'Pasta' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setOrganizeBy(opt.id)}
+                aria-pressed={organizeBy === opt.id}
+                className={`flex-1 py-1 px-2 rounded-md text-[11px] font-medium transition-colors border ${
+                  organizeBy === opt.id
+                    ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)]/50 text-[var(--cg-accent-text)]'
+                    : 'bg-[var(--cg-bg)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
           {filtersOpen && (
             <div className="space-y-2 pt-1">
               <select
@@ -381,43 +421,61 @@ export function WorldBibleView({
           )}
         </div>
 
-        <div className={`flex-1 overflow-y-auto p-1.5 space-y-1 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
-          {filtered.map((entry) => {
-            const cat = CATEGORIES.find((c) => c.id === entry.category) || CATEGORIES[0];
-            const Icon = cat.icon;
-            const sel = active?.id === entry.id;
-            return (
-              <button
-                key={entry.id}
-                type="button"
-                onClick={() => selectId(entry.id)}
-                className={`w-full flex items-center gap-2.5 px-2 py-1.5 rounded-xl text-left transition-colors border ${
-                  sel
-                    ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)]/40 text-[var(--cg-ink)]'
-                    : 'border-transparent text-[var(--cg-ink-muted)] hover:bg-white/[0.04] hover:text-[var(--cg-ink)]'
-                }`}
-              >
-                {entry.coverImage ? (
-                  <img
-                    src={entry.coverImage}
-                    alt={entry.title}
-                    className="w-8 h-8 rounded-lg object-cover shrink-0 border border-white/10"
-                  />
-                ) : (
-                  <span
-                    className="w-8 h-8 rounded-lg shrink-0 flex items-center justify-center border border-white/5"
-                    style={{ backgroundColor: `${cat.accent}18` }}
-                  >
-                    <Icon className="w-4 h-4" style={{ color: cat.accent }} />
-                  </span>
-                )}
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-medium truncate">{entry.title || 'Sem título'}</div>
-                  <div className="text-[10px] opacity-65 truncate">{cat.shortLabel}</div>
+        <div className={`flex-1 overflow-y-auto p-1.5 space-y-2 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
+          {organizedGroups.map((group) => (
+            <div key={group.key} className="space-y-1">
+              {organizeBy !== 'alfabetica' && (
+                <div className="px-2 pt-1.5 pb-0.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                  <span className="truncate">{group.label}</span>
+                  <span className="font-mono tabular-nums opacity-70">{group.items.length}</span>
                 </div>
-              </button>
-            );
-          })}
+              )}
+              {group.items.map((entry) => {
+                const cat = CATEGORIES.find((c) => c.id === entry.category) || CATEGORIES[0];
+                const Icon = cat.icon;
+                const sel = active?.id === entry.id;
+                return (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    onClick={() => selectId(entry.id)}
+                    className={`w-full flex items-center gap-2.5 px-2 py-1.5 rounded-xl text-left transition-colors border ${
+                      sel
+                        ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)]/40 text-[var(--cg-ink)]'
+                        : 'border-transparent text-[var(--cg-ink-muted)] hover:bg-white/[0.04] hover:text-[var(--cg-ink)]'
+                    }`}
+                  >
+                    {entry.coverImage ? (
+                      <img
+                        src={entry.coverImage}
+                        alt={entry.title}
+                        className="w-8 h-8 rounded-lg object-cover shrink-0 border border-white/10"
+                      />
+                    ) : (
+                      <span
+                        className="w-8 h-8 rounded-lg shrink-0 flex items-center justify-center border border-white/5"
+                        style={{ backgroundColor: `${cat.accent}18` }}
+                      >
+                        <Icon className="w-4 h-4" style={{ color: cat.accent }} />
+                      </span>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-medium truncate">{entry.title || 'Sem título'}</div>
+                      <div className="text-[10px] opacity-65 truncate">
+                        {organizeBy === 'tipo'
+                          ? entry.folder || entry.subtitle || 'Sem pasta'
+                          : organizeBy === 'pasta'
+                            ? cat.shortLabel
+                            : entry.folder
+                              ? `${cat.shortLabel} · ${entry.folder}`
+                              : cat.shortLabel}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
 
           {filtered.length === 0 && (
             <div className="px-3 py-6 text-center space-y-2">
@@ -488,9 +546,10 @@ export function WorldBibleView({
                     </select>
                     <input
                       type="text"
+                      aria-label="Subtítulo e Epíteto"
                       value={active.subtitle || ''}
                       onChange={(e) => updateActive({ subtitle: e.target.value })}
-                      placeholder="Subtítulo / Epíteto..."
+                      placeholder="Subtítulo e Epíteto"
                       className="flex-1 px-2 py-1 text-xs rounded-md bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
                     />
                   </div>

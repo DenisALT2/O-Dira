@@ -212,6 +212,9 @@ export function MoodBoardView({
   const [selectedConnectorId, setSelectedConnectorId] = useState<string | null>(null);
   const [editingConnectorId, setEditingConnectorId] = useState<string | null>(null);
   const [editingHeadingId, setEditingHeadingId] = useState<string | null>(null);
+  const [editingTitleCardId, setEditingTitleCardId] = useState<string | null>(null);
+  const [editingBodyCardId, setEditingBodyCardId] = useState<string | null>(null);
+  const lastDragMovedRef = useRef(false);
   const [colorPickerTarget, setColorPickerTarget] = useState<
     { kind: 'card'; id: string } | { kind: 'frame'; id: string } | null
   >(null);
@@ -1404,7 +1407,10 @@ export function MoodBoardView({
     if (dr.kind === 'cards') {
       let dx = Math.round((e.clientX - dr.startX) / zoom);
       let dy = Math.round((e.clientY - dr.startY) / zoom);
-      if (Math.abs(dx) > 1 || Math.abs(dy) > 1) dr.moved = true;
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+        dr.moved = true;
+        lastDragMovedRef.current = true;
+      }
 
       const anchorCard = activeBoard.cards.find((c) => c.id === dr.anchorCardId);
       const anchorOrig = dr.origPositions[dr.anchorCardId];
@@ -1673,6 +1679,7 @@ export function MoodBoardView({
       }
     }
 
+    lastDragMovedRef.current = false;
     dragRef.current = {
       kind: 'cards',
       anchorCardId: card.id,
@@ -2935,13 +2942,14 @@ export function MoodBoardView({
                     </div>
                   ) : (
                     <>
-                      {/* Card Header with Clickable Top-Left Color Dot */}
+                      {/* Card Header with Generous Drag Handle & Clickable Top-Left Color Dot */}
                       <div
-                        className="relative px-3 py-1.5 border-b border-white/10 rounded-t-xl flex items-center justify-between gap-1.5 shrink-0 cursor-grab active:cursor-grabbing"
+                        className="relative px-3 py-2.5 border-b border-white/10 rounded-t-xl flex items-center justify-between gap-2 shrink-0 cursor-grab active:cursor-grabbing select-none"
                         style={{
-                          backgroundColor: card.color ? `${card.color}48` : 'rgba(255,255,255,0.04)',
+                          backgroundColor: card.color ? `${card.color}48` : 'rgba(255,255,255,0.05)',
                         }}
                       >
+                        <GripVertical className="w-3.5 h-3.5 text-white/45 shrink-0 pointer-events-none" />
                         <AccessibleTooltip content="Alterar cor do cartão" side="top">
                           <button
                             type="button"
@@ -2984,17 +2992,39 @@ export function MoodBoardView({
                           </div>
                         )}
 
-                        <input
-                          type="text"
-                          value={card.title}
-                          onChange={(e) =>
-                            updateCard(card.id, (c) => ({ ...c, title: e.target.value }))
-                          }
-                          className="flex-1 min-w-0 bg-transparent text-xs font-semibold text-white outline-none"
-                        />
+                        {editingTitleCardId === card.id ? (
+                          <input
+                            type="text"
+                            autoFocus
+                            value={card.title}
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onChange={(e) =>
+                              updateCard(card.id, (c) => ({ ...c, title: e.target.value }))
+                            }
+                            onBlur={() => setEditingTitleCardId(null)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === 'Escape') {
+                                setEditingTitleCardId(null);
+                              }
+                            }}
+                            className="flex-1 min-w-0 bg-black/30 rounded px-1.5 py-0.5 text-xs font-semibold text-white outline-none ring-1 ring-white/25"
+                          />
+                        ) : (
+                          <span
+                            onDoubleClick={(e) => {
+                              e.stopPropagation();
+                              setEditingTitleCardId(card.id);
+                            }}
+                            title="Arraste para mover · Clique duplo para renomear"
+                            className="flex-1 min-w-0 truncate text-xs font-semibold text-white"
+                          >
+                            {card.title || 'Nota'}
+                          </span>
+                        )}
                         <AccessibleTooltip content={card.collapsed ? 'Expandir' : 'Recolher'} side="top">
                           <button
                             type="button"
+                            onPointerDown={(e) => e.stopPropagation()}
                             onClick={() =>
                               updateCard(card.id, (c) => ({ ...c, collapsed: !c.collapsed }))
                             }
@@ -3002,26 +3032,27 @@ export function MoodBoardView({
                             className="text-white/40 hover:text-white"
                           >
                             {card.collapsed ? (
-                              <ChevronRight className="w-3 h-3" />
+                              <ChevronRight className="w-3.5 h-3.5" />
                             ) : (
-                              <ChevronDown className="w-3 h-3" />
+                              <ChevronDown className="w-3.5 h-3.5" />
                             )}
                           </button>
                         </AccessibleTooltip>
                         <AccessibleTooltip content="Remover cartão" side="top">
                           <button
                             type="button"
+                            onPointerDown={(e) => e.stopPropagation()}
                             onClick={() => removeCard(card.id)}
                             aria-label="Remover cartão"
                             className="text-white/40 hover:text-[#FCA5A5]"
                           >
-                            <Trash2 className="w-3 h-3" />
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </AccessibleTooltip>
                       </div>
 
                       {!card.collapsed && (
-                        <div className="p-2.5 flex-1 flex flex-col min-h-0">
+                        <div className="p-3 flex-1 flex flex-col min-h-0 cursor-grab active:cursor-grabbing">
                           {card.kind === 'color' && (() => {
                             const swatchHex = normalizeHexColor(card.color || card.content || '#EF4444');
                             const ink = getContrastInkForHex(swatchHex);
@@ -3291,19 +3322,47 @@ export function MoodBoardView({
                             </div>
                           )}
 
-                          {/* Notes (including legacy columns) & Image captions */}
+                          {/* Notes (including legacy columns) & Image captions — drag anywhere, click to type */}
                           {(card.kind === 'note' || card.kind === 'column' || card.kind === 'image') &&
                             !card.tableData && (
-                              <textarea
-                                rows={card.kind === 'image' ? 2 : 5}
-                                value={card.content}
-                                onChange={(e) =>
-                                  updateCard(card.id, (c) => ({ ...c, content: e.target.value }))
-                                }
-                                placeholder="Escreva ideias, listas ou cole tabelas aqui..."
-                                className="w-full flex-1 bg-black/20 rounded-lg p-2 text-xs text-white/85 outline-none resize-y"
-                              />
+                              editingBodyCardId === card.id ? (
+                                <textarea
+                                  autoFocus
+                                  rows={card.kind === 'image' ? 2 : 5}
+                                  value={card.content}
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                  onBlur={() => setEditingBodyCardId(null)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Escape') setEditingBodyCardId(null);
+                                  }}
+                                  onChange={(e) =>
+                                    updateCard(card.id, (c) => ({ ...c, content: e.target.value }))
+                                  }
+                                  placeholder="Escreva ideias, listas ou cole tabelas aqui..."
+                                  className="w-full flex-1 bg-black/30 rounded-lg p-2.5 text-xs text-white/90 outline-none ring-1 ring-white/25 resize-y cursor-text"
+                                />
+                              ) : (
+                                <div
+                                  onClick={(e) => {
+                                    if (lastDragMovedRef.current) return;
+                                    e.stopPropagation();
+                                    setEditingBodyCardId(card.id);
+                                  }}
+                                  title="Arraste para mover a nota · Clique para escrever"
+                                  className={`w-full flex-1 bg-black/20 hover:bg-black/25 rounded-lg p-2.5 text-xs leading-relaxed whitespace-pre-wrap break-words cursor-grab active:cursor-grabbing select-none transition-colors ${
+                                    card.kind === 'image' ? 'min-h-[44px]' : 'min-h-[92px]'
+                                  } ${card.content ? 'text-white/85' : 'text-white/40 italic'}`}
+                                >
+                                  {card.content || 'Clique para escrever · Arraste para mover...'}
+                                </div>
+                              )
                             )}
+                          <div
+                            title="Arraste para mover"
+                            className="pt-1.5 flex items-center justify-center cursor-grab active:cursor-grabbing opacity-35 hover:opacity-75 transition-opacity"
+                          >
+                            <span className="w-9 h-1 rounded-full bg-white/50" />
+                          </div>
                         </div>
                       )}
 

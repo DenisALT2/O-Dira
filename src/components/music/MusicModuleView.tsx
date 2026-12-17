@@ -498,31 +498,9 @@ export function MusicModuleView({
 
   return (
     <div className="h-full flex flex-col overflow-hidden bg-transparent text-[var(--cg-ink)]">
-      {/* Top Module Bar (Mobile Switcher + Sleek Desktop Audio Strip) */}
-      <div className="h-11 md:h-12 px-2.5 sm:px-4 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2 shrink-0">
-        <div className="flex md:hidden flex-1 min-w-0 items-center gap-1 overflow-x-auto no-scrollbar">
-          {MUSIC_TABS.map((tab) => {
-            const Icon = tab.icon;
-            const active = effectiveTool === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => onChangeTool(tab.id)}
-                className={`flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer border ${
-                  active
-                    ? 'bg-[#34D399]/18 text-[#34D399] border-[#34D399]/45'
-                    : 'border-transparent text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5 shrink-0" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="hidden md:flex items-center gap-2.5 min-w-0">
+      {/* Desktop Audio Strip (Mobile uses unified top header mode shortcuts) */}
+      <div className="hidden md:flex h-12 px-4 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           <activeTabMeta.icon className="h-4 w-4 text-[#34D399] shrink-0" />
           <span className="text-sm font-semibold tracking-tight text-[var(--cg-ink)] truncate">
             {activeTabMeta.label}

@@ -504,6 +504,7 @@ export type LiterarySubTool =
   | 'inicio'
   | 'biblioteca'
   | 'documentos'
+  | 'notas_rapidas'
   | 'mapa_mental'
   | 'worldbuilding'
   | 'personagens';

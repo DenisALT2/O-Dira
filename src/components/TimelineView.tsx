@@ -5,13 +5,10 @@ import {
   Columns3,
   Copy,
   Edit3,
-  GanttChart,
   Plus,
   Search,
   Trash2,
   X,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import type {
   AppSettings,
@@ -57,16 +54,13 @@ export function TimelineView({
   onSelectNote,
 }: TimelineViewProps) {
   const { openMenu } = useContextMenu();
-  const [layout, setLayout] = useState<'horizontal' | 'vertical' | 'parallel'>(
-    settings?.timeline.defaultView === 'cronica' ? 'vertical' : 'horizontal'
-  );
+  const [layout, setLayout] = useState<'vertical' | 'parallel'>('vertical');
   const showImportance = settings?.timeline.showImportance !== false;
   const showCategories = settings?.timeline.showCategories !== false;
   const [eraFilter, setEraFilter] = useState<string>('todas');
   const [catFilter, setCatFilter] = useState<TimelineCategory | 'todas'>('todas');
   const [entityFilter, setEntityFilter] = useState<string>('todos');
   const [search, setSearch] = useState('');
-  const [zoom, setZoom] = useState(1.1);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(events[0]?.id || null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [eraModalOpen, setEraModalOpen] = useState(false);
@@ -139,40 +133,6 @@ export function TimelineView({
       })
     );
   }, [events, eraFilter, catFilter, selectedEntityNote, search]);
-
-  const { minYear, spanYears } = useMemo(() => {
-    const allYears = [
-      ...sortedEvents.map((e) => e.year),
-      ...sortedEvents.filter((e) => e.endYear != null).map((e) => e.endYear!),
-    ];
-    if (allYears.length === 0) return { minYear: 0, spanYears: 100 };
-    const lo = Math.min(...allYears) - 35;
-    const hi = Math.max(...allYears) + 45;
-    return { minYear: lo, spanYears: Math.max(40, hi - lo) };
-  }, [sortedEvents]);
-
-  const canvasWidth = Math.max(920, Math.round(1150 * zoom));
-  const yearToX = (y: number) => ((y - minYear) / spanYears) * (canvasWidth - 180) + 90;
-
-  const timelineRows = useMemo(() => {
-    const laneLastX: number[] = [];
-    const placements = sortedEvents.map((ev) => {
-      const x = ((ev.year - minYear) / spanYears) * (canvasWidth - 180) + 90;
-      const minGap = 176;
-      let lane = laneLastX.findIndex((lastX) => x - lastX >= minGap);
-      if (lane === -1) {
-        lane = laneLastX.length;
-        laneLastX.push(x);
-      } else {
-        laneLastX[lane] = x;
-      }
-      return { ev, x, lane };
-    });
-    return {
-      placements,
-      laneCount: Math.max(1, laneLastX.length),
-    };
-  }, [sortedEvents, minYear, spanYears, canvasWidth]);
 
   const selectedEvent = events.find((e) => e.id === selectedEventId) || null;
 
@@ -340,9 +300,9 @@ export function TimelineView({
         },
         {
           id: 'tl_bg_switch',
-          label: layout === 'horizontal' ? 'Alternar para Crônica vertical' : 'Alternar para Linha do tempo',
-          icon: layout === 'horizontal' ? <AlignLeft className="w-3.5 h-3.5" /> : <GanttChart className="w-3.5 h-3.5" />,
-          onSelect: () => setLayout((l) => (l === 'horizontal' ? 'vertical' : 'horizontal')),
+          label: layout === 'vertical' ? 'Alternar para Eras Paralelas' : 'Alternar para Crônica',
+          icon: layout === 'vertical' ? <Columns3 className="w-3.5 h-3.5" /> : <AlignLeft className="w-3.5 h-3.5" />,
+          onSelect: () => setLayout((l) => (l === 'vertical' ? 'parallel' : 'vertical')),
         },
       ],
       'Cronologia'
@@ -373,32 +333,18 @@ export function TimelineView({
               <button
                 type="button"
                 role="tab"
-                aria-selected={layout === 'horizontal'}
-                title="Linha do tempo"
-                aria-label="Linha do tempo horizontal"
-                onClick={() => setLayout('horizontal')}
-                className={`p-1.5 rounded-md transition-colors ${
-                  layout === 'horizontal'
-                    ? 'bg-white dark:bg-[#1E2430] text-[#111827] dark:text-white shadow-xs'
-                    : 'text-[#525B6B] dark:text-[#94A3B8] hover:text-white'
-                }`}
-              >
-                <GanttChart className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                role="tab"
                 aria-selected={layout === 'vertical'}
                 title="Crônica"
-                aria-label="Crônica vertical"
+                aria-label="Crônica"
                 onClick={() => setLayout('vertical')}
-                className={`p-1.5 rounded-md transition-colors ${
+                className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-[11px] font-medium transition-colors ${
                   layout === 'vertical'
                     ? 'bg-white dark:bg-[#1E2430] text-[#111827] dark:text-white shadow-xs'
                     : 'text-[#525B6B] dark:text-[#94A3B8] hover:text-white'
                 }`}
               >
                 <AlignLeft className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Crônica</span>
               </button>
               <button
                 type="button"
@@ -513,30 +459,6 @@ export function TimelineView({
           </div>
 
           <div className="flex items-center gap-2">
-            {layout === 'horizontal' && (
-              <div className="flex items-center gap-1 border border-[#DDE1E7] dark:border-[#2A313D] rounded-lg px-1 py-0.5 bg-[#F6F7F8] dark:bg-[#0E1116]">
-                <button
-                  type="button"
-                  onClick={() => setZoom((z) => Math.max(0.7, +(z - 0.25).toFixed(2)))}
-                  aria-label="Diminuir zoom da cronologia"
-                  className="p-1 text-[#525B6B] hover:text-[#111827] dark:text-[#94A3B8] dark:hover:text-white"
-                >
-                  <ZoomOut className="w-3.5 h-3.5" />
-                </button>
-                <span className="text-[11px] font-mono tabular-nums px-1 text-[#525B6B] dark:text-[#94A3B8]">
-                  {Math.round(zoom * 100)}%
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setZoom((z) => Math.min(2.6, +(z + 0.25).toFixed(2)))}
-                  aria-label="Aumentar zoom da cronologia"
-                  className="p-1 text-[#525B6B] hover:text-[#111827] dark:text-[#94A3B8] dark:hover:text-white"
-                >
-                  <ZoomIn className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
-
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-[#6B7280] absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
@@ -724,91 +646,6 @@ export function TimelineView({
                 </div>
               );
             })()
-          ) : layout === 'horizontal' ? (
-            <div className="bg-white dark:bg-[#161B22] border border-[#E2E5EA] dark:border-[#242A35] rounded-xl overflow-x-auto">
-              <div style={{ width: `${canvasWidth}px` }} className="relative select-none">
-                {/* Era Header Bands */}
-                <div className="relative h-10 border-b border-[#E2E5EA] dark:border-[#242A35] bg-[#F8F9FA] dark:bg-[#131720]">
-                  {eras.map((er) => {
-                    const x1 = Math.max(0, yearToX(er.startYear));
-                    const x2 = Math.min(canvasWidth, yearToX(er.endYear));
-                    if (x2 <= x1) return null;
-                    return (
-                      <div
-                        key={er.id}
-                        style={{ left: `${x1}px`, width: `${x2 - x1}px` }}
-                        className="absolute top-0 bottom-0 border-r border-[#DDE1E7] dark:border-[#2A313D] px-3 flex items-center justify-between overflow-hidden"
-                      >
-                        <span className="text-xs font-semibold text-[#1F2937] dark:text-[#E2E8F0] truncate">
-                          {er.name}
-                        </span>
-                        <span className="text-[10px] font-mono tabular-nums text-[#6B7280] dark:text-[#94A3B8] ml-2 shrink-0">
-                          {er.startYear} → {er.endYear}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Unified Horizontal Timeline Canvas (no tracks) */}
-                <div
-                  className="relative"
-                  style={{ height: `${Math.max(168, timelineRows.laneCount * 88 + 36)}px` }}
-                >
-                  <div className="absolute left-0 right-0 top-[56px] h-px bg-[#E2E5EA] dark:bg-[#242A35]" />
-
-                  {timelineRows.placements.map(({ ev, x, lane }) => {
-                    const xEnd = ev.endYear != null ? yearToX(ev.endYear) : x;
-                    const spanW = Math.max(0, xEnd - x);
-                    const isSelected = ev.id === selectedEventId;
-                    const color = CAT_COLORS[ev.category];
-                    const topPx = 28 + lane * 86;
-                    return (
-                      <div
-                        key={ev.id}
-                        style={{ left: `${x}px`, top: `${topPx}px` }}
-                        className="absolute -translate-x-1/2"
-                      >
-                        {spanW > 8 && (
-                          <div
-                            style={{
-                              width: `${spanW}px`,
-                              backgroundColor: color,
-                            }}
-                            className="absolute left-1/2 top-[25px] h-1.5 rounded-full opacity-55 pointer-events-none"
-                          />
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setSelectedEventId(ev.id)}
-                          onContextMenu={(e) => openEventMenu(e, ev)}
-                          className="group flex flex-col items-center focus:outline-none"
-                        >
-                          <span
-                            className={`px-2 py-0.5 text-[11px] rounded border whitespace-nowrap max-w-[170px] truncate transition-colors ${
-                              isSelected
-                                ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] font-medium'
-                                : 'bg-white dark:bg-[#1E2430] text-[#111827] dark:text-[#F1F5F9] border-[#DDE1E7] dark:border-[#2E3646] group-hover:border-[#1D4ED8]'
-                            }`}
-                          >
-                            {ev.title}
-                          </span>
-                          <span
-                            style={{ backgroundColor: color }}
-                            className={`mt-1 w-3 h-3 rounded-full border-2 border-white dark:border-[#161B22] transition-transform ${
-                              isSelected ? 'scale-125' : 'group-hover:scale-110'
-                            }`}
-                          />
-                          <span className="mt-0.5 text-[10px] font-mono tabular-nums text-[#6B7280] dark:text-[#94A3B8] whitespace-nowrap">
-                            {ev.dateLabel}
-                          </span>
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
           ) : (
             <div className="max-w-3xl mx-auto bg-white dark:bg-[#161B22] border border-[#E2E5EA] dark:border-[#242A35] rounded-xl divide-y divide-[#EEF0F3] dark:divide-[#212732]">
               {sortedEvents.map((ev) => {

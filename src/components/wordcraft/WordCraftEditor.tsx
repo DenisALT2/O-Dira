@@ -15,7 +15,6 @@ import {
   Baseline,
   Bold,
   BookOpen,
-  Check,
   CheckCircle2,
   CheckSquare,
   Code,
@@ -46,7 +45,6 @@ import {
   Sparkles,
   Strikethrough,
   Table2,
-  Target,
   Trash2,
   Underline,
   Upload,
@@ -138,7 +136,6 @@ const HIGHLIGHT_COLOR_PRESETS: Array<{ label: string; value: string }> = [
   { label: 'Violeta', value: 'rgba(139, 92, 246, 0.30)' },
 ];
 
-const WORD_GOAL_STORAGE_KEY = 'odira_wordcraft_daily_goal';
 const LAYOUT_MODE_STORAGE_KEY = 'odira_wordcraft_layout_mode';
 const PAGE_GAP_PX = 24;
 const PAGE_TOP_PAD = 42;
@@ -260,18 +257,6 @@ export function WordCraftEditor({
     blockEl: HTMLElement;
   } | null>(null);
   const [slashIndex, setSlashIndex] = useState(0);
-
-  const [dailyWordGoal, setDailyWordGoal] = useState<number>(() => {
-    try {
-      const saved = window.localStorage.getItem(WORD_GOAL_STORAGE_KEY);
-      const parsed = saved ? Number.parseInt(saved, 10) : 500;
-      return Number.isFinite(parsed) && parsed >= 50 ? parsed : 500;
-    } catch {
-      return 500;
-    }
-  });
-  const [editingGoal, setEditingGoal] = useState(false);
-  const [goalDraft, setGoalDraft] = useState(() => String(dailyWordGoal));
 
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -424,10 +409,6 @@ export function WordCraftEditor({
   }, [layoutMode, recomputePagination]);
 
   const stats = useMemo(() => computeDocumentStats(title, blocks), [title, blocks]);
-  const goalPct = useMemo(
-    () => Math.min(100, Math.round((stats.words / Math.max(1, dailyWordGoal)) * 100)),
-    [stats.words, dailyWordGoal]
-  );
 
   const headings = useMemo(
     () => blocks.filter((b) => b.type === 'h1' || b.type === 'h2' || b.type === 'h3'),
@@ -2090,46 +2071,6 @@ export function WordCraftEditor({
             <span className="text-[var(--cg-accent-text)]">
               {visualPageCount} {visualPageCount === 1 ? 'página' : 'páginas'}
             </span>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Target className="w-3.5 h-3.5 text-[var(--cg-accent-text)]" />
-          {editingGoal ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const parsed = Number.parseInt(goalDraft, 10);
-                const next = Number.isFinite(parsed) ? Math.max(50, Math.min(50000, parsed)) : 500;
-                setDailyWordGoal(next);
-                setGoalDraft(String(next));
-                setEditingGoal(false);
-                try {
-                  window.localStorage.setItem(WORD_GOAL_STORAGE_KEY, String(next));
-                } catch {
-                  // Ignore storage errors
-                }
-              }}
-              className="flex items-center gap-1"
-            >
-              <input
-                type="number"
-                value={goalDraft}
-                onChange={(e) => setGoalDraft(e.target.value)}
-                className="w-16 px-1.5 py-0.5 rounded bg-[var(--cg-bg)] border border-[var(--cg-accent)] text-[11px] font-mono text-[var(--cg-ink)]"
-              />
-              <button type="submit" className="p-0.5 text-emerald-400" aria-label="Salvar meta">
-                <Check className="w-3.5 h-3.5" />
-              </button>
-            </form>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setEditingGoal(true)}
-              className="font-mono tabular-nums hover:text-[var(--cg-ink)]"
-            >
-              Meta: {stats.words}/{dailyWordGoal} ({goalPct}%)
-            </button>
           )}
         </div>
       </div>

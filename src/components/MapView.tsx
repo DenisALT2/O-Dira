@@ -234,7 +234,11 @@ export function MapView({
   const [newMapSub, setNewMapSub] = useState('');
   const [newMapPreset, setNewMapPreset] = useState<MapPreset>('blank');
   const [newMapPalette, setNewMapPalette] = useState<MapPalette>('noturno');
-  const [newMapUnit, setNewMapUnit] = useState(settings.maps.defaultScaleUnit || 'léguas');
+  const defaultUnit =
+    !settings.maps.defaultScaleUnit || /^l[eé]guas?$/i.test(settings.maps.defaultScaleUnit.trim())
+      ? 'Km'
+      : settings.maps.defaultScaleUnit;
+  const [newMapUnit, setNewMapUnit] = useState(defaultUnit);
   const [newMapScale, setNewMapScale] = useState('25');
   const [newMapImage, setNewMapImage] = useState<string | undefined>(undefined);
   const [mapError, setMapError] = useState('');
@@ -242,7 +246,15 @@ export function MapView({
   const stageRef = useRef<HTMLDivElement>(null);
   const replaceImgRef = useRef<HTMLInputElement>(null);
 
-  const activeMap = maps.find((m) => m.id === activeMapId) || maps[0] || null;
+  const rawActiveMap = maps.find((m) => m.id === activeMapId) || maps[0] || null;
+  const activeMap = useMemo(() => {
+    if (!rawActiveMap) return null;
+    const unit =
+      !rawActiveMap.scaleUnit || /^l[eé]guas?$/i.test(rawActiveMap.scaleUnit.trim())
+        ? 'Km'
+        : rawActiveMap.scaleUnit;
+    return unit === rawActiveMap.scaleUnit ? rawActiveMap : { ...rawActiveMap, scaleUnit: unit };
+  }, [rawActiveMap]);
   const activeDrawing: MapDrawing = activeMap?.drawing || EMPTY_DRAWING;
   const selectedPin = activeMap?.pins.find((p) => p.id === selectedPinId) || null;
   const activeTerrainMeta = TERRAIN_TOOLS.find((t) => t.kind === terrainKind) || TERRAIN_TOOLS[0];
@@ -713,7 +725,7 @@ export function MapView({
       preset: newMapImage ? 'custom' : newMapPreset,
       imageUrl: newMapImage,
       drawing: { palette: newMapPalette, shapes: [], stamps: [], labels: [] },
-      scaleUnit: newMapUnit.trim() || settings.maps.defaultScaleUnit || 'km',
+      scaleUnit: newMapUnit.trim() || defaultUnit || 'Km',
       scaleFactor: Math.max(1, Number(newMapScale) || 20),
       customLayers: DEFAULT_MAP_LAYERS.map((l) => ({ ...l })),
       pins: [],
@@ -1305,7 +1317,7 @@ export function MapView({
                       onChange={(e) =>
                         onUpdateMap(activeMap.id, (m) => ({
                           ...m,
-                          scaleUnit: e.target.value || 'km',
+                          scaleUnit: e.target.value || 'Km',
                         }))
                       }
                       className="w-14 px-1.5 py-0.5 text-[11px] rounded border border-[#D1D5DB] dark:border-[#2F3746] bg-[#F8F9FA] dark:bg-[#0E1116]"
