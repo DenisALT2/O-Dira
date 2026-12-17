@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCustomization } from '../../../../core/contexts/CustomizationProvider';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -420,6 +421,13 @@ export function Visual3DView({
     bakeProceduralPresetToKeyframes('idle', 5)
   );
   const [selectedKfId, setSelectedKfId] = useState<string | null>(null);
+  const custom = useCustomization();
+  const threeDQuality = custom?.settings.visual?.threeDQuality || 'equilibrado';
+  const threeDShadows = custom?.settings.visual?.threeDShadows !== false;
+  const threeDClothPhysics = custom?.settings.visual?.threeDClothPhysics !== false;
+  const shadowFloorRef = useRef<THREE.Mesh | null>(null);
+  const isSoftwareRef = useRef(false);
+
   const [animPlaying, setAnimPlaying] = useState(false);
   const [animLoop, setAnimLoop] = useState(true);
   const [animPingPong, setAnimPingPong] = useState(false);
@@ -841,7 +849,7 @@ export function Visual3DView({
   // Lightweight O(1) Cloth Physics Loop when clothPhysics is active and animation is idle
   useEffect(() => {
     const heroId = heroModel?.id;
-    const clothEnabled = Boolean(heroModel?.clothPhysics);
+    const clothEnabled = Boolean(heroModel?.clothPhysics) && threeDClothPhysics;
     if (!heroId) return;
 
     const entry = modelEntriesRef.current.get(heroId);
@@ -910,12 +918,19 @@ export function Visual3DView({
       return;
     }
 
-    const basePixelRatio = isSoftware ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
+    const basePixelRatio = isSoftware
+      ? 1
+      : threeDQuality === 'performance'
+        ? 1
+        : threeDQuality === 'alta'
+          ? Math.min(window.devicePixelRatio || 1, 2)
+          : Math.min(window.devicePixelRatio || 1, 1.5);
+    isSoftwareRef.current = isSoftware;
     renderer.setPixelRatio(basePixelRatio);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.1;
-    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.enabled = threeDShadows;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setSize(container.clientWidth || 640, container.clientHeight || 480);
     container.innerHTML = '';
@@ -961,6 +976,8 @@ export function Visual3DView({
     shadowFloor.rotation.x = -Math.PI / 2;
     shadowFloor.position.y = 0.001;
     shadowFloor.receiveShadow = true;
+    shadowFloor.visible = threeDShadows;
+    shadowFloorRef.current = shadowFloor;
     scene.add(shadowFloor);
 
     // 3-Point Studio Lighting Rig
@@ -971,8 +988,9 @@ export function Visual3DView({
       kelvinToHex(sceneData.keyLightTemp ?? 5500),
       sceneData.lightIntensity || 1.5
     );
-    dirLight.castShadow = true;
-    dirLight.shadow.mapSize.set(2048, 2048);
+    dirLight.castShadow = threeDShadows;
+    const shadowRes = threeDQuality === 'performance' ? 512 : threeDQuality === 'alta' ? 2048 : 1024;
+    dirLight.shadow.mapSize.set(shadowRes, shadowRes);
     dirLight.shadow.camera.near = 0.5;
     dirLight.shadow.camera.far = 14;
     dirLight.shadow.camera.left = -2.2;
@@ -1104,6 +1122,32 @@ export function Visual3DView({
     scene.background = nextBg;
     if (scene.fog instanceof THREE.FogExp2) {
       scene.fog.color.copy(nextBg);
+    }
+
+    const renderer = rendererRef.current;
+    if (renderer) {
+      const targetDpr = isSoftwareRef.current
+        ? 1
+        : threeDQuality === 'performance'
+          ? 1
+          : threeDQuality === 'alta'
+            ? Math.min(window.devicePixelRatio || 1, 2)
+            : Math.min(window.devicePixelRatio || 1, 1.5);
+      renderer.setPixelRatio(targetDpr);
+      renderer.shadowMap.enabled = threeDShadows;
+      renderer.shadowMap.needsUpdate = true;
+    }
+    if (shadowFloorRef.current) {
+      shadowFloorRef.current.visible = threeDShadows;
+    }
+    keyLight.castShadow = threeDShadows;
+    const shadowRes = threeDQuality === 'performance' ? 512 : threeDQuality === 'alta' ? 2048 : 1024;
+    if (keyLight.shadow.mapSize.x !== shadowRes) {
+      keyLight.shadow.mapSize.set(shadowRes, shadowRes);
+      if (keyLight.shadow.map) {
+        keyLight.shadow.map.dispose();
+        keyLight.shadow.map = null;
+      }
     }
 
     const az = (sceneData.lightAzimuth * Math.PI) / 180;

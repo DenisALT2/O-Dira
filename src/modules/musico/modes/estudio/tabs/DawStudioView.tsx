@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCustomization } from '../../../../../core/contexts/CustomizationProvider';
 import { MidiAndVoiceRack } from './MidiAndVoiceRack';
 import {
   Circle,
@@ -111,14 +112,18 @@ export function DawStudioView({
   onExportToFnf,
   onNotify,
 }: DawStudioViewProps) {
+  const custom = useCustomization();
+  const defaultBpm = Math.max(40, Math.min(240, Number(custom?.settings.music?.defaultBpm ?? 120)));
+  const defaultMetronome = custom?.settings.music?.metronomeDefaultOn !== false;
+
   const [projectTitle, setProjectTitle] = useState('Projeto O-DIRÃ Studio');
-  const [bpm, setBpm] = useState(120);
+  const [bpm, setBpm] = useState(defaultBpm);
   const [timeSig, setTimeSig] = useState<TimeSignature>('4/4');
   const [snap, setSnap] = useState<SnapDivision>('1/4');
   const [zoomX, setZoomX] = useState(36); // px per beat
   const [trackHeight, setTrackHeight] = useState(64);
   const [bladeMode, setBladeMode] = useState(false);
-  const [metronomeOn, setMetronomeOn] = useState(true);
+  const [metronomeOn, setMetronomeOn] = useState(defaultMetronome);
   const [loopEnabled, setLoopEnabled] = useState(true);
   const [loopStartBeat, setLoopStartBeat] = useState(0);
   const [loopEndBeat, setLoopEndBeat] = useState(16);

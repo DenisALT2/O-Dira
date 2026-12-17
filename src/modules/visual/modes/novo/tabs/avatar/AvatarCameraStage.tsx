@@ -3,6 +3,7 @@ import { Film, PenTool, RotateCcw, Sparkles, ZoomIn, ZoomOut } from 'lucide-reac
 import type { CharacterAvatarConfig, CharacterViewAngle } from '../../../../../../core/types/vault';
 import { CHARACTER_VIEW_ANGLES, countAngleOverrides } from '../../../../../../shared/utils/avatarAngleEngine';
 import { AvatarSvg, type AvatarSculptInteractive } from './AvatarSvg';
+import { useCustomization } from '../../../../../../core/contexts/CustomizationProvider';
 
 export type CameraFocusRegion = 'corpo' | 'cabeca' | 'torso' | 'maos' | 'pernas';
 
@@ -62,11 +63,15 @@ export function AvatarCameraStage({
     setPan({ x: 0, y: 0 });
   }, []);
 
+  const custom = useCustomization();
+  const avatarZoomSens = Math.max(0.5, Math.min(2.0, Number(custom?.settings.visual?.avatarZoomSensitivity ?? 1)));
+
   const handleWheel = useCallback((e: ReactWheelEvent<HTMLDivElement>) => {
     e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.12 : 0.89;
+    const step = 1 + 0.12 * avatarZoomSens;
+    const factor = e.deltaY < 0 ? step : 1 / step;
     setZoom((z) => Math.max(0.65, Math.min(4.2, Number((z * factor).toFixed(3)))));
-  }, []);
+  }, [avatarZoomSens]);
 
   const handlePointerDown = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>) => {

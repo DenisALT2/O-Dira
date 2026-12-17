@@ -8,6 +8,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
 } from 'react';
+import { useCustomization } from '../../../../../core/contexts/CustomizationProvider';
 import {
   AlignCenter,
   AlignLeft,
@@ -188,6 +189,12 @@ export function WordCraftEditor({
   const lastNoteIdRef = useRef<string>(noteId);
   const blocksRef = useRef<NoteBlock[]>(blocks);
   blocksRef.current = blocks;
+
+  const custom = useCustomization();
+  const showWordCount = custom?.settings.editor.showWordCount !== false;
+  const spellCheckEnabled = custom?.settings.editor.spellCheck !== false;
+  const enableSlashCommands = custom?.settings.editor.enableSlashCommands !== false;
+  const enableWikilinkAutocomplete = custom?.settings.editor.enableWikilinkAutocomplete !== false;
 
   const [pageWidth, setPageWidth] = useState<PageWidth>('a4');
   const [layoutMode, setLayoutMode] = useState<DocumentLayoutMode>(() => {
@@ -494,7 +501,9 @@ export function WordCraftEditor({
     if (anchor.nodeType === 3) {
       const txtNode = anchor as Text;
       const before = (txtNode.textContent || '').slice(0, range.startOffset);
-      const wikiMatch = before.match(/\[\[([^[\]\n]{0,44})$/);
+      const wikiMatch = enableWikilinkAutocomplete
+        ? before.match(/\[\[([^[\]\n]{0,44})$/)
+        : null;
       if (wikiMatch) {
         const coords = getRelativeCaretCoords(range);
         setWikiMenu({
@@ -513,7 +522,7 @@ export function WordCraftEditor({
     setWikiMenu(null);
 
     const blockEl = findAncestorBlockEl(range.startContainer, surface);
-    if (blockEl && blockEl.tagName.toLowerCase() !== 'pre') {
+    if (enableSlashCommands && blockEl && blockEl.tagName.toLowerCase() !== 'pre') {
       const blockText = (blockEl.textContent || '').trim();
       if (blockText.startsWith('/') && blockText.length <= 24 && !blockText.includes(' ')) {
         const coords = getRelativeCaretCoords(range);
@@ -1875,6 +1884,7 @@ export function WordCraftEditor({
                 ref={editorSurfaceRef}
                 contentEditable
                 suppressContentEditableWarning
+                spellCheck={spellCheckEnabled}
                 role="textbox"
                 aria-multiline="true"
                 aria-label="Corpo contínuo do documento"
@@ -2058,6 +2068,7 @@ export function WordCraftEditor({
       </div>
 
       {/* Status Footer */}
+      {showWordCount && (
       <div
         className={`border-t border-[var(--cg-border)] bg-[var(--cg-surface)] px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--cg-ink-muted)] transition-opacity duration-200 ${
           focusMode ? 'opacity-20 hover:opacity-100' : 'opacity-100'
@@ -2074,6 +2085,7 @@ export function WordCraftEditor({
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }

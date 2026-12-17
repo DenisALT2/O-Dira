@@ -21,9 +21,9 @@ import { ConfirmDialog } from './shared/ui/ConfirmDialog';
 import { ThematicBackground } from './shared/components/ThematicBackground';
 import { AnimatedBackgroundLayer } from './shared/components/AnimatedBackgroundLayer';
 import { CursorAmbientGlow, useCursorGlowTracker } from './shared/components/CursorAmbientGlow';
-import { GlobalAudioProvider, GlobalMiniPlayer } from './core/contexts/GlobalAudioContext';
+import { GlobalAudioProvider, GlobalMiniPlayer, useGlobalAudio } from './core/contexts/GlobalAudioContext';
 import { useVaultApp } from './core/hooks/useVaultApp';
-import { DEFAULT_SETTINGS, mergeSettings } from './core/data/settingsDefaults';
+import { applyCuratedTheme, DEFAULT_SETTINGS, mergeSettings } from './core/data/settingsDefaults';
 import {
   isUiSoundEnabled,
   playUiSound,
@@ -59,21 +59,35 @@ function ODirãLoadingFallback() {
 
 export default function App() {
   return (
-    <ContextMenuProvider enabled>
-      <ModuleErrorBoundary
-        moduleName="O-DIRÃ Shell"
-        layer="shell"
-        resetKeys={['root']}
-        onGoHome={() => {
-          setStoredActiveSection('inicio');
-        }}
-      >
-        <ODirãShell />
-      </ModuleErrorBoundary>
-    </ContextMenuProvider>
+    <ModuleErrorBoundary
+      moduleName="O-DIRÃ Shell"
+      layer="shell"
+      resetKeys={['root']}
+      onGoHome={() => {
+        setStoredActiveSection('inicio');
+      }}
+    >
+      <ODirãShell />
+    </ModuleErrorBoundary>
   );
 }
 
+
+function PlaybackTabWatcher({
+  activeModule,
+  continueAcrossTabs,
+}: {
+  activeModule: string;
+  continueAcrossTabs: boolean;
+}) {
+  const { isPlaying, stopAllPlayback } = useGlobalAudio();
+  useEffect(() => {
+    if (!continueAcrossTabs && activeModule !== 'musico' && isPlaying) {
+      stopAllPlayback();
+    }
+  }, [activeModule, continueAcrossTabs, isPlaying, stopAllPlayback]);
+  return null;
+}
 
 function ODirãShell() {
   const app = useVaultApp();
@@ -161,6 +175,7 @@ function ODirãShell() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (!app.appSettings.interaction.enableKeyboardShortcuts) return;
       if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
         e.preventDefault();
         setSidebarCollapsed((v) => !v);
@@ -168,7 +183,7 @@ function ODirãShell() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [app.appSettings.interaction.enableKeyboardShortcuts]);
 
   useEffect(() => subscribeUiSound(setUiSoundOn), []);
 
@@ -182,11 +197,16 @@ function ODirãShell() {
   }, [app.showNotice]);
 
   return (
+    <ContextMenuProvider enabled={app.appSettings.interaction.enableContextMenus}>
     <CustomizationProvider
       settings={app.appSettings}
       onUpdateSettings={app.handleUpdateSettings}
     >
       <GlobalAudioProvider musicData={app.activeMusicData} onNotify={app.showNotice}>
+      <PlaybackTabWatcher
+        activeModule={app.activeSection === 'inicio' ? app.activeArtModule : app.activeSection}
+        continueAcrossTabs={app.appSettings.music?.continuePlaybackAcrossTabs !== false}
+      />
       <div
         className="h-screen w-screen overflow-hidden flex bg-transparent text-[var(--cg-ink)] relative isolate"
         style={{
@@ -505,6 +525,8 @@ function ODirãShell() {
                       onImportVaultJson={app.handleImportVaultFile}
                       onClearEntireVault={app.handleClearEntireVault}
                       onPruneOrphanBlobs={app.handlePruneOrphanBlobs}
+                      onRestoreMergeRecoveryItem={app.handleRestoreMergeRecoveryItem}
+                      onResetQuimePosition={app.handleResetQuimePosition}
                       onNotify={app.showNotice}
                     />
                   )}
@@ -839,6 +861,17 @@ function ODirãShell() {
             onOpenNewNote={() => app.setNewNoteOpen(true)}
             onOpenQuickCapture={() => app.setQuickCaptureOpen(true)}
             onExportJson={app.handleExportVaultJson}
+            onToggleTheme={() => {
+              app.handleUpdateSettings((prev) => {
+                const isWarmLight =
+                  prev.background?.mode === 'solid' &&
+                  prev.background.solidColor?.toLowerCase() === '#f5efe2';
+                return applyCuratedTheme(
+                  prev,
+                  isWarmLight ? 'obsidian-padrao' : 'pergaminho-quente'
+                );
+              });
+            }}
           />
 
           <CrossSpaceAssetModal
@@ -930,5 +963,6 @@ function ODirãShell() {
       </div>
       </GlobalAudioProvider>
     </CustomizationProvider>
+    </ContextMenuProvider>
   );
 }

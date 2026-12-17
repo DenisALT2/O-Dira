@@ -24,6 +24,7 @@ import type {
   Universe,
   VaultDatabase,
   VaultFolder,
+  VaultMergeRecoveryItem,
   VaultNote,
   VisualSubTool,
   VisualWorkspaceData,
@@ -39,6 +40,7 @@ import {
   getThemePreset,
   mergeSettings,
 } from '../data/settingsDefaults';
+import { QUIME_SPAWN } from '../../modules/casual/quime/quimeMapData';
 import {
   getArtModuleMeta,
   getUniverseModules,
@@ -277,6 +279,8 @@ export function useVaultApp() {
   }, []);
 
   // Persist vault to IndexedDB / localStorage on changes (Offline-First, commit-confirmed)
+  const autoSaveDelayMs = Math.max(50, Math.min(2000, Number(vault.settings?.interaction?.autoSaveMs ?? 120)));
+
   useEffect(() => {
     if (!hydrated) return;
     const t = setTimeout(() => {
@@ -291,9 +295,9 @@ export function useVaultApp() {
           showNotice('Armazenamento local cheio (QuotaExceededError). Libere espaço ou exporte backup.');
         }
       });
-    }, 120);
+    }, autoSaveDelayMs);
     return () => clearTimeout(t);
-  }, [vault, hydrated, showNotice]);
+  }, [vault, hydrated, showNotice, autoSaveDelayMs]);
 
   // Multi-tab coordination via BroadcastChannel('odira-vault-sync') + quota alerts
   useEffect(() => {
@@ -1296,6 +1300,69 @@ export function useVaultApp() {
       }));
     },
     [activeSpaceId, updateVault]
+  );
+
+  const handleResetQuimePosition = useCallback(() => {
+    if (!activeSpaceId) return;
+    handleUpdateCasual((prev) => ({
+      ...prev,
+      quime: prev.quime
+        ? {
+            ...prev.quime,
+            playerX: QUIME_SPAWN.x,
+            playerY: QUIME_SPAWN.y,
+            facing: 'down',
+          }
+        : undefined,
+    }));
+    showNotice('Posição em Quimê redefinida para a Praça Central.');
+  }, [activeSpaceId, handleUpdateCasual, showNotice]);
+
+  const handleRestoreMergeRecoveryItem = useCallback(
+    (item: VaultMergeRecoveryItem) => {
+      if (!item || !item.snapshot || typeof item.snapshot !== 'object') {
+        showNotice('Snapshot inválido para restauração.');
+        return;
+      }
+      const collection = item.collection;
+      const snapObj = { ...(item.snapshot as Record<string, unknown>), updatedAt: new Date().toISOString() };
+      const topLevelArrays = new Set([
+        'universes',
+        'notes',
+        'folders',
+        'locations',
+        'worldBibleEntries',
+        'conlangDictionaries',
+        'characterAvatars',
+        'timelineEvents',
+        'maps',
+        'genealogyTrees',
+        'whiteboards',
+        'standaloneTasks',
+        'inboxItems',
+        'quickNotes',
+        'crossLinks',
+      ]);
+
+      updateVault((prev) => {
+        if (!topLevelArrays.has(collection)) return prev;
+        const list = ((prev as unknown as Record<string, unknown>)[collection] as Array<Record<string, unknown>> | undefined) || [];
+        const exists = list.some((entry) => entry && entry.id === item.entityId);
+        const nextList = exists
+          ? list.map((entry) => (entry && entry.id === item.entityId ? snapObj : entry))
+          : [...list, snapObj];
+        const nextTombstones = { ...(prev.tombstones || {}) };
+        delete nextTombstones[`${collection}:${item.entityId}`];
+        return {
+          ...prev,
+          tombstones: nextTombstones,
+          [collection]: nextList,
+        };
+      });
+      markMajorChange();
+      showNotice(`Versão de "${item.title}" restaurada no cofre.`);
+    },
+    [updateVault, markMajorChange, showNotice]
   );
 
   const handleUpdateArkanyamon = useCallback(
@@ -2405,6 +2472,8 @@ export function useVaultApp() {
     handleUpdateMusic,
     handleUpdateStudio,
     handleUpdateCasual,
+    handleResetQuimePosition,
+    handleRestoreMergeRecoveryItem,
     handleUpdateArkanyamon,
     handleUpdateCalendar,
     handleSaveAvatar,

@@ -1129,6 +1129,18 @@ html.odira-reduced-motion *::after {
   scroll-behavior: auto !important;
 }
 
+:root[data-cg-high-contrast="on"] {
+  --cg-border: color-mix(in srgb, var(--cg-ink) 42%, transparent);
+  --border-subtle: color-mix(in srgb, var(--cg-ink) 42%, transparent);
+  --cg-ink-muted: color-mix(in srgb, var(--cg-ink) 84%, transparent);
+  --text-secondary: color-mix(in srgb, var(--cg-ink) 84%, transparent);
+}
+
+:root[data-cg-high-contrast="on"] :focus-visible {
+  outline: 2px solid var(--cg-accent) !important;
+  outline-offset: 2px !important;
+}
+
 /* ==========================================================================
    Official Per-Module Accent Color Schemes (dark + light, respects iridescent)
    Visual: #EF4444 | Literário: #F59E0B | Músico: #34D399

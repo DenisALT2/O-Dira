@@ -2076,6 +2076,45 @@ export interface AppSettings {
     defaultPdfViewMode: LibraryPdfViewMode;
     autoUploadBooksToDrive: boolean;
   };
+  audio?: {
+    masterVolume: number;
+    muted: boolean;
+    uiSoundsEnabled: boolean;
+    uiSoundsVolume: number;
+  };
+  ai?: {
+    npcAiEnabled: boolean;
+    gemmaMinCooldownMs: number;
+    gemmaMaxCallsPerMinute: number;
+  };
+  accessibility?: {
+    highContrast: boolean;
+  };
+  literary?: {
+    bibleDefaultSort: 'alfabetica' | 'tipo' | 'pasta';
+    dictionaryDefaultView: 'tabela' | 'paginas';
+    dictionaryPageSize: number;
+  };
+  visual?: {
+    threeDQuality: 'performance' | 'equilibrado' | 'alta';
+    threeDShadows: boolean;
+    threeDClothPhysics: boolean;
+    moodboardZoomSensitivity: number;
+    avatarZoomSensitivity: number;
+  };
+  music?: {
+    continuePlaybackAcrossTabs: boolean;
+    showGlobalMiniPlayer: boolean;
+    defaultBpm: number;
+    metronomeDefaultOn: boolean;
+    vinylCrackleDefault: boolean;
+  };
+  casual?: {
+    gameAudioVolume: number;
+    gameAudioMuted: boolean;
+    movementScheme: 'both' | 'wasd' | 'arrows';
+    quimeGraphicsQuality: 'alto' | 'performance';
+  };
   background?: {
     mode: 'preset' | 'solid' | 'gradient' | 'image' | 'iridescent';
     solidColor?: string;

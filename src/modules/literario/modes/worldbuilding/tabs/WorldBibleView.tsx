@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCustomization } from '../../../../../core/contexts/CustomizationProvider';
 import {
   BookOpen,
   CalendarClock,
@@ -99,7 +100,12 @@ export function WorldBibleView({
   const [wikiOpen, setWikiOpen] = useState(false);
   const [dossierMode, setDossierMode] = useState(false);
   const [folderFilter, setFolderFilter] = useState<string>('all');
-  const [organizeBy, setOrganizeBy] = useState<BibleOrganizeMode>('alfabetica');
+  const custom = useCustomization();
+  const defaultOrganize = custom?.settings.literary?.bibleDefaultSort || 'alfabetica';
+  const [organizeBy, setOrganizeBy] = useState<BibleOrganizeMode>(defaultOrganize);
+  useEffect(() => {
+    setOrganizeBy(defaultOrganize);
+  }, [defaultOrganize]);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [customFieldsOpen, setCustomFieldsOpen] = useState(false);
   const [linksOpen, setLinksOpen] = useState(false);

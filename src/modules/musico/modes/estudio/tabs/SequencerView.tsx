@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useCustomization } from '../../../../../core/contexts/CustomizationProvider';
 import { Copy, Download, Play, Plus, Square, Trash2, Upload, Volume2, VolumeX } from 'lucide-react';
 import { AccessibleTooltip, Button, IconButton, RangeSlider } from '../../../../../shared/ui';
 import type { SfxAudioItem } from '../../../../../core/types/vault';
@@ -140,12 +141,14 @@ export interface SequencerViewProps {
 }
 
 export function SequencerView({
-  bpm: initialBpm = 115,
+  bpm: initialBpm,
   sfxItems = [],
   onExportWavToDaw,
   onNotify,
 }: SequencerViewProps) {
-  const [bpm, setBpm] = useState(initialBpm);
+  const custom = useCustomization();
+  const defaultBpm = initialBpm ?? Math.max(40, Math.min(240, Number(custom?.settings.music?.defaultBpm ?? 115)));
+  const [bpm, setBpm] = useState(defaultBpm);
   const [swing, setSwing] = useState(12); // 0..60%
   const [kit, setKit] = useState<DrumKitId>('lofi_trap');
   const [activeSlot, setActiveSlot] = useState<PatternSlot>('A');

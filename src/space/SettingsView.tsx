@@ -1,14 +1,19 @@
 import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties, type ReactNode } from 'react';
 import {
+  Accessibility,
   AlignLeft,
+  BookOpen,
+  Bot,
   Check,
   Cloud,
   Database,
   Download,
+  Gamepad2,
   Grid2x2,
   Heading,
   Image as ImageIcon,
   Maximize2,
+  Music,
   Palette,
   RotateCcw,
   Rows3,
@@ -19,10 +24,21 @@ import {
   Type,
   Upload,
   User,
+  Volume2,
   X,
 } from 'lucide-react';
 import { VaultStoragePersistenceCard } from '../shared/components/VaultStoragePersistenceCard';
 import { GoogleDriveIcon } from '../shared/components/FirebaseCloudPanel';
+import { AudioSettingsSection } from './settings/AudioSettingsSection';
+import { AiSettingsSection } from './settings/AiSettingsSection';
+import { VaultRecoverySection } from './settings/VaultRecoverySection';
+import { ShortcutsAccessibilitySection } from './settings/ShortcutsAccessibilitySection';
+import {
+  CasualQuimeSettingsSection,
+  LiterarySettingsSection,
+  MusicSettingsSection,
+  VisualSettingsSection,
+} from './settings/ModuleSettingsSections';
 import type {
   ActiveSection,
   AppSettings,
@@ -32,6 +48,7 @@ import type {
   EditorWidthId,
   FontPairingId,
   Universe,
+  VaultMergeRecoveryItem,
 } from '../core/types/vault';
 import {
   ACCENT_SWATCHES,
@@ -55,12 +72,29 @@ import {
 } from '../shared/utils/customizationLogic';
 import { AccessibleTooltip } from '../shared/ui';
 
-export type SettingsTab = 'aparencia' | 'drive' | 'cofre';
+export type SettingsTab =
+  | 'aparencia'
+  | 'audio'
+  | 'ia'
+  | 'acessibilidade'
+  | 'drive'
+  | 'cofre'
+  | 'literario'
+  | 'visual'
+  | 'musico'
+  | 'casual';
 
 const VALID_SETTINGS_TABS: ReadonlySet<SettingsTab> = new Set<SettingsTab>([
   'aparencia',
+  'audio',
+  'ia',
+  'acessibilidade',
   'drive',
   'cofre',
+  'literario',
+  'visual',
+  'musico',
+  'casual',
 ]);
 
 function normalizeSettingsTab(tab?: SettingsTab): SettingsTab {
@@ -86,6 +120,8 @@ interface SettingsViewProps {
   onImportVaultJson: (file: File) => void;
   onClearEntireVault: () => void;
   onPruneOrphanBlobs?: () => Promise<{ removed: number; freedBytes: number }>;
+  onRestoreMergeRecoveryItem?: (item: VaultMergeRecoveryItem) => void;
+  onResetQuimePosition?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -304,6 +340,8 @@ export function SettingsView({
   onImportVaultJson,
   onClearEntireVault,
   onPruneOrphanBlobs,
+  onRestoreMergeRecoveryItem,
+  onResetQuimePosition,
   onNotify,
 }: SettingsViewProps) {
   const [tab, setTab] = useState<SettingsTab>(() => normalizeSettingsTab(initialTab));
@@ -403,10 +441,23 @@ export function SettingsView({
     e.target.value = '';
   };
 
-  const navTabs: Array<{ id: SettingsTab; label: string; desc: string; icon: typeof Palette }> = [
-    { id: 'aparencia', label: 'Aparência & Temas', desc: 'Cores, fontes e plano de fundo', icon: Palette },
-    { id: 'drive', label: 'Nuvem & Drive', desc: 'Conta Google e sincronização automática', icon: Cloud },
-    { id: 'cofre', label: 'Cautela', desc: 'Armazenamento, backups e restauração', icon: Database },
+  const navTabs: Array<{
+    id: SettingsTab;
+    label: string;
+    desc: string;
+    group: 'global' | 'modulos';
+    icon: typeof Palette;
+  }> = [
+    { id: 'aparencia', label: 'Aparência & Temas', desc: 'Cores, fontes e plano de fundo', group: 'global', icon: Palette },
+    { id: 'audio', label: 'Áudio Global', desc: 'Volume geral, mudo e sons de interface', group: 'global', icon: Volume2 },
+    { id: 'ia', label: 'IA & Gemma', desc: 'Chave local da API Gemma e limites', group: 'global', icon: Bot },
+    { id: 'acessibilidade', label: 'Acessibilidade & Atalhos', desc: 'Contraste, movimento e produtividade', group: 'global', icon: Accessibility },
+    { id: 'drive', label: 'Nuvem & Drive', desc: 'Conta Google e sincronização automática', group: 'global', icon: Cloud },
+    { id: 'cofre', label: 'Cofre & Recuperação', desc: 'Backups, conflitos e armazenamento', group: 'global', icon: Database },
+    { id: 'literario', label: 'Literário', desc: 'Mapas, Bíblia, Dicionário e Editor', group: 'modulos', icon: BookOpen },
+    { id: 'visual', label: 'Visual', desc: '3D, Moodboard e Criador de Personagem', group: 'modulos', icon: ImageIcon },
+    { id: 'musico', label: 'Músico', desc: 'Reprodução entre abas, Mini-Player e BPM', group: 'modulos', icon: Music },
+    { id: 'casual', label: 'Casual & Quimê', desc: 'Jogos, controles, NPCs e posição', group: 'modulos', icon: Gamepad2 },
   ];
 
   const handleExportPrefs = () => {
@@ -524,14 +575,6 @@ export function SettingsView({
       toggle: (v) => onUpdateSettings((p) => ({ ...p, theme: { ...p.theme, animations: v } })),
     },
     {
-      key: 'groupdrag',
-      label: 'Arrastar moldura move itens dentro dela',
-      group: 'Quadro Branco',
-      hint: 'Cartões, post-its e traços dentro de um grupo acompanham o movimento.',
-      checked: settings.whiteboard.dragGroupMovesChildren,
-      toggle: (v) => onUpdateSettings((p) => ({ ...p, whiteboard: { ...p.whiteboard, dragGroupMovesChildren: v } })),
-    },
-    {
       key: 'snap',
       label: 'Encaixar cartões na grade do quadro',
       group: 'Quadro Branco',
@@ -554,22 +597,6 @@ export function SettingsView({
       hint: 'Linhas de latitude, longitude e rumo.',
       checked: settings.maps.defaultShowGrid,
       toggle: (v) => onUpdateSettings((p) => ({ ...p, maps: { ...p.maps, defaultShowGrid: v } })),
-    },
-    {
-      key: 'tree',
-      label: 'Árvore de arquivos na barra lateral',
-      group: 'Barra lateral',
-      hint: 'Lista expansível de mundos, personagens, histórias e demais fichas.',
-      checked: settings.chrome.showArchiveTree,
-      toggle: (v) => onUpdateSettings((p) => ({ ...p, chrome: { ...p.chrome, showArchiveTree: v } })),
-    },
-    {
-      key: 'tabs',
-      label: 'Barra de abas no editor de notas',
-      group: 'Editor',
-      hint: 'Alterne rapidamente entre várias fichas abertas.',
-      checked: settings.editor.showTabs,
-      toggle: (v) => onUpdateSettings((p) => ({ ...p, editor: { ...p.editor, showTabs: v } })),
     },
     {
       key: 'slash',
@@ -667,15 +694,15 @@ export function SettingsView({
       toggle: (v) =>
         onUpdateSettings((p) => ({ ...p, chrome: { ...p.chrome, showElementLegends: v } })),
     },
-    ...ALL_SECTIONS.map((sec) => ({
-      key: `mod_${sec}`,
-      label: `Módulo: ${DEFAULT_SECTION_LABELS[sec]}`,
+    {
+      key: 'mod_chat',
+      label: `Módulo: ${DEFAULT_SECTION_LABELS.chat}`,
       group: 'Seções',
-      hint: 'Mostrar ou ocultar esta área do menu principal.',
-      checked: settings.modules[sec],
+      hint: 'Mostrar ou ocultar a aba de Chat na barra lateral.',
+      checked: settings.modules.chat,
       toggle: (v: boolean) =>
-        onUpdateSettings((p) => ({ ...p, modules: { ...p.modules, [sec]: v } })),
-    })),
+        onUpdateSettings((p) => ({ ...p, modules: { ...p.modules, chat: v } })),
+    },
   ];
 
   const matchingQuickToggles = q
@@ -767,12 +794,19 @@ export function SettingsView({
               isRightNav ? 'md:order-2' : ''
             }`}
           >
-            {navTabs.map((item) => {
+            {navTabs.map((item, idx) => {
               const Icon = item.icon;
               const active = tab === item.id;
+              const showGroupHeader =
+                showNavLegends && (idx === 0 || navTabs[idx - 1].group !== item.group);
               return (
+                <div key={item.id} className="contents md:block">
+                  {showGroupHeader && (
+                    <div className="hidden md:block px-2.5 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                      {item.group === 'global' ? 'Global' : 'Módulos'}
+                    </div>
+                  )}
                 <AccessibleTooltip
-                  key={item.id}
                   title={showNavLegends ? undefined : item.label}
                   content={item.desc}
                   side={isRightNav ? 'left' : 'right'}
@@ -814,6 +848,7 @@ export function SettingsView({
                     </span>
                   </button>
                 </AccessibleTooltip>
+                </div>
               );
             })}
           </nav>
@@ -1939,34 +1974,6 @@ export function SettingsView({
 
                     {/* Movimento e números */}
                     <div className="pt-4 border-t border-[var(--border-subtle)]/70">
-                      <label className="flex items-center justify-between gap-3 py-2 border-b border-[var(--border-subtle)]/70 text-xs sm:text-sm cursor-pointer">
-                        <div className="min-w-0">
-                          <div className="font-medium text-[var(--text-primary)]">Reduzir animações</div>
-                          <div className="text-[11px] text-[var(--text-secondary)]">
-                            Troca movimentos por transições instantâneas.
-                          </div>
-                        </div>
-                        <input
-                          type="checkbox"
-                          defaultChecked={
-                            typeof document !== 'undefined' &&
-                            (document.documentElement.classList.contains('odira-reduced-motion') ||
-                              window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-                          }
-                          onChange={(e) => {
-                            document.documentElement.classList.toggle(
-                              'odira-reduced-motion',
-                              e.target.checked
-                            );
-                            try {
-                              localStorage.setItem('odira_reduced_motion', e.target.checked ? '1' : '0');
-                            } catch {
-                              // ignore storage quota
-                            }
-                          }}
-                          className="h-4 w-4 accent-[var(--accent-primary)] shrink-0"
-                        />
-                      </label>
                       <SweetToggle
                         label="Animações e transições suaves"
                         hint="Desative se preferir tudo instantâneo e silencioso."
@@ -2188,6 +2195,11 @@ export function SettingsView({
                   </div>
                 </SectionCard>
 
+                <VaultRecoverySection
+                  onRestoreItem={onRestoreMergeRecoveryItem}
+                  onNotify={onNotify}
+                />
+
                 <SectionCard
                   title="Recomeçar com calma"
                   subtitle="Restaure apenas as aparências/ajustes ou zere todo o cofre local."
@@ -2273,6 +2285,57 @@ export function SettingsView({
                   </div>
                 </SectionCard>
               </>
+            )}
+
+            {tab === 'audio' && (
+              <AudioSettingsSection
+                settings={settings}
+                onUpdateSettings={onUpdateSettings}
+              />
+            )}
+
+            {tab === 'ia' && (
+              <AiSettingsSection
+                settings={settings}
+                onUpdateSettings={onUpdateSettings}
+                onNotify={onNotify}
+              />
+            )}
+
+            {tab === 'acessibilidade' && (
+              <ShortcutsAccessibilitySection
+                settings={settings}
+                onUpdateSettings={onUpdateSettings}
+              />
+            )}
+
+            {tab === 'literario' && (
+              <LiterarySettingsSection
+                settings={settings}
+                onUpdateSettings={onUpdateSettings}
+              />
+            )}
+
+            {tab === 'visual' && (
+              <VisualSettingsSection
+                settings={settings}
+                onUpdateSettings={onUpdateSettings}
+              />
+            )}
+
+            {tab === 'musico' && (
+              <MusicSettingsSection
+                settings={settings}
+                onUpdateSettings={onUpdateSettings}
+              />
+            )}
+
+            {tab === 'casual' && (
+              <CasualQuimeSettingsSection
+                settings={settings}
+                onUpdateSettings={onUpdateSettings}
+                onResetQuimePosition={onResetQuimePosition}
+              />
             )}
 
             {tab === 'drive' && (

@@ -21,6 +21,7 @@ import type { MusicAlbum, MusicTrack, MusicWorkspaceData } from '../types/vault'
 import { getBlob } from '../store/blobDb';
 import { AccessibleTooltip, IconButton, RangeSlider } from '../../shared/ui';
 import { MusicAudioHub } from '../../modules/musico/engine/audioHub';
+import { useCustomization } from './CustomizationProvider';
 
 export interface GlobalAudioContextValue {
   activeVinylId: string | null;
@@ -62,14 +63,19 @@ export function GlobalAudioProvider({
   onNotify,
   children,
 }: GlobalAudioProviderProps) {
+  const custom = useCustomization();
   const [activeVinylId, setActiveVinylId] = useState<string | null>(
     () => musicData.albums[0]?.id || null
   );
   const [currentTrackIndex, setCurrentTrackIndex] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [rpm, setRpm] = useState<'33' | '45'>('33');
-  const [crackleEnabled, setCrackleEnabled] = useState<boolean>(false);
-  const [volume, setVolume] = useState<number>(0.8);
+  const [crackleEnabled, setCrackleEnabled] = useState<boolean>(
+    () => custom?.settings.music?.vinylCrackleDefault ?? false
+  );
+  const [volume, setVolume] = useState<number>(
+    () => custom?.settings.audio?.masterVolume ?? 0.8
+  );
   const [currentTimeSec, setCurrentTimeSec] = useState<number>(0);
   const [durationSec, setDurationSec] = useState<number>(0);
 
@@ -138,13 +144,31 @@ export function GlobalAudioProvider({
     };
   }, [crackleEnabled, isPlaying]);
 
-  // Keep HTMLAudioElement volume & RPM playbackRate synced
+  // Sync vinyl crackle default and master volume/mute from AppSettings
+  const settingsMasterVol = custom?.settings.audio?.masterVolume;
+  const settingsMuted = custom?.settings.audio?.muted;
+  const settingsCrackleDefault = custom?.settings.music?.vinylCrackleDefault;
+
+  useEffect(() => {
+    if (typeof settingsMasterVol === 'number') {
+      setVolume(settingsMasterVol);
+    }
+  }, [settingsMasterVol]);
+
+  useEffect(() => {
+    if (typeof settingsCrackleDefault === 'boolean') {
+      setCrackleEnabled(settingsCrackleDefault);
+    }
+  }, [settingsCrackleDefault]);
+
+  // Keep HTMLAudioElement volume, mute & RPM playbackRate synced
   useEffect(() => {
     if (audioElRef.current) {
-      audioElRef.current.volume = volume;
+      audioElRef.current.volume = Math.max(0, Math.min(1, volume));
+      audioElRef.current.muted = Boolean(settingsMuted);
       audioElRef.current.playbackRate = rpm === '45' ? 1.35 : 1.0;
     }
-  }, [volume, rpm]);
+  }, [volume, rpm, settingsMuted]);
 
   // Cleanup object URL only on full app unmount
   useEffect(() => {
@@ -452,6 +476,7 @@ interface GlobalMiniPlayerProps {
 }
 
 export function GlobalMiniPlayer({ onOpenTurntable }: GlobalMiniPlayerProps) {
+  const custom = useCustomization();
   const {
     activeAlbum,
     currentTrack,
@@ -466,7 +491,7 @@ export function GlobalMiniPlayer({ onOpenTurntable }: GlobalMiniPlayerProps) {
   } = useGlobalAudio();
   const [collapsed, setCollapsed] = useState(false);
 
-  if (!currentTrack) return null;
+  if (!currentTrack || custom?.settings.music?.showGlobalMiniPlayer === false) return null;
 
   return (
     <div

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCustomization } from '../../../../../core/contexts/CustomizationProvider';
 import {
   ArrowDownAZ,
   ArrowLeft,
@@ -86,7 +87,13 @@ export function ConlangDictionaryView({
   const [posFilter, setPosFilter] = useState('all');
   const [sortField, setSortField] = useState<SortField>('word');
   const [sortAsc, setSortAsc] = useState(true);
-  const [viewMode, setViewMode] = useState<'tabela' | 'paginas'>('tabela');
+  const custom = useCustomization();
+  const defaultDictView = custom?.settings.literary?.dictionaryDefaultView || 'tabela';
+  const dictPageSize = Math.max(4, Math.min(20, Number(custom?.settings.literary?.dictionaryPageSize ?? 6)));
+  const [viewMode, setViewMode] = useState<'tabela' | 'paginas'>(defaultDictView);
+  useEffect(() => {
+    setViewMode(defaultDictView);
+  }, [defaultDictView]);
   const [dictPage, setDictPage] = useState(1);
   const [affixDrawerOpen, setAffixDrawerOpen] = useState(false);
   const [columnsDrawerOpen, setColumnsDrawerOpen] = useState(false);
@@ -297,8 +304,8 @@ export function ConlangDictionaryView({
   }, [active, query, posFilter, sortField, sortAsc]);
 
   const paginated = useMemo(
-    () => paginateDictionaryEntries(filteredEntries, dictPage, 6),
-    [filteredEntries, dictPage]
+    () => paginateDictionaryEntries(filteredEntries, dictPage, dictPageSize),
+    [filteredEntries, dictPage, dictPageSize]
   );
 
   useEffect(() => {

@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   AlignLeft,
   ArrowUpRight,
@@ -54,7 +54,12 @@ export function TimelineView({
   onSelectNote,
 }: TimelineViewProps) {
   const { openMenu } = useContextMenu();
-  const [layout, setLayout] = useState<'vertical' | 'parallel'>('vertical');
+  const defaultTimelineLayout =
+    settings?.timeline.defaultView === 'trilhas' ? 'parallel' : 'vertical';
+  const [layout, setLayout] = useState<'vertical' | 'parallel'>(defaultTimelineLayout);
+  useEffect(() => {
+    setLayout(defaultTimelineLayout);
+  }, [defaultTimelineLayout]);
   const showImportance = settings?.timeline.showImportance !== false;
   const showCategories = settings?.timeline.showCategories !== false;
   const [eraFilter, setEraFilter] = useState<string>('todas');

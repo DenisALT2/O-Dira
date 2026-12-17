@@ -5,10 +5,38 @@ const GEMMA_PRIMARY_MODEL = 'gemma-3-27b-it';
 const GEMMA_FALLBACK_MODEL = 'gemma-3-12b-it';
 const GEMMA_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
-const MIN_COOLDOWN_MS = 4500;
+const DEFAULT_MIN_COOLDOWN_MS = 4500;
 const WINDOW_MS = 60_000;
-const MAX_CALLS_PER_WINDOW = 10;
+const DEFAULT_MAX_CALLS_PER_WINDOW = 10;
 const REQUEST_TIMEOUT_MS = 8000;
+
+export interface GemmaRuntimeConfig {
+  enabled: boolean;
+  minCooldownMs: number;
+  maxCallsPerMinute: number;
+}
+
+const runtimeConfig: GemmaRuntimeConfig = {
+  enabled: true,
+  minCooldownMs: DEFAULT_MIN_COOLDOWN_MS,
+  maxCallsPerMinute: DEFAULT_MAX_CALLS_PER_WINDOW,
+};
+
+export function configureGemmaRuntime(config: Partial<GemmaRuntimeConfig>): void {
+  if (typeof config.enabled === 'boolean') {
+    runtimeConfig.enabled = config.enabled;
+  }
+  if (typeof config.minCooldownMs === 'number' && Number.isFinite(config.minCooldownMs)) {
+    runtimeConfig.minCooldownMs = Math.max(1500, Math.min(30000, Math.round(config.minCooldownMs)));
+  }
+  if (typeof config.maxCallsPerMinute === 'number' && Number.isFinite(config.maxCallsPerMinute)) {
+    runtimeConfig.maxCallsPerMinute = Math.max(1, Math.min(30, Math.round(config.maxCallsPerMinute)));
+  }
+}
+
+export function getGemmaRuntimeConfig(): GemmaRuntimeConfig {
+  return { ...runtimeConfig };
+}
 
 export interface CityDialogueParams {
   npcName: string;
@@ -98,11 +126,12 @@ function pruneRollingWindow(now: number): void {
 }
 
 function canAttemptNetworkCall(now: number): boolean {
-  if (now - rateState.lastCallAt < MIN_COOLDOWN_MS) {
+  if (!runtimeConfig.enabled) return false;
+  if (now - rateState.lastCallAt < runtimeConfig.minCooldownMs) {
     return false;
   }
   pruneRollingWindow(now);
-  return rateState.callTimestamps.length < MAX_CALLS_PER_WINDOW;
+  return rateState.callTimestamps.length < runtimeConfig.maxCallsPerMinute;
 }
 
 function recordNetworkAttempt(now: number): void {
@@ -172,6 +201,7 @@ async function callGemmaWithRateLimit(
   prompt: string,
   maxOutputTokens: number
 ): Promise<string | null> {
+  if (!runtimeConfig.enabled) return null;
   const apiKey = getLocalGemmaApiKey();
   if (!apiKey) return null;
 
@@ -196,6 +226,80 @@ async function callGemmaWithRateLimit(
 
     return null;
   });
+}
+
+export interface GemmaConnectionTestResult {
+  ok: boolean;
+  model?: string;
+  latencyMs: number;
+  status: number;
+  message: string;
+}
+
+export async function testGemmaConnection(explicitKey?: string): Promise<GemmaConnectionTestResult> {
+  const apiKey = (explicitKey ?? getLocalGemmaApiKey()).trim();
+  if (!apiKey) {
+    return {
+      ok: false,
+      latencyMs: 0,
+      status: 0,
+      message: 'Nenhuma chave da API Gemma informada.',
+    };
+  }
+
+  const startedAt = Date.now();
+  const prompt = 'Responda exatamente com: OK';
+  const primary = await fetchGemmaModel(GEMMA_PRIMARY_MODEL, apiKey, prompt, 16);
+  if (primary.text) {
+    return {
+      ok: true,
+      model: GEMMA_PRIMARY_MODEL,
+      latencyMs: Date.now() - startedAt,
+      status: primary.status,
+      message: `Conexão confirmada com ${GEMMA_PRIMARY_MODEL} (${Date.now() - startedAt} ms).`,
+    };
+  }
+
+  if (primary.status === 404 || primary.status === 429) {
+    const fallback = await fetchGemmaModel(GEMMA_FALLBACK_MODEL, apiKey, prompt, 16);
+    if (fallback.text) {
+      return {
+        ok: true,
+        model: GEMMA_FALLBACK_MODEL,
+        latencyMs: Date.now() - startedAt,
+        status: fallback.status,
+        message: `Conexão confirmada via fallback ${GEMMA_FALLBACK_MODEL} (${Date.now() - startedAt} ms).`,
+      };
+    }
+    return {
+      ok: false,
+      latencyMs: Date.now() - startedAt,
+      status: fallback.status || primary.status,
+      message:
+        fallback.status === 429 || primary.status === 429
+          ? 'Limite de requisições (429) atingido no momento. Tente novamente em instantes.'
+          : 'Modelo indisponível no momento (404).',
+    };
+  }
+
+  if (primary.status === 400 || primary.status === 401 || primary.status === 403) {
+    return {
+      ok: false,
+      latencyMs: Date.now() - startedAt,
+      status: primary.status,
+      message: `Chave inválida ou sem permissão (HTTP ${primary.status}).`,
+    };
+  }
+
+  return {
+    ok: false,
+    latencyMs: Date.now() - startedAt,
+    status: primary.status,
+    message:
+      primary.status === 0
+        ? 'Falha de rede ou timeout ao conectar com a API do Google.'
+        : `Erro inesperado (HTTP ${primary.status}).`,
+  };
 }
 
 function pickDeterministic<T>(items: readonly T[], seedText: string): T {

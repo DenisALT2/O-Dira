@@ -16,10 +16,43 @@ export type UiSoundKind =
   | 'toggle';
 
 const STORAGE_KEY = 'odira_ui_sound_enabled';
+const VOLUME_STORAGE_KEY = 'odira_ui_sound_volume';
 const listeners = new Set<(enabled: boolean) => void>();
 
 let audioCtx: AudioContext | null = null;
 let enabledCache: boolean | null = null;
+let uiVolumeCache: number | null = null;
+let globalMasterMultiplier = 1;
+
+function readInitialVolume(): number {
+  if (uiVolumeCache !== null) return uiVolumeCache;
+  try {
+    const raw = window.localStorage.getItem(VOLUME_STORAGE_KEY);
+    const parsed = raw !== null ? Number(raw) : 0.7;
+    uiVolumeCache = Number.isFinite(parsed) ? Math.max(0, Math.min(1, parsed)) : 0.7;
+  } catch {
+    uiVolumeCache = 0.7;
+  }
+  return uiVolumeCache;
+}
+
+export function getUiSoundVolume(): number {
+  return readInitialVolume();
+}
+
+export function setUiSoundVolume(volume: number): void {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 0.7));
+  uiVolumeCache = clamped;
+  try {
+    window.localStorage.setItem(VOLUME_STORAGE_KEY, String(clamped));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function setGlobalUiAudioMultiplier(masterVolume: number, muted: boolean): void {
+  globalMasterMultiplier = muted ? 0 : Math.max(0, Math.min(1, masterVolume));
+}
 
 function readInitialEnabled(): boolean {
   if (enabledCache !== null) return enabledCache;
@@ -90,6 +123,8 @@ function playTone(
   type: OscillatorType = 'sine',
   delaySec = 0
 ): void {
+  const scaledPeak = gainPeak * readInitialVolume() * globalMasterMultiplier;
+  if (scaledPeak <= 0.0001) return;
   const now = ctx.currentTime + delaySec;
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
@@ -99,7 +134,7 @@ function playTone(
     osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + durationSec);
   }
   gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.linearRampToValueAtTime(gainPeak, now + Math.min(0.008, durationSec * 0.25));
+  gain.gain.linearRampToValueAtTime(scaledPeak, now + Math.min(0.008, durationSec * 0.25));
   gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
   osc.connect(gain);
   gain.connect(ctx.destination);
@@ -108,7 +143,7 @@ function playTone(
 }
 
 export function playUiSound(kind: UiSoundKind = 'click'): void {
-  if (!readInitialEnabled()) return;
+  if (!readInitialEnabled() || globalMasterMultiplier <= 0 || readInitialVolume() <= 0) return;
   const ctx = getAudioContext();
   if (!ctx) return;
 

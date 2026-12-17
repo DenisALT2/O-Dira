@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCustomization } from '../../../../../core/contexts/CustomizationProvider';
 import { Download, Keyboard, Play, Plus, Square, Trash2, Wand2 } from 'lucide-react';
 import { AccessibleTooltip, Button, IconButton, RangeSlider } from '../../../../../shared/ui';
 import { triggerBlobDownload } from '../../../../../core/store/blobDb';
@@ -89,11 +90,13 @@ export interface PianoRollEditorProps {
 }
 
 export function PianoRollEditor({
-  bpm: initialBpm = 120,
+  bpm: initialBpm,
   onExportWavToDaw,
   onNotify,
 }: PianoRollEditorProps) {
-  const [bpm, setBpm] = useState(initialBpm);
+  const custom = useCustomization();
+  const defaultBpm = initialBpm ?? Math.max(40, Math.min(240, Number(custom?.settings.music?.defaultBpm ?? 120)));
+  const [bpm, setBpm] = useState(defaultBpm);
   const [synthParams, setSynthParams] = useState<SynthParams>(() =>
     createDefaultSynthParams('electric_piano')
   );

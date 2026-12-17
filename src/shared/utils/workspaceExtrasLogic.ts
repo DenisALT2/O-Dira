@@ -366,6 +366,7 @@ export function normalizeCasualData(raw?: Partial<CasualWorkspaceData> | null): 
         ? raw.unlockedDinoSkins
         : def.unlockedDinoSkins,
     selectedDinoSkin: raw.selectedDinoSkin || 'classico',
+    quime: raw.quime,
   };
 }
 

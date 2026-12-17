@@ -251,10 +251,10 @@ export function MapView({
     if (!rawActiveMap) return null;
     const unit =
       !rawActiveMap.scaleUnit || /^l[eé]guas?$/i.test(rawActiveMap.scaleUnit.trim())
-        ? 'Km'
+        ? defaultUnit
         : rawActiveMap.scaleUnit;
     return unit === rawActiveMap.scaleUnit ? rawActiveMap : { ...rawActiveMap, scaleUnit: unit };
-  }, [rawActiveMap]);
+  }, [rawActiveMap, defaultUnit]);
   const activeDrawing: MapDrawing = activeMap?.drawing || EMPTY_DRAWING;
   const selectedPin = activeMap?.pins.find((p) => p.id === selectedPinId) || null;
   const activeTerrainMeta = TERRAIN_TOOLS.find((t) => t.kind === terrainKind) || TERRAIN_TOOLS[0];

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from 'react';
+import { useCustomization } from '../../../../core/contexts/CustomizationProvider';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -140,6 +141,7 @@ export function LibraryView({
   onSaveWordToDictionary,
 }: LibraryViewProps) {
   const { openMenu } = useContextMenu();
+  const settings = useCustomization()?.settings;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const lastSignalRef = useRef(uploadSignal);
 
@@ -527,7 +529,7 @@ export function LibraryView({
         readerFontSize={data.readerFontSize}
         readerFontFamily={data.readerFontFamily || 'serif'}
         readerLineHeight={data.readerLineHeight || 1.75}
-        pdfViewMode={data.pdfViewMode || 'single'}
+        pdfViewMode={data.pdfViewMode || settings?.library?.defaultPdfViewMode || 'single'}
         onChangeTheme={(theme) =>
           onUpdateData((prev) => ({ ...prev, readerTheme: theme }))
         }

@@ -2,9 +2,17 @@
 
 let sharedCtx: AudioContext | null = null;
 let globalMuted = false;
+let casualVolume = 0.8;
+let globalMasterVolume = 1;
+let globalMasterMuted = false;
+
+function getEffectiveCasualVolume(): number {
+  if (globalMuted || globalMasterMuted) return 0;
+  return Math.max(0, Math.min(1, casualVolume * globalMasterVolume));
+}
 
 function getCtx(): AudioContext | null {
-  if (globalMuted || typeof window === 'undefined') return null;
+  if (getEffectiveCasualVolume() <= 0 || typeof window === 'undefined') return null;
   try {
     if (!sharedCtx) {
       const AC =
@@ -30,6 +38,19 @@ export function isCasualAudioMuted(): boolean {
   return globalMuted;
 }
 
+export function setCasualAudioVolume(volume: number) {
+  casualVolume = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 0.8));
+}
+
+export function getCasualAudioVolume(): number {
+  return casualVolume;
+}
+
+export function setCasualGlobalMultiplier(masterVolume: number, masterMuted: boolean) {
+  globalMasterVolume = Math.max(0, Math.min(1, Number.isFinite(masterVolume) ? masterVolume : 1));
+  globalMasterMuted = masterMuted;
+}
+
 function jitter(base: number, pct = 0.06): number {
   return base * (1 + (Math.random() * 2 - 1) * pct);
 }
@@ -43,7 +64,9 @@ function playTone(
   delay = 0
 ) {
   const ctx = getCtx();
-  if (!ctx) return;
+  const vol = getEffectiveCasualVolume();
+  if (!ctx || vol <= 0) return;
+  const scaledPeak = gainPeak * vol;
   try {
     const now = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
@@ -54,7 +77,7 @@ function playTone(
       osc.frequency.exponentialRampToValueAtTime(Math.max(30, freqEnd), now + duration);
     }
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(gainPeak, now + Math.min(0.015, duration * 0.25));
+    gain.gain.linearRampToValueAtTime(scaledPeak, now + Math.min(0.015, duration * 0.25));
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -67,7 +90,9 @@ function playTone(
 
 function playNoise(duration: number, gainPeak = 0.09, filterHz = 900) {
   const ctx = getCtx();
-  if (!ctx) return;
+  const vol = getEffectiveCasualVolume();
+  if (!ctx || vol <= 0) return;
+  const scaledPeak = gainPeak * vol;
   try {
     const sampleRate = ctx.sampleRate;
     const len = Math.max(1, Math.floor(sampleRate * duration));
@@ -83,7 +108,7 @@ function playNoise(duration: number, gainPeak = 0.09, filterHz = 900) {
     filter.frequency.value = filterHz;
     const gain = ctx.createGain();
     const now = ctx.currentTime;
-    gain.gain.setValueAtTime(gainPeak, now);
+    gain.gain.setValueAtTime(scaledPeak, now);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     src.connect(filter);
     filter.connect(gain);

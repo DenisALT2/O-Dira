@@ -735,6 +735,45 @@ export const DEFAULT_SETTINGS: AppSettings = {
     defaultPdfViewMode: 'single',
     autoUploadBooksToDrive: true,
   },
+  audio: {
+    masterVolume: 0.85,
+    muted: false,
+    uiSoundsEnabled: true,
+    uiSoundsVolume: 0.7,
+  },
+  ai: {
+    npcAiEnabled: true,
+    gemmaMinCooldownMs: 4500,
+    gemmaMaxCallsPerMinute: 10,
+  },
+  accessibility: {
+    highContrast: false,
+  },
+  literary: {
+    bibleDefaultSort: 'alfabetica',
+    dictionaryDefaultView: 'tabela',
+    dictionaryPageSize: 6,
+  },
+  visual: {
+    threeDQuality: 'equilibrado',
+    threeDShadows: true,
+    threeDClothPhysics: true,
+    moodboardZoomSensitivity: 1.0,
+    avatarZoomSensitivity: 1.0,
+  },
+  music: {
+    continuePlaybackAcrossTabs: true,
+    showGlobalMiniPlayer: true,
+    defaultBpm: 120,
+    metronomeDefaultOn: true,
+    vinylCrackleDefault: false,
+  },
+  casual: {
+    gameAudioVolume: 0.8,
+    gameAudioMuted: false,
+    movementScheme: 'both',
+    quimeGraphicsQuality: 'alto',
+  },
   background: { ...DEFAULT_BACKGROUND_CONFIG },
   perWorkspaceBackgrounds: {},
   customElements: {},
@@ -802,6 +841,13 @@ export function mergeSettings(partial?: Partial<AppSettings> | null): AppSetting
     interaction: { ...DEFAULT_SETTINGS.interaction, ...(partial.interaction || {}) },
     cloud: mergedCloud,
     library: { ...DEFAULT_SETTINGS.library!, ...(partial.library || {}) },
+    audio: { ...DEFAULT_SETTINGS.audio!, ...(partial.audio || {}) },
+    ai: { ...DEFAULT_SETTINGS.ai!, ...(partial.ai || {}) },
+    accessibility: { ...DEFAULT_SETTINGS.accessibility!, ...(partial.accessibility || {}) },
+    literary: { ...DEFAULT_SETTINGS.literary!, ...(partial.literary || {}) },
+    visual: { ...DEFAULT_SETTINGS.visual!, ...(partial.visual || {}) },
+    music: { ...DEFAULT_SETTINGS.music!, ...(partial.music || {}) },
+    casual: { ...DEFAULT_SETTINGS.casual!, ...(partial.casual || {}) },
     background: { ...DEFAULT_BACKGROUND_CONFIG, ...(partial.background || {}) },
     perWorkspaceBackgrounds: { ...(partial.perWorkspaceBackgrounds || {}) },
     customElements: { ...(partial.customElements || {}) },
@@ -992,6 +1038,8 @@ export function applySettingsToDocument(settings: AppSettings): void {
   root.dataset.cgPattern = settings.theme.canvasPattern;
   root.dataset.cgFont = settings.theme.fontPairing;
   root.dataset.cgMotion = settings.theme.animations ? 'on' : 'off';
+  root.classList.toggle('odira-reduced-motion', !settings.theme.animations);
+  root.dataset.cgHighContrast = settings.accessibility?.highContrast ? 'on' : 'off';
   root.dataset.cgTabular = settings.theme.tabularNumbers ? 'on' : 'off';
   root.dataset.cgLegends = settings.chrome.showElementLegends === false ? 'off' : 'on';
   root.dataset.reducedTransparency = settings.chrome.reducedTransparency ? 'true' : 'false';

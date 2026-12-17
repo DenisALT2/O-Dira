@@ -95,6 +95,13 @@ export function QuimeWorldView({
   );
 
   const [dayPhase, setDayPhase] = useState<QuimeDayPhase>('manha');
+
+  useEffect(() => {
+    if (!data.quime) return;
+    setPlayerX(data.quime.playerX);
+    setPlayerY(data.quime.playerY);
+    setFacing(data.quime.facing || 'down');
+  }, [data.quime?.playerX, data.quime?.playerY, data.quime?.facing]);
   const [showAvatarModal, setShowAvatarModal] = useState(false);
   const [pokeMenuTab, setPokeMenuTab] = useState<'party' | 'box' | 'pokedex' | 'shop' | null>(null);
   const [showDirectory, setShowDirectory] = useState(false);

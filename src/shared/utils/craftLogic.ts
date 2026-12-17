@@ -109,7 +109,6 @@ export function createDefaultLibraryData(): LibraryWorkspaceData {
     readerFontSize: 17,
     readerFontFamily: 'serif',
     readerLineHeight: 1.75,
-    pdfViewMode: 'single',
     mindMaps: [defaultMindMap],
     activeMindMapId: defaultMindMap.id,
   };
@@ -152,7 +151,7 @@ export function normalizeLibraryData(
         ? Math.max(1.2, Math.min(2.4, raw.readerLineHeight))
         : 1.75,
     pdfViewMode:
-      pdfMode === 'single' || pdfMode === 'scroll' || pdfMode === 'spread' ? pdfMode : 'single',
+      pdfMode === 'single' || pdfMode === 'scroll' || pdfMode === 'spread' ? pdfMode : undefined,
     mindMaps,
     activeMindMapId,
   };

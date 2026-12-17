@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCustomization } from '../../../core/contexts/CustomizationProvider';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Hand } from 'lucide-react';
 import type { QuimeAvatarConfig } from '../../../core/types/vault';
 import {
@@ -118,23 +119,29 @@ export function QuimeWorldRenderer({
     return () => ro.disconnect();
   }, []);
 
-  // Keyboard listener (WASD / Arrows + E / Enter / Space)
+  const custom = useCustomization();
+  const movementScheme = custom?.settings.casual?.movementScheme || 'both';
+  const quimeGraphicsQuality = custom?.settings.casual?.quimeGraphicsQuality || 'alto';
+
+  // Keyboard listener (respects movementScheme: 'both' | 'wasd' | 'arrows')
   useEffect(() => {
     if (disabledInput) return;
+    const allowWasd = movementScheme === 'both' || movementScheme === 'wasd';
+    const allowArrows = movementScheme === 'both' || movementScheme === 'arrows';
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
       const key = e.key.toLowerCase();
-      if (key === 'w' || e.key === 'ArrowUp') {
+      if ((allowWasd && key === 'w') || (allowArrows && e.key === 'ArrowUp')) {
         e.preventDefault();
         onMoveDir('up');
-      } else if (key === 's' || e.key === 'ArrowDown') {
+      } else if ((allowWasd && key === 's') || (allowArrows && e.key === 'ArrowDown')) {
         e.preventDefault();
         onMoveDir('down');
-      } else if (key === 'a' || e.key === 'ArrowLeft') {
+      } else if ((allowWasd && key === 'a') || (allowArrows && e.key === 'ArrowLeft')) {
         e.preventDefault();
         onMoveDir('left');
-      } else if (key === 'd' || e.key === 'ArrowRight') {
+      } else if ((allowWasd && key === 'd') || (allowArrows && e.key === 'ArrowRight')) {
         e.preventDefault();
         onMoveDir('right');
       } else if (key === 'e' || e.key === ' ' || e.key === 'Enter') {
@@ -144,7 +151,7 @@ export function QuimeWorldRenderer({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [disabledInput, onMoveDir, onInteract]);
+  }, [disabledInput, movementScheme, onMoveDir, onInteract]);
 
   const mapPixelW = QUIME_MAP_WIDTH * QUIME_TILE_SIZE;
   const mapPixelH = QUIME_MAP_HEIGHT * QUIME_TILE_SIZE;
@@ -160,11 +167,13 @@ export function QuimeWorldRenderer({
   }, [playerY, viewportSize.h, mapPixelH]);
 
   const ambientOverlay =
-    dayPhase === 'noite'
-      ? 'rgba(15, 23, 42, 0.34)'
-      : dayPhase === 'tarde'
-        ? 'rgba(234, 88, 12, 0.08)'
-        : 'rgba(255, 255, 255, 0)';
+    quimeGraphicsQuality === 'performance'
+      ? 'rgba(255, 255, 255, 0)'
+      : dayPhase === 'noite'
+        ? 'rgba(15, 23, 42, 0.34)'
+        : dayPhase === 'tarde'
+          ? 'rgba(234, 88, 12, 0.08)'
+          : 'rgba(255, 255, 255, 0)';
 
   const collectedSet = useMemo(() => new Set(collectedPickups), [collectedPickups]);
   const defeatedSet = useMemo(() => new Set(defeatedTrainers), [defeatedTrainers]);

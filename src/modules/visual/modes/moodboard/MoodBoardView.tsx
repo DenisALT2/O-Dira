@@ -1,4 +1,5 @@
 import { useTouchPinchPan } from '../../../../core/hooks/useTouchPinchPan';
+import { useCustomization } from '../../../../core/contexts/CustomizationProvider';
 import { AccessibleTooltip } from '../../../../shared/ui';
 import {
   useCallback,
@@ -999,13 +1000,19 @@ export function MoodBoardView({
     }
   };
 
+  const custom = useCustomization();
+  const moodboardZoomSens = Math.max(0.5, Math.min(2.0, Number(custom?.settings.visual?.moodboardZoomSensitivity ?? 1)));
+  const snapToGridEnabled = Boolean(custom?.settings.whiteboard.snapToGrid);
+  const gridStepPx = Math.max(10, Math.min(64, Number(custom?.settings.whiteboard.gridSize ?? 20)));
+
   const handleStageWheel = (e: WheelEvent<HTMLDivElement>) => {
     const rect = stageRef.current?.getBoundingClientRect();
     if (!rect) return;
     e.preventDefault();
     const mouseX = e.clientX - rect.left;
     const mouseY = e.clientY - rect.top;
-    const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+    const step = 1 + 0.1 * moodboardZoomSens;
+    const factor = e.deltaY < 0 ? step : 1 / step;
     const nextZoom = Math.max(0.25, Math.min(3, Number((zoom * factor).toFixed(3))));
     if (nextZoom === zoom) return;
     const worldX = (mouseX - pan.x) / zoom;
@@ -1500,6 +1507,16 @@ export function MoodBoardView({
         if (snapYLine !== null) {
           dy += Math.round(snapYAdjust);
           guides.push({ axis: 'y', pos: snapYLine });
+        }
+        if (snapToGridEnabled) {
+          if (snapXLine === null) {
+            const snappedX = Math.round((anchorOrig.x + dx) / gridStepPx) * gridStepPx;
+            dx = snappedX - anchorOrig.x;
+          }
+          if (snapYLine === null) {
+            const snappedY = Math.round((anchorOrig.y + dy) / gridStepPx) * gridStepPx;
+            dy = snappedY - anchorOrig.y;
+          }
         }
       }
 
@@ -2410,7 +2427,7 @@ export function MoodBoardView({
           style={{
             touchAction: 'none',
             backgroundImage: 'radial-gradient(rgba(148,163,184,0.16) 1px, transparent 1px)',
-            backgroundSize: `${24 * zoom}px ${24 * zoom}px`,
+            backgroundSize: `${gridStepPx * zoom}px ${gridStepPx * zoom}px`,
             backgroundPosition: `${pan.x}px ${pan.y}px`,
           }}
         >
