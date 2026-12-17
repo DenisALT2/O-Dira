@@ -35,6 +35,7 @@ import {
   Square,
   Sun,
   Trash2,
+  Upload,
   Video,
 } from 'lucide-react';
 import type {
@@ -53,7 +54,6 @@ import {
 } from '../../../../shared/utils/visualLogic';
 import {
   applyDragDeformToZone,
-  areDeformsClose,
   DEFAULT_MANNEQUIN_DEFORM,
   DEFORM_ZONE_LABELS,
   deformToLegacyMass,
@@ -77,12 +77,25 @@ import { AccessibleTooltip, CollapsibleInspectorPanel } from '../../../../shared
 import { downloadImageAsWebp } from '../../../../shared/utils/mediaConvert';
 import { MobileCompactToggleButton } from '../../shared/MobileCompactToggleButton';
 import {
-  buildMannequinObject,
-  disposeSharedMannequinTextures,
-  getSharedClayBumpTexture,
-} from './mannequinMeshBuilder';
-import { MANNEQUIN_EXPRESSION_PRESETS } from './mannequinExpressions';
+  DEFAULT_MANNEQUIN_GLB_URL,
+  applyClayMaterialColor,
+  applyDeformToGlbRig,
+  applyFingerCurlsToGlbRig,
+  applyPoseToGlbRig,
+  applySingleJointToGlbRig,
+  disposeSharedGltfLoader,
+  getPrimaryBoneForJointKey,
+  getRigResetPose,
+  loadGlbMannequin,
+  resolveNearestJointFromWorldPoint,
+  type LoadedMannequinRig,
+} from './mannequinGlbRig';
 import {
+  applyExpressionToGlbRig,
+  MANNEQUIN_EXPRESSION_PRESETS,
+} from './mannequinExpressions';
+import {
+  attachGarmentsToGlbRig,
   GARMENT_BOTTOM_OPTIONS,
   GARMENT_TOP_OPTIONS,
   updateMannequinClothPhysics,
@@ -113,8 +126,6 @@ interface SavedCameraSlot {
   target: [number, number, number];
   fov: number;
 }
-
-const BASE_PELVIS_Y = 0.96;
 
 const CAMERA_PRESETS: Array<{
   id: string;
@@ -414,6 +425,11 @@ export function Visual3DView({
   const [refPlaneUrl, setRefPlaneUrl] = useState<string | null>(null);
   const [refPlaneOpacity, setRefPlaneOpacity] = useState(0.85);
   const [exportKind, setExportKind] = useState<TechnicalExportKind>('png');
+  const [customGlbUrl, setCustomGlbUrl] = useState<string | null>(null);
+  const [customGlbName, setCustomGlbName] = useState<string>('mannequin.glb');
+  const [glbLoading, setGlbLoading] = useState<boolean>(false);
+  const [glbLoadError, setGlbLoadError] = useState<string | null>(null);
+  const [mappedBoneCount, setMappedBoneCount] = useState<number>(0);
 
   // Dedicated 3D Animation Studio State
   const [activeClipPreset, setActiveClipPreset] = useState<AnimationPreset3DId | null>(null);
@@ -467,6 +483,7 @@ export function Visual3DView({
 
   const mountRef = useRef<HTMLDivElement>(null);
   const refPlaneFileRef = useRef<HTMLInputElement>(null);
+  const glbFileInputRef = useRef<HTMLInputElement>(null);
   const timelineTrackRef = useRef<HTMLDivElement>(null);
   const draggingKfIdRef = useRef<string | null>(null);
   const scrubbingTrackRef = useRef(false);
@@ -487,9 +504,13 @@ export function Visual3DView({
   const rimLightRef = useRef<THREE.DirectionalLight | null>(null);
   const renderRequestedRef = useRef(false);
   const rafIdRef = useRef<number | null>(null);
-  const modelEntriesRef = useRef<Map<string, { obj: THREE.Object3D; sig: string; deform: MannequinDeform }>>(new Map());
+  const modelEntriesRef = useRef<
+    Map<string, { obj: THREE.Object3D; rig: LoadedMannequinRig; sig: string; deform: MannequinDeform }>
+  >(new Map());
+  const glbRigRef = useRef<LoadedMannequinRig | null>(null);
+  const garmentSigRef = useRef<string>('');
+  const expressionSigRef = useRef<string>('');
   const jointPivotMapRef = useRef<Map<string, THREE.Object3D>>(new Map());
-  const pelvisPivotRef = useRef<THREE.Object3D | null>(null);
   const hoveredJointRef = useRef<{ key: string; label: string } | null>(null);
   const raycasterRef = useRef<THREE.Raycaster>(new THREE.Raycaster());
   const pointerNdcRef = useRef<THREE.Vector2>(new THREE.Vector2());
@@ -614,99 +635,34 @@ export function Visual3DView({
     }
   }, []);
 
-  const getProtectedTextures = useCallback((): Set<THREE.Texture> => {
-    const protectedTex = new Set<THREE.Texture>();
-    protectedTex.add(getSharedClayBumpTexture());
-    return protectedTex;
-  }, []);
-
-  const getMannequinStructuralSig = useCallback((inst: Scene3DModelInstance): string => {
-    const normDeform = resolveMannequinDeform(inst);
-    return JSON.stringify({
-      kind: inst.kind,
-      color: inst.color,
-      mass: deformToLegacyMass(normDeform),
-      deform: normDeform,
-      leftFingers: inst.leftFingers,
-      rightFingers: inst.rightFingers,
-      showFacePoints: inst.showFacePoints !== false,
-      garmentTop: inst.garmentTop ?? 'nenhum',
-      garmentBottom: inst.garmentBottom ?? 'nenhum',
-      garmentColor: inst.garmentColor ?? '#3B4252',
-      garmentSecondaryColor: inst.garmentSecondaryColor ?? '#88A0B8',
-      expression: inst.expression ?? 'neutro',
-    });
-  }, []);
-
-  const indexJointPivots = useCallback((modelId: string, rootObj: THREE.Object3D) => {
+  const indexJointPivotsFromRig = useCallback((modelId: string, rig: LoadedMannequinRig) => {
     Array.from(jointPivotMapRef.current.keys()).forEach((k) => {
       if (k.startsWith(`${modelId}:`)) jointPivotMapRef.current.delete(k);
     });
-    pelvisPivotRef.current = null;
-    rootObj.traverse((node) => {
-      if (node.userData?.isPelvisRoot) {
-        pelvisPivotRef.current = node;
+    for (const jointKey of Object.keys(MANNEQUIN_JOINT_META)) {
+      const bone = getPrimaryBoneForJointKey(rig, jointKey);
+      if (bone) {
+        jointPivotMapRef.current.set(`${modelId}:${jointKey}`, bone);
       }
-      if (node.userData?.isJointPivot && typeof node.userData.jointKey === 'string') {
-        jointPivotMapRef.current.set(`${modelId}:${node.userData.jointKey}`, node);
-      }
-    });
+    }
   }, []);
 
-  /** Apply a SampledPose3D directly to Three.js pivots and deform geometry (60fps, zero React re-renders) */
+  /** Apply a SampledPose3D directly to GLB skeleton bones (60fps, zero React re-renders, zero mesh rebuilds) */
   const applySampledPoseDirect = useCallback(
     (pose: SampledPose3D) => {
-      const mId = heroModelIdRef.current;
-      const grp = modelGroupRef.current;
-      if (!mId) return;
+      const rig = glbRigRef.current;
+      if (!rig) return;
 
-      if (pose.deform && grp) {
-        const entry = modelEntriesRef.current.get(mId);
-        if (entry && !areDeformsClose(entry.deform, pose.deform, 0.008)) {
-          const heroInst = sceneDataRef.current.models.find((m) => m.id === mId);
-          if (heroInst) {
-            const nextInst: Scene3DModelInstance = {
-              ...heroInst,
-              joints: pose.joints,
-              deform: pose.deform,
-              mass: deformToLegacyMass(pose.deform),
-            };
-            const protectedTex = getProtectedTextures();
-            grp.remove(entry.obj);
-            disposeThreeObject(entry.obj, protectedTex);
-            const nextObj = buildMannequinObject(nextInst);
-            nextObj.position.set(...nextInst.position);
-            nextObj.rotation.set(...nextInst.rotation);
-            nextObj.scale.set(...nextInst.scale);
-            grp.add(nextObj);
-            modelEntriesRef.current.set(mId, {
-              obj: nextObj,
-              sig: getMannequinStructuralSig(nextInst),
-              deform: { ...pose.deform },
-            });
-            indexJointPivots(mId, nextObj);
-          }
-        }
+      if (pose.deform) {
+        applyDeformToGlbRig(rig, pose.deform);
       }
-
-      for (const [jKey, rot] of Object.entries(pose.joints)) {
-        const pivot = jointPivotMapRef.current.get(`${mId}:${jKey}`);
-        if (pivot) {
-          pivot.rotation.set(rot[0], rot[1], rot[2]);
-        }
-      }
-      const pelvis = pelvisPivotRef.current;
-      if (pelvis) {
-        const basePelvis = typeof pelvis.userData?.basePelvisY === 'number' ? pelvis.userData.basePelvisY : BASE_PELVIS_Y;
-        pelvis.position.y = basePelvis + pose.rootY;
-        pelvis.rotation.y = pose.rootYaw;
-      }
+      applyPoseToGlbRig(rig, pose.joints, pose.rootY, pose.rootYaw);
       syncGizmoToActiveJoint();
       if (rendererRef.current && sceneRef.current && cameraRef.current) {
         rendererRef.current.render(sceneRef.current, cameraRef.current);
       }
     },
-    [getMannequinStructuralSig, getProtectedTextures, indexJointPivots, syncGizmoToActiveJoint]
+    [syncGizmoToActiveJoint]
   );
 
   const effectiveDuration = useMemo(() => {
@@ -970,8 +926,8 @@ export function Visual3DView({
     controlsRef.current = controls;
 
     // Subtle studio floor shadow plane for grounded contact & crisp mannequin shadows
-    const shadowFloorGeo = new THREE.PlaneGeometry(8, 8);
-    const shadowFloorMat = new THREE.ShadowMaterial({ opacity: 0.28 });
+    const shadowFloorGeo = new THREE.PlaneGeometry(10, 10);
+    const shadowFloorMat = new THREE.ShadowMaterial({ opacity: 0.34 });
     const shadowFloor = new THREE.Mesh(shadowFloorGeo, shadowFloorMat);
     shadowFloor.rotation.x = -Math.PI / 2;
     shadowFloor.position.y = 0.001;
@@ -981,26 +937,26 @@ export function Visual3DView({
     scene.add(shadowFloor);
 
     // 3-Point Studio Lighting Rig
-    const hemi = new THREE.HemisphereLight('#DCEBFF', '#1A1F2B', 0.48);
+    const hemi = new THREE.HemisphereLight('#DCEBFF', '#1A1F2B', 0.46);
     scene.add(hemi);
 
     const dirLight = new THREE.DirectionalLight(
       kelvinToHex(sceneData.keyLightTemp ?? 5500),
-      sceneData.lightIntensity || 1.5
+      sceneData.lightIntensity || 1.55
     );
     dirLight.castShadow = threeDShadows;
-    const shadowRes = threeDQuality === 'performance' ? 512 : threeDQuality === 'alta' ? 2048 : 1024;
+    const shadowRes = threeDQuality === 'performance' ? 1024 : 2048;
     dirLight.shadow.mapSize.set(shadowRes, shadowRes);
     dirLight.shadow.camera.near = 0.5;
     dirLight.shadow.camera.far = 14;
-    dirLight.shadow.camera.left = -2.2;
-    dirLight.shadow.camera.right = 2.2;
+    dirLight.shadow.camera.left = -1.6;
+    dirLight.shadow.camera.right = 1.6;
     dirLight.shadow.camera.top = 2.2;
-    dirLight.shadow.camera.bottom = -2.2;
-    dirLight.shadow.bias = -0.0004;
-    dirLight.shadow.normalBias = 0.018;
+    dirLight.shadow.camera.bottom = -0.35;
+    dirLight.shadow.bias = -0.0003;
+    dirLight.shadow.normalBias = 0.015;
     dirLight.shadow.radius = 2.0;
-    dirLight.target.position.set(0, 0.95, 0);
+    dirLight.target.position.set(0, 0.92, 0);
     scene.add(dirLight.target);
     scene.add(dirLight);
     dirLightRef.current = dirLight;
@@ -1078,8 +1034,10 @@ export function Visual3DView({
       disposeThreeObject(scene);
       modelEntriesRef.current.clear();
       jointPivotMapRef.current.clear();
-      pelvisPivotRef.current = null;
-      disposeSharedMannequinTextures();
+      glbRigRef.current = null;
+      garmentSigRef.current = '';
+      expressionSigRef.current = '';
+      disposeSharedGltfLoader();
 
       envTex.dispose();
       pmrem.dispose();
@@ -1109,7 +1067,107 @@ export function Visual3DView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Sync Scene Lighting, Light Source Reference Orb, Background, Hero Mannequin, and Gizmo
+  // Revoke local custom GLB object URL on change/unmount
+  useEffect(() => {
+    return () => {
+      if (customGlbUrl) {
+        URL.revokeObjectURL(customGlbUrl);
+      }
+    };
+  }, [customGlbUrl]);
+
+  // Load real rigged GLB mannequin asynchronously (default public/models/mannequin.glb or local user .glb)
+  const heroModelId = heroModel?.id ?? '';
+  useEffect(() => {
+    const grp = modelGroupRef.current;
+    const inst = sceneDataRef.current.models.find((m) => m.id === heroModelId) || sceneDataRef.current.models[0];
+    if (!grp || !inst) return;
+
+    let cancelled = false;
+    const targetUrl = customGlbUrl || DEFAULT_MANNEQUIN_GLB_URL;
+    const targetLabel = customGlbUrl ? customGlbName : 'mannequin.glb';
+
+    setGlbLoading(true);
+    setGlbLoadError(null);
+
+    loadGlbMannequin(targetUrl, inst, targetLabel)
+      .then((rig) => {
+        if (cancelled) {
+          disposeThreeObject(rig.root);
+          return;
+        }
+
+        // Remove any previously mounted mannequin
+        modelEntriesRef.current.forEach((entry) => {
+          grp.remove(entry.obj);
+          disposeThreeObject(entry.obj);
+        });
+        modelEntriesRef.current.clear();
+        jointPivotMapRef.current.clear();
+
+        const liveInst =
+          sceneDataRef.current.models.find((m) => m.id === inst.id) || inst;
+        rig.root.position.set(...liveInst.position);
+        rig.root.rotation.set(...liveInst.rotation);
+        rig.root.scale.set(...liveInst.scale);
+        grp.add(rig.root);
+
+        glbRigRef.current = rig;
+        indexJointPivotsFromRig(liveInst.id, rig);
+
+        applyClayMaterialColor(rig, liveInst.color || '#DFD7C8');
+        applyDeformToGlbRig(rig, resolveMannequinDeform(liveInst));
+        applyPoseToGlbRig(
+          rig,
+          liveInst.joints || MANNEQUIN_BODY_PRESETS.neutro,
+          currentRootY,
+          currentRootYaw
+        );
+        applyFingerCurlsToGlbRig(rig, liveInst.leftFingers, liveInst.rightFingers);
+
+        attachGarmentsToGlbRig(rig, liveInst);
+        garmentSigRef.current = JSON.stringify({
+          top: liveInst.garmentTop ?? 'nenhum',
+          bottom: liveInst.garmentBottom ?? 'nenhum',
+          c1: liveInst.garmentColor ?? '#3B4252',
+          c2: liveInst.garmentSecondaryColor ?? '#88A0B8',
+        });
+
+        applyExpressionToGlbRig(
+          rig,
+          liveInst.expression ?? 'neutro',
+          liveInst.showFacePoints !== false
+        );
+        expressionSigRef.current = JSON.stringify({
+          expr: liveInst.expression ?? 'neutro',
+          show: liveInst.showFacePoints !== false,
+        });
+
+        modelEntriesRef.current.set(liveInst.id, {
+          obj: rig.root,
+          rig,
+          sig: targetUrl,
+          deform: resolveMannequinDeform(liveInst),
+        });
+        setMappedBoneCount(rig.mappedBoneCount);
+        setGlbLoading(false);
+        syncGizmoToActiveJoint();
+        requestRender();
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error('[Studio 3D] Erro ao carregar GLB:', err);
+        setGlbLoading(false);
+        setGlbLoadError('Não foi possível carregar o modelo .glb.');
+      });
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [heroModelId, customGlbUrl, indexJointPivotsFromRig, syncGizmoToActiveJoint, requestRender]);
+
+  // Sync Scene Lighting, Light Source Reference Orb, Background, Hero Mannequin Rig, and Gizmo
   useEffect(() => {
     const scene = sceneRef.current;
     const grp = modelGroupRef.current;
@@ -1141,7 +1199,7 @@ export function Visual3DView({
       shadowFloorRef.current.visible = threeDShadows;
     }
     keyLight.castShadow = threeDShadows;
-    const shadowRes = threeDQuality === 'performance' ? 512 : threeDQuality === 'alta' ? 2048 : 1024;
+    const shadowRes = threeDQuality === 'performance' ? 1024 : 2048;
     if (keyLight.shadow.mapSize.x !== shadowRes) {
       keyLight.shadow.mapSize.set(shadowRes, shadowRes);
       if (keyLight.shadow.map) {
@@ -1185,70 +1243,41 @@ export function Visual3DView({
       rimLight.color.set(kelvinToHex(sceneData.rimLightTemp ?? 8000));
     }
 
-    const protectedTex = getProtectedTextures();
+    const inst = mannequinModels[0];
+    const rig = glbRigRef.current;
+    if (inst && rig) {
+      rig.root.position.set(...inst.position);
+      rig.root.rotation.set(...inst.rotation);
+      rig.root.scale.set(...inst.scale);
 
-    const activeIds = new Set(mannequinModels.map((m) => m.id));
-    modelEntriesRef.current.forEach((entry, id) => {
-      if (!activeIds.has(id)) {
-        grp.remove(entry.obj);
-        disposeThreeObject(entry.obj, protectedTex);
-        modelEntriesRef.current.delete(id);
-        Array.from(jointPivotMapRef.current.keys()).forEach((k) => {
-          if (k.startsWith(`${id}:`)) jointPivotMapRef.current.delete(k);
-        });
-      }
-    });
+      applyClayMaterialColor(rig, inst.color || '#DFD7C8');
+      applyDeformToGlbRig(rig, resolveMannequinDeform(inst));
+      applyPoseToGlbRig(
+        rig,
+        inst.joints || MANNEQUIN_BODY_PRESETS.neutro,
+        currentRootY,
+        currentRootYaw
+      );
+      applyFingerCurlsToGlbRig(rig, inst.leftFingers, inst.rightFingers);
 
-    const applyJointsInPlace = (inst: Scene3DModelInstance) => {
-      const joints = inst.joints || MANNEQUIN_BODY_PRESETS.neutro;
-      for (const [jKey, rot] of Object.entries(joints)) {
-        const pivot = jointPivotMapRef.current.get(`${inst.id}:${jKey}`);
-        if (pivot) {
-          pivot.rotation.set(rot[0], rot[1], rot[2]);
-        }
-      }
-      if (pelvisPivotRef.current) {
-        const basePelvis =
-          typeof pelvisPivotRef.current.userData?.basePelvisY === 'number'
-            ? pelvisPivotRef.current.userData.basePelvisY
-            : BASE_PELVIS_Y;
-        pelvisPivotRef.current.position.y = basePelvis + currentRootY;
-        pelvisPivotRef.current.rotation.y = currentRootYaw;
-      }
-    };
-
-    for (const inst of mannequinModels) {
-      const sig = getMannequinStructuralSig(inst);
-      const existing = modelEntriesRef.current.get(inst.id);
-
-      if (existing && existing.sig === sig) {
-        existing.obj.position.set(...inst.position);
-        existing.obj.rotation.set(...inst.rotation);
-        existing.obj.scale.set(...inst.scale);
-        applyJointsInPlace(inst);
-        continue;
+      const nextGarmentSig = JSON.stringify({
+        top: inst.garmentTop ?? 'nenhum',
+        bottom: inst.garmentBottom ?? 'nenhum',
+        c1: inst.garmentColor ?? '#3B4252',
+        c2: inst.garmentSecondaryColor ?? '#88A0B8',
+      });
+      if (garmentSigRef.current !== nextGarmentSig) {
+        attachGarmentsToGlbRig(rig, inst);
+        garmentSigRef.current = nextGarmentSig;
       }
 
-      if (existing) {
-        grp.remove(existing.obj);
-        disposeThreeObject(existing.obj, protectedTex);
-        modelEntriesRef.current.delete(inst.id);
-      }
-
-      const obj = buildMannequinObject(inst);
-      obj.position.set(...inst.position);
-      obj.rotation.set(...inst.rotation);
-      obj.scale.set(...inst.scale);
-      grp.add(obj);
-      modelEntriesRef.current.set(inst.id, { obj, sig, deform: resolveMannequinDeform(inst) });
-      indexJointPivots(inst.id, obj);
-      if (pelvisPivotRef.current) {
-        const basePelvis =
-          typeof pelvisPivotRef.current.userData?.basePelvisY === 'number'
-            ? pelvisPivotRef.current.userData.basePelvisY
-            : BASE_PELVIS_Y;
-        pelvisPivotRef.current.position.y = basePelvis + currentRootY;
-        pelvisPivotRef.current.rotation.y = currentRootYaw;
+      const nextExprSig = JSON.stringify({
+        expr: inst.expression ?? 'neutro',
+        show: inst.showFacePoints !== false,
+      });
+      if (expressionSigRef.current !== nextExprSig) {
+        applyExpressionToGlbRig(rig, inst.expression ?? 'neutro', inst.showFacePoints !== false);
+        expressionSigRef.current = nextExprSig;
       }
     }
 
@@ -1260,9 +1289,8 @@ export function Visual3DView({
     showLightRef,
     currentRootY,
     currentRootYaw,
-    getProtectedTextures,
-    getMannequinStructuralSig,
-    indexJointPivots,
+    threeDQuality,
+    threeDShadows,
     requestRender,
     syncGizmoToActiveJoint,
   ]);
@@ -1463,11 +1491,11 @@ export function Visual3DView({
 
   const captureCurrentPoseSnapshot = useCallback((): Record<string, [number, number, number]> => {
     const out: Record<string, [number, number, number]> = {};
-    const mId = heroModelIdRef.current;
+    const rig = glbRigRef.current;
     const base = heroModel?.joints || MANNEQUIN_BODY_PRESETS.neutro;
     for (const [k, v] of Object.entries(base)) {
-      const pivot = jointPivotMapRef.current.get(`${mId}:${k}`);
-      out[k] = pivot ? [pivot.rotation.x, pivot.rotation.y, pivot.rotation.z] : [v[0], v[1], v[2]];
+      const cur = rig?.currentJoints[k];
+      out[k] = cur ? [cur[0], cur[1], cur[2]] : [v[0], v[1], v[2]];
     }
     return out;
   }, [heroModel]);
@@ -1604,6 +1632,26 @@ export function Visual3DView({
     [updateModel]
   );
 
+  const handleLocalGlbFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!/\.(glb|gltf)$/i.test(file.name)) {
+      onNotify('Selecione um arquivo .glb ou .gltf válido.');
+      return;
+    }
+    const nextUrl = URL.createObjectURL(file);
+    setCustomGlbName(file.name);
+    setCustomGlbUrl(nextUrl);
+    onNotify(`Carregando manequim local: ${file.name}`);
+  };
+
+  const handleRestoreDefaultGlb = () => {
+    setCustomGlbUrl(null);
+    setCustomGlbName('mannequin.glb');
+    onNotify('Manequim anatômico padrão restaurado.');
+  };
+
   // Viewport Pointer Pose & Deform Interaction
   const handleViewportPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!mountRef.current || !modelGroupRef.current || !cameraRef.current) return;
@@ -1619,13 +1667,13 @@ export function Visual3DView({
 
     // Deform mode: click & drag any body zone directly to stretch/thicken it
     if (studioMode === 'deformar' && heroModel) {
-      const hits = raycasterRef.current.intersectObjects(modelGroupRef.current.children, true);
-      const hit = hits.find((h) => h.object.userData?.jointKey);
-      if (hit && hit.object.userData?.jointKey) {
-        const zone = resolveDeformZoneFromPart(
-          String(hit.object.userData.jointKey),
-          typeof hit.object.userData.partName === 'string' ? hit.object.userData.partName : undefined
-        );
+      const rig = glbRigRef.current;
+      const targets = rig ? rig.bodyMeshes : modelGroupRef.current.children;
+      const hits = raycasterRef.current.intersectObjects(targets, !rig);
+      const hit = hits[0];
+      const resolved = hit && rig ? resolveNearestJointFromWorldPoint(rig, hit.point) : null;
+      if (resolved) {
+        const zone = resolveDeformZoneFromPart(resolved.jointKey, resolved.partName);
         setActiveDeformZone(zone);
         setInspectorTab('massa');
 
@@ -1650,15 +1698,14 @@ export function Visual3DView({
 
     // 1. Check 3D Gizmo Rings first
     const gizmo = gizmoGroupRef.current;
+    const rig = glbRigRef.current;
     if (e.button === 0 && gizmo && gizmo.visible && activeJointKey && heroModel) {
       const gizmoHits = raycasterRef.current.intersectObjects(gizmo.children, true);
       const ringHit = gizmoHits.find((h) => h.object.userData?.isGizmoRing);
       if (ringHit && ringHit.object.userData?.gizmoAxis) {
         const axis = ringHit.object.userData.gizmoAxis as 'x' | 'y' | 'z';
-        const pivot = jointPivotMapRef.current.get(`${heroModel.id}:${activeJointKey}`);
-        const startRot: [number, number, number] = pivot
-          ? [pivot.rotation.x, pivot.rotation.y, pivot.rotation.z]
-          : heroModel.joints?.[activeJointKey] || [0, 0, 0];
+        const curJoint = rig?.currentJoints[activeJointKey] ?? heroModel.joints?.[activeJointKey] ?? [0, 0, 0];
+        const startRot: [number, number, number] = [curJoint[0], curJoint[1], curJoint[2]];
         dragJointRef.current = {
           jointKey: activeJointKey,
           modelId: heroModel.id,
@@ -1676,20 +1723,20 @@ export function Visual3DView({
       }
     }
 
-    // 2. Raycast mannequin parts
-    const hits = raycasterRef.current.intersectObjects(modelGroupRef.current.children, true);
-    const hit = hits.find((h) => h.object.userData?.jointKey);
-    if (hit && hit.object.userData?.jointKey && heroModel) {
-      const jointKey = String(hit.object.userData.jointKey);
+    // 2. Raycast real GLB mannequin body meshes and resolve nearest skeleton bone
+    const bodyTargets = rig ? rig.bodyMeshes : modelGroupRef.current.children;
+    const hits = raycasterRef.current.intersectObjects(bodyTargets, !rig);
+    const hit = hits[0];
+    const resolved = hit && rig ? resolveNearestJointFromWorldPoint(rig, hit.point) : null;
+    if (resolved && heroModel) {
+      const jointKey = resolved.jointKey;
       const modelId = heroModel.id;
       setActiveJointKey(jointKey);
       if (studioMode === 'pose') setInspectorTab('pose');
 
       if (e.button === 0) {
-        const pivot = jointPivotMapRef.current.get(`${modelId}:${jointKey}`);
-        const startRot: [number, number, number] = pivot
-          ? [pivot.rotation.x, pivot.rotation.y, pivot.rotation.z]
-          : heroModel.joints?.[jointKey] || [0, 0, 0];
+        const curJoint = rig?.currentJoints[jointKey] ?? heroModel.joints?.[jointKey] ?? [0, 0, 0];
+        const startRot: [number, number, number] = [curJoint[0], curJoint[1], curJoint[2]];
         const ikParentMap: Record<string, string> = {
           leftWrist: 'leftShoulder',
           leftElbow: 'leftShoulder',
@@ -1701,11 +1748,11 @@ export function Visual3DView({
           rightKnee: 'rightHip',
         };
         const parentKey = kinematicsMode === 'ik' ? ikParentMap[jointKey] : undefined;
-        const parentPivot = parentKey ? jointPivotMapRef.current.get(`${modelId}:${parentKey}`) : undefined;
-        const parentStartRot: [number, number, number] | undefined = parentKey
-          ? parentPivot
-            ? [parentPivot.rotation.x, parentPivot.rotation.y, parentPivot.rotation.z]
-            : [...(heroModel.joints?.[parentKey] || [0, 0, 0])]
+        const parentCur = parentKey
+          ? rig?.currentJoints[parentKey] ?? heroModel.joints?.[parentKey] ?? [0, 0, 0]
+          : undefined;
+        const parentStartRot: [number, number, number] | undefined = parentCur
+          ? [parentCur[0], parentCur[1], parentCur[2]]
           : undefined;
         dragJointRef.current = {
           jointKey,
@@ -1768,8 +1815,10 @@ export function Visual3DView({
       const clamped = clampMannequinJoint(drag.jointKey, [rx, ry, rz]);
       drag.currentRot = clamped;
 
-      const pivot = jointPivotMapRef.current.get(`${drag.modelId}:${drag.jointKey}`);
-      if (pivot) pivot.rotation.set(clamped[0], clamped[1], clamped[2]);
+      const rig = glbRigRef.current;
+      if (rig) {
+        applySingleJointToGlbRig(rig, drag.jointKey, clamped);
+      }
 
       if (!axis && drag.parentKey && drag.parentStartRot) {
         const pStart = drag.parentStartRot;
@@ -1779,8 +1828,9 @@ export function Visual3DView({
           pStart[2] + dx * factor * 0.45,
         ]);
         drag.parentCurrentRot = pClamped;
-        const parentPivot = jointPivotMapRef.current.get(`${drag.modelId}:${drag.parentKey}`);
-        if (parentPivot) parentPivot.rotation.set(pClamped[0], pClamped[1], pClamped[2]);
+        if (rig) {
+          applySingleJointToGlbRig(rig, drag.parentKey, pClamped);
+        }
       }
 
       syncGizmoToActiveJoint();
@@ -1803,14 +1853,14 @@ export function Visual3DView({
         setHoveredJoint(next);
       };
 
+      const rig = glbRigRef.current;
+
       if (studioMode === 'deformar') {
-        const hits = raycasterRef.current.intersectObjects(modelGroupRef.current.children, true);
-        const hit = hits.find((h) => h.object.userData?.jointKey);
-        if (hit && hit.object.userData) {
-          const zone = resolveDeformZoneFromPart(
-            String(hit.object.userData.jointKey),
-            typeof hit.object.userData.partName === 'string' ? hit.object.userData.partName : undefined
-          );
+        const hits = rig ? raycasterRef.current.intersectObjects(rig.bodyMeshes, false) : [];
+        const hit = hits[0];
+        const resolved = hit && rig ? resolveNearestJointFromWorldPoint(rig, hit.point) : null;
+        if (resolved) {
+          const zone = resolveDeformZoneFromPart(resolved.jointKey, resolved.partName);
           updateHover({
             key: zone,
             label: `${DEFORM_ZONE_LABELS[zone]} · Arraste ↔ / ↕`,
@@ -1838,12 +1888,13 @@ export function Visual3DView({
         }
       }
 
-      const hits = raycasterRef.current.intersectObjects(modelGroupRef.current.children, true);
-      const hit = hits.find((h) => h.object.userData?.jointKey);
-      if (hit && hit.object.userData) {
+      const hits = rig ? raycasterRef.current.intersectObjects(rig.bodyMeshes, false) : [];
+      const hit = hits[0];
+      const resolved = hit && rig ? resolveNearestJointFromWorldPoint(rig, hit.point) : null;
+      if (resolved) {
         updateHover({
-          key: String(hit.object.userData.jointKey),
-          label: String(hit.object.userData.partName || hit.object.userData.jointKey),
+          key: resolved.jointKey,
+          label: resolved.partName,
         });
         mountRef.current.style.cursor = 'grab';
       } else {
@@ -1999,14 +2050,18 @@ export function Visual3DView({
       ctx.fillRect(0, 0, w, h);
       const pts: Record<string, { x: number; y: number }> = {};
       const vec = new THREE.Vector3();
-      modelGroupRef.current?.traverse((obj) => {
-        const key = obj.userData?.jointKey as string | undefined;
-        if (key && !pts[key]) {
-          obj.getWorldPosition(vec);
-          vec.project(camera);
-          pts[key] = { x: (vec.x * 0.5 + 0.5) * w, y: (-vec.y * 0.5 + 0.5) * h };
+      const mId = heroModelIdRef.current;
+      modelGroupRef.current?.updateMatrixWorld(true);
+      if (mId) {
+        for (const key of Object.keys(MANNEQUIN_JOINT_META)) {
+          const bone = jointPivotMapRef.current.get(`${mId}:${key}`);
+          if (bone) {
+            bone.getWorldPosition(vec);
+            vec.project(camera);
+            pts[key] = { x: (vec.x * 0.5 + 0.5) * w, y: (-vec.y * 0.5 + 0.5) * h };
+          }
         }
-      });
+      }
       const bones: Array<[string, string, string]> = [
         ['neck', 'spine', '#FF5500'],
         ['neck', 'leftShoulder', '#FFAA00'],
@@ -2679,6 +2734,37 @@ export function Visual3DView({
                 <strong className="text-white">{hoveredJoint.label}</strong>
               </div>
             )}
+
+            {glbLoading && (
+              <div className="absolute bottom-3 left-3 px-2.5 py-1 rounded-lg bg-[#0B0F17]/90 border border-[var(--cg-border)] text-[var(--cg-ink)] text-[11px] flex items-center gap-1.5 shadow-lg pointer-events-none">
+                <RefreshCw className="w-3.5 h-3.5 animate-spin text-[var(--cg-accent)]" />
+                <span>Carregando {customGlbName}…</span>
+              </div>
+            )}
+
+            {glbLoadError && !glbLoading && (
+              <div className="absolute bottom-3 left-3 px-2.5 py-1.5 rounded-lg bg-red-950/90 border border-red-500/50 text-red-200 text-[11px] flex items-center gap-2 shadow-lg">
+                <span>{glbLoadError}</span>
+                {customGlbUrl && (
+                  <button
+                    type="button"
+                    onClick={handleRestoreDefaultGlb}
+                    className="underline font-semibold hover:text-white"
+                  >
+                    Restaurar padrão
+                  </button>
+                )}
+              </div>
+            )}
+
+            <input
+              ref={glbFileInputRef}
+              type="file"
+              accept=".glb,.gltf"
+              onChange={handleLocalGlbFileChange}
+              className="hidden"
+              aria-label="Carregar outro modelo .glb local"
+            />
           </div>
 
           {/* Dedicated Docked Animation Timeline (visible in Animação Mode — solid surface, zero WebGL overlap) */}
@@ -3306,8 +3392,48 @@ export function Visual3DView({
 
                   {/* Quick Static Poses */}
                   <div className="space-y-1.5">
-                    <div className="text-[10px] uppercase tracking-wider font-semibold text-[var(--cg-ink-muted)]">
-                      Poses base
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] uppercase tracking-wider font-semibold text-[var(--cg-ink-muted)]">
+                        Poses base
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <AccessibleTooltip content="Restaurar pose original do modelo (A-Pose)">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAnimPlaying(false);
+                              setActiveClipPreset(null);
+                              setCurrentRootY(0);
+                              setCurrentRootYaw(0);
+                              updateModel(heroModel.id, (m) => ({
+                                ...m,
+                                joints: getRigResetPose('apose'),
+                              }));
+                            }}
+                            className="px-1.5 py-0.5 rounded border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)] text-[10px] font-medium"
+                          >
+                            A-Pose
+                          </button>
+                        </AccessibleTooltip>
+                        <AccessibleTooltip content="Posicionar braços em T-Pose">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAnimPlaying(false);
+                              setActiveClipPreset(null);
+                              setCurrentRootY(0);
+                              setCurrentRootYaw(0);
+                              updateModel(heroModel.id, (m) => ({
+                                ...m,
+                                joints: getRigResetPose('tpose'),
+                              }));
+                            }}
+                            className="px-1.5 py-0.5 rounded border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)] text-[10px] font-medium"
+                          >
+                            T-Pose
+                          </button>
+                        </AccessibleTooltip>
+                      </div>
                     </div>
                     <div className="flex flex-wrap gap-1">
                       {(Object.keys(MANNEQUIN_BODY_PRESETS) as Array<keyof typeof MANNEQUIN_BODY_PRESETS>).map(
@@ -3780,6 +3906,42 @@ export function Visual3DView({
                           aria-label="Cor da argila do manequim"
                           className="w-7 h-6 rounded cursor-pointer border border-[var(--cg-border)]"
                         />
+                      </div>
+
+                      {/* Local GLB Model Swap */}
+                      <div className="pt-1.5 border-t border-[var(--cg-border)]/60 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] text-[var(--cg-ink-muted)] truncate" title={customGlbName}>
+                            Modelo: <strong className="text-[var(--cg-ink)]">{customGlbName}</strong>
+                          </span>
+                          {mappedBoneCount > 0 && (
+                            <span className="text-[9px] font-mono text-[var(--cg-ink-muted)] shrink-0">
+                              {mappedBoneCount} ossos
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => glbFileInputRef.current?.click()}
+                            className="flex-1 inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)] text-[10px] font-medium text-[var(--cg-ink)] transition-colors"
+                          >
+                            <Upload className="w-3 h-3 text-[var(--cg-accent)]" />
+                            <span>Carregar outro .glb local</span>
+                          </button>
+                          {customGlbUrl && (
+                            <AccessibleTooltip content="Voltar ao manequim padrão">
+                              <button
+                                type="button"
+                                onClick={handleRestoreDefaultGlb}
+                                aria-label="Restaurar manequim padrão"
+                                className="p-1 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                              </button>
+                            </AccessibleTooltip>
+                          )}
+                        </div>
                       </div>
                     </div>
 

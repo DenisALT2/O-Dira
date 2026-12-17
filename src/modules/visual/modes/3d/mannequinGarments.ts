@@ -1,6 +1,9 @@
 import * as THREE from 'three';
-import type { MannequinDeform, Scene3DModelInstance } from '../../../../core/types/vault';
-import type { getEffectiveSegmentScales } from '../../../../shared/utils/mannequinDeform';
+import type { Scene3DModelInstance } from '../../../../core/types/vault';
+import {
+  createBoneAlignedAnchor,
+  type LoadedMannequinRig,
+} from './mannequinGlbRig';
 
 export type GarmentTopId = NonNullable<Scene3DModelInstance['garmentTop']>;
 export type GarmentBottomId = NonNullable<Scene3DModelInstance['garmentBottom']>;
@@ -13,7 +16,7 @@ export interface GarmentOptionMeta<T extends string> {
 export const GARMENT_TOP_OPTIONS: readonly GarmentOptionMeta<GarmentTopId>[] = [
   { id: 'nenhum', label: 'Nenhum' },
   { id: 'camiseta', label: 'Camiseta' },
-  { id: 'jaqueta', label: 'Jaqueta' },
+  { id: 'jaqueta', label: 'Casaco' },
   { id: 'capa', label: 'Capa' },
 ] as const;
 
@@ -43,21 +46,7 @@ interface ClothSpringState {
   velZ: number;
 }
 
-export interface AttachMannequinGarmentsParams {
-  inst: Scene3DModelInstance;
-  pelvisPivot: THREE.Group;
-  spineGroup: THREE.Group;
-  leftShoulderPivot: THREE.Group;
-  rightShoulderPivot: THREE.Group;
-  leftHipPivot: THREE.Group;
-  rightHipPivot: THREE.Group;
-  leftKneePivot: THREE.Group;
-  rightKneePivot: THREE.Group;
-  deform: MannequinDeform;
-  segScales: ReturnType<typeof getEffectiveSegmentScales>;
-}
-
-const GARMENT_SEGS = 18;
+const GARMENT_SEGS = 20;
 
 function makeGarmentLathe(
   pts: Array<[number, number]>,
@@ -67,7 +56,7 @@ function makeGarmentLathe(
   phiStart = 0,
   phiLength = Math.PI * 2
 ): THREE.LatheGeometry {
-  const vecs = pts.map(([r, y]) => new THREE.Vector2(Math.max(0.002, r), y));
+  const vecs = pts.map(([r, y]) => new THREE.Vector2(Math.max(0.004, r), y));
   const geo = new THREE.LatheGeometry(vecs, segments, phiStart, phiLength);
   if (scaleX !== 1 || scaleZ !== 1) {
     geo.scale(scaleX, 1, scaleZ);
@@ -76,10 +65,6 @@ function makeGarmentLathe(
   return geo;
 }
 
-/**
- * Adds subtle radial/longitudinal pleat modulation to an open garment lathe
- * so light and shadow read drapery folds clearly at low polygon counts.
- */
 function applySubtlePleatFolds(
   geo: THREE.BufferGeometry,
   foldCount: number,
@@ -108,26 +93,7 @@ function applySubtlePleatFolds(
   return geo;
 }
 
-function tagGarmentMesh(
-  mesh: THREE.Object3D,
-  modelId: string,
-  jointKey: string,
-  partName: string
-): THREE.Object3D {
-  mesh.userData = {
-    isMannequinPart: true,
-    isGarmentPart: true,
-    modelId,
-    jointKey,
-    partName,
-  };
-  return mesh;
-}
-
-function createClothPivot(
-  name: string,
-  meta: ClothPivotMeta
-): THREE.Group {
+function createClothPivot(name: string, meta: ClothPivotMeta): THREE.Group {
   const group = new THREE.Group();
   group.name = name;
   group.rotation.set(meta.baseRotX, 0, meta.baseRotZ);
@@ -144,32 +110,36 @@ function createClothPivot(
   return group;
 }
 
+function disposeGarmentAnchors(rig: LoadedMannequinRig): void {
+  for (const anchor of rig.garmentAnchors) {
+    anchor.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.geometry) mesh.geometry.dispose();
+      if (mesh.material) {
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const m of mats) m.dispose();
+      }
+    });
+    anchor.removeFromParent();
+  }
+  rig.garmentAnchors = [];
+  rig.root.userData.clothMeshes = [];
+}
+
 /**
- * Attaches lightweight anatomical-study garments (top + bottom) to the mannequin's
- * articulated pivots and returns all cloth pivots for optional O(1) spring-damper simulation.
+ * Attaches clean, study-grade garments anchored and oriented to real skeleton bones
+ * of the loaded GLB mannequin, with generous radial clearance to avoid clipping
+ * and optional lightweight spring-damper gravity physics.
  */
-export function attachMannequinGarments(params: AttachMannequinGarmentsParams): THREE.Group[] {
-  const {
-    inst,
-    pelvisPivot,
-    spineGroup,
-    leftShoulderPivot,
-    rightShoulderPivot,
-    leftHipPivot,
-    rightHipPivot,
-    leftKneePivot,
-    rightKneePivot,
-    deform,
-    segScales,
-  } = params;
+export function attachGarmentsToGlbRig(
+  rig: LoadedMannequinRig,
+  inst: Scene3DModelInstance
+): void {
+  disposeGarmentAnchors(rig);
 
   const topId: GarmentTopId = inst.garmentTop ?? 'nenhum';
   const bottomId: GarmentBottomId = inst.garmentBottom ?? 'nenhum';
-  const clothPivots: THREE.Group[] = [];
-
-  if (topId === 'nenhum' && bottomId === 'nenhum') {
-    return clothPivots;
-  }
+  if (topId === 'nenhum' && bottomId === 'nenhum') return;
 
   const primaryColor = inst.garmentColor || '#3B4252';
   const secondaryColor = inst.garmentSecondaryColor || '#88A0B8';
@@ -188,391 +158,419 @@ export function attachMannequinGarments(params: AttachMannequinGarmentsParams): 
     side: THREE.DoubleSide,
   });
 
-  const torsoW = deform.torsoWidth;
-  const torsoLen = segScales.torsoLength;
-  const waistW = deform.waist;
-  const shouldersW = deform.shoulders;
-  const hipsW = deform.hips;
-  const armsW = deform.armsThickness;
-  const armsLen = segScales.armLength;
-  const legsW = deform.legsThickness;
-  const legsLen = segScales.legLength;
+  const m = rig.measurements;
+  const clothPivots: THREE.Group[] = [];
 
-  const ribMidW = waistW * 0.45 + torsoW * 0.55;
-  const chestTopW = torsoW * 0.48 + shouldersW * 0.52;
+  // Derived anatomical clearances in meters (generous offset so GLB mesh never clips through)
+  const chestRx = Math.max(0.165, m.shoulderWidth * 0.54);
+  const chestRz = Math.max(0.125, m.shoulderWidth * 0.39);
+  const waistRx = Math.max(0.135, m.hipWidth * 0.82);
+  const waistRz = Math.max(0.112, m.hipWidth * 0.66);
+  const hipRx = Math.max(0.158, m.hipWidth * 0.96);
+  const hipRz = Math.max(0.128, m.hipWidth * 0.76);
+  const torsoSpan = Math.max(0.36, m.torsoHeight);
+
+  const chestBoneId = rig.bones.spine2 ? 'spine2' : rig.bones.spine1 ? 'spine1' : 'spine';
+  const hipsBoneId = rig.bones.hips ? 'hips' : 'spine';
+
+  const registerAnchor = (anchor: THREE.Group | null): THREE.Group | null => {
+    if (!anchor) return null;
+    rig.garmentAnchors.push(anchor);
+    return anchor;
+  };
 
   // --- LOWER / FULL-BODY GARMENTS ---
   if (bottomId === 'calca') {
-    // Sculpted waist/pelvis trousers
-    const waistBandGeo = makeGarmentLathe(
-      [
-        [0.106 * hipsW, -0.045],
-        [0.128 * hipsW, -0.015],
-        [0.130 * hipsW, 0.018],
-        [0.118 * hipsW, 0.052],
-        [0.102 * waistW, 0.079],
-      ],
-      GARMENT_SEGS,
-      1.02,
-      0.75
-    );
-    const waistBand = new THREE.Mesh(waistBandGeo, clothMat);
-    tagGarmentMesh(waistBand, inst.id, 'spine', 'Calça (Cós)');
-    pelvisPivot.add(waistBand);
-
-    const beltGeo = new THREE.TorusGeometry(0.102 * waistW, 0.006, 6, GARMENT_SEGS);
-    beltGeo.computeVertexNormals();
-    const belt = new THREE.Mesh(beltGeo, trimMat);
-    belt.rotation.x = Math.PI / 2;
-    belt.scale.set(1.02, 0.75, 1);
-    belt.position.set(0, 0.074, 0);
-    tagGarmentMesh(belt, inst.id, 'spine', 'Calça (Cinto)');
-    pelvisPivot.add(belt);
-
-    const buildTrouserLeg = (
-      hipPivot: THREE.Group,
-      kneePivot: THREE.Group,
-      hipKey: string,
-      kneeKey: string,
-      sideLabel: string
-    ) => {
-      const upperLegGeo = makeGarmentLathe(
+    const hipsAnchor = registerAnchor(createBoneAlignedAnchor(rig, hipsBoneId, 'garment-pants-hips'));
+    if (hipsAnchor) {
+      const pelvisGeo = makeGarmentLathe(
         [
-          [0.051 * legsW, -0.435 * legsLen],
-          [0.058 * legsW, -0.33 * legsLen],
-          [0.068 * legsW, -0.2 * legsLen],
-          [0.075 * legsW, -0.07 * legsLen],
-          [0.069 * legsW, 0.02],
-        ],
-        16,
-        0.98,
-        1.06
-      );
-      applySubtlePleatFolds(upperLegGeo, 4, 0.0022, -0.435 * legsLen, 0.02);
-      const upperLeg = new THREE.Mesh(upperLegGeo, clothMat);
-      tagGarmentMesh(upperLeg, inst.id, hipKey, `Calça Coxa ${sideLabel}`);
-      hipPivot.add(upperLeg);
-
-      const lowerLegGeo = makeGarmentLathe(
-        [
-          [0.038 * legsW, -0.405 * legsLen],
-          [0.042 * legsW, -0.32 * legsLen],
-          [0.051 * legsW, -0.20 * legsLen],
-          [0.056 * legsW, -0.11 * legsLen],
-          [0.051 * legsW, -0.03 * legsLen],
-          [0.047 * legsW, 0.015],
-        ],
-        16,
-        0.96,
-        1.06
-      );
-      applySubtlePleatFolds(lowerLegGeo, 4, 0.002, -0.405 * legsLen, 0.015);
-      const lowerLeg = new THREE.Mesh(lowerLegGeo, clothMat);
-      tagGarmentMesh(lowerLeg, inst.id, kneeKey, `Calça Perna ${sideLabel}`);
-      kneePivot.add(lowerLeg);
-
-      const hemGeo = new THREE.TorusGeometry(0.039 * legsW, 0.0035, 6, 16);
-      hemGeo.computeVertexNormals();
-      const hem = new THREE.Mesh(hemGeo, trimMat);
-      hem.rotation.x = Math.PI / 2;
-      hem.position.set(0, -0.402 * legsLen, 0);
-      tagGarmentMesh(hem, inst.id, kneeKey, `Calça Barra ${sideLabel}`);
-      kneePivot.add(hem);
-    };
-
-    buildTrouserLeg(leftHipPivot, leftKneePivot, 'leftHip', 'leftKnee', 'Esquerda');
-    buildTrouserLeg(rightHipPivot, rightKneePivot, 'rightHip', 'rightKnee', 'Direita');
-  } else if (bottomId === 'saia' || bottomId === 'vestido') {
-    const isDress = bottomId === 'vestido';
-    const skirtPivot = createClothPivot(isDress ? 'cloth-dress-skirt' : 'cloth-skirt', {
-      kind: isDress ? 'dress' : 'skirt',
-      baseRotX: 0,
-      baseRotZ: 0,
-      stiffness: 28,
-      damping: 6.2,
-      swayAmp: 0.035,
-      phaseOffset: 0.3,
-    });
-    skirtPivot.position.set(0, 0.072, 0);
-    pelvisPivot.add(skirtPivot);
-    clothPivots.push(skirtPivot);
-
-    const skirtLen = (isDress ? 0.54 : 0.46) * legsLen;
-    const skirtGeo = makeGarmentLathe(
-      [
-        [0.215 * hipsW, -skirtLen],
-        [0.185 * hipsW, -skirtLen * 0.68],
-        [0.152 * hipsW, -skirtLen * 0.34],
-        [0.128 * hipsW, -0.05],
-        [0.101 * waistW, 0.004],
-      ],
-      GARMENT_SEGS,
-      1.04,
-      0.86
-    );
-    applySubtlePleatFolds(skirtGeo, 10, 0.0075, -skirtLen, 0.004);
-    const skirtMesh = new THREE.Mesh(skirtGeo, clothMat);
-    tagGarmentMesh(skirtMesh, inst.id, 'spine', isDress ? 'Vestido (Saia)' : 'Saia');
-    skirtPivot.add(skirtMesh);
-
-    const waistTrimGeo = new THREE.TorusGeometry(0.101 * waistW, 0.0055, 6, GARMENT_SEGS);
-    waistTrimGeo.computeVertexNormals();
-    const waistTrim = new THREE.Mesh(waistTrimGeo, trimMat);
-    waistTrim.rotation.x = Math.PI / 2;
-    waistTrim.scale.set(1.04, 0.86, 1);
-    waistTrim.position.set(0, 0.0, 0);
-    tagGarmentMesh(waistTrim, inst.id, 'spine', isDress ? 'Vestido (Cintura)' : 'Saia (Cós)');
-    skirtPivot.add(waistTrim);
-
-    if (isDress && topId === 'nenhum') {
-      // Fitted dress bodice on spineGroup when no separate top overrides it
-      const bodiceGeo = makeGarmentLathe(
-        [
-          [0.099 * waistW, -0.006],
-          [0.104 * waistW, 0.02],
-          [0.099 * waistW, 0.06 * torsoLen],
-          [0.109 * ribMidW, 0.135 * torsoLen],
-          [0.124 * ribMidW, 0.215 * torsoLen],
-          [0.140 * chestTopW, 0.295 * torsoLen],
-          [0.126 * shouldersW, 0.345 * torsoLen],
-          [0.088 * shouldersW, 0.378 * torsoLen],
+          [hipRx * 0.96, -0.09],
+          [hipRx * 1.05, -0.02],
+          [hipRx * 1.02, 0.04],
+          [waistRx * 0.98, 0.11],
         ],
         GARMENT_SEGS,
-        1.03,
-        0.73
+        1.0,
+        hipRz / hipRx
       );
-      applySubtlePleatFolds(bodiceGeo, 6, 0.002, -0.006, 0.378 * torsoLen);
+      const pelvisMesh = new THREE.Mesh(pelvisGeo, clothMat);
+      pelvisMesh.castShadow = true;
+      pelvisMesh.receiveShadow = true;
+      hipsAnchor.add(pelvisMesh);
+
+      const beltGeo = new THREE.TorusGeometry(waistRx * 0.99, 0.008, 6, GARMENT_SEGS);
+      beltGeo.computeVertexNormals();
+      const belt = new THREE.Mesh(beltGeo, trimMat);
+      belt.rotation.x = Math.PI / 2;
+      belt.scale.set(1.0, waistRz / waistRx, 1);
+      belt.position.set(0, 0.10, 0);
+      belt.castShadow = true;
+      hipsAnchor.add(belt);
+    }
+
+    const buildLegTube = (
+      upBone: 'leftUpLeg' | 'rightUpLeg',
+      lowBone: 'leftLeg' | 'rightLeg'
+    ) => {
+      const upAnchor = registerAnchor(createBoneAlignedAnchor(rig, upBone, `garment-pants-${upBone}`));
+      if (upAnchor) {
+        const thighLen = m.thighLength;
+        const thighGeo = makeGarmentLathe(
+          [
+            [0.072, -thighLen * 0.98],
+            [0.082, -thighLen * 0.55],
+            [0.095, -thighLen * 0.12],
+            [0.092, 0.03],
+          ],
+          16,
+          0.98,
+          1.06
+        );
+        const thighMesh = new THREE.Mesh(thighGeo, clothMat);
+        thighMesh.castShadow = true;
+        thighMesh.receiveShadow = true;
+        upAnchor.add(thighMesh);
+      }
+
+      const lowAnchor = registerAnchor(createBoneAlignedAnchor(rig, lowBone, `garment-pants-${lowBone}`));
+      if (lowAnchor) {
+        const shinLen = m.shinLength;
+        const shinGeo = makeGarmentLathe(
+          [
+            [0.056, -shinLen * 0.92],
+            [0.062, -shinLen * 0.55],
+            [0.072, -shinLen * 0.12],
+            [0.074, 0.025],
+          ],
+          16,
+          0.98,
+          1.04
+        );
+        const shinMesh = new THREE.Mesh(shinGeo, clothMat);
+        shinMesh.castShadow = true;
+        shinMesh.receiveShadow = true;
+        lowAnchor.add(shinMesh);
+      }
+    };
+
+    buildLegTube('leftUpLeg', 'leftLeg');
+    buildLegTube('rightUpLeg', 'rightLeg');
+  } else if (bottomId === 'saia') {
+    const hipsAnchor = registerAnchor(createBoneAlignedAnchor(rig, hipsBoneId, 'garment-skirt-hips'));
+    if (hipsAnchor) {
+      const skirtPivot = createClothPivot('cloth-skirt', {
+        kind: 'skirt',
+        baseRotX: 0,
+        baseRotZ: 0,
+        stiffness: 22,
+        damping: 5.5,
+        swayAmp: 0.038,
+        phaseOffset: 0.4,
+      });
+      skirtPivot.position.set(0, 0.085, 0);
+
+      const skirtLen = Math.max(0.42, m.thighLength * 1.15);
+      const skirtGeo = applySubtlePleatFolds(
+        makeGarmentLathe(
+          [
+            [hipRx * 1.62, -skirtLen],
+            [hipRx * 1.46, -skirtLen * 0.65],
+            [hipRx * 1.24, -skirtLen * 0.28],
+            [waistRx * 1.02, 0.0],
+          ],
+          24,
+          1.0,
+          0.84
+        ),
+        10,
+        0.011,
+        -skirtLen,
+        0.0
+      );
+      const skirtMesh = new THREE.Mesh(skirtGeo, clothMat);
+      skirtMesh.castShadow = true;
+      skirtMesh.receiveShadow = true;
+      skirtPivot.add(skirtMesh);
+
+      const bandGeo = new THREE.TorusGeometry(waistRx * 1.03, 0.008, 6, 20);
+      bandGeo.computeVertexNormals();
+      const band = new THREE.Mesh(bandGeo, trimMat);
+      band.rotation.x = Math.PI / 2;
+      band.scale.set(1.0, 0.84, 1);
+      skirtPivot.add(band);
+
+      hipsAnchor.add(skirtPivot);
+      clothPivots.push(skirtPivot);
+    }
+  } else if (bottomId === 'vestido') {
+    const chestAnchor = registerAnchor(createBoneAlignedAnchor(rig, chestBoneId, 'garment-dress-chest'));
+    if (chestAnchor) {
+      const bodiceGeo = makeGarmentLathe(
+        [
+          [waistRx * 1.02, -torsoSpan * 0.48],
+          [chestRx * 0.96, -torsoSpan * 0.12],
+          [chestRx * 1.02, torsoSpan * 0.14],
+          [chestRx * 0.72, torsoSpan * 0.24],
+        ],
+        GARMENT_SEGS,
+        1.0,
+        chestRz / chestRx
+      );
       const bodice = new THREE.Mesh(bodiceGeo, clothMat);
-      tagGarmentMesh(bodice, inst.id, 'spine', 'Vestido (Corpete)');
-      spineGroup.add(bodice);
+      bodice.castShadow = true;
+      bodice.receiveShadow = true;
+      chestAnchor.add(bodice);
+    }
+
+    const hipsAnchor = registerAnchor(createBoneAlignedAnchor(rig, hipsBoneId, 'garment-dress-skirt'));
+    if (hipsAnchor) {
+      const dressPivot = createClothPivot('cloth-dress', {
+        kind: 'dress',
+        baseRotX: 0,
+        baseRotZ: 0,
+        stiffness: 18,
+        damping: 5.0,
+        swayAmp: 0.042,
+        phaseOffset: 1.1,
+      });
+      dressPivot.position.set(0, 0.09, 0);
+
+      const dressLen = Math.max(0.66, (m.thighLength + m.shinLength) * 0.76);
+      const dressGeo = applySubtlePleatFolds(
+        makeGarmentLathe(
+          [
+            [hipRx * 1.85, -dressLen],
+            [hipRx * 1.56, -dressLen * 0.55],
+            [hipRx * 1.24, -dressLen * 0.22],
+            [waistRx * 1.04, 0.0],
+          ],
+          26,
+          1.0,
+          0.86
+        ),
+        12,
+        0.013,
+        -dressLen,
+        0.0
+      );
+      const dressMesh = new THREE.Mesh(dressGeo, clothMat);
+      dressMesh.castShadow = true;
+      dressMesh.receiveShadow = true;
+      dressPivot.add(dressMesh);
+
+      hipsAnchor.add(dressPivot);
+      clothPivots.push(dressPivot);
     }
   }
 
-  // --- UPPER-BODY GARMENTS ---
+  // --- UPPER GARMENTS ---
   if (topId === 'camiseta') {
-    const shirtGeo = makeGarmentLathe(
-      [
-        [0.105 * waistW, -0.032],
-        [0.102 * waistW, 0.014],
-        [0.100 * waistW, 0.06 * torsoLen],
-        [0.111 * ribMidW, 0.135 * torsoLen],
-        [0.126 * ribMidW, 0.215 * torsoLen],
-        [0.143 * chestTopW, 0.295 * torsoLen],
-        [0.149 * shouldersW, 0.348 * torsoLen],
-        [0.118 * shouldersW, 0.386 * torsoLen],
-        [0.068 * torsoW, 0.416 * torsoLen],
-      ],
-      GARMENT_SEGS,
-      1.03,
-      0.73
-    );
-    applySubtlePleatFolds(shirtGeo, 8, 0.0025, -0.032, 0.416 * torsoLen);
-    const shirt = new THREE.Mesh(shirtGeo, clothMat);
-    tagGarmentMesh(shirt, inst.id, 'spine', 'Camiseta');
-    spineGroup.add(shirt);
-
-    // Subtle collar rib
-    const collarGeo = new THREE.TorusGeometry(0.067 * torsoW, 0.0055, 6, GARMENT_SEGS);
-    collarGeo.computeVertexNormals();
-    const collar = new THREE.Mesh(collarGeo, trimMat);
-    collar.rotation.x = Math.PI / 2 + 0.12;
-    collar.scale.set(1.03, 0.85, 1);
-    collar.position.set(0, 0.412 * torsoLen, 0.008);
-    tagGarmentMesh(collar, inst.id, 'spine', 'Camiseta (Gola)');
-    spineGroup.add(collar);
-
-    const buildShortSleeve = (pivot: THREE.Group, key: string, sideSign: number, label: string) => {
-      const sleeveGeo = makeGarmentLathe(
+    const chestAnchor = registerAnchor(createBoneAlignedAnchor(rig, chestBoneId, 'garment-tshirt-chest'));
+    if (chestAnchor) {
+      const shirtGeo = makeGarmentLathe(
         [
-          [0.044 * armsW, -0.145 * armsLen],
-          [0.045 * armsW, -0.08 * armsLen],
-          [0.044 * armsW, -0.02 * armsLen],
-          [0.036 * armsW, 0.024],
+          [hipRx * 1.02, -torsoSpan * 0.62],
+          [waistRx * 1.08, -torsoSpan * 0.34],
+          [chestRx * 1.02, 0.02],
+          [chestRx * 1.06, torsoSpan * 0.16],
+          [chestRx * 0.66, torsoSpan * 0.25],
         ],
-        14,
-        0.98,
-        1.04
-      );
-      const sleeve = new THREE.Mesh(sleeveGeo, clothMat);
-      sleeve.position.set(sideSign * 0.005, 0, 0);
-      tagGarmentMesh(sleeve, inst.id, key, `Manga ${label}`);
-      pivot.add(sleeve);
-    };
-
-    buildShortSleeve(leftShoulderPivot, 'leftShoulder', 1, 'Esquerda');
-    buildShortSleeve(rightShoulderPivot, 'rightShoulder', -1, 'Direita');
-  } else if (topId === 'jaqueta') {
-    // Open-front structured jacket body + lapels + sleeves + articulated lower flaps
-    const jacketGeo = makeGarmentLathe(
-      [
-        [0.111 * waistW, -0.015],
-        [0.109 * waistW, 0.06 * torsoLen],
-        [0.119 * ribMidW, 0.135 * torsoLen],
-        [0.133 * ribMidW, 0.215 * torsoLen],
-        [0.149 * chestTopW, 0.295 * torsoLen],
-        [0.156 * shouldersW, 0.352 * torsoLen],
-        [0.124 * shouldersW, 0.39 * torsoLen],
-        [0.072 * torsoW, 0.42 * torsoLen],
-      ],
-      GARMENT_SEGS,
-      1.05,
-      0.76,
-      0.24,
-      Math.PI * 2 - 0.48
-    );
-    applySubtlePleatFolds(jacketGeo, 7, 0.0028, -0.015, 0.42 * torsoLen);
-    const jacket = new THREE.Mesh(jacketGeo, clothMat);
-    // Rotate so the open front faces +Z
-    jacket.rotation.y = Math.PI / 2;
-    tagGarmentMesh(jacket, inst.id, 'spine', 'Jaqueta');
-    spineGroup.add(jacket);
-
-    // Structured upturned collar
-    const collarGeo = makeGarmentLathe(
-      [
-        [0.071 * torsoW, 0.415 * torsoLen],
-        [0.074 * torsoW, 0.448 * torsoLen],
-      ],
-      16,
-      1.04,
-      0.86,
-      0.35,
-      Math.PI * 2 - 0.7
-    );
-    const collar = new THREE.Mesh(collarGeo, trimMat);
-    collar.rotation.y = Math.PI / 2;
-    tagGarmentMesh(collar, inst.id, 'spine', 'Jaqueta (Gola)');
-    spineGroup.add(collar);
-
-    // Front lapels
-    [-1, 1].forEach((sideSign) => {
-      const lapelGeo = new THREE.BoxGeometry(0.022, 0.26 * torsoLen, 0.012);
-      lapelGeo.computeVertexNormals();
-      const lapel = new THREE.Mesh(lapelGeo, trimMat);
-      lapel.position.set(sideSign * 0.036 * torsoW, 0.27 * torsoLen, 0.095 * torsoW);
-      lapel.rotation.set(-0.08, sideSign * 0.18, sideSign * 0.06);
-      tagGarmentMesh(lapel, inst.id, 'spine', 'Jaqueta (Lapela)');
-      spineGroup.add(lapel);
-    });
-
-    // Long sleeves
-    const buildJacketSleeve = (pivot: THREE.Group, key: string, sideSign: number, label: string) => {
-      const sleeveGeo = makeGarmentLathe(
-        [
-          [0.033 * armsW, -0.285 * armsLen],
-          [0.037 * armsW, -0.20 * armsLen],
-          [0.043 * armsW, -0.10 * armsLen],
-          [0.046 * armsW, -0.02 * armsLen],
-          [0.038 * armsW, 0.025],
-        ],
-        14,
+        GARMENT_SEGS,
         1.0,
-        1.05
+        chestRz / chestRx
       );
-      applySubtlePleatFolds(sleeveGeo, 5, 0.002, -0.285 * armsLen, 0.025);
+      const shirt = new THREE.Mesh(shirtGeo, clothMat);
+      shirt.castShadow = true;
+      shirt.receiveShadow = true;
+      chestAnchor.add(shirt);
+
+      const collarGeo = new THREE.TorusGeometry(chestRx * 0.44, 0.009, 6, 18);
+      collarGeo.computeVertexNormals();
+      const collar = new THREE.Mesh(collarGeo, trimMat);
+      collar.rotation.x = Math.PI / 2;
+      collar.position.set(0, torsoSpan * 0.24, 0.008);
+      chestAnchor.add(collar);
+    }
+
+    const addShortSleeve = (armBone: 'leftArm' | 'rightArm', sign: 1 | -1) => {
+      const armAnchor = registerAnchor(createBoneAlignedAnchor(rig, armBone, `garment-tshirt-${armBone}`));
+      if (!armAnchor) return;
+      const sleeveLen = m.upperArmLength * 0.56;
+      const sleeveGeo = makeGarmentLathe(
+        [
+          [0.068, -sleeveLen],
+          [0.074, -sleeveLen * 0.45],
+          [0.078, 0.025],
+        ],
+        14
+      );
       const sleeve = new THREE.Mesh(sleeveGeo, clothMat);
-      sleeve.position.set(sideSign * 0.005, 0, 0);
-      tagGarmentMesh(sleeve, inst.id, key, `Manga Jaqueta ${label}`);
-      pivot.add(sleeve);
+      // Slight outward tilt matching natural A-pose arm direction
+      sleeve.rotation.z = sign * 0.30;
+      sleeve.castShadow = true;
+      sleeve.receiveShadow = true;
+      armAnchor.add(sleeve);
     };
+    addShortSleeve('leftArm', 1);
+    addShortSleeve('rightArm', -1);
+  } else if (topId === 'jaqueta') {
+    // Open-front study coat/jacket with back shell, sleeves, and swaying front lapels/flaps
+    const chestAnchor = registerAnchor(createBoneAlignedAnchor(rig, chestBoneId, 'garment-coat-chest'));
+    if (chestAnchor) {
+      const coatRx = chestRx * 1.12;
+      const coatRz = chestRz * 1.14;
+      // Open-front shell leaving ~55° opening in front (+Z)
+      const backShellGeo = makeGarmentLathe(
+        [
+          [coatRx * 1.04, -torsoSpan * 0.72],
+          [coatRx * 0.98, -torsoSpan * 0.32],
+          [coatRx * 1.04, 0.04],
+          [coatRx * 1.06, torsoSpan * 0.20],
+          [coatRx * 0.68, torsoSpan * 0.27],
+        ],
+        GARMENT_SEGS,
+        1.0,
+        coatRz / coatRx,
+        Math.PI * 0.16,
+        Math.PI * 1.68
+      );
+      const backShell = new THREE.Mesh(backShellGeo, clothMat);
+      backShell.castShadow = true;
+      backShell.receiveShadow = true;
+      chestAnchor.add(backShell);
 
-    buildJacketSleeve(leftShoulderPivot, 'leftShoulder', 1, 'Esquerda');
-    buildJacketSleeve(rightShoulderPivot, 'rightShoulder', -1, 'Direita');
+      // Stand-up collar
+      const collarGeo = makeGarmentLathe(
+        [
+          [chestRx * 0.52, torsoSpan * 0.24],
+          [chestRx * 0.56, torsoSpan * 0.32],
+        ],
+        16,
+        1.0,
+        0.92,
+        Math.PI * 0.22,
+        Math.PI * 1.56
+      );
+      const collar = new THREE.Mesh(collarGeo, trimMat);
+      collar.castShadow = true;
+      chestAnchor.add(collar);
 
-    // Articulated lower jacket flaps (cloth physics pivots)
-    const buildJacketFlap = (sideSign: number, kind: ClothPivotKind, name: string) => {
-      const flapPivot = createClothPivot(name, {
-        kind,
-        baseRotX: 0,
-        baseRotZ: sideSign * 0.03,
-        stiffness: 34,
-        damping: 7.0,
-        swayAmp: 0.03,
-        phaseOffset: sideSign > 0 ? 0.1 : 1.2,
-      });
-      flapPivot.position.set(sideSign * 0.072 * waistW, 0.01, 0.01);
-      spineGroup.add(flapPivot);
-      clothPivots.push(flapPivot);
+      // Dynamic swaying front coat flaps
+      const buildFlap = (side: 1 | -1, kind: 'jacketFlapLeft' | 'jacketFlapRight') => {
+        const pivot = createClothPivot(`cloth-${kind}`, {
+          kind,
+          baseRotX: 0.03,
+          baseRotZ: side * 0.04,
+          stiffness: 26,
+          damping: 6.2,
+          swayAmp: 0.032,
+          phaseOffset: side > 0 ? 0.2 : 1.5,
+        });
+        pivot.position.set(side * (coatRx * 0.42), torsoSpan * 0.16, coatRz * 0.86);
 
-      const flapGeo = new THREE.BoxGeometry(0.088 * waistW, 0.145 * torsoLen, 0.115 * waistW);
-      flapGeo.computeVertexNormals();
-      const flap = new THREE.Mesh(flapGeo, clothMat);
-      flap.position.set(0, -0.072 * torsoLen, 0);
-      tagGarmentMesh(flap, inst.id, 'spine', 'Aba da Jaqueta');
-      flapPivot.add(flap);
+        const flapGeo = new THREE.BoxGeometry(coatRx * 0.48, torsoSpan * 0.86, 0.012);
+        flapGeo.translate(0, -torsoSpan * 0.43, 0);
+        const flap = new THREE.Mesh(flapGeo, clothMat);
+        flap.rotation.y = -side * 0.28;
+        flap.castShadow = true;
+        flap.receiveShadow = true;
+        pivot.add(flap);
+
+        const lapelGeo = new THREE.BoxGeometry(coatRx * 0.12, torsoSpan * 0.84, 0.014);
+        lapelGeo.translate(-side * coatRx * 0.18, -torsoSpan * 0.42, 0.002);
+        const lapel = new THREE.Mesh(lapelGeo, trimMat);
+        lapel.rotation.y = -side * 0.28;
+        pivot.add(lapel);
+
+        chestAnchor.add(pivot);
+        clothPivots.push(pivot);
+      };
+
+      buildFlap(1, 'jacketFlapLeft');
+      buildFlap(-1, 'jacketFlapRight');
+    }
+
+    const addLongSleeve = (armBone: 'leftArm' | 'rightArm', sign: 1 | -1) => {
+      const armAnchor = registerAnchor(createBoneAlignedAnchor(rig, armBone, `garment-coat-${armBone}`));
+      if (!armAnchor) return;
+      const sleeveLen = m.upperArmLength * 0.94;
+      const sleeveGeo = makeGarmentLathe(
+        [
+          [0.068, -sleeveLen],
+          [0.078, -sleeveLen * 0.45],
+          [0.086, 0.03],
+        ],
+        14
+      );
+      const sleeve = new THREE.Mesh(sleeveGeo, clothMat);
+      sleeve.rotation.z = sign * 0.30;
+      sleeve.castShadow = true;
+      sleeve.receiveShadow = true;
+      armAnchor.add(sleeve);
     };
-
-    buildJacketFlap(1, 'jacketFlapLeft', 'cloth-jacket-flap-left');
-    buildJacketFlap(-1, 'jacketFlapRight', 'cloth-jacket-flap-right');
+    addLongSleeve('leftArm', 1);
+    addLongSleeve('rightArm', -1);
   } else if (topId === 'capa') {
-    // Shoulder mantle + flowing back cape attached to upper spine
-    const mantleGeo = makeGarmentLathe(
-      [
-        [0.158 * shouldersW, 0.31 * torsoLen],
-        [0.162 * shouldersW, 0.355 * torsoLen],
-        [0.132 * shouldersW, 0.392 * torsoLen],
-        [0.074 * torsoW, 0.422 * torsoLen],
-      ],
-      GARMENT_SEGS,
-      1.04,
-      0.78
-    );
-    const mantle = new THREE.Mesh(mantleGeo, trimMat);
-    tagGarmentMesh(mantle, inst.id, 'spine', 'Capa (Ombreira)');
-    spineGroup.add(mantle);
+    const chestAnchor = registerAnchor(createBoneAlignedAnchor(rig, chestBoneId, 'garment-cape-chest'));
+    if (chestAnchor) {
+      // Shoulder mantle clasp
+      const claspGeo = new THREE.TorusGeometry(chestRx * 0.56, 0.014, 7, 18, Math.PI * 1.4);
+      claspGeo.computeVertexNormals();
+      const clasp = new THREE.Mesh(claspGeo, trimMat);
+      clasp.rotation.x = Math.PI / 2;
+      clasp.rotation.z = Math.PI * 0.8;
+      clasp.position.set(0, torsoSpan * 0.23, -0.01);
+      clasp.castShadow = true;
+      chestAnchor.add(clasp);
 
-    const capePivot = createClothPivot('cloth-cape', {
-      kind: 'cape',
-      baseRotX: 0.06,
-      baseRotZ: 0,
-      stiffness: 20,
-      damping: 5.0,
-      swayAmp: 0.055,
-      phaseOffset: 0,
-    });
-    capePivot.position.set(0, 0.395 * torsoLen, -0.082 * torsoW);
-    spineGroup.add(capePivot);
-    clothPivots.push(capePivot);
+      const capePivot = createClothPivot('cloth-cape', {
+        kind: 'cape',
+        baseRotX: 0.09,
+        baseRotZ: 0,
+        stiffness: 16,
+        damping: 4.6,
+        swayAmp: 0.055,
+        phaseOffset: 0.0,
+      });
+      capePivot.position.set(0, torsoSpan * 0.24, -chestRz * 0.96);
 
-    const capeLen = 0.92 * torsoLen + 0.36 * legsLen;
-    // Curved back sheet using a half-cylinder / lathe arc
-    const capeGeo = makeGarmentLathe(
-      [
-        [0.32 * shouldersW, -capeLen],
-        [0.27 * shouldersW, -capeLen * 0.66],
-        [0.21 * shouldersW, -capeLen * 0.32],
-        [0.145 * shouldersW, 0.0],
-      ],
-      16,
-      1.08,
-      0.55,
-      Math.PI * 0.16,
-      Math.PI * 0.68
-    );
-    applySubtlePleatFolds(capeGeo, 9, 0.011, -capeLen, 0.0);
-    const capeMesh = new THREE.Mesh(capeGeo, clothMat);
-    // Orient arc behind the back (-Z)
-    capeMesh.rotation.y = Math.PI;
-    tagGarmentMesh(capeMesh, inst.id, 'spine', 'Capa');
-    capePivot.add(capeMesh);
+      const capeLen = Math.max(0.95, m.height * 0.62);
+      const capeGeo = applySubtlePleatFolds(
+        makeGarmentLathe(
+          [
+            [chestRx * 1.95, -capeLen],
+            [chestRx * 1.62, -capeLen * 0.62],
+            [chestRx * 1.24, -capeLen * 0.25],
+            [chestRx * 0.72, 0.0],
+          ],
+          22,
+          1.0,
+          0.55,
+          Math.PI * 0.68,
+          Math.PI * 0.64
+        ),
+        7,
+        0.016,
+        -capeLen,
+        0.0
+      );
+      const capeMesh = new THREE.Mesh(capeGeo, clothMat);
+      capeMesh.castShadow = true;
+      capeMesh.receiveShadow = true;
+      capePivot.add(capeMesh);
+
+      chestAnchor.add(capePivot);
+      clothPivots.push(capePivot);
+    }
   }
 
-  // Ensure shadow casting/receiving on all generated garment meshes
-  for (const pivot of clothPivots) {
-    pivot.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh) {
-        obj.castShadow = true;
-        obj.receiveShadow = true;
-      }
-    });
-  }
-
-  return clothPivots;
+  rig.root.userData.clothMeshes = clothPivots;
 }
 
 /**
- * Lightweight O(1) spring-damper cloth solver for cape, skirt, dress, and jacket flaps.
- * Zero allocations per frame; resets cleanly to rest pose when `enabled` is false.
+ * Lightweight O(1) spring-damper cloth solver for cape, skirt, dress, and open-coat flaps.
+ * Responds smoothly to gravity and torso/pelvis pose when enabled; settles cleanly when disabled.
  */
 export function updateMannequinClothPhysics(
   root: THREE.Object3D,
@@ -583,12 +581,11 @@ export function updateMannequinClothPhysics(
   const clothList = root.userData?.clothMeshes as THREE.Group[] | undefined;
   if (!clothList || clothList.length === 0) return;
 
-  // Read spine & pelvis tilt once per mannequin
-  const spinePivot = root.userData?.spinePivot as THREE.Object3D | undefined;
-  const pelvisPivot = root.userData?.pelvisPivot as THREE.Object3D | undefined;
-  const spineRotX = spinePivot ? spinePivot.rotation.x : 0;
-  const spineRotZ = spinePivot ? spinePivot.rotation.z : 0;
-  const pelvisRotY = pelvisPivot ? pelvisPivot.rotation.y : 0;
+  const rig = root.userData?.rig as LoadedMannequinRig | undefined;
+  const spineRot = rig?.currentJoints?.spine ?? [0, 0, 0];
+  const spineRotX = spineRot[0];
+  const spineRotZ = spineRot[2];
+  const pelvisRotY = rig?.currentRootYaw ?? 0;
 
   const clampedDt = Math.max(0.001, Math.min(0.05, dt));
 
@@ -607,7 +604,6 @@ export function updateMannequinClothPhysics(
       continue;
     }
 
-    // Subtle ambient air drift + gravity counter-tilt from torso/pelvis pose
     const waveX = Math.sin(elapsed * 2.1 + meta.phaseOffset) * meta.swayAmp;
     const waveZ = Math.cos(elapsed * 1.65 + meta.phaseOffset) * (meta.swayAmp * 0.65);
 
@@ -615,16 +611,14 @@ export function updateMannequinClothPhysics(
     let targetZ = waveZ;
 
     if (meta.kind === 'cape') {
-      // Cape hangs downward under gravity when torso leans forward/back
-      targetX = Math.max(-0.25, Math.min(0.45, -spineRotX * 0.68 + waveX));
-      targetZ = -spineRotZ * 0.55 + pelvisRotY * 0.12 + waveZ;
+      targetX = Math.max(-0.22, Math.min(0.45, -spineRotX * 0.65 + waveX));
+      targetZ = -spineRotZ * 0.5 + pelvisRotY * 0.12 + waveZ;
     } else if (meta.kind === 'skirt' || meta.kind === 'dress') {
       targetX = -spineRotX * 0.25 + waveX * 0.55;
       targetZ = -spineRotZ * 0.3 + pelvisRotY * 0.08 + waveZ * 0.55;
     } else {
-      // Jacket flaps
-      targetX = -spineRotX * 0.45 + waveX * 0.7;
-      targetZ = -spineRotZ * 0.35 + waveZ * 0.5;
+      targetX = -spineRotX * 0.42 + waveX * 0.68;
+      targetZ = -spineRotZ * 0.32 + waveZ * 0.5;
     }
 
     const accX = meta.stiffness * (targetX - state.angleX) - meta.damping * state.velX;
