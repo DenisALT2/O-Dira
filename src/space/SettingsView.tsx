@@ -32,6 +32,7 @@ import { GoogleDriveIcon } from '../shared/components/FirebaseCloudPanel';
 import { AudioSettingsSection } from './settings/AudioSettingsSection';
 import { AiSettingsSection } from './settings/AiSettingsSection';
 import { VaultRecoverySection } from './settings/VaultRecoverySection';
+import { CreatedSpacesSection } from './settings/CreatedSpacesSection';
 import { ShortcutsAccessibilitySection } from './settings/ShortcutsAccessibilitySection';
 import {
   CasualQuimeSettingsSection,
@@ -331,11 +332,14 @@ function SectionCard({
 export function SettingsView({
   settings,
   universes,
+  activeUniverseId,
   initialTab,
   accountDisplayName,
   drivePanel,
   onUpdateSettings,
   onResetSettings,
+  onOpenNewUniverse,
+  onDeleteUniverse,
   onExportVaultJson,
   onImportVaultJson,
   onClearEntireVault,
@@ -2198,6 +2202,13 @@ export function SettingsView({
                 <VaultRecoverySection
                   onRestoreItem={onRestoreMergeRecoveryItem}
                   onNotify={onNotify}
+                />
+
+                <CreatedSpacesSection
+                  universes={universes}
+                  activeUniverseId={activeUniverseId}
+                  onOpenNewUniverse={onOpenNewUniverse}
+                  onDeleteUniverse={onDeleteUniverse}
                 />
 
                 <SectionCard

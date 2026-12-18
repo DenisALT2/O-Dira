@@ -248,6 +248,9 @@ function ODirãShell() {
               app.handleSwitchUniverse(id);
             }}
             onOpenNewUniverse={() => app.setNewUniverseOpen(true)}
+            onRenameUniverse={app.handleRenameUniverse}
+            onDuplicateUniverse={app.handleDuplicateUniverse}
+            onDeleteUniverse={app.handleDeleteUniverse}
             onSelectArtModule={(modId) => {
               setShowBaseHub(false);
               app.handleSelectArtModule(modId);
