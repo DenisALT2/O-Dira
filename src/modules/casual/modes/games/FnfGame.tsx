@@ -32,6 +32,7 @@ export interface FnfGamePanelProps {
   playerAvatar?: QuimeAvatarConfig;
   worldOpponent?: FnfWorldOpponent;
   onExit?: () => void;
+  onSongComplete?: (won: boolean, score: number) => void;
 }
 
 type Lane = 0 | 1 | 2 | 3; // 0: Left, 1: Down, 2: Up, 3: Right
@@ -331,6 +332,7 @@ export function FnfGamePanel({
   playerAvatar,
   worldOpponent,
   onExit,
+  onSongComplete,
 }: FnfGamePanelProps) {
   const activePlayerAvatar = playerAvatar ?? DEFAULT_QUIME_AVATAR;
   const worldTrack = useMemo(
@@ -794,6 +796,7 @@ export function FnfGamePanel({
           onSaveBest(scoreRef.current);
           onNotify?.(`Novo recorde em Five Night Fucking Slá: ${scoreRef.current} pts!`);
         }
+        onSongComplete?.(true, scoreRef.current);
         return;
       }
 
@@ -804,7 +807,7 @@ export function FnfGamePanel({
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     };
-  }, [bestScore, isPlaying, onNotify, onSaveBest, playSynthStep, registerMiss, selectedTrack, stopGame]);
+  }, [bestScore, isPlaying, onNotify, onSaveBest, onSongComplete, playSynthStep, registerMiss, selectedTrack, stopGame]);
 
   useEffect(() => {
     if (worldTrack) {

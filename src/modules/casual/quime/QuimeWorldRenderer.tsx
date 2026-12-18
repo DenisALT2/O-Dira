@@ -78,6 +78,7 @@ interface QuimeWorldRendererProps {
   avatar: QuimeAvatarConfig;
   playerTrail: TrailStep[];
   playerFollowerDex: number | null;
+  playerFollowersDex?: number[];
   playerFollowerEmote?: { symbol: string; expiresAt: number } | null;
   activeInterior: QuimeInteriorMap | null;
   npcs: QuimeNpcRenderItem[];
@@ -294,6 +295,7 @@ export function QuimeWorldRenderer({
   avatar,
   playerTrail,
   playerFollowerDex,
+  playerFollowersDex = [],
   playerFollowerEmote,
   activeInterior,
   npcs,
@@ -340,10 +342,7 @@ export function QuimeWorldRenderer({
   }, [highlightTarget]);
 
   const visualPlayerRef = useRef({ x: playerX, y: playerY, camX: playerX * 16, camY: playerY * 16 });
-  const visualFollowerRef = useRef({
-    x: playerTrail[0]?.x ?? playerX,
-    y: playerTrail[0]?.y ?? playerY,
-  });
+  const visualFollowersRef = useRef<Array<{ x: number; y: number }>>([]);
   const visualPeersRef = useRef<Record<string, { x: number; y: number }>>({});
 
   // Snap camera immediately when switching between overworld and interior
@@ -358,10 +357,7 @@ export function QuimeWorldRenderer({
         camX: playerX * QUIME_TILE_SIZE + 8,
         camY: playerY * QUIME_TILE_SIZE + 8,
       };
-      visualFollowerRef.current = {
-        x: playerTrail[0]?.x ?? playerX,
-        y: playerTrail[0]?.y ?? playerY,
-      };
+      visualFollowersRef.current = [];
     }
   }, [activeInterior, playerX, playerY, playerTrail]);
 
@@ -424,6 +420,7 @@ export function QuimeWorldRenderer({
     avatar,
     playerTrail,
     playerFollowerDex,
+    playerFollowersDex,
     playerFollowerEmote,
     activeInterior,
     npcs,
@@ -446,6 +443,7 @@ export function QuimeWorldRenderer({
     avatar,
     playerTrail,
     playerFollowerDex,
+    playerFollowersDex,
     playerFollowerEmote,
     activeInterior,
     npcs,
@@ -480,15 +478,38 @@ export function QuimeWorldRenderer({
           }
           ctx.imageSmoothingEnabled = false;
 
-          // Smooth lerp player & follower
+          // Smooth lerp player & up to 6 party followers
           const vp = visualPlayerRef.current;
           vp.x += (st.playerX - vp.x) * 0.28;
           vp.y += (st.playerY - vp.y) * 0.28;
 
-          const targetF = st.playerTrail[0] ?? { x: st.playerX, y: st.playerY, dir: st.facing };
-          const vf = visualFollowerRef.current;
-          vf.x += (targetF.x - vf.x) * 0.22;
-          vf.y += (targetF.y - vf.y) * 0.22;
+          const activeFollowers =
+            st.playerFollowersDex.length > 0
+              ? st.playerFollowersDex.slice(0, 6)
+              : st.playerFollowerDex
+                ? [st.playerFollowerDex]
+                : [];
+          const vfList = visualFollowersRef.current;
+          while (vfList.length < activeFollowers.length) {
+            const idx = vfList.length;
+            const t = st.playerTrail[idx] ?? { x: st.playerX, y: st.playerY };
+            vfList.push({ x: t.x, y: t.y });
+          }
+          const followerTargets = activeFollowers.map((_, idx) => {
+            const trailEntry = st.playerTrail[idx];
+            if (trailEntry) return trailEntry;
+            const dx = st.facing === 'left' ? 1 : st.facing === 'right' ? -1 : 0;
+            const dy = st.facing === 'up' ? 1 : st.facing === 'down' ? -1 : 0;
+            return {
+              x: st.playerX + dx * (idx + 1),
+              y: st.playerY + dy * (idx + 1),
+              dir: st.facing,
+            };
+          });
+          for (let i = 0; i < activeFollowers.length; i++) {
+            vfList[i].x += (followerTargets[i].x - vfList[i].x) * 0.24;
+            vfList[i].y += (followerTargets[i].y - vfList[i].y) * 0.24;
+          }
 
           const worldW = (st.activeInterior ? st.activeInterior.width : QUIME_MAP_WIDTH) * QUIME_TILE_SIZE;
           const worldH = (st.activeInterior ? st.activeInterior.height : QUIME_MAP_HEIGHT) * QUIME_TILE_SIZE;
@@ -570,20 +591,23 @@ export function QuimeWorldRenderer({
             // Y-sorted actors (Player + Player Follower + Interior OCs + OC Followers)
             const drawables: Array<{ sortY: number; draw: () => void }> = [];
 
-            if (st.playerFollowerDex) {
+            for (let i = 0; i < activeFollowers.length; i++) {
+              const dex = activeFollowers[i];
+              const vfItem = vfList[i];
+              const dir = followerTargets[i].dir;
               const activeEmote =
-                st.playerFollowerEmote && now < st.playerFollowerEmote.expiresAt
+                i === 0 && st.playerFollowerEmote && now < st.playerFollowerEmote.expiresAt
                   ? st.playerFollowerEmote.symbol
                   : null;
               drawables.push({
-                sortY: vf.y - 0.05,
+                sortY: vfItem.y - 0.05 - i * 0.01,
                 draw: () =>
                   drawPokemonFollower(
                     ctx,
-                    st.playerFollowerDex!,
-                    vf.x,
-                    vf.y,
-                    targetF.dir,
+                    dex,
+                    vfItem.x,
+                    vfItem.y,
+                    dir,
                     bobPhase,
                     activeEmote
                   ),
@@ -1006,21 +1030,24 @@ export function QuimeWorldRenderer({
               });
             }
 
-            // Player Follower
-            if (st.playerFollowerDex) {
+            // Player Followers (1 or up to 6)
+            for (let i = 0; i < activeFollowers.length; i++) {
+              const dex = activeFollowers[i];
+              const vfItem = vfList[i];
+              const dir = followerTargets[i].dir;
               const activeEmote =
-                st.playerFollowerEmote && now < st.playerFollowerEmote.expiresAt
+                i === 0 && st.playerFollowerEmote && now < st.playerFollowerEmote.expiresAt
                   ? st.playerFollowerEmote.symbol
                   : null;
               drawables.push({
-                sortY: vf.y - 0.05,
+                sortY: vfItem.y - 0.05 - i * 0.01,
                 draw: () =>
                   drawPokemonFollower(
                     ctx,
-                    st.playerFollowerDex!,
-                    vf.x,
-                    vf.y,
-                    targetF.dir,
+                    dex,
+                    vfItem.x,
+                    vfItem.y,
+                    dir,
                     bobPhase,
                     activeEmote
                   ),

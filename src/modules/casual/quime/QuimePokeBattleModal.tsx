@@ -25,6 +25,8 @@ export interface ActiveBattleEncounter {
   badgeName?: string;
   isLegendary?: boolean;
   auraColor?: string;
+  disableCatch?: boolean;
+  phaseLabel?: string;
   rewardCoins: number;
   intro: string;
   enemyParty: QuimePocketMonsterSave[];
@@ -365,6 +367,10 @@ export function QuimePokeBattleModal({
       setLog('Não é possível capturar o Pokémon de outro treinador!');
       return;
     }
+    if (encounter.disableCatch) {
+      setLog('Enfraqueça na Batalha de Alma antes de capturar na Fase 3!');
+      return;
+    }
     if (inventory[ballType] <= 0) {
       setLog('Você não tem mais dessa Poké Bola!');
       return;
@@ -500,6 +506,11 @@ export function QuimePokeBattleModal({
                 ? `Batalha vs ${encounter.trainerName}`
                 : 'Encontro Selvagem em Quimê'}
             </span>
+            {encounter.phaseLabel && (
+              <span className="ml-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-pink-500/20 text-pink-300 border border-pink-400/40">
+                {encounter.phaseLabel}
+              </span>
+            )}
           </div>
           <span className="font-mono text-[11px] text-slate-400">
             Poké Bolas: {inventory.pokeball + inventory.superball + inventory.ultraball}

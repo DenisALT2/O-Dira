@@ -78,6 +78,13 @@ import { QuimeArcadeShopModal } from './QuimeArcadeShopModal';
 import { QuimePizzeriaShopModal } from './QuimePizzeriaShopModal';
 import { QuimePvpBattleModal } from './QuimePvpBattleModal';
 import {
+  SoulBattleGamePanel,
+  type SoulEnemyInput,
+  type SoulHeroInput,
+} from '../modes/games/SoulBattleGame';
+import { FnfGamePanel } from '../modes/games/FnfGame';
+import type { QuimeLegendaryShrine, QuimeTrainerDef } from './quimeMapData';
+import {
   createP2pRoomCode,
   P2pSessionRoom,
 } from '../../../services/p2pSessionService';
@@ -178,6 +185,12 @@ export function QuimeWorldView({
   const [showTeleportModal, setShowTeleportModal] = useState(false);
   const [pokeMenuTab, setPokeMenuTab] = useState<'party' | 'box' | 'pokedex' | 'shop' | null>(null);
   const [activeBattle, setActiveBattle] = useState<ActiveBattleEncounter | null>(null);
+  const [multiPhaseEncounter, setMultiPhaseEncounter] = useState<{
+    kind: 'legendary' | 'gym';
+    phase: 1 | 2 | 3;
+    shrine?: QuimeLegendaryShrine;
+    trainer?: QuimeTrainerDef;
+  } | null>(null);
   const [pendingWildEncounter, setPendingWildEncounter] = useState<ActiveBattleEncounter | null>(null);
   const [showStarterModal, setShowStarterModal] = useState(false);
   const [isShiftHeld, setIsShiftHeld] = useState(false);
@@ -435,6 +448,67 @@ export function QuimeWorldView({
     return getPokemonSpeciesById(playerFollowerMon.speciesId)?.dexNumber ?? null;
   }, [playerFollowerMon]);
 
+  const playerFollowersDex = useMemo(() => {
+    if (savedQuime.pocket.followerUid === 'ALL') {
+      return savedQuime.pocket.party
+        .filter((m) => m.hp > 0)
+        .slice(0, 6)
+        .map((m) => getPokemonSpeciesById(m.speciesId)?.dexNumber ?? 0)
+        .filter((d) => d > 0);
+    }
+    return playerFollowerDex ? [playerFollowerDex] : [];
+  }, [playerFollowerDex, savedQuime.pocket.followerUid, savedQuime.pocket.party]);
+
+  const buildSoulHeroParty = useCallback((): SoulHeroInput[] => {
+    const top3 = savedQuime.pocket.party.filter((m) => m.hp > 0).slice(0, 3);
+    if (top3.length === 0) return [];
+    const roleColors = ['#38BDF8', '#EC4899', '#22C55E'];
+    return top3.map((mon, idx) => {
+      const sp = getPokemonSpeciesById(mon.speciesId);
+      const maxHp = Math.max(40, Math.min(180, Math.round(mon.maxHp * 0.85)));
+      return {
+        id: mon.uid,
+        name: mon.nickname || sp?.name || `Herói ${idx + 1}`,
+        speciesId: mon.speciesId,
+        typeColor: roleColors[idx % roleColors.length],
+        maxHp,
+        hp: Math.max(1, Math.min(maxHp, Math.round((mon.hp / Math.max(1, mon.maxHp)) * maxHp))),
+        atk: Math.max(12, Math.round(mon.atk * 0.32)),
+        def: Math.max(2, Math.round(mon.def * 0.08)),
+      };
+    });
+  }, [savedQuime.pocket.party]);
+
+  const buildLegendarySoulEnemies = useCallback((sh: QuimeLegendaryShrine): SoulEnemyInput[] => {
+    const sp = getPokemonSpeciesById(sh.speciesId);
+    return [
+      {
+        id: `soul_${sh.id}_boss`,
+        name: sp?.name ?? sh.name,
+        title: sh.name,
+        maxHp: 150 + sh.level * 2,
+        color: sh.auraColor,
+        speciesId: sh.speciesId,
+      },
+      {
+        id: `soul_${sh.id}_guard1`,
+        name: 'Guardião Astral',
+        title: 'Sombra do Altar',
+        maxHp: 90,
+        color: '#A855F7',
+        emoji: '👁️',
+      },
+      {
+        id: `soul_${sh.id}_guard2`,
+        name: 'Eco Elemental',
+        title: 'Guardião Rúnico',
+        maxHp: 90,
+        color: '#38BDF8',
+        emoji: '✨',
+      },
+    ];
+  }, []);
+
   const persistQuime = useCallback(
     (patch: Partial<QuimeSaveData>) => {
       const syncedEconomy = patch.pocket
@@ -505,6 +579,7 @@ export function QuimeWorldView({
     showTeleportModal ||
     pokeMenuTab !== null ||
     activeBattle !== null ||
+    multiPhaseEncounter !== null ||
     showStarterModal ||
     phpFreeRoamActive;
 
@@ -581,7 +656,7 @@ export function QuimeWorldView({
         }
         if ((activeInterior.gymTrainers ?? []).some((t) => t.x === nx && t.y === ny)) return;
         if (!isInteriorTileWalkable(activeInterior, nx, ny)) return;
-        setPlayerTrail((prev) => [{ x: playerX, y: playerY, dir }, ...prev].slice(0, 6));
+        setPlayerTrail((prev) => [{ x: playerX, y: playerY, dir }, ...prev].slice(0, 12));
         setPlayerX(nx);
         setPlayerY(ny);
         setWalkStep((s) => (s === 0 ? 1 : 0));
@@ -589,7 +664,7 @@ export function QuimeWorldView({
       }
 
       if (!isQuimeTileWalkable(nx, ny)) return;
-      setPlayerTrail((prev) => [{ x: playerX, y: playerY, dir }, ...prev].slice(0, 6));
+      setPlayerTrail((prev) => [{ x: playerX, y: playerY, dir }, ...prev].slice(0, 12));
       setPlayerX(nx);
       setPlayerY(ny);
       setWalkStep((s) => (s === 0 ? 1 : 0));
@@ -889,6 +964,26 @@ export function QuimeWorldView({
       case 'trainer': {
         const tr = nearbyContext.trainer;
         setPlayerEmote({ symbol: '!', expiresAt: Date.now() + 1800 });
+        if (tr.badgeName) {
+          const p1Party = tr.party.slice(0, Math.max(1, Math.ceil(tr.party.length / 2)));
+          const encounter: ActiveBattleEncounter = {
+            kind: 'trainer',
+            trainerId: `${tr.id}_p1`,
+            trainerName: tr.name,
+            rewardCoins: 0,
+            phaseLabel: 'Fase 1/3 · Aquecimento do Líder',
+            intro: `[Fase 1/3] ${tr.intro}`,
+            enemyParty: p1Party.map((p) => createPocketMonster(p.speciesId, Math.max(5, p.level - 2))),
+          };
+          if (!savedQuime.pocket.starterChosen || savedQuime.pocket.party.length === 0) {
+            setPendingWildEncounter(encounter);
+            setShowStarterModal(true);
+          } else {
+            setMultiPhaseEncounter({ kind: 'gym', phase: 1, trainer: tr });
+            setActiveBattle(encounter);
+          }
+          break;
+        }
         const encounter: ActiveBattleEncounter = {
           kind: 'trainer',
           trainerId: tr.id,
@@ -916,19 +1011,22 @@ export function QuimeWorldView({
           onNotify(`Altar de ${sh.name} exige ${sh.requiredResource.label}!`);
           break;
         }
-        const bossMon = createPocketMonster(sh.speciesId, sh.level, false);
+        const bossMon = createPocketMonster(sh.speciesId, Math.max(15, sh.level - 4), false);
         const encounter: ActiveBattleEncounter = {
           kind: 'wild',
           isLegendary: true,
           auraColor: sh.auraColor,
-          rewardCoins: sh.rewardCoins,
-          intro: sh.intro,
+          disableCatch: true,
+          phaseLabel: 'Fase 1/3 · Guardião Desperto',
+          rewardCoins: 0,
+          intro: `[Fase 1/3] Enfraqueça a forma física de ${sh.name} antes da Batalha de Alma!`,
           enemyParty: [bossMon],
         };
         if (!savedQuime.pocket.starterChosen || savedQuime.pocket.party.length === 0) {
           setPendingWildEncounter(encounter);
           setShowStarterModal(true);
         } else {
+          setMultiPhaseEncounter({ kind: 'legendary', phase: 1, shrine: sh });
           setActiveBattle(encounter);
         }
         break;
@@ -1228,6 +1326,7 @@ export function QuimeWorldView({
           avatar={savedQuime.avatar}
           playerTrail={playerTrail}
           playerFollowerDex={playerFollowerDex}
+          playerFollowersDex={playerFollowersDex}
           playerFollowerEmote={followerEmote}
           activeInterior={activeInterior}
           npcs={visibleNpcs}
@@ -1817,14 +1916,134 @@ export function QuimeWorldView({
               setPlayerX(36);
               setPlayerY(21);
               setPlayerTrail([{ x: 36, y: 20, dir: 'down' }]);
+              setMultiPhaseEncounter(null);
             } else {
               persistQuime({ pocket: nextPocket });
+              if (outcome === 'victory' && multiPhaseEncounter && multiPhaseEncounter.phase === 1) {
+                setMultiPhaseEncounter({ ...multiPhaseEncounter, phase: 2 });
+              } else {
+                setMultiPhaseEncounter(null);
+              }
             }
             setActiveBattle(null);
             onNotify(summaryMessage);
           }}
         />
       )}
+
+      {/* Phase 2: Legendary Soul Battle (Deltarune-style) */}
+      {multiPhaseEncounter?.kind === 'legendary' &&
+        multiPhaseEncounter.phase === 2 &&
+        multiPhaseEncounter.shrine &&
+        !activeBattle && (
+          <div className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-md flex flex-col p-2 sm:p-4 overflow-y-auto">
+            <div className="max-w-3xl w-full mx-auto flex-1 flex flex-col justify-center">
+              <div className="mb-2 flex items-center justify-between text-xs text-purple-200 font-bold px-2">
+                <span>
+                  Fase 2/3 · Batalha de Alma contra {multiPhaseEncounter.shrine.name}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMultiPhaseEncounter(null)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 cursor-pointer"
+                >
+                  Recuar
+                </button>
+              </div>
+              <SoulBattleGamePanel
+                wins={0}
+                onNotify={onNotify}
+                playerAvatar={savedQuime.avatar}
+                heroParty={buildSoulHeroParty()}
+                customEnemies={buildLegendarySoulEnemies(multiPhaseEncounter.shrine)}
+                worldEncounter={{
+                  id: multiPhaseEncounter.shrine.id,
+                  name: multiPhaseEncounter.shrine.name,
+                  subtitle: `Fase 2/3 · Alma de ${multiPhaseEncounter.shrine.name}`,
+                  accentColor: multiPhaseEncounter.shrine.auraColor,
+                  hp: 150 + multiPhaseEncounter.shrine.level * 2,
+                }}
+                onWin={() => {
+                  const sh = multiPhaseEncounter.shrine!;
+                  const bossMon = createPocketMonster(sh.speciesId, sh.level, false);
+                  setMultiPhaseEncounter({ kind: 'legendary', phase: 3, shrine: sh });
+                  setActiveBattle({
+                    kind: 'wild',
+                    isLegendary: true,
+                    auraColor: sh.auraColor,
+                    phaseLabel: 'Fase 3/3 · Forma Desperta (Capturável!)',
+                    rewardCoins: sh.rewardCoins,
+                    intro: `[Fase 3/3] ${sh.name} está vulnerável! Hora do duelo final e captura!`,
+                    enemyParty: [bossMon],
+                  });
+                }}
+                onDefeat={() => {
+                  setMultiPhaseEncounter(null);
+                  onNotify('Sua equipe recuou da Batalha de Alma!');
+                }}
+                onExit={() => setMultiPhaseEncounter(null)}
+              />
+            </div>
+          </div>
+        )}
+
+      {/* Phase 2: Gym Leader FNF Rhythm Battle */}
+      {multiPhaseEncounter?.kind === 'gym' &&
+        multiPhaseEncounter.phase === 2 &&
+        multiPhaseEncounter.trainer &&
+        !activeBattle && (
+          <div className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-md flex flex-col p-2 sm:p-4 overflow-y-auto">
+            <div className="max-w-4xl w-full mx-auto flex-1 flex flex-col justify-center">
+              <div className="mb-2 flex items-center justify-between text-xs text-pink-200 font-bold px-2">
+                <span>
+                  Fase 2/3 · Duelo Musical FNF contra {multiPhaseEncounter.trainer.name}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMultiPhaseEncounter(null)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 cursor-pointer"
+                >
+                  Recuar
+                </button>
+              </div>
+              <FnfGamePanel
+                bestScore={0}
+                onSaveBest={() => {}}
+                onNotify={onNotify}
+                playerAvatar={savedQuime.avatar}
+                worldOpponent={{
+                  id: multiPhaseEncounter.trainer.id,
+                  name: multiPhaseEncounter.trainer.name,
+                  title: multiPhaseEncounter.trainer.badgeName || 'Líder de Ginásio',
+                  accentColor: '#EC4899',
+                  difficulty: 'normal',
+                  avatar: {
+                    ...DEFAULT_QUIME_AVATAR,
+                    trainerName: multiPhaseEncounter.trainer.name,
+                    shirtColor: '#EC4899',
+                    hairColor: '#38BDF8',
+                  },
+                }}
+                onSongComplete={(won) => {
+                  if (!won) return;
+                  const tr = multiPhaseEncounter.trainer!;
+                  setMultiPhaseEncounter({ kind: 'gym', phase: 3, trainer: tr });
+                  setActiveBattle({
+                    kind: 'trainer',
+                    trainerId: tr.id,
+                    trainerName: tr.name,
+                    badgeName: tr.badgeName,
+                    rewardCoins: tr.rewardCoins,
+                    phaseLabel: 'Fase 3/3 · Batalha Final pela Insígnia!',
+                    intro: `[Fase 3/3] Ritmo aprovado! Agora derrote a equipe completa de ${tr.name}!`,
+                    enemyParty: tr.party.map((p) => createPocketMonster(p.speciesId, p.level)),
+                  });
+                }}
+                onExit={() => setMultiPhaseEncounter(null)}
+              />
+            </div>
+          </div>
+        )}
     </div>
   );
 }

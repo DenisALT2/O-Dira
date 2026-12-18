@@ -301,6 +301,39 @@ export function QuimePokeMenuModal({
         <div className="flex-1 overflow-y-auto p-4">
           {tab === 'party' && (
             <div className="space-y-3">
+              {/* Modo de Seguidor */}
+              <div className="p-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-[11px] font-bold text-[var(--cg-ink)]">
+                    Seguidores no Mapa
+                  </div>
+                  <div className="text-[10px] text-[var(--cg-ink-muted)]">
+                    {pocket.followerUid === 'ALL'
+                      ? `Todos os ${pocket.party.filter((m) => m.hp > 0).length} Pokémon vivos da Equipe estão te seguindo em fila!`
+                      : 'Apenas 1 Pokémon selecionado segue atrás de você.'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdatePocket({
+                      ...pocket,
+                      followerUid:
+                        pocket.followerUid === 'ALL'
+                          ? (pocket.party[0]?.uid ?? null)
+                          : 'ALL',
+                    })
+                  }
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold border transition cursor-pointer ${
+                    pocket.followerUid === 'ALL'
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50 hover:bg-emerald-500/30'
+                      : 'bg-sky-500/15 text-sky-300 border-sky-400/40 hover:bg-sky-500/25'
+                  }`}
+                >
+                  {pocket.followerUid === 'ALL' ? '✓ Seguindo: Todos (6)' : 'Seguir: Todos (6)'}
+                </button>
+              </div>
+
               {/* Porta-Insígnias */}
               <div className="p-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] font-bold text-[var(--cg-ink)]">

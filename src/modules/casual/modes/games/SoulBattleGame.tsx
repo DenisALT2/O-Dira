@@ -4,18 +4,17 @@ import {
   Heart,
   Package,
   RotateCcw,
+  Shield,
   ShieldCheck,
   Sparkles,
   Swords,
-  UserPlus,
   Volume2,
   VolumeX,
+  Zap,
 } from 'lucide-react';
 import type { QuimeAvatarConfig } from '../../../../core/types/vault';
-import { DEFAULT_QUIME_AVATAR, QuimeAvatarSvg } from '../../quime/QuimeAvatarSvg';
-import { AccessibleTooltip } from '../../../../shared/ui';
-import { GameAiToggle } from '../../shared/GameAiToggle';
-import { generateAiText } from '../../../../services/aiService';
+import { KANTO_151 } from '../../../../core/data/kanto151';
+import { KantoSpriteRenderer } from './KantoSpriteRenderer';
 
 export interface SoulWorldEncounter {
   id: string;
@@ -25,27 +24,67 @@ export interface SoulWorldEncounter {
   accentColor: string;
 }
 
+export interface SoulHeroInput {
+  id: string;
+  name: string;
+  speciesId: string;
+  hp: number;
+  maxHp: number;
+  atk: number;
+  def: number;
+  typeColor?: string;
+}
+
+export interface SoulEnemyInput {
+  id: string;
+  name: string;
+  title?: string;
+  maxHp: number;
+  color: string;
+  speciesId?: string;
+  emoji?: string;
+  patterns?: AttackPattern[];
+}
+
 export interface SoulBattleGamePanelProps {
   wins: number;
   onWin: (mode: 'pacifist' | 'fighter', bossName: string) => void;
+  onDefeat?: () => void;
   onNotify?: (msg: string) => void;
   playerAvatar?: QuimeAvatarConfig;
+  heroParty?: SoulHeroInput[];
+  customEnemies?: SoulEnemyInput[];
   worldEncounter?: SoulWorldEncounter;
   onExit?: () => void;
 }
 
-type AttackPattern = 'bones' | 'spears' | 'soundwaves' | 'lasers';
-type Phase = 'menu' | 'fight_bar' | 'act_menu' | 'item_menu' | 'enemy_dodge' | 'victory' | 'defeat';
+type AttackPattern = 'bones' | 'spears' | 'soundwaves' | 'lasers' | 'stars' | 'void_rings';
+type Phase = 'hero_select' | 'fight_bar' | 'act_menu' | 'skill_menu' | 'item_menu' | 'enemy_dodge' | 'victory' | 'defeat';
 
-interface BossDef {
+interface HeroState {
+  id: string;
+  name: string;
+  speciesId: string;
+  hp: number;
+  maxHp: number;
+  atk: number;
+  def: number;
+  color: string;
+  defending: boolean;
+}
+
+interface EnemyState {
   id: string;
   name: string;
   title: string;
+  hp: number;
   maxHp: number;
+  mercy: number;
   color: string;
+  speciesId?: string;
   emoji: string;
   patterns: AttackPattern[];
-  acts: Array<{ label: string; mercyGain: number; reply: string }>;
+  spared: boolean;
 }
 
 interface Bullet {
@@ -58,196 +97,184 @@ interface Bullet {
   kind: AttackPattern;
   age: number;
   maxAge: number;
+  grazed?: boolean;
 }
 
-interface ItemDef {
+interface GrazeSpark {
+  x: number;
+  y: number;
+  life: number;
+}
+
+interface EncounterPreset {
   id: string;
-  name: string;
-  heal: number;
-  count: number;
+  label: string;
+  enemies: SoulEnemyInput[];
 }
 
-const CUSTOM_BOSS_KEY = 'odira_soul_custom_boss_v1';
+const SPECIES_MAP = new Map(KANTO_151.map((s) => [s.id, s]));
 
-const BUILTIN_BOSSES: BossDef[] = [
+const HERO_COLORS = ['#38BDF8', '#EC4899', '#FACC15'] as const;
+
+const DEFAULT_HEROES: SoulHeroInput[] = [
+  { id: 'h1', name: 'Pikachu', speciesId: 'pikachu', hp: 85, maxHp: 85, atk: 24, def: 12, typeColor: '#FACC15' },
+  { id: 'h2', name: 'Bulbasaur', speciesId: 'bulbasaur', hp: 95, maxHp: 95, atk: 20, def: 16, typeColor: '#4ADE80' },
+  { id: 'h3', name: 'Charmander', speciesId: 'charmander', hp: 82, maxHp: 82, atk: 26, def: 11, typeColor: '#FB923C' },
+];
+
+const BUILTIN_ENCOUNTERS: EncounterPreset[] = [
   {
     id: 'ossuary',
-    name: 'Guardião Ossuário',
-    title: 'Sentinela das Catacumbas',
-    maxHp: 120,
-    color: '#38BDF8',
-    emoji: '💀',
-    patterns: ['bones', 'soundwaves'],
-    acts: [
-      { label: 'Contar Piada', mercyGain: 35, reply: 'Ele segura o riso... seus ossos chacoalham!' },
-      { label: 'Elogiar Postura', mercyGain: 30, reply: 'O Guardião endireita a coluna com orgulho.' },
-      { label: 'Ouvir História', mercyGain: 40, reply: 'Ele suspira e abaixa a guarda por um instante.' },
+    label: 'Guardião Ossuário & Sentinelas',
+    enemies: [
+      { id: 'sk1', name: 'Caveirinha A', title: 'Escudeiro', maxHp: 65, color: '#94A3B8', emoji: '🦴', patterns: ['bones'] },
+      { id: 'ossuary', name: 'Guardião Ossuário', title: 'Sentinela das Catacumbas', maxHp: 130, color: '#38BDF8', emoji: '💀', patterns: ['bones', 'soundwaves'] },
+      { id: 'sk2', name: 'Caveirinha B', title: 'Arqueiro', maxHp: 65, color: '#94A3B8', emoji: '🦴', patterns: ['spears'] },
     ],
   },
   {
     id: 'valkyrie',
-    name: 'Valquíria da Lança',
-    title: 'Capitã da Guarda Astral',
-    maxHp: 150,
-    color: '#F59E0B',
-    emoji: '🛡️',
-    patterns: ['spears', 'lasers'],
-    acts: [
-      { label: 'Desafiar Honra', mercyGain: 30, reply: 'Ela sorri respeitando sua determinação!' },
-      { label: 'Abaixar Arma', mercyGain: 40, reply: 'A Valquíria hesita em atacar alguém desarmado.' },
-      { label: 'Saudação Real', mercyGain: 35, reply: 'Ela retribui a continência com firmeza.' },
+    label: 'Valquíria & Guarda Astral',
+    enemies: [
+      { id: 'vg1', name: 'Lança Prata', title: 'Vanguarda', maxHp: 80, color: '#FBBF24', emoji: '🗡️', patterns: ['spears'] },
+      { id: 'valkyrie', name: 'Valquíria Astral', title: 'Capitã da Guarda', maxHp: 160, color: '#F59E0B', emoji: '🛡️', patterns: ['spears', 'lasers', 'stars'] },
     ],
   },
   {
     id: 'abyss_symphony',
-    name: 'Sinfonia do Abismo',
-    title: 'Maestro das Frequências',
-    maxHp: 180,
-    color: '#A855F7',
-    emoji: '🎭',
-    patterns: ['soundwaves', 'lasers', 'spears'],
-    acts: [
-      { label: 'Acompanhar Ritmo', mercyGain: 35, reply: 'As ondas sonoras se harmonizam com sua alma!' },
-      { label: 'Aplaudir Solo', mercyGain: 35, reply: 'O Maestro faz uma reverência dramática.' },
-      { label: 'Cantar Baixo', mercyGain: 40, reply: 'Uma melodia calma ecoa pela arena.' },
+    label: 'Sinfonia do Abismo',
+    enemies: [
+      { id: 'note1', name: 'Eco Dissonante', title: 'Coro', maxHp: 75, color: '#C084FC', emoji: '🎵', patterns: ['soundwaves'] },
+      { id: 'abyss', name: 'Maestro do Abismo', title: 'Regente Sombrio', maxHp: 185, color: '#A855F7', emoji: '🎭', patterns: ['soundwaves', 'void_rings', 'lasers'] },
+      { id: 'note2', name: 'Eco Rítmico', title: 'Coro', maxHp: 75, color: '#EC4899', emoji: '🎶', patterns: ['stars'] },
     ],
   },
 ];
 
-function loadCustomBoss(): BossDef | null {
-  try {
-    const raw = window.localStorage.getItem(CUSTOM_BOSS_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw) as BossDef;
-  } catch {
-    return null;
-  }
-}
-
-function buildWorldBoss(enc: SoulWorldEncounter): BossDef {
-  return {
-    id: `world_${enc.id}`,
-    name: enc.name,
-    title: enc.subtitle,
-    maxHp: Math.max(40, enc.hp),
-    color: enc.accentColor,
-    emoji: '⚔️',
-    patterns: ['bones', 'spears', 'soundwaves', 'lasers'],
-    acts: [
-      {
-        label: 'Conversar',
-        mercyGain: 35,
-        reply: `${enc.name} ouve sua voz em Quimê e hesita.`,
-      },
-      {
-        label: 'Observar Aura',
-        mercyGain: 35,
-        reply: `Você sente a determinação de ${enc.name} vibrando.`,
-      },
-      {
-        label: 'Oferecer Trégua',
-        mercyGain: 40,
-        reply: `${enc.name} abaixa a guarda diante do seu gesto.`,
-      },
-    ],
-  };
-}
-
-function drawPixelHeart(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  color: string
-): void {
-  const x = Math.round(cx) - 7;
-  const y = Math.round(cy) - 6;
+function drawPixelHeart(ctx: CanvasRenderingContext2D, cx: number, cy: number, color: string, size = 12) {
+  const s = size / 8;
   ctx.fillStyle = color;
-  // Crisp 14x12 pixel heart (2px per pixel cell)
-  ctx.fillRect(x + 2, y, 4, 2);
-  ctx.fillRect(x + 8, y, 4, 2);
-  ctx.fillRect(x, y + 2, 14, 4);
-  ctx.fillRect(x + 2, y + 6, 10, 2);
-  ctx.fillRect(x + 4, y + 8, 6, 2);
-  ctx.fillRect(x + 6, y + 10, 2, 2);
+  const rows = [
+    [0, 1, 1, 0, 0, 1, 1, 0],
+    [1, 1, 1, 1, 1, 1, 1, 1],
+    [1, 1, 1, 1, 1, 1, 1, 1],
+    [1, 1, 1, 1, 1, 1, 1, 1],
+    [0, 1, 1, 1, 1, 1, 1, 0],
+    [0, 0, 1, 1, 1, 1, 0, 0],
+    [0, 0, 0, 1, 1, 0, 0, 0],
+  ];
+  const ox = cx - size / 2;
+  const oy = cy - (rows.length * s) / 2;
+  for (let r = 0; r < rows.length; r++) {
+    for (let c = 0; c < rows[r].length; c++) {
+      if (rows[r][c]) {
+        ctx.fillRect(Math.round(ox + c * s), Math.round(oy + r * s), Math.ceil(s), Math.ceil(s));
+      }
+    }
+  }
 }
 
 export function SoulBattleGamePanel({
   wins,
   onWin,
+  onDefeat,
   onNotify,
-  playerAvatar,
+  heroParty,
+  customEnemies,
   worldEncounter,
   onExit,
 }: SoulBattleGamePanelProps) {
-  const activeAvatar = playerAvatar ?? DEFAULT_QUIME_AVATAR;
-  const worldBoss = useMemo(
-    () => (worldEncounter ? buildWorldBoss(worldEncounter) : null),
-    [worldEncounter]
-  );
-
-  const [customBoss, setCustomBoss] = useState<BossDef | null>(() => loadCustomBoss());
-  const bosses = useMemo(() => {
-    const base = customBoss ? [...BUILTIN_BOSSES, customBoss] : BUILTIN_BOSSES;
-    return worldBoss ? [worldBoss, ...base] : base;
-  }, [customBoss, worldBoss]);
-
-  const [bossId, setBossId] = useState<string>(() =>
-    worldBoss ? worldBoss.id : BUILTIN_BOSSES[0].id
-  );
-  const boss = bosses.find((b) => b.id === bossId) ?? bosses[0];
-
-  const [showCustomForm, setShowCustomForm] = useState(false);
-  const [customName, setCustomName] = useState('');
-  const [customTitle, setCustomTitle] = useState('');
-
-  const [aiEnabled, setAiEnabled] = useState(false);
+  const [encounterIdx, setEncounterIdx] = useState(0);
   const [muted, setMuted] = useState(false);
 
-  const [phase, setPhase] = useState<Phase>('menu');
-  const [playerHp, setPlayerHp] = useState(20);
-  const [bossHp, setBossHp] = useState(boss.maxHp);
-  const [mercy, setMercy] = useState(0);
-  const [dialogue, setDialogue] = useState(`* ${boss.name} bloqueia o caminho!`);
-  const [items, setItems] = useState<ItemDef[]>([
-    { id: 'cake', name: 'Bolo Estelar (+10 HP)', heal: 10, count: 2 },
-    { id: 'tea', name: 'Chá Astral (+6 HP)', heal: 6, count: 3 },
-  ]);
+  const initialEnemies: EnemyState[] = useMemo(() => {
+    const src: SoulEnemyInput[] = customEnemies && customEnemies.length > 0
+      ? customEnemies
+      : worldEncounter
+        ? [
+            { id: `${worldEncounter.id}_g1`, name: 'Sombra Eco', title: 'Guardião', maxHp: Math.round(worldEncounter.hp * 0.55), color: '#94A3B8', emoji: '👻', patterns: ['stars', 'soundwaves'] },
+            { id: worldEncounter.id, name: worldEncounter.name, title: worldEncounter.subtitle, maxHp: worldEncounter.hp, color: worldEncounter.accentColor, emoji: '⚔️', patterns: ['bones', 'spears', 'void_rings', 'lasers'] },
+          ]
+        : BUILTIN_ENCOUNTERS[encounterIdx].enemies;
 
-  // Fight bar state
-  const [barPos, setBarPos] = useState(0);
-  const barDirRef = useRef(1);
-  const barPosRef = useRef(0);
+    return src.map((e) => ({
+      id: e.id,
+      name: e.name,
+      title: e.title ?? 'Inimigo Astral',
+      hp: e.maxHp,
+      maxHp: e.maxHp,
+      mercy: 0,
+      color: e.color,
+      speciesId: e.speciesId,
+      emoji: e.emoji ?? '✦',
+      patterns: e.patterns ?? ['stars', 'spears', 'void_rings'],
+      spared: false,
+    }));
+  }, [customEnemies, encounterIdx, worldEncounter]);
 
-  // Dodge canvas refs
+  const initialHeroes: HeroState[] = useMemo(() => {
+    const src = heroParty && heroParty.length > 0 ? heroParty.slice(0, 3) : DEFAULT_HEROES;
+    return src.map((h, i) => ({
+      id: h.id,
+      name: h.name,
+      speciesId: h.speciesId,
+      hp: Math.max(1, h.hp),
+      maxHp: Math.max(1, h.maxHp),
+      atk: h.atk,
+      def: h.def,
+      color: h.typeColor ?? HERO_COLORS[i % HERO_COLORS.length],
+      defending: false,
+    }));
+  }, [heroParty]);
+
+  const [heroes, setHeroes] = useState<HeroState[]>(initialHeroes);
+  const [enemies, setEnemies] = useState<EnemyState[]>(initialEnemies);
+  const [activeHeroIdx, setActiveHeroIdx] = useState(0);
+  const [targetEnemyIdx, setTargetEnemyIdx] = useState(0);
+  const [tp, setTp] = useState(20); // Tension Points 0-100
+  const [phase, setPhase] = useState<Phase>('hero_select');
+  const [items, setItems] = useState({ pizza: 2, potion: 3 });
+  const [log, setLog] = useState('Um grupo hostil bloqueia o caminho! Comande seus 3 heróis.');
+  const [dodgeTimer, setDodgeTimer] = useState(0);
+  const [barCursor, setBarCursor] = useState(0);
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const soulRef = useRef({ x: 140, y: 90, invuln: 0 });
+  const soulRef = useRef({ x: 220, y: 120, invuln: 0 });
+  const trailRef = useRef<Array<{ x: number; y: number }>>([]);
+  const sparksRef = useRef<GrazeSpark[]>([]);
   const keysRef = useRef<Set<string>>(new Set());
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const turnCountRef = useRef(0);
+  const bulletsRef = useRef<Bullet[]>([]);
+  const heroesRef = useRef(heroes);
+  const enemiesRef = useRef(enemies);
+  const tpRef = useRef(tp);
+
+  useEffect(() => {
+    heroesRef.current = heroes;
+  }, [heroes]);
+  useEffect(() => {
+    enemiesRef.current = enemies;
+  }, [enemies]);
+  useEffect(() => {
+    tpRef.current = tp;
+  }, [tp]);
 
   const playTone = useCallback(
-    (freq: number, dur = 0.09, type: OscillatorType = 'square', vol = 0.1) => {
+    (freq: number, dur = 0.08, type: OscillatorType = 'square') => {
       if (muted) return;
       try {
-        if (!audioCtxRef.current) {
-          const Ctx =
-            window.AudioContext ||
-            (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-          audioCtxRef.current = new Ctx();
-        }
-        const ctx = audioCtxRef.current;
-        if (ctx.state === 'suspended') void ctx.resume();
-        const now = ctx.currentTime;
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = type;
-        osc.frequency.setValueAtTime(freq, now);
-        gain.gain.setValueAtTime(vol, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        osc.frequency.value = freq;
+        gain.gain.value = 0.06;
         osc.connect(gain);
         gain.connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + dur + 0.01);
+        osc.start();
+        osc.stop(ctx.currentTime + dur);
+        osc.onended = () => void ctx.close();
       } catch {
         // ignore audio errors
       }
@@ -255,708 +282,782 @@ export function SoulBattleGamePanel({
     [muted]
   );
 
-  const resetBattle = useCallback(
-    (targetBoss: BossDef) => {
-      setPhase('menu');
-      setPlayerHp(20);
-      setBossHp(targetBoss.maxHp);
-      setMercy(0);
-      setDialogue(`* ${targetBoss.name} bloqueia o caminho!`);
-      setItems([
-        { id: 'cake', name: 'Bolo Estelar (+10 HP)', heal: 10, count: 2 },
-        { id: 'tea', name: 'Chá Astral (+6 HP)', heal: 6, count: 3 },
-      ]);
-      turnCountRef.current = 0;
+  const resetBattle = useCallback(() => {
+    setHeroes(initialHeroes);
+    setEnemies(initialEnemies);
+    setActiveHeroIdx(0);
+    setTargetEnemyIdx(0);
+    setTp(20);
+    setItems({ pizza: 2, potion: 3 });
+    setPhase('hero_select');
+    setLog('Encontro iniciado! Escolha a ação de cada herói.');
+  }, [initialEnemies, initialHeroes]);
+
+  // Ensure targetEnemyIdx points to an active enemy
+  useEffect(() => {
+    const aliveIdx = enemies.findIndex((e) => e.hp > 0 && !e.spared);
+    if (aliveIdx >= 0 && (enemies[targetEnemyIdx]?.hp <= 0 || enemies[targetEnemyIdx]?.spared)) {
+      setTargetEnemyIdx(aliveIdx);
+    }
+  }, [enemies, targetEnemyIdx]);
+
+  const checkWinOrAdvanceTurn = useCallback(
+    (nextEnemies: EnemyState[], modeUsed: 'fighter' | 'pacifist', msgPrefix: string) => {
+      const remaining = nextEnemies.some((e) => e.hp > 0 && !e.spared);
+      if (!remaining) {
+        setPhase('victory');
+        setLog(`${msgPrefix} Todos os inimigos foram vencidos!`);
+        playTone(660, 0.2, 'triangle');
+        onWin(modeUsed, nextEnemies[0]?.name ?? 'Inimigos');
+        return;
+      }
+
+      // Advance to next alive hero, or start enemy bullet-hell!
+      const curHeroes = heroesRef.current;
+      let nextH = -1;
+      for (let i = activeHeroIdx + 1; i < curHeroes.length; i++) {
+        if (curHeroes[i].hp > 0) {
+          nextH = i;
+          break;
+        }
+      }
+      if (nextH >= 0) {
+        setActiveHeroIdx(nextH);
+        setPhase('hero_select');
+        setLog(`${msgPrefix} Agora comande ${curHeroes[nextH].name}!`);
+      } else {
+        setActiveHeroIdx(0);
+        setPhase('enemy_dodge');
+        setDodgeTimer(5.8);
+        bulletsRef.current = [];
+        sparksRef.current = [];
+        soulRef.current = { x: 220, y: 120, invuln: 0 };
+        setLog(`${msgPrefix} Desvie dos ataques com WASD / Setas!`);
+      }
     },
-    []
+    [activeHeroIdx, onWin, playTone]
   );
 
-  useEffect(() => {
-    if (worldBoss) {
-      setBossId(worldBoss.id);
-      resetBattle(worldBoss);
-    }
-  }, [resetBattle, worldBoss]);
-
-  useEffect(() => {
-    return () => {
-      if (audioCtxRef.current) {
-        void audioCtxRef.current.close().catch(() => {});
-        audioCtxRef.current = null;
-      }
-    };
-  }, []);
-
-  const handleSelectBoss = (id: string) => {
-    setBossId(id);
-    const next = bosses.find((b) => b.id === id) ?? bosses[0];
-    resetBattle(next);
-  };
-
-  const handleSaveCustomBoss = () => {
-    if (!customName.trim()) return;
-    const created: BossDef = {
-      id: 'custom_boss',
-      name: customName.trim(),
-      title: customTitle.trim() || 'Personagem do Universo O-DIRÃ',
-      maxHp: 140,
-      color: '#EC4899',
-      emoji: '✨',
-      patterns: ['bones', 'spears', 'soundwaves', 'lasers'],
-      acts: [
-        { label: 'Conversar', mercyGain: 35, reply: `${customName.trim()} escuta atentamente suas palavras.` },
-        { label: 'Compreender', mercyGain: 40, reply: `A aura de ${customName.trim()} se acalma.` },
-        { label: 'Oferecer Trégua', mercyGain: 35, reply: `${customName.trim()} considera baixar as armas.` },
-      ],
-    };
-    try {
-      window.localStorage.setItem(CUSTOM_BOSS_KEY, JSON.stringify(created));
-    } catch {
-      // ignore
-    }
-    setCustomBoss(created);
-    setBossId(created.id);
-    resetBattle(created);
-    setShowCustomForm(false);
-    onNotify?.(`Oponente "${created.name}" criado!`);
-  };
-
-  // Fight precision bar animation
+  // Fight bar animation
   useEffect(() => {
     if (phase !== 'fight_bar') return;
-    barPosRef.current = 0;
-    barDirRef.current = 1;
-    let raf = 0;
-    const tick = () => {
-      barPosRef.current += barDirRef.current * 2.4;
-      if (barPosRef.current >= 100) {
-        barPosRef.current = 100;
-        barDirRef.current = -1;
-      } else if (barPosRef.current <= 0) {
-        barPosRef.current = 0;
-        barDirRef.current = 1;
+    let cursor = 0;
+    let dir = 1;
+    const id = window.setInterval(() => {
+      cursor += dir * 3.8;
+      if (cursor >= 100) {
+        cursor = 100;
+        dir = -1;
+      } else if (cursor <= 0) {
+        cursor = 0;
+        dir = 1;
       }
-      setBarPos(barPosRef.current);
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+      setBarCursor(cursor);
+    }, 16);
+    return () => window.clearInterval(id);
   }, [phase]);
 
-  const confirmStrike = useCallback(() => {
-    if (phase !== 'fight_bar') return;
-    const distFromCenter = Math.abs(50 - barPosRef.current);
-    let dmg = 14;
-    let msg = '* Ataque normal!';
-    if (distFromCenter <= 8) {
-      dmg = 38;
-      msg = '* CRÍTICO PERFEITO!! Dano massivo!';
-      playTone(660, 0.14, 'triangle', 0.14);
-    } else if (distFromCenter <= 20) {
-      dmg = 24;
-      msg = '* Bom golpe!';
-      playTone(440, 0.1, 'square', 0.12);
-    } else {
-      playTone(220, 0.1, 'sawtooth', 0.1);
-    }
+  const executeFightStrike = () => {
+    const hero = heroes[activeHeroIdx] ?? heroes[0];
+    const distFromCenter = Math.abs(barCursor - 50) / 50;
+    const mult = Math.max(0.45, 1.45 - distFromCenter);
+    const dmg = Math.max(10, Math.round((hero.atk * 1.15) * mult));
+    const isCrit = distFromCenter < 0.14;
+    playTone(isCrit ? 520 : 340, 0.1, 'sawtooth');
 
-    const nextHp = Math.max(0, bossHp - dmg);
-    setBossHp(nextHp);
-    setDialogue(`${msg} (-${dmg} HP)`);
-
-    if (nextHp <= 0) {
-      setPhase('victory');
-      onWin('fighter', boss.name);
-      onNotify?.(`Vitória contra ${boss.name}!`);
-    } else {
-      setPhase('enemy_dodge');
-    }
-  }, [boss.name, bossHp, onNotify, onWin, phase, playTone]);
-
-  // Allow Space/Enter during fight_bar
-  useEffect(() => {
-    if (phase !== 'fight_bar') return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === ' ' || e.key === 'Enter') {
-        e.preventDefault();
-        confirmStrike();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [confirmStrike, phase]);
-
-  const handleAct = async (act: BossDef['acts'][number]) => {
-    playTone(520, 0.08, 'triangle', 0.1);
-    const nextMercy = Math.min(100, mercy + act.mercyGain);
-    setMercy(nextMercy);
-    setDialogue(`* ${act.reply}`);
-    setPhase('enemy_dodge');
-
-    if (aiEnabled) {
-      try {
-        const res = await generateAiText({
-          prompt: `Você é o chefe "${boss.name}" (${boss.title}) em uma batalha estilo Undertale. O jogador usou a ação "${act.label}". Responda com 1 frase curta e expressiva em português (máximo 120 caracteres).`,
-          temperature: 0.8,
-          maxOutputTokens: 60,
-        });
-        if (res.text.trim()) {
-          setDialogue(`* ${res.text.trim()}`);
-        }
-      } catch {
-        // fallback already displayed
-      }
-    }
-  };
-
-  const handleUseItem = (item: ItemDef) => {
-    if (item.count <= 0) return;
-    playTone(587, 0.12, 'sine', 0.12);
-    setPlayerHp((hp) => Math.min(20, hp + item.heal));
-    setItems((prev) =>
-      prev.map((it) => (it.id === item.id ? { ...it, count: it.count - 1 } : it))
+    setTp((t) => Math.min(100, t + (isCrit ? 14 : 8)));
+    const nextEnemies = enemies.map((e, idx) =>
+      idx === targetEnemyIdx ? { ...e, hp: Math.max(0, e.hp - dmg) } : e
     );
-    setDialogue(`* Você usou ${item.name}! Alma restaurada.`);
-    setPhase('enemy_dodge');
+    setEnemies(nextEnemies);
+    checkWinOrAdvanceTurn(
+      nextEnemies,
+      'fighter',
+      `${hero.name} atacou ${enemies[targetEnemyIdx]?.name} (-${dmg} HP${isCrit ? ' CRÍTICO!' : ''})!`
+    );
   };
 
-  const handleSpare = () => {
-    if (mercy >= 100) {
-      playTone(784, 0.25, 'sine', 0.14);
-      setDialogue(`* Você poupou ${boss.name}! Vitória Pacifista!`);
-      setPhase('victory');
-      onWin('pacifist', boss.name);
-      onNotify?.(`Vitória Pacifista! ${boss.name} foi poupado!`);
+  const handleHeroDefend = () => {
+    const hero = heroes[activeHeroIdx];
+    const nextHeroes = heroes.map((h, i) => (i === activeHeroIdx ? { ...h, defending: true } : h));
+    setHeroes(nextHeroes);
+    heroesRef.current = nextHeroes;
+    setTp((t) => Math.min(100, t + 16));
+    playTone(440, 0.08, 'sine');
+    checkWinOrAdvanceTurn(enemies, 'pacifist', `${hero.name} defendeu (+16% TP)!`);
+  };
+
+  const handleHeroAct = (mercyGain: number, text: string) => {
+    const hero = heroes[activeHeroIdx];
+    setTp((t) => Math.min(100, t + 10));
+    const nextEnemies = enemies.map((e, idx) =>
+      idx === targetEnemyIdx ? { ...e, mercy: Math.min(100, e.mercy + mercyGain) } : e
+    );
+    setEnemies(nextEnemies);
+    playTone(580, 0.1, 'triangle');
+    checkWinOrAdvanceTurn(nextEnemies, 'pacifist', `${hero.name}: ${text}`);
+  };
+
+  const handleHeroSpare = () => {
+    const target = enemies[targetEnemyIdx];
+    if (!target || target.mercy < 100) {
+      onNotify?.('A barra de Poupar precisa estar em 100%!');
+      return;
+    }
+    const nextEnemies = enemies.map((e, idx) =>
+      idx === targetEnemyIdx ? { ...e, spared: true } : e
+    );
+    setEnemies(nextEnemies);
+    playTone(680, 0.12, 'triangle');
+    checkWinOrAdvanceTurn(nextEnemies, 'pacifist', `${target.name} foi poupado!`);
+  };
+
+  const handleSkill = (skill: 'burst' | 'heal_all' | 'pacify_all') => {
+    const hero = heroes[activeHeroIdx];
+    if (skill === 'burst') {
+      if (tp < 32) return;
+      setTp((t) => t - 32);
+      const dmg = Math.round(hero.atk * 2.1);
+      const nextEnemies = enemies.map((e, idx) =>
+        idx === targetEnemyIdx ? { ...e, hp: Math.max(0, e.hp - dmg) } : e
+      );
+      setEnemies(nextEnemies);
+      playTone(620, 0.15, 'sawtooth');
+      checkWinOrAdvanceTurn(nextEnemies, 'fighter', `${hero.name} usou Rude Buster (-${dmg} HP)!`);
+    } else if (skill === 'heal_all') {
+      if (tp < 35) return;
+      setTp((t) => t - 35);
+      const nextHeroes = heroes.map((h) => ({
+        ...h,
+        hp: h.hp > 0 ? Math.min(h.maxHp, h.hp + 28) : Math.round(h.maxHp * 0.35),
+      }));
+      setHeroes(nextHeroes);
+      heroesRef.current = nextHeroes;
+      playTone(720, 0.15, 'sine');
+      checkWinOrAdvanceTurn(enemies, 'pacifist', `${hero.name} usou Oração em Grupo (+28 HP a todos)!`);
     } else {
-      playTone(180, 0.1, 'sawtooth', 0.1);
-      setDialogue(`* ${boss.name} ainda não quer recuar (Piedade: ${mercy}%). Use AGIR!`);
-      setPhase('enemy_dodge');
+      if (tp < 25) return;
+      setTp((t) => t - 25);
+      const nextEnemies = enemies.map((e) =>
+        e.hp > 0 && !e.spared ? { ...e, mercy: Math.min(100, e.mercy + 35) } : e
+      );
+      setEnemies(nextEnemies);
+      playTone(540, 0.14, 'triangle');
+      checkWinOrAdvanceTurn(nextEnemies, 'pacifist', `${hero.name} usou Canção Serena (+35% Mercy em todos)!`);
     }
   };
 
-  // Bullet Hell Dodge Loop
+  const handleUseItem = (kind: 'pizza' | 'potion') => {
+    if (items[kind] <= 0) return;
+    const healAmt = kind === 'pizza' ? 45 : 28;
+    setItems((prev) => ({ ...prev, [kind]: prev[kind] - 1 }));
+    const nextHeroes = heroes.map((h, i) =>
+      i === activeHeroIdx ? { ...h, hp: Math.min(h.maxHp, h.hp + healAmt) } : h
+    );
+    setHeroes(nextHeroes);
+    heroesRef.current = nextHeroes;
+    playTone(620, 0.1, 'sine');
+    checkWinOrAdvanceTurn(
+      enemies,
+      'pacifist',
+      `${heroes[activeHeroIdx].name} usou ${kind === 'pizza' ? 'Pizza' : 'Poção'} (+${healAmt} HP)!`
+    );
+  };
+
+  // Keyboard listeners for bullet-hell & Fight bar Space
   useEffect(() => {
-    if (phase !== 'enemy_dodge') return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const W = canvas.width;
-    const H = canvas.height;
-    soulRef.current = { x: W / 2, y: H / 2, invuln: 0 };
-    const pattern = boss.patterns[turnCountRef.current % boss.patterns.length];
-    turnCountRef.current += 1;
-
-    const bullets: Bullet[] = [];
-    const durationMs = 5200;
-    const start = performance.now();
-    let lastSpawn = 0;
-    let currentHp = playerHp;
-    let raf = 0;
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'w', 'a', 's', 'd'].includes(e.key)) {
+    const down = (e: KeyboardEvent) => {
+      keysRef.current.add(e.key.toLowerCase());
+      if (phase === 'fight_bar' && (e.key === ' ' || e.key === 'Enter')) {
         e.preventDefault();
-        keysRef.current.add(e.key.toLowerCase());
+        executeFightStrike();
       }
     };
-    const onKeyUp = (e: KeyboardEvent) => {
-      keysRef.current.delete(e.key.toLowerCase());
+    const up = (e: KeyboardEvent) => keysRef.current.delete(e.key.toLowerCase());
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
     };
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
+  });
 
-    const spawnBullet = (elapsed: number) => {
-      if (pattern === 'bones') {
-        const fromLeft = Math.random() > 0.5;
-        const h = 28 + Math.random() * 44;
-        const bottom = Math.random() > 0.5;
-        bullets.push({
-          x: fromLeft ? -14 : W + 14,
-          y: bottom ? H - h : 0,
-          vx: fromLeft ? 2.4 : -2.4,
-          vy: 0,
-          w: 12,
-          h,
-          kind: 'bones',
-          age: 0,
-          maxAge: 260,
-        });
-      } else if (pattern === 'spears') {
-        const side = Math.floor(Math.random() * 4);
-        const sx = side === 0 ? 0 : side === 1 ? W : Math.random() * W;
-        const sy = side === 2 ? 0 : side === 3 ? H : Math.random() * H;
-        const dx = soulRef.current.x - sx;
-        const dy = soulRef.current.y - sy;
-        const len = Math.hypot(dx, dy) || 1;
-        bullets.push({
-          x: sx,
-          y: sy,
-          vx: (dx / len) * 2.8,
-          vy: (dy / len) * 2.8,
-          w: 12,
-          h: 12,
-          kind: 'spears',
-          age: 0,
-          maxAge: 200,
-        });
-      } else if (pattern === 'soundwaves') {
-        const angle = (elapsed / 200) % (Math.PI * 2);
-        bullets.push({
-          x: W / 2,
-          y: 12,
-          vx: Math.cos(angle) * 2.1,
-          vy: Math.abs(Math.sin(angle)) * 2.0 + 1.0,
-          w: 14,
-          h: 14,
-          kind: 'soundwaves',
-          age: 0,
-          maxAge: 200,
-        });
-      } else {
-        // lasers
-        const horizontal = Math.random() > 0.5;
-        bullets.push({
-          x: horizontal ? 0 : 20 + Math.random() * (W - 40),
-          y: horizontal ? 20 + Math.random() * (H - 40) : 0,
-          vx: 0,
-          vy: 0,
-          w: horizontal ? W : 14,
-          h: horizontal ? 14 : H,
-          kind: 'lasers',
-          age: 0,
-          maxAge: 75,
-        });
-      }
-    };
+  // Main 60fps Deltarune Bullet-Hell + Astral Stage Canvas Loop
+  useEffect(() => {
+    let rafId = 0;
+    let lastTs = performance.now();
+    let spawnAccum = 0;
 
-    const tick = () => {
-      const elapsed = performance.now() - start;
-      const soul = soulRef.current;
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, (now - lastTs) / 1000);
+      lastTs = now;
 
-      // Move soul
-      const speed = 3.1;
-      if (keysRef.current.has('arrowleft') || keysRef.current.has('a')) soul.x -= speed;
-      if (keysRef.current.has('arrowright') || keysRef.current.has('d')) soul.x += speed;
-      if (keysRef.current.has('arrowup') || keysRef.current.has('w')) soul.y -= speed;
-      if (keysRef.current.has('arrowdown') || keysRef.current.has('s')) soul.y += speed;
-      soul.x = Math.max(12, Math.min(W - 12, soul.x));
-      soul.y = Math.max(12, Math.min(H - 12, soul.y));
-      if (soul.invuln > 0) soul.invuln -= 1;
+      const canvas = canvasRef.current;
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          const W = canvas.width;
+          const H = canvas.height;
 
-      // Spawn
-      const interval = pattern === 'lasers' ? 750 : pattern === 'bones' ? 460 : 380;
-      if (elapsed - lastSpawn > interval) {
-        lastSpawn = elapsed;
-        spawnBullet(elapsed);
-      }
+          // Deltarune animated astral grid background
+          ctx.fillStyle = '#070412';
+          ctx.fillRect(0, 0, W, H);
 
-      // Clear (crisp pixel-art mode)
-      ctx.imageSmoothingEnabled = false;
-      ctx.fillStyle = '#05070E';
-      ctx.fillRect(0, 0, W, H);
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 4;
-      ctx.strokeRect(2, 2, W - 4, H - 4);
-
-      // Update & draw bullets
-      for (let i = bullets.length - 1; i >= 0; i--) {
-        const b = bullets[i];
-        b.age += 1;
-        b.x += b.vx;
-        b.y += b.vy;
-        if (b.age > b.maxAge) {
-          bullets.splice(i, 1);
-          continue;
-        }
-
-        const isLaserWarning = b.kind === 'lasers' && b.age < 32;
-        const bx = Math.round(b.x);
-        const by = Math.round(b.y);
-        if (b.kind === 'lasers') {
-          ctx.fillStyle = isLaserWarning ? 'rgba(239,68,68,0.28)' : '#EF4444';
-          ctx.fillRect(bx, by, b.w, b.h);
-        } else if (b.kind === 'soundwaves') {
-          ctx.fillStyle = '#A855F7';
-          ctx.fillRect(bx - Math.round(b.w / 2), by - Math.round(b.h / 2), b.w, b.h);
-          ctx.strokeStyle = '#E9D5FF';
+          const gridOffset = (now / 45) % 28;
+          ctx.strokeStyle = 'rgba(168, 85, 247, 0.16)';
           ctx.lineWidth = 1;
-          ctx.strokeRect(bx - Math.round(b.w / 2), by - Math.round(b.h / 2), b.w, b.h);
-        } else {
-          ctx.fillStyle = b.kind === 'spears' ? '#F59E0B' : '#E2E8F0';
-          ctx.fillRect(bx, by, b.w, b.h);
-        }
+          for (let gx = -28; gx < W + 28; gx += 28) {
+            ctx.beginPath();
+            ctx.moveTo(gx + gridOffset, 0);
+            ctx.lineTo(gx + gridOffset, H);
+            ctx.stroke();
+          }
+          for (let gy = -28; gy < H + 28; gy += 28) {
+            ctx.beginPath();
+            ctx.moveTo(0, gy + gridOffset);
+            ctx.lineTo(W, gy + gridOffset);
+            ctx.stroke();
+          }
 
-        // Collision
-        if (!isLaserWarning && soul.invuln === 0) {
-          const hit =
-            soul.x + 6 > b.x &&
-            soul.x - 6 < b.x + b.w &&
-            soul.y + 6 > b.y &&
-            soul.y - 6 < b.y + b.h;
-          if (hit) {
-            soul.invuln = 36;
-            currentHp = Math.max(0, currentHp - 3);
-            setPlayerHp(currentHp);
-            playTone(120, 0.14, 'sawtooth', 0.16);
-            if (currentHp <= 0) {
-              window.removeEventListener('keydown', onKeyDown);
-              window.removeEventListener('keyup', onKeyUp);
-              setPhase('defeat');
-              return;
+          // Bullet-hell box
+          const boxX = 95;
+          const boxY = 20;
+          const boxW = 250;
+          const boxH = 175;
+          ctx.fillStyle = 'rgba(5, 3, 14, 0.92)';
+          ctx.fillRect(boxX, boxY, boxW, boxH);
+          ctx.strokeStyle = phase === 'enemy_dodge' ? '#F8FAFC' : '#6366F1';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(boxX, boxY, boxW, boxH);
+
+          if (phase === 'enemy_dodge') {
+            // Soul movement
+            const spd = 165;
+            let vx = 0;
+            let vy = 0;
+            const k = keysRef.current;
+            if (k.has('arrowup') || k.has('w')) vy -= 1;
+            if (k.has('arrowdown') || k.has('s')) vy += 1;
+            if (k.has('arrowleft') || k.has('a')) vx -= 1;
+            if (k.has('arrowright') || k.has('d')) vx += 1;
+            if (vx !== 0 || vy !== 0) {
+              const len = Math.hypot(vx, vy);
+              soulRef.current.x = Math.max(boxX + 10, Math.min(boxX + boxW - 10, soulRef.current.x + (vx / len) * spd * dt));
+              soulRef.current.y = Math.max(boxY + 10, Math.min(boxY + boxH - 10, soulRef.current.y + (vy / len) * spd * dt));
             }
+            if (soulRef.current.invuln > 0) soulRef.current.invuln -= dt;
+
+            // Trail
+            trailRef.current.unshift({ x: soulRef.current.x, y: soulRef.current.y });
+            if (trailRef.current.length > 7) trailRef.current.pop();
+            trailRef.current.forEach((pt, idx) => {
+              ctx.globalAlpha = (1 - idx / 7) * 0.35;
+              drawPixelHeart(ctx, pt.x, pt.y, '#F43F5E', 10);
+            });
+            ctx.globalAlpha = 1;
+
+            // Spawn patterns from active enemies
+            spawnAccum += dt;
+            if (spawnAccum >= 0.34) {
+              spawnAccum = 0;
+              const activeEn = enemiesRef.current.filter((e) => e.hp > 0 && !e.spared);
+              const picker = activeEn[Math.floor(Math.random() * Math.max(1, activeEn.length))];
+              const pat = picker?.patterns[Math.floor(Math.random() * picker.patterns.length)] ?? 'stars';
+
+              if (pat === 'stars' || pat === 'soundwaves') {
+                const sx = boxX + 16 + Math.random() * (boxW - 32);
+                bulletsRef.current.push({
+                  x: sx,
+                  y: boxY + 4,
+                  vx: (Math.random() - 0.5) * 48,
+                  vy: 95 + Math.random() * 45,
+                  w: 8,
+                  h: 8,
+                  kind: pat,
+                  age: 0,
+                  maxAge: 3.5,
+                });
+              } else if (pat === 'void_rings') {
+                for (let a = 0; a < 6; a++) {
+                  const ang = (a / 6) * Math.PI * 2 + now / 500;
+                  bulletsRef.current.push({
+                    x: boxX + boxW / 2,
+                    y: boxY + 26,
+                    vx: Math.cos(ang) * 85,
+                    vy: Math.sin(ang) * 85,
+                    w: 7,
+                    h: 7,
+                    kind: 'void_rings',
+                    age: 0,
+                    maxAge: 3.2,
+                  });
+                }
+              } else {
+                const fromLeft = Math.random() < 0.5;
+                const sy = boxY + 18 + Math.random() * (boxH - 36);
+                bulletsRef.current.push({
+                  x: fromLeft ? boxX + 4 : boxX + boxW - 12,
+                  y: sy,
+                  vx: fromLeft ? 135 : -135,
+                  vy: 0,
+                  w: 14,
+                  h: 6,
+                  kind: pat,
+                  age: 0,
+                  maxAge: 3.2,
+                });
+              }
+            }
+
+            // Update & draw bullets + Graze + Hit
+            const nextBullets: Bullet[] = [];
+            for (const b of bulletsRef.current) {
+              b.age += dt;
+              b.x += b.vx * dt;
+              b.y += b.vy * dt;
+              if (b.age > b.maxAge || b.x < boxX - 20 || b.x > boxX + boxW + 20 || b.y < boxY - 20 || b.y > boxY + boxH + 20) {
+                continue;
+              }
+              nextBullets.push(b);
+
+              ctx.fillStyle = b.kind === 'void_rings' ? '#C084FC' : b.kind === 'stars' ? '#FACC15' : '#F8FAFC';
+              ctx.fillRect(Math.round(b.x), Math.round(b.y), b.w, b.h);
+
+              const dist = Math.hypot(soulRef.current.x - (b.x + b.w / 2), soulRef.current.y - (b.y + b.h / 2));
+              if (dist < 9 && soulRef.current.invuln <= 0) {
+                soulRef.current.invuln = 0.75;
+                playTone(150, 0.14, 'sawtooth');
+                const alive = heroesRef.current.filter((h) => h.hp > 0);
+                const victim = alive[Math.floor(Math.random() * alive.length)];
+                if (victim) {
+                  const dmg = victim.defending ? 6 : 13;
+                  const updated = heroesRef.current.map((h) =>
+                    h.id === victim.id ? { ...h, hp: Math.max(0, h.hp - dmg) } : h
+                  );
+                  heroesRef.current = updated;
+                  setHeroes(updated);
+                  if (updated.every((h) => h.hp <= 0)) {
+                    setPhase('defeat');
+                    setLog('Todos os heróis caíram...');
+                    onDefeat?.();
+                  }
+                }
+              } else if (dist < 22 && !b.grazed) {
+                b.grazed = true;
+                setTp((t) => Math.min(100, t + 3));
+                sparksRef.current.push({ x: soulRef.current.x, y: soulRef.current.y, life: 0.35 });
+                playTone(880, 0.04, 'sine');
+              }
+            }
+            bulletsRef.current = nextBullets;
+
+            // Graze sparks
+            sparksRef.current = sparksRef.current.filter((s) => {
+              s.life -= dt;
+              if (s.life <= 0) return false;
+              ctx.strokeStyle = `rgba(250, 204, 21, ${s.life * 2.5})`;
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.arc(s.x, s.y, (0.35 - s.life) * 45 + 6, 0, Math.PI * 2);
+              ctx.stroke();
+              return true;
+            });
+
+            // Draw Soul Heart
+            if (soulRef.current.invuln <= 0 || Math.floor(now / 70) % 2 === 0) {
+              drawPixelHeart(ctx, soulRef.current.x, soulRef.current.y, '#EF4444', 12);
+            }
+          } else {
+            // Idle soul heart in center
+            drawPixelHeart(ctx, boxX + boxW / 2, boxY + boxH / 2, '#EF4444', 14);
           }
         }
       }
 
-      // Draw crisp pixel-art soul heart
-      drawPixelHeart(ctx, soul.x, soul.y, soul.invuln % 6 > 2 ? '#FCA5A5' : '#EF4444');
-
-      if (elapsed >= durationMs) {
-        window.removeEventListener('keydown', onKeyDown);
-        window.removeEventListener('keyup', onKeyUp);
-        setPhase('menu');
-        return;
-      }
-
-      raf = requestAnimationFrame(tick);
+      rafId = window.requestAnimationFrame(tick);
     };
 
-    raf = requestAnimationFrame(tick);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-    };
-  }, [boss.patterns, phase, playTone, playerHp]);
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [onDefeat, phase, playTone]);
+
+  // Dodge phase countdown
+  useEffect(() => {
+    if (phase !== 'enemy_dodge') return;
+    const id = window.setInterval(() => {
+      setDodgeTimer((t) => {
+        if (t <= 0.1) {
+          const resetDef = heroesRef.current.map((h) => ({ ...h, defending: false }));
+          setHeroes(resetDef);
+          heroesRef.current = resetDef;
+          const firstAlive = Math.max(0, resetDef.findIndex((h) => h.hp > 0));
+          setActiveHeroIdx(firstAlive);
+          setPhase('hero_select');
+          setLog(`Turno livre! Comande ${resetDef[firstAlive]?.name ?? 'seu time'}.`);
+          return 0;
+        }
+        return Number((t - 0.1).toFixed(1));
+      });
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [phase]);
+
+  const activeHero = heroes[activeHeroIdx] ?? heroes[0];
+  const targetEnemy = enemies[targetEnemyIdx] ?? enemies[0];
 
   return (
-    <div
-      className="h-full flex flex-col gap-2.5 p-3 max-w-4xl mx-auto"
-      style={{ imageRendering: 'pixelated' }}
-    >
+    <div className="h-full w-full flex flex-col bg-[#06030F] text-slate-100 p-3 sm:p-4 overflow-y-auto select-none">
       {/* Header */}
-      <div
-        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-2 bg-[var(--cg-surface)] shadow-[3px_3px_0_#04060c]"
-        style={{ borderColor: worldEncounter ? boss.color : 'var(--cg-border)' }}
-      >
-        <div className="flex items-center gap-2 flex-wrap">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-purple-500/30">
+        <div className="flex items-center gap-2">
           {onExit && (
             <button
               type="button"
               onClick={onExit}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 border-2 border-amber-400/60 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-mono font-bold cursor-pointer"
+              className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Voltar a Quimê</span>
+              <ArrowLeft className="w-4 h-4" />
             </button>
           )}
-          <Heart className="w-4 h-4 text-rose-500" />
-          <span className="text-sm font-mono font-bold text-[var(--cg-ink)]">
-            {worldEncounter ? 'Ruínas de Quimê · Encontro' : 'Conto de Baixo'}
+          <Heart className="w-4 h-4 text-rose-500 fill-rose-500" />
+          <span className="text-sm font-black tracking-wide text-white">
+            CONTO DE BAIXO · DELTARUNE EDITION
           </span>
-          {worldEncounter ? (
-            <span
-              className="text-xs font-mono font-bold px-2 py-0.5 border"
-              style={{ borderColor: boss.color, color: boss.color }}
-            >
-              {boss.name}
-            </span>
-          ) : (
-            <>
-              <select
-                value={bossId}
-                onChange={(e) => handleSelectBoss(e.target.value)}
-                aria-label="Escolher chefe"
-                className="text-xs font-mono px-2 py-1 border-2 border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink)]"
-              >
-                {bosses.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.emoji} {b.name}
-                  </option>
-                ))}
-              </select>
-              <AccessibleTooltip content="Criar oponente customizado do universo O-DIRÃ" side="bottom">
-                <button
-                  type="button"
-                  onClick={() => setShowCustomForm((s) => !s)}
-                  className="inline-flex items-center gap-1 px-2 py-1 border-2 border-[var(--cg-border)] bg-[var(--cg-bg)] text-xs font-mono text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
-                >
-                  <UserPlus className="w-3.5 h-3.5" />
-                  <span>Custom</span>
-                </button>
-              </AccessibleTooltip>
-            </>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2">
-          <GameAiToggle enabled={aiEnabled} onChange={setAiEnabled} compact label="IA Diálogo" />
-          <button
-            type="button"
-            onClick={() => setMuted((m) => !m)}
-            className="p-1.5 border-2 border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] cursor-pointer"
-            aria-label="Alternar som"
-          >
-            {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-          </button>
-          <span className="text-xs font-mono px-2 py-1 border border-amber-500/30 bg-[var(--cg-bg)] text-amber-300">
+          <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-purple-500/20 text-purple-200">
             Vitórias: {wins}
           </span>
         </div>
-      </div>
 
-      {showCustomForm && (
-        <div className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl border border-pink-500/40 bg-[var(--cg-surface)]">
-          <input
-            type="text"
-            value={customName}
-            onChange={(e) => setCustomName(e.target.value)}
-            placeholder="Nome do Oponente (ex: Cavaleiro Lunar)"
-            className="flex-1 min-w-[160px] text-xs px-2.5 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink)]"
-          />
-          <input
-            type="text"
-            value={customTitle}
-            onChange={(e) => setCustomTitle(e.target.value)}
-            placeholder="Título / Tema"
-            className="flex-1 min-w-[140px] text-xs px-2.5 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink)]"
-          />
+        <div className="flex items-center gap-2">
+          {!customEnemies && !worldEncounter && (
+            <select
+              value={encounterIdx}
+              onChange={(e) => {
+                setEncounterIdx(Number(e.target.value));
+              }}
+              className="px-2 py-1 rounded-lg bg-slate-900 border border-white/15 text-xs text-white cursor-pointer"
+            >
+              {BUILTIN_ENCOUNTERS.map((enc, idx) => (
+                <option key={enc.id} value={idx}>
+                  {enc.label}
+                </option>
+              ))}
+            </select>
+          )}
           <button
             type="button"
-            onClick={handleSaveCustomBoss}
-            className="px-3 py-1.5 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-xs font-bold cursor-pointer"
+            onClick={() => setMuted((m) => !m)}
+            className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer"
           >
-            Enfrentar
+            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={resetBattle}
+            className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer"
+            title="Reiniciar Encontro"
+          >
+            <RotateCcw className="w-4 h-4" />
           </button>
         </div>
-      )}
+      </div>
 
-      {/* Battle Arena */}
-      <div
-        className="flex-1 min-h-0 flex flex-col items-center justify-between gap-3 p-4 border-2 bg-[#060811] shadow-[4px_4px_0_#020306]"
-        style={{ borderColor: worldEncounter ? boss.color : 'var(--cg-border)' }}
-      >
-        {/* Boss Visual & Bars */}
-        <div className="w-full max-w-md flex flex-col items-center gap-1.5">
-          <div
-            className="w-16 h-16 flex items-center justify-center border-2 bg-[#0B0F1E] shadow-[3px_3px_0_#000]"
-            style={{ borderColor: boss.color }}
-          >
-            <span className="text-3xl select-none">{boss.emoji}</span>
-          </div>
-          <div className="text-sm font-mono font-bold text-white">{boss.name}</div>
-          <div className="text-[11px] font-mono text-zinc-400">{boss.title}</div>
-          <div className="w-full grid grid-cols-2 gap-2 mt-1">
-            <div>
-              <div className="flex justify-between text-[10px] font-mono text-rose-300">
-                <span>HP Chefe</span>
-                <span>
-                  {bossHp}/{boss.maxHp}
-                </span>
-              </div>
-              <div className="h-2.5 bg-zinc-900 border border-white/20 overflow-hidden">
-                <div
-                  className="h-full bg-rose-500 transition-all"
-                  style={{ width: `${(bossHp / boss.maxHp) * 100}%` }}
-                />
-              </div>
-            </div>
-            <div>
-              <div className="flex justify-between text-[10px] font-mono text-amber-300">
-                <span>Piedade</span>
-                <span>{mercy}%</span>
-              </div>
-              <div className="h-2.5 bg-zinc-900 border border-white/20 overflow-hidden">
-                <div
-                  className="h-full bg-amber-400 transition-all"
-                  style={{ width: `${mercy}%` }}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Center Box: Dialogue / Fight Bar / Dodge Canvas */}
-        <div className="w-full max-w-md flex flex-col items-center justify-center min-h-[190px]">
-          {phase === 'enemy_dodge' ? (
-            <div className="flex flex-col items-center gap-1.5">
-              <canvas
-                ref={canvasRef}
-                width={280}
-                height={180}
-                className="border-2 border-white bg-black"
-                style={{ imageRendering: 'pixelated' }}
-              />
-              <span className="text-[11px] font-mono text-zinc-400">
-                Desvie com <strong>WASD</strong> ou <strong>Setas</strong>!
-              </span>
-            </div>
-          ) : phase === 'fight_bar' ? (
-            <div className="w-full p-4 border-2 border-white bg-black space-y-3 text-center">
-              <div className="text-xs font-mono font-bold text-amber-300">
-                Pressione ESPAÇO ou clique no centro para CRÍTICO!
-              </div>
-              <div className="relative h-8 bg-gradient-to-r from-rose-900 via-emerald-500 to-rose-900 border-2 border-white/40">
-                <div
-                  className="absolute top-0 bottom-0 w-2 bg-white shadow-[0_0_8px_#fff]"
-                  style={{ left: `calc(${barPos}% - 4px)` }}
-                />
-              </div>
-              <button
-                type="button"
-                onClick={confirmStrike}
-                className="px-4 py-1.5 border-2 border-amber-200 bg-amber-500 hover:bg-amber-400 text-black text-xs font-mono font-bold cursor-pointer"
-              >
-                ATACAR AGORA!
-              </button>
-            </div>
-          ) : phase === 'act_menu' ? (
-            <div className="w-full p-3 border-2 border-white bg-black space-y-2">
-              <div className="text-xs text-zinc-300 font-mono">* Escolha uma ação:</div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                {boss.acts.map((act) => (
-                  <button
-                    key={act.label}
-                    type="button"
-                    onClick={() => void handleAct(act)}
-                    className="px-2.5 py-2 border-2 border-amber-400/60 bg-amber-500/10 hover:bg-amber-500/20 text-xs font-mono font-bold text-amber-200 cursor-pointer"
-                  >
-                    * {act.label}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={() => setPhase('menu')}
-                className="text-[11px] font-mono text-zinc-400 hover:text-white cursor-pointer"
-              >
-                ← Voltar
-              </button>
-            </div>
-          ) : phase === 'item_menu' ? (
-            <div className="w-full p-3 border-2 border-white bg-black space-y-2">
-              <div className="text-xs text-zinc-300 font-mono">* Inventário da Alma:</div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {items.map((it) => (
-                  <button
-                    key={it.id}
-                    type="button"
-                    disabled={it.count <= 0}
-                    onClick={() => handleUseItem(it)}
-                    className="px-2.5 py-2 border-2 border-emerald-400/50 bg-emerald-500/10 hover:bg-emerald-500/20 disabled:opacity-40 text-xs font-mono font-bold text-emerald-200 cursor-pointer"
-                  >
-                    {it.name} (x{it.count})
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={() => setPhase('menu')}
-                className="text-[11px] font-mono text-zinc-400 hover:text-white cursor-pointer"
-              >
-                ← Voltar
-              </button>
-            </div>
-          ) : phase === 'victory' || phase === 'defeat' ? (
-            <div className="w-full p-4 border-2 border-white bg-black text-center space-y-3">
-              <div
-                className={`text-base font-mono font-bold ${
-                  phase === 'victory' ? 'text-emerald-400' : 'text-rose-400'
-                }`}
-              >
-                {phase === 'victory' ? '✨ BATALHA VENCIDA!' : '💔 SUA ALMA SE PARTIU...'}
-              </div>
-              <p className="text-xs text-zinc-300 font-mono">{dialogue}</p>
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => resetBattle(boss)}
-                  className="inline-flex items-center gap-1.5 px-4 py-1.5 border-2 border-zinc-300 bg-white text-black text-xs font-mono font-bold cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" /> Jogar Novamente
-                </button>
-                {onExit && (
-                  <button
-                    type="button"
-                    onClick={onExit}
-                    className="inline-flex items-center gap-1.5 px-4 py-1.5 border-2 border-amber-400/70 bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-xs font-mono font-bold cursor-pointer"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" /> Voltar a Quimê
-                  </button>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div className="w-full p-4 border-2 border-white bg-black min-h-[120px] flex items-center">
-              <p className="text-sm text-white font-mono leading-relaxed">{dialogue}</p>
-            </div>
-          )}
-        </div>
-
-        {/* Player HP & 4 Action Buttons */}
-        <div className="w-full max-w-md space-y-2">
-          <div className="flex items-center justify-between text-xs font-mono text-white">
-            <div className="flex items-center gap-2">
-              <div className="p-0.5 border border-white/30 bg-[#0B0F1E]">
-                <QuimeAvatarSvg avatar={activeAvatar} facing="up" size={24} />
-              </div>
-              <span>
-                {(activeAvatar.trainerName || 'ALMA').toUpperCase()} LV 1
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span>HP</span>
-              <div className="w-28 h-3 bg-rose-950 border-2 border-white/30 overflow-hidden">
-                <div
-                  className="h-full bg-amber-400 transition-all"
-                  style={{ width: `${(playerHp / 20) * 100}%` }}
-                />
-              </div>
-              <span>{playerHp}/20</span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-4 gap-2">
+      {/* Enemies Row */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 my-2.5 max-w-4xl w-full mx-auto">
+        {enemies.map((en, idx) => {
+          const deadOrSpared = en.hp <= 0 || en.spared;
+          const isTarget = idx === targetEnemyIdx && !deadOrSpared;
+          const sp = en.speciesId ? SPECIES_MAP.get(en.speciesId) : null;
+          return (
             <button
+              key={en.id}
               type="button"
-              disabled={phase !== 'menu'}
-              onClick={() => setPhase('fight_bar')}
-              className="inline-flex items-center justify-center gap-1 py-2 border-2 border-orange-500 text-orange-400 hover:bg-orange-500/20 disabled:opacity-40 text-xs font-mono font-bold cursor-pointer"
-            >
-              <Swords className="w-3.5 h-3.5" /> LUTAR
-            </button>
-            <button
-              type="button"
-              disabled={phase !== 'menu'}
-              onClick={() => setPhase('act_menu')}
-              className="inline-flex items-center justify-center gap-1 py-2 border-2 border-sky-400 text-sky-300 hover:bg-sky-500/20 disabled:opacity-40 text-xs font-mono font-bold cursor-pointer"
-            >
-              <Sparkles className="w-3.5 h-3.5" /> AGIR
-            </button>
-            <button
-              type="button"
-              disabled={phase !== 'menu'}
-              onClick={() => setPhase('item_menu')}
-              className="inline-flex items-center justify-center gap-1 py-2 border-2 border-emerald-400 text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-40 text-xs font-mono font-bold cursor-pointer"
-            >
-              <Package className="w-3.5 h-3.5" /> ITEM
-            </button>
-            <button
-              type="button"
-              disabled={phase !== 'menu'}
-              onClick={handleSpare}
-              className={`inline-flex items-center justify-center gap-1 py-2 border-2 text-xs font-mono font-bold cursor-pointer disabled:opacity-40 ${
-                mercy >= 100
-                  ? 'border-amber-300 bg-amber-400/25 text-amber-200 animate-pulse'
-                  : 'border-amber-500/70 text-amber-400 hover:bg-amber-500/20'
+              disabled={deadOrSpared}
+              onClick={() => setTargetEnemyIdx(idx)}
+              className={`p-2.5 rounded-xl border text-left transition flex items-center gap-2.5 cursor-pointer ${
+                deadOrSpared
+                  ? 'border-white/5 bg-slate-950/40 opacity-45 cursor-default'
+                  : isTarget
+                    ? 'border-amber-400 bg-purple-950/40 shadow-lg shadow-amber-500/10'
+                    : 'border-white/15 bg-slate-900/70 hover:border-purple-400/50'
               }`}
             >
-              <ShieldCheck className="w-3.5 h-3.5" /> POUPAR
+              <div className="w-12 h-12 rounded-lg bg-slate-950 border border-white/10 flex items-center justify-center shrink-0">
+                {sp ? <KantoSpriteRenderer species={sp} size={42} /> : <span className="text-2xl">{en.emoji}</span>}
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-bold text-white truncate">{en.name}</span>
+                  {isTarget && <span className="text-[10px] font-bold text-amber-300">ALVO</span>}
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                  <div className="h-full bg-rose-500 transition-all" style={{ width: `${Math.round((en.hp / en.maxHp) * 100)}%` }} />
+                </div>
+                <div className="flex items-center justify-between text-[10px] font-mono">
+                  <span className="text-rose-300">HP {en.hp}/{en.maxHp}</span>
+                  <span className="text-amber-300">Poupar {en.mercy}%</span>
+                </div>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Center Stage: TP Bar + Bullet-Hell Canvas */}
+      <div className="flex items-center justify-center gap-3 max-w-4xl w-full mx-auto">
+        {/* TP Gauge */}
+        <div className="flex flex-col items-center gap-1 h-[215px] justify-between py-2 px-2 rounded-xl bg-slate-950 border border-amber-500/40">
+          <span className="text-[10px] font-black text-amber-300">TP</span>
+          <div className="w-3 flex-1 rounded-full bg-slate-800 overflow-hidden flex flex-col justify-end">
+            <div className="w-full bg-gradient-to-t from-orange-500 to-yellow-300 transition-all" style={{ height: `${tp}%` }} />
+          </div>
+          <span className="text-[10px] font-mono font-bold text-amber-200">{tp}%</span>
+        </div>
+
+        <canvas
+          ref={canvasRef}
+          width={440}
+          height={215}
+          className="rounded-xl border border-purple-500/40 bg-slate-950 max-w-full"
+        />
+      </div>
+
+      {/* Dialogue / Status Log */}
+      <div className="max-w-4xl w-full mx-auto mt-2 p-2.5 rounded-xl bg-slate-950 border border-white/15 flex items-center justify-between gap-2 text-xs">
+        <span className="text-slate-100 font-medium">{log}</span>
+        {phase === 'enemy_dodge' && (
+          <span className="font-mono font-bold text-amber-300 shrink-0">{dodgeTimer}s</span>
+        )}
+      </div>
+
+      {/* 3 Heroes Party Cards (Deltarune-style) */}
+      <div className="grid grid-cols-3 gap-2 max-w-4xl w-full mx-auto mt-2">
+        {heroes.map((h, idx) => {
+          const sp = SPECIES_MAP.get(h.speciesId);
+          const active = idx === activeHeroIdx && phase !== 'enemy_dodge';
+          return (
+            <div
+              key={h.id}
+              className={`p-2 rounded-xl border flex items-center gap-2 transition ${
+                active ? 'bg-slate-900 shadow-lg' : 'bg-slate-950/80 opacity-85'
+              }`}
+              style={{ borderColor: active ? h.color : 'rgba(255,255,255,0.12)' }}
+            >
+              {sp && <KantoSpriteRenderer species={sp} size={36} />}
+              <div className="min-w-0 flex-1">
+                <div className="text-[11px] font-bold text-white truncate flex items-center gap-1">
+                  {h.name}
+                  {h.defending && <Shield className="w-3 h-3 text-sky-400" />}
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden mt-1">
+                  <div
+                    className="h-full transition-all"
+                    style={{ width: `${Math.round((h.hp / h.maxHp) * 100)}%`, backgroundColor: h.color }}
+                  />
+                </div>
+                <div className="text-[10px] font-mono text-slate-300 mt-0.5">
+                  HP {h.hp}/{h.maxHp}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Action Controls */}
+      <div className="max-w-4xl w-full mx-auto mt-2.5">
+        {phase === 'hero_select' && (
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+            <button
+              type="button"
+              onClick={() => setPhase('fight_bar')}
+              className="py-2 px-3 rounded-xl border-2 border-orange-500 bg-orange-500/15 hover:bg-orange-500/30 text-orange-200 text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Swords className="w-3.5 h-3.5" />
+              <span>LUTAR</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPhase('skill_menu')}
+              className="py-2 px-3 rounded-xl border-2 border-purple-500 bg-purple-500/15 hover:bg-purple-500/30 text-purple-200 text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Zap className="w-3.5 h-3.5" />
+              <span>MAGIA (TP)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPhase('act_menu')}
+              className="py-2 px-3 rounded-xl border-2 border-sky-500 bg-sky-500/15 hover:bg-sky-500/30 text-sky-200 text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>AGIR</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPhase('item_menu')}
+              className="py-2 px-3 rounded-xl border-2 border-emerald-500 bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-200 text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Package className="w-3.5 h-3.5" />
+              <span>ITEM</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleHeroDefend}
+              className="py-2 px-3 rounded-xl border-2 border-cyan-500 bg-cyan-500/15 hover:bg-cyan-500/30 text-cyan-200 text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Shield className="w-3.5 h-3.5" />
+              <span>DEFENDER</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleHeroSpare}
+              disabled={!targetEnemy || targetEnemy.mercy < 100}
+              className="py-2 px-3 rounded-xl border-2 border-yellow-400 bg-yellow-400/15 hover:bg-yellow-400/30 disabled:opacity-35 text-yellow-200 text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>POUPAR</span>
             </button>
           </div>
-        </div>
+        )}
+
+        {phase === 'fight_bar' && (
+          <div className="p-3 rounded-xl bg-slate-900 border border-orange-500/50 space-y-2">
+            <div className="flex items-center justify-between text-xs font-bold text-orange-200">
+              <span>Aperte ESPAÇO ou clique em ATACAR no centro!</span>
+              <button
+                type="button"
+                onClick={executeFightStrike}
+                className="px-3 py-1 rounded-lg bg-orange-500 text-slate-950 font-black cursor-pointer"
+              >
+                ATACAR!
+              </button>
+            </div>
+            <div className="relative h-5 rounded-full bg-slate-950 border border-white/15 overflow-hidden">
+              <div className="absolute inset-y-0 left-[44%] w-[12%] bg-emerald-500/40" />
+              <div className="absolute inset-y-0 w-1.5 bg-white" style={{ left: `${barCursor}%` }} />
+            </div>
+          </div>
+        )}
+
+        {phase === 'skill_menu' && (
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+            <button
+              type="button"
+              disabled={tp < 32}
+              onClick={() => handleSkill('burst')}
+              className="p-2 rounded-xl border border-purple-500/40 bg-slate-900 text-xs font-bold disabled:opacity-40 cursor-pointer"
+            >
+              Rude Buster (32% TP)
+            </button>
+            <button
+              type="button"
+              disabled={tp < 35}
+              onClick={() => handleSkill('heal_all')}
+              className="p-2 rounded-xl border border-emerald-500/40 bg-slate-900 text-xs font-bold disabled:opacity-40 cursor-pointer"
+            >
+              Oração Grupo (35% TP)
+            </button>
+            <button
+              type="button"
+              disabled={tp < 25}
+              onClick={() => handleSkill('pacify_all')}
+              className="p-2 rounded-xl border border-sky-500/40 bg-slate-900 text-xs font-bold disabled:opacity-40 cursor-pointer"
+            >
+              Canção Serena (25% TP)
+            </button>
+            <button
+              type="button"
+              onClick={() => setPhase('hero_select')}
+              className="p-2 rounded-xl border border-white/15 bg-slate-950 text-xs cursor-pointer"
+            >
+              Voltar
+            </button>
+          </div>
+        )}
+
+        {phase === 'act_menu' && (
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+            <button
+              type="button"
+              onClick={() => handleHeroAct(35, `conversou com ${targetEnemy?.name}!`)}
+              className="p-2 rounded-xl border border-sky-500/40 bg-slate-900 text-xs font-bold cursor-pointer"
+            >
+              Conversar (+35% Mercy)
+            </button>
+            <button
+              type="button"
+              onClick={() => handleHeroAct(40, `elogiou ${targetEnemy?.name}!`)}
+              className="p-2 rounded-xl border border-sky-500/40 bg-slate-900 text-xs font-bold cursor-pointer"
+            >
+              Elogiar (+40% Mercy)
+            </button>
+            <button
+              type="button"
+              onClick={() => handleHeroAct(30, `ofereceu paz a ${targetEnemy?.name}!`)}
+              className="p-2 rounded-xl border border-sky-500/40 bg-slate-900 text-xs font-bold cursor-pointer"
+            >
+              Trégua (+30% Mercy)
+            </button>
+            <button
+              type="button"
+              onClick={() => setPhase('hero_select')}
+              className="p-2 rounded-xl border border-white/15 bg-slate-950 text-xs cursor-pointer"
+            >
+              Voltar
+            </button>
+          </div>
+        )}
+
+        {phase === 'item_menu' && (
+          <div className="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              disabled={items.pizza <= 0}
+              onClick={() => handleUseItem('pizza')}
+              className="p-2 rounded-xl border border-orange-500/40 bg-slate-900 text-xs font-bold disabled:opacity-40 cursor-pointer"
+            >
+              Pizza (+45 HP) x{items.pizza}
+            </button>
+            <button
+              type="button"
+              disabled={items.potion <= 0}
+              onClick={() => handleUseItem('potion')}
+              className="p-2 rounded-xl border border-emerald-500/40 bg-slate-900 text-xs font-bold disabled:opacity-40 cursor-pointer"
+            >
+              Poção (+28 HP) x{items.potion}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPhase('hero_select')}
+              className="p-2 rounded-xl border border-white/15 bg-slate-950 text-xs cursor-pointer"
+            >
+              Voltar
+            </button>
+          </div>
+        )}
+
+        {(phase === 'victory' || phase === 'defeat') && (
+          <div className="flex items-center justify-center gap-3 pt-2">
+            {phase === 'defeat' && (
+              <button
+                type="button"
+                onClick={resetBattle}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white cursor-pointer"
+              >
+                Tentar Novamente
+              </button>
+            )}
+            {onExit && (
+              <button
+                type="button"
+                onClick={onExit}
+                className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs font-bold text-white cursor-pointer"
+              >
+                {phase === 'victory' ? 'Continuar' : 'Voltar'}
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
