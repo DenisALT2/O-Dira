@@ -464,10 +464,11 @@ export function attemptPokeredCatch(
         : 1;
 
   const safeMaxHp = Math.max(1, target.maxHp);
-  const hpFactor = Math.max(0.1, (safeMaxHp * 3 - target.hp * 2) / (safeMaxHp * 3));
+  const hpFactor = Math.max(0.25, (safeMaxHp * 3 - target.hp * 2) / (safeMaxHp * 3));
+  const baseCatchRate = species.catchRate > 1 ? species.catchRate / 255 : species.catchRate;
   const catchProb = Math.min(
     0.98,
-    Math.max(0.03, (species.catchRate / 255) * hpFactor * ballMultiplier * statusBonus)
+    Math.max(0.06, baseCatchRate * hpFactor * ballMultiplier * statusBonus)
   );
 
   const caught = Math.random() < catchProb;

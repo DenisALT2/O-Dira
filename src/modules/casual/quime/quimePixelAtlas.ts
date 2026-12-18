@@ -73,14 +73,22 @@ function px(ctx: CanvasRenderingContext2D, x: number, y: number, color: string, 
   ctx.fillRect(Math.round(x), Math.round(y), w, h);
 }
 
+const shadeHexCache = new Map<string, string>();
+
 function shadeHex(hex: string, amount: number): string {
+  const key = `${hex}|${amount}`;
+  const cached = shadeHexCache.get(key);
+  if (cached) return cached;
   const clean = hex.replace('#', '');
   if (clean.length !== 6) return hex;
   const num = parseInt(clean, 16);
   const r = Math.max(0, Math.min(255, ((num >> 16) & 0xff) + amount));
   const g = Math.max(0, Math.min(255, ((num >> 8) & 0xff) + amount));
   const b = Math.max(0, Math.min(255, (num & 0xff) + amount));
-  return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
+  const res = `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
+  if (shadeHexCache.size > 1000) shadeHexCache.clear();
+  shadeHexCache.set(key, res);
+  return res;
 }
 
 // ============================================================================

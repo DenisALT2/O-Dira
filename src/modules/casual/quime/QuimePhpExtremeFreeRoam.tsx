@@ -149,6 +149,36 @@ export function QuimePhpExtremeFreeRoam({
   const [showCatalogModal, setShowCatalogModal] = useState(false);
   const [selectedTrackId, setSelectedTrackId] = useState<string>('php_classic');
   const [holdingPizza, setHoldingPizza] = useState(false);
+  const holdingPizzaRef = useRef(false);
+  useEffect(() => {
+    holdingPizzaRef.current = holdingPizza;
+  }, [holdingPizza]);
+
+  const staticPizzariaBg = useMemo(() => {
+    const c = document.createElement('canvas');
+    c.width = PIZZARIA.width * QUIME_TILE_SIZE;
+    c.height = PIZZARIA.height * QUIME_TILE_SIZE;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      ctx.imageSmoothingEnabled = false;
+      for (let ty = 0; ty < PIZZARIA.height; ty++) {
+        for (let tx = 0; tx < PIZZARIA.width; tx++) {
+          drawInteriorTile(
+            ctx,
+            PIZZARIA.grid[ty][tx],
+            tx * QUIME_TILE_SIZE,
+            ty * QUIME_TILE_SIZE,
+            PIZZARIA.wallColor,
+            0,
+            { left: false, right: false }
+          );
+        }
+      }
+    }
+    return c;
+  }, []);
+
+  const lastHudRef = useRef({ hour: -1, power: -1, temp: -1, noise: -1, musicBox: -1 });
   const [dayServedCount, setDayServedCount] = useState(0);
   const [dayEarnedQ, setDayEarnedQ] = useState(0);
 
@@ -482,6 +512,7 @@ export function QuimePhpExtremeFreeRoam({
       lastTs = now;
 
       // 1. Player movement (both Day & Night!)
+      let isPlayerMoving = false;
       const canMove = mode === 'day' || (mode === 'night' && nightStateRef.current.status === 'playing' && !nightStateRef.current.camsOpen);
       if (canMove) {
         let vx = 0;
@@ -493,6 +524,7 @@ export function QuimePhpExtremeFreeRoam({
         if (keys.has('arrowright') || (mode === 'day' && keys.has('d'))) vx += 1;
 
         if (vx !== 0 || vy !== 0) {
+          isPlayerMoving = true;
           const len = Math.hypot(vx, vy);
           const speed = 5.4;
           const nx = playerRef.current.x + (vx / len) * speed * dt;
@@ -524,7 +556,10 @@ export function QuimePhpExtremeFreeRoam({
         const ns = nightStateRef.current;
         ns.elapsed += dt * 1000;
         const curHour = Math.min(6, Math.floor(ns.elapsed / HOUR_DURATION_MS));
-        setHour(curHour);
+        if (lastHudRef.current.hour !== curHour) {
+          lastHudRef.current.hour = curHour;
+          setHour(curHour);
+        }
 
         if (curHour >= 6) {
           ns.status = 'victory';
@@ -548,7 +583,11 @@ export function QuimePhpExtremeFreeRoam({
         if (ns.generatorOn) drain -= 0.75; // Recharges power!
 
         ns.power = Math.max(0, Math.min(100, ns.power - drain * secReduction * dt));
-        setPower(Math.ceil(ns.power));
+        const nextPowerInt = Math.ceil(ns.power);
+        if (lastHudRef.current.power !== nextPowerInt) {
+          lastHudRef.current.power = nextPowerInt;
+          setPower(nextPowerInt);
+        }
 
         if (ns.power <= 0) {
           setLeftDoorClosed(false);
@@ -568,7 +607,11 @@ export function QuimePhpExtremeFreeRoam({
         if (ns.fanOn) tempDelta -= 0.65;
         if (ns.acOn) tempDelta -= 1.45;
         ns.temperature = Math.max(18, Math.min(44, ns.temperature + tempDelta * dt));
-        setTemperature(Math.round(ns.temperature));
+        const nextTempInt = Math.round(ns.temperature);
+        if (lastHudRef.current.temp !== nextTempInt) {
+          lastHudRef.current.temp = nextTempInt;
+          setTemperature(nextTempInt);
+        }
 
         // Noise
         let noise = 1;
@@ -579,13 +622,20 @@ export function QuimePhpExtremeFreeRoam({
         if (ns.fanOn && !ns.silentVentOn) noise += 1;
         if (ns.silentVentOn) noise = Math.max(1, noise - 2);
         ns.noiseLevel = Math.min(5, noise);
-        setNoiseLevel(ns.noiseLevel);
+        if (lastHudRef.current.noise !== ns.noiseLevel) {
+          lastHudRef.current.noise = ns.noiseLevel;
+          setNoiseLevel(ns.noiseLevel);
+        }
 
         // Music Box (Puppet Async)
         const hasPuppet = animsRef.current.some((a) => a.id === 'puppet_async');
         if (hasPuppet) {
           ns.musicBox = Math.max(0, ns.musicBox - dt * 2.9);
-          setMusicBox(Math.round(ns.musicBox));
+          const nextMbInt = Math.round(ns.musicBox);
+          if (lastHudRef.current.musicBox !== nextMbInt) {
+            lastHudRef.current.musicBox = nextMbInt;
+            setMusicBox(nextMbInt);
+          }
           if (ns.musicBox <= 0) {
             triggerJumpscare('puppet_async', 'Puppet Async');
           }
@@ -696,17 +746,24 @@ export function QuimePhpExtremeFreeRoam({
           ctx.scale(zoom, zoom);
           ctx.translate(-Math.round(camX), -Math.round(camY));
 
+          // Single blit of pre-rendered static 34x24 Pizzaria background!
+          ctx.drawImage(staticPizzariaBg, 0, 0);
+
+          // Redraw only animated / stateful tiles (stage & security doors)
           for (let ty = 0; ty < PIZZARIA.height; ty++) {
             for (let tx = 0; tx < PIZZARIA.width; tx++) {
-              drawInteriorTile(
-                ctx,
-                PIZZARIA.grid[ty][tx],
-                tx * QUIME_TILE_SIZE,
-                ty * QUIME_TILE_SIZE,
-                PIZZARIA.wallColor,
-                animFrame,
-                closedDoors
-              );
+              const kind = PIZZARIA.grid[ty][tx];
+              if (kind === 'stage' || kind === 'security_door_left' || kind === 'security_door_right') {
+                drawInteriorTile(
+                  ctx,
+                  kind,
+                  tx * QUIME_TILE_SIZE,
+                  ty * QUIME_TILE_SIZE,
+                  PIZZARIA.wallColor,
+                  animFrame,
+                  closedDoors
+                );
+              }
             }
           }
 
@@ -776,10 +833,18 @@ export function QuimePhpExtremeFreeRoam({
 
           // Player 24x32 sprite
           const p = playerRef.current;
-          const pSprite = getCharacterSprite(playerAvatar, p.facing, p.walkStep, true, false, false);
+          const pSprite = getCharacterSprite(
+            playerAvatar,
+            p.facing,
+            p.walkStep,
+            isPlayerMoving,
+            false,
+            false,
+            !isPlayerMoving && Math.floor(now / 650) % 2 === 1
+          );
           ctx.drawImage(pSprite, Math.round(p.x * 16 - 4), Math.round(p.y * 16 - 16));
 
-          if (mode === 'day' && holdingPizza) {
+          if (mode === 'day' && holdingPizzaRef.current) {
             ctx.fillStyle = '#FB923C';
             ctx.font = 'bold 8px sans-serif';
             ctx.fillText('🍕', Math.round(p.x * 16 + 8), Math.round(p.y * 16 - 18));
@@ -817,7 +882,6 @@ export function QuimePhpExtremeFreeRoam({
     return () => window.cancelAnimationFrame(rafId);
   }, [
     activeStageCast,
-    holdingPizza,
     menteAfiadaActive,
     mode,
     nervosDeAcoActive,
@@ -825,6 +889,7 @@ export function QuimePhpExtremeFreeRoam({
     onShiftVictory,
     selectedTrackId,
     sim.upgrades.securityLevel,
+    staticPizzariaBg,
     ucnRewardQ,
     ucnTargetScore,
     playerAvatar,
