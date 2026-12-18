@@ -365,6 +365,8 @@ export function FnfGamePanel({
   const [opponentPose, setOpponentPose] = useState<Pose>('idle');
   const [beatBop, setBeatBop] = useState(0);
   const [progress, setProgress] = useState(0);
+  const [accuracy, setAccuracy] = useState(100);
+  const [hitCounts, setHitCounts] = useState({ sick: 0, good: 0, bad: 0, miss: 0 });
 
   // Imported audio buffer
   const [importedAudioUrl, setImportedAudioUrl] = useState<string | null>(null);
@@ -391,6 +393,9 @@ export function FnfGamePanel({
   const comboRef = useRef(0);
   const healthRef = useRef(50);
   const lastStepPlayedRef = useRef(-1);
+  const hitStatsRef = useRef({ sick: 0, good: 0, bad: 0, miss: 0 });
+  const hitSplashesRef = useRef<Array<{ x: number; y: number; color: string; life: number }>>([]);
+  const judgePopupRef = useRef<{ text: string; color: string; life: number } | null>(null);
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
 
@@ -526,11 +531,16 @@ export function FnfGamePanel({
     comboRef.current = 0;
     healthRef.current = 50;
     lastStepPlayedRef.current = -1;
+    hitStatsRef.current = { sick: 0, good: 0, bad: 0, miss: 0 };
+    hitSplashesRef.current = [];
+    judgePopupRef.current = null;
 
     setScore(0);
     setCombo(0);
     setMaxCombo(0);
     setHealth(50);
+    setAccuracy(100);
+    setHitCounts({ sick: 0, good: 0, bad: 0, miss: 0 });
     setJudgment('');
     setGameResult('none');
     setPlayerPose('idle');
@@ -549,10 +559,21 @@ export function FnfGamePanel({
     }
   }, [ensureAudioCtx, importedAudioUrl, selectedTrack, stopGame]);
 
+  const updateAccuracyState = useCallback(() => {
+    const s = hitStatsRef.current;
+    const total = s.sick + s.good + s.bad + s.miss;
+    const weighted = s.sick * 100 + s.good * 75 + s.bad * 40;
+    setHitCounts({ ...s });
+    setAccuracy(total > 0 ? Math.round((weighted / (total * 100)) * 100) : 100);
+  }, []);
+
   const registerMiss = useCallback(
     (lane: Lane, penalty = 9) => {
       comboRef.current = 0;
       healthRef.current = Math.max(0, healthRef.current - penalty);
+      hitStatsRef.current.miss += 1;
+      updateAccuracyState();
+      judgePopupRef.current = { text: 'MISS', color: '#EF4444', life: 1 };
       setCombo(0);
       setHealth(healthRef.current);
       setJudgment('Miss');
@@ -563,7 +584,7 @@ export function FnfGamePanel({
         setGameResult('lose');
       }
     },
-    [playHitSfx, stopGame]
+    [playHitSfx, stopGame, updateAccuracyState]
   );
 
   const handleLanePress = useCallback(
@@ -599,13 +620,36 @@ export function FnfGamePanel({
         if (bestDiff <= 0.065) {
           pts = 350;
           j = 'Sick!!';
+          hitStatsRef.current.sick += 1;
         } else if (bestDiff <= 0.12) {
           pts = 200;
           j = 'Good';
+          hitStatsRef.current.good += 1;
+        } else {
+          hitStatsRef.current.bad += 1;
         }
+        updateAccuracyState();
         comboRef.current += 1;
         scoreRef.current += pts + Math.min(250, comboRef.current * 5);
         healthRef.current = Math.min(100, healthRef.current + (j === 'Sick!!' ? 5 : 3));
+
+        // Spawn hit splash & floating judgment popup
+        const laneW = 320 / 4;
+        const sx = Math.round(lane * laneW + laneW / 2);
+        const sy = 56;
+        for (let k = 0; k < (j === 'Sick!!' ? 8 : 5); k++) {
+          hitSplashesRef.current.push({
+            x: sx + (Math.random() - 0.5) * 18,
+            y: sy + (Math.random() - 0.5) * 12,
+            color: LANE_COLORS[lane],
+            life: 1,
+          });
+        }
+        judgePopupRef.current = {
+          text: j === 'Sick!!' ? `SICK!! ${comboRef.current}x` : j.toUpperCase(),
+          color: j === 'Sick!!' ? '#22C55E' : j === 'Good' ? '#38BDF8' : '#F59E0B',
+          life: 1,
+        };
 
         setCombo(comboRef.current);
         setMaxCombo((prev) => Math.max(prev, comboRef.current));
@@ -619,7 +663,7 @@ export function FnfGamePanel({
         registerMiss(lane, 4);
       }
     },
-    [isPlaying, playHitSfx, registerMiss]
+    [isPlaying, playHitSfx, registerMiss, updateAccuracyState]
   );
 
   const handleLaneRelease = useCallback((lane: Lane) => {
@@ -743,9 +787,44 @@ export function FnfGamePanel({
         ctx.fillText(LANE_ARROWS[i], cx, hitLineY);
       }
 
-      // Hit line
-      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      // Hit line & beat pulse
+      ctx.fillStyle = comboRef.current >= 10 ? 'rgba(236, 72, 153, 0.45)' : 'rgba(255,255,255,0.22)';
       ctx.fillRect(0, hitLineY - 1, w, 2);
+
+      // Update & draw hit splashes
+      const nextSplashes: Array<{ x: number; y: number; color: string; life: number }> = [];
+      for (const sp of hitSplashesRef.current) {
+        sp.life -= 0.07;
+        if (sp.life <= 0) continue;
+        sp.y -= 1.2;
+        ctx.save();
+        ctx.globalAlpha = sp.life;
+        ctx.fillStyle = sp.color;
+        const sz = Math.max(3, Math.round(sp.life * 8));
+        ctx.fillRect(Math.round(sp.x - sz / 2), Math.round(sp.y - sz / 2), sz, sz);
+        ctx.restore();
+        nextSplashes.push(sp);
+      }
+      hitSplashesRef.current = nextSplashes;
+
+      // Floating judgment popup inside canvas
+      if (judgePopupRef.current) {
+        const jp = judgePopupRef.current;
+        jp.life -= 0.035;
+        if (jp.life <= 0) {
+          judgePopupRef.current = null;
+        } else {
+          ctx.save();
+          ctx.globalAlpha = Math.min(1, jp.life * 1.4);
+          ctx.fillStyle = '#090D16';
+          ctx.font = 'bold 16px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(jp.text, w / 2 + 2, 108 - (1 - jp.life) * 20);
+          ctx.fillStyle = jp.color;
+          ctx.fillText(jp.text, w / 2, 106 - (1 - jp.life) * 20);
+          ctx.restore();
+        }
+      }
 
       // Notes (crisp pixel blocks)
       for (const n of notesRef.current) {
@@ -1178,23 +1257,29 @@ export function FnfGamePanel({
         <div className="flex-1 min-h-0 flex flex-col gap-2.5">
           {/* Tug-of-war Health Bar & Score */}
           <div className="px-3 py-2 border-2 border-[var(--cg-border)] bg-[var(--cg-surface)] space-y-1.5 shadow-[3px_3px_0_#05070e]">
-            <div className="flex items-center justify-between text-xs font-mono">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
               <span className="text-pink-300 font-bold">Pontos: {score}</span>
+              <span className="text-emerald-300 font-bold">Precisão: {accuracy}%</span>
               <span className="text-amber-300 font-bold">
                 {judgment && `${judgment} · `}Combo: {combo}x (Max {maxCombo}x)
               </span>
+              <span className="text-[10px] text-slate-400">
+                S:{hitCounts.sick} G:{hitCounts.good} B:{hitCounts.bad} M:{hitCounts.miss}
+              </span>
               <span className="text-[var(--cg-ink-muted)]">{Math.round(progress * 100)}%</span>
             </div>
-            <div className="relative h-3 overflow-hidden bg-rose-500/80 border-2 border-white/20">
+            <div className="relative h-4 overflow-visible bg-rose-500/80 border-2 border-white/25 rounded-sm">
               <div
                 className="absolute right-0 top-0 bottom-0 bg-emerald-500 transition-all duration-100"
                 style={{ width: `${health}%` }}
               />
               <div
-                className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 text-xs select-none"
+                className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 flex items-center gap-0.5 bg-slate-950/90 px-1 py-0.5 rounded-full border border-white/30 shadow select-none"
                 style={{ left: `${100 - health}%` }}
               >
-                {health < 25 ? '😰' : health > 75 ? '😎' : '🎤'}
+                <QuimeAvatarSvg avatar={opponentAvatar} facing="right" size={16} />
+                <span className="text-[10px]">{health < 25 ? '😰' : health > 75 ? '😎' : '🎤'}</span>
+                <QuimeAvatarSvg avatar={activePlayerAvatar} facing="left" size={16} />
               </div>
             </div>
           </div>
@@ -1218,14 +1303,23 @@ export function FnfGamePanel({
 
           {/* Stage: Opponent + Rhythm Canvas + Player */}
           <div
-            className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[140px_1fr_140px] gap-2.5 items-center border-2 bg-[var(--cg-surface)] p-2.5 shadow-[4px_4px_0_#05070e]"
+            className="relative overflow-hidden flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[150px_1fr_150px] gap-2.5 items-center border-2 bg-gradient-to-b from-[#0b0f1d] via-[#131129] to-[#1a0e24] p-2.5 shadow-[4px_4px_0_#05070e]"
             style={{
-              borderColor: worldOpponent ? stageAccent : 'var(--cg-border)',
+              borderColor: combo >= 10 ? '#EC4899' : worldOpponent ? stageAccent : 'var(--cg-border)',
               transform: `scale(${1 + beatBop * 0.008})`,
               transition: 'transform 60ms steps(2, end)',
             }}
           >
-            <div className="hidden md:flex justify-center">
+            {/* Pulsing Concert Spotlights */}
+            <div
+              className="pointer-events-none absolute -top-12 left-8 w-44 h-44 rounded-full blur-2xl transition-opacity"
+              style={{ backgroundColor: stageAccent, opacity: 0.14 + beatBop * 0.14 }}
+            />
+            <div
+              className="pointer-events-none absolute -top-12 right-8 w-44 h-44 rounded-full blur-2xl transition-opacity"
+              style={{ backgroundColor: '#38BDF8', opacity: 0.14 + beatBop * 0.14 }}
+            />
+            <div className="hidden md:flex flex-col items-center gap-2 z-10">
               <CharacterAvatar
                 name={selectedTrack.opponentName}
                 subtitle={isWorldTrackSelected && worldOpponent ? worldOpponent.title : undefined}
@@ -1235,6 +1329,12 @@ export function FnfGamePanel({
                 bop={beatBop}
                 side="left"
               />
+              <div
+                className="px-2 py-0.5 rounded border border-white/15 bg-black/50 text-[10px] font-mono text-pink-200 transition-transform"
+                style={{ transform: `scale(${1 + beatBop * 0.1})` }}
+              >
+                🔊 {selectedTrack.bpm} BPM
+              </div>
             </div>
 
             <div className="relative flex flex-col items-center justify-center h-full">

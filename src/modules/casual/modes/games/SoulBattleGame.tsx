@@ -762,110 +762,132 @@ export function SoulBattleGamePanel({
         </div>
       </div>
 
-      {/* Enemies Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 my-2.5 max-w-4xl w-full mx-auto">
-        {enemies.map((en, idx) => {
-          const deadOrSpared = en.hp <= 0 || en.spared;
-          const isTarget = idx === targetEnemyIdx && !deadOrSpared;
-          const sp = en.speciesId ? SPECIES_MAP.get(en.speciesId) : null;
-          return (
-            <button
-              key={en.id}
-              type="button"
-              disabled={deadOrSpared}
-              onClick={() => setTargetEnemyIdx(idx)}
-              className={`p-2.5 rounded-xl border text-left transition flex items-center gap-2.5 cursor-pointer ${
-                deadOrSpared
-                  ? 'border-white/5 bg-slate-950/40 opacity-45 cursor-default'
-                  : isTarget
-                    ? 'border-amber-400 bg-purple-950/40 shadow-lg shadow-amber-500/10'
-                    : 'border-white/15 bg-slate-900/70 hover:border-purple-400/50'
-              }`}
-            >
-              <div className="w-12 h-12 rounded-lg bg-slate-950 border border-white/10 flex items-center justify-center shrink-0">
-                {sp ? <KantoSpriteRenderer species={sp} size={42} /> : <span className="text-2xl">{en.emoji}</span>}
-              </div>
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs font-bold text-white truncate">{en.name}</span>
-                  {isTarget && <span className="text-[10px] font-bold text-amber-300">ALVO</span>}
-                </div>
-                <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                  <div className="h-full bg-rose-500 transition-all" style={{ width: `${Math.round((en.hp / en.maxHp) * 100)}%` }} />
-                </div>
-                <div className="flex items-center justify-between text-[10px] font-mono">
-                  <span className="text-rose-300">HP {en.hp}/{en.maxHp}</span>
-                  <span className="text-amber-300">Poupar {en.mercy}%</span>
-                </div>
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Center Stage: TP Bar + Bullet-Hell Canvas */}
-      <div className="flex items-center justify-center gap-3 max-w-4xl w-full mx-auto">
-        {/* TP Gauge */}
-        <div className="flex flex-col items-center gap-1 h-[215px] justify-between py-2 px-2 rounded-xl bg-slate-950 border border-amber-500/40">
+      {/* Horizontal Deltarune Arena: TP | Heroes (Left) | Soul Box (Center) | Enemies (Right) */}
+      <div className="max-w-5xl w-full mx-auto my-2 grid grid-cols-1 md:grid-cols-[48px_190px_1fr_205px] gap-2 items-stretch">
+        {/* Far-Left Vertical TP Gauge */}
+        <div className="hidden md:flex flex-col items-center justify-between py-2.5 px-2 rounded-xl bg-slate-950 border border-amber-500/40">
           <span className="text-[10px] font-black text-amber-300">TP</span>
-          <div className="w-3 flex-1 rounded-full bg-slate-800 overflow-hidden flex flex-col justify-end">
+          <div className="w-3.5 flex-1 my-1.5 rounded-full bg-slate-800 overflow-hidden flex flex-col justify-end">
             <div className="w-full bg-gradient-to-t from-orange-500 to-yellow-300 transition-all" style={{ height: `${tp}%` }} />
           </div>
           <span className="text-[10px] font-mono font-bold text-amber-200">{tp}%</span>
         </div>
 
-        <canvas
-          ref={canvasRef}
-          width={440}
-          height={215}
-          className="rounded-xl border border-purple-500/40 bg-slate-950 max-w-full"
-        />
-      </div>
-
-      {/* Dialogue / Status Log */}
-      <div className="max-w-4xl w-full mx-auto mt-2 p-2.5 rounded-xl bg-slate-950 border border-white/15 flex items-center justify-between gap-2 text-xs">
-        <span className="text-slate-100 font-medium">{log}</span>
-        {phase === 'enemy_dodge' && (
-          <span className="font-mono font-bold text-amber-300 shrink-0">{dodgeTimer}s</span>
-        )}
-      </div>
-
-      {/* 3 Heroes Party Cards (Deltarune-style) */}
-      <div className="grid grid-cols-3 gap-2 max-w-4xl w-full mx-auto mt-2">
-        {heroes.map((h, idx) => {
-          const sp = SPECIES_MAP.get(h.speciesId);
-          const active = idx === activeHeroIdx && phase !== 'enemy_dodge';
-          return (
-            <div
-              key={h.id}
-              className={`p-2 rounded-xl border flex items-center gap-2 transition ${
-                active ? 'bg-slate-900 shadow-lg' : 'bg-slate-950/80 opacity-85'
-              }`}
-              style={{ borderColor: active ? h.color : 'rgba(255,255,255,0.12)' }}
-            >
-              {sp && <KantoSpriteRenderer species={sp} size={36} />}
-              <div className="min-w-0 flex-1">
-                <div className="text-[11px] font-bold text-white truncate flex items-center gap-1">
-                  {h.name}
-                  {h.defending && <Shield className="w-3 h-3 text-sky-400" />}
+        {/* Left Side: 3 Heroes on Stage */}
+        <div className="flex md:flex-col justify-center gap-2 p-2 rounded-xl bg-slate-950/85 border border-white/10">
+          {heroes.map((h, idx) => {
+            const sp = SPECIES_MAP.get(h.speciesId);
+            const active = idx === activeHeroIdx && phase !== 'enemy_dodge' && h.hp > 0;
+            const dead = h.hp <= 0;
+            return (
+              <div
+                key={h.id}
+                className={`flex-1 md:flex-none p-2 rounded-xl border flex items-center gap-2 transition-transform ${
+                  dead
+                    ? 'opacity-40 bg-slate-950 border-white/5'
+                    : active
+                      ? 'bg-slate-900/95 translate-x-2 shadow-lg'
+                      : 'bg-slate-950/75'
+                }`}
+                style={{ borderColor: active ? h.color : 'rgba(255,255,255,0.12)' }}
+              >
+                <div className="relative shrink-0">
+                  {sp && <KantoSpriteRenderer species={sp} size={46} />}
+                  {active && (
+                    <span
+                      className="absolute -left-2 top-1/2 -translate-y-1/2 text-[10px] font-black animate-pulse"
+                      style={{ color: h.color }}
+                    >
+                      ▶
+                    </span>
+                  )}
                 </div>
-                <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden mt-1">
-                  <div
-                    className="h-full transition-all"
-                    style={{ width: `${Math.round((h.hp / h.maxHp) * 100)}%`, backgroundColor: h.color }}
-                  />
-                </div>
-                <div className="text-[10px] font-mono text-slate-300 mt-0.5">
-                  HP {h.hp}/{h.maxHp}
+                <div className="min-w-0 flex-1">
+                  <div className="text-[11px] font-bold text-white truncate flex items-center gap-1">
+                    <span className="truncate">{h.name}</span>
+                    {h.defending && <Shield className="w-3 h-3 text-sky-400 shrink-0" />}
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden mt-1">
+                    <div
+                      className="h-full transition-all"
+                      style={{ width: `${Math.round((h.hp / h.maxHp) * 100)}%`, backgroundColor: h.color }}
+                    />
+                  </div>
+                  <div className="text-[10px] font-mono text-slate-300 mt-0.5">
+                    {h.hp}/{h.maxHp}
+                  </div>
                 </div>
               </div>
+            );
+          })}
+        </div>
+
+        {/* Center: Soul Battle Box Canvas + Mobile TP */}
+        <div className="flex flex-col items-center justify-center gap-2 p-2 rounded-xl bg-slate-950/70 border border-purple-500/30">
+          <div className="flex md:hidden items-center gap-2 w-full px-1">
+            <span className="text-[10px] font-black text-amber-300">TP {tp}%</span>
+            <div className="flex-1 h-2 rounded-full bg-slate-800 overflow-hidden">
+              <div className="h-full bg-gradient-to-r from-orange-500 to-yellow-300 transition-all" style={{ width: `${tp}%` }} />
             </div>
-          );
-        })}
+          </div>
+          <canvas
+            ref={canvasRef}
+            width={420}
+            height={230}
+            className="rounded-xl border-2 border-purple-400/50 bg-slate-950 w-full max-w-[440px]"
+          />
+          <div className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-white/15 flex items-center justify-between gap-2 text-xs">
+            <span className="text-slate-100 font-medium truncate">{log}</span>
+            {phase === 'enemy_dodge' && (
+              <span className="font-mono font-bold text-amber-300 shrink-0">{dodgeTimer}s</span>
+            )}
+          </div>
+        </div>
+
+        {/* Right Side: Multiple Enemies */}
+        <div className="flex md:flex-col justify-center gap-2 p-2 rounded-xl bg-slate-950/85 border border-white/10">
+          {enemies.map((en, idx) => {
+            const deadOrSpared = en.hp <= 0 || en.spared;
+            const isTarget = idx === targetEnemyIdx && !deadOrSpared;
+            const sp = en.speciesId ? SPECIES_MAP.get(en.speciesId) : null;
+            return (
+              <button
+                key={en.id}
+                type="button"
+                disabled={deadOrSpared}
+                onClick={() => setTargetEnemyIdx(idx)}
+                className={`flex-1 md:flex-none p-2 rounded-xl border text-left transition flex items-center gap-2 cursor-pointer ${
+                  deadOrSpared
+                    ? 'border-white/5 bg-slate-950/40 opacity-45 cursor-default'
+                    : isTarget
+                      ? 'border-amber-400 bg-purple-950/45 -translate-x-1 shadow-lg shadow-amber-500/10'
+                      : 'border-white/15 bg-slate-900/70 hover:border-purple-400/50'
+                }`}
+              >
+                <div className="w-11 h-11 rounded-lg bg-slate-950 border border-white/10 flex items-center justify-center shrink-0">
+                  {sp ? <KantoSpriteRenderer species={sp} size={40} /> : <span className="text-xl">{en.emoji}</span>}
+                </div>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[11px] font-bold text-white truncate">{en.name}</span>
+                    {isTarget && <span className="text-[9px] font-black text-amber-300 shrink-0">ALVO</span>}
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                    <div className="h-full bg-rose-500 transition-all" style={{ width: `${Math.round((en.hp / en.maxHp) * 100)}%` }} />
+                  </div>
+                  <div className="flex items-center justify-between text-[9px] font-mono">
+                    <span className="text-rose-300">{en.hp}/{en.maxHp}</span>
+                    <span className="text-amber-300">{en.mercy}%</span>
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Action Controls */}
-      <div className="max-w-4xl w-full mx-auto mt-2.5">
+      <div className="max-w-5xl w-full mx-auto mt-1">
         {phase === 'hero_select' && (
           <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
             <button
