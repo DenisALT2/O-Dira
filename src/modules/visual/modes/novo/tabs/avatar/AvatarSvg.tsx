@@ -1,5 +1,8 @@
 import { useId } from 'react';
-import type { CharacterAvatarConfig } from '../../../../../../core/types/vault';
+import type {
+  CharacterAvatarConfig,
+  CharacterExtraPart,
+} from '../../../../../../core/types/vault';
 import { normalizeAvatarConfig } from '../../../../../../shared/utils/avatarCatalog';
 import {
   renderArticulatedArm,
@@ -106,6 +109,12 @@ export interface AvatarPoseInteractive {
   onJointPointerDown: (joint: RigJointId, e: React.PointerEvent<SVGElement>) => void;
 }
 
+export interface AvatarExtraPartInteractive {
+  enabled: boolean;
+  selectedId: string | null;
+  onExtraPartPointerDown: (id: string, e: React.PointerEvent<SVGElement>) => void;
+}
+
 interface AvatarSvgProps {
   config: CharacterAvatarConfig;
   name?: string;
@@ -115,6 +124,7 @@ interface AvatarSvgProps {
   sculptInteractive?: AvatarSculptInteractive;
   poseInteractive?: AvatarPoseInteractive;
   accessoryInteractive?: AvatarAccessoryInteractive;
+  extraPartInteractive?: AvatarExtraPartInteractive;
   cropMode?: 'bust' | 'full';
   viewBoxOverride?: string;
 }
@@ -771,6 +781,7 @@ export function AvatarSvg({
   sculptInteractive,
   poseInteractive,
   accessoryInteractive,
+  extraPartInteractive,
   cropMode = 'bust',
   viewBoxOverride,
 }: AvatarSvgProps) {
@@ -977,8 +988,8 @@ export function AvatarSvg({
   };
 
   // --- Side Ears (attached at x=125/195, lobes around x=120.5/199.5, y=122 to align with renderEarrings) ---
-  const renderSideEars = (onlySide?: 'left' | 'right') => {
-    const e = c.ears;
+  const renderSideEars = (onlySide?: 'left' | 'right', overrideStyle?: string) => {
+    const e = overrideStyle ?? c.ears;
     if (
       e === 'oculto' ||
       e === 'gato' ||
@@ -1405,10 +1416,10 @@ export function AvatarSvg({
   };
 
   // --- Makeup Layer (crisp vector shapes, zero face blur smudges) ---
-  const renderMakeup = () => {
-    const mk = c.makeup || 'nenhum';
+  const renderMakeup = (overrideStyle?: string, overrideColor?: string) => {
+    const mk = overrideStyle ?? (c.makeup || 'nenhum');
     if (mk === 'nenhum') return null;
-    const col = c.makeupColor || '#241b24';
+    const col = overrideColor || c.makeupColor || '#241b24';
     const op = clamp(c.makeupIntensity ?? 0.5, 0.1, 1);
 
     switch (mk) {
@@ -1605,13 +1616,17 @@ export function AvatarSvg({
   };
 
   // --- Layered Eye with Razor-Sharp Catchlights ---
-  const renderEye = (side: 'left' | 'right') => {
+  const renderEye = (side: 'left' | 'right', overrideStyle?: string, overrideColor?: string) => {
     const ecx = side === 'left' ? eyeLx : eyeRx;
     const isLeft = side === 'left';
     const dir = isLeft ? 1 : -1;
-    const iris = isLeft ? leftIris : rightIris;
+    const iris = overrideColor
+      ? deriveIrisRamp(overrideColor)
+      : isLeft
+        ? leftIris
+        : rightIris;
     const rot = isLeft ? eyeTilt : -eyeTilt;
-    const spec = getEyeSpec(c.eyes, side);
+    const spec = getEyeSpec(overrideStyle ?? c.eyes, side);
     const lashInk = mixHex(c.outlineColor || '#2D1C14', '#1E110B', 0.42);
 
     if (spec.mode === 'closed' || spec.mode === 'wink') {
@@ -2008,10 +2023,10 @@ export function AvatarSvg({
   };
 
   // --- Tapered Eyebrows ---
-  const renderEyebrows = (onlySide?: 'left' | 'right') => {
-    const style = c.eyebrows;
+  const renderEyebrows = (onlySide?: 'left' | 'right', overrideStyle?: string, overrideColor?: string) => {
+    const style = overrideStyle ?? c.eyebrows;
     if (style === 'nenhuma') return null;
-    const col = c.eyebrowColor || hair.root;
+    const col = overrideColor || c.eyebrowColor || hair.root;
     const colInk = shiftColor(col, -6, 6, -18);
 
     const drawBrow = (side: 'left' | 'right') => {
@@ -2124,8 +2139,8 @@ export function AvatarSvg({
   };
 
   // --- Tapered Painterly Line-Art Noses (consistent warm ink & crisp cel shadow) ---
-  const renderNose = () => {
-    const n = c.nose;
+  const renderNose = (overrideStyle?: string) => {
+    const n = overrideStyle ?? c.nose;
     if (n === 'nenhum') return null;
     const s = light.noseShadowSide || 1;
     const shCol = skin.midShade;
@@ -2257,8 +2272,8 @@ export function AvatarSvg({
   };
 
   // --- Facial Hair (scaled cleanly around cx=160, chinBottomY~150, mouthY~135) ---
-  const renderFacialHair = () => {
-    const fh = c.facialHair || 'nenhum';
+  const renderFacialHair = (overrideStyle?: string) => {
+    const fh = overrideStyle ?? (c.facialHair || 'nenhum');
     if (fh === 'nenhum') return null;
     const col = beard.base;
     const deep = beard.deep;
@@ -2390,8 +2405,8 @@ export function AvatarSvg({
   };
 
   // --- Sculpted Lips & Minimal Ink Mouths ---
-  const renderMouth = () => {
-    const m = c.mouth;
+  const renderMouth = (overrideStyle?: string) => {
+    const m = overrideStyle ?? c.mouth;
     const isStrongLip = m === 'batom' || m === 'sereno_labios';
     const hasTintedLips = isStrongLip || lipIntensity > 0.22;
     const upperOp = isStrongLip ? 0.94 : hasTintedLips ? clamp(lipIntensity * 0.92, 0.16, 0.92) : 0;
@@ -2573,10 +2588,10 @@ export function AvatarSvg({
   };
 
   // --- Primary Face Marks ---
-  const renderFaceMarks = () => {
-    const fm = c.faceMark;
+  const renderFaceMarks = (overrideStyle?: string, overrideColor?: string) => {
+    const fm = overrideStyle ?? c.faceMark;
     if (!fm || fm === 'nenhum' || fm === 'vitiligo' || fm === 'vitiligo_suave' || fm === 'vitiligo_rosto' || fm === 'vitiligo_corpo') return null;
-    const col = c.faceMarkColor || '#e8c78b';
+    const col = overrideColor || c.faceMarkColor || '#e8c78b';
     const scarCore = mixHex(skin.sss, '#9c4549', 0.48);
     const scarHi = shiftColor(c.skinColor, 2, -10, 14);
 
@@ -2799,14 +2814,14 @@ export function AvatarSvg({
   };
 
   // --- Secondary Stackable Face Details ---
-  const renderFaceDetails = () => {
-    const fd = c.faceDetail;
+  const renderFaceDetails = (overrideStyle?: string, overrideColor?: string) => {
+    const fd = overrideStyle ?? c.faceDetail;
     if (!fd || fd === 'nenhum' || fd === 'rubor_nariz' || fd === 'pinta_pescoco' || fd === 'tatuagem_pescoco') {
       return null;
     }
     const metal = '#d8dfe8';
     const metalDk = '#525f75';
-    const fCol = c.faceDetailColor || mixHex(skin.deepAO, '#7a4424', 0.55);
+    const fCol = overrideColor || c.faceDetailColor || mixHex(skin.deepAO, '#7a4424', 0.55);
 
     switch (fd) {
       case 'sardas_douradas':
@@ -3142,6 +3157,184 @@ export function AvatarSvg({
     };
   };
 
+  const renderExtraPartContent = (part: CharacterExtraPart) => {
+    const col = part.color;
+    const pHair = col ? deriveHairRamp(col, c.hairTipColor, c.hairHighlightColor) : hair;
+    const localHairCtx: HairRenderCtx = {
+      ...hairCtx,
+      hair: pHair,
+      c: {
+        ...hairCtx.c,
+        hairBack: part.kind === 'hairBack' ? part.styleId : 'nenhum',
+        hairFront: part.kind === 'hairFront' ? part.styleId : 'nenhum',
+        hairSide: part.kind === 'hairSide' ? part.styleId : 'nenhum',
+        hairAhoge: part.kind === 'hairAhoge' ? part.styleId : 'nenhum',
+        hairTop: part.kind === 'hairTop' ? part.styleId : 'nenhum',
+        ...(col ? { hairColor: col, hairTipColor: col } : {}),
+      },
+    };
+    const localHeadAccCtx: AccRenderCtx = {
+      ...headAccCtx,
+      c: {
+        ...headAccCtx.c,
+        glasses: part.kind === 'glasses' ? part.styleId : 'nenhum',
+        headgear: part.kind === 'headgear' ? part.styleId : 'nenhum',
+        earrings: part.kind === 'earrings' ? part.styleId : 'nenhum',
+        ...(col
+          ? {
+              glassesColor: part.kind === 'glasses' ? col : headAccCtx.c.glassesColor,
+              headgearColor: part.kind === 'headgear' ? col : headAccCtx.c.headgearColor,
+              earringsColor: part.kind === 'earrings' ? col : headAccCtx.c.earringsColor,
+            }
+          : {}),
+      },
+    };
+    const localHybridCtx: HybridRenderCtx = {
+      ...hybridCtx,
+      cfg: {
+        ...hybridCtx.cfg,
+        hybridHorns: part.kind === 'hybridHorns' ? part.styleId : 'nenhum',
+        hybridWings: part.kind === 'hybridWings' ? part.styleId : 'nenhum',
+        hybridMark: part.kind === 'hybridMark' ? part.styleId : 'nenhum',
+        ...(col
+          ? {
+              hybridHornsColor: part.kind === 'hybridHorns' ? col : hybridCtx.cfg.hybridHornsColor,
+              hybridWingsColor: part.kind === 'hybridWings' ? col : hybridCtx.cfg.hybridWingsColor,
+              hybridMarkColor: part.kind === 'hybridMark' ? col : hybridCtx.cfg.hybridMarkColor,
+            }
+          : {}),
+      },
+    };
+    switch (part.kind) {
+      case 'eyes':
+        return renderEye('left', part.styleId, col);
+      case 'eyebrows':
+        return renderEyebrows('left', part.styleId, col);
+      case 'nose':
+        return renderNose(part.styleId);
+      case 'mouth':
+        return renderMouth(part.styleId);
+      case 'ears':
+        return renderSideEars('left', part.styleId);
+      case 'faceMark':
+        return renderFaceMarks(part.styleId, col);
+      case 'facialHair':
+        return renderFacialHair(part.styleId);
+      case 'makeup':
+        return renderMakeup(part.styleId, col);
+      case 'faceDetail':
+        return renderFaceDetails(part.styleId, col);
+      case 'hairBack':
+        return <g transform={HEAD_SUBMODULE_XF}>{renderHairBack(localHairCtx)}</g>;
+      case 'hairFront':
+        return <g transform={HEAD_SUBMODULE_XF}>{renderHairFront(localHairCtx)}</g>;
+      case 'hairSide':
+        return <g transform={HEAD_SUBMODULE_XF}>{renderHairSide(localHairCtx)}</g>;
+      case 'hairAhoge':
+        return <g transform={HEAD_SUBMODULE_XF}>{renderHairAhoge(localHairCtx)}</g>;
+      case 'hairTop':
+        return <g transform={HEAD_SUBMODULE_XF}>{renderAnimalEars(localHairCtx)}</g>;
+      case 'glasses':
+        return <g transform={HEAD_SUBMODULE_XF}>{renderGlasses(localHeadAccCtx)}</g>;
+      case 'headgear':
+        return <g transform={HEAD_SUBMODULE_XF}>{renderHeadgear(localHeadAccCtx)}</g>;
+      case 'earrings':
+        return <g transform={HEAD_SUBMODULE_XF}>{renderEarrings(localHeadAccCtx)}</g>;
+      case 'necklace':
+        return renderNeckAccessoriesOnly({
+          ...outfitCtx,
+          c: { ...outfitCtx.c, necklace: part.styleId, ...(col ? { necklaceColor: col } : {}) },
+        });
+      case 'backAccessory':
+        return renderBackAccessory({
+          ...outfitCtx,
+          c: { ...outfitCtx.c, backAccessory: part.styleId, ...(col ? { backAccessoryColor: col } : {}) },
+        });
+      case 'hybridHorns':
+        return renderHybridHorns(localHybridCtx);
+      case 'hybridWings':
+        return renderHybridShoulderWings(localHybridCtx);
+      case 'hybridMark':
+        return renderHybridMarks(localHybridCtx);
+      case 'hybridTail':
+        return renderHybridTail({
+          ...fullBodyCtx,
+          c: { ...fullBodyCtx.c, hybridTail: part.styleId, ...(col ? { hybridTailColor: col } : {}) },
+        });
+      case 'outfit':
+        return renderTorsoClothingOnly({
+          ...outfitCtx,
+          c: { ...outfitCtx.c, outfit: part.styleId, ...(col ? { outfitColor: col } : {}) },
+        });
+      case 'outerwear':
+        return renderTorsoOuterwearAndHarness({
+          ...fullBodyCtx,
+          c: { ...fullBodyCtx.c, outerwear: part.styleId, ...(col ? { outerwearColor: col } : {}) },
+        });
+      case 'bottomOutfit':
+        return renderPelvisAndSkirts({
+          ...fullBodyCtx,
+          c: { ...fullBodyCtx.c, bottomOutfit: part.styleId, ...(col ? { bottomColor: col } : {}) },
+        });
+      case 'effect':
+        return renderEffect({ ...accCtx, c: { ...accCtx.c, effect: part.styleId } });
+      default:
+        return null;
+    }
+  };
+
+  const renderExtraParts = (layerFilter: 'back' | 'front') => {
+    const list = (c.extraParts ?? []).filter((p) => (p.layerOrder ?? 'front') === layerFilter);
+    if (list.length === 0) return null;
+    const pivotX = 160;
+    const pivotY = 104;
+    return (
+      <g data-export-part={`extra_parts_${layerFilter}`}>
+        {list.map((part) => {
+          const isSelected = Boolean(extraPartInteractive?.enabled && extraPartInteractive.selectedId === part.id);
+          const scaleX = (part.flipX ? -1 : 1) * (part.sx || 1);
+          const scaleY = part.sy || 1;
+          const xf = `translate(${part.dx.toFixed(1)}, ${part.dy.toFixed(1)}) translate(${pivotX}, ${pivotY}) rotate(${part.rot.toFixed(1)}) scale(${scaleX.toFixed(3)}, ${scaleY.toFixed(3)}) translate(${-pivotX}, ${-pivotY})`;
+          return (
+            <g
+              key={part.id}
+              data-extra-part-id={part.id}
+              transform={xf}
+              opacity={part.opacity ?? 1}
+              style={
+                extraPartInteractive?.enabled
+                  ? { cursor: 'move', pointerEvents: 'visiblePainted' }
+                  : undefined
+              }
+              onPointerDown={
+                extraPartInteractive?.enabled
+                  ? (e) => {
+                      e.stopPropagation();
+                      extraPartInteractive.onExtraPartPointerDown(part.id, e);
+                    }
+                  : undefined
+              }
+            >
+              {renderExtraPartContent(part)}
+              {isSelected && (
+                <circle
+                  cx={pivotX}
+                  cy={pivotY}
+                  r="14"
+                  fill="rgba(56,189,248,0.12)"
+                  stroke="#38bdf8"
+                  strokeWidth="1.4"
+                  strokeDasharray="3 2"
+                  data-sculpt-ui="true"
+                />
+              )}
+            </g>
+          );
+        })}
+      </g>
+    );
+  };
+
   const renderAccessoryGizmoForBone = (boneSvgId: string) => {
     if (!accessoryInteractive?.enabled || !accessoryInteractive.selectedId) return null;
     const id = accessoryInteractive.selectedId;
@@ -3434,6 +3627,7 @@ export function AvatarSvg({
                                       {renderCustomHairExtras(hairCtx, 'back')}
                                       {renderCustomHairStrands(hairCtx, 'back')}
                                     </g>
+                                    {renderExtraParts('back')}
                                   </g>
                                 </g>
                               </g>
@@ -3837,6 +4031,7 @@ export function AvatarSvg({
                       )}
 
                       {renderCustomPicrewLayer('acessorios')}
+                      {renderExtraParts('front')}
                       {renderAccessoryGizmoForBone('rig-head')}
                     </g>
                   </g>

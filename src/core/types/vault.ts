@@ -1784,6 +1784,56 @@ export interface CharacterAvatarConfig {
   prostheticColor?: string;
   /** Per-accessory direct canvas transforms in parent-bone local coordinates */
   accessoryTransforms?: Record<string, AccessoryDirectTransform>;
+  /** Unlimited independent extra parts (eyes, hair, accessories, outfits, etc.) */
+  extraParts?: CharacterExtraPart[];
+}
+
+export type CharacterExtraPartKind =
+  | 'eyes'
+  | 'pupil'
+  | 'eyebrows'
+  | 'nose'
+  | 'mouth'
+  | 'ears'
+  | 'hairBack'
+  | 'hairFront'
+  | 'hairSide'
+  | 'hairAhoge'
+  | 'hairTop'
+  | 'faceMark'
+  | 'facialHair'
+  | 'makeup'
+  | 'faceDetail'
+  | 'glasses'
+  | 'headgear'
+  | 'earrings'
+  | 'necklace'
+  | 'backAccessory'
+  | 'hybridHorns'
+  | 'hybridWings'
+  | 'hybridMark'
+  | 'hybridTail'
+  | 'outfit'
+  | 'outerwear'
+  | 'bottomOutfit'
+  | 'footwear'
+  | 'handProp'
+  | 'effect';
+
+export interface CharacterExtraPart {
+  id: string;
+  kind: CharacterExtraPartKind;
+  styleId: string;
+  label: string;
+  dx: number;
+  dy: number;
+  sx: number;
+  sy: number;
+  rot: number;
+  flipX?: boolean;
+  color?: string;
+  opacity?: number;
+  layerOrder?: 'front' | 'back';
 }
 
 export interface AccessoryDirectTransform {

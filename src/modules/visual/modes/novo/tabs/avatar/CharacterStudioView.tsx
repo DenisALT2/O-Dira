@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import {
   ArrowLeft,
   Check,
@@ -37,6 +46,8 @@ import {
 import type {
   CharacterAvatar,
   CharacterAvatarConfig,
+  CharacterExtraPart,
+  CharacterExtraPartKind,
   VaultNote,
 } from '../../../../../../core/types/vault';
 import {
@@ -228,6 +239,16 @@ const HAIR_PART_TO_LAYER_KEY: Record<HairLayerPartId, LayerTargetKey> = {
   hair_front: 'cabelo_franja',
   hair_top: 'cabelo_topo',
 };
+
+const ExtraPartAdderContext = createContext<{
+  multiPartMode: boolean;
+  addExtraPart: (
+    kind: CharacterExtraPartKind,
+    styleId: string,
+    label: string,
+    color?: string
+  ) => void;
+} | null>(null);
 
 interface HarmonicPalette {
   id: string;
@@ -457,6 +478,8 @@ export function CharacterStudioView({
   const [histIdx, setHistIdx] = useState(0);
   const [tab, setTab] = useState<StudioTab>('corpo');
   const [selectedAccessory, setSelectedAccessory] = useState<EditableAccessoryId | null>(null);
+  const [multiPartMode, setMultiPartMode] = useState(false);
+  const [selectedExtraPartId, setSelectedExtraPartId] = useState<string | null>(null);
   const [canvasMode, setCanvasMode] = useState<CanvasInteractionMode>('esculpir');
   const [selectedJoint, setSelectedJoint] = useState<RigJointId | null>('leftForearm');
   const [corpoSubTab, setCorpoSubTab] = useState<'estrutura' | 'anatomia'>('estrutura');
@@ -1406,6 +1429,18 @@ export function CharacterStudioView({
                 patch({ [field]: 'nenhum' } as Partial<CharacterAvatarConfig>);
                 setSelectedAccessory(null);
               }}
+              selectedExtraPartId={selectedExtraPartId}
+              onSelectExtraPart={setSelectedExtraPartId}
+              onChangeExtraPart={(partId, partPatch, commitHistory) => {
+                const nextList = (config.extraParts ?? []).map((p) =>
+                  p.id === partId ? { ...p, ...partPatch } : p
+                );
+                if (commitHistory) {
+                  patch({ extraParts: nextList });
+                } else {
+                  setConfig((prev) => ({ ...prev, extraParts: nextList }));
+                }
+              }}
               onSendToStudio={handleSendToStudio}
               hairDrawConfig={{
                 enabled: tab === 'cabelo' && hairCreatorOpen && hairDrawSettings.enabled,
@@ -1671,13 +1706,219 @@ export function CharacterStudioView({
               );
             })}
           </div>
-          <span className="hidden xl:inline text-[11px] text-[var(--cg-ink-muted)] shrink-0 tabular-nums">
-            {totalOptions} peças
-          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <AccessibleTooltip
+              content="Modo Multi-Peças: clique em qualquer peça para adicionar quantas quiser (ex: 4 olhos independentes)"
+              side="bottom"
+            >
+              <button
+                type="button"
+                onClick={() => setMultiPartMode((v) => !v)}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
+                  multiPartMode
+                    ? 'border-sky-400/70 bg-sky-500/20 text-sky-200'
+                    : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                <Plus className="w-3 h-3" />
+                <span>Multi-Peças</span>
+                {(config.extraParts?.length ?? 0) > 0 && (
+                  <span className="px-1 rounded bg-sky-500/30 text-sky-100 text-[10px] font-mono">
+                    {config.extraParts?.length}
+                  </span>
+                )}
+              </button>
+            </AccessibleTooltip>
+            <span className="hidden xl:inline text-[11px] text-[var(--cg-ink-muted)] shrink-0 tabular-nums">
+              {totalOptions} peças
+            </span>
+          </div>
         </div>
 
         {/* Scrollable options area */}
+        <ExtraPartAdderContext.Provider
+          value={{
+            multiPartMode,
+            addExtraPart: (kind, styleId, label, color) => {
+              const cur = config.extraParts ?? [];
+              const sameKindCount = cur.filter((p) => p.kind === kind).length;
+              const offsetStep = sameKindCount % 4;
+              const newPart: CharacterExtraPart = {
+                id: `ep_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+                kind,
+                styleId,
+                label: `${label} #${sameKindCount + 1}`,
+                dx: Math.round((offsetStep - 1) * 14),
+                dy: Math.floor(sameKindCount / 4) * 14,
+                sx: 1,
+                sy: 1,
+                rot: 0,
+                flipX: false,
+                color,
+                opacity: 1,
+                layerOrder: kind === 'hairBack' || kind === 'backAccessory' ? 'back' : 'front',
+              };
+              patch({ extraParts: [...cur, newPart] });
+              setSelectedExtraPartId(newPart.id);
+              if (canvasMode !== 'esculpir') setCanvasMode('esculpir');
+              onNotify(`Peça "${newPart.label}" adicionada! Arraste no canvas para mover.`);
+            },
+          }}
+        >
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
+          {(multiPartMode || (config.extraParts?.length ?? 0) > 0) && (() => {
+            const extraList = config.extraParts ?? [];
+            const selectedExtra = extraList.find((p) => p.id === selectedExtraPartId) ?? extraList[extraList.length - 1] ?? null;
+            const updateExtra = (id: string, p: Partial<CharacterExtraPart>) => {
+              patch({
+                extraParts: extraList.map((item) => (item.id === id ? { ...item, ...p } : item)),
+              });
+            };
+            return (
+              <section className="p-3 rounded-xl border border-sky-500/40 bg-sky-950/20 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-bold text-sky-200 flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 text-sky-400" />
+                    <span>Peças Extras ({extraList.length})</span>
+                  </div>
+                  <span className="text-[10px] text-sky-300/80">
+                    {multiPartMode ? 'Modo Multi-Peças ATIVO · clique em qualquer peça abaixo para adicionar' : 'Clique no + de qualquer peça para adicionar'}
+                  </span>
+                </div>
+
+                {extraList.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {extraList.map((ep) => {
+                      const sel = selectedExtra?.id === ep.id;
+                      return (
+                        <button
+                          key={ep.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedExtraPartId(ep.id);
+                            if (canvasMode !== 'esculpir') setCanvasMode('esculpir');
+                          }}
+                          className={`px-2 py-1 rounded-lg border text-[11px] font-medium transition cursor-pointer ${
+                            sel
+                              ? 'border-sky-400 bg-sky-500/25 text-white'
+                              : 'border-white/15 bg-slate-900/70 text-slate-300 hover:border-sky-400/50'
+                          }`}
+                        >
+                          {ep.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {selectedExtra && (
+                  <div className="pt-2 border-t border-sky-500/25 space-y-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <SliderField
+                        label="X"
+                        value={selectedExtra.dx}
+                        min={-140}
+                        max={140}
+                        step={1}
+                        format={(v) => `${v}px`}
+                        onChange={(v) => updateExtra(selectedExtra.id, { dx: v })}
+                      />
+                      <SliderField
+                        label="Y"
+                        value={selectedExtra.dy}
+                        min={-140}
+                        max={200}
+                        step={1}
+                        format={(v) => `${v}px`}
+                        onChange={(v) => updateExtra(selectedExtra.id, { dy: v })}
+                      />
+                      <SliderField
+                        label="Escala"
+                        value={selectedExtra.sx}
+                        min={0.3}
+                        max={2.5}
+                        step={0.05}
+                        format={(v) => `${Math.round(v * 100)}%`}
+                        onChange={(v) => updateExtra(selectedExtra.id, { sx: v, sy: v })}
+                      />
+                      <SliderField
+                        label="Rotação"
+                        value={selectedExtra.rot}
+                        min={-180}
+                        max={180}
+                        step={2}
+                        format={(v) => `${v}°`}
+                        onChange={(v) => updateExtra(selectedExtra.id, { rot: v })}
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => updateExtra(selectedExtra.id, { flipX: !selectedExtra.flipX })}
+                        className={`px-2 py-1 rounded-lg border text-[11px] cursor-pointer ${
+                          selectedExtra.flipX
+                            ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                            : 'border-white/15 bg-slate-900 text-slate-300'
+                        }`}
+                      >
+                        Espelhar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateExtra(selectedExtra.id, {
+                            layerOrder: selectedExtra.layerOrder === 'back' ? 'front' : 'back',
+                          })
+                        }
+                        className="px-2 py-1 rounded-lg border border-white/15 bg-slate-900 text-[11px] text-slate-300 cursor-pointer"
+                      >
+                        Camada: {selectedExtra.layerOrder === 'back' ? 'Trás' : 'Frente'}
+                      </button>
+                      <label className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-white/15 bg-slate-900 text-[11px] text-slate-300 cursor-pointer">
+                        <span>Cor</span>
+                        <input
+                          type="color"
+                          value={selectedExtra.color || '#ec4899'}
+                          onChange={(e) => updateExtra(selectedExtra.id, { color: e.target.value })}
+                          className="w-4 h-4 bg-transparent border-0 cursor-pointer"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const clone: CharacterExtraPart = {
+                            ...selectedExtra,
+                            id: `ep_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+                            label: `${selectedExtra.label.replace(/\s+#\d+$/, '')} #${extraList.length + 1}`,
+                            dx: selectedExtra.dx + 14,
+                            dy: selectedExtra.dy + 8,
+                          };
+                          patch({ extraParts: [...extraList, clone] });
+                          setSelectedExtraPartId(clone.id);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 text-[11px] text-emerald-200 cursor-pointer"
+                      >
+                        <Copy className="w-3 h-3" />
+                        <span>Duplicar</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = extraList.filter((item) => item.id !== selectedExtra.id);
+                          patch({ extraParts: next });
+                          setSelectedExtraPartId(next[next.length - 1]?.id ?? null);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-rose-500/40 bg-rose-500/15 text-[11px] text-rose-200 cursor-pointer ml-auto"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Remover</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </section>
+            );
+          })()}
           {tab === 'corpo' && (
             <>
               <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-border)]">
@@ -2353,6 +2594,7 @@ export function CharacterStudioView({
               />
               <OptionSection
                 title="Chifres, Galhadas, Auréola & Coroas"
+                extraKind="hybridHorns"
                 options={AVATAR_HYBRID_HORNS}
                 value={config.hybridHorns || 'nenhum'}
                 onChange={(v) => patchAndUnhide('hybrid_horns', { hybridHorns: v })}
@@ -2370,6 +2612,7 @@ export function CharacterStudioView({
               />
               <OptionSection
                 title="Asas & Plumas de Ombro (Busto)"
+                extraKind="hybridWings"
                 options={AVATAR_HYBRID_WINGS}
                 value={config.hybridWings || 'nenhum'}
                 onChange={(v) => patchAndUnhide('hybrid_wings', { hybridWings: v })}
@@ -2387,6 +2630,7 @@ export function CharacterStudioView({
               />
               <OptionSection
                 title="Marcas Místicas & Olhos Extras"
+                extraKind="hybridMark"
                 options={AVATAR_HYBRID_MARKS}
                 value={config.hybridMark || 'nenhum'}
                 onChange={(v) => patchAndUnhide('hybrid_marks', { hybridMark: v })}
@@ -2733,6 +2977,7 @@ export function CharacterStudioView({
             <>
               <OptionSection
                 title="Barba e bigode"
+                extraKind="facialHair"
                 options={AVATAR_FACIAL_HAIR}
                 value={config.facialHair || 'nenhum'}
                 onChange={(v) => patchAndUnhide('facial_hair', { facialHair: v })}
@@ -2751,6 +2996,7 @@ export function CharacterStudioView({
 
               <OptionSection
                 title="Maquiagem / pintura facial"
+                extraKind="makeup"
                 options={AVATAR_MAKEUP}
                 value={config.makeup || 'nenhum'}
                 onChange={(v) => patchAndUnhide('makeup', { makeup: v })}
@@ -3124,6 +3370,7 @@ export function CharacterStudioView({
               />
               <OptionSection
                 title="Asas, caudas e auras"
+                extraKind="backAccessory"
                 options={AVATAR_BACK_ACCESSORIES}
                 value={config.backAccessory}
                 onChange={(v) => patchAndUnhide('back_accessory', { backAccessory: v })}
@@ -3361,6 +3608,7 @@ export function CharacterStudioView({
             </>
           )}
         </div>
+        </ExtraPartAdderContext.Provider>
       </div>
 
       {/* Individual Part Download Modal */}
@@ -3496,6 +3744,7 @@ function OptionSection({
   rightSlot,
   colorPicker,
   thumbKind,
+  extraKind,
   previewColors,
   isHidden,
   onToggleHidden,
@@ -3512,6 +3761,7 @@ function OptionSection({
     onChange: (hex: string) => void;
   };
   thumbKind?: ThumbKind;
+  extraKind?: CharacterExtraPartKind;
   previewColors?: ThumbColors;
   isHidden?: boolean;
   onToggleHidden?: () => void;
@@ -3536,6 +3786,13 @@ function OptionSection({
       return true;
     });
   }, [cultureFilter, options, searchQuery]);
+
+  const adderCtx = useContext(ExtraPartAdderContext);
+  const inferKind: CharacterExtraPartKind | null =
+    extraKind ??
+    (thumbKind && thumbKind !== 'faceShape' && thumbKind !== 'collar'
+      ? (thumbKind as CharacterExtraPartKind)
+      : null);
 
   const isVisualTileGrid = Boolean(thumbKind && previewColors);
   const gridCls = isVisualTileGrid
@@ -3635,36 +3892,72 @@ function OptionSection({
       <div className={`grid ${gridCls} gap-1.5 transition-opacity ${isHidden ? 'opacity-50' : ''}`}>
         {visibleOptions.map((opt) => {
           const active = opt.id === value;
+          const canAddExtra = Boolean(adderCtx && inferKind && opt.id !== 'nenhum' && opt.id !== 'nenhuma');
+          const handleSelect = () => {
+            if (canAddExtra && adderCtx?.multiPartMode && inferKind) {
+              adderCtx.addExtraPart(inferKind, opt.id, opt.label, colorPicker?.value);
+            } else {
+              onChange(opt.id);
+            }
+          };
           return isVisualTileGrid && thumbKind && previewColors ? (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => onChange(opt.id)}
-              aria-label={opt.label}
-              aria-pressed={active}
-              title={opt.label}
-              className={`aspect-square w-full p-1 rounded-md border bg-[#0B0D11] flex items-center justify-center transition-colors cursor-pointer ${
-                active
-                  ? 'border-red-600 ring-1 ring-red-600'
-                  : 'border-[#1F242D] hover:border-[#3A4252]'
-              }`}
-            >
-              <AvatarOptionThumb kind={thumbKind} id={opt.id} colors={previewColors} />
-            </button>
+            <div key={opt.id} className="relative group">
+              <button
+                type="button"
+                onClick={handleSelect}
+                aria-label={opt.label}
+                aria-pressed={active}
+                title={opt.label}
+                className={`aspect-square w-full p-1 rounded-md border bg-[#0B0D11] flex items-center justify-center transition-colors cursor-pointer ${
+                  active
+                    ? 'border-red-600 ring-1 ring-red-600'
+                    : 'border-[#1F242D] hover:border-[#3A4252]'
+                }`}
+              >
+                <AvatarOptionThumb kind={thumbKind} id={opt.id} colors={previewColors} />
+              </button>
+              {canAddExtra && inferKind && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    adderCtx?.addExtraPart(inferKind, opt.id, opt.label, colorPicker?.value);
+                  }}
+                  title={`Adicionar outra peça: ${opt.label}`}
+                  className="opacity-0 group-hover:opacity-100 focus:opacity-100 absolute top-0.5 right-0.5 w-4 h-4 rounded bg-sky-500 hover:bg-sky-400 text-white flex items-center justify-center shadow transition cursor-pointer"
+                >
+                  <Plus className="w-2.5 h-2.5" />
+                </button>
+              )}
+            </div>
           ) : (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => onChange(opt.id)}
-              className={`px-2 py-1.5 rounded-lg border text-[11px] truncate text-center transition-colors ${
-                active
-                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
-                  : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-ink-muted)]'
-              }`}
-              title={opt.label}
-            >
-              <span className="block truncate">{opt.label}</span>
-            </button>
+            <div key={opt.id} className="relative group">
+              <button
+                type="button"
+                onClick={handleSelect}
+                className={`w-full px-2 py-1.5 rounded-lg border text-[11px] truncate text-center transition-colors cursor-pointer ${
+                  active
+                    ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                    : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-ink-muted)]'
+                }`}
+                title={opt.label}
+              >
+                <span className="block truncate">{opt.label}</span>
+              </button>
+              {canAddExtra && inferKind && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    adderCtx?.addExtraPart(inferKind, opt.id, opt.label, colorPicker?.value);
+                  }}
+                  title={`Adicionar outra peça: ${opt.label}`}
+                  className="opacity-0 group-hover:opacity-100 focus:opacity-100 absolute -top-1 -right-1 w-4 h-4 rounded-full bg-sky-500 hover:bg-sky-400 text-white flex items-center justify-center shadow transition cursor-pointer"
+                >
+                  <Plus className="w-2.5 h-2.5" />
+                </button>
+              )}
+            </div>
           );
         })}
       </div>
@@ -3699,7 +3992,14 @@ function HairOrganizedPicker({
   isHidden?: boolean;
   onToggleHidden?: () => void;
 }) {
+  const adderCtx = useContext(ExtraPartAdderContext);
+  const inferKind: CharacterExtraPartKind | null =
+    thumbKind && thumbKind !== 'faceShape' && thumbKind !== 'collar'
+      ? (thumbKind as CharacterExtraPartKind)
+      : null;
+
   const noneOpt = options.find((o) => o.id === 'nenhum');
+
   const isVisualTileGrid = Boolean(thumbKind && previewColors);
   const presentTypes = useMemo(() => {
     const set = new Set<HairTypeCategory>();
@@ -3894,27 +4194,49 @@ function HairOrganizedPicker({
                             ? 'Longo'
                             : '';
                     const fullTitle = lenTag ? `${opt.label} (${lenTag})` : opt.label;
+                    const canAddExtra = Boolean(adderCtx && inferKind && opt.id !== 'nenhum' && opt.id !== 'nenhuma');
+                    const handleHairSelect = () => {
+                      if (canAddExtra && adderCtx?.multiPartMode && inferKind) {
+                        adderCtx.addExtraPart(inferKind, opt.id, opt.label);
+                      } else {
+                        onChange(opt.id);
+                      }
+                    };
                     return isVisualTileGrid && thumbKind && previewColors ? (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => onChange(opt.id)}
-                        aria-label={opt.label}
-                        aria-pressed={active}
-                        title={fullTitle}
-                        className={`aspect-square w-full p-1 rounded-md border bg-[#0B0D11] flex items-center justify-center transition-colors cursor-pointer ${
-                          active
-                            ? 'border-red-600 ring-1 ring-red-600'
-                            : 'border-[#1F242D] hover:border-[#3A4252]'
-                        }`}
-                      >
-                        <AvatarOptionThumb kind={thumbKind} id={opt.id} colors={previewColors} />
-                      </button>
+                      <div key={opt.id} className="relative group">
+                        <button
+                          type="button"
+                          onClick={handleHairSelect}
+                          aria-label={opt.label}
+                          aria-pressed={active}
+                          title={fullTitle}
+                          className={`aspect-square w-full p-1 rounded-md border bg-[#0B0D11] flex items-center justify-center transition-colors cursor-pointer ${
+                            active
+                              ? 'border-red-600 ring-1 ring-red-600'
+                              : 'border-[#1F242D] hover:border-[#3A4252]'
+                          }`}
+                        >
+                          <AvatarOptionThumb kind={thumbKind} id={opt.id} colors={previewColors} />
+                        </button>
+                        {canAddExtra && inferKind && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              adderCtx?.addExtraPart(inferKind, opt.id, opt.label);
+                            }}
+                            title={`Adicionar outra peça: ${opt.label}`}
+                            className="opacity-0 group-hover:opacity-100 focus:opacity-100 absolute top-0.5 right-0.5 w-4 h-4 rounded bg-sky-500 hover:bg-sky-400 text-white flex items-center justify-center shadow transition cursor-pointer"
+                          >
+                            <Plus className="w-2.5 h-2.5" />
+                          </button>
+                        )}
+                      </div>
                     ) : (
                       <button
                         key={opt.id}
                         type="button"
-                        onClick={() => onChange(opt.id)}
+                        onClick={handleHairSelect}
                         className={`px-2 py-1.5 rounded-lg border text-[11px] truncate text-center transition-colors ${
                           active
                             ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'

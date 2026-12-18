@@ -20,7 +20,11 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import type { AccessoryDirectTransform, CharacterAvatarConfig } from '../../../../../../core/types/vault';
+import type {
+  AccessoryDirectTransform,
+  CharacterAvatarConfig,
+  CharacterExtraPart,
+} from '../../../../../../core/types/vault';
 import { computeAvatarAnatomy } from '../../../../../../shared/utils/avatarAnatomy';
 import {
   clampAccessoryTransform,
@@ -45,6 +49,7 @@ import {
 import {
   AvatarSvg,
   type AvatarAccessoryInteractive,
+  type AvatarExtraPartInteractive,
   type AvatarPoseInteractive,
   type AvatarSculptInteractive,
 } from './AvatarSvg';
@@ -95,6 +100,13 @@ export interface AvatarCameraStageProps {
     commitHistory?: boolean
   ) => void;
   onRemoveAccessory?: (id: EditableAccessoryId) => void;
+  selectedExtraPartId?: string | null;
+  onSelectExtraPart?: (id: string | null) => void;
+  onChangeExtraPart?: (
+    id: string,
+    patch: Partial<CharacterExtraPart>,
+    commitHistory?: boolean
+  ) => void;
   onSendToStudio?: (target: 'pixel_anim' | 'vector' | 'video' | 'rig_json') => void;
 }
 
@@ -139,6 +151,9 @@ export function AvatarCameraStage({
   onSelectAccessory,
   onChangeAccessoryTransform,
   onRemoveAccessory,
+  selectedExtraPartId = null,
+  onSelectExtraPart,
+  onChangeExtraPart,
   onSendToStudio,
 }: AvatarCameraStageProps) {
   const [focus, setFocus] = useState<CameraFocusRegion>('corpo');
@@ -164,6 +179,15 @@ export function AvatarCameraStage({
     startLocal: { x: number; y: number };
     orig: Required<AccessoryDirectTransform>;
     lastApplied: Required<AccessoryDirectTransform>;
+    moved: boolean;
+  } | null>(null);
+  const extraDragRef = useRef<{
+    id: string;
+    startSvg: { x: number; y: number };
+    origDx: number;
+    origDy: number;
+    lastDx: number;
+    lastDy: number;
     moved: boolean;
   } | null>(null);
 
@@ -268,6 +292,28 @@ export function AvatarCameraStage({
     [canvasMode, config, onSelectAccessory]
   );
 
+  const handleExtraPartPointerDown = useCallback(
+    (id: string, e: ReactPointerEvent<SVGElement>) => {
+      if (canvasMode !== 'esculpir' || !localSvgRef.current) return;
+      e.stopPropagation();
+      onSelectExtraPart?.(id);
+      const part = (config.extraParts ?? []).find((p) => p.id === id);
+      const startSvg = clientToSvgPoint(localSvgRef.current, e.clientX, e.clientY);
+      if (!part || !startSvg) return;
+      extraDragRef.current = {
+        id,
+        startSvg,
+        origDx: part.dx,
+        origDy: part.dy,
+        lastDx: part.dx,
+        lastDy: part.dy,
+        moved: false,
+      };
+      stageRef.current?.setPointerCapture(e.pointerId);
+    },
+    [canvasMode, config.extraParts, onSelectExtraPart]
+  );
+
   const handlePointerDown = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>) => {
       if (hairDrawConfig?.enabled && e.button === 0 && localSvgRef.current) {
@@ -312,6 +358,19 @@ export function AvatarCameraStage({
             setLiveHairStroke(next);
           }
         }
+        return;
+      }
+
+      if (extraDragRef.current && localSvgRef.current && onChangeExtraPart) {
+        const drag = extraDragRef.current;
+        const pt = clientToSvgPoint(localSvgRef.current, e.clientX, e.clientY);
+        if (!pt) return;
+        const dx = Math.round((drag.origDx + (pt.x - drag.startSvg.x)) * 10) / 10;
+        const dy = Math.round((drag.origDy + (pt.y - drag.startSvg.y)) * 10) / 10;
+        drag.lastDx = dx;
+        drag.lastDy = dy;
+        drag.moved = true;
+        onChangeExtraPart(drag.id, { dx, dy }, false);
         return;
       }
 
@@ -471,11 +530,18 @@ export function AvatarCameraStage({
         y: Math.max(-280, Math.min(280, panDragRef.current.origPan.y + dy)),
       });
     },
-    [config, effH, effW, ikEnabled, onChangeAccessoryTransform, onChangeRigPose, rigPose]
+    [config, effH, effW, ikEnabled, onChangeAccessoryTransform, onChangeExtraPart, onChangeRigPose, rigPose]
   );
 
   const handlePointerUp = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (extraDragRef.current) {
+        const drag = extraDragRef.current;
+        extraDragRef.current = null;
+        if (drag.moved && onChangeExtraPart) {
+          onChangeExtraPart(drag.id, { dx: drag.lastDx, dy: drag.lastDy }, true);
+        }
+      }
       if (accDragRef.current) {
         const drag = accDragRef.current;
         accDragRef.current = null;
@@ -507,7 +573,7 @@ export function AvatarCameraStage({
         // Ignore if not captured
       }
     },
-    [hairDrawConfig, onChangeAccessoryTransform]
+    [hairDrawConfig, onChangeAccessoryTransform, onChangeExtraPart]
   );
 
   useEffect(() => {
@@ -536,6 +602,15 @@ export function AvatarCameraStage({
           enabled: true,
           selectedId: selectedAccessory,
           onAccessoryPointerDown: handleAccessoryPointerDown,
+        }
+      : undefined;
+
+  const extraPartInteractive: AvatarExtraPartInteractive | undefined =
+    canvasMode === 'esculpir' && onChangeExtraPart
+      ? {
+          enabled: true,
+          selectedId: selectedExtraPartId,
+          onExtraPartPointerDown: handleExtraPartPointerDown,
         }
       : undefined;
 
@@ -710,6 +785,7 @@ export function AvatarCameraStage({
           sculptInteractive={effectiveSculpt}
           poseInteractive={poseInteractive}
           accessoryInteractive={accessoryInteractive}
+          extraPartInteractive={extraPartInteractive}
           className="w-full h-full max-w-full max-h-full transition-[viewBox] duration-150"
         />
 
