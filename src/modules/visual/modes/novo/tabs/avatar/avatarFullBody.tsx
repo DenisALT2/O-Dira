@@ -26,18 +26,31 @@ const LONG_SLEEVE_OUTFITS = new Set([
   'sueter', 'moletom', 'jaqueta', 'couro', 'trench', 'cyber', 'kimono', 'samurai',
   'armadura', 'paladino', 'gola_alta', 'listrada_gola', 'camisa_aberta', 'camisa_vitoriana',
   'blazer', 'colegial', 'vestido_gotico', 'mago', 'macacao_utilitario', 'gotico', 'realeza', 'sacerdote',
+  'agbada', 'kaftan_bordado', 'hanfu_fluido', 'hanbok_jeogori', 'kurta_sherwani', 'abaya_fluida',
+  'tunica_keffiyeh', 'blusa_arrastao', 'blusa_bufante_espartilho', 'moletom_cropped', 'tunica_elfica',
 ]);
 const SLEEVELESS_OUTFITS = new Set([
   'sem_camisa', 'regata', 'alca', 'regata_alcinha', 'corset', 'peitoral_tatico', 'nenhum',
 ]);
 const LONG_PANTS = new Set([
   'calca_reta', 'calca_larga', 'jeans_skinny', 'legging', 'calca_cargo', 'calca_alfaiataria', 'jardineira',
+  'calca_cargo_fitas', 'calca_parachute',
 ]);
-const WIDE_PANTS = new Set(['calca_larga', 'calca_cargo', 'calca_alfaiataria', 'calca_reta', 'jardineira']);
-const SKIRTS = new Set(['saia_pregas', 'saia_longa', 'saia_assim']);
-const FULL_DRESS_OUTFITS = new Set(['vestido', 'vestido_gotico', 'vestido_longo', 'mago', 'gotico', 'realeza']);
+const WIDE_PANTS = new Set([
+  'calca_larga', 'calca_cargo', 'calca_alfaiataria', 'calca_reta', 'jardineira',
+  'calca_cargo_fitas', 'calca_parachute',
+]);
+const SKIRTS = new Set([
+  'saia_pregas', 'saia_longa', 'saia_assim',
+  'saia_rodada_afro', 'saia_chima_hanbok', 'saia_folk_camadas', 'saia_xadrez_correntes',
+]);
+const FULL_DRESS_OUTFITS = new Set([
+  'vestido', 'vestido_gotico', 'vestido_longo', 'mago', 'gotico', 'realeza',
+  'abaya_fluida', 'saree_choli', 'kaftan_bordado',
+]);
 const LONG_OUTER_SLEEVES = new Set([
   'sobretudo', 'jaqueta_jeans', 'jaqueta_couro', 'bomber', 'blazer_fraque', 'cardiga', 'moletom_aberto', 'kimono_haori',
+  'jaqueta_tatica_modular', 'casaco_vitoriano', 'jaqueta_varsity', 'casaco_steampunk',
 ]);
 
 function resolveMaterials(c: CharacterAvatarConfig) {
@@ -492,14 +505,51 @@ export function renderArticulatedLeg(ctx: FullBodyRenderCtx, side: 'left' | 'rig
           />
         </g>
       )}
-      {/* Cargo side pocket */}
-      {(bottomId === 'calca_cargo' || bottomId === 'bermuda') && (
+      {/* Cargo side pocket & Techwear straps / Parachute gathers */}
+      {(bottomId === 'calca_cargo' || bottomId === 'bermuda' || bottomId === 'calca_cargo_fitas') && (
+        <g>
+          <path
+            d={`M${f2(s * (a.thighHalf - 1))},${f2(a.thighLen * 0.44)} L${f2(s * (a.thighHalf + 4.5))},${f2(a.thighLen * 0.46)} L${f2(s * (a.kneeHalf + 5.5))},${f2(a.thighLen * 0.7)} Q${f2(s * (a.kneeHalf + 2))},${f2(a.thighLen * 0.74)} ${f2(s * (a.kneeHalf - 2.5))},${f2(a.thighLen * 0.7)} Z`}
+            fill={bottomAccentMat.base}
+            stroke={bottomMat.ink}
+            strokeWidth={sw * 0.82}
+          />
+          {bottomId === 'calca_cargo_fitas' && (
+            <g stroke={bottomAccentMat.highlight} strokeWidth={sw * 0.9} fill="none">
+              <path d={`M${f2(-a.thighHalf - 2)},${f2(a.thighLen * 0.32)} Q0,${f2(a.thighLen * 0.36)} ${f2(a.thighHalf + 2)},${f2(a.thighLen * 0.32)}`} />
+              <path d={`M${f2(s * (a.thighHalf + 1))},${f2(a.thighLen * 0.36)} Q${f2(s * (a.thighHalf + 8))},${f2(a.thighLen * 0.62)} ${f2(s * (a.kneeHalf + 3))},${f2(a.thighLen * 0.84)}`} />
+            </g>
+          )}
+        </g>
+      )}
+      {bottomId === 'calca_parachute' && (
         <path
-          d={`M${f2(s * (a.thighHalf - 1))},${f2(a.thighLen * 0.44)} L${f2(s * (a.thighHalf + 4.5))},${f2(a.thighLen * 0.46)} L${f2(s * (a.kneeHalf + 5.5))},${f2(a.thighLen * 0.7)} Q${f2(s * (a.kneeHalf + 2))},${f2(a.thighLen * 0.74)} ${f2(s * (a.kneeHalf - 2.5))},${f2(a.thighLen * 0.7)} Z`}
-          fill={bottomAccentMat.base}
+          d={`M${f2(-a.kneeHalf - 4)},${f2(a.thighLen * 0.86)} Q0,${f2(a.thighLen * 0.92)} ${f2(a.kneeHalf + 4)},${f2(a.thighLen * 0.86)}`}
+          fill="none"
           stroke={bottomMat.ink}
-          strokeWidth={sw * 0.82}
+          strokeWidth={sw * 0.75}
+          opacity="0.65"
         />
+      )}
+      {/* Articulated Prosthetic Leg overlay (follows thigh + knee + shin!) */}
+      {((side === 'left' && c.prostheticLeftLeg && c.prostheticLeftLeg !== 'nenhuma') ||
+        (side === 'right' && c.prostheticRightLeg && c.prostheticRightLeg !== 'nenhuma')) && (() => {
+        const pStyle = side === 'left' ? c.prostheticLeftLeg : c.prostheticRightLeg;
+        const pCol = pStyle === 'steampunk' ? '#b45309' : pStyle === 'esportiva' ? '#18181b' : (c.prostheticColor || '#94a3b8');
+        const pAcc = pStyle === 'steampunk' ? '#facc15' : pStyle === 'esportiva' ? '#ef4444' : '#38bdf8';
+        return (
+          <g data-export-part="prosthetic_leg" stroke="#1e293b" strokeWidth={sw * 0.85}>
+            <path d={`M${f2(-a.kneeHalf - 1.5)},${f2(a.thighLen * 0.68)} L${f2(a.kneeHalf + 1.5)},${f2(a.thighLen * 0.68)} L${f2(a.kneeHalf)},${f2(a.thighLen + 4)} L${f2(-a.kneeHalf)},${f2(a.thighLen + 4)} Z`} fill={pCol} />
+            <circle cx="0" cy={f2(a.thighLen)} r="5.5" fill={pAcc} />
+          </g>
+        );
+      })()}
+      {/* Leg tattoo */}
+      {legDetId === 'tatuagem_perna' && !isLongPants && (
+        <g fill="none" stroke={legDetMat.ink} strokeWidth="1.15" opacity="0.78" strokeLinecap="round">
+          <path d={`M${f2(s * 2)},30 C${f2(s * 7)},44 ${f2(-s * 4)},58 ${f2(s * 3)},74 C${f2(s * 6)},84 ${f2(-s * 2)},94 ${f2(s * 1)},104`} />
+          <path d={`M${f2(s * 3)},48 Q${f2(s * 9)},46 ${f2(s * 8)},56 M${f2(-s * 1)},68 Q${f2(-s * 7)},66 ${f2(-s * 6)},76`} />
+        </g>
       )}
       {/* Leg belt / thigh harness */}
       {legDetId === 'cinto_coxa' && side === 'left' && (
@@ -618,14 +668,23 @@ export function renderPelvisAndSkirts(ctx: FullBodyRenderCtx) {
         strokeWidth={sw}
       />
 
-      {/* Pants fly & front pockets */}
-      {!isSkirt && !isFullDress && bottomId !== 'nenhum' && (
+      {/* Pants fly & front pockets (hidden for smooth athletic leggings) */}
+      {!isSkirt && !isFullDress && bottomId !== 'nenhum' && bottomId !== 'legging' && (
         <path
           d={`M${cx},${wy + 6} L${cx},${wy + 24} M${f2(cx - W + 2)},${wy + 16} Q${f2(cx - W * 0.52)},${wy + 15} ${f2(cx - W * 0.36)},${wy + 6} M${f2(cx + W - 2)},${wy + 16} Q${f2(cx + W * 0.52)},${wy + 15} ${f2(cx + W * 0.36)},${wy + 6}`}
           fill="none"
           stroke={baseMat.ink}
           strokeWidth={Math.max(1, sw * 0.62)}
           opacity={0.62}
+        />
+      )}
+      {bottomId === 'legging' && !isFullDress && (
+        <path
+          d={`M${f2(cx - W)},${wy + 7} Q${cx},${wy + 10} ${f2(cx + W)},${wy + 7}`}
+          fill="none"
+          stroke={baseMat.ink}
+          strokeWidth={Math.max(0.9, sw * 0.55)}
+          opacity={0.55}
         />
       )}
 
@@ -660,6 +719,66 @@ export function renderPelvisAndSkirts(ctx: FullBodyRenderCtx) {
               stroke={bottomMat.ink}
               strokeWidth={sw}
             />
+          )}
+          {bottomId === 'saia_rodada_afro' && (
+            <g>
+              <path
+                d={`M${f2(cx - W - 1)},${pTop + 2} C${f2(cx - H - 24)},${pBot + 36} ${f2(cx - H - 44)},${f2(a.ankleY - 48)} ${f2(cx - H - 48)},${f2(a.ankleY - 14)} Q${cx},${f2(a.ankleY + 8)} ${f2(cx + H + 48)},${f2(a.ankleY - 14)} C${f2(cx + H + 44)},${f2(a.ankleY - 48)} ${f2(cx + H + 24)},${pBot + 36} ${f2(cx + W + 1)},${pTop + 2} Z`}
+                fill={bottomMat.base}
+                stroke={bottomMat.ink}
+                strokeWidth={sw}
+              />
+              <path
+                d={`M${f2(cx - H - 44)},${f2(a.ankleY - 30)} Q${cx},${f2(a.ankleY - 10)} ${f2(cx + H + 44)},${f2(a.ankleY - 30)}`}
+                fill="none"
+                stroke={bottomAccentMat.highlight}
+                strokeWidth={sw * 2.2}
+              />
+              <path
+                d={`M${f2(cx - H - 46)},${f2(a.ankleY - 18)} Q${cx},${f2(a.ankleY + 2)} ${f2(cx + H + 46)},${f2(a.ankleY - 18)}`}
+                fill="none"
+                stroke={bottomAccentMat.base}
+                strokeWidth={sw * 1.1}
+                strokeDasharray="6 4"
+              />
+            </g>
+          )}
+          {bottomId === 'saia_chima_hanbok' && (
+            <g>
+              <path
+                d={`M${f2(cx - W - 2)},${pTop - 16} C${f2(cx - H - 22)},${pBot + 16} ${f2(cx - H - 40)},${f2(a.ankleY - 36)} ${f2(cx - H - 42)},${f2(a.ankleY - 4)} Q${cx},${f2(a.ankleY + 12)} ${f2(cx + H + 42)},${f2(a.ankleY - 4)} C${f2(cx + H + 40)},${f2(a.ankleY - 36)} ${f2(cx + H + 22)},${pBot + 16} ${f2(cx + W + 2)},${pTop - 16} Z`}
+                fill={bottomMat.base}
+                stroke={bottomMat.ink}
+                strokeWidth={sw}
+              />
+              {[-0.45, 0, 0.45].map((t) => (
+                <path key={t} d={`M${f2(cx + t * W)},${pTop - 10} Q${f2(cx + t * (H + 26))},${f2(a.kneeY)} ${f2(cx + t * (H + 34))},${f2(a.ankleY - 4)}`} fill="none" stroke={bottomMat.shade} strokeWidth={sw * 0.75} opacity="0.55" />
+              ))}
+            </g>
+          )}
+          {bottomId === 'saia_folk_camadas' && (
+            <g>
+              <path
+                d={`M${f2(cx - W - 1)},${pTop + 2} C${f2(cx - H - 18)},${pBot + 24} ${f2(cx - H - 36)},${f2(a.kneeY + 34)} ${f2(cx - H - 40)},${f2(a.ankleY - 22)} Q${cx},${f2(a.ankleY - 4)} ${f2(cx + H + 40)},${f2(a.ankleY - 22)} C${f2(cx + H + 36)},${f2(a.kneeY + 34)} ${f2(cx + H + 18)},${pBot + 24} ${f2(cx + W + 1)},${pTop + 2} Z`}
+                fill={bottomMat.base}
+                stroke={bottomMat.ink}
+                strokeWidth={sw}
+              />
+              <path d={`M${f2(cx - H - 24)},${f2(a.kneeY)} Q${cx},${f2(a.kneeY + 14)} ${f2(cx + H + 24)},${f2(a.kneeY)}`} fill="none" stroke={bottomAccentMat.base} strokeWidth={sw * 1.6} />
+              <path d={`M${f2(cx - H - 36)},${f2(a.ankleY - 38)} Q${cx},${f2(a.ankleY - 22)} ${f2(cx + H + 36)},${f2(a.ankleY - 38)}`} fill="none" stroke={bottomAccentMat.highlight} strokeWidth={sw * 1.8} />
+            </g>
+          )}
+          {bottomId === 'saia_xadrez_correntes' && (
+            <g>
+              <path
+                d={`M${f2(cx - W - 1)},${pTop + 2} C${f2(cx - H - 8)},${pTop + 30} ${f2(cx - H - 15)},${pBot + 28} ${f2(cx - H - 20)},${pBot + 54} Q${cx},${pBot + 64} ${f2(cx + H + 20)},${pBot + 54} C${f2(cx + H + 15)},${pBot + 28} ${f2(cx + H + 8)},${pTop + 30} ${f2(cx + W + 1)},${pTop + 2} Z`}
+                fill={bottomMat.base}
+                stroke={bottomMat.ink}
+                strokeWidth={sw}
+              />
+              <path d={`M${f2(cx - H - 10)},${pBot + 16} Q${cx},${pBot + 24} ${f2(cx + H + 10)},${pBot + 16} M${f2(cx - H - 16)},${pBot + 38} Q${cx},${pBot + 46} ${f2(cx + H + 16)},${pBot + 38}`} fill="none" stroke={bottomAccentMat.base} strokeWidth={sw * 0.9} opacity="0.75" />
+              <path d={`M${f2(cx - W + 4)},${pTop + 10} Q${f2(cx - H * 0.4)},${pBot + 14} ${f2(cx - H - 8)},${pBot + 24}`} fill="none" stroke="#cbd5e1" strokeWidth={sw * 1.0} strokeDasharray="2.5 2" />
+            </g>
           )}
         </g>
       )}
@@ -761,7 +880,7 @@ export function renderArticulatedArm(ctx: FullBodyRenderCtx, side: 'left' | 'rig
   const isOversizedSleeve = outfitId === 'camiseta_oversized' || outfitId === 'sueter' || outerId === 'kimono_haori';
 
   const gloveId = c.gloves || 'nenhuma';
-  const hasGlove = gloveId !== 'nenhum' && gloveId !== 'nenhuma';
+  const hasGlove = gloveId === 'curtas' || gloveId === 'longas' || gloveId === 'sem_dedos';
   const hasLongGlove = gloveId === 'longas';
   const isFingerless = gloveId === 'sem_dedos';
 
@@ -769,14 +888,18 @@ export function renderArticulatedArm(ctx: FullBodyRenderCtx, side: 'left' | 'rig
   const foreMat = hasOuterSleeves ? outerMat : isLongSleeve ? outfitMat : hasLongGlove ? gloveMat : null;
   const sleeveInflate = upperMat ? (isOversizedSleeve ? 2.8 : 1.4) : 0;
   const foreInflate = foreMat ? (isOversizedSleeve ? 3.2 : hasLongGlove ? 0.6 : 1.4) : 0;
-  const cuffFlare = outerId === 'kimono_haori' || outfitId === 'kimono' ? 5.5 : 0;
+  const cuffFlare = outerId === 'kimono_haori' || outfitId === 'kimono' || outfitId === 'hanfu_fluido' || outfitId === 'agbada' || outfitId === 'abaya_fluida' ? 6.5 : 0;
+  const armProsthetic = side === 'left' ? c.prostheticLeftArm : c.prostheticRightArm;
+  const hasArmProsthetic = Boolean(armProsthetic && armProsthetic !== 'nenhuma');
+  const prosthFill = armProsthetic === 'steampunk' ? '#b45309' : armProsthetic === 'esportiva' ? '#18181b' : (c.prostheticColor || '#94a3b8');
+  const prosthAcc = armProsthetic === 'steampunk' ? '#facc15' : armProsthetic === 'esportiva' ? '#ef4444' : '#38bdf8';
 
   const upperFill = upperMat ? upperMat.base : skin.base;
   const upperInk = upperMat ? upperMat.ink : skin.ink;
-  const foreFill = foreMat ? foreMat.base : skin.base;
-  const foreInk = foreMat ? foreMat.ink : skin.ink;
-  const handFill = hasGlove && !isFingerless ? gloveMat.base : skin.base;
-  const handInk = hasGlove && !isFingerless ? gloveMat.ink : skin.ink;
+  const foreFill = hasArmProsthetic ? prosthFill : foreMat ? foreMat.base : skin.base;
+  const foreInk = hasArmProsthetic ? '#1e293b' : foreMat ? foreMat.ink : skin.ink;
+  const handFill = hasArmProsthetic ? prosthFill : hasGlove && !isFingerless ? gloveMat.base : skin.base;
+  const handInk = hasArmProsthetic ? '#1e293b' : hasGlove && !isFingerless ? gloveMat.ink : skin.ink;
   const seamlessWrist = !hasGlove && !foreMat;
   const handPaths = getHandPaths(gesture);
 
@@ -844,6 +967,31 @@ export function renderArticulatedArm(ctx: FullBodyRenderCtx, side: 'left' | 'rig
           />
         )}
         <path d={localForearmStrokePath(a, foreInflate, cuffFlare)} fill="none" stroke={foreInk} strokeWidth={sw} />
+        {hasArmProsthetic && (
+          <g stroke="#1e293b" strokeWidth={sw * 0.75}>
+            <circle cx="0" cy="0" r="4.8" fill={prosthAcc} />
+            <line x1={f2(-a.forearmHalf)} y1={f2(a.forearmLen * 0.35)} x2={f2(a.forearmHalf)} y2={f2(a.forearmLen * 0.35)} />
+            <line x1={f2(-a.wristHalf)} y1={f2(a.forearmLen * 0.72)} x2={f2(a.wristHalf)} y2={f2(a.forearmLen * 0.72)} />
+            <circle cx="0" cy={f2(a.forearmLen * 0.52)} r="2.2" fill={prosthAcc} />
+          </g>
+        )}
+        {!foreMat && !hasArmProsthetic && c.faceMark === 'vitiligo_corpo' && (
+          <g fill="#f8e7d6" opacity="0.62" stroke="none">
+            <ellipse cx={side === 'left' ? -1.5 : 1.5} cy={f2(a.forearmLen * 0.42)} rx="4.2" ry="9" />
+            <ellipse cx={side === 'left' ? 1.2 : -1.2} cy={f2(a.forearmLen * 0.78)} rx="3.4" ry="6" />
+          </g>
+        )}
+        {!foreMat && !hasArmProsthetic && c.faceMark === 'henna_mehndi' && (
+          <g fill="none" stroke={c.faceMarkColor || '#7c2d12'} strokeWidth="0.95" opacity="0.72" strokeLinecap="round">
+            <path d={`M0,${f2(a.forearmLen * 0.56)} Q-4,${f2(a.forearmLen * 0.68)} 0,${f2(a.forearmLen * 0.8)} Q4,${f2(a.forearmLen * 0.68)} 0,${f2(a.forearmLen * 0.56)} Z`} />
+            <path d={`M-3.5,${f2(a.forearmLen * 0.86)} L0,${f2(a.forearmLen * 0.96)} L3.5,${f2(a.forearmLen * 0.86)}`} />
+          </g>
+        )}
+        {!foreMat && !hasArmProsthetic && c.faceMark === 'grafismo_indigena' && (
+          <g fill="none" stroke={c.faceMarkColor || '#991b1b'} strokeWidth="1.25" opacity="0.82" strokeLinecap="round">
+            <path d={`M${f2(-a.forearmHalf + 1)},${f2(a.forearmLen * 0.34)} L${f2(a.forearmHalf - 1)},${f2(a.forearmLen * 0.34)} M${f2(-a.forearmHalf + 1)},${f2(a.forearmLen * 0.44)} L0,${f2(a.forearmLen * 0.52)} L${f2(a.forearmHalf - 1)},${f2(a.forearmLen * 0.44)}`} />
+          </g>
+        )}
         {/* Smooth outer elbow contour arc when bending elbow > 32° so >100° bends never leave a stroke gap */}
         {Math.abs(lowerDeg) > 32 && (
           <path
@@ -917,15 +1065,24 @@ export function renderTorsoOuterwearAndHarness(ctx: FullBodyRenderCtx) {
   const cx = a.cx;
   const { outerMat, outerAcc, beltMat, bottomMat } = resolveMaterials(c);
   const outerId = c.outerwear || 'nenhum';
-  const longCoat = outerId === 'sobretudo' || outerId === 'capa_longa' || outerId === 'cardiga';
+  const longCoat =
+    outerId === 'sobretudo' ||
+    outerId === 'capa_longa' ||
+    outerId === 'cardiga' ||
+    outerId === 'casaco_vitoriano' ||
+    outerId === 'casaco_steampunk';
   const isOpenFront =
     outerId === 'sobretudo' ||
     outerId === 'cardiga' ||
     outerId === 'colete' ||
+    outerId === 'colete_patches' ||
     outerId === 'blazer_fraque' ||
     outerId === 'jaqueta_jeans' ||
     outerId === 'moletom_aberto' ||
-    outerId === 'kimono_haori';
+    outerId === 'kimono_haori' ||
+    outerId === 'jaqueta_tatica_modular' ||
+    outerId === 'casaco_vitoriano' ||
+    outerId === 'casaco_steampunk';
 
   return (
     <g strokeLinecap="round" strokeLinejoin="round">
@@ -993,6 +1150,19 @@ export function renderTorsoOuterwearAndHarness(ctx: FullBodyRenderCtx) {
                       <polygon points={`${cx + a.neckHalfW + 2},${a.neckBaseY + 2} ${cx + 26},${a.chestY - 2} ${cx + 11},${a.chestY + 12}`} />
                     </g>
                   )}
+                  {outerId === 'jaqueta_jeans' && (
+                    <g stroke={outerMat.ink} strokeWidth={sw * 0.72}>
+                      <rect x={cx - 27} y={a.chestY + 12} width="11" height="11" rx="1.5" fill={outerMat.shade} />
+                      <rect x={cx + 16} y={a.chestY + 12} width="11" height="11" rx="1.5" fill={outerMat.shade} />
+                      <circle cx={cx - 14} cy={a.chestY + 28} r="1.6" fill="#eab308" stroke="none" />
+                      <circle cx={cx - 14} cy={a.waistY - 12} r="1.6" fill="#eab308" stroke="none" />
+                      <circle cx={cx + 14} cy={a.chestY + 28} r="1.6" fill="#eab308" stroke="none" />
+                      <circle cx={cx + 14} cy={a.waistY - 12} r="1.6" fill="#eab308" stroke="none" />
+                    </g>
+                  )}
+                  {outerId === 'blazer_fraque' && (
+                    <polygon points={`${cx + 16},${a.chestY + 14} ${cx + 24},${a.chestY + 14} ${cx + 21},${a.chestY + 10}`} fill="#ffffff" stroke={outerMat.ink} strokeWidth={sw * 0.6} />
+                  )}
                 </g>
               )}
               {/* Biker leather jacket asymmetric zipper & lapels */}
@@ -1011,6 +1181,65 @@ export function renderTorsoOuterwearAndHarness(ctx: FullBodyRenderCtx) {
                   stroke={outerMat.ink}
                   strokeWidth={sw * 0.9}
                 />
+              )}
+              {/* Techwear / Cyberpunk modular jacket */}
+              {outerId === 'jaqueta_tatica_modular' && (
+                <g stroke={outerMat.ink} strokeWidth={sw * 0.8}>
+                  <path d={`M${f2(cx - a.neckHalfW - 5)},${a.neckBaseY - 12} L${f2(cx + a.neckHalfW + 5)},${a.neckBaseY - 12} L${f2(cx + a.neckHalfW + 8)},${a.neckBaseY + 6} L${f2(cx - a.neckHalfW - 8)},${a.neckBaseY + 6} Z`} fill={outerMat.deep} />
+                  <rect x={cx - 28} y={a.chestY + 10} width="12" height="16" rx="2" fill={outerAcc.base} />
+                  <rect x={cx + 16} y={a.chestY + 10} width="12" height="16" rx="2" fill={outerAcc.base} />
+                  <path d={`M${cx - 24},${a.waistY - 4} L${cx + 24},${a.waistY - 4}`} stroke={outerAcc.highlight} strokeWidth={sw * 1.15} />
+                </g>
+              )}
+              {/* Punk vest with patches & chains */}
+              {outerId === 'colete_patches' && (
+                <g stroke={outerMat.ink} strokeWidth={sw * 0.75}>
+                  <rect x={cx - 26} y={a.chestY + 12} width="11" height="9" rx="1" fill={outerAcc.base} />
+                  <polygon points={`${cx + 18},${a.chestY + 12} ${cx + 27},${a.chestY + 16} ${cx + 23},${a.chestY + 25} ${cx + 15},${a.chestY + 22}`} fill={outerAcc.highlight} />
+                  <path d={`M${cx - 22},${a.waistY - 10} Q${cx - 12},${a.waistY + 4} ${cx - 4},${a.waistY - 8}`} fill="none" stroke="#cbd5e1" strokeWidth={sw * 0.95} strokeDasharray="2.5 2" />
+                </g>
+              )}
+              {/* Structured Victorian long coat */}
+              {outerId === 'casaco_vitoriano' && (
+                <g stroke={outerMat.ink} strokeWidth={sw * 0.85}>
+                  <path d={`M${f2(cx - a.neckHalfW - 8)},${a.neckBaseY - 14} L${f2(cx - 12)},${a.chestY + 10} L${f2(cx - 26)},${a.chestY - 2} Z M${f2(cx + a.neckHalfW + 8)},${a.neckBaseY - 14} L${f2(cx + 12)},${a.chestY + 10} L${f2(cx + 26)},${a.chestY - 2} Z`} fill={outerMat.deep} />
+                  {[0, 14, 28].map((dy, i) => (
+                    <g key={i} fill={outerAcc.highlight}>
+                      <circle cx={cx - 16} cy={a.chestY + 16 + dy} r="2" />
+                      <circle cx={cx + 16} cy={a.chestY + 16 + dy} r="2" />
+                    </g>
+                  ))}
+                </g>
+              )}
+              {/* Streetwear Varsity Jacket */}
+              {outerId === 'jaqueta_varsity' && (
+                <g stroke={outerMat.ink} strokeWidth={sw * 0.85}>
+                  <path d={`M${f2(cx - a.hipHalfW - 4)},${a.hipJointY - 8} Q${cx},${a.hipJointY - 2} ${f2(cx + a.hipHalfW + 4)},${a.hipJointY - 8} L${f2(cx + a.hipHalfW + 5)},${a.hipJointY} Q${cx},${a.hipJointY + 6} ${f2(cx - a.hipHalfW - 5)},${a.hipJointY} Z`} fill={outerAcc.base} />
+                  <line x1={cx} y1={a.neckBaseY + 6} x2={cx} y2={a.hipJointY - 2} stroke={outerAcc.highlight} strokeWidth={sw * 0.9} strokeDasharray="4 5" />
+                  <circle cx={cx + 16} cy={a.chestY + 14} r="6.5" fill={outerAcc.highlight} />
+                </g>
+              )}
+              {/* Steampunk double-breasted coat */}
+              {outerId === 'casaco_steampunk' && (
+                <g stroke={outerMat.ink} strokeWidth={sw * 0.8}>
+                  <path d={`M${f2(cx - a.waistHalfW - 6)},${a.waistY - 4} L${f2(cx + a.waistHalfW + 6)},${a.waistY - 4} L${f2(cx + a.waistHalfW + 6)},${a.waistY + 6} L${f2(cx - a.waistHalfW - 6)},${a.waistY + 6} Z`} fill="#78350f" />
+                  <rect x={cx - 5} y={a.waistY - 5} width="10" height="12" rx="2" fill="#eab308" />
+                  {[0, 14, 28].map((dy, i) => (
+                    <g key={i} fill="#facc15">
+                      <circle cx={cx - 14} cy={a.chestY + 8 + dy} r="2.2" />
+                      <circle cx={cx + 14} cy={a.chestY + 8 + dy} r="2.2" />
+                    </g>
+                  ))}
+                </g>
+              )}
+              {/* Leather RPG armor with articulated pauldrons */}
+              {outerId === 'armadura_couro_ombreiras' && (
+                <g stroke={outerMat.ink} strokeWidth={sw * 0.9}>
+                  <path d={`M${f2(cx - a.shoulderHalfW - 10)},${a.shoulderY + 12} C${f2(cx - a.shoulderHalfW - 8)},${a.shoulderY - 12} ${f2(cx - a.neckHalfW - 2)},${a.shoulderY - 10} ${f2(cx - a.neckHalfW + 2)},${a.shoulderY + 6} Z`} fill={outerAcc.base} />
+                  <path d={`M${f2(cx + a.shoulderHalfW + 10)},${a.shoulderY + 12} C${f2(cx + a.shoulderHalfW + 8)},${a.shoulderY - 12} ${f2(cx + a.neckHalfW + 2)},${a.shoulderY - 10} ${f2(cx + a.neckHalfW - 2)},${a.shoulderY + 6} Z`} fill={outerAcc.base} />
+                  <path d={`M${f2(cx - a.chestHalfW)},${a.chestY} L${f2(cx + a.chestHalfW)},${a.chestY} L${f2(cx + a.waistHalfW)},${a.waistY + 6} L${f2(cx - a.waistHalfW)},${a.waistY + 6} Z`} fill={outerMat.shade} />
+                  <path d={`M${f2(cx - a.chestHalfW + 6)},${a.chestY + 10} L${f2(cx + a.chestHalfW - 6)},${a.chestY + 10} M${f2(cx - a.waistHalfW + 4)},${a.waistY - 4} L${f2(cx + a.waistHalfW - 4)},${a.waistY - 4}`} stroke={outerAcc.highlight} strokeWidth={sw * 0.9} />
+                </g>
               )}
               <path
                 d={`M${f2(cx - a.waistHalfW - 3)},${f2(a.waistY - 6)} Q${cx},${f2(a.waistY - 6 + 5 * shadowScale)} ${f2(cx + a.waistHalfW + 3)},${f2(a.waistY - 6)}`}

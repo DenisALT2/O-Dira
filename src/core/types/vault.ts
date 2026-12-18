@@ -1672,6 +1672,26 @@ export interface CharacterAvatarConfig {
   customHairStrands?: CustomHairStrand[];
   /** Extra modular mix-and-match hair attachments (up to 3) */
   customHairExtras?: CustomHairExtra[];
+  /** Auto or manual hair hiding under full-coverage veils, turbans, hoods */
+  hideHairUnderHeadgear?: 'auto' | 'mostrar' | 'esconder';
+  /** Articulated prosthetic limbs (follow FK/IK bones) */
+  prostheticLeftArm?: 'nenhuma' | 'mecanica' | 'esportiva' | 'steampunk';
+  prostheticRightArm?: 'nenhuma' | 'mecanica' | 'esportiva' | 'steampunk';
+  prostheticLeftLeg?: 'nenhuma' | 'mecanica' | 'esportiva' | 'steampunk';
+  prostheticRightLeg?: 'nenhuma' | 'mecanica' | 'esportiva' | 'steampunk';
+  prostheticColor?: string;
+  /** Per-accessory direct canvas transforms in parent-bone local coordinates */
+  accessoryTransforms?: Record<string, AccessoryDirectTransform>;
+}
+
+export interface AccessoryDirectTransform {
+  dx?: number;
+  dy?: number;
+  sx?: number;
+  sy?: number;
+  rot?: number;
+  flipX?: boolean;
+  layerOrder?: 'front' | 'back';
 }
 
 export interface CustomHairStrand {

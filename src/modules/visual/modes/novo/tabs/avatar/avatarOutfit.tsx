@@ -146,6 +146,13 @@ export function renderNeckBone(ctx: OutfitRenderCtx) {
         strokeWidth={sw}
       />
       {c.faceDetail === 'pinta_pescoco' && <circle cx={f2(nR - 3)} cy={a.neckBaseY - 6} r="1.4" fill={skin.ink} opacity="0.85" />}
+      {c.faceDetail === 'tatuagem_pescoco' && (
+        <g fill="none" stroke={c.faceDetailColor || '#1e1b24'} strokeWidth="1.05" opacity="0.78" strokeLinecap="round">
+          <path d={`M${f2(nR - 2)},${a.neckTopY + 12} C${f2(nR - 7)},${a.neckTopY + 18} ${f2(nR - 5)},${a.neckBaseY - 8} ${f2(nR - 9)},${a.neckBaseY - 3}`} />
+          <path d={`M${f2(nR - 6)},${a.neckTopY + 17} Q${f2(nR - 10)},${a.neckTopY + 15} ${f2(nR - 11)},${a.neckTopY + 20}`} />
+          <circle cx={f2(nR - 5)} cy={a.neckTopY + 14} r="1.1" fill={c.faceDetailColor || '#1e1b24'} stroke="none" />
+        </g>
+      )}
     </g>
   );
 }
@@ -196,7 +203,6 @@ export function renderBackAccessory(ctx: OutfitRenderCtx) {
         </g>
       );
     case 'asas_anjo':
-    case 'asas_corvo':
       return (
         <g stroke={mat.ink} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
           {[-1, 1].map((s) => (
@@ -209,14 +215,78 @@ export function renderBackAccessory(ctx: OutfitRenderCtx) {
           ))}
         </g>
       );
+    case 'asas_corvo':
+      return (
+        <g stroke={mat.ink} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
+          {[-1, 1].map((s) => (
+            <g key={s} transform={s < 0 ? '' : 'translate(320,0) scale(-1,1)'}>
+              <path
+                d="M134,176 C84,138 36,78 44,46 L72,64 L54,84 L88,96 L56,118 L92,130 L64,154 L104,164 L82,188 L128,198 Z"
+                fill={mat.deep}
+              />
+              <path d="M128,176 L62,74 M124,184 L68,120" fill="none" stroke={mat.shade} strokeWidth={sw * 0.65} />
+            </g>
+          ))}
+        </g>
+      );
     case 'asas_demo':
-    case 'asas_dragao':
       return (
         <g stroke={mat.ink} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
           {[-1, 1].map((s) => (
             <g key={s} transform={s < 0 ? '' : 'translate(320,0) scale(-1,1)'}>
               <path d="M134,182 L54,66 L40,104 Q66,114 62,140 Q86,140 88,166 Q110,164 128,194 Z" fill={mat.deep} />
               <path d="M132,180 L58,78 L104,144" fill="none" stroke={mat.highlight} strokeWidth="2.2" />
+            </g>
+          ))}
+        </g>
+      );
+    case 'asas_dragao':
+      return (
+        <g stroke={mat.ink} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
+          {[-1, 1].map((s) => (
+            <g key={s} transform={s < 0 ? '' : 'translate(320,0) scale(-1,1)'}>
+              <path d="M134,180 L76,94 L32,64 L44,122 Q68,128 66,156 Q90,152 94,182 Q114,176 130,204 Z" fill={mat.shade} />
+              <path d="M132,178 L76,94 L36,68 M76,94 L66,154 M76,94 L94,178" fill="none" stroke={mat.ink} strokeWidth={sw * 0.9} />
+              <path d="M74,92 L66,76 L82,84 Z" fill={mat.highlight} />
+            </g>
+          ))}
+        </g>
+      );
+    case 'cauda_gato':
+      return (
+        <path
+          d="M178,308 C222,318 258,290 250,248 C246,226 266,214 274,228 C280,244 264,264 268,292 C272,324 230,342 178,324 Z"
+          fill={mat.base}
+          stroke={mat.ink}
+          strokeWidth={sw}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      );
+    case 'cauda_raposa':
+      return (
+        <g stroke={mat.ink} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M180,312 C230,324 278,288 272,228 C268,200 246,192 232,216 C220,238 234,274 180,298 Z" fill={mat.base} />
+          <path d="M244,204 C256,196 270,206 272,226 C260,224 250,218 244,204 Z" fill="#f8fafc" stroke="none" />
+        </g>
+      );
+    case 'cauda_demo':
+      return (
+        <g stroke={mat.ink} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M178,312 C226,330 264,302 256,256 C252,238 264,226 274,224" fill="none" stroke={mat.ink} strokeWidth={sw * 2.2} />
+          <path d="M178,312 C226,330 264,302 256,256 C252,238 264,226 274,224" fill="none" stroke={mat.deep} strokeWidth={sw * 1.15} />
+          <polygon points="274,224 268,210 292,220 272,236" fill={mat.base} />
+        </g>
+      );
+    case 'galhos':
+      return (
+        <g fill="none" stroke={mat.ink} strokeWidth={sw * 1.2} strokeLinecap="round" strokeLinejoin="round">
+          {[-1, 1].map((s) => (
+            <g key={s} transform={s < 0 ? '' : 'translate(320,0) scale(-1,1)'}>
+              <path d="M136,162 C104,132 76,94 64,46 M96,116 L62,102 M80,84 L106,66 M72,68 L48,54" stroke={mat.shade} strokeWidth={sw * 1.6} />
+              <circle cx="64" cy="46" r="4" fill={mat.highlight} stroke={mat.ink} strokeWidth="1" />
+              <circle cx="62" cy="102" r="3.5" fill={mat.highlight} stroke={mat.ink} strokeWidth="1" />
+              <circle cx="106" cy="66" r="3.5" fill={mat.highlight} stroke={mat.ink} strokeWidth="1" />
             </g>
           ))}
         </g>
@@ -361,16 +431,161 @@ export function renderNeckAccessoriesOnly(ctx: OutfitRenderCtx) {
           <circle cx={cx} cy={nY + 8} r="2.8" fill={neckColMat.shade} strokeWidth={detailSw} />
         </g>
       )}
-      {(c.necklace === 'choker' || c.necklace === 'choker_laco' || c.necklace === 'gargantilha_renda') && (
+      {c.necklace === 'choker' && (
         <g>
           <path d={`M${f2(nL - 1)},${nY - 8} Q${cx},${nY - 3} ${f2(nR + 1)},${nY - 8} L${f2(nR + 2)},${nY - 1} Q${cx},${nY + 4} ${f2(nL - 2)},${nY - 1} Z`} fill="#1E1410" strokeWidth={detailSw} />
-          <circle cx={cx} cy={nY - 3} r="2.5" fill={neckColMat.highlight} strokeWidth={detailSw * 0.8} />
+          <circle cx={cx} cy={nY - 3} r="2.6" fill={neckColMat.highlight} strokeWidth={detailSw * 0.8} />
         </g>
       )}
-      {c.necklace !== 'gravata' && c.necklace !== 'laco_borboleta' && c.necklace !== 'choker' && c.necklace !== 'choker_laco' && c.necklace !== 'gargantilha_renda' && (
+      {c.necklace === 'choker_laco' && (
+        <g>
+          <path d={`M${f2(nL - 1)},${nY - 7} Q${cx},${nY - 2} ${f2(nR + 1)},${nY - 7} L${f2(nR + 1.5)},${nY - 2} Q${cx},${nY + 3} ${f2(nL - 1.5)},${nY - 2} Z`} fill={neckColMat.base} strokeWidth={detailSw} />
+          <polygon points={`${cx - 9},${nY - 4} ${cx - 1},${nY} ${cx - 9},${nY + 5}`} fill={neckColMat.highlight} strokeWidth={detailSw * 0.85} />
+          <polygon points={`${cx + 9},${nY - 4} ${cx + 1},${nY} ${cx + 9},${nY + 5}`} fill={neckColMat.highlight} strokeWidth={detailSw * 0.85} />
+          <circle cx={cx} cy={nY} r="2.2" fill={neckColMat.shade} strokeWidth={detailSw * 0.8} />
+        </g>
+      )}
+      {c.necklace === 'gargantilha_renda' && (
+        <g>
+          <path d={`M${f2(nL - 1.5)},${nY - 9} Q${cx},${nY - 4} ${f2(nR + 1.5)},${nY - 9} L${f2(nR + 2)},${nY} Q${cx},${nY + 5} ${f2(nL - 2)},${nY} Z`} fill={neckColMat.deep} strokeWidth={detailSw} />
+          <path d={`M${f2(nL - 1)},${nY} Q${cx - 6},${nY + 6} ${cx},${nY + 3} Q${cx + 6},${nY + 6} ${f2(nR + 1)},${nY}`} fill="none" stroke={neckColMat.highlight} strokeWidth={detailSw * 0.9} />
+        </g>
+      )}
+      {c.necklace === 'lenco_pescoco' && (
+        <g>
+          <path d={`M${f2(nL - 4)},${nY - 4} Q${cx},${nY + 8} ${f2(nR + 4)},${nY - 4} L${f2(nR + 6)},${nY + 8} Q${cx},${nY + 18} ${f2(nL - 6)},${nY + 8} Z`} fill={neckColMat.base} strokeWidth={detailSw} />
+          <path d={`M${cx - 3},${nY + 11} L${cx - 10},${nY + 30} L${cx + 1},${nY + 26} L${cx + 4},${nY + 11} Z`} fill={neckColMat.shade} strokeWidth={detailSw} />
+        </g>
+      )}
+      {c.necklace === 'xale_fino' && (
+        <path d={`M${f2(nL - 8)},${nY + 2} Q${cx},${nY + 10} ${f2(nR + 8)},${nY + 2} L${cx},${nY + 34} Z`} fill={neckColMat.base} strokeWidth={detailSw} />
+      )}
+      {c.necklace === 'perolas' && (
+        <g fill="#f8fafc" strokeWidth={detailSw * 0.65}>
+          {[-12, -8.5, -4.5, 0, 4.5, 8.5, 12].map((ox, i) => (
+            <circle key={i} cx={cx + ox} cy={nY + 4 + (1 - Math.abs(ox) / 14) * 10} r="2.3" />
+          ))}
+        </g>
+      )}
+      {c.necklace === 'gola_marinheiro' && (
+        <g>
+          <path d={`M${f2(nL - 14)},${nY + 1} L${cx},${nY + 22} L${f2(nR + 14)},${nY + 1} L${f2(nR + 18)},${nY + 14} L${cx},${nY + 28} L${f2(nL - 18)},${nY + 14} Z`} fill={neckColMat.base} strokeWidth={detailSw} />
+          <path d={`M${f2(nL - 12)},${nY + 8} L${cx},${nY + 24} L${f2(nR + 12)},${nY + 8}`} fill="none" stroke="#ffffff" strokeWidth="1.2" />
+        </g>
+      )}
+      {c.necklace === 'corrente_elos' && (
+        <g fill="none" stroke={neckColMat.deep} strokeWidth={detailSw * 1.45} strokeDasharray="3.2 2.2">
+          <path d={`M${f2(nL - 1)},${nY + 1} Q${cx},${nY + 21} ${f2(nR + 1)},${nY + 1}`} />
+        </g>
+      )}
+      {c.necklace === 'cordao_fino' && (
+        <path d={`M${f2(nL)},${nY + 2} Q${cx},${nY + 20} ${f2(nR)},${nY + 2}`} fill="none" stroke={neckColMat.base} strokeWidth={detailSw * 0.9} />
+      )}
+      {c.necklace === 'corrente_dupla' && (
+        <g fill="none" stroke={neckColMat.base} strokeWidth={detailSw * 0.95}>
+          <path d={`M${f2(nL)},${nY + 1} Q${cx},${nY + 15} ${f2(nR)},${nY + 1}`} />
+          <path d={`M${f2(nL - 1)},${nY + 3} Q${cx},${nY + 26} ${f2(nR + 1)},${nY + 3}`} />
+        </g>
+      )}
+      {c.necklace === 'pingente_coracao' && (
+        <g>
+          <path d={`M${f2(nL)},${nY + 2} Q${cx},${nY + 18} ${f2(nR)},${nY + 2}`} fill="none" stroke={neckColMat.ink} strokeWidth={detailSw * 0.85} />
+          <path d={`M${cx},${nY + 22} C${cx - 5},${nY + 17} ${cx - 5},${nY + 12} ${cx},${nY + 15} C${cx + 5},${nY + 12} ${cx + 5},${nY + 17} ${cx},${nY + 22} Z`} fill={neckColMat.base} strokeWidth={detailSw * 0.8} />
+        </g>
+      )}
+      {c.necklace === 'camafeu' && (
+        <g>
+          <path d={`M${f2(nL - 1)},${nY - 2} Q${cx},${nY + 10} ${f2(nR + 1)},${nY - 2}`} fill="none" stroke={neckColMat.ink} strokeWidth={detailSw} />
+          <ellipse cx={cx} cy={nY + 12} rx="4.5" ry="6" fill={neckColMat.base} strokeWidth={detailSw * 0.85} />
+          <ellipse cx={cx} cy={nY + 12} rx="2.4" ry="3.5" fill={neckColMat.highlight} stroke="none" />
+        </g>
+      )}
+      {c.necklace === 'laco_fita' && (
+        <g>
+          <path d={`M${f2(nL - 1)},${nY} Q${cx},${nY + 8} ${f2(nR + 1)},${nY}`} fill="none" stroke={neckColMat.base} strokeWidth={detailSw * 1.4} />
+          <path d={`M${cx - 2},${nY + 6} L${cx - 9},${nY + 24} M${cx + 2},${nY + 6} L${cx + 9},${nY + 24}`} fill="none" stroke={neckColMat.base} strokeWidth={detailSw * 1.6} />
+          <circle cx={cx} cy={nY + 6} r="2.6" fill={neckColMat.highlight} strokeWidth={detailSw * 0.75} />
+        </g>
+      )}
+      {c.necklace === 'pingente' && (
+        <g>
+          <path d={`M${f2(nL)},${nY + 2} Q${cx},${nY + 20} ${f2(nR)},${nY + 2}`} fill="none" stroke={neckColMat.ink} strokeWidth={detailSw * 0.85} />
+          <polygon points={`${cx},${nY + 12} ${cx + 4},${nY + 18} ${cx},${nY + 25} ${cx - 4},${nY + 18}`} fill={neckColMat.base} strokeWidth={detailSw * 0.8} />
+        </g>
+      )}
+      {c.necklace === 'medalhao' && (
         <g>
           <path d={`M${f2(nL)},${nY + 2} Q${cx},${nY + 22} ${f2(nR)},${nY + 2}`} fill="none" stroke={neckColMat.ink} strokeWidth={detailSw} />
-          <circle cx={cx} cy={nY + 16} r="3.6" fill={neckColMat.base} strokeWidth={detailSw * 0.85} />
+          <circle cx={cx} cy={nY + 18} r="5.2" fill={neckColMat.base} strokeWidth={detailSw * 0.85} />
+          <circle cx={cx} cy={nY + 18} r="2.5" fill="none" stroke={neckColMat.highlight} strokeWidth="0.9" />
+        </g>
+      )}
+      {c.necklace === 'runa' && (
+        <g>
+          <path d={`M${f2(nL)},${nY + 2} Q${cx},${nY + 21} ${f2(nR)},${nY + 2}`} fill="none" stroke={neckColMat.ink} strokeWidth={detailSw * 0.85} />
+          <polygon points={`${cx - 3.5},${nY + 13} ${cx + 3.5},${nY + 13} ${cx + 4.5},${nY + 23} ${cx},${nY + 26} ${cx - 4.5},${nY + 23}`} fill={neckColMat.shade} strokeWidth={detailSw * 0.8} />
+          <path d={`M${cx},${nY + 15} L${cx},${nY + 23} M${cx - 2},${nY + 18} L${cx + 2},${nY + 16}`} stroke={neckColMat.highlight} strokeWidth="0.9" />
+        </g>
+      )}
+      {c.necklace === 'lua' && (
+        <g>
+          <path d={`M${f2(nL)},${nY + 2} Q${cx},${nY + 20} ${f2(nR)},${nY + 2}`} fill="none" stroke={neckColMat.ink} strokeWidth={detailSw * 0.85} />
+          <path d={`M${cx + 2},${nY + 12} A5,5 0 1 0 ${cx + 2},${nY + 22} A3.6,3.6 0 1 1 ${cx + 2},${nY + 12} Z`} fill={neckColMat.highlight} strokeWidth={detailSw * 0.75} />
+        </g>
+      )}
+      {c.necklace === 'corrente' && (
+        <path d={`M${f2(nL - 1)},${nY + 1} Q${cx},${nY + 19} ${f2(nR + 1)},${nY + 1}`} fill="none" stroke="#cbd5e1" strokeWidth={detailSw * 1.6} strokeDasharray="2.4 1.6" />
+      )}
+      {c.necklace === 'dogtag' && (
+        <g>
+          <path d={`M${f2(nL)},${nY + 2} Q${cx},${nY + 22} ${f2(nR)},${nY + 2}`} fill="none" stroke="#94a3b8" strokeWidth={detailSw * 0.8} strokeDasharray="1.6 1.2" />
+          <rect x={cx - 4} y={nY + 16} width="7" height="11" rx="2" fill="#cbd5e1" strokeWidth={detailSw * 0.8} />
+          <rect x={cx - 1.5} y={nY + 18} width="7" height="11" rx="2" fill="#94a3b8" strokeWidth={detailSw * 0.8} />
+        </g>
+      )}
+      {c.necklace === 'colar_presas' && (
+        <g>
+          <path d={`M${f2(nL - 1)},${nY + 2} Q${cx},${nY + 16} ${f2(nR + 1)},${nY + 2}`} fill="none" stroke={neckColMat.ink} strokeWidth={detailSw} />
+          {[-7, -2.5, 2.5, 7].map((ox, i) => (
+            <polygon key={i} points={`${cx + ox - 1.5},${nY + 9} ${cx + ox + 1.5},${nY + 9} ${cx + ox},${nY + 17 + (i === 1 || i === 2 ? 2 : 0)}`} fill="#f8fafc" strokeWidth={detailSw * 0.65} />
+          ))}
+        </g>
+      )}
+      {c.necklace === 'gravata_bolo' && (
+        <g>
+          <path d={`M${f2(nL)},${nY + 2} L${cx},${nY + 15} L${f2(nR)},${nY + 2}`} fill="none" stroke={neckColMat.ink} strokeWidth={detailSw} />
+          <path d={`M${cx - 2},${nY + 16} L${cx - 5},${nY + 34} M${cx + 2},${nY + 16} L${cx + 5},${nY + 34}`} fill="none" stroke={neckColMat.ink} strokeWidth={detailSw * 0.9} />
+          <ellipse cx={cx} cy={nY + 15} rx="4.5" ry="5.5" fill={neckColMat.base} strokeWidth={detailSw * 0.85} />
+        </g>
+      )}
+      {c.necklace === 'guias_micangas' && (
+        <g fill="none" strokeLinecap="round">
+          <path d={`M${f2(nL - 2)},${nY + 1} Q${cx},${nY + 24} ${f2(nR + 2)},${nY + 1}`} stroke={neckColMat.base} strokeWidth={detailSw * 1.5} strokeDasharray="2.2 2.2" />
+          <path d={`M${f2(nL - 4)},${nY + 3} Q${cx},${nY + 34} ${f2(nR + 4)},${nY + 3}`} stroke="#f8fafc" strokeWidth={detailSw * 1.5} strokeDasharray="2.2 2.2" />
+          <path d={`M${f2(nL - 3)},${nY + 5} Q${cx},${nY + 44} ${f2(nR + 3)},${nY + 5}`} stroke={neckColMat.highlight} strokeWidth={detailSw * 1.5} strokeDasharray="2.2 2.2" />
+        </g>
+      )}
+      {c.necklace === 'choker_spikes' && (
+        <g>
+          <path d={`M${f2(nL - 1.5)},${nY - 8} Q${cx},${nY - 3} ${f2(nR + 1.5)},${nY - 8} L${f2(nR + 2)},${nY} Q${cx},${nY + 5} ${f2(nL - 2)},${nY} Z`} fill="#18181b" strokeWidth={detailSw} />
+          {[-9, -4.5, 0, 4.5, 9].map((ox, i) => (
+            <polygon key={i} points={`${cx + ox - 1.5},${nY - 2} ${cx + ox + 1.5},${nY - 2} ${cx + ox},${nY - 8}`} fill="#e2e8f0" strokeWidth={detailSw * 0.6} />
+          ))}
+        </g>
+      )}
+      {c.necklace === 'colar_medalhoes' && (
+        <g>
+          <path d={`M${f2(nL - 1)},${nY + 2} Q${cx},${nY + 18} ${f2(nR + 1)},${nY + 2}`} fill="none" stroke={neckColMat.base} strokeWidth={detailSw} />
+          {[-10, -5, 0, 5, 10].map((ox, i) => (
+            <circle key={i} cx={cx + ox} cy={nY + 12 + (1 - Math.abs(ox) / 14) * 6} r={i === 2 ? 3.4 : 2.3} fill={neckColMat.highlight} strokeWidth={detailSw * 0.7} />
+          ))}
+        </g>
+      )}
+      {c.necklace === 'fones_pescoco' && (
+        <g>
+          <path d={`M${f2(nL - 5)},${nY + 2} Q${cx},${nY + 18} ${f2(nR + 5)},${nY + 2}`} fill="none" stroke="#1e293b" strokeWidth={detailSw * 2.2} />
+          <rect x={f2(nL - 11)} y={nY + 1} width="8" height="14" rx="3.5" fill={neckColMat.base} strokeWidth={detailSw} />
+          <rect x={f2(nR + 3)} y={nY + 1} width="8" height="14" rx="3.5" fill={neckColMat.base} strokeWidth={detailSw} />
         </g>
       )}
     </g>
@@ -569,15 +784,32 @@ export function renderTorsoClothingOnly(ctx: OutfitRenderCtx) {
       return (
         <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
           <path d={shirtShell} fill={outfit.base} strokeWidth={sw} />
-          <path
-            d={`M${f2(nL - 3)},${nY - 1} L${cx - 2},${nY + 15} L${f2(nL - 12)},${nY + 19} Z M${f2(nR + 3)},${nY - 1} L${cx + 2},${nY + 15} L${f2(nR + 12)},${nY + 19} Z`}
-            fill={outfit.highlight}
-            strokeWidth={sw * 0.9}
-          />
-          <line x1={cx} y1={nY + 15} x2={cx} y2={shirtHemY + 3} strokeWidth={detailSw} />
-          <circle cx={cx} cy={shY + 22} r="1.5" fill={ink} stroke="none" />
-          <circle cx={cx} cy={shY + 36} r="1.5" fill={ink} stroke="none" />
-          <circle cx={cx} cy={shY + 50} r="1.5" fill={ink} stroke="none" />
+          {o === 'blazer' ? (
+            <>
+              <path d={`M${f2(nL - 2)},${nY - 1} L${cx},${shY + 34} L${f2(nR + 2)},${nY - 1} Z`} fill="#f8fafc" strokeWidth={detailSw} />
+              <path d={`M${f2(nL - 3)},${nY - 1} L${cx - 2},${shY + 34} L${f2(nL - 14)},${shY + 20} Z M${f2(nR + 3)},${nY - 1} L${cx + 2},${shY + 34} L${f2(nR + 14)},${shY + 20} Z`} fill={outfit.shade} strokeWidth={sw * 0.9} />
+              <line x1={cx} y1={shY + 34} x2={cx} y2={shirtHemY + 3} strokeWidth={detailSw} />
+              <circle cx={cx - 4} cy={shY + 46} r="1.8" fill={accent.base} strokeWidth="0.7" />
+              <circle cx={cx + 4} cy={shY + 46} r="1.8" fill={accent.base} strokeWidth="0.7" />
+            </>
+          ) : o === 'colegial' ? (
+            <>
+              <path d={`M${f2(nL - 12)},${nY + 2} L${cx},${shY + 22} L${f2(nR + 12)},${nY + 2} L${f2(nR + 16)},${shY + 12} L${cx},${shY + 28} L${f2(nL - 16)},${shY + 12} Z`} fill={accent.base} strokeWidth={sw * 0.9} />
+              <polygon points={`${cx - 3},${shY + 24} ${cx + 3},${shY + 24} ${cx + 5},${shY + 42} ${cx},${shY + 48} ${cx - 5},${shY + 42}`} fill={accent.highlight} strokeWidth={detailSw} />
+            </>
+          ) : (
+            <>
+              <path
+                d={`M${f2(nL - 3)},${nY - 1} L${cx - 2},${nY + 15} L${f2(nL - 12)},${nY + 19} Z M${f2(nR + 3)},${nY - 1} L${cx + 2},${nY + 15} L${f2(nR + 12)},${nY + 19} Z`}
+                fill={outfit.highlight}
+                strokeWidth={sw * 0.9}
+              />
+              <line x1={cx} y1={nY + 15} x2={cx} y2={shirtHemY + 3} strokeWidth={detailSw} />
+              <circle cx={cx} cy={shY + 22} r="1.5" fill={ink} stroke="none" />
+              <circle cx={cx} cy={shY + 36} r="1.5" fill={ink} stroke="none" />
+              <circle cx={cx} cy={shY + 50} r="1.5" fill={ink} stroke="none" />
+            </>
+          )}
         </g>
       );
     }
@@ -622,12 +854,37 @@ export function renderTorsoClothingOnly(ctx: OutfitRenderCtx) {
           />
           {isZip ? (
             <g>
-              <line x1={cx} y1={nY + 8} x2={cx} y2={shirtHemY + 3} stroke={accent.highlight} strokeWidth={sw * 0.95} />
-              <path
-                d={`M${f2(nL - 2.5)},${nY - 7} Q${cx},${nY + 5} ${f2(nR + 2.5)},${nY - 7} L${f2(nR + 4.5)},${nY + 8} Q${cx},${nY + 16} ${f2(nL - 4.5)},${nY + 8} Z`}
-                fill={outfit.shade}
-                strokeWidth={sw * 0.9}
-              />
+              {o === 'couro' ? (
+                <>
+                  <path d={`M${f2(nL - 4)},${nY - 2} L${cx - 4},${shY + 26} L${f2(nL - 14)},${shY + 16} Z M${f2(nR + 4)},${nY - 2} L${cx + 4},${shY + 26} L${f2(nR + 14)},${shY + 16} Z`} fill={outfit.deep} strokeWidth={sw * 0.9} />
+                  <line x1={cx + 5} y1={shY + 16} x2={cx - 4} y2={shirtHemY} stroke={accent.highlight} strokeWidth={sw * 0.95} />
+                  <circle cx={cx - 12} cy={shY + 14} r="1.6" fill="#cbd5e1" stroke="none" />
+                  <circle cx={cx + 12} cy={shY + 14} r="1.6" fill="#cbd5e1" stroke="none" />
+                </>
+              ) : o === 'trench' ? (
+                <>
+                  <path d={`M${f2(nL - 4)},${nY - 2} L${cx - 6},${shY + 32} L${f2(nL - 15)},${shY + 20} Z M${f2(nR + 4)},${nY - 2} L${cx + 6},${shY + 32} L${f2(nR + 15)},${shY + 20} Z`} fill={outfit.shade} strokeWidth={sw * 0.9} />
+                  <circle cx={cx - 7} cy={a.chestY + 16} r="2" fill={accent.base} />
+                  <circle cx={cx + 7} cy={a.chestY + 16} r="2" fill={accent.base} />
+                  <circle cx={cx - 7} cy={wY - 12} r="2" fill={accent.base} />
+                  <circle cx={cx + 7} cy={wY - 12} r="2" fill={accent.base} />
+                </>
+              ) : o === 'cyber' ? (
+                <>
+                  <path d={`M${f2(nL - 4)},${nY - 12} L${f2(nR + 4)},${nY - 12} L${f2(nR + 7)},${nY + 6} Q${cx},${nY + 14} ${f2(nL - 7)},${nY + 6} Z`} fill={outfit.deep} strokeWidth={sw * 0.9} />
+                  <path d={`M${cx - 12},${a.chestY} L${cx - 6},${a.chestY + 10} L${cx + 6},${a.chestY + 10} L${cx + 12},${a.chestY}`} fill="none" stroke={accent.highlight} strokeWidth={detailSw * 1.2} />
+                  <line x1={cx} y1={nY + 12} x2={cx} y2={shirtHemY + 2} stroke={accent.base} strokeWidth={detailSw} />
+                </>
+              ) : (
+                <>
+                  <line x1={cx} y1={nY + 8} x2={cx} y2={shirtHemY + 3} stroke={accent.highlight} strokeWidth={sw * 0.95} />
+                  <path
+                    d={`M${f2(nL - 2.5)},${nY - 7} Q${cx},${nY + 5} ${f2(nR + 2.5)},${nY - 7} L${f2(nR + 4.5)},${nY + 8} Q${cx},${nY + 16} ${f2(nL - 4.5)},${nY + 8} Z`}
+                    fill={outfit.shade}
+                    strokeWidth={sw * 0.9}
+                  />
+                </>
+              )}
             </g>
           ) : (
             <g>
@@ -659,6 +916,261 @@ export function renderTorsoClothingOnly(ctx: OutfitRenderCtx) {
       );
     }
 
+    if (o === 'gola_corrente') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={shirtShell} fill={outfit.base} strokeWidth={sw} />
+          <path d={`M${f2(nL - 3)},${nY} Q${cx},${nY + 18} ${f2(nR + 3)},${nY}`} fill="none" strokeWidth={sw} />
+          <path d={`M${f2(nL - 8)},${nY + 8} Q${cx},${nY + 26} ${f2(nR + 8)},${nY + 8}`} fill="none" stroke={accent.highlight} strokeWidth={detailSw * 1.4} strokeDasharray="3 2.5" />
+        </g>
+      );
+    }
+    if (o === 'esportivo') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={shirtShell} fill={outfit.base} strokeWidth={sw} />
+          <path d={`M${f2(nL - 2)},${nY} Q${cx},${nY + 14} ${f2(nR + 2)},${nY}`} fill="none" stroke={accent.base} strokeWidth={sw * 1.2} />
+          <line x1={f2(cx - a.chestHalfW + 4)} y1={shY + 8} x2={f2(wL + 4)} y2={shirtHemY - 4} stroke={accent.base} strokeWidth="2.4" />
+          <line x1={f2(cx + a.chestHalfW - 4)} y1={shY + 8} x2={f2(wR - 4)} y2={shirtHemY - 4} stroke={accent.base} strokeWidth="2.4" />
+        </g>
+      );
+    }
+    if (o === 'assassino') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={shirtShell} fill={outfit.deep} strokeWidth={sw} />
+          <path d={`M${f2(nL - 6)},${nY + 2} L${f2(wR - 4)},${wY} M${f2(nR + 6)},${nY + 2} L${f2(wL + 4)},${wY}`} fill="none" stroke={accent.base} strokeWidth={sw * 1.3} />
+          <path d={`M${f2(nL - 6)},${nY - 6} Q${cx},${nY + 14} ${f2(nR + 6)},${nY - 6} L${f2(nR + 10)},${nY + 12} Q${cx},${nY + 26} ${f2(nL - 10)},${nY + 12} Z`} fill={outfit.base} strokeWidth={sw * 0.9} />
+        </g>
+      );
+    }
+    if (o === 'pirata') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={shirtShell} fill={outfit.base} strokeWidth={sw} />
+          <path d={`M${f2(nL - 2)},${nY} L${cx},${shY + 30} L${f2(nR + 2)},${nY}`} fill={skin.base} strokeWidth={detailSw} />
+          <path d={`M${cx - 6},${shY + 10} L${cx + 6},${shY + 16} M${cx + 6},${shY + 10} L${cx - 6},${shY + 16} M${cx - 5},${shY + 19} L${cx + 5},${shY + 24}`} fill="none" stroke={accent.base} strokeWidth={detailSw} />
+          <rect x={f2(wL - 2)} y={wY - 6} width={f2((a.waistHalfW + 2) * 2)} height="12" rx="2" fill={accent.base} strokeWidth={sw * 0.9} />
+        </g>
+      );
+    }
+    if (o === 'militar') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={shirtShell} fill={outfit.base} strokeWidth={sw} />
+          <path d={`M${f2(nL - 2)},${nY - 8} L${f2(nR + 2)},${nY - 8} L${f2(nR + 3)},${nY + 5} L${f2(nL - 3)},${nY + 5} Z`} fill={accent.base} strokeWidth={sw * 0.9} />
+          <rect x={f2(sL - 2)} y={shY - 6} width="12" height="5" rx="1.5" fill={accent.highlight} strokeWidth={detailSw * 0.8} />
+          <rect x={f2(sR - 10)} y={shY - 6} width="12" height="5" rx="1.5" fill={accent.highlight} strokeWidth={detailSw * 0.8} />
+          {[0, 14, 28].map((dy, i) => (
+            <g key={i} fill={accent.highlight} strokeWidth="0.6">
+              <circle cx={cx - 7} cy={shY + 22 + dy} r="1.8" />
+              <circle cx={cx + 7} cy={shY + 22 + dy} r="1.8" />
+            </g>
+          ))}
+        </g>
+      );
+    }
+    if (o === 'armadura') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={shirtShell} fill={outfit.shade} strokeWidth={sw} />
+          <path d={`M${f2(cx - a.chestHalfW)},${a.chestY - 12} Q${cx},${a.chestY - 2} ${f2(cx + a.chestHalfW)},${a.chestY - 12} L${f2(wR)},${wY} Q${cx},${wY + 12} ${f2(wL)},${wY} Z`} fill={outfit.highlight} strokeWidth={sw} />
+          <path d={`M${cx},${a.chestY - 2} L${cx},${wY + 8}`} strokeWidth={detailSw} />
+        </g>
+      );
+    }
+    if (o === 'paladino') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={shirtShell} fill={outfit.base} strokeWidth={sw} />
+          <path d={`M${cx - 8},${nY + 4} L${cx + 8},${nY + 4} L${cx + 10},${shirtHemY + 4} L${cx},${shirtHemY + 12} L${cx - 10},${shirtHemY + 4} Z`} fill={accent.base} strokeWidth={detailSw} />
+          <path d={`M${cx},${a.chestY - 2} L${cx},${a.chestY + 18} M${cx - 6},${a.chestY + 6} L${cx + 6},${a.chestY + 6}`} stroke={accent.highlight} strokeWidth={detailSw * 1.4} />
+        </g>
+      );
+    }
+    if (o === 'sacerdote') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={shirtShell} fill={outfit.base} strokeWidth={sw} />
+          <path d={`M${f2(nL - 2)},${nY - 6} L${f2(nR + 2)},${nY - 6} L${f2(nR + 3)},${nY + 6} L${f2(nL - 3)},${nY + 6} Z`} fill={outfit.deep} strokeWidth={detailSw} />
+          <rect x={cx - 4} y={nY - 4} width="8" height="7" rx="1" fill="#ffffff" stroke="none" />
+          <path d={`M${cx - 12},${nY + 12} L${cx - 10},${shirtHemY + 4} M${cx + 12},${nY + 12} L${cx + 10},${shirtHemY + 4}`} stroke={accent.highlight} strokeWidth={sw * 1.1} />
+        </g>
+      );
+    }
+
+    // --- EXPANSÃO CULTURAL & SUBCULTURAS ---
+    if (o === 'dashiki') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={shirtShell} fill={outfit.base} strokeWidth={sw} />
+          <path d={`M${f2(nL - 4)},${nY} L${cx},${a.chestY + 22} L${f2(nR + 4)},${nY} L${f2(nR + 12)},${nY + 4} L${cx},${a.chestY + 34} L${f2(nL - 12)},${nY + 4} Z`} fill={accent.base} strokeWidth={detailSw} />
+          <polygon points={`${cx},${a.chestY + 36} ${cx + 7},${a.chestY + 46} ${cx},${a.chestY + 56} ${cx - 7},${a.chestY + 46}`} fill={accent.highlight} strokeWidth={detailSw * 0.8} />
+          <path d={`M${f2(wL)},${shirtHemY - 8} L${f2(wL + 8)},${shirtHemY - 14} L${cx},${shirtHemY - 6} L${f2(wR - 8)},${shirtHemY - 14} L${f2(wR)},${shirtHemY - 8}`} fill="none" stroke={accent.highlight} strokeWidth={detailSw * 1.1} />
+        </g>
+      );
+    }
+    if (o === 'agbada') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={`M${f2(sL - 12)},${shY - 2} Q${cx},${nY + 6} ${f2(sR + 12)},${shY - 2} L${f2(wR + 16)},${shirtHemY + 18} Q${cx},${shirtHemY + 28} ${f2(wL - 16)},${shirtHemY + 18} Z`} fill={outfit.base} strokeWidth={sw} />
+          <path d={`M${f2(nL - 2)},${nY + 1} L${cx},${a.chestY + 16} L${f2(nR + 2)},${nY + 1}`} fill="none" stroke={accent.highlight} strokeWidth={sw * 1.4} />
+          <path d={`M${cx - 12},${a.chestY + 6} L${cx - 12},${wY + 10} M${cx + 12},${a.chestY + 6} L${cx + 12},${wY + 10}`} fill="none" stroke={accent.base} strokeWidth={detailSw * 1.1} />
+        </g>
+      );
+    }
+    if (o === 'bata_rendada') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={shirtShell} fill={outfit.base} strokeWidth={sw} />
+          <path d={`M${f2(sL - 2)},${shY + 8} Q${cx - 18},${shY + 22} ${cx},${shY + 16} Q${cx + 18},${shY + 22} ${f2(sR + 2)},${shY + 8} L${f2(sR + 4)},${a.chestY + 12} Q${cx},${a.chestY + 24} ${f2(sL - 4)},${a.chestY + 12} Z`} fill={accent.highlight} strokeWidth={detailSw} />
+          <path d={`M${f2(wL)},${shirtHemY - 4} Q${cx - 10},${shirtHemY + 4} ${cx},${shirtHemY - 2} Q${cx + 10},${shirtHemY + 4} ${f2(wR)},${shirtHemY - 4}`} fill="none" stroke={accent.base} strokeWidth={detailSw} />
+        </g>
+      );
+    }
+    if (o === 'kaftan_bordado') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={shirtShell} fill={outfit.base} strokeWidth={sw} />
+          <path d={`M${cx - 9},${nY} L${cx + 9},${nY} L${cx + 6},${a.chestY + 26} L${cx},${a.chestY + 34} L${cx - 6},${a.chestY + 26} Z`} fill={accent.base} strokeWidth={detailSw} />
+          <line x1={cx} y1={nY + 4} x2={cx} y2={a.chestY + 28} stroke={accent.highlight} strokeWidth={detailSw} />
+        </g>
+      );
+    }
+    if (o === 'hanfu_fluido') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={shirtShell} fill={outfit.base} strokeWidth={sw} />
+          <path d={`M${f2(nL - 4)},${nY - 1} L${cx + 14},${wY - 6} M${f2(nR + 4)},${nY - 1} L${cx - 6},${a.chestY + 10}`} fill="none" stroke={accent.highlight} strokeWidth={sw * 1.7} />
+          <rect x={f2(wL - 3)} y={wY - 10} width={f2((a.waistHalfW + 3) * 2)} height="12" rx="3" fill={accent.base} strokeWidth={detailSw} />
+          <path d={`M${cx - 4},${wY + 2} L${cx - 8},${shirtHemY + 18} M${cx + 4},${wY + 2} L${cx + 8},${shirtHemY + 18}`} fill="none" stroke={accent.highlight} strokeWidth={sw * 1.1} />
+        </g>
+      );
+    }
+    if (o === 'qipao_cheongsam') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={shirtShell} fill={outfit.base} strokeWidth={sw} />
+          <path d={`M${f2(nL - 2)},${nY - 10} L${f2(nR + 2)},${nY - 10} L${f2(nR + 3)},${nY + 4} Q${cx},${nY + 8} ${f2(nL - 3)},${nY + 4} Z`} fill={outfit.base} strokeWidth={sw} />
+          <path d={`M${cx},${nY + 4} Q${cx + 14},${nY + 14} ${f2(cx + a.chestHalfW - 4)},${a.chestY + 6} L${f2(wR - 2)},${shirtHemY}`} fill="none" stroke={accent.highlight} strokeWidth={detailSw * 1.15} />
+          <circle cx={cx + 8} cy={nY + 12} r="1.8" fill={accent.highlight} stroke="none" />
+          <circle cx={cx + 15} cy={a.chestY + 4} r="1.8" fill={accent.highlight} stroke="none" />
+        </g>
+      );
+    }
+    if (o === 'hanbok_jeogori') {
+      const cropY = a.chestY + 20;
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={buildClosedTorso(a, off, 3.2, true, cropY, 15, 5).path} fill={outfit.base} strokeWidth={sw} />
+          <path d={`M${f2(nL - 3)},${nY - 1} L${cx + 8},${cropY - 2} M${f2(nR + 3)},${nY - 1} L${cx - 4},${a.chestY + 8}`} fill="none" stroke="#ffffff" strokeWidth={sw * 1.5} />
+          <path d={`M${cx + 6},${cropY - 2} L${cx + 14},${cropY + 24} M${cx + 6},${cropY - 2} L${cx - 2},${cropY + 22}`} fill="none" stroke={accent.base} strokeWidth={sw * 1.4} />
+        </g>
+      );
+    }
+    if (o === 'saree_choli') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={buildClosedTorso(a, off, 2.0, true, wY - 8, 20, 5).path} fill={outfit.shade} strokeWidth={sw} />
+          <path d={`M${f2(sL + 2)},${shY - 2} L${f2(nL + 6)},${nY + 2} L${f2(wR + 4)},${shirtHemY + 8} L${f2(wL - 4)},${shirtHemY + 8} Z`} fill={outfit.base} strokeWidth={sw} />
+          <path d={`M${f2(sL + 4)},${shY} L${f2(wR + 1)},${shirtHemY + 6}`} fill="none" stroke={accent.highlight} strokeWidth={sw * 1.2} />
+        </g>
+      );
+    }
+    if (o === 'kurta_sherwani') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={buildClosedTorso(a, off, 3.0, true, shirtHemY + 18, 12, 6).path} fill={outfit.base} strokeWidth={sw} />
+          <path d={`M${f2(nL - 2)},${nY - 9} L${f2(nR + 2)},${nY - 9} L${f2(nR + 3)},${nY + 4} L${f2(nL - 3)},${nY + 4} Z`} fill={accent.base} strokeWidth={detailSw} />
+          <line x1={cx} y1={nY + 4} x2={cx} y2={shirtHemY + 16} stroke={accent.highlight} strokeWidth={detailSw * 1.2} />
+          {[0, 14, 28, 42].map((dy, i) => (
+            <circle key={i} cx={cx} cy={nY + 14 + dy} r="1.8" fill={accent.highlight} stroke="none" />
+          ))}
+        </g>
+      );
+    }
+    if (o === 'abaya_fluida') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={buildClosedTorso(a, off, 5.2, true, shirtHemY + 16, 12, 8).path} fill={outfit.base} strokeWidth={sw} />
+          <path d={`M${f2(nL - 3)},${nY} Q${cx},${nY + 14} ${f2(nR + 3)},${nY}`} fill="none" stroke={accent.highlight} strokeWidth={sw * 1.2} />
+          <line x1={cx - 4} y1={nY + 12} x2={cx - 4} y2={shirtHemY + 14} stroke={accent.highlight} strokeWidth={detailSw} />
+          <line x1={cx + 4} y1={nY + 12} x2={cx + 4} y2={shirtHemY + 14} stroke={accent.highlight} strokeWidth={detailSw} />
+        </g>
+      );
+    }
+    if (o === 'tunica_keffiyeh') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={shirtShell} fill={outfit.base} strokeWidth={sw} />
+          <path d={`M${f2(sL - 4)},${shY} Q${cx},${nY + 10} ${f2(sR + 4)},${shY} L${f2(sR + 8)},${a.chestY + 16} L${cx},${a.chestY + 32} L${f2(sL - 8)},${a.chestY + 16} Z`} fill={accent.base} strokeWidth={sw} />
+          <path d={`M${cx - 16},${a.chestY + 6} L${cx + 16},${a.chestY + 6} M${cx - 10},${a.chestY + 16} L${cx + 10},${a.chestY + 16}`} stroke={accent.deep} strokeWidth="1.2" strokeDasharray="3 2" />
+        </g>
+      );
+    }
+    if (o === 'poncho_andino') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={`M${f2(sL - 10)},${shY - 2} Q${cx},${nY + 6} ${f2(sR + 10)},${shY - 2} L${f2(wR + 22)},${wY + 12} L${cx},${wY + 34} L${f2(wL - 22)},${wY + 12} Z`} fill={outfit.base} strokeWidth={sw} />
+          <path d={`M${f2(wL - 12)},${wY - 2} L${cx},${wY + 16} L${f2(wR + 12)},${wY - 2}`} fill="none" stroke={accent.base} strokeWidth={sw * 1.6} />
+          <path d={`M${f2(wL - 16)},${wY + 6} L${cx},${wY + 24} L${f2(wR + 16)},${wY + 6}`} fill="none" stroke={accent.highlight} strokeWidth={detailSw * 1.1} strokeDasharray="4 3" />
+        </g>
+      );
+    }
+    if (o === 'huipil_bordado') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={buildClosedTorso(a, off, 4.4, true, shirtHemY + 6, 14, 6).path} fill={outfit.base} strokeWidth={sw} />
+          <rect x={cx - 18} y={nY + 4} width="36" height="22" rx="2" fill={accent.base} strokeWidth={detailSw} />
+          <path d={`M${cx - 14},${nY + 14} L${cx - 7},${nY + 9} L${cx},${nY + 14} L${cx + 7},${nY + 9} L${cx + 14},${nY + 14}`} fill="none" stroke={accent.highlight} strokeWidth={detailSw} />
+        </g>
+      );
+    }
+    if (o === 'blusa_arrastao') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={shirtShell} fill={outfit.deep} fillOpacity="0.32" strokeWidth={sw} />
+          <g stroke={ink} strokeWidth="0.9" opacity="0.72">
+            {[-20, -10, 0, 10, 20].map((ox, i) => (
+              <g key={i}>
+                <line x1={cx + ox - 12} y1={shY + 4} x2={cx + ox + 12} y2={shirtHemY} />
+                <line x1={cx + ox + 12} y1={shY + 4} x2={cx + ox - 12} y2={shirtHemY} />
+              </g>
+            ))}
+          </g>
+          <path d={`M${f2(wL)},${a.chestY + 10} L${f2(wR)},${a.chestY + 10} L${f2(wR + 1)},${wY + 4} L${f2(wL - 1)},${wY + 4} Z`} fill={outfit.base} strokeWidth={sw * 0.9} />
+        </g>
+      );
+    }
+    if (o === 'blusa_bufante_espartilho') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={shirtShell} fill="#f8f4ec" strokeWidth={sw} />
+          <path d={`M${f2(wL - 2)},${a.chestY + 8} Q${cx},${a.chestY + 2} ${f2(wR + 2)},${a.chestY + 8} L${f2(wR + 2)},${wY + 12} Q${cx},${wY + 20} ${f2(wL - 2)},${wY + 12} Z`} fill={outfit.base} strokeWidth={sw} />
+          <path d={`M${cx - 5},${a.chestY + 14} L${cx + 5},${a.chestY + 24} M${cx + 5},${a.chestY + 14} L${cx - 5},${a.chestY + 24} M${cx - 5},${a.chestY + 28} L${cx + 5},${a.chestY + 38} M${cx + 5},${a.chestY + 28} L${cx - 5},${a.chestY + 38}`} fill="none" stroke={accent.highlight} strokeWidth={detailSw} />
+        </g>
+      );
+    }
+    if (o === 'moletom_cropped') {
+      const cropY = wY - 12;
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={buildClosedTorso(a, off, 4.8, true, cropY, 15, 6).path} fill={outfit.base} strokeWidth={sw} />
+          <path d={`M${f2(nL - 6)},${nY - 2} Q${cx},${nY + 18} ${f2(nR + 6)},${nY - 2}`} fill="none" stroke={accent.base} strokeWidth={sw * 1.2} />
+          <path d={`M${cx - 6},${nY + 12} L${cx - 6},${a.chestY + 10} M${cx + 6},${nY + 12} L${cx + 6},${a.chestY + 10}`} fill="none" stroke={accent.highlight} strokeWidth={detailSw * 1.15} />
+        </g>
+      );
+    }
+    if (o === 'tunica_elfica') {
+      return (
+        <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
+          <path d={buildClosedTorso(a, off, 2.8, true, shirtHemY + 14, 18, 6).path} fill={outfit.base} strokeWidth={sw} />
+          <path d={`M${f2(sL + 4)},${shY} L${f2(wR + 2)},${wY + 12} L${f2(wL - 2)},${wY + 24}`} fill="none" stroke={accent.highlight} strokeWidth={sw * 1.2} />
+          <path d={`M${cx - 10},${a.chestY + 2} Q${cx},${a.chestY - 8} ${cx + 10},${a.chestY + 2} Q${cx},${a.chestY + 14} ${cx - 10},${a.chestY + 2} Z`} fill={accent.base} strokeWidth={detailSw} />
+        </g>
+      );
+    }
+
     return (
       <g data-export-part="outfit" stroke={ink} strokeLinecap="round" strokeLinejoin="round">
         <path d={shirtShell} fill={outfit.base} strokeWidth={sw} />
@@ -684,11 +1196,43 @@ export function renderTorsoClothingOnly(ctx: OutfitRenderCtx) {
             fill={collar.base}
             strokeWidth={sw}
           />
+          {colId === 'blazer_aberto' && (
+            <g fill={collar.shade} strokeWidth={detailSw}>
+              <polygon points={`${f2(nL - 5)},${nY} ${f2(cx - 11)},${shY + 28} ${f2(nL - 16)},${shY + 16}`} />
+              <polygon points={`${f2(nR + 5)},${nY} ${f2(cx + 11)},${shY + 28} ${f2(nR + 16)},${shY + 16}`} />
+            </g>
+          )}
+          {colId === 'blazer_floral' && (
+            <g fill={collar.highlight} stroke="none" opacity="0.85">
+              <circle cx={cx - 18} cy={a.chestY + 14} r="3" />
+              <circle cx={cx + 18} cy={a.chestY + 24} r="3" />
+              <circle cx={cx - 16} cy={wY - 12} r="2.5" />
+            </g>
+          )}
+          {colId === 'jaqueta_gola' && (
+            <path d={`M${f2(nL - 7)},${nY - 10} Q${cx},${nY + 2} ${f2(nR + 7)},${nY - 10} L${f2(nR + 10)},${nY + 6} Q${cx},${nY + 14} ${f2(nL - 10)},${nY + 6} Z`} fill={collar.shade} strokeWidth={sw * 0.9} />
+          )}
+          {colId === 'flanela' && (
+            <g stroke={collar.deep} strokeWidth="1.2" opacity="0.55">
+              <line x1={cx - 22} y1={a.chestY + 6} x2={cx - 11} y2={a.chestY + 6} />
+              <line x1={cx + 11} y1={a.chestY + 6} x2={cx + 22} y2={a.chestY + 6} />
+              <line x1={cx - 22} y1={wY - 10} x2={cx - 11} y2={wY - 10} />
+              <line x1={cx + 11} y1={wY - 10} x2={cx + 22} y2={wY - 10} />
+            </g>
+          )}
         </g>
       );
     }
 
     if (colId === 'cachecol' || colId === 'cachecol_tricot' || colId === 'bandana') {
+      if (colId === 'bandana') {
+        return (
+          <g data-export-part="collar" stroke={cInk} strokeLinecap="round" strokeLinejoin="round">
+            <path d={`M${f2(nL - 8)},${nY - 2} Q${cx},${nY + 8} ${f2(nR + 8)},${nY - 2} L${cx},${nY + 34} Z`} fill={collar.base} strokeWidth={sw} />
+            <circle cx={cx} cy={nY + 16} r="2.2" fill={collar.highlight} stroke="none" />
+          </g>
+        );
+      }
       return (
         <g data-export-part="collar" stroke={cInk} strokeLinecap="round" strokeLinejoin="round">
           <path
@@ -697,6 +1241,12 @@ export function renderTorsoClothingOnly(ctx: OutfitRenderCtx) {
             strokeWidth={sw}
           />
           <path d={`M${cx - 8},${nY + 13} L${cx - 13},${nY + 46} L${cx + 2},${nY + 46} L${cx + 4},${nY + 14} Z`} fill={collar.shade} strokeWidth={sw} />
+          {colId === 'cachecol_tricot' && (
+            <g stroke={collar.highlight} strokeWidth="1.2" opacity="0.7">
+              <line x1={cx - 11} y1={nY + 24} x2={cx + 2} y2={nY + 24} />
+              <line x1={cx - 12} y1={nY + 34} x2={cx + 2} y2={nY + 34} />
+            </g>
+          )}
         </g>
       );
     }
@@ -706,6 +1256,159 @@ export function renderTorsoClothingOnly(ctx: OutfitRenderCtx) {
         <g data-export-part="collar" stroke={cInk} strokeLinecap="round" strokeLinejoin="round">
           <path d={`M${f2(nL - 10)},${nY + 2} L${f2(wL + 8)},${shirtHemY} L${f2(wL + 15)},${shirtHemY} L${f2(nL - 3)},${nY + 2} Z`} fill={collar.base} strokeWidth={sw * 0.9} />
           <path d={`M${f2(nR + 10)},${nY + 2} L${f2(wR - 8)},${shirtHemY} L${f2(wR - 15)},${shirtHemY} L${f2(nR + 3)},${nY + 2} Z`} fill={collar.base} strokeWidth={sw * 0.9} />
+        </g>
+      );
+    }
+
+    if (colId === 'moletom_bicolor' || colId === 'moletom_ziper' || colId === 'moletom_ombro') {
+      return (
+        <g data-export-part="collar" stroke={cInk} strokeLinecap="round" strokeLinejoin="round">
+          <path d={`M${f2(nL - 12)},${nY - 2} Q${cx},${nY + 18} ${f2(nR + 12)},${nY - 2} L${f2(nR + 16)},${nY + 12} Q${cx},${nY + 26} ${f2(nL - 16)},${nY + 12} Z`} fill={collar.base} strokeWidth={sw} />
+          {colId === 'moletom_bicolor' && (
+            <path d={`M${cx - 6},${nY + 14} L${cx - 7},${a.chestY + 16} M${cx + 6},${nY + 14} L${cx + 7},${a.chestY + 16}`} fill="none" stroke={collar.highlight} strokeWidth={detailSw * 1.2} />
+          )}
+          {colId === 'moletom_ziper' && (
+            <line x1={cx} y1={nY + 14} x2={cx} y2={shirtHemY} stroke={collar.highlight} strokeWidth={detailSw * 1.3} strokeDasharray="3 2" />
+          )}
+          {colId === 'moletom_ombro' && (
+            <path d={`M${f2(sL)},${shY + 4} Q${cx},${shY + 20} ${f2(sR)},${shY + 4}`} fill="none" stroke={collar.highlight} strokeWidth={sw} />
+          )}
+        </g>
+      );
+    }
+
+    if (colId === 'camada_decote') {
+      return (
+        <path data-export-part="collar" d={`M${f2(nL - 6)},${nY - 2} Q${cx},${nY + 20} ${f2(nR + 6)},${nY - 2} L${f2(nR + 12)},${nY + 10} Q${cx},${nY + 32} ${f2(nL - 12)},${nY + 10} Z`} fill={collar.base} stroke={cInk} strokeWidth={sw} />
+      );
+    }
+    if (colId === 'colete_floral' || colId === 'colete_trico') {
+      return (
+        <g data-export-part="collar" stroke={cInk} strokeLinecap="round" strokeLinejoin="round">
+          <path d={`M${f2(nL - 6)},${nY + 2} L${cx},${shY + 24} L${f2(nR + 6)},${nY + 2} L${f2(wR + 1)},${shirtHemY - 4} L${f2(wL - 1)},${shirtHemY - 4} Z`} fill={collar.base} strokeWidth={sw} />
+          {colId === 'colete_floral' ? (
+            <g fill={collar.highlight} stroke="none">
+              <circle cx={cx - 10} cy={a.chestY + 18} r="3" />
+              <circle cx={cx + 10} cy={a.chestY + 24} r="3" />
+            </g>
+          ) : (
+            <path d={`M${cx - 10},${a.chestY + 14} L${cx},${a.chestY + 24} L${cx + 10},${a.chestY + 14} M${cx - 10},${a.chestY + 26} L${cx},${a.chestY + 36} L${cx + 10},${a.chestY + 26}`} fill="none" stroke={collar.highlight} strokeWidth={detailSw} />
+          )}
+        </g>
+      );
+    }
+    if (colId === 'cinto_cintura') {
+      return (
+        <g data-export-part="collar" stroke={cInk} strokeWidth={sw * 0.9}>
+          <rect x={f2(wL - 3)} y={wY - 6} width={f2((a.waistHalfW + 3) * 2)} height="11" rx="3" fill={collar.base} />
+          <rect x={cx - 5} y={wY - 7} width="10" height="13" rx="2" fill={collar.highlight} />
+        </g>
+      );
+    }
+    if (colId === 'ombro_unico') {
+      return (
+        <path data-export-part="collar" d={`M${f2(sL - 2)},${shY - 2} L${f2(nL + 4)},${nY} L${f2(wR + 3)},${wY - 4} L${f2(wL - 3)},${wY - 4} Z`} fill={collar.base} stroke={cInk} strokeWidth={sw} />
+      );
+    }
+    if (colId === 'avental_babado') {
+      return (
+        <g data-export-part="collar" stroke={cInk} strokeWidth={sw * 0.9}>
+          <path d={`M${cx - 14},${a.chestY - 4} L${cx + 14},${a.chestY - 4} L${f2(wR - 2)},${shirtHemY + 6} Q${cx},${shirtHemY + 14} ${f2(wL + 2)},${shirtHemY + 6} Z`} fill={collar.base} />
+          <path d={`M${cx - 12},${nY + 2} L${cx - 12},${a.chestY - 4} M${cx + 12},${nY + 2} L${cx + 12},${a.chestY - 4}`} fill="none" strokeWidth={sw} />
+        </g>
+      );
+    }
+    if (colId === 'uniforme_botoes') {
+      return (
+        <g data-export-part="collar" stroke={cInk} strokeWidth={detailSw}>
+          <path d={`M${f2(nL - 6)},${nY} L${cx},${shY + 18} L${f2(nR + 6)},${nY}`} fill="none" stroke={collar.base} strokeWidth={sw * 1.4} />
+          <circle cx={cx - 6} cy={a.chestY + 8} r="2" fill={collar.highlight} />
+          <circle cx={cx + 6} cy={a.chestY + 8} r="2" fill={collar.highlight} />
+          <circle cx={cx - 6} cy={a.chestY + 24} r="2" fill={collar.highlight} />
+          <circle cx={cx + 6} cy={a.chestY + 24} r="2" fill={collar.highlight} />
+        </g>
+      );
+    }
+    if (colId === 'capa' || colId === 'corrente_capa') {
+      return (
+        <g data-export-part="collar" stroke={cInk} strokeWidth={sw}>
+          <path d={`M${f2(sL - 6)},${shY + 2} Q${cx},${nY + 14} ${f2(sR + 6)},${shY + 2} L${f2(sR + 14)},${a.chestY + 26} Q${cx},${a.chestY + 12} ${f2(sL - 14)},${a.chestY + 26} Z`} fill={collar.base} />
+          {colId === 'corrente_capa' && (
+            <g>
+              <circle cx={cx - 14} cy={nY + 12} r="3.2" fill={collar.highlight} />
+              <circle cx={cx + 14} cy={nY + 12} r="3.2" fill={collar.highlight} />
+              <path d={`M${cx - 11},${nY + 13} Q${cx},${nY + 22} ${cx + 11},${nY + 13}`} fill="none" stroke={collar.highlight} strokeWidth={detailSw} />
+            </g>
+          )}
+        </g>
+      );
+    }
+    if (colId === 'capuz') {
+      return (
+        <path data-export-part="collar" d={`M${f2(sL - 4)},${shY + 4} Q${cx},${nY + 10} ${f2(sR + 4)},${shY + 4} C${f2(sR + 10)},${shY + 22} ${cx + 16},${shY + 26} ${cx},${shY + 20} C${cx - 16},${shY + 26} ${f2(sL - 10)},${shY + 22} ${f2(sL - 4)},${shY + 4} Z`} fill={collar.base} stroke={cInk} strokeWidth={sw} />
+      );
+    }
+    if (colId === 'manto_pele') {
+      return (
+        <path data-export-part="collar" d={`M${f2(sL - 8)},${shY} Q${cx - 18},${nY - 6} ${cx},${nY + 4} Q${cx + 18},${nY - 6} ${f2(sR + 8)},${shY} Q${f2(sR + 12)},${shY + 18} ${cx + 18},${shY + 18} Q${cx},${shY + 26} ${cx - 18},${shY + 18} Q${f2(sL - 12)},${shY + 18} ${f2(sL - 8)},${shY} Z`} fill={collar.highlight} stroke={cInk} strokeWidth={sw} />
+      );
+    }
+    if (colId === 'manto_dragao') {
+      return (
+        <path data-export-part="collar" d={`M${f2(nL - 12)},${nY - 18} L${f2(nL - 2)},${nY + 8} Q${cx},${nY + 16} ${f2(nR + 2)},${nY + 8} L${f2(nR + 12)},${nY - 18} L${f2(sR + 2)},${shY + 6} Q${cx},${shY + 20} ${f2(sL - 2)},${shY + 6} Z`} fill={collar.base} stroke={cInk} strokeWidth={sw} />
+      );
+    }
+    if (colId === 'xale') {
+      return (
+        <path data-export-part="collar" d={`M${f2(sL - 6)},${shY} Q${cx},${nY + 14} ${f2(sR + 6)},${shY} L${f2(sR + 8)},${a.chestY + 16} L${cx},${a.chestY + 34} L${f2(sL - 8)},${a.chestY + 16} Z`} fill={collar.base} stroke={cInk} strokeWidth={sw} />
+      );
+    }
+    if (colId === 'estola') {
+      return (
+        <g data-export-part="collar" stroke={cInk} strokeWidth={sw * 0.9}>
+          <path d={`M${f2(nL - 8)},${nY} L${f2(nL - 14)},${shirtHemY + 10} L${f2(nL - 3)},${shirtHemY + 10} L${f2(nL + 1)},${nY + 6} Z`} fill={collar.base} />
+          <path d={`M${f2(nR + 8)},${nY} L${f2(nR + 14)},${shirtHemY + 10} L${f2(nR + 3)},${shirtHemY + 10} L${f2(nR - 1)},${nY + 6} Z`} fill={collar.base} />
+        </g>
+      );
+    }
+    if (colId === 'cinto_peito') {
+      return (
+        <g data-export-part="collar" stroke={cInk} strokeWidth={sw * 0.9}>
+          <path d={`M${f2(sL + 2)},${shY - 2} L${f2(sL + 12)},${shY - 4} L${f2(wR + 2)},${wY - 4} L${f2(wR - 8)},${wY + 2} Z`} fill={collar.base} />
+          <rect x={cx - 4} y={a.chestY + 6} width="8" height="10" rx="1.5" fill={collar.highlight} />
+        </g>
+      );
+    }
+    if (colId === 'ombreira') {
+      return (
+        <g data-export-part="collar" fill={collar.base} stroke={cInk} strokeWidth={sw}>
+          <path d={`M${f2(sL - 10)},${shY + 12} C${f2(sL - 10)},${shY - 8} ${f2(nL - 2)},${shY - 8} ${f2(nL + 2)},${shY + 6} Z`} />
+          <path d={`M${f2(sR + 10)},${shY + 12} C${f2(sR + 10)},${shY - 8} ${f2(nR + 2)},${shY - 8} ${f2(nR - 2)},${shY + 6} Z`} />
+        </g>
+      );
+    }
+    if (colId === 'gargantilha_laco') {
+      return (
+        <g data-export-part="collar" fill={collar.highlight} stroke={cInk} strokeWidth={detailSw}>
+          <path d={`M${cx - 10},${nY + 2} Q${cx},${nY + 8} ${cx + 10},${nY + 2} L${cx + 14},${a.chestY + 12} Q${cx},${a.chestY + 20} ${cx - 14},${a.chestY + 12} Z`} />
+          <circle cx={cx} cy={nY + 8} r="3" fill={collar.base} />
+        </g>
+      );
+    }
+    if (colId === 'laco') {
+      return (
+        <g data-export-part="collar" fill={collar.base} stroke={cInk} strokeWidth={detailSw}>
+          <polygon points={`${cx - 14},${nY + 4} ${cx - 2},${nY + 11} ${cx - 14},${nY + 18}`} />
+          <polygon points={`${cx + 14},${nY + 4} ${cx + 2},${nY + 11} ${cx + 14},${nY + 18}`} />
+          <circle cx={cx} cy={nY + 11} r="3.2" fill={collar.highlight} />
+        </g>
+      );
+    }
+    if (colId === 'gravata') {
+      return (
+        <g data-export-part="collar" fill={collar.base} stroke={cInk} strokeWidth={detailSw}>
+          <polygon points={`${cx - 4},${nY + 6} ${cx + 4},${nY + 6} ${cx + 3},${nY + 14} ${cx - 3},${nY + 14}`} />
+          <polygon points={`${cx - 3},${nY + 14} ${cx + 3},${nY + 14} ${cx + 6},${nY + 48} ${cx},${nY + 56} ${cx - 6},${nY + 48}`} />
         </g>
       );
     }

@@ -34,8 +34,17 @@ export const AVATAR_FOOT_STYLES: AvatarOption[] = [
   { id: 'sandalia', label: 'Sandália Tiras' },
   { id: 'sapatilha', label: 'Sapatilha' },
   { id: 'descalco', label: 'Descalço' },
-  { id: 'meia', label: 'Meias' },
-  { id: 'pata_animal', label: 'Pata Animal' },
+  { id: 'meia', label: 'Meias', culture: 'moderno' },
+  { id: 'pata_animal', label: 'Pata Animal', culture: 'fantasia' },
+  // Expansão Cultural & Estilosa
+  { id: 'geta_tabi', label: 'Geta / Zori c/ Tabi', culture: 'asia' },
+  { id: 'babouche_jutti', label: 'Babouche / Jutti', culture: 'sul_oriente' },
+  { id: 'mocassim_franjas', label: 'Mocassim c/ Franjas', culture: 'indigena_latino' },
+  { id: 'sandalia_gladiadora', label: 'Sandália Gladiadora', culture: 'fantasia' },
+  { id: 'alpargata_huarache', label: 'Alpargata / Huarache', culture: 'indigena_latino' },
+  { id: 'bota_western', label: 'Bota Western', culture: 'indigena_latino' },
+  { id: 'bota_gotica_correntes', label: 'Bota Gótica Correntes', culture: 'alt_gotico' },
+  { id: 'sapatilha_fitas', label: 'Sapatilha c/ Fitas', culture: 'fantasia' },
 ];
 
 export const AVATAR_OUTERWEAR: AvatarOption[] = [
@@ -51,7 +60,14 @@ export const AVATAR_OUTERWEAR: AvatarOption[] = [
   { id: 'kimono_haori', label: 'Haori / Kimono' },
   { id: 'capa_curta', label: 'Capa Curta' },
   { id: 'capa_longa', label: 'Capa / Manto' },
-  { id: 'armadura_leve', label: 'Armadura Leve' },
+  { id: 'armadura_leve', label: 'Armadura Leve', culture: 'fantasia' },
+  // Expansão Subculturas & Fantasia
+  { id: 'jaqueta_tatica_modular', label: 'Jaqueta Tática Cyber', culture: 'alt_gotico' },
+  { id: 'colete_patches', label: 'Colete Punk Patches', culture: 'alt_gotico' },
+  { id: 'casaco_vitoriano', label: 'Casaco Vitoriano', culture: 'alt_gotico' },
+  { id: 'jaqueta_varsity', label: 'Jaqueta Varsity', culture: 'moderno' },
+  { id: 'casaco_steampunk', label: 'Casaco Steampunk', culture: 'fantasia' },
+  { id: 'armadura_couro_ombreiras', label: 'Armadura Couro RPG', culture: 'fantasia' },
 ];
 
 export const AVATAR_BOTTOM_OUTFITS: AvatarOption[] = [
@@ -67,7 +83,21 @@ export const AVATAR_BOTTOM_OUTFITS: AvatarOption[] = [
   { id: 'saia_pregas', label: 'Saia Plissada' },
   { id: 'saia_longa', label: 'Saia Longa Fluida' },
   { id: 'saia_assim', label: 'Saia Assimétrica' },
-  { id: 'jardineira', label: 'Jardineira c/ Alças' },
+  { id: 'jardineira', label: 'Jardineira c/ Alças', culture: 'moderno' },
+  // Expansão Cultural & Subculturas
+  { id: 'saia_rodada_afro', label: 'Saia Rodada Afro', culture: 'afro' },
+  { id: 'saia_chima_hanbok', label: 'Saia Chima Hanbok', culture: 'asia' },
+  { id: 'saia_folk_camadas', label: 'Saia Folk Camadas', culture: 'indigena_latino' },
+  { id: 'calca_cargo_fitas', label: 'Calça Cargo Techwear', culture: 'alt_gotico' },
+  { id: 'saia_xadrez_correntes', label: 'Saia Xadrez Correntes', culture: 'alt_gotico' },
+  { id: 'calca_parachute', label: 'Calça Parachute', culture: 'moderno' },
+];
+
+export const AVATAR_PROSTHETIC_STYLES: AvatarOption[] = [
+  { id: 'nenhuma', label: 'Nenhuma' },
+  { id: 'mecanica', label: 'Mecânica / Cyber' },
+  { id: 'esportiva', label: 'Esportiva / Fibra' },
+  { id: 'steampunk', label: 'Steampunk Latão' },
 ];
 
 export const AVATAR_LEG_DETAILS: AvatarOption[] = [

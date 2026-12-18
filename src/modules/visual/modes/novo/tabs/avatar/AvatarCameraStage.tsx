@@ -9,17 +9,28 @@ import {
   Eye,
   Film,
   FlipHorizontal2,
+  Layers,
   Lock,
   Move,
   PenTool,
   RotateCcw,
   Sparkles,
+  Trash2,
   Unlock,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import type { CharacterAvatarConfig } from '../../../../../../core/types/vault';
+import type { AccessoryDirectTransform, CharacterAvatarConfig } from '../../../../../../core/types/vault';
 import { computeAvatarAnatomy } from '../../../../../../shared/utils/avatarAnatomy';
+import {
+  clampAccessoryTransform,
+  DEFAULT_ACCESSORY_TRANSFORM,
+  EDITABLE_ACCESSORY_SPECS,
+  getAccessoryTransform,
+  isAccessoryEquipped,
+  type AccessoryGizmoHandle,
+  type EditableAccessoryId,
+} from '../../../../../../shared/utils/avatarAccessoryDirectEdit';
 import {
   clampRigJointAngle,
   computeRigWorldState,
@@ -31,7 +42,12 @@ import {
   type AvatarRigPose,
   type RigJointId,
 } from '../../../../../../shared/utils/avatarPoseEngine';
-import { AvatarSvg, type AvatarPoseInteractive, type AvatarSculptInteractive } from './AvatarSvg';
+import {
+  AvatarSvg,
+  type AvatarAccessoryInteractive,
+  type AvatarPoseInteractive,
+  type AvatarSculptInteractive,
+} from './AvatarSvg';
 import { useCustomization } from '../../../../../../core/contexts/CustomizationProvider';
 
 export type CameraFocusRegion = 'corpo' | 'cabeca' | 'torso' | 'maos' | 'pernas';
@@ -71,7 +87,30 @@ export interface AvatarCameraStageProps {
   svgRef?: React.Ref<SVGSVGElement>;
   sculptInteractive?: AvatarSculptInteractive;
   hairDrawConfig?: AvatarHairDrawConfig;
+  selectedAccessory?: EditableAccessoryId | null;
+  onSelectAccessory?: (id: EditableAccessoryId | null) => void;
+  onChangeAccessoryTransform?: (
+    id: EditableAccessoryId,
+    next: Required<AccessoryDirectTransform>,
+    commitHistory?: boolean
+  ) => void;
+  onRemoveAccessory?: (id: EditableAccessoryId) => void;
   onSendToStudio?: (target: 'pixel_anim' | 'vector' | 'video' | 'rig_json') => void;
+}
+
+function clientToElementLocalPoint(
+  el: SVGGraphicsElement,
+  clientX: number,
+  clientY: number
+): { x: number; y: number } | null {
+  const ctm = el.getScreenCTM();
+  const svg = el instanceof SVGSVGElement ? el : el.ownerSVGElement;
+  if (!ctm || !svg) return null;
+  const pt = svg.createSVGPoint();
+  pt.x = clientX;
+  pt.y = clientY;
+  const inv = pt.matrixTransform(ctm.inverse());
+  return { x: inv.x, y: inv.y };
 }
 
 function clientToSvgPoint(svg: SVGSVGElement, clientX: number, clientY: number): { x: number; y: number } | null {
@@ -96,6 +135,10 @@ export function AvatarCameraStage({
   svgRef,
   sculptInteractive,
   hairDrawConfig,
+  selectedAccessory = null,
+  onSelectAccessory,
+  onChangeAccessoryTransform,
+  onRemoveAccessory,
   onSendToStudio,
 }: AvatarCameraStageProps) {
   const [focus, setFocus] = useState<CameraFocusRegion>('corpo');
@@ -114,6 +157,15 @@ export function AvatarCameraStage({
     | { kind: 'joint'; joint: RigJointId; startPose: AvatarRigPose }
     | null
   >(null);
+  const accDragRef = useRef<{
+    id: EditableAccessoryId;
+    handle: AccessoryGizmoHandle;
+    boneEl: SVGGraphicsElement;
+    startLocal: { x: number; y: number };
+    orig: Required<AccessoryDirectTransform>;
+    lastApplied: Required<AccessoryDirectTransform>;
+    moved: boolean;
+  } | null>(null);
 
   const setMergedSvgRef = useCallback(
     (el: SVGSVGElement | null) => {
@@ -190,6 +242,32 @@ export function AvatarCameraStage({
     [canvasMode, onSelectJoint, rigPose]
   );
 
+  const handleAccessoryPointerDown = useCallback(
+    (id: EditableAccessoryId, handle: AccessoryGizmoHandle, e: ReactPointerEvent<SVGElement>) => {
+      if (canvasMode !== 'esculpir' || !localSvgRef.current) return;
+      e.stopPropagation();
+      onSelectAccessory?.(id);
+      const spec = EDITABLE_ACCESSORY_SPECS[id];
+      const boneEl =
+        (localSvgRef.current.querySelector(`#${spec.parentBoneSvgId}`) as SVGGraphicsElement | null) ||
+        localSvgRef.current;
+      const startLocal = clientToElementLocalPoint(boneEl, e.clientX, e.clientY);
+      if (!startLocal) return;
+      const orig = getAccessoryTransform(config, id);
+      accDragRef.current = {
+        id,
+        handle,
+        boneEl,
+        startLocal,
+        orig,
+        lastApplied: orig,
+        moved: false,
+      };
+      stageRef.current?.setPointerCapture(e.pointerId);
+    },
+    [canvasMode, config, onSelectAccessory]
+  );
+
   const handlePointerDown = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>) => {
       if (hairDrawConfig?.enabled && e.button === 0 && localSvgRef.current) {
@@ -202,6 +280,12 @@ export function AvatarCameraStage({
         }
       }
       const targetEl = e.target as Element | null;
+      if (canvasMode === 'esculpir' && e.button === 0 && (targetEl?.closest('[data-acc-gizmo]') || targetEl?.closest('[data-acc-id]'))) {
+        return;
+      }
+      if (canvasMode === 'esculpir' && selectedAccessory && e.button === 0 && !targetEl?.closest('[data-acc-toolbar]')) {
+        onSelectAccessory?.(null);
+      }
       if (canvasMode === 'esculpir' && sculptInteractive?.enabled && e.button === 0 && targetEl?.closest('[data-sculpt-part]')) {
         return;
       }
@@ -212,7 +296,7 @@ export function AvatarCameraStage({
       panDragRef.current = { startX: e.clientX, startY: e.clientY, origPan: { ...pan } };
       e.currentTarget.setPointerCapture(e.pointerId);
     },
-    [canvasMode, hairDrawConfig?.enabled, pan, sculptInteractive?.enabled]
+    [canvasMode, hairDrawConfig?.enabled, onSelectAccessory, pan, sculptInteractive?.enabled, selectedAccessory]
   );
 
   const handlePointerMove = useCallback(
@@ -228,6 +312,54 @@ export function AvatarCameraStage({
             setLiveHairStroke(next);
           }
         }
+        return;
+      }
+
+      // 0.5 Direct Accessory Canvas Manipulation (in parent-bone local coordinates!)
+      if (accDragRef.current && onChangeAccessoryTransform) {
+        const drag = accDragRef.current;
+        const pt = clientToElementLocalPoint(drag.boneEl, e.clientX, e.clientY);
+        if (!pt) return;
+        const spec = EDITABLE_ACCESSORY_SPECS[drag.id];
+        const center = { x: spec.ax + drag.orig.dx, y: spec.ay + drag.orig.dy };
+        let next = { ...drag.orig };
+
+        if (drag.handle === 'move') {
+          next.dx = drag.orig.dx + (pt.x - drag.startLocal.x);
+          next.dy = drag.orig.dy + (pt.y - drag.startLocal.y);
+        } else if (drag.handle === 'rotate') {
+          const a0 = Math.atan2(drag.startLocal.y - center.y, drag.startLocal.x - center.x);
+          const a1 = Math.atan2(pt.y - center.y, pt.x - center.x);
+          let deg = drag.orig.rot + ((a1 - a0) * 180) / Math.PI;
+          if (e.shiftKey) deg = Math.round(deg / 15) * 15;
+          next.rot = deg;
+        } else if (
+          drag.handle === 'nw' ||
+          drag.handle === 'ne' ||
+          drag.handle === 'sw' ||
+          drag.handle === 'se'
+        ) {
+          const d0 = Math.max(4, Math.hypot(drag.startLocal.x - center.x, drag.startLocal.y - center.y));
+          const d1 = Math.max(4, Math.hypot(pt.x - center.x, pt.y - center.y));
+          const ratio = d1 / d0;
+          next.sx = drag.orig.sx * ratio;
+          next.sy = drag.orig.sy * ratio;
+        } else {
+          // Independent X or Y stretch in the gizmo's unrotated local frame
+          const rad = (-drag.orig.rot * Math.PI) / 180;
+          const rx = (pt.x - center.x) * Math.cos(rad) - (pt.y - center.y) * Math.sin(rad);
+          const ry = (pt.x - center.x) * Math.sin(rad) + (pt.y - center.y) * Math.cos(rad);
+          if (drag.handle === 'w' || drag.handle === 'e') {
+            next.sx = Math.max(0.35, Math.abs(rx) / Math.max(6, spec.boxW * 0.5));
+          } else {
+            next.sy = Math.max(0.35, Math.abs(ry) / Math.max(6, spec.boxH * 0.5));
+          }
+        }
+
+        const clamped = clampAccessoryTransform(next);
+        drag.lastApplied = clamped;
+        drag.moved = true;
+        onChangeAccessoryTransform(drag.id, clamped, false);
         return;
       }
 
@@ -339,11 +471,18 @@ export function AvatarCameraStage({
         y: Math.max(-280, Math.min(280, panDragRef.current.origPan.y + dy)),
       });
     },
-    [config, effH, effW, ikEnabled, onChangeRigPose, rigPose]
+    [config, effH, effW, ikEnabled, onChangeAccessoryTransform, onChangeRigPose, rigPose]
   );
 
   const handlePointerUp = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (accDragRef.current) {
+        const drag = accDragRef.current;
+        accDragRef.current = null;
+        if (drag.moved && onChangeAccessoryTransform) {
+          onChangeAccessoryTransform(drag.id, drag.lastApplied, true);
+        }
+      }
       if (hairDrawRef.current) {
         const pts = hairDrawRef.current;
         hairDrawRef.current = null;
@@ -368,7 +507,7 @@ export function AvatarCameraStage({
         // Ignore if not captured
       }
     },
-    [hairDrawConfig]
+    [hairDrawConfig, onChangeAccessoryTransform]
   );
 
   useEffect(() => {
@@ -390,6 +529,21 @@ export function AvatarCameraStage({
     canvasMode === 'esculpir' && sculptInteractive
       ? sculptInteractive
       : undefined;
+
+  const accessoryInteractive: AvatarAccessoryInteractive | undefined =
+    canvasMode === 'esculpir' && onChangeAccessoryTransform
+      ? {
+          enabled: true,
+          selectedId: selectedAccessory,
+          onAccessoryPointerDown: handleAccessoryPointerDown,
+        }
+      : undefined;
+
+  const activeAccSpec =
+    canvasMode === 'esculpir' && selectedAccessory && isAccessoryEquipped(config, selectedAccessory)
+      ? EDITABLE_ACCESSORY_SPECS[selectedAccessory]
+      : null;
+  const activeAccXf = activeAccSpec ? getAccessoryTransform(config, activeAccSpec.id) : null;
 
   return (
     <div className="relative flex flex-col w-full h-full min-h-[360px] select-none">
@@ -555,8 +709,78 @@ export function AvatarCameraStage({
           viewBoxOverride={viewBoxStr}
           sculptInteractive={effectiveSculpt}
           poseInteractive={poseInteractive}
+          accessoryInteractive={accessoryInteractive}
           className="w-full h-full max-w-full max-h-full transition-[viewBox] duration-150"
         />
+
+        {/* Compact floating mini-toolbar when an accessory is selected on canvas */}
+        {activeAccSpec && activeAccXf && onChangeAccessoryTransform && (
+          <div
+            data-acc-toolbar="true"
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1 px-2 py-1 rounded-xl bg-black/75 backdrop-blur-md border border-sky-400/40 shadow-lg text-white z-20"
+          >
+            <span className="text-[10px] font-medium text-sky-300 px-1.5 max-w-[130px] truncate">
+              {activeAccSpec.label}
+            </span>
+            <button
+              type="button"
+              aria-label={activeAccXf.layerOrder === 'back' ? 'Trazer para frente' : 'Enviar para trás'}
+              title={activeAccXf.layerOrder === 'back' ? 'Camada: Trás (clicar p/ Frente)' : 'Camada: Frente (clicar p/ Trás)'}
+              onClick={() =>
+                onChangeAccessoryTransform(
+                  activeAccSpec.id,
+                  { ...activeAccXf, layerOrder: activeAccXf.layerOrder === 'back' ? 'front' : 'back' },
+                  true
+                )
+              }
+              className={`p-1.5 rounded-lg transition cursor-pointer ${
+                activeAccXf.layerOrder === 'back' ? 'bg-sky-500/30 text-sky-200' : 'hover:bg-white/10 text-white/85'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label="Espelhar horizontalmente"
+              title="Espelhar (Flip H)"
+              onClick={() =>
+                onChangeAccessoryTransform(
+                  activeAccSpec.id,
+                  { ...activeAccXf, flipX: !activeAccXf.flipX },
+                  true
+                )
+              }
+              className={`p-1.5 rounded-lg transition cursor-pointer ${
+                activeAccXf.flipX ? 'bg-sky-500/30 text-sky-200' : 'hover:bg-white/10 text-white/85'
+              }`}
+            >
+              <FlipHorizontal2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label="Resetar posição, escala e rotação"
+              title="Resetar posição/escala/rotação"
+              onClick={() =>
+                onChangeAccessoryTransform(activeAccSpec.id, { ...DEFAULT_ACCESSORY_TRANSFORM }, true)
+              }
+              className="p-1.5 rounded-lg hover:bg-white/10 text-white/85 transition cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+            {onRemoveAccessory && (
+              <button
+                type="button"
+                aria-label="Remover acessório"
+                title="Remover acessório"
+                onClick={() => onRemoveAccessory(activeAccSpec.id)}
+                className="p-1.5 rounded-lg hover:bg-red-500/30 text-red-300 transition cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Live stroke preview while drawing a custom hair strand */}
         {hairDrawConfig?.enabled && liveHairStroke.length >= 2 && (

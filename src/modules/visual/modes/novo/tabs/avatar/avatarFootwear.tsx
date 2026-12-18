@@ -352,6 +352,80 @@ export function renderFootwearShaftLocal(ctx: LocalFootwearCtx) {
     return <path d={shaft.path} fill={shoeMat.base} stroke={ink} strokeWidth={sw} />;
   }
 
+  // --- EXPANSÃO CULTURAL & ESTILOSA (SHAFTS) ---
+  if (id === 'geta_tabi') {
+    const shaft = buildLocalShaftGeo(a, 24, 0.8);
+    return <path d={shaft.path} fill="#f8fafc" stroke={ink} strokeWidth={sw * 0.88} />;
+  }
+  if (id === 'babouche_jutti' || id === 'alpargata_huarache') {
+    return null;
+  }
+  if (id === 'mocassim_franjas') {
+    const shaft = buildLocalShaftGeo(a, 34, 2.2);
+    return (
+      <g>
+        <path d={shaft.path} fill={shoeMat.base} stroke={ink} strokeWidth={sw} />
+        <path
+          d={`M${f2(-shaft.topHalf - 2)},${f2(shaft.topY + 12)} L${f2(-shaft.topHalf + 2)},${f2(shaft.topY + 24)} L${f2(-shaft.topHalf + 6)},${f2(shaft.topY + 14)} L0,${f2(shaft.topY + 26)} L${f2(shaft.topHalf - 6)},${f2(shaft.topY + 14)} L${f2(shaft.topHalf - 2)},${f2(shaft.topY + 24)} L${f2(shaft.topHalf + 2)},${f2(shaft.topY + 12)}`}
+          fill="none"
+          stroke={shoeAcc.highlight}
+          strokeWidth={detSw * 1.15}
+        />
+      </g>
+    );
+  }
+  if (id === 'sandalia_gladiadora') {
+    const shaft = buildLocalShaftGeo(a, 54, 1.0);
+    return (
+      <g fill="none" stroke={shoeMat.base} strokeWidth={sw * 1.25}>
+        {[0.18, 0.42, 0.66, 0.88].map((t, i) => {
+          const y = shaft.ankleY - 54 * t;
+          const hw = shaft.botHalf + (shaft.topHalf - shaft.botHalf) * t;
+          return <path key={i} d={`M${f2(-hw - 1)},${f2(y)} Q0,${f2(y + 4)} ${f2(hw + 1)},${f2(y)}`} />;
+        })}
+        <path d={`M${f2(-shaft.botHalf)},${f2(shaft.ankleY)} L${f2(shaft.topHalf)},${f2(shaft.topY + 6)} M${f2(shaft.botHalf)},${f2(shaft.ankleY)} L${f2(-shaft.topHalf)},${f2(shaft.topY + 6)}`} stroke={ink} strokeWidth={detSw * 0.85} />
+      </g>
+    );
+  }
+  if (id === 'bota_western') {
+    const shaft = buildLocalShaftGeo(a, 52, 2.8);
+    return (
+      <g>
+        <path d={shaft.path} fill={shoeMat.base} stroke={ink} strokeWidth={sw} />
+        <path d={`M${f2(-shaft.topHalf)},${f2(shaft.topY + 4)} Q0,${f2(shaft.topY + 14)} ${f2(shaft.topHalf)},${f2(shaft.topY + 4)}`} fill="none" stroke={shoeAcc.highlight} strokeWidth={detSw * 1.15} />
+        <path d={`M0,${f2(shaft.topY + 14)} L${f2(-shaft.botHalf * 0.5)},${f2(shaft.ankleY - 12)} L0,${f2(shaft.ankleY - 6)} L${f2(shaft.botHalf * 0.5)},${f2(shaft.ankleY - 12)} Z`} fill="none" stroke={shoeAcc.highlight} strokeWidth={detSw} />
+      </g>
+    );
+  }
+  if (id === 'bota_gotica_correntes') {
+    const shaft = buildLocalShaftGeo(a, 58, 3.0);
+    return (
+      <g>
+        <path d={shaft.path} fill={shoeMat.deep} stroke={ink} strokeWidth={sw} />
+        {renderShaftLaces(shaft.topY + 8, shaft.ankleY - 4, s, 4, shoeAcc.highlight, ink, sw)}
+        {[0.3, 0.65].map((t, i) => {
+          const y = shaft.ankleY - 58 * t;
+          const hw = shaft.botHalf + (shaft.topHalf - shaft.botHalf) * t;
+          return (
+            <g key={i}>
+              <path d={`M${f2(-hw - 1)},${f2(y)} Q0,${f2(y + 5)} ${f2(hw + 1)},${f2(y)}`} fill="none" stroke="#cbd5e1" strokeWidth={detSw * 1.3} strokeDasharray="2.8 2" />
+              <rect x={f2(s * (hw - 4))} y={f2(y - 3)} width="6" height="6" rx="1" fill="#e2e8f0" stroke={ink} strokeWidth={detSw * 0.7} />
+            </g>
+          );
+        })}
+      </g>
+    );
+  }
+  if (id === 'sapatilha_fitas') {
+    const shaft = buildLocalShaftGeo(a, 38, 0.8);
+    return (
+      <g fill="none" stroke={shoeAcc.base} strokeWidth={sw * 1.1}>
+        <path d={`M${f2(-shaft.botHalf)},${f2(shaft.ankleY)} L${f2(shaft.topHalf)},${f2(shaft.ankleY - 18)} L${f2(-shaft.topHalf)},${f2(shaft.ankleY - 34)}`} />
+        <path d={`M${f2(shaft.botHalf)},${f2(shaft.ankleY)} L${f2(-shaft.topHalf)},${f2(shaft.ankleY - 18)} L${f2(shaft.topHalf)},${f2(shaft.ankleY - 34)}`} />
+      </g>
+    );
+  }
+
   // Default: tenis high-top shaft
   const shaft = buildLocalShaftGeo(a, 20, 2.2);
   return (
@@ -508,6 +582,92 @@ export function renderFootwearFootLocal(ctx: LocalFootwearCtx) {
         <path d={`M${f2(geo.xl)},${f2(geo.soleTopY)} C${f2(geo.xl + 1)},13 ${f2(geo.xr - 1)},13 ${f2(geo.xr)},${f2(geo.soleTopY)} Q${f2(geo.cxFoot)},${f2(geo.soleTopY + 3)} ${f2(geo.xl)},${f2(geo.soleTopY)} Z`} fill={shoeMat.base} stroke={ink} strokeWidth={sw} />
         <path d={geo.sole} fill={shoeMat.deep} stroke={ink} strokeWidth={detSw} />
         <circle cx={f2(geo.cxFoot)} cy={14} r="2.2" fill={shoeAcc.base} stroke={ink} strokeWidth={detSw * 0.75} />
+      </g>
+    );
+  }
+
+  // --- EXPANSÃO CULTURAL & ESTILOSA (FEET) ---
+  if (id === 'geta_tabi') {
+    const geo = buildLocalFootGeo(a, s, { inflate: 1.0, soleThick: 9.5 });
+    return (
+      <g>
+        <path d={geo.upper} fill="#f8fafc" stroke={ink} strokeWidth={sw * 0.9} />
+        <path d={`M${f2(geo.cxFoot)},11 L${f2(geo.xl + 2)},${f2(geo.soleTopY)} M${f2(geo.cxFoot)},11 L${f2(geo.xr - 2)},${f2(geo.soleTopY)}`} fill="none" stroke={shoeAcc.base} strokeWidth={sw * 1.4} />
+        <path d={`M${f2(geo.xl - 1)},${f2(geo.soleTopY)} L${f2(geo.xr + 1)},${f2(geo.soleTopY)} L${f2(geo.xr + 1)},${f2(geo.soleTopY + 4.5)} L${f2(geo.xl - 1)},${f2(geo.soleTopY + 4.5)} Z`} fill="#92400e" stroke={ink} strokeWidth={sw * 0.85} />
+        <rect x={f2(geo.xl + 2)} y={f2(geo.soleTopY + 4.5)} width="5" height="6" fill="#78350f" stroke={ink} strokeWidth={detSw * 0.8} />
+        <rect x={f2(geo.xr - 7)} y={f2(geo.soleTopY + 4.5)} width="5" height="6" fill="#78350f" stroke={ink} strokeWidth={detSw * 0.8} />
+      </g>
+    );
+  }
+  if (id === 'babouche_jutti') {
+    const geo = buildLocalFootGeo(a, s, { inflate: 1.4, soleThick: 4.0 });
+    return (
+      <g>
+        <path d={buildLocalFootGeo(a, s, { inflate: 0.2, soleThick: 0 }).upper} fill={skin.base} stroke="none" />
+        <path d={`M${f2(geo.xl)},${f2(geo.soleTopY)} C${f2(geo.xl + 1)},12 ${f2(geo.xr - 1)},12 ${f2(geo.xr + s * 4)},${f2(geo.soleTopY - 4)} Q${f2(geo.cxFoot)},${f2(geo.soleTopY + 5)} ${f2(geo.xl)},${f2(geo.soleTopY)} Z`} fill={shoeMat.base} stroke={ink} strokeWidth={sw} />
+        <path d={`M${f2(geo.cxFoot - 4)},${f2(geo.soleTopY - 3)} Q${f2(geo.cxFoot)},${f2(geo.soleTopY - 8)} ${f2(geo.cxFoot + 4)},${f2(geo.soleTopY - 3)}`} fill="none" stroke={shoeAcc.highlight} strokeWidth={detSw * 1.1} />
+        <path d={geo.sole} fill={shoeMat.deep} stroke={ink} strokeWidth={detSw} />
+      </g>
+    );
+  }
+  if (id === 'mocassim_franjas') {
+    const geo = buildLocalFootGeo(a, s, { inflate: 1.8, soleThick: 4.5 });
+    return (
+      <g>
+        <path d={geo.upper} fill={shoeMat.base} stroke={ink} strokeWidth={sw} />
+        <path d={`M${f2(geo.xl + 2)},${f2(geo.soleTopY - 4)} Q${f2(geo.cxFoot)},11 ${f2(geo.xr - 2)},${f2(geo.soleTopY - 4)}`} fill="none" stroke={shoeAcc.highlight} strokeWidth={detSw} strokeDasharray="2.5 2" />
+        <path d={geo.sole} fill={shoeMat.deep} stroke={ink} strokeWidth={detSw} />
+      </g>
+    );
+  }
+  if (id === 'sandalia_gladiadora') {
+    const bare = buildLocalFootGeo(a, s, { inflate: 0.2, soleThick: 4.5 });
+    return (
+      <g>
+        <path d={bare.upper} fill={skin.base} stroke={skin.ink} strokeWidth={sw} />
+        <path d={bare.sole} fill={shoeMat.deep} stroke={ink} strokeWidth={sw * 0.85} />
+        <path d={`M${f2(bare.xl + 1)},${f2(bare.soleTopY - 3)} Q${f2(bare.cxFoot)},${f2(bare.soleTopY - 6)} ${f2(bare.xr - 1)},${f2(bare.soleTopY - 3)} M${f2(bare.xl + 2)},${f2(bare.soleTopY - 9)} Q${f2(bare.cxFoot)},${f2(bare.soleTopY - 12)} ${f2(bare.xr - 2)},${f2(bare.soleTopY - 9)}`} fill="none" stroke={shoeMat.base} strokeWidth={sw * 1.2} />
+      </g>
+    );
+  }
+  if (id === 'alpargata_huarache') {
+    const geo = buildLocalFootGeo(a, s, { inflate: 1.2, soleThick: 5.5 });
+    return (
+      <g>
+        <path d={geo.upper} fill={shoeMat.base} stroke={ink} strokeWidth={sw} />
+        <path d={`M${f2(geo.xl + 2)},11 L${f2(geo.xr - 2)},${f2(geo.soleTopY - 1)} M${f2(geo.xr - 2)},11 L${f2(geo.xl + 2)},${f2(geo.soleTopY - 1)}`} fill="none" stroke={shoeAcc.highlight} strokeWidth={detSw} />
+        <path d={geo.sole} fill="#d6b482" stroke={ink} strokeWidth={sw * 0.85} />
+      </g>
+    );
+  }
+  if (id === 'bota_western') {
+    const geo = buildLocalFootGeo(a, s, { inflate: 2.0, soleThick: 7.5 });
+    return (
+      <g>
+        <path d={geo.upper} fill={shoeMat.base} stroke={ink} strokeWidth={sw} />
+        <path d={geo.toeCap} fill={shoeAcc.base} stroke={ink} strokeWidth={detSw} />
+        <path d={geo.sole} fill="#451a03" stroke={ink} strokeWidth={sw * 0.88} />
+      </g>
+    );
+  }
+  if (id === 'bota_gotica_correntes') {
+    const geo = buildLocalFootGeo(a, s, { inflate: 2.8, soleThick: 12.5 });
+    return (
+      <g>
+        <path d={geo.upper} fill={shoeMat.deep} stroke={ink} strokeWidth={sw} />
+        <path d={geo.sole} fill="#09090b" stroke={ink} strokeWidth={sw * 0.95} />
+        <path d={`M${f2(geo.xl + 1)},${f2(geo.soleTopY + 5)} L${f2(geo.xr - 1)},${f2(geo.soleTopY + 5)}`} stroke="#cbd5e1" strokeWidth={detSw} strokeDasharray="3 3" />
+      </g>
+    );
+  }
+  if (id === 'sapatilha_fitas') {
+    const geo = buildLocalFootGeo(a, s, { inflate: 1.0, soleThick: 3.5 });
+    return (
+      <g>
+        <path d={buildLocalFootGeo(a, s, { inflate: 0.2, soleThick: 0 }).upper} fill={skin.base} stroke="none" />
+        <path d={`M${f2(geo.xl)},${f2(geo.soleTopY)} C${f2(geo.xl + 1)},13 ${f2(geo.xr - 1)},13 ${f2(geo.xr)},${f2(geo.soleTopY)} Q${f2(geo.cxFoot)},${f2(geo.soleTopY + 3)} ${f2(geo.xl)},${f2(geo.soleTopY)} Z`} fill={shoeMat.base} stroke={ink} strokeWidth={sw} />
+        <path d={geo.sole} fill={shoeMat.deep} stroke={ink} strokeWidth={detSw} />
+        <path d={`M${f2(geo.cxFoot - 4)},12 L${f2(geo.cxFoot)},15 L${f2(geo.cxFoot + 4)},12`} fill="none" stroke={shoeAcc.base} strokeWidth={detSw * 1.2} />
       </g>
     );
   }

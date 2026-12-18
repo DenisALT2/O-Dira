@@ -630,7 +630,7 @@ export function renderHybridFangs(
   ink: string
 ): ReactNode {
   const fangs = cfg.hybridFangs || 'nenhum';
-  if (fangs === 'nenhum') return null;
+  if (fangs !== 'presas' && fangs !== 'caninos_longos') return null;
 
   const len = fangs === 'caninos_longos' ? 5.2 : 3.2;
   const spread = fangs === 'caninos_longos' ? 6.4 : 5.4;

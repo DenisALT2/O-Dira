@@ -46,6 +46,7 @@ import {
   type OutfitRenderCtx,
 } from './avatarOutfit';
 import {
+  FULL_COVERAGE_HEADGEAR,
   renderBackdrop,
   renderEarrings,
   renderEffect,
@@ -68,6 +69,24 @@ import {
   type SculptPartId,
   type SculptToolMode,
 } from '../../../../../../shared/utils/avatarSculpt';
+import {
+  buildAccessoryTransformAttr,
+  EDITABLE_ACCESSORY_SPECS,
+  getAccessoryTransform,
+  isAccessoryEquipped,
+  type AccessoryGizmoHandle,
+  type EditableAccessoryId,
+} from '../../../../../../shared/utils/avatarAccessoryDirectEdit';
+
+export interface AvatarAccessoryInteractive {
+  enabled: boolean;
+  selectedId: EditableAccessoryId | null;
+  onAccessoryPointerDown: (
+    id: EditableAccessoryId,
+    handle: AccessoryGizmoHandle,
+    e: React.PointerEvent<SVGElement>
+  ) => void;
+}
 
 export interface AvatarSculptInteractive {
   enabled: boolean;
@@ -95,6 +114,7 @@ interface AvatarSvgProps {
   svgRef?: React.Ref<SVGSVGElement>;
   sculptInteractive?: AvatarSculptInteractive;
   poseInteractive?: AvatarPoseInteractive;
+  accessoryInteractive?: AvatarAccessoryInteractive;
   cropMode?: 'bust' | 'full';
   viewBoxOverride?: string;
 }
@@ -370,7 +390,8 @@ function getEyeSpec(style: string, side: 'left' | 'right') {
     return { mode: 'wink' as const };
   }
   if (style === 'fechado') return { mode: 'closed' as const };
-  if (style === 'alegre' || style === 'fechado_feliz') return { mode: 'happy' as const };
+  if (style === 'alegre') return { mode: 'happy' as const };
+  if (style === 'fechado_feliz') return { mode: 'happy_soft' as const };
   if (style === 'arco') return { mode: 'arch' as const };
   if (style === 'redondo') return { mode: 'button' as const };
 
@@ -601,8 +622,6 @@ function getEyeSpec(style: string, side: 'left' | 'right') {
       darkSclera = true;
       break;
     case 'gacha_brilho':
-    case 'gacha_estrela':
-    case 'hetero_brilho':
       w = 10.1;
       topH = 7.3;
       botH = 5.2;
@@ -615,6 +634,34 @@ function getEyeSpec(style: string, side: 'left' | 'right') {
       irisY = 0.2;
       extraLashes = true;
       creaseGap = 2.9;
+      break;
+    case 'gacha_estrela':
+      w = 10.3;
+      topH = 7.6;
+      botH = 5.4;
+      innerY = 0.55;
+      outerY = -0.75;
+      lashThick = 2.35;
+      wingLen = 3.2;
+      wingLift = 1.9;
+      irisR = 5.75;
+      irisY = 0.1;
+      extraLashes = true;
+      creaseGap = 3.1;
+      break;
+    case 'hetero_brilho':
+      w = 9.9;
+      topH = 6.9;
+      botH = 5.0;
+      innerY = 0.8;
+      outerY = -0.85;
+      lashThick = 2.1;
+      wingLen = 3.0;
+      wingLift = 1.65;
+      irisR = 5.35;
+      irisY = 0.15;
+      extraLashes = true;
+      creaseGap = 2.75;
       break;
     case 'anime_foco':
       w = 9.9;
@@ -723,6 +770,7 @@ export function AvatarSvg({
   svgRef,
   sculptInteractive,
   poseInteractive,
+  accessoryInteractive,
   cropMode = 'bust',
   viewBoxOverride,
 }: AvatarSvgProps) {
@@ -863,8 +911,16 @@ export function AvatarSvg({
   // Compensate stroke thickness inside scaled head submodule space
   const headSubSw = sw / 0.585;
 
+  const hideHairByHeadgear =
+    !hidden.headgear &&
+    c.headgear !== 'nenhum' &&
+    (c.hideHairUnderHeadgear === 'esconder' ||
+      (c.hideHairUnderHeadgear !== 'mostrar' && FULL_COVERAGE_HEADGEAR.has(c.headgear)));
   const hairCtx: HairRenderCtx = {
-    c: hidden.hair_streak ? { ...c, hairStreak: 'nenhum' } : c,
+    c: {
+      ...(hidden.hair_streak ? { ...c, hairStreak: 'nenhum' } : c),
+      ...(hideHairByHeadgear ? { hairBack: 'nenhum', hairFront: 'nenhum', hairSide: 'nenhum', hairTop: 'nenhum', hairAhoge: 'nenhum' } : {}),
+    },
     uid,
     hair,
     skin,
@@ -1194,12 +1250,28 @@ export function AvatarSvg({
           />
         )}
 
-        {/* Vitiligo organic patches */}
-        {!hidden.face_mark && c.faceMark === 'vitiligo' && (
-          <g fill={shiftColor(c.skinColor, 4, -18, 22)} opacity="0.78">
-            <path d={`M${eyeLx - 12},${eyeY - 8} C${eyeLx - 1},${eyeY - 12} ${eyeLx + 9},${eyeY - 4} ${eyeLx + 5.5},${eyeY + 7} C${eyeLx - 1},${eyeY + 11} ${eyeLx - 13},${eyeY + 8} ${eyeLx - 12},${eyeY - 8} Z`} />
-            <path d={`M169,${mouthY - 1} C179,${mouthY - 4.5} 189,${mouthY + 3.5} 184,${mouthY + 15} C175,${mouthY + 19} 165,${mouthY + 12} 169,${mouthY - 1} Z`} />
-            <ellipse cx="149" cy={chinBottomY - 6} rx="7" ry="4" />
+        {/* Vitiligo organic patches (4 customizable patterns) */}
+        {!hidden.face_mark && (c.faceMark === 'vitiligo' || c.faceMark === 'vitiligo_suave' || c.faceMark === 'vitiligo_rosto' || c.faceMark === 'vitiligo_corpo') && (
+          <g fill={shiftColor(c.skinColor, 4, -18, 22)} opacity={c.faceMark === 'vitiligo_suave' ? 0.52 : 0.78}>
+            {(c.faceMark === 'vitiligo' || c.faceMark === 'vitiligo_corpo') && (
+              <>
+                <path d={`M${eyeLx - 12},${eyeY - 8} C${eyeLx - 1},${eyeY - 12} ${eyeLx + 9},${eyeY - 4} ${eyeLx + 5.5},${eyeY + 7} C${eyeLx - 1},${eyeY + 11} ${eyeLx - 13},${eyeY + 8} ${eyeLx - 12},${eyeY - 8} Z`} />
+                <path d={`M169,${mouthY - 1} C179,${mouthY - 4.5} 189,${mouthY + 3.5} 184,${mouthY + 15} C175,${mouthY + 19} 165,${mouthY + 12} 169,${mouthY - 1} Z`} />
+                <ellipse cx="149" cy={chinBottomY - 6} rx="7" ry="4" />
+              </>
+            )}
+            {c.faceMark === 'vitiligo_suave' && (
+              <>
+                <path d={`M${eyeRx - 6},${eyeY - 5} C${eyeRx + 4},${eyeY - 9} ${eyeRx + 12},${eyeY} ${eyeRx + 8},${eyeY + 9} C${eyeRx + 1},${eyeY + 12} ${eyeRx - 7},${eyeY + 6} ${eyeRx - 6},${eyeY - 5} Z`} />
+                <ellipse cx="152" cy={mouthY + 8} rx="5.5" ry="3.2" />
+              </>
+            )}
+            {c.faceMark === 'vitiligo_rosto' && (
+              <>
+                <path d={`M136,78 C154,70 166,80 162,98 C152,108 134,104 136,78 Z`} />
+                <path d={`M${eyeRx - 2},${eyeY + 12} C${eyeRx + 14},${eyeY + 8} ${eyeRx + 18},${eyeY + 24} ${eyeRx + 6},${eyeY + 32} C${eyeRx - 4},${eyeY + 28} ${eyeRx - 8},${eyeY + 18} ${eyeRx - 2},${eyeY + 12} Z`} />
+              </>
+            )}
           </g>
         )}
 
@@ -1485,6 +1557,28 @@ export function AvatarSvg({
             <polygon points={`${eyeRx + 8},${eyeY + 6} ${eyeRx + 9.2},${eyeY + 8.6} ${eyeRx + 11.8},${eyeY + 9.5} ${eyeRx + 9.2},${eyeY + 10.4} ${eyeRx + 8},${eyeY + 13} ${eyeRx + 6.8},${eyeY + 10.4} ${eyeRx + 4.2},${eyeY + 9.5} ${eyeRx + 6.8},${eyeY + 8.6}`} />
           </g>
         );
+      case 'grafismo_indigena':
+        return (
+          <g stroke={c.faceMarkColor || '#991b1b'} fill="none" strokeWidth="1.45" strokeLinecap="round" opacity="0.88">
+            <path d={`M${eyeLx - 13},${eyeY + 10} L${eyeLx - 2},${eyeY + 10} M${eyeLx - 12},${eyeY + 14} L${eyeLx - 4},${eyeY + 14}`} />
+            <path d={`M${eyeRx + 13},${eyeY + 10} L${eyeRx + 2},${eyeY + 10} M${eyeRx + 12},${eyeY + 14} L${eyeRx + 4},${eyeY + 14}`} />
+            <path d={`M156,74 L160,78 L164,74 M160,78 L160,84`} />
+          </g>
+        );
+      case 'bindi_tilak':
+        return (
+          <g>
+            <path d="M160,74 C162,78 162,82 160,85 C158,82 158,78 160,74 Z" fill={c.faceMarkColor || '#dc2626'} />
+            <circle cx="160" cy="81.5" r="1.15" fill="#facc15" />
+          </g>
+        );
+      case 'henna_mehndi':
+        return (
+          <g stroke={c.faceMarkColor || '#7c2d12'} fill="none" strokeWidth="0.9" opacity="0.72" strokeLinecap="round">
+            <path d="M155,78 Q160,72 165,78 Q160,84 155,78 Z" />
+            <circle cx="160" cy="78" r="1.2" fill={c.faceMarkColor || '#7c2d12'} stroke="none" />
+          </g>
+        );
       case 'blush_coracao':
         return (
           <g fill={col} opacity={op * 0.85}>
@@ -1546,14 +1640,24 @@ export function AvatarSvg({
       );
     }
 
-    if (spec.mode === 'happy' || spec.mode === 'arch') {
-      const archH = spec.mode === 'happy' ? -5.2 : -4.0;
+    if (spec.mode === 'happy' || spec.mode === 'happy_soft' || spec.mode === 'arch') {
+      const archH = spec.mode === 'happy' ? -5.2 : spec.mode === 'happy_soft' ? -3.4 : -4.0;
       return (
         <g transform={`translate(${ecx},${eyeY}) rotate(${rot}) scale(${eyeScale})`}>
           <path
             d={`M${-9.2 * dir},1.8 Q0,${archH - 1.2} ${8.8 * dir},1.8 Q0,${archH + 1.9} ${-9.2 * dir},1.8 Z`}
             fill={lashInk}
           />
+          {spec.mode === 'happy_soft' && (
+            <path
+              d={`M${-7.2 * dir},4.0 Q0,1.4 ${7.2 * dir},4.0`}
+              fill="none"
+              stroke={skin.subsurface}
+              strokeWidth="1.0"
+              strokeLinecap="round"
+              opacity="0.65"
+            />
+          )}
           <path
             d={`M${-8.8 * dir},1.2 L${-11.5 * dir},-1.2`}
             stroke={lashInk}
@@ -1955,8 +2059,11 @@ export function AvatarSvg({
           d = `M${8.8 * dir},0.6 C${3 * dir},-2.0 ${-4 * dir},-2.9 ${-11.5 * dir},0.7 C${-4.6 * dir},-1.5 ${2.3 * dir},-0.9 ${8.8 * dir},1.5 Z`;
           break;
         case 'curta':
-        case 'picrew_curta':
           d = `M${7.5 * dir},0 C${2.3 * dir},-2.4 ${-3.5 * dir},-2.4 ${-7.5 * dir},0.3 C${-2.9 * dir},-0.2 ${2.3 * dir},0.9 ${7.5 * dir},2.0 Z`;
+          break;
+        case 'picrew_curta':
+          extraY = -0.8;
+          d = `M${6.2 * dir},0.3 C${1.8 * dir},-1.8 ${-2.8 * dir},-1.9 ${-6.4 * dir},0.4 C${-2.4 * dir},0.4 ${1.8 * dir},1.2 ${6.2 * dir},1.7 Z`;
           break;
         case 'gacha_alta':
           extraY = -1.6;
@@ -1972,10 +2079,12 @@ export function AvatarSvg({
           extraRot = isLeft ? 5 : -5;
           d = `M${9.4 * dir},1.6 C${3.4 * dir},-0.8 ${-2.8 * dir},-4.8 ${-7.8 * dir},-3.2 C${-10 * dir},-2.2 ${-12 * dir},0.2 ${-12.5 * dir},1.2 C${-8.8 * dir},-0.8 ${-6 * dir},-1.6 ${-3 * dir},-1.2 C${2 * dir},-0.2 ${5.4 * dir},1.8 ${9.4 * dir},3.1 Z`;
           break;
+        case 'realista':
+          d = `M${9.6 * dir},0.5 C${3.8 * dir},-2.9 ${-3.2 * dir},-3.7 ${-7.8 * dir},-2.1 C${-10.2 * dir},-0.8 ${-11.8 * dir},0.4 ${-12.2 * dir},1.5 C${-8.4 * dir},0.1 ${-5.4 * dir},-0.5 ${-2.0 * dir},-0.3 C${2.6 * dir},0.2 ${6.0 * dir},1.7 ${9.6 * dir},2.6 Z`;
+          break;
         case 'corte':
         case 'duplo_corte':
         case 'corte_triplo':
-        case 'realista':
         default:
           d = `M${9.4 * dir},0.35 C${3.5 * dir},-2.6 ${-3.5 * dir},-3.5 ${-7.5 * dir},-2.0 C${-9.8 * dir},-0.9 ${-11.5 * dir},0.35 ${-12 * dir},1.2 C${-8.2 * dir},-0.2 ${-5.8 * dir},-0.7 ${-2.3 * dir},-0.5 C${2.3 * dir},-0.1 ${5.8 * dir},1.5 ${9.4 * dir},2.4 Z`;
           break;
@@ -2348,7 +2457,8 @@ export function AvatarSvg({
     return (
       <g transform={`translate(${cx},${mouthY}) rotate(${mouthTilt}) scale(${mouthScale * 0.58})`}>
         {m === 'meio_sorriso' && drawClosedLips(-14.5, -0.4, 15.5, -2.2, 0.8, 4.0, 5.2)}
-        {(m === 'sorriso' || m === 'sorriso_suave') && drawClosedLips(-16.5, -2.0, 16.5, -2.0, 1.8, 3.8, 5.0)}
+        {m === 'sorriso' && drawClosedLips(-16.5, -2.0, 16.5, -2.0, 1.8, 3.8, 5.0)}
+        {m === 'sorriso_suave' && drawClosedLips(-13.2, -1.2, 13.2, -1.2, 1.4, 3.4, 4.6)}
         {m === 'confiante' && drawClosedLips(-14.0, 0.8, 17.5, -3.4, 0.2, 3.8, 4.8)}
         {m === 'sereno_labios' && drawClosedLips(-15.5, -0.3, 15.5, -0.3, 0.6, 5.2, 6.8)}
         {m === 'neutro' && drawClosedLips(-13.5, 0.2, 13.5, 0.2, 0.2, 3.6, 4.8)}
@@ -2369,7 +2479,7 @@ export function AvatarSvg({
         )}
         {m === 'triste' && drawClosedLips(-13.5, 2.8, 13.5, 2.8, -1.2, 3.8, 5.2)}
         {m === 'beicinho' && drawClosedLips(-10.5, 1.4, 10.5, 1.4, -0.8, 4.8, 6.8)}
-        {(m === 'aberto' || m === 'sorriso_gacha') && (
+        {m === 'aberto' && (
           <g>
             {underShadow(9, 12.2)}
             <path d="M-16,-2.2 Q0,1.2 16,-2.2 C13.5,8.2 7.5,11.2 0,11.2 C-7.5,11.2 -13.5,8.2 -16,-2.2 Z" fill="#42171d" stroke={lipLine} strokeWidth={Math.max(0.9, sw * 0.65)} />
@@ -2379,13 +2489,28 @@ export function AvatarSvg({
             <path d="M-10.5,9.5 Q0,13.6 10.5,9.5 Q0,11.2 -10.5,9.5 Z" fill={lipLower} opacity={lowerOp} />
           </g>
         )}
-        {(m === 'risada' || m === 'sorriso_dente') && (
+        {m === 'sorriso_gacha' && (
+          <g>
+            {underShadow(7.5, 11.4)}
+            <path d="M-13.5,-1.8 Q0,0.5 13.5,-1.8 C12,7.8 6.5,10.6 0,10.6 C-6.5,10.6 -12,7.8 -13.5,-1.8 Z" fill="#521d26" stroke={lipLine} strokeWidth={Math.max(1.0, sw * 0.72)} />
+            <ellipse cx="0" cy="7.2" rx="7.2" ry="3.6" fill="#e07a86" opacity="0.88" />
+            <path d="M-10.5,-1.2 Q0,0.8 10.5,-1.2 L9.2,1.6 Q0,2.5 -9.2,1.6 Z" fill="#ffffff" />
+          </g>
+        )}
+        {m === 'risada' && (
           <g>
             {underShadow(10, 14.5)}
             <path d="M-18.5,-3.2 Q0,0.6 18.5,-3.2 C16,10.5 9,13.8 0,13.8 C-9,13.8 -16,10.5 -18.5,-3.2 Z" fill="#381218" stroke={lipLine} strokeWidth={Math.max(0.95, sw * 0.68)} />
             <path d="M-16,-2.4 Q0,0.4 16,-2.4 L14,2.8 Q0,4.2 -14,2.8 Z" fill="#f7f4ee" />
             <path d="M-9,10.4 Q0,6.2 9,10.4 Q0,13.6 -9,10.4 Z" fill="#c2636b" />
             <path d="M-18.5,-3.2 C-9,-6.8 -3,-5.8 0,-4.4 C3,-5.8 9,-6.8 18.5,-3.2 Q0,-0.4 -18.5,-3.2 Z" fill={lipUpper} opacity={upperOp} />
+          </g>
+        )}
+        {m === 'sorriso_dente' && (
+          <g>
+            {underShadow(9.5, 10.2)}
+            <path d="M-17.5,-2.4 Q0,1.4 17.5,-2.4 C15.2,6.4 8.5,8.4 0,8.4 C-8.5,8.4 -15.2,6.4 -17.5,-2.4 Z" fill="#f9f7f2" stroke={lipLine} strokeWidth={Math.max(1.0, sw * 0.72)} />
+            <path d="M-14.5,2.4 Q0,4.2 14.5,2.4" fill="none" stroke={lipLine} strokeWidth="0.7" opacity="0.45" />
           </g>
         )}
         {m === 'presa' && (
@@ -2450,7 +2575,7 @@ export function AvatarSvg({
   // --- Primary Face Marks ---
   const renderFaceMarks = () => {
     const fm = c.faceMark;
-    if (!fm || fm === 'nenhum' || fm === 'vitiligo') return null;
+    if (!fm || fm === 'nenhum' || fm === 'vitiligo' || fm === 'vitiligo_suave' || fm === 'vitiligo_rosto' || fm === 'vitiligo_corpo') return null;
     const col = c.faceMarkColor || '#e8c78b';
     const scarCore = mixHex(skin.sss, '#9c4549', 0.48);
     const scarHi = shiftColor(c.skinColor, 2, -10, 14);
@@ -2621,6 +2746,42 @@ export function AvatarSvg({
             <ellipse cx="1.8" cy="1.8" rx="1.8" ry="1.4" />
           </g>
         );
+      case 'grafismo_indigena':
+        return (
+          <g stroke={c.faceMarkColor || '#991b1b'} fill="none" strokeWidth="1.45" strokeLinecap="round" opacity="0.88">
+            <path d={`M${eyeLx - 13},${eyeY + 10} L${eyeLx - 2},${eyeY + 10} M${eyeLx - 12},${eyeY + 14} L${eyeLx - 4},${eyeY + 14}`} />
+            <path d={`M${eyeRx + 13},${eyeY + 10} L${eyeRx + 2},${eyeY + 10} M${eyeRx + 12},${eyeY + 14} L${eyeRx + 4},${eyeY + 14}`} />
+            <path d={`M156,74 L160,78 L164,74 M160,78 L160,84`} />
+          </g>
+        );
+      case 'bindi_tilak':
+        return (
+          <g>
+            <path d="M160,74 C162,78 162,82 160,85 C158,82 158,78 160,74 Z" fill={c.faceMarkColor || '#dc2626'} />
+            <circle cx="160" cy="81.5" r="1.15" fill="#facc15" />
+          </g>
+        );
+      case 'henna_mehndi':
+        return (
+          <g stroke={c.faceMarkColor || '#7c2d12'} fill="none" strokeWidth="0.9" opacity="0.72" strokeLinecap="round">
+            <path d="M155,78 Q160,72 165,78 Q160,84 155,78 Z" />
+            <circle cx="160" cy="78" r="1.2" fill={c.faceMarkColor || '#7c2d12'} stroke="none" />
+          </g>
+        );
+      case 'blush_coracao':
+        return (
+          <g fill={col} opacity="0.88">
+            <path d={`M${eyeLx - 5},${eyeY + 13.5} C${eyeLx - 8},${eyeY + 10.5} ${eyeLx - 7.5},${eyeY + 7.5} ${eyeLx - 5},${eyeY + 9.6} C${eyeLx - 2.5},${eyeY + 7.5} ${eyeLx - 2},${eyeY + 10.5} ${eyeLx - 5},${eyeY + 13.5} Z`} />
+            <path d={`M${eyeRx + 5},${eyeY + 13.5} C${eyeRx + 2},${eyeY + 10.5} ${eyeRx + 2.5},${eyeY + 7.5} ${eyeRx + 5},${eyeY + 9.6} C${eyeRx + 7.5},${eyeY + 7.5} ${eyeRx + 8},${eyeY + 10.5} ${eyeRx + 5},${eyeY + 13.5} Z`} />
+          </g>
+        );
+      case 'blush_fita':
+        return (
+          <g transform={`translate(${eyeRx + 6},${eyeY + 12}) rotate(-14)`}>
+            <rect x="-7.5" y="-2.8" width="15" height="5.6" rx="2.4" fill={col || '#f4d6be'} stroke={skin.ink} strokeWidth="0.9" />
+            <rect x="-2.8" y="-2.2" width="5.6" height="4.4" rx="1" fill="#ffffff" opacity="0.55" />
+          </g>
+        );
       case 'sardas_douradas':
         return (
           <g fill="#facc15" opacity="0.85">
@@ -2648,6 +2809,17 @@ export function AvatarSvg({
     const fCol = c.faceDetailColor || mixHex(skin.deepAO, '#7a4424', 0.55);
 
     switch (fd) {
+      case 'sardas_douradas':
+        return (
+          <g fill="#facc15" opacity="0.88">
+            {[
+              [136, 115, 0.95], [142, 117, 0.85], [148, 115, 0.8], [156, 116, 0.85],
+              [164, 116, 0.85], [172, 115, 0.8], [178, 117, 0.85], [184, 115, 0.95],
+            ].map(([x, y, r], i) => (
+              <circle key={i} cx={x} cy={y} r={r} />
+            ))}
+          </g>
+        );
       case 'sardas_leves':
         return (
           <g fill={fCol} opacity="0.46">
@@ -2739,6 +2911,20 @@ export function AvatarSvg({
         );
       case 'brilho_nariz':
         return <ellipse cx={cx} cy={noseY - 1.2} rx="2.1" ry="1.15" fill="#ffffff" opacity="0.72" />;
+      case 'aparelho_auditivo':
+        return (
+          <g stroke={skin.ink} strokeWidth="0.75">
+            <path d={`M${AVATAR_ANCHORS.earRx - 1},${eyeY - 1} C${AVATAR_ANCHORS.earRx + 5.5},${eyeY - 2} ${AVATAR_ANCHORS.earRx + 6},${eyeY + 9} ${AVATAR_ANCHORS.earRx + 1.5},${eyeY + 12}`} fill="none" stroke={c.faceDetailColor || '#38bdf8'} strokeWidth="2.4" strokeLinecap="round" />
+            <circle cx={AVATAR_ANCHORS.earRx - 0.5} cy={eyeY + 9} r="1.6" fill={c.faceDetailColor || '#38bdf8'} />
+          </g>
+        );
+      case 'bandaid_bochecha':
+        return (
+          <g transform={`translate(${eyeLx - 5},${eyeY + 12}) rotate(14)`}>
+            <rect x="-7.5" y="-2.8" width="15" height="5.6" rx="2.4" fill="#e9cfb4" stroke={skin.ink} strokeWidth="0.9" />
+            <rect x="-2.6" y="-2.1" width="5.2" height="4.2" rx="0.9" fill="#f8ede0" stroke="none" />
+          </g>
+        );
       default:
         return null;
     }
@@ -2943,6 +3129,114 @@ export function AvatarSvg({
     );
   };
 
+  const accDirectProps = (id: EditableAccessoryId) => {
+    const enabled = Boolean(accessoryInteractive?.enabled && isAccessoryEquipped(c, id));
+    if (!enabled) return {};
+    return {
+      'data-acc-id': id,
+      style: { cursor: 'move', pointerEvents: 'visiblePainted' as const },
+      onPointerDown: (e: React.PointerEvent<SVGGElement>) => {
+        e.stopPropagation();
+        accessoryInteractive?.onAccessoryPointerDown(id, 'move', e);
+      },
+    };
+  };
+
+  const renderAccessoryGizmoForBone = (boneSvgId: string) => {
+    if (!accessoryInteractive?.enabled || !accessoryInteractive.selectedId) return null;
+    const id = accessoryInteractive.selectedId;
+    if (!isAccessoryEquipped(c, id)) return null;
+    const spec = EDITABLE_ACCESSORY_SPECS[id];
+    if (spec.parentBoneSvgId !== boneSvgId) return null;
+    const xf = getAccessoryTransform(c, id);
+    const cxG = spec.ax + xf.dx;
+    const cyG = spec.ay + xf.dy;
+    const hw = spec.boxW * xf.sx * 0.5;
+    const hh = spec.boxH * xf.sy * 0.5;
+    const hr = 3.4;
+    const onH = (handle: AccessoryGizmoHandle) => (e: React.PointerEvent<SVGElement>) => {
+      e.stopPropagation();
+      accessoryInteractive.onAccessoryPointerDown(id, handle, e);
+    };
+    return (
+      <g
+        data-sculpt-ui="true"
+        data-acc-gizmo={id}
+        transform={`translate(${cxG.toFixed(2)},${cyG.toFixed(2)}) rotate(${xf.rot.toFixed(1)})`}
+      >
+        <rect
+          x={-hw}
+          y={-hh}
+          width={hw * 2}
+          height={hh * 2}
+          rx="2.5"
+          fill="rgba(56,189,248,0.06)"
+          stroke="#38bdf8"
+          strokeWidth="1.2"
+          strokeDasharray="3.5 2.5"
+          style={{ cursor: 'move' }}
+          onPointerDown={onH('move')}
+        />
+        <line x1="0" y1={-hh} x2="0" y2={-hh - 14} stroke="#38bdf8" strokeWidth="1.2" />
+        <circle
+          cx="0"
+          cy={-hh - 17}
+          r={hr + 0.8}
+          fill="#0f172a"
+          stroke="#38bdf8"
+          strokeWidth="1.5"
+          data-acc-handle="rotate"
+          style={{ cursor: 'grab' }}
+          onPointerDown={onH('rotate')}
+        />
+        {(
+          [
+            ['nw', -hw, -hh, 'nwse-resize'],
+            ['ne', hw, -hh, 'nesw-resize'],
+            ['sw', -hw, hh, 'nesw-resize'],
+            ['se', hw, hh, 'nwse-resize'],
+          ] as const
+        ).map(([h, hx, hy, cur]) => (
+          <rect
+            key={h}
+            x={hx - hr}
+            y={hy - hr}
+            width={hr * 2}
+            height={hr * 2}
+            rx="1.2"
+            fill="#ffffff"
+            stroke="#0284c7"
+            strokeWidth="1.3"
+            data-acc-handle={h}
+            style={{ cursor: cur }}
+            onPointerDown={onH(h)}
+          />
+        ))}
+        {(
+          [
+            ['n', 0, -hh, 'ns-resize'],
+            ['s', 0, hh, 'ns-resize'],
+            ['w', -hw, 0, 'ew-resize'],
+            ['e', hw, 0, 'ew-resize'],
+          ] as const
+        ).map(([h, hx, hy, cur]) => (
+          <circle
+            key={h}
+            cx={hx}
+            cy={hy}
+            r={hr * 0.82}
+            fill="#38bdf8"
+            stroke="#0f172a"
+            strokeWidth="1.1"
+            data-acc-handle={h}
+            style={{ cursor: cur }}
+            onPointerDown={onH(h)}
+          />
+        ))}
+      </g>
+    );
+  };
+
   return (
     <svg
       ref={svgRef}
@@ -3085,7 +3379,11 @@ export function AvatarSvg({
             >
               <g id="rig-body-root" transform={bodyScaleTransform}>
                 {/* Back accessories, hybrid tail & back outerwear/cape layer (behind back hair when outerwearOverHair !== 'front') */}
-                {cropMode === 'full' && !hidden.body && renderHybridTail(fullBodyCtx)}
+                {cropMode === 'full' && !hidden.body && (
+                  <g transform={buildAccessoryTransformAttr('hybridTail', c)} {...accDirectProps('hybridTail')}>
+                    {renderHybridTail(fullBodyCtx)}
+                  </g>
+                )}
                 {cropMode === 'full' && !hidden.body && rigPose.limbDepth.outerwearOverHair !== 'front' && renderOuterwearBackLayer(fullBodyCtx)}
 
                 {/* Back-depth legs (when limbDepth === 'back') */}
@@ -3109,8 +3407,16 @@ export function AvatarSvg({
                 >
                   {/* Back wings & back accessories attached to torso */}
                   <g id="rig-wings" data-rig-bone="wings" data-pivot-x="160" data-pivot-y="204" data-export-part="back_accessory" transform={xfAccessories}>
-                    {!hidden.back_accessory && renderBackAccessory(outfitCtx)}
-                    {!hidden.hybrid_wings && renderHybridShoulderWings(hybridCtx)}
+                    {!hidden.back_accessory && (
+                      <g transform={buildAccessoryTransformAttr('backAccessory', c)} {...accDirectProps('backAccessory')}>
+                        {renderBackAccessory(outfitCtx)}
+                      </g>
+                    )}
+                    {!hidden.hybrid_wings && (
+                      <g transform={buildAccessoryTransformAttr('hybridWings', c)} {...accDirectProps('hybridWings')}>
+                        {renderHybridShoulderWings(hybridCtx)}
+                      </g>
+                    )}
                   </g>
 
                   {/* Back hair mass + custom back strands/extras synced to neck -> head -> hairBack sway */}
@@ -3162,7 +3468,11 @@ export function AvatarSvg({
                   )}
 
                   {/* 3. Optional Neck Accessory BEHIND Collar */}
-                  {!hidden.body && rigPose.limbDepth.neckAccessory === 'back' && renderNeckAccessoriesOnly(outfitCtx)}
+                  {!hidden.body && (rigPose.limbDepth.neckAccessory === 'back' || getAccessoryTransform(c, 'necklace').layerOrder === 'back') && (
+                    <g transform={buildAccessoryTransformAttr('necklace', c)} {...accDirectProps('necklace')}>
+                      {renderNeckAccessoriesOnly(outfitCtx)}
+                    </g>
+                  )}
 
                   {/* 4. Torso Clothing (tops, turtlenecks, hoodies, collars, outerwear front & chest harness) */}
                   {!hidden.body && (
@@ -3193,7 +3503,11 @@ export function AvatarSvg({
                   )}
 
                   {/* 6. Default Neck Accessory IN FRONT OF Collar */}
-                  {!hidden.body && rigPose.limbDepth.neckAccessory !== 'back' && renderNeckAccessoriesOnly(outfitCtx)}
+                  {!hidden.body && rigPose.limbDepth.neckAccessory !== 'back' && getAccessoryTransform(c, 'necklace').layerOrder !== 'back' && (
+                    <g transform={buildAccessoryTransformAttr('necklace', c)} {...accDirectProps('necklace')}>
+                      {renderNeckAccessoriesOnly(outfitCtx)}
+                    </g>
+                  )}
 
                   {/* 7. Head Bone attached cleanly to the tip of the Neck Bone (ALWAYS above collar & synced with neck rotation!) */}
                   <g transform={cropMode === 'full' ? neckTransform : undefined}>
@@ -3261,8 +3575,16 @@ export function AvatarSvg({
                         )}
                         <g data-export-part="face_marks">
                           {!hidden.makeup && renderMakeup()}
-                          {!hidden.face_mark && renderFaceMarks()}
-                          {!hidden.face_detail && renderFaceDetails()}
+                          {!hidden.face_mark && (
+                            <g transform={buildAccessoryTransformAttr('faceMark', c)} {...accDirectProps('faceMark')}>
+                              {renderFaceMarks()}
+                            </g>
+                          )}
+                          {!hidden.face_detail && (
+                            <g transform={buildAccessoryTransformAttr('faceDetail', c)} {...accDirectProps('faceDetail')}>
+                              {renderFaceDetails()}
+                            </g>
+                          )}
                           {!hidden.hybrid_marks && renderHybridMarks(hybridCtx)}
                         </g>
                         {!hidden.face && sculptInteractive?.enabled && (
@@ -3418,7 +3740,9 @@ export function AvatarSvg({
                           {!hidden.earrings && (
                             <g data-export-part="earrings" transform={fineAccXf}>
                               <g transform={xfAccessories}>
-                                <g transform={HEAD_SUBMODULE_XF}>{renderEarrings(headAccCtx)}</g>
+                                <g transform={buildAccessoryTransformAttr('earrings', c)} {...accDirectProps('earrings')}>
+                                  <g transform={HEAD_SUBMODULE_XF}>{renderEarrings(headAccCtx)}</g>
+                                </g>
                               </g>
                             </g>
                           )}
@@ -3429,7 +3753,9 @@ export function AvatarSvg({
                       {!hidden.glasses && (
                         <g data-export-part="glasses" transform={fineAccXf}>
                           <g transform={xfGlasses}>
-                            <g transform={HEAD_SUBMODULE_XF}>{renderGlasses(headAccCtx)}</g>
+                            <g transform={buildAccessoryTransformAttr('glasses', c)} {...accDirectProps('glasses')}>
+                              <g transform={HEAD_SUBMODULE_XF}>{renderGlasses(headAccCtx)}</g>
+                            </g>
                           </g>
                         </g>
                       )}
@@ -3491,7 +3817,11 @@ export function AvatarSvg({
                       {/* Hybrid horns */}
                       {!hidden.hybrid_horns && (
                         <g data-export-part="hybrid_horns" transform={fineAccXf}>
-                          <g transform={xfAccessories}>{renderHybridHorns(hybridCtx)}</g>
+                          <g transform={xfAccessories}>
+                            <g transform={buildAccessoryTransformAttr('hybridHorns', c)} {...accDirectProps('hybridHorns')}>
+                              {renderHybridHorns(hybridCtx)}
+                            </g>
+                          </g>
                         </g>
                       )}
 
@@ -3499,19 +3829,24 @@ export function AvatarSvg({
                       {!hidden.headgear && (
                         <g data-export-part="headgear" transform={fineAccXf}>
                           <g transform={xfHeadgear}>
-                            <g transform={HEAD_SUBMODULE_XF}>{renderHeadgear(headAccCtx)}</g>
+                            <g transform={buildAccessoryTransformAttr('headgear', c)} {...accDirectProps('headgear')}>
+                              <g transform={HEAD_SUBMODULE_XF}>{renderHeadgear(headAccCtx)}</g>
+                            </g>
                           </g>
                         </g>
                       )}
 
                       {renderCustomPicrewLayer('acessorios')}
+                      {renderAccessoryGizmoForBone('rig-head')}
                     </g>
                   </g>
 
                   {/* Front-depth articulated arms (over torso/shoulders) */}
                   {cropMode === 'full' && !hidden.body && rigPose.limbDepth.leftArm !== 'back' && renderArticulatedArm(fullBodyCtx, 'left')}
                   {cropMode === 'full' && !hidden.body && rigPose.limbDepth.rightArm !== 'back' && renderArticulatedArm(fullBodyCtx, 'right')}
+                  {renderAccessoryGizmoForBone('rig-torso')}
                 </g>
+                {renderAccessoryGizmoForBone('rig-pelvis')}
               </g>
             </g>
 

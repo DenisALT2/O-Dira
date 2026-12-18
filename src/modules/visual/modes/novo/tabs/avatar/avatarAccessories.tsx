@@ -294,6 +294,30 @@ export function renderEarrings(ctx: AccRenderCtx) {
                 <circle cx={x + s * 1} cy={y + 6} r="1.8" />
               </g>
             );
+          case 'argolas_grandes':
+            return (
+              <circle
+                key={s}
+                cx={x + s * 2}
+                cy={y + 16}
+                r="14"
+                fill="none"
+                stroke={col}
+                strokeWidth="3.2"
+              />
+            );
+          case 'brinco_penas':
+            return (
+              <g key={s}>
+                <line x1={x} y1={y} x2={x + s * 2} y2={y + 24} stroke={mat.ink} strokeWidth="1.2" />
+                <path
+                  d={`M${x + s * 2},${y + 6} C${x + s * 9},${y + 14} ${x + s * 8},${y + 26} ${x + s * 2},${y + 32} C${x - s * 4},${y + 26} ${x - s * 5},${y + 14} ${x + s * 2},${y + 6} Z`}
+                  fill={col}
+                  stroke={mat.ink}
+                  strokeWidth="1.1"
+                />
+              </g>
+            );
           default:
             return null;
         }
@@ -436,9 +460,48 @@ export function renderGlasses(ctx: AccRenderCtx) {
           <line x1={lx + 14} y1={ey - 3} x2={rx - 14} y2={ey - 3} />
         </g>
       )}
+      {c.glasses === 'goggles_olhos' && (
+        <g>
+          <path d={`M124,${ey - 2} L${lx - 20},${ey - 2} M${rx + 20},${ey - 2} L276,${ey - 2}`} stroke="#3b2618" strokeWidth="7" />
+          {[lx, rx].map((gx) => (
+            <g key={gx}>
+              <circle cx={gx} cy={ey} r="21" fill="#2b1e14" stroke="#18100a" strokeWidth="2" />
+              <circle cx={gx} cy={ey} r="17" fill="#a8763e" stroke="#452b14" strokeWidth="2" />
+              <circle cx={gx} cy={ey} r="12.5" fill={col} fillOpacity="0.45" stroke="#fde68a" strokeWidth="1.2" />
+              <path d={`M${gx - 7},${ey - 6} L${gx + 2},${ey - 10}`} stroke="#ffffff" strokeWidth="2" strokeLinecap="round" opacity="0.7" />
+            </g>
+          ))}
+          <rect x="191" y={ey - 4} width="18" height="8" rx="3" fill="#a8763e" stroke="#452b14" strokeWidth="1.6" />
+        </g>
+      )}
+      {c.glasses === 'viseira_cyberpunk' && (
+        <g>
+          <path
+            d={`M126,${ey - 13} Q200,${ey - 20} 274,${ey - 13} L268,${ey + 11} Q200,${ey + 18} 132,${ey + 11} Z`}
+            fill={col}
+            fillOpacity="0.48"
+            stroke="#0f172a"
+            strokeWidth="2.8"
+          />
+          <path d={`M142,${ey - 6} Q200,${ey - 11} 258,${ey - 6}`} fill="none" stroke="#ffffff" strokeWidth="2" opacity="0.65" />
+          <line x1="150" y1={ey + 3} x2="250" y2={ey + 3} stroke="#38bdf8" strokeWidth="1.5" opacity="0.85" />
+        </g>
+      )}
     </g>
   );
 }
+
+/** Headgear IDs that fully cover hair underneath (used by hideHairUnderHeadgear: 'auto') */
+export const FULL_COVERAGE_HEADGEAR = new Set([
+  'hijab',
+  'hijab_justo',
+  'khimar',
+  'lenco_queixo',
+  'turbante_oja',
+  'gele_festivo',
+  'durag',
+  'capuz_erguido',
+]);
 
 /** Headgear (diadems, crowns, horns, hats, hoods, halos, headphones) */
 export function renderHeadgear(ctx: AccRenderCtx) {
@@ -712,6 +775,87 @@ export function renderHeadgear(ctx: AccRenderCtx) {
           <path d="M200,82 C158,52 128,58 134,88 C142,108 174,102 200,86 Z" />
           <path d="M200,82 C242,52 272,58 266,88 C258,108 226,102 200,86 Z" />
           <rect x="192" y="75" width="16" height="14" rx="4" fill={mat.highlight} />
+        </g>
+      )}
+      {c.headgear === 'khimar' && (
+        <g fill={mat.base}>
+          <path d="M200,64 C132,64 102,126 106,214 L88,334 Q200,368 312,334 L294,214 C298,126 268,64 200,64 Z M200,110 C244,110 264,148 260,196 C256,236 232,262 200,264 C168,262 144,236 140,196 C136,148 156,110 200,110 Z" fillRule="evenodd" />
+          <path d="M134,264 Q200,294 266,264 M118,300 Q200,328 282,300" fill="none" stroke={mat.shade} strokeWidth={sw * 0.9} />
+        </g>
+      )}
+      {c.headgear === 'veu_mantilha' && (
+        <g>
+          <path d="M200,62 C136,64 104,116 98,214 L86,318 Q128,332 148,308 C144,230 144,154 166,112 Q200,98 234,112 C256,154 256,230 252,308 Q272,332 314,318 L302,214 C296,116 264,64 200,62 Z" fill={mat.base} fillOpacity="0.62" />
+          <path d="M132,128 Q200,94 268,128" fill="none" stroke={mat.highlight} strokeWidth={sw * 0.9} strokeDasharray="4 3" />
+        </g>
+      )}
+      {c.headgear === 'lenco_queixo' && (
+        <g fill={mat.base}>
+          <path d="M200,68 C140,68 112,118 116,192 C122,232 156,262 200,268 C244,262 278,232 284,192 C288,118 260,68 200,68 Z M200,108 C242,108 264,144 260,192 C256,230 232,254 200,256 C168,254 144,230 140,192 C136,144 158,108 200,108 Z" fillRule="evenodd" />
+          <path d="M192,262 L176,294 L196,286 L200,266 L204,286 L224,294 L208,262 Z" fill={mat.shade} />
+        </g>
+      )}
+      {c.headgear === 'turbante_oja' && (
+        <g fill={mat.base}>
+          <path d="M118,144 C106,86 142,40 200,38 C258,40 294,86 282,144 Q244,116 200,114 Q156,116 118,144 Z" />
+          <path d="M126,120 C156,82 214,66 274,98" fill="none" stroke={mat.ink} strokeWidth={sw * 0.9} />
+          <path d="M132,96 C174,64 232,68 278,120" fill="none" stroke={mat.ink} strokeWidth={sw * 0.9} />
+          <ellipse cx="200" cy="64" rx="34" ry="22" fill={mat.highlight} />
+          <path d="M178,64 Q200,48 222,64" fill="none" stroke={mat.ink} strokeWidth={sw * 0.8} />
+        </g>
+      )}
+      {c.headgear === 'gele_festivo' && (
+        <g fill={mat.base}>
+          <path d="M118,144 C92,82 114,24 200,18 C286,24 308,82 282,144 Q242,114 200,112 Q158,114 118,144 Z" />
+          <path d="M108,94 Q200,56 292,94 M114,68 Q200,32 286,68 M120,120 Q200,88 280,120" fill="none" stroke={mat.ink} strokeWidth={sw * 0.85} />
+          <path d="M110,94 C94,70 100,40 124,38 L142,64 Z" fill={mat.shade} />
+          <path d="M290,94 C306,70 300,40 276,38 L258,64 Z" fill={mat.shade} />
+        </g>
+      )}
+      {c.headgear === 'durag' && (
+        <g fill={mat.base}>
+          <path d="M122,142 C122,82 156,64 200,64 C244,64 278,82 278,142 Q238,118 200,118 Q162,118 122,142 Z" />
+          <path d="M200,64 L200,118" fill="none" stroke={mat.shade} strokeWidth={sw * 0.8} />
+          <path d="M268,140 C286,174 294,218 284,264 L268,254 C272,216 266,178 256,148 Z" fill={mat.shade} />
+        </g>
+      )}
+      {c.headgear === 'bandana_topo' && (
+        <g fill={mat.base}>
+          <path d="M122,134 Q200,98 278,134 L274,114 Q200,82 126,114 Z" />
+          <path d="M188,96 L176,74 L200,88 L224,74 L212,96 Z" fill={mat.highlight} />
+        </g>
+      )}
+      {c.headgear === 'kasa_conico' && (
+        <g>
+          <path d="M74,124 L200,38 L326,124 Q200,144 74,124 Z" fill={mat.base} />
+          <path d="M112,126 Q200,104 288,126" fill="none" stroke={mat.shade} strokeWidth={sw * 0.9} />
+          <path d="M144,132 L176,246 Q200,264 224,246 L256,132" fill="none" stroke={mat.ink} strokeWidth={sw * 0.72} />
+        </g>
+      )}
+      {c.headgear === 'faixa_penas' && (
+        <g>
+          <path d="M124,130 Q200,106 276,130 L274,114 Q200,92 126,114 Z" fill={mat.base} />
+          <path d="M140,122 L154,112 L168,120 L184,108 L200,118 L216,108 L232,120 L246,112 L260,122" fill="none" stroke={mat.highlight} strokeWidth={sw * 0.8} />
+          <path d="M256,112 C276,82 292,58 298,40 C278,50 264,76 248,108 Z" fill={mat.highlight} />
+          <path d="M264,116 C288,94 306,78 314,62 C292,68 276,86 258,112 Z" fill={mat.shade} />
+        </g>
+      )}
+      {c.headgear === 'cartola_steampunk' && (
+        <g>
+          <path d="M112,118 Q200,104 288,118 Q200,132 112,118 Z" fill={mat.deep} />
+          <path d="M142,114 L152,24 Q200,14 248,24 L258,114 Q200,104 142,114 Z" fill={mat.base} />
+          <path d="M144,96 Q200,88 256,96 L258,110 Q200,102 142,110 Z" fill="#a8763e" />
+          <circle cx="176" cy="94" r="14" fill="#d97706" stroke="#451a03" strokeWidth="2" />
+          <circle cx="176" cy="94" r="9" fill="#38bdf8" fillOpacity="0.65" />
+          <circle cx="222" cy="94" r="14" fill="#d97706" stroke="#451a03" strokeWidth="2" />
+          <circle cx="222" cy="94" r="9" fill="#38bdf8" fillOpacity="0.65" />
+        </g>
+      )}
+      {c.headgear === 'bone_virado' && (
+        <g fill={mat.base}>
+          <path d="M124,132 C122,74 156,56 200,56 C244,56 278,74 276,132 Q200,114 124,132 Z" />
+          <path d="M268,106 C298,108 320,118 322,130 C302,134 282,130 266,124 Z" fill={mat.shade} />
+          <rect x="184" y="106" width="32" height="10" rx="5" fill={mat.highlight} />
         </g>
       )}
     </g>

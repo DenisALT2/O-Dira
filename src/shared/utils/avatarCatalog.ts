@@ -22,11 +22,33 @@ export type HairTypeCategory =
 
 export type HairLengthCategory = 'curto' | 'medio' | 'longo';
 
+export type CultureFilterTag =
+  | 'todos'
+  | 'afro'
+  | 'asia'
+  | 'sul_oriente'
+  | 'indigena_latino'
+  | 'alt_gotico'
+  | 'moderno'
+  | 'fantasia';
+
+export const CULTURE_FILTER_CHIPS: Array<{ id: CultureFilterTag; label: string }> = [
+  { id: 'todos', label: 'Todos' },
+  { id: 'afro', label: 'Afro' },
+  { id: 'asia', label: 'Ásia' },
+  { id: 'sul_oriente', label: 'Sul Ásia & Oriente' },
+  { id: 'indigena_latino', label: 'Indígena & Latino' },
+  { id: 'alt_gotico', label: 'Alt & Gótico' },
+  { id: 'moderno', label: 'Moderno' },
+  { id: 'fantasia', label: 'Fantasia' },
+];
+
 export interface AvatarOption {
   id: string;
   label: string;
   hairType?: HairTypeCategory;
   hairLength?: HairLengthCategory;
+  culture?: Exclude<CultureFilterTag, 'todos'>;
 }
 
 export const HAIR_TYPE_FILTERS: Array<{ id: 'todos' | HairTypeCategory; label: string }> = [
@@ -191,9 +213,27 @@ export const AVATAR_HAIR_BACK: AvatarOption[] = [
   { id: 'afro_definido', label: 'Afro Definido', hairType: 'crespo', hairLength: 'medio' },
   { id: 'afro_puff', label: 'Afro Puff Alto', hairType: 'crespo', hairLength: 'medio' },
   { id: 'afro', label: 'Black Power', hairType: 'crespo', hairLength: 'medio' },
-  { id: 'afro_grande', label: 'Black Power Coroa', hairType: 'crespo', hairLength: 'longo' },
+  { id: 'afro_grande', label: 'Black Power Coroa', hairType: 'crespo', hairLength: 'longo', culture: 'afro' },
+  { id: 'fade_geometrico', label: 'Fade Geométrico', hairType: 'crespo', hairLength: 'curto', culture: 'afro' },
+  { id: 'coques_afro_baixos', label: 'Coques Afro Baixos', hairType: 'crespo', hairLength: 'medio', culture: 'afro' },
   // Tranças, Twists & Locs (Curto -> Médio -> Longo)
-  { id: 'nago_trancas', label: 'Tranças Nagô', hairType: 'trancas', hairLength: 'curto' },
+  { id: 'nago_trancas', label: 'Tranças Nagô', hairType: 'trancas', hairLength: 'curto', culture: 'afro' },
+  { id: 'flat_twists', label: 'Flat Twists', hairType: 'trancas', hairLength: 'curto', culture: 'afro' },
+  { id: 'wicks_locs', label: 'Wicks / Locs Grossos', hairType: 'trancas', hairLength: 'medio', culture: 'afro' },
+  { id: 'passion_twists', label: 'Passion Twists', hairType: 'trancas', hairLength: 'longo', culture: 'afro' },
+  { id: 'boho_braids', label: 'Boho Braids', hairType: 'trancas', hairLength: 'longo', culture: 'afro' },
+  { id: 'trancas_americas', label: 'Tranças Américas', hairType: 'trancas', hairLength: 'longo', culture: 'indigena_latino' },
+  { id: 'tranca_sul_asia', label: 'Trança Longa Ombro', hairType: 'trancas', hairLength: 'longo', culture: 'sul_oriente' },
+  { id: 'trancas_guerreiras', label: 'Tranças Guerreiras', hairType: 'trancas', hairLength: 'longo', culture: 'fantasia' },
+  { id: 'ondulado_trancas_finas', label: 'Ondulado c/ Tranças', hairType: 'ondulado', hairLength: 'longo', culture: 'fantasia' },
+  { id: 'longo_indigena', label: 'Longo Tradicional', hairType: 'liso', hairLength: 'longo', culture: 'indigena_latino' },
+  { id: 'raspado_faixa_longa', label: 'Raspado c/ Faixa Longa', hairType: 'liso', hairLength: 'longo', culture: 'indigena_latino' },
+  { id: 'coque_kanzashi', label: 'Coque Kanzashi', hairType: 'preso', hairLength: 'medio', culture: 'asia' },
+  { id: 'wuxia_hanfu', label: 'Meio-Preso Wuxia', hairType: 'preso', hairLength: 'longo', culture: 'asia' },
+  { id: 'camadas_coreano', label: 'Camadas Coreano', hairType: 'liso', hairLength: 'medio', culture: 'asia' },
+  { id: 'deathhawk', label: 'Deathhawk Gótico', hairType: 'ondulado', hairLength: 'medio', culture: 'alt_gotico' },
+  { id: 'liberty_spikes', label: 'Liberty Spikes Punk', hairType: 'liso', hairLength: 'medio', culture: 'alt_gotico' },
+  { id: 'mullet_cyber', label: 'Mullet Cyber Punk', hairType: 'ondulado', hairLength: 'medio', culture: 'alt_gotico' },
   { id: 'bantu_knots', label: 'Bantu Knots', hairType: 'trancas', hairLength: 'curto' },
   { id: 'box_braids_curtas', label: 'Box Braids Curtas', hairType: 'trancas', hairLength: 'curto' },
   { id: 'dreads_curtos', label: 'Locs Curtos', hairType: 'trancas', hairLength: 'curto' },
@@ -603,7 +643,13 @@ export const AVATAR_FACE_MARKS: AvatarOption[] = [
   { id: 'cicatriz_bochecha', label: 'Cicatriz Rosto' },
   { id: 'cicatriz_x', label: 'Cicatriz X' },
   { id: 'bandaid', label: 'Curativo Nariz' },
-  { id: 'vitiligo', label: 'Vitiligo' },
+  { id: 'vitiligo', label: 'Vitiligo Clássico', culture: 'moderno' },
+  { id: 'vitiligo_suave', label: 'Vitiligo Suave', culture: 'moderno' },
+  { id: 'vitiligo_rosto', label: 'Vitiligo Assimétrico', culture: 'moderno' },
+  { id: 'vitiligo_corpo', label: 'Vitiligo Rosto & Corpo', culture: 'moderno' },
+  { id: 'grafismo_indigena', label: 'Grafismo Jenipapo', culture: 'indigena_latino' },
+  { id: 'bindi_tilak', label: 'Bindi / Tilak', culture: 'sul_oriente' },
+  { id: 'henna_mehndi', label: 'Henna / Mehndi Mãos', culture: 'sul_oriente' },
   { id: 'pinta_olho', label: 'Pinta Olho' },
   { id: 'pinta_boca', label: 'Pinta Boca' },
   { id: 'runas', label: 'Runas Arcanas' },
@@ -640,7 +686,9 @@ export const AVATAR_FACE_DETAILS: AvatarOption[] = [
   { id: 'piercing_ponte', label: 'Bridge Nariz' },
   { id: 'pinta_testa', label: 'Bindi / Joia' },
   { id: 'rubor_bochecha', label: 'Brilho Bochecha' },
-  { id: 'brilho_nariz', label: 'Iluminador Nariz' },
+  { id: 'brilho_nariz', label: 'Iluminador Nariz', culture: 'moderno' },
+  { id: 'aparelho_auditivo', label: 'Aparelho Auditivo', culture: 'moderno' },
+  { id: 'bandaid_bochecha', label: 'Band-aid Bochecha', culture: 'moderno' },
 ];
 
 export const AVATAR_OUTFITS: AvatarOption[] = [
@@ -682,9 +730,27 @@ export const AVATAR_OUTFITS: AvatarOption[] = [
   { id: 'assassino', label: 'Assassino' },
   { id: 'pirata', label: 'Corsário' },
   { id: 'militar', label: 'Oficial' },
-  { id: 'kimono', label: 'Kimono' },
-  { id: 'samurai', label: 'Samurai' },
-  { id: 'cyber', label: 'Cyber Tech' },
+  { id: 'kimono', label: 'Kimono / Yukata', culture: 'asia' },
+  { id: 'samurai', label: 'Samurai', culture: 'asia' },
+  { id: 'cyber', label: 'Cyber Tech', culture: 'alt_gotico' },
+  // Expansão Cultural & Subculturas
+  { id: 'dashiki', label: 'Dashiki Geométrico', culture: 'afro' },
+  { id: 'agbada', label: 'Agbada / Boubou', culture: 'afro' },
+  { id: 'bata_rendada', label: 'Bata Rendada Afro', culture: 'afro' },
+  { id: 'kaftan_bordado', label: 'Kaftan Bordado', culture: 'afro' },
+  { id: 'hanfu_fluido', label: 'Hanfu Fluido', culture: 'asia' },
+  { id: 'qipao_cheongsam', label: 'Qipao / Cheongsam', culture: 'asia' },
+  { id: 'hanbok_jeogori', label: 'Hanbok Jeogori', culture: 'asia' },
+  { id: 'saree_choli', label: 'Saree Drapeado', culture: 'sul_oriente' },
+  { id: 'kurta_sherwani', label: 'Kurta / Sherwani', culture: 'sul_oriente' },
+  { id: 'abaya_fluida', label: 'Abaya Fluida', culture: 'sul_oriente' },
+  { id: 'tunica_keffiyeh', label: 'Túnica c/ Keffiyeh', culture: 'sul_oriente' },
+  { id: 'poncho_andino', label: 'Poncho Andino', culture: 'indigena_latino' },
+  { id: 'huipil_bordado', label: 'Huipil Bordado', culture: 'indigena_latino' },
+  { id: 'blusa_arrastao', label: 'Blusa Arrastão Alt', culture: 'alt_gotico' },
+  { id: 'blusa_bufante_espartilho', label: 'Bufante Cottagecore', culture: 'fantasia' },
+  { id: 'moletom_cropped', label: 'Moletom Cropped', culture: 'moderno' },
+  { id: 'tunica_elfica', label: 'Túnica Élfica', culture: 'fantasia' },
 ];
 
 export const AVATAR_FULL_PIECES: AvatarOption[] = [
@@ -861,8 +927,10 @@ export const AVATAR_GLASSES: AvatarOption[] = [
   { id: 'aviador', label: 'Aviador' },
   { id: 'escuro', label: 'Sol Escuro' },
   { id: 'monoculo', label: 'Monóculo' },
-  { id: 'oculos_testa', label: 'Steampunk' },
-  { id: 'visor', label: 'Visor Cyber' },
+  { id: 'oculos_testa', label: 'Goggles Testa', culture: 'alt_gotico' },
+  { id: 'goggles_olhos', label: 'Goggles Steampunk', culture: 'alt_gotico' },
+  { id: 'visor', label: 'Visor Cyber', culture: 'alt_gotico' },
+  { id: 'viseira_cyberpunk', label: 'Viseira Cyberpunk', culture: 'alt_gotico' },
   { id: 'tapa_olho', label: 'Tapa-Olho' },
   { id: 'meia_mascara', label: 'Meia Máscara' },
   { id: 'coracao', label: 'Coração' },
@@ -879,8 +947,19 @@ export const AVATAR_HEADGEAR: AvatarOption[] = [
   { id: 'chapeu_palha', label: 'Chapéu de Palha' },
   { id: 'boina', label: 'Boina' },
   { id: 'bone_6painel', label: 'Boné 6 Painéis' },
-  { id: 'hijab', label: 'Hijab Drapeado' },
-  { id: 'hijab_justo', label: 'Hijab Ajustado' },
+  { id: 'hijab', label: 'Hijab Drapeado', culture: 'sul_oriente' },
+  { id: 'hijab_justo', label: 'Hijab Clássico', culture: 'sul_oriente' },
+  { id: 'khimar', label: 'Khimar Longo', culture: 'sul_oriente' },
+  { id: 'veu_mantilha', label: 'Mantilha / Véu Renda', culture: 'alt_gotico' },
+  { id: 'lenco_queixo', label: 'Lenço Amarrado', culture: 'indigena_latino' },
+  { id: 'turbante_oja', label: 'Turbante / Ojá', culture: 'afro' },
+  { id: 'gele_festivo', label: 'Gele Estruturado', culture: 'afro' },
+  { id: 'durag', label: 'Durag Clássico', culture: 'afro' },
+  { id: 'bandana_topo', label: 'Bandana Topo', culture: 'moderno' },
+  { id: 'kasa_conico', label: 'Chapéu Kasa Cônico', culture: 'asia' },
+  { id: 'faixa_penas', label: 'Faixa Grafismo & Penas', culture: 'indigena_latino' },
+  { id: 'cartola_steampunk', label: 'Cartola Steampunk', culture: 'alt_gotico' },
+  { id: 'bone_virado', label: 'Boné Virado', culture: 'moderno' },
   { id: 'flores', label: 'Coroa Flores' },
   { id: 'flor_lateral', label: 'Flor Lateral' },
   { id: 'faixa_larga', label: 'Faixa Larga' },
@@ -920,7 +999,9 @@ export const AVATAR_EARRINGS: AvatarOption[] = [
   { id: 'lua', label: 'Luas' },
   { id: 'cruz', label: 'Cruzes' },
   { id: 'pena', label: 'Penas' },
-  { id: 'corrente', label: 'Piercings' },
+  { id: 'corrente', label: 'Piercings', culture: 'alt_gotico' },
+  { id: 'argolas_grandes', label: 'Argolas Grandes', culture: 'afro' },
+  { id: 'brinco_penas', label: 'Pendentes de Pena', culture: 'indigena_latino' },
 ];
 
 export const AVATAR_NECKLACES: AvatarOption[] = [
@@ -947,7 +1028,11 @@ export const AVATAR_NECKLACES: AvatarOption[] = [
   { id: 'corrente', label: 'Corrente Prata' },
   { id: 'dogtag', label: 'Dog Tag' },
   { id: 'colar_presas', label: 'Presas' },
-  { id: 'gravata_bolo', label: 'Bolo Tie' },
+  { id: 'gravata_bolo', label: 'Bolo Tie', culture: 'indigena_latino' },
+  { id: 'guias_micangas', label: 'Guias de Miçangas', culture: 'afro' },
+  { id: 'choker_spikes', label: 'Choker Spikes', culture: 'alt_gotico' },
+  { id: 'colar_medalhoes', label: 'Colar Medalhões', culture: 'sul_oriente' },
+  { id: 'fones_pescoco', label: 'Fones no Pescoço', culture: 'moderno' },
 ];
 
 export const AVATAR_BACK_ACCESSORIES: AvatarOption[] = [

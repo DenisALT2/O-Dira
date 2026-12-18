@@ -1,6 +1,13 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronUp, Copy, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import type { CharacterAvatarConfig } from '../../../../../../core/types/vault';
+import {
+  DEFAULT_ACCESSORY_TRANSFORM,
+  EDITABLE_ACCESSORY_SPECS,
+  getAccessoryTransform,
+  isAccessoryEquipped,
+  type EditableAccessoryId,
+} from '../../../../../../shared/utils/avatarAccessoryDirectEdit';
 
 export type FineTuneScope = 'cabelo' | 'rosto' | 'roupa' | 'acessorios';
 
@@ -8,6 +15,8 @@ interface AvatarFineTuneDrawerProps {
   scope: FineTuneScope;
   config: CharacterAvatarConfig;
   onPatchConfig: (patch: Partial<CharacterAvatarConfig>) => void;
+  selectedAccessory?: EditableAccessoryId | null;
+  onSelectAccessory?: (id: EditableAccessoryId | null) => void;
   defaultOpen?: boolean;
 }
 
@@ -15,6 +24,8 @@ export function AvatarFineTuneDrawer({
   scope,
   config,
   onPatchConfig,
+  selectedAccessory = null,
+  onSelectAccessory,
   defaultOpen = false,
 }: AvatarFineTuneDrawerProps) {
   const [open, setOpen] = useState(defaultOpen);
@@ -327,84 +338,115 @@ export function AvatarFineTuneDrawer({
             </div>
           )}
 
-          {/* ACCESSORIES FINE-TUNE */}
-          {scope === 'acessorios' && (
-            <div className="grid grid-cols-2 gap-2">
-              <label className="text-[10px] text-[var(--cg-ink-muted)]">
-                Deslocamento X ({accXf.dx ?? 0})
-                <input
-                  type="range"
-                  min={-24}
-                  max={24}
-                  value={accXf.dx ?? 0}
-                  onChange={(e) =>
-                    onPatchConfig({
-                      layerTransforms: {
-                        ...config.layerTransforms,
-                        accessories: { ...accXf, dx: Number(e.target.value) },
-                      },
-                    })
-                  }
-                  className="w-full accent-[#EF4444]"
-                />
-              </label>
-              <label className="text-[10px] text-[var(--cg-ink-muted)]">
-                Deslocamento Y ({accXf.dy ?? 0})
-                <input
-                  type="range"
-                  min={-24}
-                  max={24}
-                  value={accXf.dy ?? 0}
-                  onChange={(e) =>
-                    onPatchConfig({
-                      layerTransforms: {
-                        ...config.layerTransforms,
-                        accessories: { ...accXf, dy: Number(e.target.value) },
-                      },
-                    })
-                  }
-                  className="w-full accent-[#EF4444]"
-                />
-              </label>
-              <label className="text-[10px] text-[var(--cg-ink-muted)]">
-                Escala ({Math.round((accXf.scale ?? 1) * 100)}%)
-                <input
-                  type="range"
-                  min={0.7}
-                  max={1.35}
-                  step={0.05}
-                  value={accXf.scale ?? 1}
-                  onChange={(e) =>
-                    onPatchConfig({
-                      layerTransforms: {
-                        ...config.layerTransforms,
-                        accessories: { ...accXf, scale: Number(e.target.value) },
-                      },
-                    })
-                  }
-                  className="w-full accent-[#EF4444]"
-                />
-              </label>
-              <label className="text-[10px] text-[var(--cg-ink-muted)]">
-                Rotação ({accXf.rotate ?? 0}°)
-                <input
-                  type="range"
-                  min={-30}
-                  max={30}
-                  value={accXf.rotate ?? 0}
-                  onChange={(e) =>
-                    onPatchConfig({
-                      layerTransforms: {
-                        ...config.layerTransforms,
-                        accessories: { ...accXf, rotate: Number(e.target.value) },
-                      },
-                    })
-                  }
-                  className="w-full accent-[#EF4444]"
-                />
-              </label>
-            </div>
-          )}
+          {/* ACCESSORIES FINE-TUNE (synced 1:1 with direct canvas gizmo!) */}
+          {scope === 'acessorios' && (() => {
+            const equippedIds = (Object.keys(EDITABLE_ACCESSORY_SPECS) as EditableAccessoryId[]).filter((id) =>
+              isAccessoryEquipped(config, id)
+            );
+            const activeId =
+              selectedAccessory && isAccessoryEquipped(config, selectedAccessory)
+                ? selectedAccessory
+                : equippedIds[0] ?? null;
+            const curXf = activeId ? getAccessoryTransform(config, activeId) : null;
+            const patchActiveAcc = (partial: Partial<typeof DEFAULT_ACCESSORY_TRANSFORM>) => {
+              if (!activeId || !curXf) return;
+              onPatchConfig({
+                accessoryTransforms: {
+                  ...config.accessoryTransforms,
+                  [activeId]: { ...curXf, ...partial },
+                },
+              });
+            };
+            return (
+              <div className="space-y-2.5">
+                {equippedIds.length > 0 && activeId && curXf ? (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] text-[var(--cg-ink-muted)]">Peça selecionada no canvas</span>
+                      <select
+                        aria-label="Selecionar acessório para ajuste fino"
+                        value={activeId}
+                        onChange={(e) => onSelectAccessory?.(e.target.value as EditableAccessoryId)}
+                        className="text-[10.5px] px-2 py-0.5 rounded-md bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                      >
+                        {equippedIds.map((id) => (
+                          <option key={id} value={id}>
+                            {EDITABLE_ACCESSORY_SPECS[id].label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="text-[10px] text-[var(--cg-ink-muted)]">
+                        X ({curXf.dx})
+                        <input
+                          type="range"
+                          min={-60}
+                          max={60}
+                          step={0.5}
+                          value={curXf.dx}
+                          onChange={(e) => patchActiveAcc({ dx: Number(e.target.value) })}
+                          className="w-full accent-[#EF4444]"
+                        />
+                      </label>
+                      <label className="text-[10px] text-[var(--cg-ink-muted)]">
+                        Y ({curXf.dy})
+                        <input
+                          type="range"
+                          min={-60}
+                          max={60}
+                          step={0.5}
+                          value={curXf.dy}
+                          onChange={(e) => patchActiveAcc({ dy: Number(e.target.value) })}
+                          className="w-full accent-[#EF4444]"
+                        />
+                      </label>
+                      <label className="text-[10px] text-[var(--cg-ink-muted)]">
+                        Escala X ({Math.round(curXf.sx * 100)}%)
+                        <input
+                          type="range"
+                          min={0.4}
+                          max={2.2}
+                          step={0.02}
+                          value={curXf.sx}
+                          onChange={(e) => patchActiveAcc({ sx: Number(e.target.value) })}
+                          className="w-full accent-[#EF4444]"
+                        />
+                      </label>
+                      <label className="text-[10px] text-[var(--cg-ink-muted)]">
+                        Escala Y ({Math.round(curXf.sy * 100)}%)
+                        <input
+                          type="range"
+                          min={0.4}
+                          max={2.2}
+                          step={0.02}
+                          value={curXf.sy}
+                          onChange={(e) => patchActiveAcc({ sy: Number(e.target.value) })}
+                          className="w-full accent-[#EF4444]"
+                        />
+                      </label>
+                      <label className="col-span-2 text-[10px] text-[var(--cg-ink-muted)]">
+                        Rotação ({curXf.rot}°)
+                        <input
+                          type="range"
+                          min={-180}
+                          max={180}
+                          step={1}
+                          value={curXf.rot}
+                          onChange={(e) => patchActiveAcc({ rot: Number(e.target.value) })}
+                          className="w-full accent-[#EF4444]"
+                        />
+                      </label>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-[10.5px] text-[var(--cg-ink-muted)]">
+                    Equipe um acessório e clique nele no Modo Esculpir para mover, escalar ou girar diretamente no canvas.
+                  </p>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Global Lineart Thickness, Shadow Intensity & Outline Color (Auto vs Manual) */}
           <div className="pt-2 border-t border-[var(--cg-border)]/60 space-y-2">
