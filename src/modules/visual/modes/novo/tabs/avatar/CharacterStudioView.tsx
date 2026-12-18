@@ -2430,6 +2430,8 @@ export function CharacterStudioView({
                   <>
                     <OptionSection
                       title="Mecha extra / grisalho"
+                      thumbKind="hairStreak"
+                      previewColors={previewColors}
                       options={AVATAR_HAIR_STREAKS}
                       value={config.hairStreak || 'nenhum'}
                       onChange={(v) => patchAndUnhide('hair_streak', { hairStreak: v })}
@@ -2595,6 +2597,8 @@ export function CharacterStudioView({
               <OptionSection
                 title="Chifres, Galhadas, Auréola & Coroas"
                 extraKind="hybridHorns"
+                thumbKind="hybridHorns"
+                previewColors={previewColors}
                 options={AVATAR_HYBRID_HORNS}
                 value={config.hybridHorns || 'nenhum'}
                 onChange={(v) => patchAndUnhide('hybrid_horns', { hybridHorns: v })}
@@ -2613,6 +2617,8 @@ export function CharacterStudioView({
               <OptionSection
                 title="Asas & Plumas de Ombro (Busto)"
                 extraKind="hybridWings"
+                thumbKind="hybridWings"
+                previewColors={previewColors}
                 options={AVATAR_HYBRID_WINGS}
                 value={config.hybridWings || 'nenhum'}
                 onChange={(v) => patchAndUnhide('hybrid_wings', { hybridWings: v })}
@@ -2631,6 +2637,8 @@ export function CharacterStudioView({
               <OptionSection
                 title="Marcas Místicas & Olhos Extras"
                 extraKind="hybridMark"
+                thumbKind="hybridMark"
+                previewColors={previewColors}
                 options={AVATAR_HYBRID_MARKS}
                 value={config.hybridMark || 'nenhum'}
                 onChange={(v) => patchAndUnhide('hybrid_marks', { hybridMark: v })}
@@ -2648,6 +2656,8 @@ export function CharacterStudioView({
               />
               <OptionSection
                 title="Presas & Caninos"
+                thumbKind="hybridFangs"
+                previewColors={previewColors}
                 options={AVATAR_HYBRID_FANGS}
                 value={config.hybridFangs || 'nenhum'}
                 onChange={(v) =>
@@ -2661,6 +2671,8 @@ export function CharacterStudioView({
               />
               <OptionSection
                 title="Caudas Híbridas"
+                thumbKind="hybridTail"
+                previewColors={previewColors}
                 options={AVATAR_HYBRID_TAILS}
                 value={resolvedConfig.hybridTail || 'nenhum'}
                 onChange={(v) => patch({ hybridTail: v })}
@@ -2978,6 +2990,8 @@ export function CharacterStudioView({
               <OptionSection
                 title="Barba e bigode"
                 extraKind="facialHair"
+                thumbKind="facialHair"
+                previewColors={previewColors}
                 options={AVATAR_FACIAL_HAIR}
                 value={config.facialHair || 'nenhum'}
                 onChange={(v) => patchAndUnhide('facial_hair', { facialHair: v })}
@@ -2997,6 +3011,8 @@ export function CharacterStudioView({
               <OptionSection
                 title="Maquiagem / pintura facial"
                 extraKind="makeup"
+                thumbKind="makeup"
+                previewColors={previewColors}
                 options={AVATAR_MAKEUP}
                 value={config.makeup || 'nenhum'}
                 onChange={(v) => patchAndUnhide('makeup', { makeup: v })}
@@ -3026,6 +3042,8 @@ export function CharacterStudioView({
 
               <OptionSection
                 title="Marca principal (cicatriz, runa, vitiligo)"
+                thumbKind="faceMark"
+                previewColors={previewColors}
                 options={AVATAR_FACE_MARKS}
                 value={config.faceMark}
                 onChange={(v) => patchAndUnhide('face_mark', { faceMark: v })}
@@ -3064,6 +3082,8 @@ export function CharacterStudioView({
 
               <OptionSection
                 title="Linhas de expressão e idade"
+                thumbKind="ageDetail"
+                previewColors={previewColors}
                 options={AVATAR_AGE_DETAILS}
                 value={config.ageDetail || 'jovem'}
                 onChange={(v) => patchAndUnhide('age_detail', { ageDetail: v })}
@@ -3108,6 +3128,8 @@ export function CharacterStudioView({
                 <div className="space-y-4">
                   <OptionSection
                     title="Calças, Shorts & Saias"
+                    thumbKind="bottomOutfit"
+                    previewColors={previewColors}
                     options={AVATAR_BOTTOM_OUTFITS}
                     value={resolvedConfig.bottomOutfit || 'calca_reta'}
                     onChange={(v) => patch({ bottomOutfit: v })}
@@ -3120,6 +3142,8 @@ export function CharacterStudioView({
                   />
                   <OptionSection
                     title="Botas & Calçados"
+                    thumbKind="footwear"
+                    previewColors={previewColors}
                     options={AVATAR_FOOT_STYLES}
                     value={resolvedConfig.footwear || 'tenis'}
                     onChange={(v) => patch({ footwear: v, footStyle: v })}
@@ -3138,6 +3162,8 @@ export function CharacterStudioView({
                   />
                   <OptionSection
                     title="Meias & Detalhes de Perna"
+                    thumbKind="legDetail"
+                    previewColors={previewColors}
                     options={AVATAR_LEG_DETAILS}
                     value={resolvedConfig.legDetail || 'nenhum'}
                     onChange={(v) => patch({ legDetail: v })}
@@ -3154,6 +3180,8 @@ export function CharacterStudioView({
                   />
                   <OptionSection
                     title="Cintos & Arnês Peitoral"
+                    thumbKind="beltStyle"
+                    previewColors={previewColors}
                     options={AVATAR_BELTS}
                     value={resolvedConfig.beltStyle || 'nenhum'}
                     onChange={(v) => patch({ beltStyle: v })}
@@ -3170,6 +3198,8 @@ export function CharacterStudioView({
                   />
                   <OptionSection
                     title="Luvas"
+                    thumbKind="gloves"
+                    previewColors={previewColors}
                     options={AVATAR_GLOVES_OPTIONS}
                     value={resolvedConfig.gloves || 'nenhuma'}
                     onChange={(v) => patch({ gloves: v })}
@@ -3190,6 +3220,8 @@ export function CharacterStudioView({
                 <div className="space-y-4">
                   <OptionSection
                     title="Sobretudos, Jaquetas & Capas"
+                    thumbKind="outerwear"
+                    previewColors={previewColors}
                     options={AVATAR_OUTERWEAR}
                     value={resolvedConfig.outerwear || 'nenhum'}
                     onChange={(v) => patch({ outerwear: v })}
@@ -3206,6 +3238,8 @@ export function CharacterStudioView({
                   />
                   <OptionSection
                     title="Vestidos & Peças Inteiras"
+                    thumbKind="outfit"
+                    previewColors={previewColors}
                     options={AVATAR_FULL_PIECES}
                     value={
                       AVATAR_FULL_PIECES.some((p) => p.id === config.outfit)
@@ -3353,6 +3387,8 @@ export function CharacterStudioView({
               />
               <OptionSection
                 title="Brincos"
+                thumbKind="earrings"
+                previewColors={previewColors}
                 options={AVATAR_EARRINGS}
                 value={config.earrings}
                 onChange={(v) => patchAndUnhide('earrings', { earrings: v })}
@@ -3371,6 +3407,8 @@ export function CharacterStudioView({
               <OptionSection
                 title="Asas, caudas e auras"
                 extraKind="backAccessory"
+                thumbKind="backAccessory"
+                previewColors={previewColors}
                 options={AVATAR_BACK_ACCESSORIES}
                 value={config.backAccessory}
                 onChange={(v) => patchAndUnhide('back_accessory', { backAccessory: v })}
@@ -3481,6 +3519,8 @@ export function CharacterStudioView({
 
               <OptionSection
                 title="Cenário de fundo"
+                thumbKind="backdrop"
+                previewColors={previewColors}
                 options={AVATAR_BACKDROPS}
                 value={config.backdrop}
                 onChange={(v) => patchAndUnhide('backdrop', { backdrop: v })}
@@ -3532,6 +3572,8 @@ export function CharacterStudioView({
 
               <OptionSection
                 title="Efeito atmosférico"
+                thumbKind="effect"
+                previewColors={previewColors}
                 options={AVATAR_EFFECTS}
                 value={config.effect}
                 onChange={(v) => patchAndUnhide('effect', { effect: v })}
@@ -3540,6 +3582,8 @@ export function CharacterStudioView({
               />
               <OptionSection
                 title="Moldura"
+                thumbKind="frame"
+                previewColors={previewColors}
                 options={AVATAR_FRAMES}
                 value={config.frame}
                 onChange={(v) => patchAndUnhide('frame', { frame: v })}
@@ -3788,9 +3832,21 @@ function OptionSection({
   }, [cultureFilter, options, searchQuery]);
 
   const adderCtx = useContext(ExtraPartAdderContext);
+  const NON_EXTRA_THUMBS = new Set<ThumbKind>([
+    'faceShape',
+    'collar',
+    'backdrop',
+    'frame',
+    'ageDetail',
+    'hybridFangs',
+    'hairStreak',
+    'legDetail',
+    'beltStyle',
+    'gloves',
+  ]);
   const inferKind: CharacterExtraPartKind | null =
     extraKind ??
-    (thumbKind && thumbKind !== 'faceShape' && thumbKind !== 'collar'
+    (thumbKind && !NON_EXTRA_THUMBS.has(thumbKind)
       ? (thumbKind as CharacterExtraPartKind)
       : null);
 

@@ -27,7 +27,21 @@ export type ThumbKind =
   | 'headgear'
   | 'earrings'
   | 'hybridHorns'
-  | 'hybridTail';
+  | 'hybridWings'
+  | 'hybridMark'
+  | 'hybridFangs'
+  | 'hybridTail'
+  | 'hairStreak'
+  | 'facialHair'
+  | 'makeup'
+  | 'ageDetail'
+  | 'legDetail'
+  | 'beltStyle'
+  | 'gloves'
+  | 'backAccessory'
+  | 'backdrop'
+  | 'effect'
+  | 'frame';
 
 export interface ThumbColors {
   skin: string;
@@ -61,7 +75,21 @@ const THUMB_VIEWBOX: Record<ThumbKind, string> = {
   headgear: '78 -10 164 158',
   earrings: '104 76 112 66',
   hybridHorns: '80 -12 160 132',
+  hybridWings: '44 90 232 180',
+  hybridMark: '104 34 112 110',
+  hybridFangs: '132 106 56 38',
   hybridTail: '112 220 168 168',
+  hairStreak: '78 14 164 188',
+  facialHair: '114 94 92 78',
+  makeup: '114 66 92 64',
+  ageDetail: '108 58 104 96',
+  legDetail: '98 330 124 220',
+  beltStyle: '106 238 108 82',
+  gloves: '46 210 228 160',
+  backAccessory: '48 92 224 220',
+  backdrop: '32 16 256 256',
+  effect: '32 16 256 256',
+  frame: '32 16 256 256',
 };
 
 function buildThumbConfig(kind: ThumbKind, id: string, colors: ThumbColors): CharacterAvatarConfig {
@@ -191,8 +219,55 @@ function buildThumbConfig(kind: ThumbKind, id: string, colors: ThumbColors): Cha
     case 'hybridHorns':
       cfg.hybridHorns = id;
       break;
+    case 'hybridWings':
+      cfg.hybridWings = id;
+      break;
+    case 'hybridMark':
+      cfg.hybridMark = id;
+      break;
+    case 'hybridFangs':
+      cfg.mouth = 'sereno';
+      cfg.hybridFangs = id as CharacterAvatarConfig['hybridFangs'];
+      break;
     case 'hybridTail':
       cfg.hybridTail = id;
+      break;
+    case 'hairStreak':
+      cfg.hairFront = 'franja_lateral';
+      cfg.hairStreak = id;
+      break;
+    case 'facialHair':
+      cfg.facialHair = id;
+      break;
+    case 'makeup':
+      cfg.makeup = id;
+      break;
+    case 'ageDetail':
+      cfg.ageDetail = id;
+      break;
+    case 'legDetail':
+      cfg.bottomOutfit = 'short_casual';
+      cfg.legDetail = id;
+      break;
+    case 'beltStyle':
+      cfg.outfit = 'camiseta';
+      cfg.bottomOutfit = 'calca_reta';
+      cfg.beltStyle = id;
+      break;
+    case 'gloves':
+      cfg.gloves = id;
+      break;
+    case 'backAccessory':
+      cfg.backAccessory = id;
+      break;
+    case 'backdrop':
+      cfg.backdrop = id;
+      break;
+    case 'effect':
+      cfg.effect = id;
+      break;
+    case 'frame':
+      cfg.frame = id;
       break;
   }
 
@@ -231,7 +306,7 @@ export const AvatarOptionThumb = memo(function AvatarOptionThumb({
   return (
     <AvatarSvg
       config={thumbCfg}
-      transparent
+      transparent={kind !== 'backdrop'}
       cropMode="full"
       viewBoxOverride={THUMB_VIEWBOX[kind]}
       className="w-full h-full pointer-events-none"
