@@ -1443,85 +1443,146 @@ export function drawInteriorTile(
   }
 }
 
-export type AnimatronicId = 'freddy_php' | 'bonnie_sql' | 'chica_css' | 'foxy_git';
+export type AnimatronicId =
+  | 'freddy_php'
+  | 'bonnie_sql'
+  | 'chica_css'
+  | 'foxy_git'
+  | 'mangle_react'
+  | 'spring_ts'
+  | 'puppet_async'
+  | 'golden_pdo'
+  | 'phantom_dom'
+  | 'scrap_rust'
+  | 'music_docker'
+  | 'endo_jwt';
 
 const animatronicCache = new Map<string, HTMLCanvasElement>();
 
 export function getAnimatronicSprite(
   id: AnimatronicId,
   walkStep: 0 | 1,
-  eyesGlowing = true
+  eyesGlowing = true,
+  performInstrument?: string | null
 ): HTMLCanvasElement {
-  const key = `${id}:${walkStep}:${eyesGlowing ? 1 : 0}`;
+  const key = `${id}:${walkStep}:${eyesGlowing ? 1 : 0}:${performInstrument ?? 'none'}`;
   const hit = animatronicCache.get(key);
   if (hit) return hit;
 
-  const [c, ctx] = makeCanvas(16, 24);
+  const [c, ctx] = makeCanvas(20, 26);
+  const ox = 2;
+  const oy = 2;
   const bob = walkStep === 1 ? -1 : 0;
 
   const palettes: Record<
     AnimatronicId,
-    { body: string; belly: string; accent: string; eye: string; ear: 'round' | 'tall' | 'tuft' | 'fox' }
+    { body: string; belly: string; accent: string; eye: string; ear: 'round' | 'tall' | 'tuft' | 'fox' | 'crown' | 'mask' | 'dj' | 'endo' }
   > = {
-    freddy_php: { body: '#78350F', belly: '#B45309', accent: '#111827', eye: '#38BDF8', ear: 'round' },
+    freddy_php: { body: '#78350F', belly: '#B45309', accent: '#1E293B', eye: '#38BDF8', ear: 'round' },
     bonnie_sql: { body: '#4C1D95', belly: '#7C3AED', accent: '#EF4444', eye: '#F43F5E', ear: 'tall' },
     chica_css: { body: '#CA8A04', belly: '#FEF08A', accent: '#F97316', eye: '#EC4899', ear: 'tuft' },
-    foxy_git: { body: '#991B1B', belly: '#DC2626', accent: '#111827', eye: '#FACC15', ear: 'fox' },
+    foxy_git: { body: '#991B1B', belly: '#DC2626', accent: '#1E293B', eye: '#FACC15', ear: 'fox' },
+    mangle_react: { body: '#E2E8F0', belly: '#F472B6', accent: '#EC4899', eye: '#FACC15', ear: 'fox' },
+    spring_ts: { body: '#365314', belly: '#65A30D', accent: '#1E293B', eye: '#BEF264', ear: 'tall' },
+    puppet_async: { body: '#1E1B4B', belly: '#F8FAFC', accent: '#6366F1', eye: '#A855F7', ear: 'mask' },
+    golden_pdo: { body: '#B45309', belly: '#FDE047', accent: '#1E293B', eye: '#FFFFFF', ear: 'crown' },
+    phantom_dom: { body: '#064E3B', belly: '#10B981', accent: '#047857', eye: '#6EE7B7', ear: 'round' },
+    scrap_rust: { body: '#7C2D12', belly: '#EA580C', accent: '#334155', eye: '#FDBA74', ear: 'fox' },
+    music_docker: { body: '#0369A1', belly: '#38BDF8', accent: '#EC4899', eye: '#E0F2FE', ear: 'dj' },
+    endo_jwt: { body: '#475569', belly: '#94A3B8', accent: '#38BDF8', eye: '#F87171', ear: 'endo' },
   };
 
-  const p = palettes[id];
+  const p = palettes[id] ?? palettes.freddy_php;
+  const bodyDark = shadeHex(p.body, -24);
 
   // Ground shadow
-  px(ctx, 2, 21, 'rgba(0,0,0,0.45)', 12, 3);
+  px(ctx, ox + 2, oy + 21, 'rgba(0,0,0,0.42)', 12, 3);
 
   // Legs
-  px(ctx, 4, 17 + (walkStep === 0 ? 0 : 1), shadeHex(p.body, -20), 3, 5);
-  px(ctx, 9, 17 + (walkStep === 1 ? 0 : 1), shadeHex(p.body, -20), 3, 5);
+  px(ctx, ox + 4, oy + 17 + (walkStep === 0 ? 0 : 1), bodyDark, 3, 5);
+  px(ctx, ox + 9, oy + 17 + (walkStep === 1 ? 0 : 1), bodyDark, 3, 5);
 
   // Torso + belly
-  px(ctx, 3, 10 + bob, OUTLINE, 10, 8);
-  px(ctx, 4, 11 + bob, p.body, 8, 6);
-  px(ctx, 5, 12 + bob, p.belly, 6, 4);
-  // Bowtie / bib
-  px(ctx, 6, 11 + bob, p.accent, 4, 2);
+  px(ctx, ox + 3, oy + 10 + bob, OUTLINE, 10, 8);
+  px(ctx, ox + 4, oy + 11 + bob, p.body, 8, 6);
+  px(ctx, ox + 5, oy + 12 + bob, p.belly, 6, 4);
+  px(ctx, ox + 6, oy + 11 + bob, p.accent, 4, 2);
 
-  // Arms
-  px(ctx, 1, 11 + bob, p.body, 2, 5);
-  px(ctx, 13, 11 + bob, p.body, 2, 5);
+  // Arms (animated when performing!)
+  const armLift = performInstrument ? (walkStep === 1 ? -2 : 0) : 0;
+  px(ctx, ox + 1, oy + 11 + bob + armLift, p.body, 2, 5);
+  px(ctx, ox + 13, oy + 11 + bob - armLift, p.body, 2, 5);
 
   // Head
-  px(ctx, 3, 3 + bob, OUTLINE, 10, 8);
-  px(ctx, 4, 4 + bob, p.body, 8, 6);
+  px(ctx, ox + 3, oy + 3 + bob, OUTLINE, 10, 8);
+  px(ctx, ox + 4, oy + 4 + bob, p.body, 8, 6);
 
-  // Ears / Hat
-  if (p.ear === 'round') {
-    px(ctx, 2, 2 + bob, p.body, 3, 3);
-    px(ctx, 11, 2 + bob, p.body, 3, 3);
-    px(ctx, 6, 0 + bob, p.accent, 4, 3); // top hat
+  // Ears / Hat / Mask
+  if (p.ear === 'round' || p.ear === 'crown') {
+    px(ctx, ox + 2, oy + 2 + bob, p.body, 3, 3);
+    px(ctx, ox + 11, oy + 2 + bob, p.body, 3, 3);
+    px(ctx, ox + 6, oy + 0 + bob, p.ear === 'crown' ? '#FACC15' : p.accent, 4, 3);
   } else if (p.ear === 'tall') {
-    px(ctx, 4, 0 + bob, p.body, 2, 4);
-    px(ctx, 10, 0 + bob, p.body, 2, 4);
+    px(ctx, ox + 4, oy + 0 + bob, p.body, 2, 4);
+    px(ctx, ox + 10, oy + 0 + bob, p.body, 2, 4);
   } else if (p.ear === 'fox') {
-    px(ctx, 3, 1 + bob, p.body, 2, 3);
-    px(ctx, 11, 1 + bob, p.body, 2, 3);
-    px(ctx, 9, 5 + bob, p.accent, 3, 2); // eyepatch
+    px(ctx, ox + 3, oy + 1 + bob, p.body, 2, 3);
+    px(ctx, ox + 11, oy + 1 + bob, p.body, 2, 3);
+    px(ctx, ox + 9, oy + 5 + bob, p.accent, 3, 2);
+  } else if (p.ear === 'mask') {
+    px(ctx, ox + 4, oy + 4 + bob, '#F8FAFC', 8, 6);
+    px(ctx, ox + 5, oy + 8 + bob, '#6366F1', 1, 2);
+    px(ctx, ox + 10, oy + 8 + bob, '#6366F1', 1, 2);
+  } else if (p.ear === 'dj') {
+    px(ctx, ox + 2, oy + 4 + bob, '#EC4899', 2, 4);
+    px(ctx, ox + 12, oy + 4 + bob, '#EC4899', 2, 4);
+    px(ctx, ox + 4, oy + 1 + bob, '#38BDF8', 8, 2);
+  } else if (p.ear === 'endo') {
+    px(ctx, ox + 5, oy + 1 + bob, '#CBD5E1', 2, 2);
+    px(ctx, ox + 9, oy + 1 + bob, '#CBD5E1', 2, 2);
   } else {
-    px(ctx, 6, 1 + bob, p.body, 4, 2);
+    px(ctx, ox + 6, oy + 1 + bob, p.body, 4, 2);
   }
 
-  // Eyes (eerie glow in the dark)
-  px(ctx, 5, 6 + bob, '#09090B', 2, 2);
-  px(ctx, 9, 6 + bob, '#09090B', 2, 2);
+  // Eyes
+  px(ctx, ox + 5, oy + 6 + bob, '#09090B', 2, 2);
+  px(ctx, ox + 9, oy + 6 + bob, '#09090B', 2, 2);
   if (eyesGlowing) {
-    px(ctx, 5, 6 + bob, p.eye, 1, 1);
-    px(ctx, 9, 6 + bob, p.eye, 1, 1);
+    px(ctx, ox + 5, oy + 6 + bob, p.eye, 1, 1);
+    px(ctx, ox + 9, oy + 6 + bob, p.eye, 1, 1);
   }
 
-  // Snout / Beak / Teeth
-  px(ctx, 6, 8 + bob, p.belly, 4, 2);
-  px(ctx, 6, 9 + bob, '#F8FAFC', 1, 1);
-  px(ctx, 9, 9 + bob, '#F8FAFC', 1, 1);
+  // Snout / Teeth
+  px(ctx, ox + 6, oy + 8 + bob, p.belly, 4, 2);
+  px(ctx, ox + 6, oy + 9 + bob, '#F8FAFC', 1, 1);
+  px(ctx, ox + 9, oy + 9 + bob, '#F8FAFC', 1, 1);
 
+  // Stage Performance Instrument Overlay!
+  if (performInstrument === 'mic') {
+    px(ctx, ox + 14, oy + 8 + bob + armLift, '#CBD5E1', 2, 2);
+    px(ctx, ox + 14, oy + 10 + bob + armLift, '#334155', 1, 4);
+  } else if (performInstrument === 'guitar' || performInstrument === 'keytar' || performInstrument === 'bass') {
+    const gCol = performInstrument === 'keytar' ? '#EC4899' : performInstrument === 'bass' ? '#10B981' : '#EF4444';
+    px(ctx, ox + 2, oy + 14 + bob, gCol, 12, 3);
+    px(ctx, ox + 12, oy + 13 + bob, '#F8FAFC', 4, 2);
+  } else if (performInstrument === 'keyboard' || performInstrument === 'synth' || performInstrument === 'dj') {
+    px(ctx, ox + 1, oy + 16 + bob, '#1E293B', 14, 3);
+    px(ctx, ox + 2, oy + 16 + bob, performInstrument === 'dj' ? '#38BDF8' : '#F8FAFC', 12, 1);
+  } else if (performInstrument === 'drums') {
+    px(ctx, ox + 1, oy + 16, '#FACC15', 5, 4);
+    px(ctx, ox + 10, oy + 16, '#FACC15', 5, 4);
+    px(ctx, ox + 5, oy + 15, '#E2E8F0', 6, 5);
+  } else if (performInstrument === 'sax') {
+    px(ctx, ox + 12, oy + 9 + bob, '#FACC15', 2, 6);
+    px(ctx, ox + 13, oy + 14 + bob, '#FEF08A', 3, 2);
+  } else if (performInstrument === 'musicbox') {
+    px(ctx, ox + 3, oy + 15 + bob, '#6366F1', 10, 4);
+    px(ctx, ox + 6, oy + 14 + bob, '#FACC15', 4, 1);
+  }
+
+  if (animatronicCache.size > 300) {
+    animatronicCache.clear();
+  }
   animatronicCache.set(key, c);
   return c;
 }

@@ -1426,6 +1426,22 @@ export interface QuimeEconomyBuffs {
   soulGuardUntil: number;
 }
 
+export interface QuimePizzeriaSimState {
+  unlockedAnimatronics: string[];
+  ucnLevels: Record<string, number>;
+  upgrades: {
+    stageLevel: number;
+    tablesLevel: number;
+    kitchenLevel: number;
+    securityLevel: number;
+    autoStaff: boolean;
+  };
+  reputationStars: number;
+  bestUcnScore: number;
+  unlockedTrophies: string[];
+  pizzasProducedTotal: number;
+}
+
 export interface QuimeEconomyState {
   coins: number;
   arcadeTokens: number;
@@ -1436,6 +1452,7 @@ export interface QuimeEconomyState {
   unlockedArcadeItems: string[];
   unlockedTracks: string[];
   extraItems: Record<string, number>;
+  pizzeriaSim?: QuimePizzeriaSimState;
 }
 
 export interface QuimeSaveData {

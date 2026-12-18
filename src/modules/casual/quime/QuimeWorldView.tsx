@@ -707,21 +707,50 @@ export function QuimeWorldView({
     ? activeInterior.name
     : getLocationLabelAt(playerX, playerY);
 
-  // Fullscreen PHP Extreme Free-Roam inside the Pizzaria!
+  // Fullscreen PHP Extreme Free-Roam + Day Pizzeria Sim + Night UCN!
   if (phpFreeRoamActive) {
     return (
       <QuimePhpExtremeFreeRoam
         playerAvatar={savedQuime.avatar}
         nightsCleared={data.highScores.fnafNightsCleared ?? 0}
-        onShiftVictory={(nightNum) => {
-          onUpdateCasual({
-            highScores: {
-              ...data.highScores,
-              fnafNightsCleared: Math.max(data.highScores.fnafNightsCleared ?? 0, nightNum),
+        economy={economy}
+        onUpdateEconomy={handleUpdateEconomy}
+        onShiftVictory={(nightNum, ucnScore, rewardQ) => {
+          const nextCasual = applyQuimeEconomyUpdate(
+            {
+              ...data,
+              highScores: {
+                ...data.highScores,
+                fnafNightsCleared: Math.max(data.highScores.fnafNightsCleared ?? 0, nightNum),
+                fnafBestCustomTotal: Math.max(data.highScores.fnafBestCustomTotal ?? 0, ucnScore),
+              },
             },
-          });
-          onNotify(`Noite ${nightNum} vencida na Pizzaria PHP Extreme!`);
+            (eco) => {
+              const simPrev = eco.pizzeriaSim!;
+              const newTrophies = [...simPrev.unlockedTrophies];
+              if (ucnScore >= 100 && !newTrophies.includes('ucn_100')) newTrophies.push('ucn_100');
+              if (ucnScore >= 500 && !newTrophies.includes('ucn_500')) newTrophies.push('ucn_500');
+              if (ucnScore >= 1000 && !newTrophies.includes('ucn_1000')) newTrophies.push('ucn_1000');
+              return {
+                ...eco,
+                coins: eco.coins + rewardQ,
+                resources: {
+                  ...eco.resources,
+                  pizzaSnacks: eco.resources.pizzaSnacks + 2,
+                  trophies: eco.resources.trophies + 1,
+                },
+                pizzeriaSim: {
+                  ...simPrev,
+                  bestUcnScore: Math.max(simPrev.bestUcnScore, ucnScore),
+                  unlockedTrophies: newTrophies,
+                },
+              };
+            }
+          );
+          onUpdateCasual(nextCasual);
+          onNotify(`06:00 AM na UCN (${ucnScore} pts)! +${rewardQ} Q$, +2 Pizzas Especiais e +1 Troféu!`);
         }}
+        onNotify={onNotify}
         onExit={() => setPhpFreeRoamActive(false)}
       />
     );

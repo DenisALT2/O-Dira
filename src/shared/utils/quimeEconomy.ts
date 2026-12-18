@@ -1,6 +1,7 @@
 import type {
   CasualWorkspaceData,
   QuimeEconomyState,
+  QuimePizzeriaSimState,
   QuimePocketMonsterSave,
   QuimeSaveData,
 } from '../../core/types/vault';
@@ -50,6 +51,29 @@ export interface QuimeCosmeticShopItem {
 
 export const BUFF_DURATION_MS = 10 * 60 * 1000; // 10 minutos
 
+export function createInitialPizzeriaSim(): QuimePizzeriaSimState {
+  return {
+    unlockedAnimatronics: ['freddy_php', 'bonnie_sql', 'chica_css', 'foxy_git'],
+    ucnLevels: {
+      freddy_php: 5,
+      bonnie_sql: 5,
+      chica_css: 4,
+      foxy_git: 3,
+    },
+    upgrades: {
+      stageLevel: 1,
+      tablesLevel: 1,
+      kitchenLevel: 1,
+      securityLevel: 1,
+      autoStaff: false,
+    },
+    reputationStars: 2.0,
+    bestUcnScore: 0,
+    unlockedTrophies: [],
+    pizzasProducedTotal: 0,
+  };
+}
+
 export function createInitialQuimeEconomy(initialCoins = 500): QuimeEconomyState {
   return {
     coins: initialCoins,
@@ -79,6 +103,7 @@ export function createInitialQuimeEconomy(initialCoins = 500): QuimeEconomyState
     unlockedArcadeItems: [],
     unlockedTracks: [],
     extraItems: {},
+    pizzeriaSim: createInitialPizzeriaSim(),
   };
 }
 
@@ -87,6 +112,7 @@ export function ensureQuimeEconomy(data: CasualWorkspaceData): QuimeEconomyState
   const base = createInitialQuimeEconomy(pocketCoins ?? 500);
   const existing = data.quime?.economy;
   if (!existing) return base;
+  const baseSim = createInitialPizzeriaSim();
   return {
     coins: pocketCoins ?? existing.coins ?? base.coins,
     arcadeTokens: existing.arcadeTokens ?? base.arcadeTokens,
@@ -99,6 +125,13 @@ export function ensureQuimeEconomy(data: CasualWorkspaceData): QuimeEconomyState
     unlockedArcadeItems: existing.unlockedArcadeItems ?? [],
     unlockedTracks: existing.unlockedTracks ?? [],
     extraItems: existing.extraItems ?? {},
+    pizzeriaSim: existing.pizzeriaSim
+      ? {
+          ...baseSim,
+          ...existing.pizzeriaSim,
+          upgrades: { ...baseSim.upgrades, ...(existing.pizzeriaSim.upgrades ?? {}) },
+        }
+      : baseSim,
   };
 }
 
