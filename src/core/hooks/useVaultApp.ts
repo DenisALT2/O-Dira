@@ -1950,6 +1950,20 @@ export function useVaultApp() {
     [updateVault, showNotice]
   );
 
+  const handleChangeUniverseIcon = useCallback(
+    (id: string, autoIcon: string) => {
+      updateVault(
+        (prev) => ({
+          ...prev,
+          universes: prev.universes.map((u) => (u.id === id ? { ...u, autoIcon } : u)),
+        }),
+        true
+      );
+      showNotice('Ícone do espaço atualizado.');
+    },
+    [updateVault, showNotice]
+  );
+
   const handleDuplicateUniverse = useCallback(
     (id: string) => {
       const src = vaultRef.current.universes.find((u) => u.id === id);
@@ -2507,6 +2521,7 @@ export function useVaultApp() {
     handleImportVaultFile,
     handleUpdateSettings,
     handleRenameUniverse,
+    handleChangeUniverseIcon,
     handleDuplicateUniverse,
     handleDeleteUniverse,
     handleClearEntireVault,

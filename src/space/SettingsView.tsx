@@ -115,6 +115,7 @@ interface SettingsViewProps {
   onOpenNewUniverse: () => void;
   onSwitchUniverse: (id: string) => void;
   onRenameUniverse: (id: string, name: string) => void;
+  onChangeUniverseIcon: (id: string, icon: string) => void;
   onDuplicateUniverse: (id: string) => void;
   onDeleteUniverse: (id: string) => void;
   onExportVaultJson: () => void;
@@ -339,6 +340,8 @@ export function SettingsView({
   onUpdateSettings,
   onResetSettings,
   onOpenNewUniverse,
+  onRenameUniverse,
+  onChangeUniverseIcon,
   onDeleteUniverse,
   onExportVaultJson,
   onImportVaultJson,
@@ -2208,6 +2211,8 @@ export function SettingsView({
                   universes={universes}
                   activeUniverseId={activeUniverseId}
                   onOpenNewUniverse={onOpenNewUniverse}
+                  onRenameUniverse={onRenameUniverse}
+                  onChangeUniverseIcon={onChangeUniverseIcon}
                   onDeleteUniverse={onDeleteUniverse}
                 />
 

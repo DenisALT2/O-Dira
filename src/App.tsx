@@ -519,6 +519,7 @@ function ODirãShell() {
                       onOpenNewUniverse={() => app.setNewUniverseOpen(true)}
                       onSwitchUniverse={app.handleSwitchUniverse}
                       onRenameUniverse={app.handleRenameUniverse}
+                      onChangeUniverseIcon={app.handleChangeUniverseIcon}
                       onDuplicateUniverse={app.handleDuplicateUniverse}
                       onDeleteUniverse={app.handleDeleteUniverse}
                       onExportVaultJson={app.handleExportVaultJson}
