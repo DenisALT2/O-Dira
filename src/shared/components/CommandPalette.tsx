@@ -56,19 +56,19 @@ import { useGlobalAudio } from '../../core/contexts/GlobalAudioContext';
 import { AccessibleTooltip } from '../ui';
 
 const ALL_CASUAL_GAMES: Array<{ id: CasualGameId; label: string; meta: string }> = [
-  { id: 'arkanyamon', label: 'Arkanyamon', meta: 'Cartas, baralhos e Arena 2P' },
-  { id: 'pocket_monsters', label: 'Poké Sabor', meta: 'Rotas, capturas e evoluções' },
-  { id: 'fogo_agua', label: 'SharkLava e BoyGirl', meta: 'Templo Elemental cooperativo' },
-  { id: 'vizinho', label: 'Três Batidinhas Na Porta', meta: 'Inspeção de doppelgängers' },
-  { id: 'xadrez', label: 'Xadrez', meta: 'Partida clássica completa' },
-  { id: 'snake', label: 'Lúcia, A Cobra', meta: 'Arcade 60 FPS' },
-  { id: 'dino', label: 'Jurassir: Projeto Verão', meta: 'Corrida infinita com skins' },
-  { id: 'velha', label: 'Asilo', meta: 'Clássico & Infinito' },
-  { id: 'memoria', label: 'Alzheimer', meta: 'Pares cronometrado' },
-  { id: 'fnaf1', label: 'PHP Extreme', meta: '12 animatrônicos + construtor' },
-  { id: 'campo_minado', label: 'Menção Honrosa', meta: 'Dedução lógica' },
-  { id: 'fnf', label: 'Five Night Fucking Slá', meta: 'Ritmo 60 FPS e Chart Editor' },
-  { id: 'soul_battle', label: 'Conto de Baixo', meta: 'Turnos + bullet-hell' },
+  { id: 'arkanyamon', label: 'Arkanyamon', meta: 'Casual · Quimê > Guilda Arkanyamon · Cartas, baralhos e Arena 2P' },
+  { id: 'pocket_monsters', label: 'Poké Sabor', meta: 'Casual · Quimê > Zonas Selvagens · Rotas, capturas e evoluções' },
+  { id: 'fogo_agua', label: 'SharkLava e BoyGirl', meta: 'Casual · Quimê > Templo SharkLava & BoyGirl · Cooperativo elemental' },
+  { id: 'vizinho', label: 'Três Batidinhas Na Porta', meta: 'Casual · Quimê > Portaria Três Batidinhas · Inspeção de doppelgängers' },
+  { id: 'xadrez', label: 'Xadrez', meta: 'Casual · Quimê > Casa de Repouso · Partida clássica completa' },
+  { id: 'snake', label: 'Lúcia, A Cobra', meta: 'Casual · Quimê > Arcade Lúcia Cobra · Arcade 60 FPS' },
+  { id: 'dino', label: 'Jurassir: Projeto Verão', meta: 'Casual · Quimê > Museu Jurassir · Corrida infinita com skins' },
+  { id: 'velha', label: 'Asilo', meta: 'Casual · Quimê > Casa de Repouso · Clássico & Infinito' },
+  { id: 'memoria', label: 'Alzheimer', meta: 'Casual · Quimê > Casa de Repouso · Pares cronometrado' },
+  { id: 'fnaf1', label: 'PHP Extreme', meta: 'Casual · Quimê > Pizzaria PHP Extreme · 12 animatrônicos + construtor' },
+  { id: 'campo_minado', label: 'Menção Honrosa', meta: 'Casual · Quimê > Oficina Menção Honrosa · Dedução lógica' },
+  { id: 'fnf', label: 'Five Night Fucking Slá', meta: 'Casual · Quimê > Batalha Musical no Mundo · Ritmo 60 FPS e Chart Editor' },
+  { id: 'soul_battle', label: 'Conto de Baixo', meta: 'Casual · Quimê > Encontros no Mundo · Turnos + bullet-hell' },
 ];
 
 export interface GlobalSearchTarget {
@@ -605,12 +605,12 @@ export function CommandPalette({
 
       if (onSelectGame || onNavigateTarget) {
         for (const g of ALL_CASUAL_GAMES) {
-          if (normalizeText(`${g.label} ${g.meta} jogo casual`).includes(q)) {
+          if (normalizeText(`${g.label} ${g.meta} jogo casual quime`).includes(q)) {
             list.push({
               id: `game_${g.id}`,
               group: `Jogos Casual (${ALL_CASUAL_GAMES.length})`,
               label: g.label,
-              meta: `Casual > ${g.label} · ${g.meta}`,
+              meta: g.meta,
               icon: 'game',
               onRun: () =>
                 runTarget(

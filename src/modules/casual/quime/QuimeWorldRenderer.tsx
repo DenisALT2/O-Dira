@@ -8,27 +8,34 @@ import {
   Map as MapIcon,
   Minus,
   Plus,
+  X,
 } from 'lucide-react';
 import { useCustomization } from '../../../core/contexts/CustomizationProvider';
 import type { QuimeAvatarConfig } from '../../../core/types/vault';
+import { getPokemonOfficialSpriteUrl } from '../../../shared/utils/quimePokemonCatalog';
 import {
   QUIME_BUILDINGS,
-  QUIME_GRID,
   QUIME_GROUND_ITEMS,
+  QUIME_MAP_GRID,
   QUIME_MAP_HEIGHT,
   QUIME_MAP_WIDTH,
   QUIME_PROPS,
   QUIME_SERVICE_SPOTS,
   QUIME_TILE_SIZE,
   QUIME_TRAINERS,
+  QUIME_WORLD_ENCOUNTERS,
+  resolveHighlightTargetOnMap,
   type QuimeTileKind,
 } from './quimeMapData';
+import type { QuimeInteriorMap } from './quimeInteriors';
 import {
+  drawInteriorTile,
   getCharacterSprite,
   getQuimePixelAtlas,
   type AvatarAppearance,
   type QuimePixelAtlas,
 } from './quimePixelAtlas';
+import type { TrailStep } from './quimeNpcEngine';
 
 export interface QuimeNpcRenderItem {
   id: string;
@@ -41,6 +48,8 @@ export interface QuimeNpcRenderItem {
   avatar: AvatarAppearance;
   bubbleText?: string;
   bubbleIsAi?: boolean;
+  followerDexNumber?: number | null;
+  trail?: TrailStep[];
 }
 
 export type QuimeDayPhase = 'manha' | 'tarde' | 'noite';
@@ -51,23 +60,88 @@ interface QuimeWorldRendererProps {
   facing: 'up' | 'down' | 'left' | 'right';
   walkStep: 0 | 1;
   avatar: QuimeAvatarConfig;
+  playerTrail: TrailStep[];
+  playerFollowerDex: number | null;
+  playerFollowerEmote?: { symbol: string; expiresAt: number } | null;
+  activeInterior: QuimeInteriorMap | null;
   npcs: QuimeNpcRenderItem[];
   collectedPickups: string[];
   defeatedTrainers: string[];
   dayPhase: QuimeDayPhase;
   interactionLabel: string | null;
+  highlightTarget?: { id: string; ts: number } | null;
+  onClearHighlight?: () => void;
   disabledInput?: boolean;
   onMoveDir: (dir: 'up' | 'down' | 'left' | 'right') => void;
   onInteract: () => void;
+  onClickFollower?: () => void;
 }
 
-interface Particle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  phase: number;
-  size: number;
+// Global cached HTMLImageElements for official PokéAPI pixel sprites (used by followers)
+const FOLLOWER_IMG_CACHE = new Map<number, HTMLImageElement>();
+
+function getFollowerImage(dexNumber: number): HTMLImageElement | null {
+  const existing = FOLLOWER_IMG_CACHE.get(dexNumber);
+  if (existing) {
+    return existing.complete && existing.naturalWidth > 0 ? existing : null;
+  }
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.src = getPokemonOfficialSpriteUrl(dexNumber);
+  FOLLOWER_IMG_CACHE.set(dexNumber, img);
+  return null;
+}
+
+function drawPokemonFollower(
+  ctx: CanvasRenderingContext2D,
+  dexNumber: number,
+  tileX: number,
+  tileY: number,
+  dir: 'up' | 'down' | 'left' | 'right',
+  bobPhase: number,
+  emoteSymbol?: string | null
+): void {
+  const pxX = Math.round(tileX * QUIME_TILE_SIZE);
+  const pxY = Math.round(tileY * QUIME_TILE_SIZE);
+  const hop = emoteSymbol ? -4 : Math.sin(bobPhase) > 0.25 ? -1 : 0;
+
+  // Oval shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.34)';
+  ctx.beginPath();
+  ctx.ellipse(pxX + 8, pxY + 14, 6, 2.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const img = getFollowerImage(dexNumber);
+  if (img) {
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    const drawW = 20;
+    const drawH = 20;
+    if (dir === 'right') {
+      ctx.translate(pxX + 8, pxY - 4 + hop);
+      ctx.scale(-1, 1);
+      ctx.drawImage(img, -drawW / 2, 0, drawW, drawH);
+    } else {
+      ctx.drawImage(img, pxX - 2, pxY - 4 + hop, drawW, drawH);
+    }
+    ctx.restore();
+  } else {
+    // Crisp pixel fallback dot while image loads
+    ctx.fillStyle = '#FACC15';
+    ctx.fillRect(pxX + 4, pxY + 4 + hop, 8, 8);
+    ctx.fillStyle = '#0F172A';
+    ctx.fillRect(pxX + 6, pxY + 6 + hop, 1, 2);
+    ctx.fillRect(pxX + 9, pxY + 6 + hop, 1, 2);
+  }
+
+  if (emoteSymbol) {
+    ctx.fillStyle = 'rgba(15,23,42,0.88)';
+    ctx.fillRect(pxX + 2, pxY - 14, 12, 10);
+    ctx.fillStyle = '#F472B6';
+    ctx.font = 'bold 8px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(emoteSymbol, pxX + 8, pxY - 6);
+  }
 }
 
 function computeCardinalMask(
@@ -76,10 +150,10 @@ function computeCardinalMask(
   matches: (t: QuimeTileKind | undefined) => boolean
 ): number {
   let mask = 0;
-  if (matches(QUIME_GRID[y - 1]?.[x])) mask |= 1;
-  if (matches(QUIME_GRID[y]?.[x + 1])) mask |= 2;
-  if (matches(QUIME_GRID[y + 1]?.[x])) mask |= 4;
-  if (matches(QUIME_GRID[y]?.[x - 1])) mask |= 8;
+  if (matches(QUIME_MAP_GRID[y - 1]?.[x])) mask |= 1;
+  if (matches(QUIME_MAP_GRID[y]?.[x + 1])) mask |= 2;
+  if (matches(QUIME_MAP_GRID[y + 1]?.[x])) mask |= 4;
+  if (matches(QUIME_MAP_GRID[y]?.[x - 1])) mask |= 8;
   return mask;
 }
 
@@ -101,7 +175,7 @@ function drawGroundTile(
       const mask = computeCardinalMask(
         x,
         y,
-        (t) => t === 'dirt_path' || t === 'stone_path' || t === 'plaza' || t === 'stairs'
+        (t) => t === 'dirt_path' || t === 'stone_path' || t === 'plaza' || t === 'stairs' || t === 'ruin_stone'
       );
       ctx.drawImage(atlas.dirtPath[mask], px, py);
       break;
@@ -117,6 +191,13 @@ function drawGroundTile(
     }
     case 'plaza':
       ctx.drawImage(atlas.plaza[(x + y) % 2], px, py);
+      break;
+    case 'ruin_stone':
+      ctx.fillStyle = (x + y) % 2 === 0 ? '#475569' : '#334155';
+      ctx.fillRect(px, py, 16, 16);
+      ctx.fillStyle = '#64748B';
+      ctx.fillRect(px + 1, py + 1, 6, 6);
+      ctx.fillRect(px + 9, py + 9, 6, 6);
       break;
     case 'water': {
       const mask = computeCardinalMask(x, y, (t) => t === 'water' || t === 'bridge');
@@ -135,11 +216,30 @@ function drawGroundTile(
     case 'flower':
       ctx.drawImage(atlas.flower[animFrame % 2], px, py);
       break;
+    case 'golden_flower':
+      ctx.drawImage(atlas.grass[hash], px, py);
+      ctx.fillStyle = '#FACC15';
+      ctx.fillRect(px + 3, py + 4 + (animFrame % 2), 4, 4);
+      ctx.fillRect(px + 9, py + 9 - (animFrame % 2), 4, 4);
+      ctx.fillStyle = '#FEF08A';
+      ctx.fillRect(px + 4, py + 5 + (animFrame % 2), 2, 2);
+      ctx.fillRect(px + 10, py + 10 - (animFrame % 2), 2, 2);
+      break;
     case 'tall_grass':
       ctx.drawImage(atlas.tallGrass.bosque[(animFrame + (isRustled ? 1 : 0)) % 3], px, py);
       break;
+    case 'tall_grass_meadow':
+      ctx.drawImage(atlas.tallGrass.bosque[(animFrame + (isRustled ? 1 : 0)) % 3], px, py);
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
+      ctx.fillRect(px, py, 16, 16);
+      break;
     case 'tall_grass_coast':
       ctx.drawImage(atlas.tallGrass.coast[(animFrame + (isRustled ? 1 : 0)) % 3], px, py);
+      break;
+    case 'tall_grass_ruins':
+      ctx.drawImage(atlas.tallGrass.coast[(animFrame + (isRustled ? 1 : 0)) % 3], px, py);
+      ctx.fillStyle = 'rgba(168, 85, 247, 0.25)';
+      ctx.fillRect(px, py, 16, 16);
       break;
     case 'tall_grass_volcano':
       ctx.drawImage(atlas.tallGrass.volcano[(animFrame + (isRustled ? 1 : 0)) % 3], px, py);
@@ -161,717 +261,804 @@ export function QuimeWorldRenderer({
   facing,
   walkStep,
   avatar,
+  playerTrail,
+  playerFollowerDex,
+  playerFollowerEmote,
+  activeInterior,
   npcs,
   collectedPickups,
   defeatedTrainers,
   dayPhase,
   interactionLabel,
+  highlightTarget,
+  onClearHighlight,
   disabledInput = false,
   onMoveDir,
   onInteract,
+  onClickFollower,
 }: QuimeWorldRendererProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
 
   const [viewportSize, setViewportSize] = useState({ w: 800, h: 520 });
-  const [zoom, setZoom] = useState(3.5);
+  const [zoom, setZoom] = useState(3.25);
   const [showMinimap, setShowMinimap] = useState(true);
-  const [hoverLabel, setHoverLabel] = useState<string | null>(null);
 
   const custom = useCustomization();
   const movementScheme = custom?.settings.casual?.movementScheme || 'both';
-  const quimeGraphicsQuality = custom?.settings.casual?.quimeGraphicsQuality || 'alto';
 
   const collectedSet = useMemo(() => new Set(collectedPickups), [collectedPickups]);
   const defeatedSet = useMemo(() => new Set(defeatedTrainers), [defeatedTrainers]);
 
-  // Smooth visual player & camera state in refs for 60 FPS loop
-  const visualPlayerRef = useRef({
-    x: playerX,
-    y: playerY,
-    lastMoveAt: 0,
-    facing,
-    walkStep,
-  });
-  const cameraRef = useRef({
-    x: playerX * QUIME_TILE_SIZE,
-    y: playerY * QUIME_TILE_SIZE,
-    initialized: false,
-  });
+  const resolvedHighlight = useMemo(
+    () => (highlightTarget?.id ? resolveHighlightTargetOnMap(highlightTarget.id) : null),
+    [highlightTarget]
+  );
 
+  // Auto-open minimap when global search highlights a Quimê target
   useEffect(() => {
-    const vp = visualPlayerRef.current;
-    if (vp.x !== playerX || vp.y !== playerY) {
-      vp.lastMoveAt = performance.now();
+    if (highlightTarget?.id) {
+      setShowMinimap(true);
     }
-    vp.facing = facing;
-    vp.walkStep = walkStep;
-  }, [playerX, playerY, facing, walkStep]);
+  }, [highlightTarget]);
 
-  // Keep latest props accessible inside rAF without restarting loop
-  const stateRef = useRef({
-    playerX,
-    playerY,
-    facing,
-    walkStep,
-    avatar,
-    npcs,
-    collectedSet,
-    defeatedSet,
-    dayPhase,
-    zoom,
-    quimeGraphicsQuality,
+  const visualPlayerRef = useRef({ x: playerX, y: playerY, camX: playerX * 16, camY: playerY * 16 });
+  const visualFollowerRef = useRef({
+    x: playerTrail[0]?.x ?? playerX,
+    y: playerTrail[0]?.y ?? playerY,
   });
-  stateRef.current = {
-    playerX,
-    playerY,
-    facing,
-    walkStep,
-    avatar,
-    npcs,
-    collectedSet,
-    defeatedSet,
-    dayPhase,
-    zoom,
-    quimeGraphicsQuality,
-  };
 
+  // Snap camera immediately when switching between overworld and interior
+  const prevSceneIdRef = useRef<string | null>(activeInterior?.id ?? 'overworld');
+  useEffect(() => {
+    const nextSceneId = activeInterior?.id ?? 'overworld';
+    if (prevSceneIdRef.current !== nextSceneId) {
+      prevSceneIdRef.current = nextSceneId;
+      visualPlayerRef.current = {
+        x: playerX,
+        y: playerY,
+        camX: playerX * QUIME_TILE_SIZE + 8,
+        camY: playerY * QUIME_TILE_SIZE + 8,
+      };
+      visualFollowerRef.current = {
+        x: playerTrail[0]?.x ?? playerX,
+        y: playerTrail[0]?.y ?? playerY,
+      };
+    }
+  }, [activeInterior, playerX, playerY, playerTrail]);
+
+  // Measure viewport
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
-    const update = () => {
-      setViewportSize({
-        w: Math.max(320, el.clientWidth || 800),
-        h: Math.max(240, el.clientHeight || 520),
-      });
-    };
-    update();
-    const ro = new ResizeObserver(update);
+    const ro = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (rect && rect.width > 0 && rect.height > 0) {
+        setViewportSize({ w: Math.round(rect.width), h: Math.round(rect.height) });
+      }
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
 
-  // Keyboard listener (respects movementScheme: 'both' | 'wasd' | 'arrows')
+  // Keyboard movement & interact
   useEffect(() => {
     if (disabledInput) return;
-    const allowWasd = movementScheme === 'both' || movementScheme === 'wasd';
-    const allowArrows = movementScheme === 'both' || movementScheme === 'arrows';
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
-      const key = e.key.toLowerCase();
-      if ((allowWasd && key === 'w') || (allowArrows && e.key === 'ArrowUp')) {
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+      ) {
+        return;
+      }
+      const k = e.key.toLowerCase();
+      const allowWasd = movementScheme === 'wasd' || movementScheme === 'both';
+      const allowArrows = movementScheme === 'arrows' || movementScheme === 'both';
+
+      if ((allowWasd && k === 'w') || (allowArrows && k === 'arrowup')) {
         e.preventDefault();
         onMoveDir('up');
-      } else if ((allowWasd && key === 's') || (allowArrows && e.key === 'ArrowDown')) {
+      } else if ((allowWasd && k === 's') || (allowArrows && k === 'arrowdown')) {
         e.preventDefault();
         onMoveDir('down');
-      } else if ((allowWasd && key === 'a') || (allowArrows && e.key === 'ArrowLeft')) {
+      } else if ((allowWasd && k === 'a') || (allowArrows && k === 'arrowleft')) {
         e.preventDefault();
         onMoveDir('left');
-      } else if ((allowWasd && key === 'd') || (allowArrows && e.key === 'ArrowRight')) {
+      } else if ((allowWasd && k === 'd') || (allowArrows && k === 'arrowright')) {
         e.preventDefault();
         onMoveDir('right');
-      } else if (key === 'e' || e.key === ' ' || e.key === 'Enter') {
+      } else if (k === 'e' || k === ' ' || k === 'enter') {
         e.preventDefault();
         onInteract();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [disabledInput, movementScheme, onMoveDir, onInteract]);
+  }, [disabledInput, movementScheme, onInteract, onMoveDir]);
 
-  // Ambient particles (petals/leaves by day, fireflies by night)
-  const particlesRef = useRef<Particle[]>(
-    Array.from({ length: 28 }, (_, i) => ({
-      x: ((i * 73) % (QUIME_MAP_WIDTH * QUIME_TILE_SIZE)),
-      y: ((i * 41) % (QUIME_MAP_HEIGHT * QUIME_TILE_SIZE)),
-      vx: 4 + (i % 5) * 1.5,
-      vy: 3 + (i % 3) * 1.2,
-      phase: i * 0.7,
-      size: i % 3 === 0 ? 2 : 1,
-    }))
-  );
+  // Keep latest props in ref for smooth 60fps loop
+  const propsRef = useRef({
+    playerX,
+    playerY,
+    facing,
+    walkStep,
+    avatar,
+    playerTrail,
+    playerFollowerDex,
+    playerFollowerEmote,
+    activeInterior,
+    npcs,
+    collectedSet,
+    defeatedSet,
+    dayPhase,
+    zoom,
+    viewportSize,
+  });
+  propsRef.current = {
+    playerX,
+    playerY,
+    facing,
+    walkStep,
+    avatar,
+    playerTrail,
+    playerFollowerDex,
+    playerFollowerEmote,
+    activeInterior,
+    npcs,
+    collectedSet,
+    defeatedSet,
+    dayPhase,
+    zoom,
+    viewportSize,
+  };
 
-  // Main 60 FPS Crisp Pixel-Art Render Loop
+  // Main 60fps canvas loop
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
     const atlas = getQuimePixelAtlas();
     let rafId = 0;
-    let lastTs = performance.now();
 
-    const renderFrame = (now: number) => {
-      const dtSec = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
-      lastTs = now;
-
-      const s = stateRef.current;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const targetW = Math.round(viewportSize.w * dpr);
-      const targetH = Math.round(viewportSize.h * dpr);
-      if (canvas.width !== targetW || canvas.height !== targetH) {
-        canvas.width = targetW;
-        canvas.height = targetH;
-      }
-
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.imageSmoothingEnabled = false;
-
-      // Smooth player walk interpolation
-      const vp = visualPlayerRef.current;
-      const lerpAlpha = Math.min(1, dtSec * 16);
-      vp.x += (s.playerX - vp.x) * lerpAlpha;
-      vp.y += (s.playerY - vp.y) * lerpAlpha;
-      if (Math.abs(s.playerX - vp.x) < 0.01) vp.x = s.playerX;
-      if (Math.abs(s.playerY - vp.y) < 0.01) vp.y = s.playerY;
-      const isMoving = now - vp.lastMoveAt < 180;
-
-      // Camera target centered on player, clamped to map bounds
-      const mapPxW = QUIME_MAP_WIDTH * QUIME_TILE_SIZE;
-      const mapPxH = QUIME_MAP_HEIGHT * QUIME_TILE_SIZE;
-      const viewWorldW = viewportSize.w / s.zoom;
-      const viewWorldH = viewportSize.h / s.zoom;
-
-      const targetCamX = Math.max(
-        0,
-        Math.min(
-          Math.max(0, mapPxW - viewWorldW),
-          vp.x * QUIME_TILE_SIZE + QUIME_TILE_SIZE / 2 - viewWorldW / 2
-        )
-      );
-      const targetCamY = Math.max(
-        0,
-        Math.min(
-          Math.max(0, mapPxH - viewWorldH),
-          vp.y * QUIME_TILE_SIZE + QUIME_TILE_SIZE / 2 - viewWorldH / 2
-        )
-      );
-
-      if (!cameraRef.current.initialized) {
-        cameraRef.current.x = targetCamX;
-        cameraRef.current.y = targetCamY;
-        cameraRef.current.initialized = true;
-      } else {
-        const camLerp = Math.min(1, dtSec * 10);
-        cameraRef.current.x += (targetCamX - cameraRef.current.x) * camLerp;
-        cameraRef.current.y += (targetCamY - cameraRef.current.y) * camLerp;
-      }
-
-      const camX = Math.round(cameraRef.current.x * s.zoom) / s.zoom;
-      const camY = Math.round(cameraRef.current.y * s.zoom) / s.zoom;
-
-      ctx.save();
-      ctx.scale(dpr * s.zoom, dpr * s.zoom);
-      ctx.fillStyle = '#142419';
-      ctx.fillRect(0, 0, viewWorldW + 2, viewWorldH + 2);
-      ctx.translate(-camX, -camY);
-
-      const minTx = Math.max(0, Math.floor(camX / QUIME_TILE_SIZE) - 1);
-      const maxTx = Math.min(QUIME_MAP_WIDTH - 1, Math.ceil((camX + viewWorldW) / QUIME_TILE_SIZE) + 1);
-      const minTy = Math.max(0, Math.floor(camY / QUIME_TILE_SIZE) - 1);
-      const maxTy = Math.min(QUIME_MAP_HEIGHT - 1, Math.ceil((camY + viewWorldH) / QUIME_TILE_SIZE) + 2);
-
-      const animFrame = Math.floor(now / 360) % 3;
-      const blink = Math.floor(now / 150) % 24 === 0;
-
-      // LAYER 1: Autotiled Ground + Water + Tall Grass
-      const treeSpots: Array<{ x: number; y: number; kind: 'tree_oak' | 'tree_pine' | 'tree_cherry' | 'tree_autumn' | 'tree_palm' | 'bush' }> = [];
-      for (let y = minTy; y <= maxTy; y++) {
-        for (let x = minTx; x <= maxTx; x++) {
-          const tile = QUIME_GRID[y][x];
-          const isRustled = Math.round(vp.x) === x && Math.round(vp.y) === y;
-          drawGroundTile(ctx, atlas, tile, x, y, animFrame, isRustled);
-          if (
-            tile === 'tree_oak' ||
-            tile === 'tree_pine' ||
-            tile === 'tree_cherry' ||
-            tile === 'tree_autumn' ||
-            tile === 'tree_palm' ||
-            tile === 'bush'
-          ) {
-            treeSpots.push({ x, y, kind: tile });
+    const render = (now: number) => {
+      const canvas = canvasRef.current;
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          const st = propsRef.current;
+          const viewW = st.viewportSize.w;
+          const viewH = st.viewportSize.h;
+          if (canvas.width !== viewW || canvas.height !== viewH) {
+            canvas.width = viewW;
+            canvas.height = viewH;
           }
-        }
-      }
+          ctx.imageSmoothingEnabled = false;
 
-      // LAYER 2: Y-Sorted Entities (buildings lower, tree trunks, props, items, trainers, NPCs, player)
-      interface DrawItem {
-        baseY: number;
-        draw: () => void;
-      }
-      const yList: DrawItem[] = [];
+          // Smooth lerp player & follower
+          const vp = visualPlayerRef.current;
+          vp.x += (st.playerX - vp.x) * 0.28;
+          vp.y += (st.playerY - vp.y) * 0.28;
 
-      // Service buildings + 12 Game buildings (lower walls)
-      for (const sSpot of QUIME_SERVICE_SPOTS) {
-        const bSprite = atlas.buildings[sSpot.id];
-        if (!bSprite) continue;
-        const bx = sSpot.bx * QUIME_TILE_SIZE;
-        const by = sSpot.by * QUIME_TILE_SIZE;
-        yList.push({
-          baseY: by + bSprite.hPx,
-          draw: () => ctx.drawImage(bSprite.lower, bx, by),
-        });
-      }
-      for (const b of QUIME_BUILDINGS) {
-        const bSprite = atlas.buildings[b.id];
-        if (!bSprite) continue;
-        const bx = b.x * QUIME_TILE_SIZE;
-        const by = b.y * QUIME_TILE_SIZE;
-        yList.push({
-          baseY: by + bSprite.hPx,
-          draw: () => ctx.drawImage(bSprite.lower, bx, by),
-        });
-      }
+          const targetF = st.playerTrail[0] ?? { x: st.playerX, y: st.playerY, dir: st.facing };
+          const vf = visualFollowerRef.current;
+          vf.x += (targetF.x - vf.x) * 0.22;
+          vf.y += (targetF.y - vf.y) * 0.22;
 
-      // Tree trunks
-      for (const t of treeSpots) {
-        const ts = atlas.trees[t.kind];
-        const px = t.x * QUIME_TILE_SIZE;
-        const py = t.y * QUIME_TILE_SIZE;
-        yList.push({
-          baseY: py + QUIME_TILE_SIZE,
-          draw: () => ctx.drawImage(ts.trunk, px, py),
-        });
-      }
+          const worldW = (st.activeInterior ? st.activeInterior.width : QUIME_MAP_WIDTH) * QUIME_TILE_SIZE;
+          const worldH = (st.activeInterior ? st.activeInterior.height : QUIME_MAP_HEIGHT) * QUIME_TILE_SIZE;
 
-      // Props
-      for (const prop of QUIME_PROPS) {
-        const px = prop.x * QUIME_TILE_SIZE;
-        const py = prop.y * QUIME_TILE_SIZE;
-        if (prop.kind === 'fountain') {
-          yList.push({
-            baseY: py + 32,
-            draw: () => ctx.drawImage(atlas.fountain[animFrame], px, py),
-          });
-        } else if (prop.kind === 'lamp') {
-          yList.push({
-            baseY: py + 16,
-            draw: () => ctx.drawImage(atlas.props.lamp, px, py - 8),
-          });
-        } else {
-          const sprite = atlas.props[prop.kind];
-          yList.push({
-            baseY: prop.kind === 'lily_pad' ? py + 2 : py + 15,
-            draw: () => ctx.drawImage(sprite, px, py),
-          });
-        }
-      }
+          const targetCamX = vp.x * QUIME_TILE_SIZE + 8;
+          const targetCamY = vp.y * QUIME_TILE_SIZE + 8;
+          vp.camX += (targetCamX - vp.camX) * 0.16;
+          vp.camY += (targetCamY - vp.camY) * 0.16;
 
-      // Ground Poké Ball pickups
-      for (const it of QUIME_GROUND_ITEMS) {
-        if (s.collectedSet.has(it.id)) continue;
-        const px = it.x * QUIME_TILE_SIZE;
-        const py = it.y * QUIME_TILE_SIZE;
-        yList.push({
-          baseY: py + 14,
-          draw: () => ctx.drawImage(atlas.props.pokeball, px, py),
-        });
-      }
+          const visibleW = viewW / st.zoom;
+          const visibleH = viewH / st.zoom;
 
-      // Trainers
-      for (const tr of QUIME_TRAINERS) {
-        const px = tr.x * QUIME_TILE_SIZE;
-        const py = tr.y * QUIME_TILE_SIZE - 8;
-        const defeated = s.defeatedSet.has(tr.id);
-        const sprite = getCharacterSprite(
-          {
-            skinTone: '#F4C29F',
-            hairStyle: 'spiky',
-            hairColor: tr.hairColor,
-            shirtColor: tr.shirtColor,
-            pantsColor: '#1E293B',
-            accentColor: '#FACC15',
-          },
-          tr.facing,
-          0,
-          false,
-          blink
-        );
-        yList.push({
-          baseY: tr.y * QUIME_TILE_SIZE + 16,
-          draw: () => {
-            ctx.drawImage(sprite, px, py);
-            if (!defeated) {
-              // Subtle floating challenge indicator above undefeated gym leader
-              const bounce = Math.round(Math.sin(now / 260) * 1);
-              ctx.fillStyle = '#FACC15';
-              ctx.fillRect(px + 7, py - 5 + bounce, 2, 3);
-              ctx.fillRect(px + 7, py - 1 + bounce, 2, 1);
-            }
-          },
-        });
-      }
-
-      // NPCs
-      for (const npc of s.npcs) {
-        const px = npc.x * QUIME_TILE_SIZE;
-        const py = npc.y * QUIME_TILE_SIZE - 8;
-        const sprite = getCharacterSprite(npc.avatar, npc.facing, npc.walkStep, true, blink);
-        yList.push({
-          baseY: npc.y * QUIME_TILE_SIZE + 16,
-          draw: () => ctx.drawImage(sprite, px, py),
-        });
-      }
-
-      // Player
-      {
-        const px = vp.x * QUIME_TILE_SIZE;
-        const py = vp.y * QUIME_TILE_SIZE - 8;
-        const sprite = getCharacterSprite(s.avatar, vp.facing, vp.walkStep, isMoving, blink);
-        yList.push({
-          baseY: vp.y * QUIME_TILE_SIZE + 16,
-          draw: () => ctx.drawImage(sprite, px, py),
-        });
-      }
-
-      yList.sort((a, b) => a.baseY - b.baseY);
-      for (const item of yList) {
-        item.draw();
-      }
-
-      // LAYER 3: Upper Building Roofs + Animated Accents + Tree Canopies (true 2.5D walk-behind)
-      for (const sSpot of QUIME_SERVICE_SPOTS) {
-        const bSprite = atlas.buildings[sSpot.id];
-        if (!bSprite) continue;
-        ctx.drawImage(bSprite.upper, sSpot.bx * QUIME_TILE_SIZE, sSpot.by * QUIME_TILE_SIZE);
-      }
-      for (const b of QUIME_BUILDINGS) {
-        const bSprite = atlas.buildings[b.id];
-        if (!bSprite) continue;
-        const bx = b.x * QUIME_TILE_SIZE;
-        const by = b.y * QUIME_TILE_SIZE;
-        ctx.drawImage(bSprite.upper, bx, by);
-
-        // Animated facade accents (FNF equalizer, PHP Extreme neon pulse, Arkanyamon torches)
-        if (b.id === 'fnf') {
-          const eq = [3, 5, 2, 6];
-          for (let i = 0; i < eq.length; i++) {
-            const h = 2 + ((eq[i] + animFrame * 2) % 6);
-            ctx.fillStyle = i % 2 === 0 ? '#F472B6' : '#22D3EE';
-            ctx.fillRect(bx + 28 + i * 4, by + 22 - h, 2, h);
-          }
-        } else if (b.id === 'fnaf1' && animFrame === 1) {
-          ctx.fillStyle = '#E879F9';
-          ctx.fillRect(bx + 32, by + 12, 16, 1);
-        } else if (b.id === 'arkanyamon') {
-          ctx.fillStyle = animFrame === 1 ? '#FDE047' : '#FB923C';
-          ctx.fillRect(bx + 9, by + 35, 2, 2);
-          ctx.fillRect(bx + b.w * 16 - 11, by + 35, 2, 2);
-        }
-      }
-      for (const t of treeSpots) {
-        const ts = atlas.trees[t.kind];
-        ctx.drawImage(
-          ts.canopy,
-          t.x * QUIME_TILE_SIZE + ts.canopyOffsetX,
-          t.y * QUIME_TILE_SIZE + ts.canopyOffsetY
-        );
-      }
-
-      // LAYER 4: NPC Autonomous Banter Speech Bubbles (only when actively speaking)
-      for (const npc of s.npcs) {
-        if (!npc.bubbleText) continue;
-        const cx = npc.x * QUIME_TILE_SIZE + 8;
-        const cy = npc.y * QUIME_TILE_SIZE - 14;
-        ctx.font = 'bold 5px sans-serif';
-        const text = npc.bubbleText.length > 48 ? `${npc.bubbleText.slice(0, 45)}...` : npc.bubbleText;
-        const tw = Math.min(92, ctx.measureText(text).width + 8);
-        const rx = Math.round(cx - tw / 2);
-        const ry = Math.round(cy - 10);
-        ctx.fillStyle = npc.bubbleIsAi ? 'rgba(30, 27, 75, 0.92)' : 'rgba(15, 23, 42, 0.9)';
-        ctx.fillRect(rx, ry, tw, 11);
-        ctx.strokeStyle = npc.bubbleIsAi ? '#EC4899' : '#64748B';
-        ctx.lineWidth = 0.7;
-        ctx.strokeRect(rx, ry, tw, 11);
-        ctx.fillStyle = '#F8FAFC';
-        ctx.textAlign = 'center';
-        ctx.fillText(text, cx, ry + 7.5, tw - 4);
-      }
-
-      // LAYER 5: Day / Dusk / Night Atmosphere + Warm Night Lights + Particles
-      if (s.quimeGraphicsQuality !== 'performance') {
-        if (s.dayPhase === 'tarde') {
-          ctx.fillStyle = 'rgba(234, 88, 12, 0.14)';
-          ctx.fillRect(camX, camY, viewWorldW + 2, viewWorldH + 2);
-        } else if (s.dayPhase === 'noite') {
-          ctx.fillStyle = 'rgba(15, 23, 42, 0.48)';
-          ctx.fillRect(camX, camY, viewWorldW + 2, viewWorldH + 2);
-
-          // Warm glow from windows, street lamps, and autumn lanterns
-          ctx.save();
-          ctx.globalCompositeOperation = 'lighter';
-          for (const sSpot of QUIME_SERVICE_SPOTS) {
-            const bSprite = atlas.buildings[sSpot.id];
-            if (bSprite) {
-              ctx.globalAlpha = 0.55;
-              ctx.drawImage(bSprite.nightGlow, sSpot.bx * QUIME_TILE_SIZE, sSpot.by * QUIME_TILE_SIZE);
-            }
-          }
-          for (const b of QUIME_BUILDINGS) {
-            const bSprite = atlas.buildings[b.id];
-            if (bSprite) {
-              ctx.globalAlpha = 0.55;
-              ctx.drawImage(bSprite.nightGlow, b.x * QUIME_TILE_SIZE, b.y * QUIME_TILE_SIZE);
-            }
-          }
-          ctx.globalAlpha = 1;
-          for (const prop of QUIME_PROPS) {
-            if (!prop.lightRadius) continue;
-            const lx = prop.x * QUIME_TILE_SIZE + 8;
-            const ly = prop.y * QUIME_TILE_SIZE + 4;
-            const rad = prop.lightRadius * QUIME_TILE_SIZE;
-            const grad = ctx.createRadialGradient(lx, ly, 2, lx, ly, rad);
-            grad.addColorStop(0, 'rgba(253, 224, 71, 0.36)');
-            grad.addColorStop(1, 'rgba(253, 224, 71, 0)');
-            ctx.fillStyle = grad;
-            ctx.fillRect(lx - rad, ly - rad, rad * 2, rad * 2);
-          }
-          ctx.restore();
-        }
-
-        // Drifting petals / fireflies
-        for (const p of particlesRef.current) {
-          p.x = (p.x + p.vx * dtSec) % mapPxW;
-          p.y = (p.y + p.vy * dtSec) % mapPxH;
-          if (p.x < camX - 8 || p.x > camX + viewWorldW + 8 || p.y < camY - 8 || p.y > camY + viewWorldH + 8) {
-            continue;
-          }
-          if (s.dayPhase === 'noite') {
-            const pulse = 0.4 + 0.6 * Math.abs(Math.sin(now / 500 + p.phase));
-            ctx.fillStyle = `rgba(253, 224, 71, ${pulse.toFixed(2)})`;
+          let camLeft = vp.camX - visibleW / 2;
+          let camTop = vp.camY - visibleH / 2;
+          if (worldW <= visibleW) {
+            camLeft = -(visibleW - worldW) / 2;
           } else {
-            ctx.fillStyle = s.dayPhase === 'tarde' ? 'rgba(251, 146, 60, 0.65)' : 'rgba(251, 207, 232, 0.72)';
+            camLeft = Math.max(0, Math.min(worldW - visibleW, camLeft));
           }
-          ctx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
+          if (worldH <= visibleH) {
+            camTop = -(visibleH - worldH) / 2;
+          } else {
+            camTop = Math.max(0, Math.min(worldH - visibleH, camTop));
+          }
+
+          ctx.fillStyle = st.activeInterior ? st.activeInterior.ambientBg : '#0F172A';
+          ctx.fillRect(0, 0, viewW, viewH);
+
+          ctx.save();
+          ctx.scale(st.zoom, st.zoom);
+          ctx.translate(-Math.round(camLeft), -Math.round(camTop));
+
+          const animFrame = Math.floor(now / 360);
+          const blink = Math.floor(now / 3200) % 7 === 0 && now % 3200 < 140;
+          const bobPhase = now / 170;
+
+          if (st.activeInterior) {
+            // ================= INTERIOR 2D RENDER =================
+            const interior = st.activeInterior;
+            for (let ty = 0; ty < interior.height; ty++) {
+              for (let tx = 0; tx < interior.width; tx++) {
+                drawInteriorTile(
+                  ctx,
+                  interior.grid[ty][tx],
+                  tx * QUIME_TILE_SIZE,
+                  ty * QUIME_TILE_SIZE,
+                  interior.wallColor,
+                  animFrame
+                );
+              }
+            }
+
+            // Interactive station markers
+            for (const station of interior.stations) {
+              const sx = station.x * QUIME_TILE_SIZE;
+              const sy = station.y * QUIME_TILE_SIZE;
+              const sw = (station.w ?? 1) * QUIME_TILE_SIZE;
+              const pulse = Math.sin(now / 280) * 1.5;
+              ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+              ctx.fillRect(sx - 2, sy - 13 + pulse, Math.max(sw + 4, 34), 10);
+              ctx.strokeStyle = station.accentColor;
+              ctx.lineWidth = 1;
+              ctx.strokeRect(sx - 2, sy - 13 + pulse, Math.max(sw + 4, 34), 10);
+              ctx.fillStyle = station.accentColor;
+              ctx.font = 'bold 6px monospace';
+              ctx.textAlign = 'center';
+              ctx.fillText(station.iconLabel, sx + Math.max(sw, 30) / 2, sy - 6 + pulse);
+            }
+
+            // Exit rug label
+            const firstExit = interior.exitTiles[0];
+            if (firstExit) {
+              ctx.fillStyle = '#FEF08A';
+              ctx.font = 'bold 5px monospace';
+              ctx.textAlign = 'center';
+              ctx.fillText('SAÍDA', (firstExit.x + 1) * QUIME_TILE_SIZE, firstExit.y * QUIME_TILE_SIZE - 2);
+            }
+
+            // Y-sorted actors (Player + Player Follower + Interior OCs + OC Followers)
+            const drawables: Array<{ sortY: number; draw: () => void }> = [];
+
+            if (st.playerFollowerDex) {
+              const activeEmote =
+                st.playerFollowerEmote && now < st.playerFollowerEmote.expiresAt
+                  ? st.playerFollowerEmote.symbol
+                  : null;
+              drawables.push({
+                sortY: vf.y - 0.05,
+                draw: () =>
+                  drawPokemonFollower(
+                    ctx,
+                    st.playerFollowerDex!,
+                    vf.x,
+                    vf.y,
+                    targetF.dir,
+                    bobPhase,
+                    activeEmote
+                  ),
+              });
+            }
+
+            drawables.push({
+              sortY: vp.y,
+              draw: () => {
+                const sprite = getCharacterSprite(st.avatar, st.facing, st.walkStep, true, blink);
+                ctx.drawImage(sprite, Math.round(vp.x * QUIME_TILE_SIZE), Math.round(vp.y * QUIME_TILE_SIZE - 8));
+              },
+            });
+
+            for (const npc of st.npcs) {
+              if (npc.followerDexNumber && npc.trail && npc.trail[0]) {
+                const nf = npc.trail[0];
+                drawables.push({
+                  sortY: nf.y - 0.05,
+                  draw: () =>
+                    drawPokemonFollower(ctx, npc.followerDexNumber!, nf.x, nf.y, nf.dir, bobPhase + 1),
+                });
+              }
+              drawables.push({
+                sortY: npc.y,
+                draw: () => {
+                  const sp = getCharacterSprite(npc.avatar, npc.facing, npc.walkStep, true, blink);
+                  ctx.drawImage(sp, Math.round(npc.x * QUIME_TILE_SIZE), Math.round(npc.y * QUIME_TILE_SIZE - 8));
+                },
+              });
+            }
+
+            drawables.sort((a, b) => a.sortY - b.sortY);
+            for (const d of drawables) d.draw();
+
+            // Speech bubbles in interior
+            for (const npc of st.npcs) {
+              if (!npc.bubbleText) continue;
+              const bx = Math.round(npc.x * QUIME_TILE_SIZE + 8);
+              const by = Math.round(npc.y * QUIME_TILE_SIZE - 16);
+              const text = npc.bubbleText.slice(0, 44);
+              ctx.font = 'bold 6px sans-serif';
+              const tw = Math.min(130, ctx.measureText(text).width + 10);
+              ctx.fillStyle = 'rgba(15,23,42,0.92)';
+              ctx.fillRect(bx - tw / 2, by - 10, tw, 12);
+              ctx.strokeStyle = npc.bubbleIsAi ? '#EC4899' : '#64748B';
+              ctx.lineWidth = 1;
+              ctx.strokeRect(bx - tw / 2, by - 10, tw, 12);
+              ctx.fillStyle = '#F8FAFC';
+              ctx.textAlign = 'center';
+              ctx.fillText(text, bx, by - 2);
+            }
+          } else {
+            // ================= OVERWORLD 84x62 RENDER =================
+            const minTx = Math.max(0, Math.floor(camLeft / QUIME_TILE_SIZE) - 2);
+            const maxTx = Math.min(QUIME_MAP_WIDTH - 1, Math.ceil((camLeft + visibleW) / QUIME_TILE_SIZE) + 2);
+            const minTy = Math.max(0, Math.floor(camTop / QUIME_TILE_SIZE) - 2);
+            const maxTy = Math.min(QUIME_MAP_HEIGHT - 1, Math.ceil((camTop + visibleH) / QUIME_TILE_SIZE) + 2);
+
+            // Layer 1: Ground tiles
+            for (let ty = minTy; ty <= maxTy; ty++) {
+              for (let tx = minTx; tx <= maxTx; tx++) {
+                const tile = QUIME_MAP_GRID[ty][tx];
+                const isRustled = Math.round(vp.x) === tx && Math.round(vp.y) === ty;
+                drawGroundTile(ctx, atlas, tile, tx, ty, animFrame, isRustled);
+              }
+            }
+
+            // Ground items (uncollected Poké Balls)
+            for (const item of QUIME_GROUND_ITEMS) {
+              if (st.collectedSet.has(item.id)) continue;
+              if (item.x < minTx || item.x > maxTx || item.y < minTy || item.y > maxTy) continue;
+              ctx.drawImage(atlas.props.pokeball, item.x * QUIME_TILE_SIZE, item.y * QUIME_TILE_SIZE);
+            }
+
+            // Layer 2: Y-sorted entities (buildings lower, props, trees, trainers, world encounters, OCs, followers, player)
+            const drawables: Array<{ sortY: number; draw: () => void }> = [];
+
+            for (const b of QUIME_BUILDINGS) {
+              const sprite = atlas.buildings[b.id];
+              if (!sprite) continue;
+              drawables.push({
+                sortY: b.y + b.h - 0.1,
+                draw: () => {
+                  ctx.drawImage(sprite.lower, b.x * QUIME_TILE_SIZE, b.y * QUIME_TILE_SIZE);
+                  ctx.drawImage(sprite.upper, b.x * QUIME_TILE_SIZE, b.y * QUIME_TILE_SIZE);
+                  // Building nameplate
+                  ctx.fillStyle = 'rgba(15,23,42,0.85)';
+                  const labelW = Math.min(b.w * 16 + 12, b.shortLabel.length * 4.6 + 8);
+                  const lx = b.x * 16 + (b.w * 16 - labelW) / 2;
+                  const ly = b.y * 16 - 9;
+                  ctx.fillRect(lx, ly, labelW, 9);
+                  ctx.fillStyle = b.accentColor;
+                  ctx.font = 'bold 6px monospace';
+                  ctx.textAlign = 'center';
+                  ctx.fillText(b.shortLabel, b.x * 16 + (b.w * 16) / 2, ly + 7);
+                },
+              });
+            }
+
+            for (const svc of QUIME_SERVICE_SPOTS) {
+              const sprite = atlas.buildings[svc.id];
+              if (!sprite) continue;
+              drawables.push({
+                sortY: svc.by + svc.bh - 0.1,
+                draw: () => {
+                  ctx.drawImage(sprite.lower, svc.bx * QUIME_TILE_SIZE, svc.by * QUIME_TILE_SIZE);
+                  ctx.drawImage(sprite.upper, svc.bx * QUIME_TILE_SIZE, svc.by * QUIME_TILE_SIZE);
+                },
+              });
+            }
+
+            // Trees
+            for (let ty = minTy; ty <= maxTy; ty++) {
+              for (let tx = minTx; tx <= maxTx; tx++) {
+                const tile = QUIME_MAP_GRID[ty][tx];
+                if (
+                  tile === 'tree_oak' ||
+                  tile === 'tree_pine' ||
+                  tile === 'tree_cherry' ||
+                  tile === 'tree_autumn' ||
+                  tile === 'tree_palm' ||
+                  tile === 'bush'
+                ) {
+                  const tSet = atlas.trees[tile];
+                  drawables.push({
+                    sortY: ty + 0.4,
+                    draw: () => {
+                      ctx.drawImage(tSet.trunk, tx * QUIME_TILE_SIZE, ty * QUIME_TILE_SIZE);
+                      ctx.drawImage(
+                        tSet.canopy,
+                        tx * QUIME_TILE_SIZE + tSet.canopyOffsetX,
+                        ty * QUIME_TILE_SIZE + tSet.canopyOffsetY
+                      );
+                    },
+                  });
+                }
+              }
+            }
+
+            // Props
+            for (const prop of QUIME_PROPS) {
+              if (prop.x < minTx - 2 || prop.x > maxTx + 2 || prop.y < minTy - 2 || prop.y > maxTy + 2) continue;
+              drawables.push({
+                sortY: prop.y + (prop.kind === 'fountain' ? 1.5 : 0.2),
+                draw: () => {
+                  if (prop.kind === 'fountain') {
+                    ctx.drawImage(atlas.fountain[animFrame % 3], prop.x * QUIME_TILE_SIZE, prop.y * QUIME_TILE_SIZE);
+                  } else {
+                    ctx.drawImage(atlas.props[prop.kind], prop.x * QUIME_TILE_SIZE, prop.y * QUIME_TILE_SIZE);
+                  }
+                },
+              });
+            }
+
+            // Poké Sabor Gym Trainers
+            for (const tr of QUIME_TRAINERS) {
+              const defeated = st.defeatedSet.has(tr.id);
+              drawables.push({
+                sortY: tr.y,
+                draw: () => {
+                  const sp = getCharacterSprite(
+                    {
+                      skinTone: '#F4C29F',
+                      hairStyle: 'spiky',
+                      hairColor: tr.hairColor,
+                      shirtColor: tr.shirtColor,
+                      pantsColor: '#1E293B',
+                      accentColor: '#FACC15',
+                    },
+                    tr.facing,
+                    0,
+                    true,
+                    false
+                  );
+                  ctx.drawImage(sp, tr.x * QUIME_TILE_SIZE, tr.y * QUIME_TILE_SIZE - 8);
+                  if (!defeated) {
+                    const hop = Math.sin(now / 220) * 1.5;
+                    ctx.fillStyle = '#EF4444';
+                    ctx.fillRect(tr.x * 16 + 5, tr.y * 16 - 17 + hop, 6, 8);
+                    ctx.fillStyle = '#FFFFFF';
+                    ctx.font = 'bold 7px monospace';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('!', tr.x * 16 + 8, tr.y * 16 - 11 + hop);
+                  }
+                },
+              });
+            }
+
+            // World Encounters (FNF Slá & Conto de Baixo directly on the overworld!)
+            for (const enc of QUIME_WORLD_ENCOUNTERS) {
+              drawables.push({
+                sortY: enc.y,
+                draw: () => {
+                  // Subtle glowing ground ring
+                  ctx.strokeStyle = enc.accentColor;
+                  ctx.lineWidth = 1;
+                  ctx.strokeRect(enc.x * 16 - 2, enc.y * 16 + 2, 20, 14);
+
+                  const sp = getCharacterSprite(
+                    enc.avatar,
+                    enc.facing,
+                    Math.floor(now / 420) % 2 === 0 ? 0 : 1,
+                    true,
+                    false
+                  );
+                  ctx.drawImage(sp, enc.x * QUIME_TILE_SIZE, enc.y * QUIME_TILE_SIZE - 8);
+
+                  const hop = Math.sin(now / 250 + enc.x) * 1.5;
+                  ctx.fillStyle = 'rgba(15,23,42,0.9)';
+                  ctx.fillRect(enc.x * 16 - 6, enc.y * 16 - 19 + hop, 28, 9);
+                  ctx.fillStyle = enc.accentColor;
+                  ctx.font = 'bold 6px monospace';
+                  ctx.textAlign = 'center';
+                  ctx.fillText(enc.kind === 'fnf' ? '♪ FNF' : '♥ ALMA', enc.x * 16 + 8, enc.y * 16 - 12 + hop);
+                },
+              });
+            }
+
+            // Player Follower
+            if (st.playerFollowerDex) {
+              const activeEmote =
+                st.playerFollowerEmote && now < st.playerFollowerEmote.expiresAt
+                  ? st.playerFollowerEmote.symbol
+                  : null;
+              drawables.push({
+                sortY: vf.y - 0.05,
+                draw: () =>
+                  drawPokemonFollower(
+                    ctx,
+                    st.playerFollowerDex!,
+                    vf.x,
+                    vf.y,
+                    targetF.dir,
+                    bobPhase,
+                    activeEmote
+                  ),
+              });
+            }
+
+            // Player
+            drawables.push({
+              sortY: vp.y,
+              draw: () => {
+                const sprite = getCharacterSprite(st.avatar, st.facing, st.walkStep, true, blink);
+                ctx.drawImage(sprite, Math.round(vp.x * QUIME_TILE_SIZE), Math.round(vp.y * QUIME_TILE_SIZE - 8));
+              },
+            });
+
+            // OC NPCs + their Pokémon Followers
+            for (const npc of st.npcs) {
+              if (npc.followerDexNumber && npc.trail && npc.trail[0]) {
+                const nf = npc.trail[0];
+                drawables.push({
+                  sortY: nf.y - 0.05,
+                  draw: () =>
+                    drawPokemonFollower(ctx, npc.followerDexNumber!, nf.x, nf.y, nf.dir, bobPhase + 1),
+                });
+              }
+              drawables.push({
+                sortY: npc.y,
+                draw: () => {
+                  const sp = getCharacterSprite(npc.avatar, npc.facing, npc.walkStep, true, blink);
+                  ctx.drawImage(sp, Math.round(npc.x * QUIME_TILE_SIZE), Math.round(npc.y * QUIME_TILE_SIZE - 8));
+                },
+              });
+            }
+
+            drawables.sort((a, b) => a.sortY - b.sortY);
+            for (const d of drawables) d.draw();
+
+            // Speech bubbles
+            for (const npc of st.npcs) {
+              if (!npc.bubbleText) continue;
+              const bx = Math.round(npc.x * QUIME_TILE_SIZE + 8);
+              const by = Math.round(npc.y * QUIME_TILE_SIZE - 16);
+              const text = npc.bubbleText.slice(0, 44);
+              ctx.font = 'bold 6px sans-serif';
+              const tw = Math.min(130, ctx.measureText(text).width + 10);
+              ctx.fillStyle = 'rgba(15,23,42,0.92)';
+              ctx.fillRect(bx - tw / 2, by - 10, tw, 12);
+              ctx.strokeStyle = npc.bubbleIsAi ? '#EC4899' : '#64748B';
+              ctx.lineWidth = 1;
+              ctx.strokeRect(bx - tw / 2, by - 10, tw, 12);
+              ctx.fillStyle = '#F8FAFC';
+              ctx.textAlign = 'center';
+              ctx.fillText(text, bx, by - 2);
+            }
+          }
+
+          ctx.restore();
+
+          // Day/night atmosphere overlay (only on overworld)
+          if (!st.activeInterior) {
+            if (st.dayPhase === 'tarde') {
+              ctx.fillStyle = 'rgba(249, 115, 22, 0.12)';
+              ctx.fillRect(0, 0, viewW, viewH);
+            } else if (st.dayPhase === 'noite') {
+              ctx.fillStyle = 'rgba(15, 23, 56, 0.34)';
+              ctx.fillRect(0, 0, viewW, viewH);
+            }
+          }
         }
       }
 
-      ctx.restore();
-      rafId = requestAnimationFrame(renderFrame);
+      rafId = window.requestAnimationFrame(render);
     };
 
-    rafId = requestAnimationFrame(renderFrame);
-    return () => cancelAnimationFrame(rafId);
-  }, [viewportSize]);
+    rafId = window.requestAnimationFrame(render);
+    return () => window.cancelAnimationFrame(rafId);
+  }, []);
 
-  // Minimap rendering
+  // Minimap rendering (84x62 @ scale 2 = 168x124) with pulsing highlight beacon
   useEffect(() => {
-    if (!showMinimap) return;
-    const mc = minimapRef.current;
-    if (!mc) return;
-    const ctx = mc.getContext('2d');
+    if (!showMinimap || activeInterior) return;
+    const canvas = minimapRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.imageSmoothingEnabled = false;
 
     const scale = 2;
-    mc.width = QUIME_MAP_WIDTH * scale;
-    mc.height = QUIME_MAP_HEIGHT * scale;
+    canvas.width = QUIME_MAP_WIDTH * scale;
+    canvas.height = QUIME_MAP_HEIGHT * scale;
 
     for (let y = 0; y < QUIME_MAP_HEIGHT; y++) {
       for (let x = 0; x < QUIME_MAP_WIDTH; x++) {
-        const t = QUIME_GRID[y][x];
-        ctx.fillStyle =
-          t === 'water'
-            ? '#3B82F6'
-            : t === 'plaza'
-              ? '#94A3B8'
-              : t === 'stone_path' || t === 'dirt_path' || t === 'bridge' || t === 'stairs'
-                ? '#D6B183'
-                : t === 'tall_grass'
-                  ? '#16A34A'
-                  : t === 'tall_grass_coast'
-                    ? '#06B6D4'
-                    : t === 'tall_grass_volcano'
-                      ? '#EF4444'
-                      : t === 'plateau_dirt'
-                        ? '#B4654A'
-                        : t.startsWith('tree_') || t === 'bush'
-                          ? '#1E4620'
-                          : '#4E9A51';
+        const tile = QUIME_MAP_GRID[y][x];
+        if (tile === 'water') ctx.fillStyle = '#0284C7';
+        else if (tile === 'stone_path' || tile === 'plaza') ctx.fillStyle = '#CBD5E1';
+        else if (tile === 'dirt_path' || tile === 'bridge') ctx.fillStyle = '#C69C6D';
+        else if (tile === 'tall_grass') ctx.fillStyle = '#15803D';
+        else if (tile === 'tall_grass_meadow') ctx.fillStyle = '#65A30D';
+        else if (tile === 'tall_grass_coast') ctx.fillStyle = '#0D9488';
+        else if (tile === 'tall_grass_ruins' || tile === 'ruin_stone') ctx.fillStyle = '#6D28D9';
+        else if (tile === 'tall_grass_volcano' || tile === 'plateau_dirt') ctx.fillStyle = '#B91C1C';
+        else if (tile.startsWith('tree') || tile === 'bush') ctx.fillStyle = '#14532D';
+        else ctx.fillStyle = '#22C55E';
         ctx.fillRect(x * scale, y * scale, scale, scale);
       }
     }
 
-    // Buildings
+    // 8 Buildings
     for (const b of QUIME_BUILDINGS) {
       ctx.fillStyle = b.accentColor;
       ctx.fillRect(b.x * scale, b.y * scale, b.w * scale, b.h * scale);
     }
-    for (const sSpot of QUIME_SERVICE_SPOTS) {
-      ctx.fillStyle = sSpot.accentColor;
-      ctx.fillRect(sSpot.bx * scale, sSpot.by * scale, sSpot.bw * scale, sSpot.bh * scale);
+    // 3 Plaza services
+    for (const s of QUIME_SERVICE_SPOTS) {
+      ctx.fillStyle = s.accentColor;
+      ctx.fillRect(s.bx * scale, s.by * scale, s.bw * scale, s.bh * scale);
     }
-
-    // Player dot
+    // World Encounters (FNF pink, Conto de Baixo purple)
+    for (const enc of QUIME_WORLD_ENCOUNTERS) {
+      ctx.fillStyle = enc.kind === 'fnf' ? '#EC4899' : '#C084FC';
+      ctx.fillRect(enc.x * scale - 1, enc.y * scale - 1, 4, 4);
+    }
+    // OCs
+    for (const npc of npcs) {
+      ctx.fillStyle = '#38BDF8';
+      ctx.fillRect(Math.round(npc.x) * scale, Math.round(npc.y) * scale, 3, 3);
+    }
+    // Player
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(playerX * scale - 1, playerY * scale - 1, 4, 4);
-    ctx.fillStyle = '#EC4899';
+    ctx.fillStyle = '#EF4444';
     ctx.fillRect(playerX * scale, playerY * scale, 2, 2);
-  }, [showMinimap, playerX, playerY]);
 
-  const handleCanvasMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-    const wx = cameraRef.current.x + sx / zoom;
-    const wy = cameraRef.current.y + sy / zoom;
-    const tx = Math.floor(wx / QUIME_TILE_SIZE);
-    const ty = Math.floor(wy / QUIME_TILE_SIZE);
-
-    const b = QUIME_BUILDINGS.find(
-      (item) => tx >= item.x && tx < item.x + item.w && ty >= item.y && ty < item.y + item.h
-    );
-    if (b) {
-      setHoverLabel(`${b.name} (${b.badgeText})`);
-      return;
+    // Highlight beacon from Global Search
+    if (resolvedHighlight) {
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(
+        resolvedHighlight.x * scale - 2,
+        resolvedHighlight.y * scale - 2,
+        resolvedHighlight.w * scale + 4,
+        resolvedHighlight.h * scale + 4
+      );
     }
-    const svc = QUIME_SERVICE_SPOTS.find(
-      (item) => tx >= item.bx && tx < item.bx + item.bw && ty >= item.by && ty < item.by + item.bh
-    );
-    if (svc) {
-      setHoverLabel(svc.label);
-      return;
-    }
-    const npc = npcs.find((n) => Math.hypot(n.x - tx, n.y - ty) < 1.2);
-    if (npc) {
-      setHoverLabel(`${npc.name} · ${npc.role}`);
-      return;
-    }
-    setHoverLabel(null);
-  };
+  }, [showMinimap, activeInterior, npcs, playerX, playerY, resolvedHighlight]);
 
   return (
     <div
       ref={viewportRef}
-      className="relative w-full h-full overflow-hidden bg-[#142419] select-none"
+      className="relative w-full h-full overflow-hidden select-none bg-slate-950"
     >
       <canvas
         ref={canvasRef}
-        onMouseMove={handleCanvasMouseMove}
-        onMouseLeave={() => setHoverLabel(null)}
         onClick={() => {
-          if (interactionLabel) onInteract();
+          if (onClickFollower && playerFollowerDex && playerTrail[0]) {
+            const dx = playerX - playerTrail[0].x;
+            const dy = playerY - playerTrail[0].y;
+            const facingFollower =
+              (facing === 'up' && dy > 0) ||
+              (facing === 'down' && dy < 0) ||
+              (facing === 'left' && dx > 0) ||
+              (facing === 'right' && dx < 0);
+            if (facingFollower && !interactionLabel) {
+              onClickFollower();
+              return;
+            }
+          }
+          onInteract();
         }}
-        className="block w-full h-full cursor-pointer"
+        className="w-full h-full block cursor-pointer"
         style={{ imageRendering: 'pixelated' }}
-        aria-label="Mapa pixel art de Quimê"
       />
 
-      {/* Subtle Hover Tooltip (only when hovering a building/NPC) */}
-      {hoverLabel && (
-        <div className="pointer-events-none absolute top-2.5 left-3 z-20 px-2.5 py-1 rounded-lg bg-slate-950/80 border border-white/15 text-[11px] font-medium text-slate-100 backdrop-blur-sm shadow">
-          {hoverLabel}
-        </div>
-      )}
-
-      {/* Collapsible Corner Minimap + Discrete Zoom Controls */}
-      <div className="absolute top-2.5 right-2.5 z-20 flex flex-col items-end gap-1.5">
-        <div className="flex items-center gap-1 bg-slate-950/80 backdrop-blur-sm border border-white/15 rounded-xl p-1 shadow-lg">
+      {/* Top-right Controls: Zoom + Minimap Toggle */}
+      <div className="absolute top-3 right-3 flex flex-col items-end gap-2 z-20">
+        <div className="flex items-center gap-1 rounded-lg bg-slate-950/85 border border-white/15 p-1 backdrop-blur-sm">
           <button
             type="button"
-            onClick={() => setZoom((z) => Math.max(2.5, Number((z - 0.5).toFixed(1))))}
-            title="Diminuir zoom"
+            onClick={() => setZoom((z) => Math.max(2, Number((z - 0.5).toFixed(2))))}
             aria-label="Diminuir zoom"
-            className="p-1 rounded-lg text-slate-200 hover:bg-white/10 cursor-pointer"
+            className="p-1 rounded hover:bg-white/10 text-slate-200"
           >
             <Minus className="w-3.5 h-3.5" />
           </button>
-          <span className="px-1 text-[10px] font-mono text-slate-300 tabular-nums">
-            {zoom.toFixed(1)}x
-          </span>
+          <span className="px-1.5 text-[10px] font-mono text-slate-300">{zoom.toFixed(1)}x</span>
           <button
             type="button"
-            onClick={() => setZoom((z) => Math.min(4.5, Number((z + 0.5).toFixed(1))))}
-            title="Aumentar zoom"
+            onClick={() => setZoom((z) => Math.min(4.5, Number((z + 0.5).toFixed(2))))}
             aria-label="Aumentar zoom"
-            className="p-1 rounded-lg text-slate-200 hover:bg-white/10 cursor-pointer"
+            className="p-1 rounded hover:bg-white/10 text-slate-200"
           >
             <Plus className="w-3.5 h-3.5" />
           </button>
-          <div className="w-px h-3.5 bg-white/15 mx-0.5" />
-          <button
-            type="button"
-            onClick={() => setShowMinimap((v) => !v)}
-            title={showMinimap ? 'Recolher minimapa' : 'Mostrar minimapa'}
-            aria-label="Alternar minimapa"
-            className={`p-1 rounded-lg cursor-pointer ${
-              showMinimap ? 'bg-[#EC4899]/80 text-white' : 'text-slate-200 hover:bg-white/10'
-            }`}
-          >
-            <MapIcon className="w-3.5 h-3.5" />
-          </button>
+          {!activeInterior && (
+            <button
+              type="button"
+              onClick={() => setShowMinimap((v) => !v)}
+              aria-label="Alternar minimapa"
+              className={`p-1 rounded ${showMinimap ? 'bg-pink-500/30 text-pink-200' : 'hover:bg-white/10 text-slate-300'}`}
+            >
+              <MapIcon className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
-        {showMinimap && (
-          <div className="rounded-xl overflow-hidden border border-white/20 bg-slate-950/85 p-1 shadow-xl">
+        {/* Collapsible Minimap */}
+        {showMinimap && !activeInterior && (
+          <div className="rounded-xl bg-slate-950/90 border border-white/15 p-1.5 shadow-xl space-y-1">
             <canvas
               ref={minimapRef}
-              className="block rounded-lg"
-              style={{ width: 104, height: 80, imageRendering: 'pixelated' }}
-              aria-label="Minimapa de Quimê"
+              className="block rounded-md border border-white/10"
+              style={{ width: 168, height: 124, imageRendering: 'pixelated' }}
             />
+            {resolvedHighlight && (
+              <div className="flex items-center justify-between gap-1.5 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-[10px] text-amber-200 font-semibold max-w-[168px]">
+                <span className="truncate">{resolvedHighlight.label}</span>
+                {onClearHighlight && (
+                  <button
+                    type="button"
+                    onClick={onClearHighlight}
+                    aria-label="Limpar marcação"
+                    className="hover:text-white shrink-0"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>
 
-      {/* Clean Proximity Action Prompt */}
+      {/* Proximity Action Prompt */}
       {interactionLabel && (
-        <div className="absolute bottom-16 md:bottom-4 left-1/2 -translate-x-1/2 z-30">
+        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20">
           <button
             type="button"
             onClick={onInteract}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#EC4899] text-white text-xs font-bold shadow-xl border border-white/25 hover:brightness-110 active:scale-95 transition cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-950/92 hover:bg-slate-900 border-2 border-pink-400/80 text-xs font-bold text-white shadow-2xl transition-transform active:scale-95"
           >
-            <Hand className="w-3.5 h-3.5" />
-            <span>[E] {interactionLabel}</span>
+            <span className="px-1.5 py-0.5 rounded bg-pink-500 text-[10px] font-mono">E</span>
+            <span>{interactionLabel}</span>
           </button>
         </div>
       )}
 
-      {/* Mobile / Touch On-Screen D-Pad */}
-      <div className="md:hidden absolute bottom-3 left-3 z-30 grid grid-cols-3 gap-1 w-28 h-28 opacity-85">
+      {/* Touch D-Pad (Mobile < md) */}
+      <div className="md:hidden absolute bottom-4 left-3 z-20 grid grid-cols-3 gap-1 w-28">
         <div />
         <button
           type="button"
-          aria-label="Mover para cima"
           onClick={() => onMoveDir('up')}
-          className="rounded-lg bg-slate-900/85 border border-white/20 flex items-center justify-center text-white active:bg-[#EC4899]"
+          aria-label="Cima"
+          className="h-9 rounded-lg bg-slate-900/85 border border-white/15 flex items-center justify-center text-white"
         >
           <ArrowUp className="w-4 h-4" />
         </button>
         <div />
         <button
           type="button"
-          aria-label="Mover para esquerda"
           onClick={() => onMoveDir('left')}
-          className="rounded-lg bg-slate-900/85 border border-white/20 flex items-center justify-center text-white active:bg-[#EC4899]"
+          aria-label="Esquerda"
+          className="h-9 rounded-lg bg-slate-900/85 border border-white/15 flex items-center justify-center text-white"
         >
           <ArrowLeft className="w-4 h-4" />
         </button>
         <button
           type="button"
-          aria-label="Interagir"
           onClick={onInteract}
-          className="rounded-lg bg-[#EC4899] border border-white/30 flex items-center justify-center text-white text-[10px] font-bold"
+          aria-label="Interagir"
+          className="h-9 rounded-lg bg-pink-600/90 border border-pink-300 flex items-center justify-center text-white"
         >
-          OK
+          <Hand className="w-4 h-4" />
         </button>
         <button
           type="button"
-          aria-label="Mover para direita"
           onClick={() => onMoveDir('right')}
-          className="rounded-lg bg-slate-900/85 border border-white/20 flex items-center justify-center text-white active:bg-[#EC4899]"
+          aria-label="Direita"
+          className="h-9 rounded-lg bg-slate-900/85 border border-white/15 flex items-center justify-center text-white"
         >
           <ArrowRight className="w-4 h-4" />
         </button>
         <div />
         <button
           type="button"
-          aria-label="Mover para baixo"
           onClick={() => onMoveDir('down')}
-          className="rounded-lg bg-slate-900/85 border border-white/20 flex items-center justify-center text-white active:bg-[#EC4899]"
+          aria-label="Baixo"
+          className="h-9 rounded-lg bg-slate-900/85 border border-white/15 flex items-center justify-center text-white"
         >
           <ArrowDown className="w-4 h-4" />
         </button>

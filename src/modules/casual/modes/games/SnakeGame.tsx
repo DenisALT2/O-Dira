@@ -1,7 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Ghost, Magnet, Pause, Play, Volume2, VolumeX, Zap } from 'lucide-react';
+import { Ghost, LogOut, Magnet, Pause, Play, Volume2, VolumeX, Zap } from 'lucide-react';
+import type { QuimeAvatarConfig } from '../../../../core/types/vault';
 import { casualSfx, isCasualAudioMuted, setCasualAudioMuted } from '../../../../shared/utils/casualAudio';
 import { AccessibleTooltip } from '../../../../shared/ui';
+import {
+  DEFAULT_QUIME_AVATAR,
+  drawQuimePixelHead,
+  pxRect,
+  shadeHex,
+} from './quimePixelSprites';
 
 // ========================
 // 8. SNAKE GAME PREMIUM (Cobra Articulada + Cobras Rivais IA + Power-ups Fantasma/Ímã/Laser)
@@ -84,9 +91,13 @@ const SNAKE_MODES: Array<{ id: SnakeMode; label: string; desc: string }> = [
 export function SnakeGamePanel({
   bestScore,
   onSaveBest,
+  playerAvatar,
+  onExit,
 }: {
   bestScore: number;
   onSaveBest: (score: number) => void;
+  playerAvatar?: QuimeAvatarConfig;
+  onExit?: () => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [mode, setMode] = useState<SnakeMode>('classico');
@@ -101,7 +112,12 @@ export function SnakeGamePanel({
   const modeRef = useRef(mode);
   const bestRef = useRef(bestScore);
   const onSaveBestRef = useRef(onSaveBest);
+  const avatarRef = useRef<QuimeAvatarConfig>(playerAvatar ?? DEFAULT_QUIME_AVATAR);
   const restartRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    avatarRef.current = playerAvatar ?? DEFAULT_QUIME_AVATAR;
+  }, [playerAvatar]);
 
   useEffect(() => {
     phaseRef.current = phase;
@@ -594,10 +610,14 @@ export function SnakeGamePanel({
         return pp.life > 0;
       });
 
-      // Render 480x480 Arena
+      // Render 480x480 Crisp Pixel-Art Arena
+      ctx.imageSmoothingEnabled = false;
       ctx.save();
       if (shake > 0) {
-        ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+        ctx.translate(
+          Math.round((Math.random() - 0.5) * shake),
+          Math.round((Math.random() - 0.5) * shake)
+        );
       }
 
       // Dark checkerboard meadow
@@ -608,391 +628,216 @@ export function SnakeGamePanel({
         }
       }
 
-      // Soft ambient border glow when in Sem Paredes mode
+      // Pixel dashed border when in Sem Paredes mode
       if (modeRef.current === 'sem_paredes') {
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
-        ctx.lineWidth = 4;
-        ctx.setLineDash([8, 8]);
-        ctx.strokeRect(2, 2, GRID * CELL - 4, GRID * CELL - 4);
-        ctx.setLineDash([]);
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.45)';
+        for (let i = 0; i < GRID * CELL; i += 16) {
+          ctx.fillRect(i, 0, 8, 3);
+          ctx.fillRect(i, GRID * CELL - 3, 8, 3);
+          ctx.fillRect(0, i, 3, 8);
+          ctx.fillRect(GRID * CELL - 3, i, 3, 8);
+        }
       }
 
-      // Soft Glowing Trail behind Snake
+      // Crisp Pixel Trail behind Snake
       for (const node of trail) {
         const ratio = Math.max(0, node.life / 0.45);
+        const sz = Math.max(2, Math.round(ratio * 4) * 2);
         ctx.save();
-        ctx.globalAlpha = ratio * 0.36;
-        const glow = ctx.createRadialGradient(node.x, node.y, 1, node.x, node.y, 10 * ratio + 3);
-        glow.addColorStop(0, node.color);
-        glow.addColorStop(1, 'rgba(16, 185, 129, 0)');
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(node.x, node.y, 10 * ratio + 3, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.globalAlpha = ratio * 0.42;
+        pxRect(ctx, node.x - sz / 2, node.y - sz / 2, sz, sz, node.color);
         ctx.restore();
       }
 
-      // Regular Apple with layered radial shading, leaf & specular shine
-      const pulse = 1 + Math.sin(now / 160) * 0.1;
-      const fx = food.x * CELL + CELL / 2;
-      const fy = food.y * CELL + CELL / 2;
-      ctx.fillStyle = 'rgba(244, 63, 94, 0.26)';
-      ctx.beginPath();
-      ctx.arc(fx, fy, 12 * pulse, 0, Math.PI * 2);
-      ctx.fill();
-      const appleGrad = ctx.createRadialGradient(fx - 2.5, fy - 2.5, 1.5, fx, fy, 8.5 * pulse);
-      appleGrad.addColorStop(0, '#FDA4AF');
-      appleGrad.addColorStop(0.45, '#F43F5E');
-      appleGrad.addColorStop(1, '#9F1239');
-      ctx.fillStyle = appleGrad;
-      ctx.beginPath();
-      ctx.arc(fx, fy, 7.8 * pulse, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.65)';
-      ctx.beginPath();
-      ctx.ellipse(fx - 2.5, fy - 2.8, 2.2, 1.3, -0.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#78350F';
-      ctx.fillRect(fx - 0.8, fy - 11.2, 1.8, 4.2);
-      ctx.fillStyle = '#4ADE80';
-      ctx.beginPath();
-      ctx.ellipse(fx + 3, fy - 10, 3.2, 1.6, -0.45, 0, Math.PI * 2);
-      ctx.fill();
+      // Pixel-Art Apple
+      const pulseStep = Math.sin(now / 180) > 0 ? 1 : 0;
+      const fx = Math.round(food.x * CELL + CELL / 2);
+      const fy = Math.round(food.y * CELL + CELL / 2);
+      pxRect(ctx, fx - 8 - pulseStep, fy - 6 - pulseStep, 16 + pulseStep * 2, 14 + pulseStep * 2, '#9F1239');
+      pxRect(ctx, fx - 6 - pulseStep, fy - 4 - pulseStep, 12 + pulseStep * 2, 10 + pulseStep * 2, '#F43F5E');
+      pxRect(ctx, fx - 4, fy - 2, 4, 4, '#FDA4AF');
+      pxRect(ctx, fx - 1, fy - 10, 2, 4, '#78350F');
+      pxRect(ctx, fx + 1, fy - 10, 4, 2, '#4ADE80');
 
-      // Timed Golden Special Fruit (+30 pts) with countdown ring
+      // Timed Golden Special Fruit (+30 pts) with pixel countdown corners
       if (goldenFood) {
-        const gx = goldenFood.x * CELL + CELL / 2;
-        const gy = goldenFood.y * CELL + CELL / 2;
+        const gx = Math.round(goldenFood.x * CELL + CELL / 2);
+        const gy = Math.round(goldenFood.y * CELL + CELL / 2);
         const pct = Math.max(0, goldenFood.ttl / goldenFood.maxTtl);
+        const barW = Math.round(20 * pct);
+        pxRect(ctx, gx - 10, gy - 13, 20, 2, '#1E293B');
+        pxRect(ctx, gx - 10, gy - 13, barW, 2, pct < 0.3 ? '#FB7185' : '#FACC15');
 
-        // Countdown halo arc
-        ctx.save();
-        ctx.strokeStyle = pct < 0.3 ? '#FB7185' : '#FACC15';
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.arc(gx, gy, 13.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
-        ctx.stroke();
-        ctx.restore();
-
-        ctx.fillStyle = 'rgba(250, 204, 21, 0.32)';
-        ctx.beginPath();
-        ctx.arc(gx, gy, 12.5 * pulse, 0, Math.PI * 2);
-        ctx.fill();
-        const goldGrad = ctx.createRadialGradient(gx - 2.5, fy ? gy - 2.5 : gy, 1.5, gx, gy, 9);
-        goldGrad.addColorStop(0, '#FEF9C3');
-        goldGrad.addColorStop(0.5, '#FACC15');
-        goldGrad.addColorStop(1, '#B45309');
-        ctx.fillStyle = goldGrad;
-        ctx.beginPath();
-        ctx.arc(gx, gy, 8.4, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#FFFFFF';
-        ctx.beginPath();
-        ctx.arc(gx - 2.6, gy - 2.6, 2.1, 0, Math.PI * 2);
-        ctx.fill();
+        pxRect(ctx, gx - 8, gy - 6, 16, 14, '#B45309');
+        pxRect(ctx, gx - 6, gy - 4, 12, 10, '#FACC15');
+        pxRect(ctx, gx - 4, gy - 2, 4, 4, '#FEF9C3');
+        pxRect(ctx, gx - 1, gy - 10, 2, 4, '#78350F');
+        pxRect(ctx, gx + 1, gy - 10, 4, 2, '#86EFAC');
       }
 
-      // Articulated snake spine & soft glow
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      for (let i = interpPts.length - 1; i > 0; i--) {
-        const a = interpPts[i];
-        const b = interpPts[i - 1];
-        if (Math.hypot(a.px - b.px, a.py - b.py) > CELL * 2) continue;
-        const t = i / Math.max(1, interpPts.length);
-        ctx.strokeStyle = 'rgba(0,0,0,0.38)';
-        ctx.lineWidth = Math.max(13, 21 - t * 6);
-        ctx.beginPath();
-        ctx.moveTo(a.px + 2, a.py + 3);
-        ctx.lineTo(b.px + 2, b.py + 3);
-        ctx.stroke();
+      // Pixel-Art Snake Body Segments using playerAvatar.skinTone
+      const curAvatar = avatarRef.current;
+      const skinBase = curAvatar.skinTone;
+      const skinBorder = shadeHex(skinBase, -46);
+      const skinShade = shadeHex(skinBase, -20);
+      const skinHighlight = shadeHex(skinBase, 26);
 
-        ctx.strokeStyle = i % 2 === 0 ? '#10B981' : '#059669';
-        ctx.lineWidth = Math.max(12, 19.5 - t * 6);
-        ctx.beginPath();
-        ctx.moveTo(a.px, a.py);
-        ctx.lineTo(b.px, b.py);
-        ctx.stroke();
+      ctx.save();
+      if (ghostTimer > 0) {
+        ctx.globalAlpha = 0.62;
       }
 
-      // Target fruit for eye tracking (golden if closer, else regular apple)
-      const headPt = interpPts[0];
-      let targetX = fx;
-      let targetY = fy;
-      if (goldenFood && headPt) {
-        const gx = goldenFood.x * CELL + CELL / 2;
-        const gy = goldenFood.y * CELL + CELL / 2;
-        const distGold = Math.hypot(gx - headPt.px, gy - headPt.py);
-        const distReg = Math.hypot(fx - headPt.px, fy - headPt.py);
-        if (distGold <= distReg) {
-          targetX = gx;
-          targetY = gy;
-        }
-      }
-
-      for (let i = interpPts.length - 1; i >= 0; i--) {
+      // Draw body segments tail -> neck
+      for (let i = interpPts.length - 1; i >= 1; i--) {
         const { px, py } = interpPts[i];
         const t = i / Math.max(1, interpPts.length);
-        const radius = i === 0 ? 11.8 : Math.max(6.0, 9.8 - t * 3.2);
+        const half = i === interpPts.length - 1 ? 7 : Math.max(8, Math.round(10 - t * 2));
+        const size = half * 2;
+        const sx = Math.round(px - half);
+        const sy = Math.round(py - half);
 
-        const segGrad = ctx.createRadialGradient(px - radius * 0.3, py - radius * 0.3, 1, px, py, radius);
-        if (i === 0) {
-          segGrad.addColorStop(0, '#6EE7B7');
-          segGrad.addColorStop(0.55, '#10B981');
-          segGrad.addColorStop(1, '#047857');
-        } else if (i % 2 === 0) {
-          segGrad.addColorStop(0, '#34D399');
-          segGrad.addColorStop(0.65, '#059669');
-          segGrad.addColorStop(1, '#064E3B');
-        } else {
-          segGrad.addColorStop(0, '#10B981');
-          segGrad.addColorStop(0.65, '#047857');
-          segGrad.addColorStop(1, '#022C22');
-        }
-        ctx.fillStyle = segGrad;
-        ctx.beginPath();
-        ctx.arc(px, py, radius, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Articulated scale joint highlight
-        if (i > 0 && i % 2 === 0) {
-          ctx.fillStyle = 'rgba(167, 243, 208, 0.38)';
-          ctx.beginPath();
-          ctx.moveTo(px, py - radius * 0.48);
-          ctx.lineTo(px + radius * 0.42, py);
-          ctx.lineTo(px, py + radius * 0.48);
-          ctx.lineTo(px - radius * 0.42, py);
-          ctx.closePath();
-          ctx.fill();
+        // Connector bridge toward previous segment so pixel body stays contiguous
+        const prevPt = interpPts[i - 1];
+        if (prevPt && Math.hypot(px - prevPt.px, py - prevPt.py) <= CELL * 1.5) {
+          const mx = Math.round((px + prevPt.px) * 0.5 - (half - 1));
+          const my = Math.round((py + prevPt.py) * 0.5 - (half - 1));
+          const mSize = (half - 1) * 2;
+          pxRect(ctx, mx, my, mSize, mSize, skinBorder);
+          pxRect(ctx, mx + 2, my + 2, mSize - 4, mSize - 4, skinBase);
         }
 
-        if (i === 0) {
-          // Forked tongue
-          const tongue = Math.sin(now / 90) > 0.1 ? 7.5 : 2.5;
-          const tipX = px + dir.x * (10 + tongue);
-          const tipY = py + dir.y * (10 + tongue);
-          ctx.strokeStyle = '#FB7185';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(px + dir.x * 9.5, py + dir.y * 9.5);
-          ctx.lineTo(tipX, tipY);
-          ctx.stroke();
-
-          // Eyes that actively track the nearest fruit!
-          const perpX = -dir.y * 4.5;
-          const perpY = dir.x * 4.5;
-          const leftEyeX = px + dir.x * 3.2 + perpX;
-          const leftEyeY = py + dir.y * 3.2 + perpY;
-          const rightEyeX = px + dir.x * 3.2 - perpX;
-          const rightEyeY = py + dir.y * 3.2 - perpY;
-
-          const angleToFruit = Math.atan2(targetY - py, targetX - px);
-          const lookX = Math.cos(angleToFruit) * 1.55;
-          const lookY = Math.sin(angleToFruit) * 1.55;
-
-          // Sclera
-          ctx.fillStyle = '#FEF3C7';
-          ctx.beginPath();
-          ctx.arc(leftEyeX, leftEyeY, 3.4, 0, Math.PI * 2);
-          ctx.arc(rightEyeX, rightEyeY, 3.4, 0, Math.PI * 2);
-          ctx.fill();
-
-          // Pupils aimed at fruit
-          ctx.fillStyle = '#090D16';
-          ctx.beginPath();
-          ctx.arc(leftEyeX + lookX, leftEyeY + lookY, 1.65, 0, Math.PI * 2);
-          ctx.arc(rightEyeX + lookX, rightEyeY + lookY, 1.65, 0, Math.PI * 2);
-          ctx.fill();
-
-          // Catchlight
-          ctx.fillStyle = '#FFFFFF';
-          ctx.beginPath();
-          ctx.arc(leftEyeX + lookX * 0.5 - 0.7, leftEyeY + lookY * 0.5 - 0.7, 0.75, 0, Math.PI * 2);
-          ctx.arc(rightEyeX + lookX * 0.5 - 0.7, rightEyeY + lookY * 0.5 - 0.7, 0.75, 0, Math.PI * 2);
-          ctx.fill();
-        }
+        // Pixel drop shadow
+        pxRect(ctx, sx + 2, sy + 2, size, size, 'rgba(0, 0, 0, 0.35)');
+        // Darker shaded border/outline
+        pxRect(ctx, sx, sy, size, size, ghostTimer > 0 ? '#38BDF8' : skinBorder);
+        // Main player skinTone fill
+        pxRect(ctx, sx + 2, sy + 2, size - 4, size - 4, skinBase);
+        // Subtle bottom-right inner shade for crisp pixel depth
+        pxRect(ctx, sx + 2, sy + size - 4, size - 4, 2, skinShade);
+        pxRect(ctx, sx + size - 4, sy + 2, 2, size - 4, skinShade);
+        // Subtle highlight pixel at top-left
+        pxRect(ctx, sx + 3, sy + 3, 3, 3, skinHighlight);
       }
 
-      // Draw Bonus Orbs from exploded rivals
+      // Draw Snake Head as crisp pixel-art Quimê avatar head facing movement direction
+      const headPt = interpPts[0];
+      if (headPt) {
+        // Subtle pixel drop shadow under head
+        pxRect(ctx, headPt.px - 9, headPt.py - 8, 20, 20, 'rgba(0, 0, 0, 0.38)');
+        drawQuimePixelHead(ctx, curAvatar, headPt.px, headPt.py, 2, dir.x, dir.y);
+      }
+      ctx.restore();
+
+      // Draw Bonus Orbs from exploded rivals (pixel gems)
       for (const orb of bonusOrbs) {
-        ctx.save();
-        ctx.fillStyle = orb.color;
-        ctx.shadowColor = orb.color;
-        ctx.shadowBlur = 10;
-        ctx.beginPath();
-        ctx.arc(orb.x * CELL + CELL / 2, orb.y * CELL + CELL / 2, 5.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        const ox = Math.round(orb.x * CELL + CELL / 2);
+        const oy = Math.round(orb.y * CELL + CELL / 2);
+        pxRect(ctx, ox - 6, oy - 6, 12, 12, '#0F172A');
+        pxRect(ctx, ox - 4, oy - 4, 8, 8, orb.color);
+        pxRect(ctx, ox - 2, oy - 2, 3, 3, '#FFFFFF');
       }
 
-      // Draw Special Power-up (Ghost / Magnet / Laser) with crisp Canvas 2D vector icons
+      // Draw Special Power-up (Ghost / Magnet / Laser) in crisp pixel art
       if (powerup) {
-        const px = powerup.x * CELL + CELL / 2;
-        const py = powerup.y * CELL + CELL / 2;
+        const px = Math.round(powerup.x * CELL + CELL / 2);
+        const py = Math.round(powerup.y * CELL + CELL / 2);
         const pColor = powerup.kind === 'ghost' ? '#38BDF8' : powerup.kind === 'magnet' ? '#E879F9' : '#FB923C';
-        const pPulse = 1 + Math.sin(now / 140) * 0.08;
-        ctx.save();
-        ctx.translate(px, py);
-        ctx.scale(pPulse, pPulse);
+        const bobY = Math.sin(now / 150) > 0 ? -1 : 0;
 
-        // Glowing badge disc
-        const badgeGrad = ctx.createRadialGradient(-2, -2, 1, 0, 0, 11);
-        badgeGrad.addColorStop(0, `${pColor}55`);
-        badgeGrad.addColorStop(1, '#0F172ACC');
-        ctx.fillStyle = badgeGrad;
-        ctx.strokeStyle = pColor;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(0, 0, 10.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+        pxRect(ctx, px - 10, py - 10 + bobY, 20, 20, pColor);
+        pxRect(ctx, px - 8, py - 8 + bobY, 16, 16, '#0F172A');
 
         if (powerup.kind === 'ghost') {
-          // Spectral ghost silhouette
-          ctx.fillStyle = '#E0F2FE';
-          ctx.beginPath();
-          ctx.arc(0, -1.5, 5, Math.PI, 0, false);
-          ctx.lineTo(5, 5.5);
-          ctx.lineTo(2.5, 3.5);
-          ctx.lineTo(0, 5.5);
-          ctx.lineTo(-2.5, 3.5);
-          ctx.lineTo(-5, 5.5);
-          ctx.closePath();
-          ctx.fill();
-          ctx.fillStyle = '#0F172A';
-          ctx.beginPath();
-          ctx.arc(-1.8, -1.2, 1.1, 0, Math.PI * 2);
-          ctx.arc(1.8, -1.2, 1.1, 0, Math.PI * 2);
-          ctx.fill();
+          pxRect(ctx, px - 4, py - 5 + bobY, 8, 8, '#E0F2FE');
+          pxRect(ctx, px - 5, py - 3 + bobY, 10, 7, '#E0F2FE');
+          pxRect(ctx, px - 3, py - 2 + bobY, 2, 2, '#0F172A');
+          pxRect(ctx, px + 1, py - 2 + bobY, 2, 2, '#0F172A');
         } else if (powerup.kind === 'magnet') {
-          // U-shaped horseshoe magnet
-          ctx.strokeStyle = '#F0ABFC';
-          ctx.lineWidth = 2.6;
-          ctx.lineCap = 'butt';
-          ctx.beginPath();
-          ctx.arc(0, -0.5, 4.4, 0, Math.PI, false);
-          ctx.moveTo(-4.4, -0.5);
-          ctx.lineTo(-4.4, -4.5);
-          ctx.moveTo(4.4, -0.5);
-          ctx.lineTo(4.4, -4.5);
-          ctx.stroke();
-          ctx.fillStyle = '#F8FAFC';
-          ctx.fillRect(-5.7, -5.6, 2.6, 2);
-          ctx.fillRect(3.1, -5.6, 2.6, 2);
+          pxRect(ctx, px - 5, py - 5 + bobY, 3, 8, '#F0ABFC');
+          pxRect(ctx, px + 2, py - 5 + bobY, 3, 8, '#F0ABFC');
+          pxRect(ctx, px - 5, py + 2 + bobY, 10, 3, '#F0ABFC');
+          pxRect(ctx, px - 5, py - 5 + bobY, 3, 2, '#FFFFFF');
+          pxRect(ctx, px + 2, py - 5 + bobY, 3, 2, '#FFFFFF');
         } else {
-          // Crisp lightning bolt
-          ctx.fillStyle = '#FEF08A';
-          ctx.strokeStyle = '#EA580C';
-          ctx.lineWidth = 0.8;
-          ctx.beginPath();
-          ctx.moveTo(1.5, -6.5);
-          ctx.lineTo(-4.2, 0.5);
-          ctx.lineTo(-0.2, 0.5);
-          ctx.lineTo(-1.8, 6.5);
-          ctx.lineTo(4.4, -0.8);
-          ctx.lineTo(0.4, -0.8);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
+          pxRect(ctx, px, py - 6 + bobY, 4, 4, '#FEF08A');
+          pxRect(ctx, px - 4, py - 2 + bobY, 8, 3, '#FEF08A');
+          pxRect(ctx, px - 2, py + 1 + bobY, 4, 5, '#FB923C');
         }
-        ctx.restore();
       }
 
-      // Draw Arena Rival Snakes as articulated shaded serpents with directional eyes
+      // Draw Arena Rival Snakes as crisp pixel serpents with directional pixel eyes
       for (const r of rivals) {
         if (r.segments.length === 0) continue;
-        ctx.save();
+        const rDark = shadeHex(r.color, -40);
         for (let idx = r.segments.length - 1; idx >= 0; idx--) {
           const seg = r.segments[idx];
-          const cx = seg.x * CELL + CELL / 2;
-          const cy = seg.y * CELL + CELL / 2;
-          const rad = idx === 0 ? 10 : Math.max(5.5, 8.8 - (idx / Math.max(1, r.segments.length)) * 2.8);
-          ctx.fillStyle = 'rgba(0,0,0,0.35)';
-          ctx.beginPath();
-          ctx.arc(cx + 1.5, cy + 2, rad, 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.fillStyle = r.color;
-          ctx.strokeStyle = '#090D16';
-          ctx.lineWidth = 1.4;
-          ctx.beginPath();
-          ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
+          const cx = Math.round(seg.x * CELL + CELL / 2);
+          const cy = Math.round(seg.y * CELL + CELL / 2);
+          const half = idx === 0 ? 10 : 8;
+          pxRect(ctx, cx - half + 2, cy - half + 2, half * 2, half * 2, 'rgba(0,0,0,0.35)');
+          pxRect(ctx, cx - half, cy - half, half * 2, half * 2, '#090D16');
+          pxRect(ctx, cx - half + 2, cy - half + 2, half * 2 - 4, half * 2 - 4, r.color);
+          pxRect(ctx, cx - half + 2, cy + half - 4, half * 2 - 4, 2, rDark);
 
           if (idx === 0) {
-            const px = -r.dir.y * 3.8;
-            const py = r.dir.x * 3.8;
-            ctx.fillStyle = '#FEF08A';
-            ctx.beginPath();
-            ctx.arc(cx + r.dir.x * 2.5 + px, cy + r.dir.y * 2.5 + py, 2.4, 0, Math.PI * 2);
-            ctx.arc(cx + r.dir.x * 2.5 - px, cy + r.dir.y * 2.5 - py, 2.4, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = '#090D16';
-            ctx.beginPath();
-            ctx.arc(cx + r.dir.x * 3.4 + px, cy + r.dir.y * 3.4 + py, 1.1, 0, Math.PI * 2);
-            ctx.arc(cx + r.dir.x * 3.4 - px, cy + r.dir.y * 3.4 - py, 1.1, 0, Math.PI * 2);
-            ctx.fill();
+            const perpX = -r.dir.y * 4;
+            const perpY = r.dir.x * 4;
+            pxRect(ctx, cx + r.dir.x * 3 + perpX - 2, cy + r.dir.y * 3 + perpY - 2, 4, 4, '#FEF08A');
+            pxRect(ctx, cx + r.dir.x * 3 - perpX - 2, cy + r.dir.y * 3 - perpY - 2, 4, 4, '#FEF08A');
+            pxRect(ctx, cx + r.dir.x * 4 + perpX - 1, cy + r.dir.y * 4 + perpY - 1, 2, 2, '#090D16');
+            pxRect(ctx, cx + r.dir.x * 4 - perpX - 1, cy + r.dir.y * 4 - perpY - 1, 2, 2, '#090D16');
           }
         }
-        ctx.restore();
       }
 
-      // Draw Laser Beam
+      // Draw Pixel Laser Beam
       if (laserBeam) {
         ctx.save();
-        ctx.strokeStyle = '#FB923C';
-        ctx.lineWidth = 8 * (laserBeam.life / 0.4);
-        ctx.shadowColor = '#F97316';
-        ctx.shadowBlur = 16;
-        ctx.beginPath();
-        const sx = laserBeam.x * CELL + CELL / 2;
-        const sy = laserBeam.y * CELL + CELL / 2;
-        ctx.moveTo(sx, sy);
-        ctx.lineTo(sx + laserBeam.dx * 480, sy + laserBeam.dy * 480);
-        ctx.stroke();
+        const sx = Math.round(laserBeam.x * CELL + CELL / 2);
+        const sy = Math.round(laserBeam.y * CELL + CELL / 2);
+        const thick = Math.max(4, Math.round(10 * (laserBeam.life / 0.4)));
+        const ex = sx + laserBeam.dx * 480;
+        const ey = sy + laserBeam.dy * 480;
+        const rx = Math.min(sx, ex) - (laserBeam.dy !== 0 ? thick / 2 : 0);
+        const ry = Math.min(sy, ey) - (laserBeam.dx !== 0 ? thick / 2 : 0);
+        const rw = laserBeam.dx !== 0 ? Math.abs(ex - sx) : thick;
+        const rh = laserBeam.dy !== 0 ? Math.abs(ey - sy) : thick;
+        pxRect(ctx, rx, ry, rw, rh, '#FB923C');
+        pxRect(ctx, rx + (laserBeam.dy !== 0 ? 2 : 0), ry + (laserBeam.dx !== 0 ? 2 : 0), Math.max(2, rw - (laserBeam.dy !== 0 ? 4 : 0)), Math.max(2, rh - (laserBeam.dx !== 0 ? 4 : 0)), '#FEF08A');
         ctx.restore();
       }
 
-      // Collect expanding rings
+      // Pixel collect rings
       for (const r of rings) {
         ctx.save();
         ctx.globalAlpha = Math.max(0, r.life * 2.4);
         ctx.strokeStyle = r.color;
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
-        ctx.stroke();
+        ctx.lineWidth = 2;
+        const rad = Math.round(r.radius);
+        ctx.strokeRect(Math.round(r.x - rad), Math.round(r.y - rad), rad * 2, rad * 2);
         ctx.restore();
       }
 
-      // Pooled collection particles
+      // Pooled pixel particles
       for (const p of particles) {
         if (!p.active) continue;
         ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
-        ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-        ctx.fill();
+        const sz = Math.max(2, Math.round(p.size) * 2);
+        pxRect(ctx, p.x - sz / 2, p.y - sz / 2, sz, sz, p.color);
       }
       ctx.globalAlpha = 1;
 
-      // Floating popups
-      ctx.font = 'bold 13px sans-serif';
+      // Floating pixel popups
+      ctx.font = 'bold 12px monospace';
       ctx.textAlign = 'center';
       for (const pp of popups) {
         ctx.globalAlpha = Math.min(1, pp.life * 1.5);
+        ctx.fillStyle = '#090D16';
+        ctx.fillText(pp.text, Math.round(pp.x) + 1, Math.round(pp.y) + 1);
         ctx.fillStyle = pp.color;
-        ctx.fillText(pp.text, pp.x, pp.y);
+        ctx.fillText(pp.text, Math.round(pp.x), Math.round(pp.y));
       }
       ctx.globalAlpha = 1;
-
-      // Subtle arena depth vignette
-      const vig = ctx.createRadialGradient(240, 240, 150, 240, 240, 330);
-      vig.addColorStop(0, 'rgba(0,0,0,0)');
-      vig.addColorStop(1, 'rgba(2,6,23,0.42)');
-      ctx.fillStyle = vig;
-      ctx.fillRect(0, 0, 480, 480);
       ctx.restore();
 
       rafId = requestAnimationFrame(tick);
@@ -1070,11 +915,30 @@ export function SnakeGamePanel({
               </button>
             </AccessibleTooltip>
           ) : null}
+          {onExit && (
+            <AccessibleTooltip content="Sair do Jogo">
+              <button
+                type="button"
+                onClick={onExit}
+                aria-label="Sair do Jogo"
+                className="px-2 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-300 hover:bg-rose-500/25 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Sair
+              </button>
+            </AccessibleTooltip>
+          )}
         </div>
       </div>
 
       <div className="relative w-full max-w-[480px] aspect-square rounded-2xl overflow-hidden border-2 border-emerald-500/30 shadow-2xl bg-[#0B1120]">
-        <canvas ref={canvasRef} width={480} height={480} className="w-full h-full block" />
+        <canvas
+          ref={canvasRef}
+          width={480}
+          height={480}
+          style={{ imageRendering: 'pixelated' }}
+          className="w-full h-full block"
+        />
 
         {phase === 'title' && (
           <div className="absolute inset-0 flex items-center justify-center bg-[#090d16]/88 p-5">

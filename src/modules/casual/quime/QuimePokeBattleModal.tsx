@@ -21,6 +21,7 @@ export interface ActiveBattleEncounter {
   kind: 'wild' | 'trainer';
   trainerId?: string;
   trainerName?: string;
+  trainerPortraitUrl?: string;
   badgeName?: string;
   rewardCoins: number;
   intro: string;
@@ -483,7 +484,15 @@ export function QuimePokeBattleModal({
         {/* Arena Header */}
         <div className="flex items-center justify-between px-4 py-2.5 bg-slate-900 border-b border-slate-800 text-xs">
           <div className="flex items-center gap-2 font-bold">
-            <Swords className="w-4 h-4 text-[#EC4899]" />
+            {encounter.trainerPortraitUrl ? (
+              <img
+                src={encounter.trainerPortraitUrl}
+                alt={encounter.trainerName || 'Treinador'}
+                className="w-6 h-6 rounded-full object-cover border border-pink-400/60"
+              />
+            ) : (
+              <Swords className="w-4 h-4 text-[#EC4899]" />
+            )}
             <span>
               {encounter.kind === 'trainer'
                 ? `Batalha vs ${encounter.trainerName}`

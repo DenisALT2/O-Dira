@@ -1,5 +1,8 @@
 import { VirtualGameControls, type VirtualControlLayout } from './shared/VirtualGameControls';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
+import { DEFAULT_QUIME_AVATAR } from './quime/QuimeAvatarSvg';
+import type { QuimeGameLaunchContext } from './quime/QuimeWorldView';
+import { deriveQuimeAppearanceFromNote } from '../literario/modes/worldbuilding/tabs/CharacterQuimeSection';
 import {
   ArrowLeft,
   Bomb,
@@ -22,6 +25,7 @@ import type {
   ArkanyamonWorkspaceData,
   CasualGameId,
   CasualWorkspaceData,
+  VaultNote,
 } from '../../core/types/vault';
 import { resolveUnlockedDinoSkins } from '../../shared/utils/casualGamesLogic';
 import { AccessibleTooltip } from '../../shared/ui';
@@ -85,6 +89,11 @@ interface CasualGamesViewProps {
   onNotify: (msg: string) => void;
   onRequestGoogleSignIn?: () => void;
   onMajorChange?: () => void;
+  quimeHighlightTarget?: { id: string; ts: number } | null;
+  onClearQuimeHighlight?: () => void;
+  allCharacterNotes?: VaultNote[];
+  activeUniverseId?: string;
+  onOpenCharacters?: () => void;
 }
 
 interface CasualGameMeta {
@@ -240,17 +249,42 @@ export function CasualGamesView({
   onNotify,
   onRequestGoogleSignIn,
   onMajorChange,
+  quimeHighlightTarget,
+  onClearQuimeHighlight,
+  allCharacterNotes = [],
+  activeUniverseId,
+  onOpenCharacters,
 }: CasualGamesViewProps) {
   const [internalShowHub, setInternalShowHub] = useState(true);
+  const [launchContext, setLaunchContext] = useState<QuimeGameLaunchContext | null>(null);
   const showHub = controlledShowHub ?? internalShowHub;
   const setShowHub = (next: boolean) => {
+    if (next) setLaunchContext(null);
     if (onShowHubChange) onShowHubChange(next);
     else setInternalShowHub(next);
   };
   const isShowingQuimeWorld = showHub || activeGame === 'pocket_monsters';
   const activeGameMeta = GAME_LIST.find((g) => g.id === activeGame) || GAME_LIST[0];
 
-  const openGame = (gid: CasualGameId) => {
+  const playerAvatar = data.quime?.avatar ?? DEFAULT_QUIME_AVATAR;
+
+  const fireWaterGuestOptions = useMemo(
+    () =>
+      allCharacterNotes.map((note) => {
+        const name = (note.characterProfile?.fullName?.trim() || note.title.trim() || 'OC').slice(0, 24);
+        const appearance =
+          note.characterProfile?.quime?.aparenciaQuime ?? deriveQuimeAppearanceFromNote(note);
+        return {
+          id: note.id,
+          name,
+          avatar: { trainerName: name, ...appearance },
+        };
+      }),
+    [allCharacterNotes]
+  );
+
+  const openGame = (gid: CasualGameId, ctx?: QuimeGameLaunchContext) => {
+    setLaunchContext(ctx ?? null);
     onSelectGame(gid);
     setShowHub(gid === 'pocket_monsters');
   };
@@ -279,7 +313,7 @@ export function CasualGamesView({
           ) : (
             <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--cg-ink)] whitespace-nowrap shrink-0">
               <Home className="w-3.5 h-3.5 text-[#EC4899] shrink-0" />
-              <span className="tabular-nums">Mundo Quimê · 12 Estabelecimentos + Poké Sabor</span>
+              <span className="tabular-nums">Mundo Quimê · Cidade Expandida, Interiores & Poké Sabor</span>
             </div>
           )}
 
@@ -326,9 +360,14 @@ export function CasualGamesView({
             >
               <QuimeWorldView
                 data={data}
-                onUpdateCasual={onUpdateCasual}
-                onEnterGame={(gid) => openGame(gid)}
+                onUpdateCasual={(patch) => onUpdateCasual((prev) => ({ ...prev, ...patch }))}
+                onEnterGame={(gid, ctx) => openGame(gid, ctx)}
                 onNotify={onNotify}
+                highlightTarget={quimeHighlightTarget}
+                onClearHighlight={onClearQuimeHighlight}
+                allCharacterNotes={allCharacterNotes}
+                activeUniverseId={activeUniverseId}
+                onOpenCharacters={onOpenCharacters}
               />
             </Suspense>
           </ModuleErrorBoundary>
@@ -361,6 +400,8 @@ export function CasualGamesView({
             {activeGame === 'fogo_agua' && (
               <FireWaterGame
                 levelsCleared={data.highScores.fireWaterLevelsCleared || 0}
+                playerAvatar={playerAvatar}
+                guestOptions={fireWaterGuestOptions}
                 onRecordLevelCleared={(cleared) => {
                   onUpdateCasual((prev) => ({
                     ...prev,
@@ -380,6 +421,9 @@ export function CasualGamesView({
             {activeGame === 'vizinho' && (
               <NotMyNeighborGame
                 shiftsCleared={data.highScores.neighborShiftsCleared || 0}
+                playerAvatar={playerAvatar}
+                inWorld
+                onExit={() => setShowHub(true)}
                 onShiftCleared={(shiftNum) => {
                   onUpdateCasual((prev) => ({
                     ...prev,
@@ -398,6 +442,7 @@ export function CasualGamesView({
             {activeGame === 'xadrez' && (
               <ChessGamePanel
                 wins={data.highScores.chessWins}
+                onExit={() => setShowHub(true)}
                 onWin={() =>
                   onUpdateCasual((prev) => ({
                     ...prev,
@@ -409,6 +454,8 @@ export function CasualGamesView({
             {activeGame === 'snake' && (
               <SnakeGamePanel
                 bestScore={data.highScores.snake}
+                playerAvatar={playerAvatar}
+                onExit={() => setShowHub(true)}
                 onSaveBest={(s) => {
                   if (s > data.highScores.snake) {
                     onUpdateCasual((prev) => ({
@@ -424,6 +471,8 @@ export function CasualGamesView({
                 bestScore={data.highScores.dino}
                 unlockedSkins={data.unlockedDinoSkins}
                 selectedSkinId={data.selectedDinoSkin}
+                playerAvatar={playerAvatar}
+                onExit={() => setShowHub(true)}
                 onSelectSkin={(skinId) =>
                   onUpdateCasual((prev) => ({ ...prev, selectedDinoSkin: skinId }))
                 }
@@ -443,6 +492,7 @@ export function CasualGamesView({
             {activeGame === 'velha' && (
               <TicTacToePanel
                 wins={data.highScores.tttWins}
+                onExit={() => setShowHub(true)}
                 onWin={() =>
                   onUpdateCasual((prev) => ({
                     ...prev,
@@ -454,6 +504,7 @@ export function CasualGamesView({
             {activeGame === 'memoria' && (
               <MemoryGamePanel
                 bestMoves={data.highScores.memoryBestMoves}
+                onExit={() => setShowHub(true)}
                 onComplete={(moves) =>
                   onUpdateCasual((prev) => ({
                     ...prev,
@@ -494,6 +545,7 @@ export function CasualGamesView({
             )}
             {activeGame === 'campo_minado' && (
               <MinesweeperGame
+                onExit={() => setShowHub(true)}
                 records={{
                   iniciante: data.highScores.minesweeperIniciante ?? null,
                   intermediario: data.highScores.minesweeperIntermediario ?? null,
@@ -525,6 +577,20 @@ export function CasualGamesView({
             {activeGame === 'fnf' && (
               <FnfGamePanel
                 bestScore={data.highScores.fnfBestScore || 0}
+                playerAvatar={playerAvatar}
+                worldOpponent={
+                  launchContext?.worldEncounter?.kind === 'fnf'
+                    ? {
+                        id: launchContext.worldEncounter.id,
+                        name: launchContext.worldEncounter.name,
+                        title: launchContext.worldEncounter.subtitle,
+                        difficulty: launchContext.worldEncounter.difficulty,
+                        avatar: launchContext.worldEncounter.avatar,
+                        accentColor: launchContext.worldEncounter.accentColor,
+                      }
+                    : undefined
+                }
+                onExit={() => setShowHub(true)}
                 onSaveBest={(s) =>
                   onUpdateCasual((prev) => ({
                     ...prev,
@@ -540,6 +606,19 @@ export function CasualGamesView({
             {activeGame === 'soul_battle' && (
               <SoulBattleGamePanel
                 wins={data.highScores.soulBattleWins || 0}
+                playerAvatar={playerAvatar}
+                worldEncounter={
+                  launchContext?.worldEncounter?.kind === 'soul_battle'
+                    ? {
+                        id: launchContext.worldEncounter.id,
+                        name: launchContext.worldEncounter.name,
+                        subtitle: launchContext.worldEncounter.subtitle,
+                        hp: launchContext.worldEncounter.hp ?? 100,
+                        accentColor: launchContext.worldEncounter.accentColor,
+                      }
+                    : undefined
+                }
+                onExit={() => setShowHub(true)}
                 onWin={() =>
                   onUpdateCasual((prev) => ({
                     ...prev,

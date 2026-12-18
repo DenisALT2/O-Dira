@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeftRight, BookOpen, Coins, HardDrive, ShoppingBag, Sparkles, X } from 'lucide-react';
+import { ArrowLeftRight, BookOpen, Coins, HardDrive, Heart, ShoppingBag, Sparkles, X } from 'lucide-react';
 import { KANTO_151, TYPE_COLORS } from '../../../core/data/kanto151';
 import type { QuimePocketSave } from '../../../core/types/vault';
 import { SHOP_ITEMS, usePocketItemOnMonster, type PocketBagItemId } from '../../../shared/utils/pokeredEngine';
@@ -161,10 +161,17 @@ export function QuimePokeMenuModal({
               ) : (
                 pocket.party.map((mon, idx) => {
                   const sp = SPECIES_MAP.get(mon.speciesId) || KANTO_151[0];
+                  const isFollower =
+                    pocket.followerUid === mon.uid ||
+                    (pocket.followerUid === undefined && idx === 0 && mon.hp > 0);
                   return (
                     <div
                       key={mon.uid}
-                      className="p-3 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] flex items-center gap-3"
+                      className={`p-3 rounded-xl border flex items-center gap-3 ${
+                        isFollower
+                          ? 'border-pink-400/60 bg-pink-500/10'
+                          : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)]'
+                      }`}
                     >
                       <KantoSpriteRenderer species={sp} size={56} shiny={mon.isShiny} />
                       <div className="min-w-0 flex-1 space-y-1">
@@ -172,7 +179,32 @@ export function QuimePokeMenuModal({
                           <span className="text-xs font-bold text-[var(--cg-ink)] truncate">
                             {mon.nickname}
                           </span>
-                          <span className="text-[11px] font-mono text-amber-300">Nv.{mon.level}</span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onUpdatePocket({
+                                  ...pocket,
+                                  followerUid: isFollower ? null : mon.uid,
+                                });
+                                onNotify(
+                                  isFollower
+                                    ? `${mon.nickname} voltou para a Poké Bola.`
+                                    : `${mon.nickname} agora anda atrás de você em Quimê!`
+                                );
+                              }}
+                              title={isFollower ? 'Companheiro ativo (clique para recolher)' : 'Escolher como companheiro em Quimê'}
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold border cursor-pointer ${
+                                isFollower
+                                  ? 'bg-pink-500/25 border-pink-400 text-pink-200'
+                                  : 'bg-[var(--cg-surface)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-pink-300'
+                              }`}
+                            >
+                              <Heart className={`w-3 h-3 ${isFollower ? 'fill-pink-400 text-pink-400' : ''}`} />
+                              <span>{isFollower ? 'Companheiro' : 'Seguir'}</span>
+                            </button>
+                            <span className="text-[11px] font-mono text-amber-300">Nv.{mon.level}</span>
+                          </div>
                         </div>
                         <div className="text-[10px] font-mono text-[var(--cg-ink-muted)]">
                           HP {mon.hp}/{mon.maxHp} · ATK {mon.atk} · DEF {mon.def} · SPD {mon.spd}

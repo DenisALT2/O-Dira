@@ -316,21 +316,6 @@ function ODirãShell() {
             }}
             musicData={app.activeMusicData}
             galleryData={app.activeGalleryData}
-            activeCasualGame={app.activeCasualGame}
-            casualShowHub={app.casualShowHub}
-            onSelectCasualHub={() => {
-              setShowBaseHub(false);
-              app.setCasualShowHub(true);
-            }}
-            onSelectCasualGame={(gid) => {
-              setShowBaseHub(false);
-              if (gid) {
-                app.setActiveCasualGame(gid);
-                app.setCasualShowHub(false);
-              } else {
-                app.setCasualShowHub(true);
-              }
-            }}
             calendarSection={app.calendarSection}
             onNavigateCalendar={(sec) => {
               setShowBaseHub(false);
@@ -375,16 +360,10 @@ function ODirãShell() {
                     setShowBaseHub(false);
                     app.setMusicTool(tool);
                   }}
-                  activeCasualGame={app.activeCasualGame}
                   casualShowHub={app.casualShowHub}
                   onSelectCasualHub={() => {
                     setShowBaseHub(false);
                     app.setCasualShowHub(true);
-                  }}
-                  onSelectCasualGame={(gid) => {
-                    setShowBaseHub(false);
-                    app.setActiveCasualGame(gid);
-                    app.setCasualShowHub(false);
                   }}
                   calendarSection={app.calendarSection}
                   onNavigateCalendar={(sec) => {
@@ -769,6 +748,16 @@ function ODirãShell() {
                           onNotify={app.showNotice}
                           onRequestGoogleSignIn={app.handleFirebaseSignIn}
                           onMajorChange={app.markMajorChange}
+                          quimeHighlightTarget={app.quimeHighlightTarget}
+                          onClearQuimeHighlight={() => app.setQuimeHighlightTarget(null)}
+                          allCharacterNotes={app.vault.notes.filter((n) => n.type === 'personagem')}
+                          activeUniverseId={app.activeSpaceId}
+                          onOpenCharacters={() => {
+                            setShowBaseHub(false);
+                            app.ensureModuleAndOpen('literario', () => {
+                              app.handleSelectLiteraryTool('personagens');
+                            });
+                          }}
                         />
                       )}
 

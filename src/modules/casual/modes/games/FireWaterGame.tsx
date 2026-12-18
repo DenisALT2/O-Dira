@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Flame,
   Droplets,
@@ -16,7 +16,13 @@ import {
   Swords,
   LogOut,
 } from 'lucide-react';
+import type { QuimeAvatarConfig } from '../../../../core/types/vault';
 import { AccessibleTooltip } from '../../../../shared/ui';
+import {
+  DEFAULT_QUIME_AVATAR,
+  drawQuimePixelTempleHero,
+  pxRect,
+} from './quimePixelSprites';
 import {
   ALL_FIRE_WATER_LEVELS,
   calculateFireWaterStars,
@@ -52,10 +58,29 @@ function loadBestStars(): Record<number, number> {
   }
 }
 
+export interface FireWaterGuestOption {
+  id: string;
+  name: string;
+  avatar: QuimeAvatarConfig;
+}
+
+const DEFAULT_GUEST_ID = '__guest_elemental__';
+const DEFAULT_GUEST_AVATAR: QuimeAvatarConfig = {
+  trainerName: 'Guest Elemental',
+  skinTone: '#BAE6FD',
+  hairStyle: 'bob',
+  hairColor: '#0284C7',
+  shirtColor: '#0EA5E9',
+  pantsColor: '#1E3A8A',
+  accentColor: '#38BDF8',
+};
+
 interface FireWaterGameProps {
   levelsCleared: number;
   onRecordLevelCleared: (highestClearedCount: number) => void;
   onExit?: () => void;
+  playerAvatar?: QuimeAvatarConfig;
+  guestOptions?: FireWaterGuestOption[];
 }
 
 type UiPhase = 'title' | 'playing' | 'paused' | 'victory' | 'gameover';
@@ -301,320 +326,48 @@ interface TempleParticle {
   color: string;
 }
 
-function drawSharkLavaSprite(
-  ctx: CanvasRenderingContext2D,
-  hero: HeroEntity,
-  time: number
-) {
-  const f = hero.facing;
-  const legSwing = Math.abs(hero.vx) > 10 ? Math.sin(hero.walkPhase) * 4.5 : 0;
-  const tailWag = Math.sin(time * 8 + hero.walkPhase * 0.6) * 2.5;
-  const flick = Math.sin(time * 14) * 1.8;
-
-  // Molten lava aura
-  const glow = ctx.createRadialGradient(0, -21, 3, 0, -21, 30);
-  glow.addColorStop(0, 'rgba(251,146,60,0.45)');
-  glow.addColorStop(0.6, 'rgba(239,68,68,0.18)');
-  glow.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(0, -21, 30, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Molten shark tail trailing behind
-  ctx.save();
-  ctx.fillStyle = '#431407';
-  ctx.strokeStyle = '#F97316';
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.moveTo(-f * 6, -13);
-  ctx.quadraticCurveTo(-f * 16, -14 + tailWag, -f * 20, -22 + tailWag);
-  ctx.lineTo(-f * 15, -15 + tailWag * 0.6);
-  ctx.lineTo(-f * 19, -8 + tailWag);
-  ctx.quadraticCurveTo(-f * 13, -10, -f * 6, -10);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  // Glowing molten tail tip
-  ctx.fillStyle = '#FDE047';
-  ctx.beginPath();
-  ctx.arc(-f * 18.5, -20.5 + tailWag, 1.8, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-
-  // Obsidian legs & ember boots
-  ctx.strokeStyle = '#292524';
-  ctx.lineWidth = 4.6;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(-4, -10);
-  ctx.lineTo(-4.5 + legSwing, -2.5);
-  ctx.moveTo(4, -10);
-  ctx.lineTo(4.5 - legSwing, -2.5);
-  ctx.stroke();
-
-  ctx.fillStyle = '#F97316';
-  ctx.beginPath();
-  ctx.ellipse(-4.5 + legSwing, -2, 3.4, 1.9, 0, 0, Math.PI * 2);
-  ctx.ellipse(4.5 - legSwing, -2, 3.4, 1.9, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Volcanic obsidian & ember-scale torso
-  const torsoGrad = ctx.createLinearGradient(-9, -25, 9, -9);
-  torsoGrad.addColorStop(0, '#57534E');
-  torsoGrad.addColorStop(0.5, '#292524');
-  torsoGrad.addColorStop(1, '#1C1917');
-  ctx.fillStyle = torsoGrad;
-  ctx.strokeStyle = '#F97316';
-  ctx.lineWidth = 1.3;
-  ctx.beginPath();
-  ctx.roundRect(-8.5, -24.5, 17, 15.5, 6);
-  ctx.fill();
-  ctx.stroke();
-
-  // Glowing magma belly/scale cracks
-  ctx.fillStyle = '#FB923C';
-  ctx.beginPath();
-  ctx.moveTo(0, -22);
-  ctx.lineTo(4, -16.5);
-  ctx.lineTo(0, -11);
-  ctx.lineTo(-4, -16.5);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#FEF08A';
-  ctx.beginPath();
-  ctx.arc(0, -16.5, 1.6, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Prominent glowing Shark Dorsal Fin crest on head/back
-  const finGrad = ctx.createLinearGradient(0, -49, 0, -30);
-  finGrad.addColorStop(0, '#FEF08A');
-  finGrad.addColorStop(0.45, '#F97316');
-  finGrad.addColorStop(1, '#9A3412');
-  ctx.fillStyle = finGrad;
-  ctx.strokeStyle = '#431407';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.moveTo(-f * 4, -33);
-  ctx.quadraticCurveTo(-f * 7, -47 + flick * 0.4, -f * 1, -49 + flick * 0.6);
-  ctx.quadraticCurveTo(f * 5, -42, f * 6, -33);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // SharkLava Head (obsidian-reddish magma tone)
-  const headGrad = ctx.createRadialGradient(-2 * f, -31, 1.5, 0, -29, 11);
-  headGrad.addColorStop(0, '#FB923C');
-  headGrad.addColorStop(0.55, '#DC2626');
-  headGrad.addColorStop(1, '#450A0A');
-  ctx.fillStyle = headGrad;
-  ctx.beginPath();
-  ctx.arc(0, -29, 9.8, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#292524';
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-
-  // Playful sharp shark grin with tiny white fangs
-  ctx.fillStyle = '#1C1917';
-  ctx.beginPath();
-  ctx.arc(f * 2.5, -24.8, 4.2, 0.05, Math.PI - 0.05);
-  ctx.fill();
-  ctx.fillStyle = '#FEF9C3';
-  ctx.beginPath();
-  ctx.moveTo(f * 0.5, -24.8);
-  ctx.lineTo(f * 1.5, -22.6);
-  ctx.lineTo(f * 2.5, -24.8);
-  ctx.moveTo(f * 3.2, -24.8);
-  ctx.lineTo(f * 4.2, -22.6);
-  ctx.lineTo(f * 5.2, -24.8);
-  ctx.fill();
-
-  // Fierce Lava-Glow Eyes
-  const eyeOffset = f * 2.5;
-  ctx.fillStyle = '#FEF08A';
-  ctx.beginPath();
-  ctx.ellipse(-2.8 + eyeOffset, -29.2, 2.7, 3.1, -f * 0.15, 0, Math.PI * 2);
-  ctx.ellipse(3.6 + eyeOffset, -29.2, 2.7, 3.1, -f * 0.15, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#B91C1C';
-  ctx.beginPath();
-  ctx.arc(-2.3 + eyeOffset * 1.15, -29.1, 1.4, 0, Math.PI * 2);
-  ctx.arc(4.1 + eyeOffset * 1.15, -29.1, 1.4, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#FFFFFF';
-  ctx.beginPath();
-  ctx.arc(-2.9 + eyeOffset * 1.1, -29.9, 0.7, 0, Math.PI * 2);
-  ctx.arc(3.5 + eyeOffset * 1.1, -29.9, 0.7, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function drawBoyGirlSprite(
-  ctx: CanvasRenderingContext2D,
-  hero: HeroEntity,
-  time: number
-) {
-  const f = hero.facing;
-  const legSwing = Math.abs(hero.vx) > 10 ? Math.sin(hero.walkPhase) * 4.5 : 0;
-  const wave = Math.sin(time * 8 + hero.walkPhase * 0.5) * 2.2;
-
-  // Bubble-aura water glow
-  const glow = ctx.createRadialGradient(0, -21, 3, 0, -21, 30);
-  glow.addColorStop(0, 'rgba(56,189,248,0.48)');
-  glow.addColorStop(0.6, 'rgba(14,165,233,0.18)');
-  glow.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(0, -21, 30, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Fluid water-droplet cape trailing behind
-  const capeGrad = ctx.createLinearGradient(-f * 4, -24, -f * 18, -6);
-  capeGrad.addColorStop(0, 'rgba(56, 189, 248, 0.9)');
-  capeGrad.addColorStop(1, 'rgba(3, 105, 161, 0.65)');
-  ctx.fillStyle = capeGrad;
-  ctx.beginPath();
-  ctx.moveTo(-f * 5, -23);
-  ctx.quadraticCurveTo(-f * 16, -18 + wave, -f * 18, -7 + wave * 0.7);
-  ctx.quadraticCurveTo(-f * 10, -8, -f * 5, -12);
-  ctx.closePath();
-  ctx.fill();
-
-  // Nimble legs & aqua boots
-  ctx.strokeStyle = '#0C4A6E';
-  ctx.lineWidth = 4.2;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(-4, -10);
-  ctx.lineTo(-4.5 + legSwing, -2.5);
-  ctx.moveTo(4, -10);
-  ctx.lineTo(4.5 - legSwing, -2.5);
-  ctx.stroke();
-
-  ctx.fillStyle = '#38BDF8';
-  ctx.beginPath();
-  ctx.ellipse(-4.5 + legSwing, -2, 3.2, 1.8, 0, 0, Math.PI * 2);
-  ctx.ellipse(4.5 - legSwing, -2, 3.2, 1.8, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Bubble-aura tunic torso
-  const torsoGrad = ctx.createLinearGradient(-8, -25, 8, -9);
-  torsoGrad.addColorStop(0, '#BAE6FD');
-  torsoGrad.addColorStop(0.45, '#0284C7');
-  torsoGrad.addColorStop(1, '#0C4A6E');
-  ctx.fillStyle = torsoGrad;
-  ctx.strokeStyle = '#082F49';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.roundRect(-8, -24.5, 16, 15.5, 6);
-  ctx.fill();
-  ctx.stroke();
-
-  // Shimmering water-droplet chest emblem
-  ctx.fillStyle = 'rgba(224, 242, 254, 0.8)';
-  ctx.beginPath();
-  ctx.moveTo(0, -21);
-  ctx.bezierCurveTo(4, -16, 3.5, -12, 0, -12);
-  ctx.bezierCurveTo(-3.5, -12, -4, -16, 0, -21);
-  ctx.closePath();
-  ctx.fill();
-
-  // Elemental Head
-  const headGrad = ctx.createRadialGradient(-2 * f, -31, 1.5, 0, -29, 11);
-  headGrad.addColorStop(0, '#F0F9FF');
-  headGrad.addColorStop(0.48, '#38BDF8');
-  headGrad.addColorStop(1, '#0369A1');
-  ctx.fillStyle = headGrad;
-  ctx.beginPath();
-  ctx.arc(0, -29, 9.6, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Sleek aqua-cobalt hair & wave-crest
-  const crestGrad = ctx.createLinearGradient(-9, -48, 9, -30);
-  crestGrad.addColorStop(0, '#E0F2FE');
-  crestGrad.addColorStop(0.5, '#0EA5E9');
-  crestGrad.addColorStop(1, '#1E3A8A');
-  ctx.fillStyle = crestGrad;
-  ctx.beginPath();
-  ctx.moveTo(-9, -30);
-  ctx.quadraticCurveTo(-6, -48 + wave * 0.6, 2 * f, -46);
-  ctx.quadraticCurveTo(10, -43 - wave * 0.6, 9, -29);
-  ctx.quadraticCurveTo(4, -34, 0, -34);
-  ctx.quadraticCurveTo(-5, -34, -9, -30);
-  ctx.closePath();
-  ctx.fill();
-
-  // Glossy droplet highlight on wave-crest
-  ctx.fillStyle = 'rgba(255,255,255,0.8)';
-  ctx.beginPath();
-  ctx.ellipse(-2, -41 + wave * 0.25, 3.2, 1.3, -0.35, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Glowing Cyan Eyes with crisp white catchlights
-  const eyeOffset = f * 2.5;
-  ctx.fillStyle = '#FFFFFF';
-  ctx.beginPath();
-  ctx.ellipse(-2.8 + eyeOffset, -28.5, 2.7, 3.3, 0, 0, Math.PI * 2);
-  ctx.ellipse(3.5 + eyeOffset, -28.5, 2.7, 3.3, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#0284C7';
-  ctx.beginPath();
-  ctx.arc(-2.3 + eyeOffset * 1.15, -28.5, 1.55, 0, Math.PI * 2);
-  ctx.arc(4.0 + eyeOffset * 1.15, -28.5, 1.55, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#FFFFFF';
-  ctx.beginPath();
-  ctx.arc(-3.0 + eyeOffset * 1.1, -29.4, 0.75, 0, Math.PI * 2);
-  ctx.arc(3.3 + eyeOffset * 1.1, -29.4, 0.75, 0, Math.PI * 2);
-  ctx.fill();
-}
-
 function drawHeroSprite(
   ctx: CanvasRenderingContext2D,
   hero: HeroEntity,
+  avatar: QuimeAvatarConfig,
   time: number,
   isActiveSolo: boolean
 ) {
-  const cx = hero.x + hero.w / 2;
-  const bottomY = hero.y + hero.h;
+  const cx = Math.round(hero.x + hero.w / 2);
+  const bottomY = Math.round(hero.y + hero.h);
   const isFire = hero.kind === 'fire';
 
   ctx.save();
   ctx.translate(cx, bottomY);
   ctx.scale(hero.squashX, hero.squashY);
 
-  // Ground contact shadow
-  ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  ctx.beginPath();
-  ctx.ellipse(0, -1, 13, 4.2, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Active Solo Halo Ring around hero
+  // Active Solo pixel halo frame around hero
   if (isActiveSolo) {
-    const ringPulse = 1 + Math.sin(time * 7) * 0.08;
-    ctx.strokeStyle = isFire ? 'rgba(253, 224, 71, 0.85)' : 'rgba(125, 211, 252, 0.9)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.ellipse(0, -20, 19 * ringPulse, 24 * ringPulse, 0, 0, Math.PI * 2);
-    ctx.stroke();
+    const flick = Math.floor(time * 8) % 2;
+    const ringCol = isFire ? '#FDE047' : '#7DD3FC';
+    const pad = flick === 0 ? 1 : 2;
+    pxRect(ctx, -15 - pad, -46 - pad, 30 + pad * 2, 2, ringCol);
+    pxRect(ctx, -15 - pad, 0, 30 + pad * 2, 2, ringCol);
   }
 
-  if (isFire) {
-    drawSharkLavaSprite(ctx, hero, time);
-  } else {
-    drawBoyGirlSprite(ctx, hero, time);
-  }
+  drawQuimePixelTempleHero(
+    ctx,
+    avatar,
+    hero.facing,
+    hero.walkPhase,
+    Math.abs(hero.vx) > 10,
+    !hero.onGround,
+    isFire ? 'fire' : 'water',
+    time
+  );
 
-  // Active Solo Indicator Arrow
+  // Active Solo pixel indicator arrow
   if (isActiveSolo) {
-    const bob = Math.sin(time * 7) * 3;
-    ctx.fillStyle = isFire ? '#FDE047' : '#7DD3FC';
-    ctx.beginPath();
-    ctx.moveTo(0, -56 + bob);
-    ctx.lineTo(-5.5, -64 + bob);
-    ctx.lineTo(5.5, -64 + bob);
-    ctx.closePath();
-    ctx.fill();
+    const bob = Math.floor(time * 8) % 2 === 0 ? -2 : 0;
+    const arrowCol = isFire ? '#FDE047' : '#7DD3FC';
+    pxRect(ctx, -5, -56 + bob, 10, 2, arrowCol);
+    pxRect(ctx, -3, -54 + bob, 6, 2, arrowCol);
+    pxRect(ctx, -1, -52 + bob, 2, 2, arrowCol);
   }
 
   ctx.restore();
@@ -676,6 +429,8 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
   levelsCleared,
   onRecordLevelCleared,
   onExit,
+  playerAvatar,
+  guestOptions,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const sfxRef = useRef<FireWaterSfxEngine | null>(null);
@@ -690,12 +445,38 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
   const [activeSoloHero, setActiveSoloHero] = useState<'fire' | 'water'>('fire');
   const [muted, setMuted] = useState(isCasualAudioMuted());
   const [bestStars, setBestStars] = useState<Record<number, number>>(() => loadBestStars());
+  const [selectedGuestId, setSelectedGuestId] = useState<string>(DEFAULT_GUEST_ID);
   const [hudStats, setHudStats] = useState({
     time: 0,
     gems: 0,
     totalGems: ALL_FIRE_WATER_LEVELS[0].gems.length,
     deathReason: '',
   });
+
+  const allGuests = useMemo<FireWaterGuestOption[]>(() => {
+    const base: FireWaterGuestOption = {
+      id: DEFAULT_GUEST_ID,
+      name: 'Guest Elemental',
+      avatar: DEFAULT_GUEST_AVATAR,
+    };
+    return [base, ...(guestOptions ?? [])];
+  }, [guestOptions]);
+
+  const activeGuest = useMemo(
+    () => allGuests.find((g) => g.id === selectedGuestId) ?? allGuests[0],
+    [allGuests, selectedGuestId]
+  );
+
+  const playerAvatarRef = useRef<QuimeAvatarConfig>(playerAvatar ?? DEFAULT_QUIME_AVATAR);
+  const guestAvatarRef = useRef<QuimeAvatarConfig>(activeGuest.avatar);
+
+  useEffect(() => {
+    playerAvatarRef.current = playerAvatar ?? DEFAULT_QUIME_AVATAR;
+  }, [playerAvatar]);
+
+  useEffect(() => {
+    guestAvatarRef.current = activeGuest.avatar;
+  }, [activeGuest]);
 
   const stateRef = useRef<FireWaterState>(createFireWaterState(0));
   const randomDefRef = useRef<FireWaterLevelDef | null>(null);
@@ -745,7 +526,10 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
     uiPhaseRef.current = uiPhase;
     document.body.dataset.state =
       uiPhase === 'victory' ? 'gameover' : uiPhase;
-    return () => {
+    const fireDisplayName = playerAvatar?.trainerName || 'Fogo';
+  const waterDisplayName = activeGuest.name;
+
+  return () => {
       if (document.body.dataset.state === uiPhase || document.body.dataset.state === 'gameover') {
         delete document.body.dataset.state;
       }
@@ -959,6 +743,7 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
     let hudTimer = 0;
 
     const renderScene = (st: FireWaterState, time: number) => {
+      ctx.imageSmoothingEnabled = false;
       const pal = TEMPLE_PALETTES[st.levelIndex % TEMPLE_PALETTES.length];
       // 1. Stone Temple Background with per-stage elemental palette
       const bgGrad = ctx.createLinearGradient(0, 0, 0, FW_HEIGHT);
@@ -1385,9 +1170,21 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
         drawSlimeEnemy(ctx, slime, time);
       }
 
-      // 10. Heroes
-      drawHeroSprite(ctx, st.water, time, soloModeRef.current && activeSoloRef.current === 'water');
-      drawHeroSprite(ctx, st.fire, time, soloModeRef.current && activeSoloRef.current === 'fire');
+      // 10. Heroes (Crisp Pixel-Art Quimê Avatars)
+      drawHeroSprite(
+        ctx,
+        st.water,
+        guestAvatarRef.current,
+        time,
+        soloModeRef.current && activeSoloRef.current === 'water'
+      );
+      drawHeroSprite(
+        ctx,
+        st.fire,
+        playerAvatarRef.current,
+        time,
+        soloModeRef.current && activeSoloRef.current === 'fire'
+      );
 
       // Elemental Power & Sabotage Mode overlays
       const pw = powersRef.current;
@@ -1677,7 +1474,10 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => {
+    const fireDisplayName = playerAvatar?.trainerName || 'Fogo';
+  const waterDisplayName = activeGuest.name;
+
+  return () => {
       cancelAnimationFrame(rafId);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
@@ -1694,6 +1494,9 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
     hudStats.time
   );
   const rank = earnedStars === 3 ? 'A' : earnedStars === 2 ? 'B' : 'C';
+
+  const fireDisplayName = playerAvatar?.trainerName || 'Fogo';
+  const waterDisplayName = activeGuest.name;
 
   return (
     <div className="relative w-full h-full flex flex-col items-center justify-center bg-[#0e0b12] p-3 select-none overflow-hidden">
@@ -1723,6 +1526,27 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5">
+          <AccessibleTooltip content="Parceiro Elemental (Água)">
+            <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-sky-500/10 border border-sky-400/30 text-sky-200 text-xs">
+              <Droplets className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <select
+                value={activeGuest.id}
+                onChange={(e) => {
+                  setSelectedGuestId(e.target.value);
+                  sfxRef.current?.click();
+                }}
+                aria-label="Escolher parceiro de Água"
+                className="bg-transparent text-xs font-semibold text-sky-200 focus:outline-none cursor-pointer max-w-[130px]"
+              >
+                {allGuests.map((g) => (
+                  <option key={g.id} value={g.id} className="bg-[#17121e] text-zinc-100">
+                    {g.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </AccessibleTooltip>
+
           <AccessibleTooltip content="Gerar uma nova fase de templo aleatória">
             <button
               onClick={() => startRandomLevel()}
@@ -1746,7 +1570,7 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
               }`}
             >
               {soloMode ? <User className="w-3.5 h-3.5" /> : <Users className="w-3.5 h-3.5" />}
-              {soloMode ? `1P (${activeSoloHero === 'fire' ? 'SharkLava' : 'BoyGirl'} · Tab)` : '2P Co-op'}
+              {soloMode ? `1P (${activeSoloHero === 'fire' ? fireDisplayName : waterDisplayName} · Tab)` : '2P Co-op'}
             </button>
           </AccessibleTooltip>
 
@@ -1803,6 +1627,7 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
           ref={canvasRef}
           width={FW_WIDTH}
           height={FW_HEIGHT}
+          style={{ imageRendering: 'pixelated' }}
           className="w-full h-full block"
         />
 
@@ -1829,7 +1654,10 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
               <div className="mt-4 flex items-center justify-center gap-1.5 flex-wrap">
                 {ALL_FIRE_WATER_LEVELS.map((lvl, idx) => {
                   const stars = bestStars[lvl.id] || 0;
-                  return (
+                  const fireDisplayName = playerAvatar?.trainerName || 'Fogo';
+  const waterDisplayName = activeGuest.name;
+
+  return (
                     <button
                       key={lvl.id}
                       onClick={() => {
@@ -1866,12 +1694,50 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
               </div>
               <p className="mt-2 text-[11px] text-amber-300/90">{currentDef.subtitle}</p>
 
-              <div className="mt-4 grid grid-cols-2 gap-2 text-left text-[11px] bg-black/35 rounded-xl p-3 border border-white/10">
+              {/* Guest Partner Picker */}
+              <div className="mt-3 bg-black/35 rounded-xl p-2.5 border border-white/10 text-left">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <span className="text-[11px] font-bold text-sky-300 flex items-center gap-1">
+                    <Droplets className="w-3.5 h-3.5" /> Parceiro da Água (P2)
+                  </span>
+                  <span className="text-[10px] text-orange-300/90 font-semibold">
+                    P1 (Fogo): {fireDisplayName}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {allGuests.map((guest) => {
+                    const selected = guest.id === activeGuest.id;
+                    return (
+                      <button
+                        key={guest.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedGuestId(guest.id);
+                          sfxRef.current?.click();
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer inline-flex items-center gap-1.5 ${
+                          selected
+                            ? 'bg-sky-500/25 border-sky-400 text-sky-100'
+                            : 'bg-zinc-900/90 border-white/10 text-zinc-300 hover:border-sky-400/40'
+                        }`}
+                      >
+                        <span
+                          className="w-2.5 h-2.5 rounded-sm border border-black/40 shrink-0"
+                          style={{ backgroundColor: guest.avatar.shirtColor }}
+                        />
+                        <span className="truncate max-w-[110px]">{guest.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 gap-2 text-left text-[11px] bg-black/35 rounded-xl p-3 border border-white/10">
                 <div className="text-orange-300">
-                  <strong>SharkLava:</strong> Setas ← → ↑ · <strong>↓ / Shift</strong> Dash Ígneo
+                  <strong>{fireDisplayName} (Fogo):</strong> Setas ← → ↑ · <strong>↓ / Shift</strong> Dash Ígneo
                 </div>
                 <div className="text-sky-300">
-                  <strong>BoyGirl:</strong> W A D · <strong>S / E</strong> Bolha Flutuante
+                  <strong>{waterDisplayName} (Água):</strong> W A D · <strong>S / E</strong> Bolha Flutuante
                 </div>
               </div>
 
@@ -2085,10 +1951,10 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
       {/* Bottom concise controls legend */}
       <div className="mt-2 flex flex-wrap items-center justify-center gap-4 text-[11px] text-zinc-400">
         <span className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-orange-500" /> SharkLava: Setas
+          <span className="w-2.5 h-2.5 rounded-full bg-orange-500" /> {fireDisplayName} (Fogo): Setas
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-sky-400" /> BoyGirl: WASD
+          <span className="w-2.5 h-2.5 rounded-full bg-sky-400" /> {waterDisplayName} (Água): WASD
         </span>
         <span className="flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" /> Ácido & Slimes: Perigo

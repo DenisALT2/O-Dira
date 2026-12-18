@@ -55,6 +55,7 @@ import {
   ZodiacVisualSelector,
 } from './CharacterVisualPickers';
 import { CharacterRelationsBoard } from './CharacterRelationsBoard';
+import { CharacterQuimeSection } from './CharacterQuimeSection';
 import { useContextMenu } from '../../../../../shared/ui/ContextMenu';
 import { AccessibleTooltip } from '../../../../../shared/ui';
 
@@ -1482,6 +1483,14 @@ export function CharactersView({
               )}
 
               {/* Collapsible Legacy Custom Topics */}
+              {/* Collapsible Quimê (Cidade) section */}
+              <CharacterQuimeSection
+                note={active}
+                profile={profile}
+                onPatchProfile={patchProfile}
+              />
+
+              {/* Collapsible Tópicos Extras */}
               <section className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-hidden">
                 <button
                   type="button"

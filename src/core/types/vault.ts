@@ -187,6 +187,7 @@ export interface CharacterProfileData {
   roleplayTone?: string;
   roleplayExamples?: string;
   roleplayGuidelines?: string;
+  quime?: CharacterQuimeConfig;
 }
 
 export interface VaultNote {
@@ -1331,10 +1332,50 @@ export interface QuimePocketMonsterSave {
   isShiny?: boolean;
 }
 
+export type QuimeFavoriteLocation =
+  | 'praca_central'
+  | 'ruas_cidade'
+  | 'bosque_esmeralda'
+  | 'pradaria_dourada'
+  | 'lagoa_safira'
+  | 'ruinas_antigas'
+  | 'canion_rubi'
+  | 'casa_repouso'
+  | 'fnaf1'
+  | 'fogo_agua'
+  | 'vizinho'
+  | 'arkanyamon'
+  | 'snake'
+  | 'dino'
+  | 'campo_minado'
+  | 'poke_center'
+  | 'avatar_studio'
+  | 'poke_mart';
+
+export interface CharacterQuimePokemonSlot {
+  speciesId: string;
+  level: number;
+  nickname?: string;
+}
+
+export interface CharacterQuimeConfig {
+  ativoEmQuime?: boolean;
+  aparenciaQuime?: Omit<QuimeAvatarConfig, 'trainerName'>;
+  localFavorito?: QuimeFavoriteLocation;
+  estiloDeFala?: string;
+  regrasExtrasQuime?: string;
+  sincronizarCamposFicha?: boolean;
+  pokemonTeam?: CharacterQuimePokemonSlot[];
+  /** Índice (0..5) do Pokémon companheiro no time, ou null para Nenhum. Indefinido usa o 1º do time. */
+  followerIndex?: number | null;
+  podeBatalhar?: boolean;
+}
+
 export interface QuimePocketSave {
   starterChosen: boolean;
   party: QuimePocketMonsterSave[];
   storage: QuimePocketMonsterSave[];
+  followerUid?: string | null;
   seenIds: string[];
   caughtIds: string[];
   defeatedTrainers: string[];

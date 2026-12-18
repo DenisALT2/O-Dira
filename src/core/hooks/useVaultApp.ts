@@ -172,6 +172,7 @@ export function useVaultApp() {
   const [musicTool, setMusicTool] = useState<MusicSubTool>('inicio');
   const [activeCasualGame, setActiveCasualGame] = useState<CasualGameId>('arkanyamon');
   const [casualShowHub, setCasualShowHub] = useState<boolean>(true);
+  const [quimeHighlightTarget, setQuimeHighlightTarget] = useState<{ id: string; ts: number } | null>(null);
   const [calendarSection, setCalendarSection] = useState<CalendarSection>('cal_inicio');
   const [studySubTab, setStudySubTab] = useState<StudySubTab>('horarios');
   const [activeProfessorId, setActiveProfessorId] = useState<string | null>(null);
@@ -2341,11 +2342,9 @@ export function useVaultApp() {
       } else if (target.moduleId === 'musico') {
         setMusicTool((target.subTool as MusicSubTool) || 'inicio');
       } else if (target.moduleId === 'casual') {
+        setCasualShowHub(true);
         if (target.itemType === 'game' && target.itemId) {
-          setActiveCasualGame(target.itemId as CasualGameId);
-          setCasualShowHub(false);
-        } else {
-          setCasualShowHub(true);
+          setQuimeHighlightTarget({ id: String(target.itemId), ts: Date.now() });
         }
       } else if (target.moduleId === 'pontual') {
         setCalendarSection((target.subTool as CalendarSection) || 'cal_inicio');
@@ -2397,6 +2396,8 @@ export function useVaultApp() {
     setActiveCasualGame,
     casualShowHub,
     setCasualShowHub,
+    quimeHighlightTarget,
+    setQuimeHighlightTarget,
     calendarSection,
     setCalendarSection,
     studySubTab,

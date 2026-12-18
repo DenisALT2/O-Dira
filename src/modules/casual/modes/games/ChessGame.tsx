@@ -5,6 +5,7 @@ import {
   EyeOff,
   Flame,
   Loader2,
+  LogOut,
   Palette,
   RotateCcw,
   Sparkles,
@@ -86,55 +87,59 @@ interface ChessBoardTheme {
 const CHESS_THEMES: Record<ChessThemeId, ChessBoardTheme> = {
   madeira: {
     id: 'madeira',
-    label: 'Madeira Nobre',
-    swatch: '#9E6B47',
-    frameClass: 'bg-gradient-to-br from-[#3A2416] via-[#2B1D14] to-[#1D120B] border-[#6E492F]',
-    innerBorderClass: 'border-[#1E130C]',
-    lightSquare: 'bg-[#EADBC0]',
-    darkSquare: 'bg-[#9E6B47]',
-    lastLight: 'bg-[#F3DF82]',
-    lastDark: 'bg-[#C79A3F]',
-    selectedSquare: 'bg-emerald-400/90',
-    checkSquare: 'bg-rose-600',
-    coordOnLight: 'text-[#8C5A37]',
-    coordOnDark: 'text-[#EADBC0]',
-    legalDot: 'bg-zinc-950/35',
-    lastRing: 'ring-amber-300/80',
+    label: 'Casa de Repouso',
+    swatch: '#9A633C',
+    frameClass: 'bg-[#2B1B12] border-[#7A5033] shadow-[6px_6px_0_0_#0E0805]',
+    innerBorderClass: 'border-[#160D08]',
+    lightSquare:
+      'bg-[#EDD9B4] shadow-[inset_2px_2px_0_rgba(255,252,240,0.45),inset_-2px_-2px_0_rgba(122,78,44,0.2)]',
+    darkSquare:
+      'bg-[#9A633C] shadow-[inset_2px_2px_0_rgba(255,215,175,0.18),inset_-2px_-2px_0_rgba(42,21,10,0.35)]',
+    lastLight: 'bg-[#F5DE7A] shadow-[inset_2px_2px_0_rgba(255,255,255,0.4)]',
+    lastDark: 'bg-[#C9963B] shadow-[inset_2px_2px_0_rgba(255,230,150,0.25)]',
+    selectedSquare: 'bg-[#56C271]',
+    checkSquare: 'bg-[#D93848]',
+    coordOnLight: 'text-[#7B4B2A]',
+    coordOnDark: 'text-[#F3E2C1]',
+    legalDot: 'bg-[#2B1B12]/45',
+    lastRing: 'ring-[#FDE047]',
   },
   marmore: {
     id: 'marmore',
     label: 'Mármore',
     swatch: '#94A3B8',
-    frameClass: 'bg-gradient-to-br from-[#334155] via-[#1E293B] to-[#0F172A] border-[#64748B]/70',
+    frameClass: 'bg-[#1E293B] border-[#64748B] shadow-[6px_6px_0_0_#090D14]',
     innerBorderClass: 'border-[#0F172A]',
-    lightSquare: 'bg-[#F1F5F9]',
-    darkSquare: 'bg-[#64748B]',
+    lightSquare:
+      'bg-[#E8EEF5] shadow-[inset_2px_2px_0_rgba(255,255,255,0.6),inset_-2px_-2px_0_rgba(71,85,105,0.18)]',
+    darkSquare:
+      'bg-[#64748B] shadow-[inset_2px_2px_0_rgba(226,232,240,0.2),inset_-2px_-2px_0_rgba(15,23,42,0.35)]',
     lastLight: 'bg-[#BAE6FD]',
-    lastDark: 'bg-[#38BDF8]/80',
-    selectedSquare: 'bg-teal-400/90',
-    checkSquare: 'bg-rose-600',
+    lastDark: 'bg-[#38BDF8]',
+    selectedSquare: 'bg-[#2DD4BF]',
+    checkSquare: 'bg-[#E11D48]',
     coordOnLight: 'text-[#475569]',
     coordOnDark: 'text-[#F1F5F9]',
-    legalDot: 'bg-slate-900/35',
-    lastRing: 'ring-sky-300/90',
+    legalDot: 'bg-slate-900/45',
+    lastRing: 'ring-sky-200',
   },
   neon: {
     id: 'neon',
-    label: 'Neon',
+    label: 'CRT Arcade',
     swatch: '#22D3EE',
     frameClass:
-      'bg-gradient-to-br from-[#13112B] via-[#090B1A] to-[#05060F] border-cyan-400/50 shadow-[0_0_32px_rgba(34,211,238,0.18)]',
-    innerBorderClass: 'border-cyan-500/40',
-    lightSquare: 'bg-[#1D2542]',
-    darkSquare: 'bg-[#0C1124]',
+      'bg-[#0D1022] border-cyan-400 shadow-[6px_6px_0_0_#05060E,0_0_24px_rgba(34,211,238,0.18)]',
+    innerBorderClass: 'border-cyan-500/70',
+    lightSquare: 'bg-[#1D2646] shadow-[inset_2px_2px_0_rgba(56,189,248,0.18)]',
+    darkSquare: 'bg-[#0C1124] shadow-[inset_2px_2px_0_rgba(15,23,42,0.5)]',
     lastLight: 'bg-[#2B3E70]',
     lastDark: 'bg-[#182952]',
-    selectedSquare: 'bg-cyan-400/55',
+    selectedSquare: 'bg-cyan-400/70',
     checkSquare: 'bg-fuchsia-600',
-    coordOnLight: 'text-cyan-300/80',
-    coordOnDark: 'text-fuchsia-300/70',
-    legalDot: 'bg-cyan-300/75 shadow-[0_0_8px_rgba(34,211,238,0.8)]',
-    lastRing: 'ring-cyan-300/85',
+    coordOnLight: 'text-cyan-300',
+    coordOnDark: 'text-fuchsia-300',
+    legalDot: 'bg-cyan-300',
+    lastRing: 'ring-cyan-300',
   },
 };
 
@@ -152,9 +157,9 @@ function formatClockTime(seconds: number): string {
 }
 
 // ========================
-// Crisp Staunton SVG Chess Pieces
+// Crisp 16x16 Pixel-Art Chess Pieces (Casa de Repouso)
 // ========================
-function StauntonPieceSvg({
+function PixelChessPieceSvg({
   piece,
   neonTheme = false,
 }: {
@@ -165,87 +170,141 @@ function StauntonPieceSvg({
   const fill = isW
     ? neonTheme
       ? '#ECFEFF'
-      : '#FFFDF7'
+      : '#FBF3DF'
     : neonTheme
       ? '#1E1B4B'
-      : '#1E2430';
+      : '#2B221E';
   const stroke = isW
     ? neonTheme
       ? '#0891B2'
-      : '#292524'
+      : '#3B2314'
     : neonTheme
       ? '#F472B6'
-      : '#E2E8F0';
-  const accent = isW
+      : '#E8D7BC';
+  const shade = isW
     ? neonTheme
       ? '#A5F3FC'
-      : '#E7DEC8'
+      : '#DFC79C'
     : neonTheme
       ? '#312E81'
-      : '#334155';
+      : '#4A3A32';
 
   return (
     <svg
-      viewBox="0 0 45 45"
+      viewBox="0 0 16 16"
+      shapeRendering="crispEdges"
       className={`w-[82%] h-[82%] pointer-events-none select-none ${
         neonTheme
           ? isW
-            ? 'drop-shadow-[0_0_5px_rgba(34,211,238,0.55)]'
-            : 'drop-shadow-[0_0_5px_rgba(244,114,182,0.55)]'
-          : 'drop-shadow-[0_2px_2px_rgba(0,0,0,0.42)]'
+            ? 'drop-shadow-[2px_2px_0_rgba(8,145,178,0.8)]'
+            : 'drop-shadow-[2px_2px_0_rgba(244,114,182,0.75)]'
+          : 'drop-shadow-[2px_2px_0_rgba(12,7,4,0.65)]'
       }`}
+      style={{ imageRendering: 'pixelated' }}
       aria-hidden="true"
     >
       {piece.type === 'P' && (
-        <g fill={fill} stroke={stroke} strokeWidth="2.1" strokeLinejoin="round">
-          <circle cx="22.5" cy="14" r="5.5" />
-          <path d="M17 21c2 3 2 6-2 10h15c-4-4-4-7-2-10z" />
-          <rect x="11" y="31" width="23" height="4.5" rx="2" fill={accent} />
-          <rect x="9" y="35.5" width="27" height="4" rx="1.5" />
+        <g>
+          <rect x="6" y="3" width="4" height="1" fill={stroke} />
+          <rect x="5" y="4" width="6" height="3" fill={stroke} />
+          <rect x="6" y="7" width="4" height="1" fill={stroke} />
+          <rect x="5" y="8" width="6" height="3" fill={stroke} />
+          <rect x="4" y="11" width="8" height="1" fill={stroke} />
+          <rect x="3" y="12" width="10" height="3" fill={stroke} />
+          <rect x="6" y="4" width="4" height="3" fill={fill} />
+          <rect x="7" y="7" width="2" height="1" fill={shade} />
+          <rect x="6" y="8" width="4" height="3" fill={fill} />
+          <rect x="8" y="8" width="2" height="3" fill={shade} />
+          <rect x="4" y="12" width="8" height="2" fill={fill} />
+          <rect x="5" y="12" width="6" height="1" fill={shade} />
         </g>
       )}
       {piece.type === 'R' && (
-        <g fill={fill} stroke={stroke} strokeWidth="2" strokeLinejoin="round">
-          <path d="M11 10h5v4h4v-4h5v4h4v-4h5v8H11z" />
-          <path d="M14 18h17l-1.5 13h-14z" />
-          <rect x="11" y="31" width="23" height="4" rx="1.5" fill={accent} />
-          <rect x="9" y="35" width="27" height="4.5" rx="1.5" />
+        <g>
+          <rect x="3" y="2" width="3" height="3" fill={stroke} />
+          <rect x="6" y="3" width="4" height="2" fill={stroke} />
+          <rect x="10" y="2" width="3" height="3" fill={stroke} />
+          <rect x="3" y="5" width="10" height="2" fill={stroke} />
+          <rect x="4" y="7" width="8" height="4" fill={stroke} />
+          <rect x="3" y="11" width="10" height="4" fill={stroke} />
+          <rect x="4" y="3" width="1" height="2" fill={fill} />
+          <rect x="7" y="4" width="2" height="1" fill={fill} />
+          <rect x="11" y="3" width="1" height="2" fill={fill} />
+          <rect x="4" y="5" width="8" height="1" fill={fill} />
+          <rect x="5" y="6" width="6" height="5" fill={fill} />
+          <rect x="9" y="6" width="2" height="5" fill={shade} />
+          <rect x="4" y="12" width="8" height="2" fill={fill} />
+          <rect x="4" y="11" width="8" height="1" fill={shade} />
         </g>
       )}
       {piece.type === 'N' && (
-        <g fill={fill} stroke={stroke} strokeWidth="2" strokeLinejoin="round">
-          <path d="M14 35c1-7 4-11 7-14-3 0-6 1-9 2l-2-4c2-4 7-9 12-10l2-3 3 3c5 2 8 8 8 17 0 4-1 7-3 9H14z" />
-          <circle cx="19" cy="15.5" r="1.4" fill={stroke} stroke="none" />
-          <rect x="10" y="35" width="25" height="4.5" rx="1.5" fill={accent} />
+        <g>
+          <rect x="7" y="2" width="3" height="1" fill={stroke} />
+          <rect x="5" y="3" width="6" height="2" fill={stroke} />
+          <rect x="3" y="5" width="9" height="3" fill={stroke} />
+          <rect x="3" y="8" width="4" height="1" fill={stroke} />
+          <rect x="6" y="8" width="6" height="3" fill={stroke} />
+          <rect x="3" y="11" width="10" height="4" fill={stroke} />
+          <rect x="8" y="3" width="2" height="1" fill={fill} />
+          <rect x="6" y="4" width="4" height="2" fill={fill} />
+          <rect x="4" y="6" width="7" height="1" fill={fill} />
+          <rect x="4" y="7" width="2" height="1" fill={fill} />
+          <rect x="7" y="7" width="4" height="4" fill={fill} />
+          <rect x="9" y="5" width="2" height="6" fill={shade} />
+          <rect x="6" y="5" width="1" height="1" fill={stroke} />
+          <rect x="4" y="12" width="8" height="2" fill={fill} />
+          <rect x="5" y="11" width="6" height="1" fill={shade} />
         </g>
       )}
       {piece.type === 'B' && (
-        <g fill={fill} stroke={stroke} strokeWidth="2" strokeLinejoin="round">
-          <circle cx="22.5" cy="9" r="2.6" />
-          <path d="M22.5 12c-5 4-7.5 8-6.5 13.5 1 2 3 3.5 6.5 3.5s5.5-1.5 6.5-3.5c1-5.5-1.5-9.5-6.5-13.5z" />
-          <path d="M19 20h7M22.5 16.5v7" stroke={stroke} strokeWidth="1.8" />
-          <path d="M15 29h15l2 5H13z" fill={accent} />
-          <rect x="10" y="34.5" width="25" height="4.5" rx="1.5" />
+        <g>
+          <rect x="7" y="1" width="2" height="2" fill={stroke} />
+          <rect x="6" y="3" width="4" height="2" fill={stroke} />
+          <rect x="4" y="5" width="8" height="4" fill={stroke} />
+          <rect x="5" y="9" width="6" height="2" fill={stroke} />
+          <rect x="3" y="11" width="10" height="4" fill={stroke} />
+          <rect x="7" y="2" width="2" height="1" fill={shade} />
+          <rect x="7" y="4" width="2" height="1" fill={fill} />
+          <rect x="5" y="5" width="6" height="4" fill={fill} />
+          <rect x="9" y="5" width="2" height="4" fill={shade} />
+          <rect x="7" y="6" width="2" height="2" fill={stroke} />
+          <rect x="6" y="10" width="4" height="1" fill={shade} />
+          <rect x="4" y="12" width="8" height="2" fill={fill} />
         </g>
       )}
       {piece.type === 'Q' && (
-        <g fill={fill} stroke={stroke} strokeWidth="2" strokeLinejoin="round">
-          <circle cx="9" cy="14" r="2.3" />
-          <circle cx="16" cy="10.5" r="2.3" />
-          <circle cx="22.5" cy="9" r="2.5" />
-          <circle cx="29" cy="10.5" r="2.3" />
-          <circle cx="36" cy="14" r="2.3" />
-          <path d="M10 16.5l5 13.5h15l5-13.5-6.5 6-6-9-6 9z" />
-          <rect x="12" y="30" width="21" height="4.5" rx="1.8" fill={accent} />
-          <rect x="9.5" y="34.5" width="26" height="4.5" rx="1.5" />
+        <g>
+          <rect x="2" y="3" width="2" height="2" fill={stroke} />
+          <rect x="5" y="2" width="2" height="2" fill={stroke} />
+          <rect x="9" y="2" width="2" height="2" fill={stroke} />
+          <rect x="12" y="3" width="2" height="2" fill={stroke} />
+          <rect x="3" y="4" width="10" height="5" fill={stroke} />
+          <rect x="4" y="9" width="8" height="2" fill={stroke} />
+          <rect x="3" y="11" width="10" height="4" fill={stroke} />
+          <rect x="3" y="4" width="1" height="2" fill={fill} />
+          <rect x="6" y="3" width="1" height="3" fill={fill} />
+          <rect x="9" y="3" width="1" height="3" fill={fill} />
+          <rect x="12" y="4" width="1" height="2" fill={fill} />
+          <rect x="4" y="6" width="8" height="3" fill={fill} />
+          <rect x="9" y="6" width="3" height="3" fill={shade} />
+          <rect x="5" y="9" width="6" height="2" fill={fill} />
+          <rect x="5" y="10" width="6" height="1" fill={shade} />
+          <rect x="4" y="12" width="8" height="2" fill={fill} />
         </g>
       )}
       {piece.type === 'K' && (
-        <g fill={fill} stroke={stroke} strokeWidth="2" strokeLinejoin="round">
-          <path d="M22.5 5v8M18.5 8.5h8" stroke={stroke} strokeWidth="2.4" strokeLinecap="round" />
-          <path d="M13 29c-4-4-4-11 2-13 3.5-1 6 1.5 7.5 3.5 1.5-2 4-4.5 7.5-3.5 6 2 6 9 2 13H13z" />
-          <rect x="12" y="29.5" width="21" height="5" rx="2" fill={accent} />
-          <rect x="9.5" y="34.5" width="26" height="4.5" rx="1.5" />
+        <g>
+          <rect x="7" y="1" width="2" height="4" fill={stroke} />
+          <rect x="5" y="2" width="6" height="2" fill={stroke} />
+          <rect x="3" y="5" width="10" height="4" fill={stroke} />
+          <rect x="4" y="9" width="8" height="2" fill={stroke} />
+          <rect x="3" y="11" width="10" height="4" fill={stroke} />
+          <rect x="7" y="2" width="2" height="2" fill={shade} />
+          <rect x="4" y="6" width="8" height="3" fill={fill} />
+          <rect x="9" y="6" width="3" height="3" fill={shade} />
+          <rect x="5" y="9" width="6" height="2" fill={fill} />
+          <rect x="5" y="10" width="6" height="1" fill={shade} />
+          <rect x="4" y="12" width="8" height="2" fill={fill} />
         </g>
       )}
     </svg>
@@ -267,7 +326,15 @@ interface ChessSnapshot {
 // ========================
 // 7. XADREZ PREMIUM (Temas Visuais, Destaque Animado, Relógio Blitz/Rápido/Livre)
 // ========================
-export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => void }) {
+export function ChessGamePanel({
+  wins,
+  onWin,
+  onExit,
+}: {
+  wins: number;
+  onWin: () => void;
+  onExit?: () => void;
+}) {
   const [board, setBoard] = useState<ChessBoard>(() => createInitialChessBoard());
   const [turn, setTurn] = useState<ChessColor>('w');
   const [castling, setCastling] = useState<ChessCastlingRights>(() => createInitialCastlingRights());
@@ -746,7 +813,10 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
   const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 
   return (
-    <div className="w-full h-full flex items-center justify-center p-4 overflow-y-auto">
+    <div
+      className="w-full h-full flex items-center justify-center p-4 overflow-y-auto font-mono"
+      style={{ imageRendering: 'pixelated' }}
+    >
       <style>{`
         @keyframes chess-piece-pop {
           0% { transform: scale(0.84) translateY(-4px); opacity: 0.78; }
@@ -754,51 +824,58 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
           100% { transform: scale(1); opacity: 1; }
         }
         @keyframes chess-check-pulse {
-          0%, 100% { box-shadow: inset 0 0 0 2px rgba(254, 205, 211, 0.85), inset 0 0 18px rgba(244, 63, 94, 0.9); }
-          50% { box-shadow: inset 0 0 0 4px rgba(255, 255, 255, 0.95), inset 0 0 26px rgba(225, 29, 72, 1); }
+          0%, 100% { box-shadow: inset 0 0 0 2px #FECDD3, inset 0 0 0 4px rgba(244, 63, 94, 0.9); }
+          50% { box-shadow: inset 0 0 0 3px #FFFFFF, inset 0 0 0 6px rgba(225, 29, 72, 1); }
         }
         @keyframes chess-last-glow {
           0% { opacity: 0.95; }
-          100% { opacity: 0.35; }
+          100% { opacity: 0.45; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .chess-anim-reduce { animation: none !important; transition: none !important; }
         }
       `}</style>
       <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-[minmax(0,512px)_1fr] gap-5 items-start">
-        {/* Left: Tournament Chess Board + Optional Clocks */}
+        {/* Left: Pixel-Art Casa de Repouso Chess Board + Optional Clocks */}
         <div className="relative mx-auto w-full max-w-[512px] space-y-2.5">
           {clockSpec.seconds !== null && (
-            <div className="flex items-center justify-between gap-2 px-1">
+            <div className="flex items-center justify-between gap-2 px-0.5">
               <div
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-mono font-bold transition-all ${
+                className={`flex items-center gap-2 px-3 py-1.5 rounded-none border-2 text-xs font-mono font-bold shadow-[3px_3px_0_0_#0A0705] ${
                   turn === 'b' && status === 'playing'
                     ? blackClock <= 30
-                      ? 'bg-rose-500/20 border-rose-400 text-rose-200 animate-pulse'
-                      : 'bg-amber-500/15 border-amber-400/70 text-amber-200'
-                    : 'bg-[var(--cg-surface)] border-[var(--cg-border)] text-[var(--cg-ink-muted)]'
+                      ? 'bg-rose-950/90 border-rose-400 text-rose-200 animate-pulse'
+                      : 'bg-[#362216] border-[#EAB308] text-[#FDE68A]'
+                    : 'bg-[#1D1510] border-[#4F3728] text-[#A8927B]'
                 }`}
               >
                 <Clock className="w-3.5 h-3.5" />
                 <span>{vsBot ? 'IA (Pretas)' : 'Pretas'}</span>
-                <span className="text-sm font-black">{formatClockTime(blackClock)}</span>
+                <span className="text-sm font-black tabular-nums">{formatClockTime(blackClock)}</span>
               </div>
 
               <div
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-mono font-bold transition-all ${
+                className={`flex items-center gap-2 px-3 py-1.5 rounded-none border-2 text-xs font-mono font-bold shadow-[3px_3px_0_0_#0A0705] ${
                   turn === 'w' && status === 'playing'
                     ? whiteClock <= 30
-                      ? 'bg-rose-500/20 border-rose-400 text-rose-200 animate-pulse'
-                      : 'bg-emerald-500/15 border-emerald-400/70 text-emerald-200'
-                    : 'bg-[var(--cg-surface)] border-[var(--cg-border)] text-[var(--cg-ink-muted)]'
+                      ? 'bg-rose-950/90 border-rose-400 text-rose-200 animate-pulse'
+                      : 'bg-[#1B2C20] border-[#4ADE80] text-[#BBF7D0]'
+                    : 'bg-[#1D1510] border-[#4F3728] text-[#A8927B]'
                 }`}
               >
                 <Clock className="w-3.5 h-3.5" />
                 <span>Brancas</span>
-                <span className="text-sm font-black">{formatClockTime(whiteClock)}</span>
+                <span className="text-sm font-black tabular-nums">{formatClockTime(whiteClock)}</span>
               </div>
             </div>
           )}
 
-          <div className={`rounded-2xl p-2.5 border-2 shadow-2xl transition-colors ${theme.frameClass}`}>
-            <div className={`grid grid-cols-8 aspect-square rounded-lg overflow-hidden border ${theme.innerBorderClass}`}>
+          <div className={`relative rounded-none p-3 border-2 transition-colors ${theme.frameClass}`}>
+            <span className="pointer-events-none absolute top-1 left-1 w-1.5 h-1.5 bg-[#D4A373]/70" />
+            <span className="pointer-events-none absolute top-1 right-1 w-1.5 h-1.5 bg-[#D4A373]/70" />
+            <span className="pointer-events-none absolute bottom-1 left-1 w-1.5 h-1.5 bg-[#D4A373]/70" />
+            <span className="pointer-events-none absolute bottom-1 right-1 w-1.5 h-1.5 bg-[#D4A373]/70" />
+            <div className={`grid grid-cols-8 aspect-square rounded-none overflow-hidden border-2 ${theme.innerBorderClass}`}>
               {board.map((row, r) =>
                 row.map((cell, c) => {
                   const isLight = (r + c) % 2 === 0;
@@ -844,8 +921,8 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
                       {isLast && !isSelected && !isCheckKing && !isFogged && (
                         <span
                           key={`last-${moveAnimSeq}-${r}-${c}`}
-                          className={`pointer-events-none absolute inset-0.5 rounded-sm ring-2 ring-inset ${theme.lastRing}`}
-                          style={{ animation: 'chess-last-glow 0.7s ease-out forwards' }}
+                          className={`chess-anim-reduce pointer-events-none absolute inset-0.5 rounded-none ring-2 ring-inset ${theme.lastRing}`}
+                          style={{ animation: 'chess-last-glow 0.7s steps(4) forwards' }}
                         />
                       )}
 
@@ -872,23 +949,23 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
                       {cell && (
                         <div
                           key={isLastTo ? `moved-${moveAnimSeq}` : undefined}
-                          className="w-full h-full flex items-center justify-center"
+                          className="chess-anim-reduce w-full h-full flex items-center justify-center"
                           style={
                             isLastTo
-                              ? { animation: 'chess-piece-pop 240ms cubic-bezier(0.22, 1, 0.36, 1)' }
+                              ? { animation: 'chess-piece-pop 200ms steps(4)' }
                               : undefined
                           }
                         >
-                          <StauntonPieceSvg piece={cell} neonTheme={themeId === 'neon'} />
+                          <PixelChessPieceSvg piece={cell} neonTheme={themeId === 'neon'} />
                         </div>
                       )}
 
-                      {/* Legal move indicator */}
+                      {/* Pixel legal move indicator */}
                       {isLegal && !cell && (
-                        <span className={`w-3.5 h-3.5 rounded-full pointer-events-none ${theme.legalDot}`} />
+                        <span className={`w-3 h-3 rounded-none pointer-events-none ${theme.legalDot}`} />
                       )}
                       {isLegal && cell && (
-                        <span className="absolute inset-1 rounded-full border-[3px] border-rose-500/85 pointer-events-none" />
+                        <span className="absolute inset-1 rounded-none border-[3px] border-rose-500 pointer-events-none" />
                       )}
                     </button>
                   );
@@ -899,9 +976,11 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
 
           {/* Pawn Promotion Picker Overlay */}
           {pendingPromo && (
-            <div className="absolute inset-0 flex items-center justify-center bg-black/70 rounded-2xl z-20">
-              <div className="bg-[#171923] border border-amber-400/40 rounded-2xl p-5 text-center shadow-2xl">
-                <p className="text-sm font-bold text-white mb-3">Promover Peão</p>
+            <div className="absolute inset-0 flex items-center justify-center bg-black/75 z-20">
+              <div className="bg-[#231710] border-2 border-[#D99B52] rounded-none p-5 text-center shadow-[6px_6px_0_0_#0A0604]">
+                <p className="text-xs font-bold uppercase tracking-wider text-[#FDE68A] mb-3">
+                  Promover Peão
+                </p>
                 <div className="flex items-center gap-2">
                   {(['Q', 'R', 'B', 'N'] as ChessPieceType[]).map((pt) => (
                     <button
@@ -912,9 +991,9 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
                         setPendingPromo(null);
                         commitMove(move, true);
                       }}
-                      className="w-14 h-14 rounded-xl bg-zinc-800 hover:bg-amber-500/20 border border-white/15 hover:border-amber-400 flex items-center justify-center cursor-pointer"
+                      className="w-14 h-14 rounded-none bg-[#332218] hover:bg-[#4B3222] border-2 border-[#7A5033] hover:border-[#FBBF24] shadow-[2px_2px_0_0_#0A0604] flex items-center justify-center cursor-pointer"
                     >
-                      <StauntonPieceSvg piece={{ color: turn, type: pt }} neonTheme={themeId === 'neon'} />
+                      <PixelChessPieceSvg piece={{ color: turn, type: pt }} neonTheme={themeId === 'neon'} />
                     </button>
                   ))}
                 </div>
@@ -923,15 +1002,20 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
           )}
         </div>
 
-        {/* Right: Clean Match Panel */}
-        <div className="flex flex-col gap-3 rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] p-4">
-          <div className="flex items-center justify-between gap-2">
+        {/* Right: Pixel-Art Casa de Repouso Match Panel */}
+        <div className="flex flex-col gap-3 rounded-none bg-[#1E1510] border-2 border-[#6B4830] shadow-[6px_6px_0_0_#0A0604] p-4 text-[#F3E5D0]">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b-2 border-[#3C281B]">
             <div className="flex items-center gap-2">
-              <Crown className="w-4 h-4 text-amber-400" />
-              <h3 className="text-sm font-bold text-[var(--cg-ink)]">Xadrez Clássico</h3>
+              <Crown className="w-4 h-4 text-[#FBBF24]" />
+              <div>
+                <h3 className="text-sm font-bold uppercase tracking-wider text-[#FBE7C6]">
+                  Mesa de Xadrez
+                </h3>
+                <p className="text-[10px] text-[#B79B80]">Casa de Repouso</p>
+              </div>
             </div>
             <div className="flex items-center gap-1.5">
-              <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 text-[11px] font-semibold">
+              <span className="px-2 py-0.5 rounded-none bg-[#342318] border border-[#7A5033] text-[#FCD34D] text-[11px] font-bold">
                 {wins} vitórias
               </span>
               <button
@@ -942,16 +1026,27 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
                   setMuted(next);
                 }}
                 title={muted ? 'Ativar som' : 'Silenciar'}
-                className="p-1.5 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+                className="p-1.5 rounded-none bg-[#291C15] border-2 border-[#5D3F2A] text-[#D7BE9F] hover:text-white hover:border-[#D99B52] cursor-pointer"
               >
                 {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
               </button>
+              {onExit && (
+                <button
+                  type="button"
+                  onClick={onExit}
+                  title="Voltar"
+                  className="px-2 py-1 rounded-none bg-[#291C15] border-2 border-[#5D3F2A] text-[#D7BE9F] hover:text-white hover:border-rose-400 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <LogOut className="w-3 h-3" />
+                  Sair
+                </button>
+              )}
             </div>
           </div>
 
           {/* Board Theme Selector */}
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-[11px] text-[var(--cg-ink-muted)] flex items-center gap-1 mr-0.5">
+            <span className="text-[11px] text-[#B79B80] flex items-center gap-1 mr-0.5">
               <Palette className="w-3 h-3" />
               Tema:
             </span>
@@ -965,14 +1060,14 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
                     setThemeId(id);
                     casualSfx.click();
                   }}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold border flex items-center gap-1.5 transition cursor-pointer ${
+                  className={`px-2 py-1 rounded-none text-[11px] font-bold border-2 flex items-center gap-1.5 transition cursor-pointer ${
                     themeId === id
-                      ? 'bg-amber-500/20 text-amber-200 border-amber-400'
-                      : 'bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] border-[var(--cg-border)] hover:text-[var(--cg-ink)]'
+                      ? 'bg-[#462C1B] text-[#FDE68A] border-[#F59E0B] shadow-[2px_2px_0_0_#0A0604]'
+                      : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
                   }`}
                 >
                   <span
-                    className="w-2.5 h-2.5 rounded-full border border-white/25"
+                    className="w-2.5 h-2.5 rounded-none border border-white/30"
                     style={{ backgroundColor: t.swatch }}
                   />
                   {t.label}
@@ -983,7 +1078,7 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
 
           {/* Clock Mode Selector */}
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-[11px] text-[var(--cg-ink-muted)] flex items-center gap-1 mr-0.5">
+            <span className="text-[11px] text-[#B79B80] flex items-center gap-1 mr-0.5">
               <Clock className="w-3 h-3" />
               Relógio:
             </span>
@@ -995,10 +1090,10 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
                   setClockMode(m.id);
                   resetChess(m.id);
                 }}
-                className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                className={`px-2 py-1 rounded-none text-[11px] font-bold border-2 transition cursor-pointer ${
                   clockMode === m.id
-                    ? 'bg-sky-500 text-zinc-950 border-sky-300'
-                    : 'bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] border-[var(--cg-border)] hover:text-[var(--cg-ink)]'
+                    ? 'bg-[#38BDF8] text-[#090D14] border-[#BAE6FD] shadow-[2px_2px_0_0_#0A0604]'
+                    : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
                 }`}
               >
                 {m.label}
@@ -1014,7 +1109,7 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
                 setVsBot((v) => !v);
                 resetChess();
               }}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] flex items-center gap-1.5 cursor-pointer"
+              className="px-2.5 py-1.5 rounded-none text-xs font-bold bg-[#2A1D15] border-2 border-[#6B4830] text-[#F3E5D0] hover:border-[#F59E0B] shadow-[2px_2px_0_0_#0A0604] flex items-center gap-1.5 cursor-pointer"
             >
               {vsBot ? <Swords className="w-3.5 h-3.5 text-amber-400" /> : <Users className="w-3.5 h-3.5 text-sky-400" />}
               {vsBot ? 'vs IA' : '2P Local'}
@@ -1029,10 +1124,10 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
                     setDifficulty(d);
                     casualSfx.click();
                   }}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold capitalize border cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded-none text-xs font-bold capitalize border-2 cursor-pointer ${
                     difficulty === d
-                      ? 'bg-amber-500 text-zinc-950 border-amber-400'
-                      : 'bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] border-[var(--cg-border)] hover:text-[var(--cg-ink)]'
+                      ? 'bg-[#F59E0B] text-[#1A1008] border-[#FDE68A] shadow-[2px_2px_0_0_#0A0604]'
+                      : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
                   }`}
                 >
                   {d === 'facil' ? 'Fácil' : d === 'medio' ? 'Médio' : 'Mestre'}
@@ -1054,10 +1149,10 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
                   setChaosMode((v) => !v);
                   casualSfx.click();
                 }}
-                className={`px-2 py-1 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1 cursor-pointer ${
+                className={`px-2 py-1 rounded-none text-[11px] font-bold border-2 inline-flex items-center gap-1 cursor-pointer ${
                   chaosMode
-                    ? 'bg-orange-500 text-zinc-950 border-orange-300'
-                    : 'bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] border-[var(--cg-border)] hover:text-[var(--cg-ink)]'
+                    ? 'bg-orange-500 text-zinc-950 border-orange-200 shadow-[2px_2px_0_0_#0A0604]'
+                    : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
                 }`}
               >
                 <Flame className="w-3.5 h-3.5" />
@@ -1072,10 +1167,10 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
                   setFogOfWar((v) => !v);
                   casualSfx.click();
                 }}
-                className={`px-2 py-1 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1 cursor-pointer ${
+                className={`px-2 py-1 rounded-none text-[11px] font-bold border-2 inline-flex items-center gap-1 cursor-pointer ${
                   fogOfWar
-                    ? 'bg-indigo-500 text-white border-indigo-300'
-                    : 'bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] border-[var(--cg-border)] hover:text-[var(--cg-ink)]'
+                    ? 'bg-indigo-500 text-white border-indigo-300 shadow-[2px_2px_0_0_#0A0604]'
+                    : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
                 }`}
               >
                 <EyeOff className="w-3.5 h-3.5" />
@@ -1086,18 +1181,18 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
 
           {/* Chaos Mode Tactical Cards Hand */}
           {chaosMode && (
-            <div className="rounded-xl bg-orange-950/25 border border-orange-500/30 p-2.5 space-y-1.5">
+            <div className="rounded-none bg-[#2A170D] border-2 border-orange-500/70 p-2.5 space-y-1.5">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="font-bold text-orange-300 flex items-center gap-1">
                   <Sparkles className="w-3 h-3" /> Cartas Táticas ({turn === 'w' ? 'Brancas' : 'Pretas'})
                 </span>
-                <span className="text-[10px] text-zinc-400">
+                <span className="text-[10px] text-[#B79B80]">
                   Próxima em {3 - (turnCount % 3)} turno(s)
                 </span>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {(turn === 'w' ? whiteCards : blackCards).length === 0 ? (
-                  <span className="text-[11px] text-zinc-400">
+                  <span className="text-[11px] text-[#B79B80]">
                     Jogue 3 turnos para comprar sua primeira carta de poder.
                   </span>
                 ) : (
@@ -1108,7 +1203,7 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
                         <button
                           type="button"
                           onClick={() => useChaosCard(cid, idx)}
-                          className="px-2 py-1 rounded-lg bg-orange-500/20 hover:bg-orange-500/35 border border-orange-400/50 text-orange-100 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                          className="px-2 py-1 rounded-none bg-orange-500/20 hover:bg-orange-500/35 border-2 border-orange-400/70 text-orange-100 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                         >
                           <span>{def.emoji}</span>
                           <span>{def.label}</span>
@@ -1119,21 +1214,21 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
                 )}
               </div>
               {chaosNotice && (
-                <div className="text-[10px] text-amber-200/90 font-medium">{chaosNotice}</div>
+                <div className="text-[10px] text-amber-200 font-medium">{chaosNotice}</div>
               )}
             </div>
           )}
 
           {/* Status Banner */}
           <div
-            className={`rounded-xl px-3 py-2 text-xs font-semibold border ${
+            className={`rounded-none px-3 py-2 text-xs font-bold border-2 ${
               status === 'checkmate_w' || status === 'timeout_b'
-                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                ? 'bg-emerald-950/70 border-emerald-400 text-emerald-300'
                 : status === 'checkmate_b' || status === 'timeout_w'
-                  ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                  ? 'bg-rose-950/70 border-rose-400 text-rose-300'
                   : inCheckColor
-                    ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
-                    : 'bg-[var(--cg-bg)] border-[var(--cg-border)] text-[var(--cg-ink)]'
+                    ? 'bg-rose-950/70 border-rose-400 text-rose-200'
+                    : 'bg-[#140E0B] border-[#4A3222] text-[#F3E5D0]'
             }`}
           >
             {status === 'checkmate_w'
@@ -1152,7 +1247,7 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
           </div>
 
           {vsBot && aiGemmaEnabled && (aiThinking || botReaction) && (
-            <div className="rounded-xl px-3 py-2 text-[11px] bg-violet-500/10 border border-violet-400/30 text-violet-200 flex items-center gap-2">
+            <div className="rounded-none px-3 py-2 text-[11px] bg-violet-950/40 border-2 border-violet-400/60 text-violet-200 flex items-center gap-2">
               {aiThinking ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
@@ -1168,37 +1263,37 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
           )}
 
           {/* Captured Material */}
-          <div className="rounded-xl bg-[var(--cg-bg)] border border-[var(--cg-border)] p-2.5 text-xs space-y-1.5">
+          <div className="rounded-none bg-[#140E0B] border-2 border-[#4A3222] p-2.5 text-xs space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] text-[var(--cg-ink-muted)]">Capturas Brancas</span>
+              <span className="text-[11px] text-[#B79B80]">Capturas Brancas</span>
               {materialDelta > 0 && (
                 <span className="text-[11px] font-bold text-emerald-400">+{materialDelta}</span>
               )}
             </div>
             <div className="flex flex-wrap gap-0.5 min-h-[20px]">
               {capturedByWhite.length === 0 ? (
-                <span className="text-[10px] text-[var(--cg-ink-muted)]">—</span>
+                <span className="text-[10px] text-[#8E755C]">—</span>
               ) : (
                 capturedByWhite.map((p, idx) => (
                   <div key={idx} className="w-5 h-5">
-                    <StauntonPieceSvg piece={{ color: 'b', type: p }} neonTheme={themeId === 'neon'} />
+                    <PixelChessPieceSvg piece={{ color: 'b', type: p }} neonTheme={themeId === 'neon'} />
                   </div>
                 ))
               )}
             </div>
-            <div className="flex items-center justify-between pt-1 border-t border-[var(--cg-border)]">
-              <span className="text-[11px] text-[var(--cg-ink-muted)]">Capturas Pretas</span>
+            <div className="flex items-center justify-between pt-1 border-t-2 border-[#2D1E14]">
+              <span className="text-[11px] text-[#B79B80]">Capturas Pretas</span>
               {materialDelta < 0 && (
                 <span className="text-[11px] font-bold text-rose-400">+{Math.abs(materialDelta)}</span>
               )}
             </div>
             <div className="flex flex-wrap gap-0.5 min-h-[20px]">
               {capturedByBlack.length === 0 ? (
-                <span className="text-[10px] text-[var(--cg-ink-muted)]">—</span>
+                <span className="text-[10px] text-[#8E755C]">—</span>
               ) : (
                 capturedByBlack.map((p, idx) => (
                   <div key={idx} className="w-5 h-5">
-                    <StauntonPieceSvg piece={{ color: 'w', type: p }} neonTheme={themeId === 'neon'} />
+                    <PixelChessPieceSvg piece={{ color: 'w', type: p }} neonTheme={themeId === 'neon'} />
                   </div>
                 ))
               )}
@@ -1206,22 +1301,22 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
           </div>
 
           {/* Algebraic Move History */}
-          <div className="rounded-xl bg-[var(--cg-bg)] border border-[var(--cg-border)] p-2.5">
-            <div className="text-[11px] font-semibold text-[var(--cg-ink-muted)] mb-1.5">
+          <div className="rounded-none bg-[#140E0B] border-2 border-[#4A3222] p-2.5">
+            <div className="text-[11px] font-bold text-[#B79B80] mb-1.5">
               Histórico ({notation.length} lances · Roque suportado)
             </div>
-            <div className="h-28 overflow-y-auto grid grid-cols-2 gap-x-3 gap-y-1 text-xs font-mono text-[var(--cg-ink)] pr-1">
+            <div className="h-28 overflow-y-auto grid grid-cols-2 gap-x-3 gap-y-1 text-xs font-mono text-[#F3E5D0] pr-1">
               {notation.length === 0 ? (
-                <span className="col-span-2 text-[11px] font-sans text-[var(--cg-ink-muted)]">
+                <span className="col-span-2 text-[11px] text-[#8E755C]">
                   Mova uma peça branca para começar.
                 </span>
               ) : (
                 Array.from({ length: Math.ceil(notation.length / 2) }).map((_, i) => (
                   <React.Fragment key={i}>
-                    <div className="text-amber-300/90">
+                    <div className="text-[#FCD34D]">
                       {i + 1}. {notation[i * 2]}
                     </div>
-                    <div className="text-zinc-300">{notation[i * 2 + 1] || ''}</div>
+                    <div className="text-[#D7BE9F]">{notation[i * 2 + 1] || ''}</div>
                   </React.Fragment>
                 ))
               )}
@@ -1234,7 +1329,7 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
               type="button"
               onClick={handleUndo}
               disabled={history.length === 0}
-              className="flex-1 py-2 rounded-xl bg-[var(--cg-bg)] border border-[var(--cg-border)] text-xs font-semibold text-[var(--cg-ink)] hover:border-[var(--cg-accent)] disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-pointer"
+              className="flex-1 py-2 rounded-none bg-[#291C15] border-2 border-[#5D3F2A] text-xs font-bold text-[#F3E5D0] hover:border-[#F59E0B] shadow-[2px_2px_0_0_#0A0604] active:translate-x-[1px] active:translate-y-[1px] disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Undo2 className="w-3.5 h-3.5" />
               Desfazer
@@ -1242,7 +1337,7 @@ export function ChessGamePanel({ wins, onWin }: { wins: number; onWin: () => voi
             <button
               type="button"
               onClick={() => resetChess()}
-              className="flex-1 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              className="flex-1 py-2 rounded-none bg-[#F59E0B] hover:bg-[#FBBF24] border-2 border-[#FEF3C7] text-[#1A1008] text-xs font-black shadow-[2px_2px_0_0_#0A0604] active:translate-x-[1px] active:translate-y-[1px] flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               Nova Partida

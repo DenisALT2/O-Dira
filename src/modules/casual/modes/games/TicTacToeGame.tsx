@@ -5,6 +5,7 @@ import {
   Infinity as InfinityIcon,
   Layers,
   LayoutGrid,
+  LogOut,
   RotateCcw,
   Timer,
 } from 'lucide-react';
@@ -184,7 +185,91 @@ function getLineSvgCoords(line: number[], size: TttGridSize): [number, number, n
   ];
 }
 
-export function TicTacToePanel({ wins, onWin }: { wins: number; onWin: () => void }) {
+// ========================
+// Crisp 16x16 Pixel-Art X & O Marks (Casa de Repouso)
+// ========================
+function PixelMarkX({ className = 'w-12 h-12' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      shapeRendering="crispEdges"
+      className={`${className} pointer-events-none select-none drop-shadow-[2px_2px_0_rgba(10,6,4,0.85)]`}
+      style={{ imageRendering: 'pixelated' }}
+      aria-hidden="true"
+    >
+      {/* Dark outline shadow */}
+      <rect x="2" y="2" width="3" height="3" fill="#0C4A6E" />
+      <rect x="11" y="2" width="3" height="3" fill="#0C4A6E" />
+      <rect x="4" y="4" width="3" height="3" fill="#0C4A6E" />
+      <rect x="9" y="4" width="3" height="3" fill="#0C4A6E" />
+      <rect x="6" y="6" width="4" height="4" fill="#0C4A6E" />
+      <rect x="4" y="9" width="3" height="3" fill="#0C4A6E" />
+      <rect x="9" y="9" width="3" height="3" fill="#0C4A6E" />
+      <rect x="2" y="11" width="3" height="3" fill="#0C4A6E" />
+      <rect x="11" y="11" width="3" height="3" fill="#0C4A6E" />
+      {/* Main sky pixel fill */}
+      <rect x="2" y="2" width="2" height="2" fill="#38BDF8" />
+      <rect x="12" y="2" width="2" height="2" fill="#38BDF8" />
+      <rect x="4" y="4" width="2" height="2" fill="#38BDF8" />
+      <rect x="10" y="4" width="2" height="2" fill="#38BDF8" />
+      <rect x="6" y="6" width="4" height="4" fill="#38BDF8" />
+      <rect x="4" y="10" width="2" height="2" fill="#38BDF8" />
+      <rect x="10" y="10" width="2" height="2" fill="#38BDF8" />
+      <rect x="2" y="12" width="2" height="2" fill="#38BDF8" />
+      <rect x="12" y="12" width="2" height="2" fill="#38BDF8" />
+      {/* Top-left pixel highlights */}
+      <rect x="2" y="2" width="1" height="1" fill="#BAE6FD" />
+      <rect x="4" y="4" width="1" height="1" fill="#BAE6FD" />
+      <rect x="7" y="6" width="2" height="1" fill="#BAE6FD" />
+      <rect x="12" y="2" width="1" height="1" fill="#BAE6FD" />
+    </svg>
+  );
+}
+
+function PixelMarkO({ className = 'w-12 h-12' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      shapeRendering="crispEdges"
+      className={`${className} pointer-events-none select-none drop-shadow-[2px_2px_0_rgba(10,6,4,0.85)]`}
+      style={{ imageRendering: 'pixelated' }}
+      aria-hidden="true"
+    >
+      {/* Dark outline shadow */}
+      <rect x="5" y="2" width="6" height="3" fill="#881337" />
+      <rect x="3" y="3" width="3" height="3" fill="#881337" />
+      <rect x="10" y="3" width="3" height="3" fill="#881337" />
+      <rect x="2" y="5" width="3" height="6" fill="#881337" />
+      <rect x="11" y="5" width="3" height="6" fill="#881337" />
+      <rect x="3" y="10" width="3" height="3" fill="#881337" />
+      <rect x="10" y="10" width="3" height="3" fill="#881337" />
+      <rect x="5" y="11" width="6" height="3" fill="#881337" />
+      {/* Main coral pixel ring */}
+      <rect x="5" y="2" width="6" height="2" fill="#FB7185" />
+      <rect x="3" y="4" width="2" height="2" fill="#FB7185" />
+      <rect x="11" y="4" width="2" height="2" fill="#FB7185" />
+      <rect x="2" y="5" width="2" height="6" fill="#FB7185" />
+      <rect x="12" y="5" width="2" height="6" fill="#FB7185" />
+      <rect x="3" y="10" width="2" height="2" fill="#FB7185" />
+      <rect x="11" y="10" width="2" height="2" fill="#FB7185" />
+      <rect x="5" y="12" width="6" height="2" fill="#FB7185" />
+      {/* Pixel highlights */}
+      <rect x="5" y="2" width="4" height="1" fill="#FECDD3" />
+      <rect x="3" y="4" width="1" height="1" fill="#FECDD3" />
+      <rect x="2" y="6" width="1" height="3" fill="#FECDD3" />
+    </svg>
+  );
+}
+
+export function TicTacToePanel({
+  wins,
+  onWin,
+  onExit,
+}: {
+  wins: number;
+  onWin: () => void;
+  onExit?: () => void;
+}) {
   const [variant, setVariant] = useState<TttVariant>('classic');
   const [gridSize, setGridSize] = useState<TttGridSize>(3);
   const [winLen, setWinLen] = useState<TttWinLength>(3);
@@ -492,39 +577,63 @@ export function TicTacToePanel({ wins, onWin }: { wins: number; onWin: () => voi
     variant === 'classic' && result.line ? getLineSvgCoords(result.line, gridSize) : null;
 
   return (
-    <div className="w-full h-full flex items-center justify-center p-4 overflow-y-auto">
+    <div
+      className="w-full h-full flex items-center justify-center p-4 overflow-y-auto font-mono"
+      style={{ imageRendering: 'pixelated' }}
+    >
       <style>{`
-        @keyframes ttt-draw-x {
-          from { stroke-dashoffset: 110; }
-          to { stroke-dashoffset: 0; }
-        }
-        @keyframes ttt-draw-o {
-          from { stroke-dashoffset: 140; }
-          to { stroke-dashoffset: 0; }
+        @keyframes ttt-pixel-pop {
+          0% { transform: scale(0.65); opacity: 0.6; }
+          65% { transform: scale(1.08); opacity: 1; }
+          100% { transform: scale(1); opacity: 1; }
         }
         @keyframes ttt-strike-draw {
           from { stroke-dashoffset: 440; }
           to { stroke-dashoffset: 0; }
         }
+        @media (prefers-reduced-motion: reduce) {
+          .ttt-anim-reduce { animation: none !important; transition: none !important; }
+        }
       `}</style>
 
-      <div className="w-full max-w-md rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] p-4 shadow-xl">
-        <div className="flex items-center justify-between gap-2 mb-2.5">
+      <div className="relative w-full max-w-md rounded-none bg-[#1E1510] border-2 border-[#6B4830] shadow-[6px_6px_0_0_#0A0604] p-4 text-[#F3E5D0]">
+        {/* Pixel corner rivets */}
+        <span className="pointer-events-none absolute top-1 left-1 w-1.5 h-1.5 bg-[#D4A373]/70" />
+        <span className="pointer-events-none absolute top-1 right-1 w-1.5 h-1.5 bg-[#D4A373]/70" />
+        <span className="pointer-events-none absolute bottom-1 left-1 w-1.5 h-1.5 bg-[#D4A373]/70" />
+        <span className="pointer-events-none absolute bottom-1 right-1 w-1.5 h-1.5 bg-[#D4A373]/70" />
+
+        <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b-2 border-[#3C281B]">
           <div>
-            <h3 className="text-base font-bold text-[var(--cg-ink)]">Asilo</h3>
-            <p className="text-[11px] text-[var(--cg-ink-muted)]">
+            <h3 className="text-base font-bold uppercase tracking-wider text-[#FBE7C6]">
+              Mesa do Asilo
+            </h3>
+            <p className="text-[11px] text-[#B79B80]">
               {variant === 'ultimate'
-                ? 'Ultimate 9×9: jogue no sub-tabuleiro indicado pela última jogada'
+                ? 'Ultimate 9×9: jogue no sub-tabuleiro indicado'
                 : variant === 'gobblet'
-                  ? 'Engole-Peça: peças maiores (P < M < G) cobrem peças menores'
+                  ? 'Engole-Peça: P < M < G cobrem peças menores'
                   : boltMode
                     ? `Modo Infinito: máx. ${maxBoltMarks} peças por jogador`
-                    : `Tabuleiro ${gridSize}×${gridSize} · ${effectiveWinLen} em linha`}
+                    : `Casa de Repouso · ${gridSize}×${gridSize} · ${effectiveWinLen} em linha`}
             </p>
           </div>
-          <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 text-xs font-bold shrink-0">
-            {wins} vitórias · {streak}🔥
-          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="px-2.5 py-1 rounded-none bg-[#342318] border border-[#7A5033] text-[#FCD34D] text-xs font-bold">
+              {wins} vit. · {streak}🔥
+            </span>
+            {onExit && (
+              <button
+                type="button"
+                onClick={onExit}
+                title="Voltar"
+                className="px-2 py-1 rounded-none bg-[#291C15] border-2 border-[#5D3F2A] text-[#D7BE9F] hover:text-white hover:border-rose-400 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <LogOut className="w-3 h-3" />
+                Sair
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Variant & Grid Controls */}
@@ -538,10 +647,10 @@ export function TicTacToePanel({ wins, onWin }: { wins: number; onWin: () => voi
                 setWinLen(3);
                 resetRound(3);
               }}
-              className={`px-2 py-1 rounded-lg text-xs font-semibold border flex items-center gap-1 cursor-pointer ${
+              className={`px-2 py-1 rounded-none text-xs font-bold border-2 flex items-center gap-1 cursor-pointer ${
                 variant === 'classic' && gridSize === 3
-                  ? 'bg-emerald-500 text-zinc-950 border-emerald-300'
-                  : 'bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] border-[var(--cg-border)]'
+                  ? 'bg-[#4ADE80] text-[#0B1E13] border-[#BBF7D0] shadow-[2px_2px_0_0_#0A0604]'
+                  : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
               }`}
             >
               <Grid3X3 className="w-3.5 h-3.5" />
@@ -557,10 +666,10 @@ export function TicTacToePanel({ wins, onWin }: { wins: number; onWin: () => voi
                 setGridSize(4);
                 resetRound(4);
               }}
-              className={`px-2 py-1 rounded-lg text-xs font-semibold border flex items-center gap-1 cursor-pointer ${
+              className={`px-2 py-1 rounded-none text-xs font-bold border-2 flex items-center gap-1 cursor-pointer ${
                 variant === 'classic' && gridSize === 4
-                  ? 'bg-emerald-500 text-zinc-950 border-emerald-300'
-                  : 'bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] border-[var(--cg-border)]'
+                  ? 'bg-[#4ADE80] text-[#0B1E13] border-[#BBF7D0] shadow-[2px_2px_0_0_#0A0604]'
+                  : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
               }`}
             >
               <Grid2X2 className="w-3.5 h-3.5" />
@@ -575,10 +684,10 @@ export function TicTacToePanel({ wins, onWin }: { wins: number; onWin: () => voi
                 setVariant('ultimate');
                 resetRound(3);
               }}
-              className={`px-2 py-1 rounded-lg text-xs font-semibold border flex items-center gap-1 cursor-pointer ${
+              className={`px-2 py-1 rounded-none text-xs font-bold border-2 flex items-center gap-1 cursor-pointer ${
                 variant === 'ultimate'
-                  ? 'bg-fuchsia-500 text-white border-fuchsia-300'
-                  : 'bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] border-[var(--cg-border)]'
+                  ? 'bg-fuchsia-500 text-white border-fuchsia-300 shadow-[2px_2px_0_0_#0A0604]'
+                  : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" />
@@ -593,10 +702,10 @@ export function TicTacToePanel({ wins, onWin }: { wins: number; onWin: () => voi
                 setVariant('gobblet');
                 resetRound(3);
               }}
-              className={`px-2 py-1 rounded-lg text-xs font-semibold border flex items-center gap-1 cursor-pointer ${
+              className={`px-2 py-1 rounded-none text-xs font-bold border-2 flex items-center gap-1 cursor-pointer ${
                 variant === 'gobblet'
-                  ? 'bg-amber-500 text-zinc-950 border-amber-300'
-                  : 'bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] border-[var(--cg-border)]'
+                  ? 'bg-[#F59E0B] text-[#1A1008] border-[#FDE68A] shadow-[2px_2px_0_0_#0A0604]'
+                  : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
@@ -614,10 +723,10 @@ export function TicTacToePanel({ wins, onWin }: { wins: number; onWin: () => voi
                     setWinLen(len);
                     resetRound(4);
                   }}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                  className={`px-2 py-1 rounded-none text-[11px] font-bold border-2 cursor-pointer ${
                     winLen === len
-                      ? 'bg-amber-500 text-zinc-950 border-amber-300'
-                      : 'bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] border-[var(--cg-border)]'
+                      ? 'bg-[#F59E0B] text-[#1A1008] border-[#FDE68A] shadow-[2px_2px_0_0_#0A0604]'
+                      : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
                   }`}
                 >
                   {len} em linha
@@ -635,7 +744,7 @@ export function TicTacToePanel({ wins, onWin }: { wins: number; onWin: () => voi
               setVsBot((v) => !v);
               resetRound();
             }}
-            className="px-2.5 py-1 rounded-lg text-xs font-medium bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] cursor-pointer"
+            className="px-2.5 py-1 rounded-none text-xs font-bold bg-[#291C15] border-2 border-[#5D3F2A] text-[#F3E5D0] hover:border-[#F59E0B] shadow-[2px_2px_0_0_#0A0604] cursor-pointer"
           >
             {vsBot ? 'vs IA' : '2P Local'}
           </button>
@@ -648,10 +757,10 @@ export function TicTacToePanel({ wins, onWin }: { wins: number; onWin: () => voi
                   setBoltMode((b) => !b);
                   resetRound();
                 }}
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold border flex items-center gap-1 cursor-pointer ${
+                className={`px-2.5 py-1 rounded-none text-xs font-bold border-2 flex items-center gap-1 cursor-pointer ${
                   boltMode
-                    ? 'bg-violet-600 text-white border-violet-400'
-                    : 'bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] border-[var(--cg-border)]'
+                    ? 'bg-violet-600 text-white border-violet-300 shadow-[2px_2px_0_0_#0A0604]'
+                    : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
                 }`}
               >
                 <InfinityIcon className="w-3.5 h-3.5" />
@@ -669,10 +778,10 @@ export function TicTacToePanel({ wins, onWin }: { wins: number; onWin: () => voi
                   setDifficulty(d);
                   resetRound();
                 }}
-                className={`px-2 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                className={`px-2 py-1 rounded-none text-[11px] font-bold border-2 cursor-pointer ${
                   difficulty === d
-                    ? 'bg-sky-500 text-zinc-950 border-sky-300'
-                    : 'bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] border-[var(--cg-border)]'
+                    ? 'bg-[#38BDF8] text-[#090D14] border-[#BAE6FD] shadow-[2px_2px_0_0_#0A0604]'
+                    : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
                 }`}
               >
                 {d === 'facil' ? 'Fácil' : d === 'medio' ? 'Médio' : 'Imbatível'}
@@ -680,25 +789,25 @@ export function TicTacToePanel({ wins, onWin }: { wins: number; onWin: () => voi
             ))}
         </div>
 
-        {/* Scoreboard */}
+        {/* Pixel Scoreboard */}
         <div className="grid grid-cols-3 gap-2 mb-3 text-center">
-          <div className="rounded-xl bg-sky-500/10 border border-sky-500/25 py-1.5">
-            <div className="text-[10px] text-sky-300 font-semibold">Você (X)</div>
-            <div className="text-base font-black text-white">{scores.X}</div>
+          <div className="rounded-none bg-[#102230] border-2 border-[#38BDF8]/70 py-1.5 shadow-[2px_2px_0_0_#0A0604]">
+            <div className="text-[10px] text-[#7DD3FC] font-bold uppercase">Você (X)</div>
+            <div className="text-base font-black text-white tabular-nums">{scores.X}</div>
           </div>
-          <div className="rounded-xl bg-zinc-800/70 border border-white/10 py-1.5">
-            <div className="text-[10px] text-zinc-400 font-semibold">Empates</div>
-            <div className="text-base font-black text-zinc-200">{scores.draws}</div>
+          <div className="rounded-none bg-[#231913] border-2 border-[#5D3F2A] py-1.5 shadow-[2px_2px_0_0_#0A0604]">
+            <div className="text-[10px] text-[#B79B80] font-bold uppercase">Empates</div>
+            <div className="text-base font-black text-[#E8D5BD] tabular-nums">{scores.draws}</div>
           </div>
-          <div className="rounded-xl bg-rose-500/10 border border-rose-500/25 py-1.5">
-            <div className="text-[10px] text-rose-300 font-semibold">{vsBot ? 'IA (O)' : 'P2 (O)'}</div>
-            <div className="text-base font-black text-white">{scores.O}</div>
+          <div className="rounded-none bg-[#2E131B] border-2 border-[#FB7185]/70 py-1.5 shadow-[2px_2px_0_0_#0A0604]">
+            <div className="text-[10px] text-[#FDA4AF] font-bold uppercase">{vsBot ? 'IA (O)' : 'P2 (O)'}</div>
+            <div className="text-base font-black text-white tabular-nums">{scores.O}</div>
           </div>
         </div>
 
         {/* Explicit Infinite Mode Vanishing Warning */}
         {variant === 'classic' && boltMode && fadingIdx !== null && !result.winner && (
-          <div className="mb-3 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/50 text-amber-200 text-[11px] font-semibold flex items-center justify-center gap-1.5">
+          <div className="mb-3 px-3 py-1.5 rounded-none bg-[#33220D] border-2 border-amber-400 text-amber-200 text-[11px] font-bold flex items-center justify-center gap-1.5">
             <Timer className="w-3.5 h-3.5 text-amber-300 animate-pulse" />
             <span>
               A peça <strong>{turn}</strong> destacada vai sumir na próxima jogada!
@@ -721,10 +830,10 @@ export function TicTacToePanel({ wins, onWin }: { wins: number; onWin: () => voi
                     type="button"
                     disabled={count <= 0 || (vsBot && turn === 'O')}
                     onClick={() => setSelectedSize(size)}
-                    className={`px-3 py-1.5 rounded-xl border text-xs font-black transition cursor-pointer disabled:opacity-35 ${
+                    className={`px-3 py-1.5 rounded-none border-2 text-xs font-black transition cursor-pointer disabled:opacity-35 ${
                       selectedSize === size
-                        ? 'bg-sky-500 text-zinc-950 border-sky-300 scale-105'
-                        : 'bg-[var(--cg-bg)] text-[var(--cg-ink)] border-[var(--cg-border)]'
+                        ? 'bg-[#38BDF8] text-[#090D14] border-[#BAE6FD] shadow-[2px_2px_0_0_#0A0604]'
+                        : 'bg-[#140E0B] text-[#F3E5D0] border-[#4A3222]'
                     }`}
                   >
                     {GOBBLET_LABELS[size]} <span className="opacity-75 font-mono">×{count}</span>
@@ -737,7 +846,7 @@ export function TicTacToePanel({ wins, onWin }: { wins: number; onWin: () => voi
 
         {/* ULTIMATE 9x9 BOARD */}
         {variant === 'ultimate' && (
-          <div className="mx-auto w-full max-w-[312px] aspect-square grid grid-cols-3 gap-2">
+          <div className="mx-auto w-full max-w-[316px] aspect-square p-2 bg-[#2B1B12] border-2 border-[#7A5033] shadow-[4px_4px_0_0_#0A0604] grid grid-cols-3 gap-2">
             {ultBoards.map((sub, subIdx) => {
               const macroState = ultMacro[subIdx];
               const isAllowed =
@@ -747,21 +856,25 @@ export function TicTacToePanel({ wins, onWin }: { wins: number; onWin: () => voi
               return (
                 <div
                   key={subIdx}
-                  className={`relative rounded-xl p-1 border-2 grid grid-cols-3 gap-0.5 transition-all ${
+                  className={`relative rounded-none p-1 border-2 grid grid-cols-3 gap-0.5 transition-all ${
                     macroState === 'X'
-                      ? 'bg-sky-500/20 border-sky-400'
+                      ? 'bg-[#10283A] border-[#38BDF8]'
                       : macroState === 'O'
-                        ? 'bg-rose-500/20 border-rose-400'
+                        ? 'bg-[#3A1420] border-[#FB7185]'
                         : isAllowed
-                          ? 'bg-fuchsia-500/10 border-fuchsia-400 shadow-[0_0_12px_rgba(232,121,249,0.28)]'
-                          : 'bg-[var(--cg-bg)] border-[var(--cg-border)] opacity-60'
+                          ? 'bg-[#2C1A35] border-fuchsia-400 shadow-[2px_2px_0_0_#0A0604]'
+                          : 'bg-[#17100C] border-[#4A3222] opacity-60'
                   }`}
                 >
                   {macroState ? (
-                    <div className="col-span-3 row-span-3 flex items-center justify-center text-3xl font-black">
-                      <span className={macroState === 'X' ? 'text-sky-300' : macroState === 'O' ? 'text-rose-300' : 'text-zinc-500'}>
-                        {macroState === 'empate' ? '—' : macroState}
-                      </span>
+                    <div className="col-span-3 row-span-3 flex items-center justify-center">
+                      {macroState === 'X' ? (
+                        <PixelMarkX className="w-11 h-11" />
+                      ) : macroState === 'O' ? (
+                        <PixelMarkO className="w-11 h-11" />
+                      ) : (
+                        <span className="text-2xl font-black text-[#8E755C]">—</span>
+                      )}
                     </div>
                   ) : (
                     sub.map((cell, cellIdx) => (
@@ -770,11 +883,10 @@ export function TicTacToePanel({ wins, onWin }: { wins: number; onWin: () => voi
                         type="button"
                         disabled={!isAllowed || cell !== null || (vsBot && turn === 'O')}
                         onClick={() => applyUltimateMove(subIdx, cellIdx, turn)}
-                        className="rounded bg-black/30 hover:bg-white/10 flex items-center justify-center text-xs font-black cursor-pointer disabled:cursor-default"
+                        className="rounded-none bg-[#221711] hover:bg-[#332218] border border-[#3E2A1E] flex items-center justify-center cursor-pointer disabled:cursor-default"
                       >
-                        <span className={cell === 'X' ? 'text-sky-400' : 'text-rose-400'}>
-                          {cell ?? ''}
-                        </span>
+                        {cell === 'X' && <PixelMarkX className="w-4 h-4" />}
+                        {cell === 'O' && <PixelMarkO className="w-4 h-4" />}
                       </button>
                     ))
                   )}
@@ -786,7 +898,7 @@ export function TicTacToePanel({ wins, onWin }: { wins: number; onWin: () => voi
 
         {/* ENGOLE-PEÇA (GOBBLET) 3x3 BOARD */}
         {variant === 'gobblet' && (
-          <div className="mx-auto w-full max-w-[300px] aspect-square grid grid-cols-3 gap-2.5">
+          <div className="mx-auto w-full max-w-[308px] aspect-square p-2.5 bg-[#2B1B12] border-2 border-[#7A5033] shadow-[4px_4px_0_0_#0A0604] grid grid-cols-3 gap-2">
             {gobbletBoard.map((piece, idx) => {
               const isWinCell = gobbletResult.line?.includes(idx);
               const activeReserve = turn === 'X' ? reserveX : reserveO;
@@ -797,9 +909,9 @@ export function TicTacToePanel({ wins, onWin }: { wins: number; onWin: () => voi
                 (!piece || piece.size < selectedSize);
               const sizeClass =
                 piece?.size === 3
-                  ? 'w-16 h-16 text-2xl'
+                  ? 'w-16 h-16 text-xl'
                   : piece?.size === 2
-                    ? 'w-12 h-12 text-lg'
+                    ? 'w-12 h-12 text-base'
                     : 'w-8 h-8 text-xs';
               return (
                 <button
@@ -807,21 +919,22 @@ export function TicTacToePanel({ wins, onWin }: { wins: number; onWin: () => voi
                   type="button"
                   disabled={!canPlace}
                   onClick={() => applyGobbletMove(idx, turn, selectedSize)}
-                  className={`relative rounded-2xl border-2 flex items-center justify-center transition-all cursor-pointer disabled:cursor-default ${
+                  className={`relative rounded-none border-2 flex items-center justify-center transition-all cursor-pointer disabled:cursor-default ${
                     isWinCell
-                      ? 'bg-emerald-500/20 border-emerald-400 scale-[1.03]'
+                      ? 'bg-emerald-950/80 border-emerald-400 shadow-[inset_0_0_0_2px_rgba(52,211,153,0.4)]'
                       : canPlace
-                        ? 'bg-[var(--cg-bg)] border-[var(--cg-border)] hover:border-amber-400/70'
-                        : 'bg-[var(--cg-bg)] border-[var(--cg-border)] opacity-75'
+                        ? 'bg-[#231710] border-[#5D3F2A] hover:border-[#FBBF24] shadow-[inset_2px_2px_0_rgba(255,215,175,0.08)]'
+                        : 'bg-[#19110C] border-[#442D1E] opacity-80'
                   }`}
                 >
                   {piece && (
                     <div
-                      className={`${sizeClass} rounded-full border-2 flex items-center justify-center font-black shadow-lg ${
+                      className={`ttt-anim-reduce ${sizeClass} rounded-none border-2 flex items-center justify-center font-black shadow-[3px_3px_0_0_#0A0604] ${
                         piece.owner === 'X'
-                          ? 'bg-sky-500/25 border-sky-400 text-sky-200'
-                          : 'bg-rose-500/25 border-rose-400 text-rose-200'
+                          ? 'bg-[#123146] border-[#38BDF8] text-[#BAE6FD]'
+                          : 'bg-[#421523] border-[#FB7185] text-[#FECDD3]'
                       }`}
+                      style={{ animation: 'ttt-pixel-pop 180ms steps(4)' }}
                     >
                       {piece.owner}
                       <sub className="text-[9px] ml-0.5">{GOBBLET_LABELS[piece.size]}</sub>
@@ -835,114 +948,85 @@ export function TicTacToePanel({ wins, onWin }: { wins: number; onWin: () => voi
 
         {/* CLASSIC 3x3 or 4x4 BOARD */}
         {variant === 'classic' && (
-          <div
-            className={`relative mx-auto w-full max-w-[300px] aspect-square grid ${
-              gridSize === 4 ? 'grid-cols-4 gap-2' : 'grid-cols-3 gap-2.5'
-            }`}
-          >
-            {board.map((cell, idx) => {
-              const isWinCell = result.line?.includes(idx);
-              const isFading = fadingIdx === idx;
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  disabled={cell !== null || Boolean(result.winner) || (vsBot && turn === 'O')}
-                  onClick={() => applyMove(idx, turn)}
-                  className={`relative rounded-2xl border-2 flex items-center justify-center transition-all cursor-pointer ${
-                    isWinCell
-                      ? 'bg-emerald-500/20 border-emerald-400 scale-[1.03] shadow-[0_0_16px_rgba(52,211,153,0.35)]'
-                      : isFading
-                        ? 'bg-amber-500/10 border-dashed border-amber-400 shadow-[0_0_14px_rgba(251,191,36,0.28)]'
-                        : 'bg-[var(--cg-bg)] border-[var(--cg-border)] hover:border-sky-400/60'
-                  }`}
+          <div className="mx-auto w-full max-w-[308px] aspect-square p-2.5 bg-[#2B1B12] border-2 border-[#7A5033] shadow-[4px_4px_0_0_#0A0604]">
+            <div
+              className={`relative w-full h-full grid ${
+                gridSize === 4 ? 'grid-cols-4 gap-2' : 'grid-cols-3 gap-2'
+              }`}
+            >
+              {board.map((cell, idx) => {
+                const isWinCell = result.line?.includes(idx);
+                const isFading = fadingIdx === idx;
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    disabled={cell !== null || Boolean(result.winner) || (vsBot && turn === 'O')}
+                    onClick={() => applyMove(idx, turn)}
+                    className={`relative rounded-none border-2 flex items-center justify-center transition-colors cursor-pointer ${
+                      isWinCell
+                        ? 'bg-emerald-950/85 border-emerald-400 shadow-[inset_0_0_0_2px_rgba(52,211,153,0.45)]'
+                        : isFading
+                          ? 'bg-[#36240E] border-dashed border-amber-400'
+                          : 'bg-[#231710] border-[#5D3F2A] hover:border-[#D99B52] shadow-[inset_2px_2px_0_rgba(255,215,175,0.08),inset_-2px_-2px_0_rgba(10,6,4,0.45)]'
+                    }`}
+                  >
+                    {cell === 'X' && (
+                      <div
+                        className={`ttt-anim-reduce flex items-center justify-center ${
+                          isFading ? 'opacity-50 animate-pulse' : ''
+                        }`}
+                        style={{ animation: 'ttt-pixel-pop 180ms steps(4)' }}
+                      >
+                        <PixelMarkX className={gridSize === 4 ? 'w-9 h-9' : 'w-12 h-12'} />
+                      </div>
+                    )}
+                    {cell === 'O' && (
+                      <div
+                        className={`ttt-anim-reduce flex items-center justify-center ${
+                          isFading ? 'opacity-50 animate-pulse' : ''
+                        }`}
+                        style={{ animation: 'ttt-pixel-pop 180ms steps(4)' }}
+                      >
+                        <PixelMarkO className={gridSize === 4 ? 'w-9 h-9' : 'w-12 h-12'} />
+                      </div>
+                    )}
+
+                    {isFading && (
+                      <span className="absolute -top-2 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-none bg-amber-400 border border-[#1A1008] text-zinc-950 text-[8px] font-black uppercase tracking-wider shadow-[1px_1px_0_0_#0A0604] whitespace-nowrap">
+                        SUMIRÁ
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+
+              {strikeCoords && (
+                <svg
+                  viewBox="0 0 300 300"
+                  shapeRendering="crispEdges"
+                  className="pointer-events-none absolute inset-0 w-full h-full z-10"
+                  style={{ filter: 'drop-shadow(2px 2px 0px #0A0604)' }}
                 >
-                  {cell === 'X' && (
-                    <svg
-                      viewBox="0 0 64 64"
-                      className={`${gridSize === 4 ? 'w-10 h-10' : 'w-14 h-14'} ${
-                        isFading ? 'opacity-50 animate-pulse' : ''
-                      }`}
-                      style={{
-                        filter: 'drop-shadow(0 0 7px rgba(56, 189, 248, 0.85))',
-                      }}
-                    >
-                      <path
-                        d="M14 14 L50 50"
-                        stroke="#38BDF8"
-                        strokeWidth="7.5"
-                        strokeLinecap="round"
-                        strokeDasharray="110"
-                        style={{ animation: 'ttt-draw-x 240ms ease-out forwards' }}
-                      />
-                      <path
-                        d="M50 14 L14 50"
-                        stroke="#7DD3FC"
-                        strokeWidth="7.5"
-                        strokeLinecap="round"
-                        strokeDasharray="110"
-                        style={{ animation: 'ttt-draw-x 280ms 70ms ease-out both' }}
-                      />
-                    </svg>
-                  )}
-                  {cell === 'O' && (
-                    <svg
-                      viewBox="0 0 64 64"
-                      className={`${gridSize === 4 ? 'w-10 h-10' : 'w-14 h-14'} ${
-                        isFading ? 'opacity-50 animate-pulse' : ''
-                      }`}
-                      style={{
-                        filter: 'drop-shadow(0 0 7px rgba(244, 63, 94, 0.85))',
-                      }}
-                    >
-                      <circle
-                        cx="32"
-                        cy="32"
-                        r="20"
-                        fill="none"
-                        stroke="#FB7185"
-                        strokeWidth="7.5"
-                        strokeLinecap="round"
-                        strokeDasharray="140"
-                        style={{ animation: 'ttt-draw-o 300ms ease-out forwards' }}
-                      />
-                    </svg>
-                  )}
-
-                  {isFading && (
-                    <span className="absolute -top-2 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-amber-400 text-zinc-950 text-[8px] font-black uppercase tracking-wider shadow whitespace-nowrap">
-                      SUMIRÁ
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-
-            {strikeCoords && (
-              <svg
-                viewBox="0 0 300 300"
-                className="pointer-events-none absolute inset-0 w-full h-full z-10"
-                style={{ filter: 'drop-shadow(0 0 8px rgba(253, 224, 71, 0.9))' }}
-              >
-                <line
-                  x1={strikeCoords[0]}
-                  y1={strikeCoords[1]}
-                  x2={strikeCoords[2]}
-                  y2={strikeCoords[3]}
-                  stroke="#FDE047"
-                  strokeWidth="7"
-                  strokeLinecap="round"
-                  strokeDasharray="440"
-                  style={{ animation: 'ttt-strike-draw 340ms ease-out forwards' }}
-                />
-              </svg>
-            )}
+                  <line
+                    x1={strikeCoords[0]}
+                    y1={strikeCoords[1]}
+                    x2={strikeCoords[2]}
+                    y2={strikeCoords[3]}
+                    stroke="#FDE047"
+                    strokeWidth="8"
+                    strokeDasharray="440"
+                    style={{ animation: 'ttt-strike-draw 260ms steps(8) forwards' }}
+                  />
+                </svg>
+              )}
+            </div>
           </div>
         )}
 
         {/* Footer Status & Reset */}
-        <div className="mt-4 flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-[var(--cg-ink)]">
+        <div className="mt-4 pt-3 border-t-2 border-[#3C281B] flex items-center justify-between gap-2">
+          <span className="text-xs font-bold text-[#FBE7C6]">
             {result.winner === 'X'
               ? 'Vitória do X!'
               : result.winner === 'O'
@@ -956,7 +1040,7 @@ export function TicTacToePanel({ wins, onWin }: { wins: number; onWin: () => voi
           <button
             type="button"
             onClick={() => resetRound()}
-            className="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-zinc-950 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            className="px-3.5 py-2 rounded-none bg-[#F59E0B] hover:bg-[#FBBF24] border-2 border-[#FEF3C7] text-[#1A1008] text-xs font-black shadow-[2px_2px_0_0_#0A0604] active:translate-x-[1px] active:translate-y-[1px] flex items-center gap-1.5 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             Jogar Novamente

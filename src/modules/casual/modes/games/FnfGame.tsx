@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Edit3,
   Music,
   Play,
@@ -11,12 +12,26 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import type { QuimeAvatarConfig } from '../../../../core/types/vault';
+import { DEFAULT_QUIME_AVATAR, QuimeAvatarSvg } from '../../quime/QuimeAvatarSvg';
 import { AccessibleTooltip } from '../../../../shared/ui';
+
+export interface FnfWorldOpponent {
+  id: string;
+  name: string;
+  title: string;
+  difficulty: 'easy' | 'normal' | 'hard';
+  avatar: QuimeAvatarConfig;
+  accentColor: string;
+}
 
 export interface FnfGamePanelProps {
   bestScore: number;
   onSaveBest: (score: number) => void;
   onNotify?: (msg: string) => void;
+  playerAvatar?: QuimeAvatarConfig;
+  worldOpponent?: FnfWorldOpponent;
+  onExit?: () => void;
 }
 
 type Lane = 0 | 1 | 2 | 3; // 0: Left, 1: Down, 2: Up, 3: Right
@@ -186,104 +201,152 @@ function saveCustomCharts(charts: FnfTrack[]): void {
   }
 }
 
+function buildDefaultOpponentAvatar(name: string, accentColor: string): QuimeAvatarConfig {
+  return {
+    trainerName: name,
+    skinTone: '#E2E8F0',
+    hairStyle: 'spiky',
+    hairColor: '#0F172A',
+    shirtColor: accentColor,
+    pantsColor: '#1E293B',
+    accentColor,
+  };
+}
+
+function hashSeed(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h) || 515;
+}
+
+function buildWorldOpponentTrack(opponent: FnfWorldOpponent): FnfTrack {
+  const diffMap: Record<FnfWorldOpponent['difficulty'], {
+    label: Difficulty;
+    bpm: number;
+    bars: number;
+    duration: number;
+    density: number;
+    danger: number;
+    hold: number;
+  }> = {
+    easy: { label: 'Fácil', bpm: 114, bars: 18, duration: 38, density: 0.38, danger: 0.0, hold: 0.14 },
+    normal: { label: 'Normal', bpm: 132, bars: 24, duration: 42, density: 0.5, danger: 0.06, hold: 0.16 },
+    hard: { label: 'Difícil', bpm: 154, bars: 30, duration: 46, density: 0.65, danger: 0.12, hold: 0.18 },
+  };
+  const cfg = diffMap[opponent.difficulty];
+  const seed = hashSeed(opponent.id);
+  return {
+    id: `world_${opponent.id}`,
+    name: `${opponent.title || opponent.name} · Duelo`,
+    difficulty: cfg.label,
+    bpm: cfg.bpm,
+    duration: cfg.duration,
+    opponentName: opponent.name,
+    opponentColor: opponent.accentColor,
+    scale: [293.66, 329.63, 392.0, 440.0, 523.25, 587.33],
+    bass: [146.83, 130.81, 110.0, 123.47],
+    notes: generateProceduralChart(seed, cfg.bpm, cfg.bars, cfg.density, cfg.danger, cfg.hold),
+  };
+}
+
 function CharacterAvatar({
   name,
+  subtitle,
+  avatar,
   color,
   pose,
   bop,
   side,
 }: {
   name: string;
+  subtitle?: string;
+  avatar: QuimeAvatarConfig;
   color: string;
   pose: Pose;
   bop: number;
   side: 'left' | 'right';
 }) {
-  const offsetX = pose === 'left' ? -10 : pose === 'right' ? 10 : 0;
-  const offsetY = pose === 'up' ? -10 : pose === 'down' ? 10 : 0;
-  const scaleY = 1 - bop * 0.06;
-  const scaleX = 1 + bop * 0.04;
+  const offsetX = pose === 'left' ? -8 : pose === 'right' ? 8 : 0;
+  const offsetY = pose === 'up' ? -8 : pose === 'down' ? 6 : 0;
+  const scaleY = 1 - bop * 0.07;
+  const scaleX = 1 + bop * 0.05;
   const isMiss = pose === 'miss';
 
   return (
-    <div className="flex flex-col items-center gap-1 select-none">
+    <div className="flex flex-col items-center gap-1.5 select-none" style={{ imageRendering: 'pixelated' }}>
       <div
-        className="relative w-20 h-24 flex items-center justify-center transition-transform duration-75"
+        className="relative w-24 h-24 flex items-center justify-center border-2 bg-[#0B0F1A] shadow-[3px_3px_0_#04060B]"
         style={{
+          borderColor: isMiss ? '#EF4444' : color,
           transform: `translate(${offsetX}px, ${offsetY}px) scale(${scaleX}, ${scaleY})`,
+          transition: 'transform 60ms steps(2, end)',
         }}
       >
-        <svg viewBox="0 0 80 96" className="w-full h-full drop-shadow-md">
-          {/* Body */}
-          <rect
-            x="22"
-            y="46"
-            width="36"
-            height="36"
-            rx="10"
-            fill={isMiss ? '#64748B' : color}
-            opacity={0.92}
-          />
-          {/* Head */}
-          <circle
-            cx="40"
-            cy="28"
-            r="18"
-            fill={side === 'right' ? '#FDE68A' : '#E2E8F0'}
-            stroke={isMiss ? '#EF4444' : color}
-            strokeWidth="3"
-          />
-          {/* Eyes */}
-          {isMiss ? (
-            <>
-              <path d="M31 24 L37 30 M37 24 L31 30" stroke="#EF4444" strokeWidth="2.2" />
-              <path d="M43 24 L49 30 M49 24 L43 30" stroke="#EF4444" strokeWidth="2.2" />
-            </>
-          ) : (
-            <>
-              <circle cx="34" cy="26" r="2.6" fill="#0F172A" />
-              <circle cx="46" cy="26" r="2.6" fill="#0F172A" />
-            </>
-          )}
-          {/* Mouth */}
-          {pose !== 'idle' && !isMiss ? (
-            <ellipse cx="40" cy="35" rx="5" ry="4" fill="#0F172A" />
-          ) : (
-            <path
-              d={isMiss ? 'M34 37 Q40 32 46 37' : 'M34 34 Q40 39 46 34'}
-              stroke="#0F172A"
-              strokeWidth="2.2"
-              fill="none"
-            />
-          )}
-          {/* Mic */}
-          <line
-            x1={side === 'left' ? 58 : 22}
-            y1="58"
-            x2={side === 'left' ? 68 : 12}
-            y2="46"
-            stroke="#94A3B8"
-            strokeWidth="3"
-          />
-          <circle cx={side === 'left' ? 69 : 11} cy="44" r="4.5" fill="#CBD5E1" />
+        <QuimeAvatarSvg
+          avatar={avatar}
+          facing={side === 'left' ? 'right' : 'left'}
+          walkStep={pose !== 'idle' && !isMiss ? 1 : 0}
+          size={68}
+          className={isMiss ? 'opacity-60 grayscale' : ''}
+        />
+        {/* Crisp Pixel Microphone */}
+        <svg
+          width="20"
+          height="24"
+          viewBox="0 0 10 12"
+          shapeRendering="crispEdges"
+          aria-hidden="true"
+          className={`absolute bottom-1 ${side === 'left' ? 'right-1' : 'left-1'}`}
+        >
+          <rect x="4" y="1" width="3" height="3" fill={isMiss ? '#EF4444' : '#CBD5E1'} />
+          <rect x="5" y="4" width="1" height="6" fill="#64748B" />
+          <rect x="3" y="10" width="5" height="1" fill="#475569" />
         </svg>
       </div>
-      <span className="text-[11px] font-bold text-[var(--cg-ink)] truncate max-w-[96px]">
+      <span className="text-[11px] font-mono font-bold text-[var(--cg-ink)] truncate max-w-[116px]">
         {name}
       </span>
-      <span className="text-[10px] font-mono uppercase text-[var(--cg-ink-muted)]">
-        {pose === 'idle' ? '♪ Beat' : pose}
+      {subtitle && (
+        <span className="text-[9px] font-mono text-[var(--cg-ink-muted)] truncate max-w-[116px]">
+          {subtitle}
+        </span>
+      )}
+      <span
+        className="text-[10px] font-mono font-bold uppercase px-1.5 py-0.5 border border-white/15 bg-[#0B0F1A]"
+        style={{ color: isMiss ? '#EF4444' : color }}
+      >
+        {pose === 'idle' ? '♪ Beat' : pose === 'miss' ? '✕ Miss' : `♪ ${pose}`}
       </span>
     </div>
   );
 }
 
-export function FnfGamePanel({ bestScore, onSaveBest, onNotify }: FnfGamePanelProps) {
-  const [customCharts, setCustomCharts] = useState<FnfTrack[]>(() => loadCustomCharts());
-  const allTracks = [...BUILTIN_TRACKS, ...customCharts];
+export function FnfGamePanel({
+  bestScore,
+  onSaveBest,
+  onNotify,
+  playerAvatar,
+  worldOpponent,
+  onExit,
+}: FnfGamePanelProps) {
+  const activePlayerAvatar = playerAvatar ?? DEFAULT_QUIME_AVATAR;
+  const worldTrack = useMemo(
+    () => (worldOpponent ? buildWorldOpponentTrack(worldOpponent) : null),
+    [worldOpponent]
+  );
 
-  const [selectedTrackId, setSelectedTrackId] = useState<string>(BUILTIN_TRACKS[0].id);
-  const selectedTrack = allTracks.find((t) => t.id === selectedTrackId) ?? BUILTIN_TRACKS[0];
+  const [customCharts, setCustomCharts] = useState<FnfTrack[]>(() => loadCustomCharts());
+  const allTracks = worldTrack
+    ? [worldTrack, ...BUILTIN_TRACKS, ...customCharts]
+    : [...BUILTIN_TRACKS, ...customCharts];
+
+  const [selectedTrackId, setSelectedTrackId] = useState<string>(() =>
+    worldTrack ? worldTrack.id : BUILTIN_TRACKS[0].id
+  );
+  const selectedTrack = allTracks.find((t) => t.id === selectedTrackId) ?? allTracks[0];
 
   const [mode, setMode] = useState<'play' | 'editor'>('play');
   const [isPlaying, setIsPlaying] = useState(false);
@@ -637,9 +700,10 @@ export function FnfGamePanel({ bestScore, onSaveBest, onNotify }: FnfGamePanelPr
         }
       }
 
-      // Render
+      // Render (crisp pixel-art mode)
       const w = canvas.width;
       const h = canvas.height;
+      ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, w, h);
 
       // Background grid
@@ -648,67 +712,74 @@ export function FnfGamePanel({ bestScore, onSaveBest, onNotify }: FnfGamePanelPr
       const laneW = w / 4;
 
       for (let i = 0; i < 4; i++) {
-        const x = i * laneW;
+        const x = Math.round(i * laneW);
         const pressed = pressedLanesRef.current.has(i as Lane);
-        ctx.fillStyle = pressed ? `${LANE_COLORS[i]}26` : i % 2 === 0 ? '#0E1525' : '#0B111E';
-        ctx.fillRect(x, 0, laneW, h);
+        ctx.fillStyle = pressed ? `${LANE_COLORS[i]}33` : i % 2 === 0 ? '#0E1525' : '#0B111E';
+        ctx.fillRect(x, 0, Math.round(laneW), h);
 
-        // Receptor circle at hitLineY
-        const cx = x + laneW / 2;
-        ctx.beginPath();
-        ctx.arc(cx, hitLineY, 22, 0, Math.PI * 2);
-        ctx.fillStyle = pressed ? `${LANE_COLORS[i]}66` : 'rgba(255,255,255,0.06)';
-        ctx.fill();
+        // Pixel lane divider
+        if (i > 0) {
+          ctx.fillStyle = 'rgba(255,255,255,0.08)';
+          ctx.fillRect(x, 0, 2, h);
+        }
+
+        // Pixel receptor box at hitLineY
+        const cx = Math.round(x + laneW / 2);
+        const boxSize = 40;
+        const bx = cx - boxSize / 2;
+        const by = hitLineY - boxSize / 2;
+        ctx.fillStyle = pressed ? `${LANE_COLORS[i]}77` : 'rgba(255,255,255,0.06)';
+        ctx.fillRect(bx, by, boxSize, boxSize);
         ctx.lineWidth = pressed ? 3 : 2;
         ctx.strokeStyle = LANE_COLORS[i];
-        ctx.stroke();
+        ctx.strokeRect(bx, by, boxSize, boxSize);
 
         ctx.fillStyle = '#FFFFFF';
-        ctx.font = 'bold 18px sans-serif';
+        ctx.font = 'bold 18px monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(LANE_ARROWS[i], cx, hitLineY);
       }
 
       // Hit line
-      ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(0, hitLineY);
-      ctx.lineTo(w, hitLineY);
-      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.fillRect(0, hitLineY - 1, w, 2);
 
-      // Notes
+      // Notes (crisp pixel blocks)
       for (const n of notesRef.current) {
         if (n.hit && !n.holding) continue;
         const dt = n.time - elapsed;
-        const y = hitLineY + dt * scrollSpeed;
-        const endY = y + n.duration * scrollSpeed;
+        const y = Math.round(hitLineY + dt * scrollSpeed);
+        const endY = Math.round(y + n.duration * scrollSpeed);
         if (endY < -30 || y > h + 40) continue;
 
-        const cx = n.lane * laneW + laneW / 2;
+        const cx = Math.round(n.lane * laneW + laneW / 2);
         const color = n.kind === 'danger' ? '#EF4444' : LANE_COLORS[n.lane];
 
         // Hold tail
         if (n.kind === 'hold' && n.duration > 0) {
           const tailTop = Math.max(hitLineY, y);
           if (endY > tailTop) {
-            ctx.fillStyle = `${color}66`;
+            ctx.fillStyle = `${color}77`;
             ctx.fillRect(cx - 8, tailTop, 16, endY - tailTop);
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 2;
+            ctx.strokeRect(cx - 8, tailTop, 16, endY - tailTop);
           }
         }
 
         if (!n.hit) {
-          ctx.beginPath();
-          ctx.arc(cx, y, 19, 0, Math.PI * 2);
+          const noteSize = 36;
+          const nx = cx - noteSize / 2;
+          const ny = y - noteSize / 2;
           ctx.fillStyle = color;
-          ctx.fill();
-          ctx.lineWidth = 2.5;
+          ctx.fillRect(nx, ny, noteSize, noteSize);
+          ctx.lineWidth = 3;
           ctx.strokeStyle = n.kind === 'danger' ? '#FEF08A' : '#FFFFFF';
-          ctx.stroke();
+          ctx.strokeRect(nx, ny, noteSize, noteSize);
 
           ctx.fillStyle = '#090D16';
-          ctx.font = 'bold 16px sans-serif';
+          ctx.font = 'bold 16px monospace';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillText(n.kind === 'danger' ? '☠' : LANE_ARROWS[n.lane], cx, y);
@@ -735,7 +806,24 @@ export function FnfGamePanel({ bestScore, onSaveBest, onNotify }: FnfGamePanelPr
     };
   }, [bestScore, isPlaying, onNotify, onSaveBest, playSynthStep, registerMiss, selectedTrack, stopGame]);
 
-  useEffect(() => () => stopGame(), [stopGame]);
+  useEffect(() => {
+    if (worldTrack) {
+      stopGame();
+      setSelectedTrackId(worldTrack.id);
+      setGameResult('none');
+      setProgress(0);
+    }
+  }, [stopGame, worldTrack]);
+
+  useEffect(() => {
+    return () => {
+      stopGame();
+      if (audioCtxRef.current) {
+        void audioCtxRef.current.close().catch(() => {});
+        audioCtxRef.current = null;
+      }
+    };
+  }, [stopGame]);
 
   // Audio import + automatic beat detection
   const handleImportAudio = async (file: File) => {
@@ -866,13 +954,41 @@ export function FnfGamePanel({ bestScore, onSaveBest, onNotify }: FnfGamePanelPr
     if (selectedTrackId === id) setSelectedTrackId(BUILTIN_TRACKS[0].id);
   };
 
+  const isWorldTrackSelected = Boolean(worldOpponent && worldTrack && selectedTrack.id === worldTrack.id);
+  const opponentAvatar = useMemo<QuimeAvatarConfig>(
+    () =>
+      isWorldTrackSelected && worldOpponent
+        ? worldOpponent.avatar
+        : buildDefaultOpponentAvatar(selectedTrack.opponentName, selectedTrack.opponentColor),
+    [isWorldTrackSelected, selectedTrack.opponentColor, selectedTrack.opponentName, worldOpponent]
+  );
+  const stageAccent = isWorldTrackSelected && worldOpponent ? worldOpponent.accentColor : selectedTrack.opponentColor;
+
   return (
-    <div className="h-full flex flex-col gap-2.5 p-3 max-w-5xl mx-auto">
+    <div
+      className="h-full flex flex-col gap-2.5 p-3 max-w-5xl mx-auto"
+      style={{ imageRendering: 'pixelated' }}
+    >
       {/* Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]">
+      <div
+        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-2 bg-[var(--cg-surface)] shadow-[3px_3px_0_#05070e]"
+        style={{ borderColor: worldOpponent ? stageAccent : 'var(--cg-border)' }}
+      >
         <div className="flex items-center gap-2 flex-wrap">
+          {onExit && (
+            <button
+              type="button"
+              onClick={onExit}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 border-2 border-amber-400/60 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-mono font-bold cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Voltar ao Mapa de Quimê</span>
+            </button>
+          )}
           <Music className="w-4 h-4 text-pink-400" />
-          <span className="text-sm font-bold text-[var(--cg-ink)]">Five Night Fucking Slá</span>
+          <span className="text-sm font-mono font-bold text-[var(--cg-ink)]">
+            {worldOpponent ? `Clube FNF · ${worldOpponent.name}` : 'Five Night Fucking Slá'}
+          </span>
           <select
             value={selectedTrackId}
             onChange={(e) => {
@@ -880,7 +996,7 @@ export function FnfGamePanel({ bestScore, onSaveBest, onNotify }: FnfGamePanelPr
               setSelectedTrackId(e.target.value);
             }}
             aria-label="Selecionar faixa"
-            className="text-xs px-2 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink)]"
+            className="text-xs font-mono px-2 py-1 border-2 border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink)]"
           >
             {allTracks.map((t) => (
               <option key={t.id} value={t.id}>
@@ -1058,7 +1174,7 @@ export function FnfGamePanel({ bestScore, onSaveBest, onNotify }: FnfGamePanelPr
       ) : (
         <div className="flex-1 min-h-0 flex flex-col gap-2.5">
           {/* Tug-of-war Health Bar & Score */}
-          <div className="px-3 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] space-y-1.5">
+          <div className="px-3 py-2 border-2 border-[var(--cg-border)] bg-[var(--cg-surface)] space-y-1.5 shadow-[3px_3px_0_#05070e]">
             <div className="flex items-center justify-between text-xs font-mono">
               <span className="text-pink-300 font-bold">Pontos: {score}</span>
               <span className="text-amber-300 font-bold">
@@ -1066,7 +1182,7 @@ export function FnfGamePanel({ bestScore, onSaveBest, onNotify }: FnfGamePanelPr
               </span>
               <span className="text-[var(--cg-ink-muted)]">{Math.round(progress * 100)}%</span>
             </div>
-            <div className="relative h-3 rounded-full overflow-hidden bg-rose-500/80 border border-white/15">
+            <div className="relative h-3 overflow-hidden bg-rose-500/80 border-2 border-white/20">
               <div
                 className="absolute right-0 top-0 bottom-0 bg-emerald-500 transition-all duration-100"
                 style={{ width: `${health}%` }}
@@ -1080,17 +1196,37 @@ export function FnfGamePanel({ bestScore, onSaveBest, onNotify }: FnfGamePanelPr
             </div>
           </div>
 
+          {/* Mobile Compact Battle Header */}
+          <div className="flex md:hidden items-center justify-between px-3 py-1.5 border-2 border-[var(--cg-border)] bg-[var(--cg-surface)] text-xs font-mono">
+            <div className="flex items-center gap-2">
+              <QuimeAvatarSvg avatar={opponentAvatar} facing="right" size={28} />
+              <span className="font-bold truncate max-w-[110px]" style={{ color: stageAccent }}>
+                {selectedTrack.opponentName}
+              </span>
+            </div>
+            <span className="text-[10px] text-[var(--cg-ink-muted)]">VS</span>
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-sky-300 truncate max-w-[110px]">
+                {activePlayerAvatar.trainerName || 'Você (MC)'}
+              </span>
+              <QuimeAvatarSvg avatar={activePlayerAvatar} facing="left" size={28} />
+            </div>
+          </div>
+
           {/* Stage: Opponent + Rhythm Canvas + Player */}
           <div
-            className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[130px_1fr_130px] gap-2.5 items-center rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-2.5"
+            className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[140px_1fr_140px] gap-2.5 items-center border-2 bg-[var(--cg-surface)] p-2.5 shadow-[4px_4px_0_#05070e]"
             style={{
+              borderColor: worldOpponent ? stageAccent : 'var(--cg-border)',
               transform: `scale(${1 + beatBop * 0.008})`,
-              transition: 'transform 60ms ease-out',
+              transition: 'transform 60ms steps(2, end)',
             }}
           >
             <div className="hidden md:flex justify-center">
               <CharacterAvatar
                 name={selectedTrack.opponentName}
+                subtitle={isWorldTrackSelected && worldOpponent ? worldOpponent.title : undefined}
+                avatar={opponentAvatar}
                 color={selectedTrack.opponentColor}
                 pose={opponentPose}
                 bop={beatBop}
@@ -1103,7 +1239,8 @@ export function FnfGamePanel({ bestScore, onSaveBest, onNotify }: FnfGamePanelPr
                 ref={canvasRef}
                 width={320}
                 height={360}
-                className="w-full max-w-[340px] h-[340px] rounded-xl border border-white/10"
+                className="w-full max-w-[340px] h-[340px] border-2 border-white/20"
+                style={{ imageRendering: 'pixelated' }}
               />
 
               {/* Touch / Mouse Lane Buttons */}
@@ -1119,7 +1256,7 @@ export function FnfGamePanel({ bestScore, onSaveBest, onNotify }: FnfGamePanelPr
                       handleLanePress(lane);
                     }}
                     onTouchEnd={() => handleLaneRelease(lane)}
-                    className="py-1.5 rounded-lg font-bold text-xs border border-white/15 text-white cursor-pointer active:scale-95"
+                    className="py-1.5 font-mono font-bold text-xs border-2 border-white/20 text-white cursor-pointer active:scale-95"
                     style={{ backgroundColor: `${LANE_COLORS[lane]}33` }}
                   >
                     {LANE_KEYS_LABEL[lane]}
@@ -1128,43 +1265,65 @@ export function FnfGamePanel({ bestScore, onSaveBest, onNotify }: FnfGamePanelPr
               </div>
 
               {!isPlaying && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/70 rounded-xl p-4 text-center gap-2">
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/75 p-4 text-center gap-2.5 border-2 border-white/15">
+                  {worldOpponent && (
+                    <div
+                      className="text-[11px] font-mono font-bold uppercase px-2 py-0.5 border"
+                      style={{ borderColor: worldOpponent.accentColor, color: worldOpponent.accentColor }}
+                    >
+                      {worldOpponent.name} · {worldOpponent.title}
+                    </div>
+                  )}
                   {gameResult === 'win' && (
-                    <div className="text-emerald-300 font-bold text-base">
+                    <div className="text-emerald-300 font-mono font-bold text-base">
                       🎉 Faixa Concluída! {score} pts
                     </div>
                   )}
                   {gameResult === 'lose' && (
-                    <div className="text-rose-400 font-bold text-base">
+                    <div className="text-rose-400 font-mono font-bold text-base">
                       💀 Sem Fôlego! Tente novamente
                     </div>
                   )}
-                  <p className="text-xs text-zinc-300 max-w-[260px]">
+                  <p className="text-xs font-mono text-zinc-300 max-w-[260px]">
                     Use <strong>← ↓ ↑ →</strong> ou <strong>D F J K</strong> no ritmo. Evite notas{' '}
                     <span className="text-rose-400 font-bold">☠</span>!
                   </p>
-                  <button
-                    type="button"
-                    onClick={startGame}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-pink-600 hover:bg-pink-500 text-white text-xs font-bold cursor-pointer"
-                  >
-                    {gameResult === 'none' ? (
-                      <>
-                        <Play className="w-4 h-4" /> Iniciar Batalha Musical
-                      </>
-                    ) : (
-                      <>
-                        <RotateCcw className="w-4 h-4" /> Jogar Novamente
-                      </>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={startGame}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 border-2 border-pink-300 bg-pink-600 hover:bg-pink-500 text-white text-xs font-mono font-bold shadow-[2px_2px_0_#000] cursor-pointer"
+                    >
+                      {gameResult === 'none' ? (
+                        <>
+                          <Play className="w-4 h-4" /> Iniciar Batalha Musical
+                        </>
+                      ) : (
+                        <>
+                          <RotateCcw className="w-4 h-4" /> Jogar Novamente
+                        </>
+                      )}
+                    </button>
+                    {onExit && (
+                      <button
+                        type="button"
+                        onClick={onExit}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 border-2 border-amber-400/60 bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-xs font-mono font-bold cursor-pointer"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>Voltar ao Mapa de Quimê</span>
+                      </button>
                     )}
-                  </button>
+                  </div>
                 </div>
               )}
             </div>
 
             <div className="hidden md:flex justify-center">
               <CharacterAvatar
-                name="Você (MC)"
+                name={activePlayerAvatar.trainerName || 'Você (MC)'}
+                subtitle="Desafiante"
+                avatar={activePlayerAvatar}
                 color="#38BDF8"
                 pose={playerPose}
                 bop={beatBop}

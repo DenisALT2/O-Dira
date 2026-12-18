@@ -10,7 +10,6 @@ import {
 } from '../../core/types/vault';
 import { getModuleAccentCss } from '../../core/registry/workspaceFormats';
 import {
-  CASUAL_GAMES_NAV,
   LITERARY_MODES,
   MUSIC_MODES,
   PONTUAL_MODES,
@@ -35,10 +34,10 @@ export interface MobileHeaderModeBarProps {
   onClearActiveBook: () => void;
   musicTool: MusicSubTool;
   onSelectMusicTool: (tool: MusicSubTool) => void;
-  activeCasualGame: CasualGameId;
+  activeCasualGame?: CasualGameId;
   casualShowHub: boolean;
   onSelectCasualHub: () => void;
-  onSelectCasualGame: (gid: CasualGameId) => void;
+  onSelectCasualGame?: (gid: CasualGameId) => void;
   calendarSection: CalendarSection;
   onNavigateCalendar: (sec: CalendarSection) => void;
 }
@@ -52,10 +51,8 @@ export function MobileHeaderModeBar({
   onClearActiveBook,
   musicTool,
   onSelectMusicTool,
-  activeCasualGame,
   casualShowHub,
   onSelectCasualHub,
-  onSelectCasualGame,
   calendarSection,
   onNavigateCalendar,
 }: MobileHeaderModeBarProps) {
@@ -103,7 +100,7 @@ export function MobileHeaderModeBar({
     items = [
       {
         id: 'cas_inicio',
-        label: 'Início — Sala de Jogos',
+        label: 'Quimê — Mundo Casual',
         icon: Home,
         active: casualShowHub,
         onClick: () => {
@@ -111,16 +108,6 @@ export function MobileHeaderModeBar({
           onSelectCasualHub();
         },
       },
-      ...CASUAL_GAMES_NAV.map(({ id, label, icon }) => ({
-        id: `cas_${id}`,
-        label,
-        icon,
-        active: !casualShowHub && activeCasualGame === id,
-        onClick: () => {
-          playUiSound('switch');
-          onSelectCasualGame(id);
-        },
-      })),
     ];
   } else if (activeArtModule === 'pontual') {
     items = PONTUAL_MODES.map(({ id, icon }) => {

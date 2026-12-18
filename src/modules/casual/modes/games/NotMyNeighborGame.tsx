@@ -3,8 +3,11 @@ import {
   AlertTriangle,
   CheckCircle2,
   ClipboardList,
+  DoorOpen,
   FolderOpen,
   Loader2,
+  Lock,
+  LockOpen,
   MessageSquare,
   PhoneCall,
   Play,
@@ -13,6 +16,8 @@ import {
   ShieldAlert,
   Sparkles,
 } from 'lucide-react';
+import type { QuimeAvatarConfig } from '../../../../core/types/vault';
+import { DEFAULT_QUIME_AVATAR, QuimeAvatarSvg } from '../../quime/QuimeAvatarSvg';
 import { casualSfx } from '../../../../shared/utils/casualAudio';
 import {
   BUILDING_RESIDENTS,
@@ -29,9 +34,12 @@ import { parseNeighborProfileJson } from '../../../../shared/utils/aiJsonLogic';
 import { AccessibleTooltip } from '../../../../shared/ui';
 import { GameAiToggle } from '../../shared/GameAiToggle';
 
-interface NotMyNeighborGameProps {
+export interface NotMyNeighborGameProps {
   shiftsCleared: number;
   onShiftCleared: (shiftNumber: number) => void;
+  playerAvatar?: QuimeAvatarConfig;
+  inWorld?: boolean;
+  onExit?: () => void;
 }
 
 const ACCESSORY_LABEL: Record<ResidentAppearance['accessory'], string> = {
@@ -341,10 +349,119 @@ function ResidentPortraitSvg({
   );
 }
 
+function SecurityBoothHeader({
+  avatar,
+  inWorld,
+  doorState,
+  peepholeActive,
+  onExit,
+}: {
+  avatar: QuimeAvatarConfig;
+  inWorld?: boolean;
+  doorState: 'locked' | 'open' | 'alarm';
+  peepholeActive: boolean;
+  onExit?: () => void;
+}) {
+  return (
+    <div
+      className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2 border-b-2 border-[#4B3A28] bg-[#1F1A14] text-stone-100"
+      style={{ imageRendering: 'pixelated' }}
+    >
+      <div className="flex items-center gap-3 min-w-0">
+        {/* Pixel Security Room Vignette: Player Avatar + Door/Peephole/Lock */}
+        <div className="flex items-center gap-2 px-2 py-1 border-2 border-[#5D4933] bg-[#14110D] shadow-[2px_2px_0_#080705]">
+          <QuimeAvatarSvg avatar={avatar} facing="right" size={32} />
+          <div className="h-7 w-[2px] bg-[#3E3122]" aria-hidden="true" />
+          <div className="flex items-center gap-1.5" title="Porta e Olho Mágico da Casa Misteriosa">
+            {/* Pixel Door + Peephole */}
+            <svg
+              width="24"
+              height="28"
+              viewBox="0 0 12 14"
+              shapeRendering="crispEdges"
+              aria-hidden="true"
+              className="shrink-0"
+            >
+              <rect x="0" y="0" width="12" height="14" fill="#3B2A1A" />
+              <rect x="1" y="1" width="10" height="12" fill="#5C4026" />
+              <rect x="2" y="2" width="8" height="4" fill="#46301B" />
+              <rect x="2" y="8" width="8" height="4" fill="#46301B" />
+              {/* Peephole */}
+              <rect
+                x="5"
+                y="3"
+                width="2"
+                height="2"
+                fill={
+                  doorState === 'alarm'
+                    ? '#EF4444'
+                    : peepholeActive
+                      ? '#FBBF24'
+                      : '#1C1917'
+                }
+              />
+              {/* Knob */}
+              <rect x="8" y="7" width="1" height="2" fill="#D97706" />
+            </svg>
+            <span
+              className={`inline-flex items-center gap-1 px-1.5 py-0.5 border text-[10px] font-mono font-bold uppercase ${
+                doorState === 'alarm'
+                  ? 'border-rose-500 bg-rose-950/80 text-rose-300 animate-pulse'
+                  : doorState === 'open'
+                    ? 'border-emerald-500 bg-emerald-950/80 text-emerald-300'
+                    : 'border-amber-600/70 bg-amber-950/60 text-amber-300'
+              }`}
+            >
+              {doorState === 'open' ? (
+                <LockOpen className="w-3 h-3" />
+              ) : (
+                <Lock className="w-3 h-3" />
+              )}
+              <span>
+                {doorState === 'alarm'
+                  ? 'ALARME'
+                  : doorState === 'open'
+                    ? 'DESTRANCADA'
+                    : 'TRANCADA'}
+              </span>
+            </span>
+          </div>
+        </div>
+
+        <div className="min-w-0">
+          <div className="text-[10px] font-mono uppercase tracking-wider text-amber-400 truncate">
+            {inWorld
+              ? 'Quimê · Casa Misteriosa · Quartinho de Segurança'
+              : 'Quartinho de Segurança · Casa Misteriosa de Quimê'}
+          </div>
+          <div className="text-xs font-mono font-bold text-stone-100 truncate">
+            Porteiro: {avatar.trainerName || 'Viajante'}
+          </div>
+        </div>
+      </div>
+
+      {onExit && (
+        <button
+          type="button"
+          onClick={onExit}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 border-2 border-[#6B543B] bg-[#2B2219] hover:bg-[#3A2E21] text-amber-200 font-mono font-bold text-xs shadow-[2px_2px_0_#080705] transition-colors cursor-pointer shrink-0"
+        >
+          <DoorOpen className="w-3.5 h-3.5" />
+          <span>Voltar à Casa Misteriosa</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function NotMyNeighborGame({
   shiftsCleared,
   onShiftCleared,
+  playerAvatar,
+  inWorld = false,
+  onExit,
 }: NotMyNeighborGameProps) {
+  const activeAvatar = playerAvatar ?? DEFAULT_QUIME_AVATAR;
   const [shift, setShift] = useState<NeighborShiftState>(() => ({
     ...createShift(1),
     status: 'title',
@@ -597,45 +714,91 @@ export function NotMyNeighborGame({
     }
   };
 
+  const doorState: 'locked' | 'open' | 'alarm' =
+    invasionCountdown !== null || shift.status === 'jumpscare' || shift.status === 'resolved_ddd'
+      ? 'alarm'
+      : shift.status === 'resolved_ok'
+        ? 'open'
+        : 'locked';
+
   if (shift.status === 'title') {
     return (
-      <div className="h-full flex items-center justify-center bg-[#141713] text-stone-100 p-6">
-        <div className="max-w-lg w-full border border-stone-700/80 bg-[#1B1F19] rounded-2xl p-7 space-y-5 shadow-2xl">
-          <div className="space-y-2">
-            <p className="text-xs font-mono tracking-widest text-amber-400">
-              DEPARTAMENTO DE DETECÇÃO DE DOPPELGÄNGERS · 1955
-            </p>
-            <h2 className="text-3xl font-bold tracking-tight text-stone-50">Três Batidinhas Na Porta</h2>
-            <p className="text-sm text-stone-300 leading-relaxed">
-              Você é o porteiro do edifício. Confira o rosto na janela, a identidade, o selo D.D.D.
-              e a Lista de Hoje antes de destrancar a porta. Se algo estiver errado, ligue para o
-              apartamento ou acione a emergência.
-            </p>
-          </div>
+      <div
+        className="h-full flex flex-col bg-[#14120F] text-stone-100"
+        style={{ imageRendering: 'pixelated' }}
+      >
+        <SecurityBoothHeader
+          avatar={activeAvatar}
+          inWorld={inWorld}
+          doorState="locked"
+          peepholeActive={false}
+          onExit={onExit}
+        />
+        <div className="flex-1 flex items-center justify-center p-6">
+          <div className="max-w-lg w-full border-2 border-[#5D4933] bg-[#1D1914] p-7 space-y-5 shadow-[6px_6px_0_#070604]">
+            <div className="space-y-2">
+              <p className="text-xs font-mono tracking-widest text-amber-400">
+                QUARTINHO DE SEGURANÇA · CASA MISTERIOSA · D.D.D. 1955
+              </p>
+              <h2 className="text-3xl font-bold font-mono tracking-tight text-stone-50">
+                Três Batidinhas Na Porta
+              </h2>
+              <p className="text-sm text-stone-300 leading-relaxed">
+                Do quartinho de segurança da Casa Misteriosa, confira pelo olho mágico o rosto na janela,
+                a identidade, o selo D.D.D. e a Lista de Hoje antes de destrancar a porta. Se algo estiver
+                errado, ligue para o apartamento ou acione a emergência.
+              </p>
+            </div>
 
-          <div className="flex items-center justify-between text-xs text-stone-400 border-y border-stone-700/70 py-3 tabular-nums">
-            <span>Turnos concluídos: <strong className="text-amber-300">{shiftsCleared}</strong></span>
-            <span>8 Moradores · 4 Andares</span>
-          </div>
+            <div className="flex items-center justify-between text-xs font-mono text-stone-400 border-y-2 border-[#3E3122] py-3 tabular-nums">
+              <span>
+                Turnos concluídos: <strong className="text-amber-300">{shiftsCleared}</strong>
+              </span>
+              <span>8 Moradores · 4 Andares</span>
+            </div>
 
-          <button
-            type="button"
-            data-start="true"
-            onClick={() => startNewShift(Math.max(1, shiftsCleared + 1))}
-            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-semibold text-sm transition-colors cursor-pointer"
-          >
-            <Play className="w-4 h-4" />
-            <span>Iniciar Turno {Math.max(1, shiftsCleared + 1)}</span>
-          </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-start="true"
+                onClick={() => startNewShift(Math.max(1, shiftsCleared + 1))}
+                className="flex-1 min-w-[200px] inline-flex items-center justify-center gap-2 px-5 py-3 border-2 border-amber-300 bg-amber-500 hover:bg-amber-400 text-stone-950 font-mono font-bold text-sm shadow-[3px_3px_0_#070604] transition-colors cursor-pointer"
+              >
+                <Play className="w-4 h-4" />
+                <span>Iniciar Turno {Math.max(1, shiftsCleared + 1)}</span>
+              </button>
+              {onExit && (
+                <button
+                  type="button"
+                  onClick={onExit}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-3 border-2 border-[#5D4933] bg-[#262019] hover:bg-[#332A20] text-amber-200 font-mono font-bold text-xs shadow-[3px_3px_0_#070604] transition-colors cursor-pointer"
+                >
+                  <DoorOpen className="w-4 h-4" />
+                  <span>Sair do Quartinho</span>
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col h-full bg-[#141713] text-stone-100">
+    <div
+      className="flex flex-col h-full bg-[#14120F] text-stone-100"
+      style={{ imageRendering: 'pixelated' }}
+    >
+      <SecurityBoothHeader
+        avatar={activeAvatar}
+        inWorld={inWorld}
+        doorState={doorState}
+        peepholeActive={shift.status === 'inspecting'}
+        onExit={onExit}
+      />
+
       {/* Compact Shift Strip */}
-      <div className="flex items-center justify-between px-4 py-2 border-b border-stone-800 bg-[#1B1F19] text-xs shrink-0 tabular-nums">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b-2 border-[#3E3122] bg-[#191612] text-xs shrink-0 tabular-nums font-mono">
         <div className="flex items-center gap-4">
           <span className="font-semibold text-amber-300">Turno {shift.shiftNumber}</span>
           <span className="text-stone-300">
@@ -743,30 +906,30 @@ export function NotMyNeighborGame({
       {/* Main Split: Left Inspection Booth Window + Right Reference Dossier */}
       <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12">
         {/* Booth Window & Controls */}
-        <div className="lg:col-span-7 flex flex-col p-5 gap-4 border-b lg:border-b-0 lg:border-r border-stone-800 bg-[#161A15] overflow-y-auto">
+        <div className="lg:col-span-7 flex flex-col p-5 gap-4 border-b-2 lg:border-b-0 lg:border-r-2 border-[#3E3122] bg-[#16130F] overflow-y-auto">
           {shift.status === 'jumpscare' ? (
-            <div className="flex-1 flex flex-col items-center justify-center text-center gap-4 bg-red-950/50 border border-red-700/70 rounded-2xl p-6">
+            <div className="flex-1 flex flex-col items-center justify-center text-center gap-4 bg-red-950/50 border-2 border-red-700/70 p-6 shadow-[4px_4px_0_#080705]">
               <AlertTriangle className="w-14 h-14 text-red-400" />
               {visitor && <ResidentPortraitSvg appearance={visitor.appearance} size={148} />}
               <div className="space-y-1 max-w-md">
-                <h3 className="text-2xl font-bold text-red-200">INVASÃO NO PRÉDIO!</h3>
+                <h3 className="text-2xl font-bold font-mono text-red-200">INVASÃO NO PRÉDIO!</h3>
                 <p className="text-sm text-red-100/90">{shift.lastFeedback}</p>
               </div>
               <button
                 type="button"
                 data-start="true"
                 onClick={() => startNewShift(shift.shiftNumber)}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-semibold text-sm cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 border-2 border-red-400 bg-red-600 hover:bg-red-500 text-white font-mono font-bold text-sm shadow-[3px_3px_0_#080705] cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" />
                 <span>Tentar Turno Novamente</span>
               </button>
             </div>
           ) : shift.status === 'shift_complete' ? (
-            <div className="flex-1 flex flex-col items-center justify-center text-center gap-4 bg-emerald-950/30 border border-emerald-700/60 rounded-2xl p-6">
+            <div className="flex-1 flex flex-col items-center justify-center text-center gap-4 bg-emerald-950/30 border-2 border-emerald-700/60 p-6 shadow-[4px_4px_0_#080705]">
               <CheckCircle2 className="w-12 h-12 text-emerald-400" />
               <div className="space-y-1">
-                <h3 className="text-2xl font-bold text-emerald-200">
+                <h3 className="text-2xl font-bold font-mono text-emerald-200">
                   Turno {shift.shiftNumber} Concluído · Nota {calculateShiftRank(shift)}
                 </h3>
                 <p className="text-sm text-stone-300">
@@ -778,7 +941,7 @@ export function NotMyNeighborGame({
                 type="button"
                 data-start="true"
                 onClick={() => startNewShift(shift.shiftNumber + 1)}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-semibold text-sm cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 border-2 border-emerald-300 bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-mono font-bold text-sm shadow-[3px_3px_0_#080705] cursor-pointer"
               >
                 <Play className="w-4 h-4" />
                 <span>Próximo Turno ({shift.shiftNumber + 1})</span>
@@ -789,9 +952,9 @@ export function NotMyNeighborGame({
               {/* Security Window + Visitor Document */}
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-stretch">
                 {/* Glass Window */}
-                <div className="sm:col-span-5 flex flex-col items-center justify-center rounded-xl border-2 border-stone-700 bg-[#10130F] p-4 relative">
-                  <div className="w-full flex items-center justify-between text-[10px] font-mono text-stone-400 mb-2">
-                    <span>JANELA DA PORTARIA</span>
+                <div className="sm:col-span-5 flex flex-col items-center justify-center border-2 border-[#5D4933] bg-[#0F0D0A] p-4 relative shadow-[3px_3px_0_#080705]">
+                  <div className="w-full flex items-center justify-between text-[10px] font-mono text-amber-300/90 mb-2">
+                    <span>OLHO MÁGICO · JANELA</span>
                     <button
                       type="button"
                       onClick={() => setInspectLens((v) => !v)}
@@ -1206,7 +1369,7 @@ export function NotMyNeighborGame({
         </div>
 
         {/* Right Side: Reference Folder & Today's Entry List */}
-        <div className="lg:col-span-5 flex flex-col min-h-0 bg-[#1B1F19] p-4 gap-3">
+        <div className="lg:col-span-5 flex flex-col min-h-0 bg-[#1A1612] p-4 gap-3">
           <div className="flex items-center gap-1 p-1 rounded-lg bg-stone-900/90 border border-stone-800">
             <button
               type="button"

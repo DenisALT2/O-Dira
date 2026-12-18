@@ -1,507 +1,437 @@
-import type { QuimeAvatarConfig, QuimeNpcMemorySave } from '../../../core/types/vault';
-import { generateCityDialogue, summarizeNpcMemories } from '../../../services/gemmaCityAi';
+import type {
+  CharacterQuimePokemonSlot,
+  QuimeAvatarConfig,
+  QuimeFavoriteLocation,
+  QuimeNpcMemorySave,
+  VaultNote,
+} from '../../../core/types/vault';
+import {
+  buildStrictCharacterContext,
+  generateCityDialogue,
+  summarizeNpcMemories,
+} from '../../../services/gemmaCityAi';
+import { getPokemonSpeciesById } from '../../../shared/utils/quimePokemonCatalog';
+import { deriveQuimeAppearanceFromNote } from '../../literario/modes/worldbuilding/tabs/CharacterQuimeSection';
+import {
+  getFavoriteLocationWaypoints,
+  getLocationLabelAt,
+  isQuimeTileWalkable,
+  type QuimeInteriorId,
+} from './quimeMapData';
+import { isInteriorTileWalkable, QUIME_INTERIORS } from './quimeInteriors';
 
-export type QuimeFacing = 'up' | 'down' | 'left' | 'right';
-
-export interface QuimeWaypoint {
+export interface TrailStep {
   x: number;
   y: number;
-  label: string;
-}
-
-export interface QuimeNpcConfig {
-  id: string;
-  name: string;
-  role: string;
-  personality: string;
-  nearbyGame: string;
-  avatar: Pick<
-    QuimeAvatarConfig,
-    'skinTone' | 'hairStyle' | 'hairColor' | 'shirtColor' | 'pantsColor' | 'accentColor'
-  >;
-  homeX: number;
-  homeY: number;
-  waypoints: QuimeWaypoint[];
-}
-
-export interface QuimeChatBubble {
-  text: string;
-  source: 'gemma' | 'offline';
-  remainingMs: number;
-  speakerName: string;
+  dir: 'up' | 'down' | 'left' | 'right';
 }
 
 export interface QuimeNpcRuntime {
-  config: QuimeNpcConfig;
+  id: string;
+  noteId: string;
+  universeId: string;
+  name: string;
+  role: string;
+  personality: string;
+  strictCharacterContext: string;
+  portraitUrl?: string;
+  avatar: Omit<QuimeAvatarConfig, 'trainerName'>;
+  locationScope: 'overworld' | QuimeInteriorId;
+  favoriteLocation: QuimeFavoriteLocation;
   x: number;
   y: number;
-  facing: QuimeFacing;
+  facing: 'up' | 'down' | 'left' | 'right';
   walkStep: 0 | 1;
-  walkAnimMs: number;
-  waypointIndex: number;
+  waypoints: Array<{ x: number; y: number }>;
+  waypointIdx: number;
   pauseRemainingMs: number;
+  walkAnimMs: number;
+  bubbleText: string;
+  bubbleExpiresAt: number;
+  bubbleSource: 'gemma' | 'offline';
+  interactionCooldownMs: number;
   shortMemories: string[];
   longSummary: string;
   affinity: number;
-  bubble: QuimeChatBubble | null;
-  interactionCooldownMs: number;
-  nearbyPlayer: boolean;
-  nearbyNpcIds: string[];
+  pokemonTeam: CharacterQuimePokemonSlot[];
+  podeBatalhar: boolean;
+  followerSpeciesId: string | null;
+  followerDexNumber: number | null;
+  trail: TrailStep[];
 }
 
-export interface TalkToNpcResult {
-  npc: QuimeNpcRuntime;
-  reply: string;
-  source: 'gemma' | 'offline';
-  model?: string;
-}
-
-const NPC_MOVE_SPEED_TILES_PER_SEC = 1.65;
-const WAYPOINT_PAUSE_MS = 1800;
-const BUBBLE_DURATION_MS = 4500;
-const NPC_INTERACTION_COOLDOWN_MS = 25_000;
-const MAX_SHORT_MEMORIES = 6;
-const PROXIMITY_RADIUS_TILES = 3.0;
+export const PROXIMITY_RADIUS_TILES = 3.0;
 const NPC_CHAT_RADIUS_TILES = 2.5;
+const NPC_MOVE_SPEED_TILES_PER_SEC = 1.45;
+const WAYPOINT_PAUSE_MS = 2100;
+const BUBBLE_DURATION_MS = 4500;
+const NPC_INTERACTION_COOLDOWN_MS = 28_000;
+const MAX_SHORT_MEMORIES = 6;
 
-export const QUIME_NPCS: QuimeNpcConfig[] = [
-  {
-    id: 'prof_carvalho',
-    name: 'Prof. Carvalho',
-    role: 'Pesquisador de Kanto',
-    personality: 'Curioso, gentil, apaixonado por ecossistemas de criaturas e sempre anotando descobertas.',
-    nearbyGame: 'Centro Poké & Bosque de Quimê',
-    avatar: {
-      skinTone: '#F4C29F',
-      hairStyle: 'spiky',
-      hairColor: '#94A3B8',
-      shirtColor: '#F8FAFC',
-      pantsColor: '#334155',
-      accentColor: '#EF4444',
-    },
-    homeX: 21,
-    homeY: 16,
-    waypoints: [
-      { x: 21, y: 16, label: 'Centro Poké' },
-      { x: 24, y: 16, label: 'Praça Central' },
-      { x: 25, y: 24, label: 'Saída Sul da Praça' },
-      { x: 11, y: 25, label: 'Entrada do Bosque' },
-    ],
-  },
-  {
-    id: 'chef_chica',
-    name: 'Chef Chica',
-    role: 'Pizzaiola da PHP Extreme',
-    personality: 'Energética, acolhedora, obcecada por massa crocante e acostumada com turnos agitados até as 6AM.',
-    nearbyGame: 'Pizzaria PHP Extreme',
-    avatar: {
-      skinTone: '#E8A97C',
-      hairStyle: 'ponytail',
-      hairColor: '#FACC15',
-      shirtColor: '#FEF08A',
-      pantsColor: '#7E22CE',
-      accentColor: '#EC4899',
-    },
-    homeX: 22,
-    homeY: 9,
-    waypoints: [
-      { x: 22, y: 9, label: 'Pizzaria PHP Extreme' },
-      { x: 25, y: 9, label: 'Alameda Norte' },
-      { x: 25, y: 15, label: 'Praça Central' },
-      { x: 21, y: 15, label: 'Centro Poké' },
-    ],
-  },
-  {
-    id: 'mestre_kaio',
-    name: 'Mestre Kaio',
-    role: 'Estrategista de Xadrez & Arkanyamon',
-    personality: 'Calmo, analítico, fala por metáforas táticas e admira jogadas criativas.',
-    nearbyGame: 'Pavilhão de Xadrez & Guilda Arkanyamon',
-    avatar: {
-      skinTone: '#D69E76',
-      hairStyle: 'bob',
-      hairColor: '#1E293B',
-      shirtColor: '#334155',
-      pantsColor: '#0F172A',
-      accentColor: '#38BDF8',
-    },
-    homeX: 7,
-    homeY: 16,
-    waypoints: [
-      { x: 7, y: 16, label: 'Pavilhão de Xadrez' },
-      { x: 11, y: 16, label: 'Bairro Oeste' },
-      { x: 11, y: 9, label: 'Guilda Arkanyamon' },
-      { x: 18, y: 16, label: 'Entrada da Praça' },
-    ],
-  },
-  {
-    id: 'dj_mel',
-    name: 'DJ Mel',
-    role: 'Musicista do Clube FNF & Conto de Baixo',
-    personality: 'Vibrante, rítmica, transforma qualquer conversa em groove e adora desafios musicais.',
-    nearbyGame: 'Clube FNF Slá & Ruínas Conto de Baixo',
-    avatar: {
-      skinTone: '#8D5524',
-      hairStyle: 'long',
-      hairColor: '#EC4899',
-      shirtColor: '#DB2777',
-      pantsColor: '#1E1B4B',
-      accentColor: '#22D3EE',
-    },
-    homeX: 36,
-    homeY: 9,
-    waypoints: [
-      { x: 36, y: 9, label: 'Clube FNF Slá' },
-      { x: 44, y: 9, label: 'Ruínas Conto de Baixo' },
-      { x: 34, y: 9, label: 'Avenida Leste' },
-      { x: 34, y: 16, label: 'Borda da Praça' },
-    ],
-  },
-  {
-    id: 'guarda_ze',
-    name: 'Guarda Zé',
-    role: 'Inspetor da Portaria Três Batidinhas',
-    personality: 'Vigilante, bem-humorado à moda antiga, desconfia de doppelgängers mas protege os moradores.',
-    nearbyGame: 'Portaria Três Batidinhas',
-    avatar: {
-      skinTone: '#E0AC69',
-      hairStyle: 'cap',
-      hairColor: '#0F766E',
-      shirtColor: '#0F766E',
-      pantsColor: '#1E293B',
-      accentColor: '#14B8A6',
-    },
-    homeX: 29,
-    homeY: 9,
-    waypoints: [
-      { x: 29, y: 9, label: 'Portaria Três Batidinhas' },
-      { x: 26, y: 9, label: 'Esquina Norte' },
-      { x: 26, y: 15, label: 'Ronda da Praça' },
-      { x: 30, y: 16, label: 'Loja & Box' },
-    ],
-  },
-  {
-    id: 'luna_pixel',
-    name: 'Luna Pixel',
-    role: 'Artista do Estúdio Visual',
-    personality: 'Sonhadora, expressiva, enxerga paletas de cores e pixel art em cada esquina da cidade.',
-    nearbyGame: 'Estúdio Visual & Galeria Alzheimer',
-    avatar: {
-      skinTone: '#F9D3B4',
-      hairStyle: 'long',
-      hairColor: '#6D28D9',
-      shirtColor: '#EC4899',
-      pantsColor: '#1E1B4B',
-      accentColor: '#F472B6',
-    },
-    homeX: 26,
-    homeY: 16,
-    waypoints: [
-      { x: 26, y: 16, label: 'Estúdio Visual' },
-      { x: 24, y: 20, label: 'Fonte da Praça' },
-      { x: 18, y: 17, label: 'Alameda Oeste' },
-      { x: 8, y: 24, label: 'Casa Alzheimer' },
-    ],
-  },
-];
+const INTERIOR_LOCATIONS = new Set<string>([
+  'casa_repouso',
+  'fnaf1',
+  'fogo_agua',
+  'vizinho',
+  'arkanyamon',
+  'snake',
+  'dino',
+  'campo_minado',
+  'poke_center',
+  'avatar_studio',
+  'poke_mart',
+]);
 
-export function createInitialNpcStates(
-  savedMemories?: Record<string, QuimeNpcMemorySave>
+function resolveScope(loc: QuimeFavoriteLocation): 'overworld' | QuimeInteriorId {
+  if (INTERIOR_LOCATIONS.has(loc)) return loc as QuimeInteriorId;
+  return 'overworld';
+}
+
+function getWaypointsForScope(
+  scope: 'overworld' | QuimeInteriorId,
+  loc: QuimeFavoriteLocation
+): Array<{ x: number; y: number }> {
+  if (scope === 'overworld') {
+    return getFavoriteLocationWaypoints(loc);
+  }
+  const interior = QUIME_INTERIORS[scope];
+  return interior?.npcWaypoints ?? [{ x: 6, y: 6 }];
+}
+
+/**
+ * Constrói habitantes de Quimê 100% a partir das Fichas de Personagem (Literário)
+ * marcadas com `characterProfile.quime.ativoEmQuime === true`.
+ */
+export function createOcNpcStates(
+  characterNotes: VaultNote[],
+  savedMemories: Record<string, QuimeNpcMemorySave> = {},
+  options?: { universeId?: string; includeAllSpaces?: boolean }
 ): QuimeNpcRuntime[] {
-  return QUIME_NPCS.map((config, idx) => {
-    const saved = savedMemories?.[config.id];
+  const activeSheets = characterNotes.filter((note) => {
+    if (note.type !== 'personagem') return false;
+    if (!note.characterProfile?.quime?.ativoEmQuime) return false;
+    if (!options?.includeAllSpaces && options?.universeId && note.universeId !== options.universeId) {
+      return false;
+    }
+    return true;
+  });
+
+  return activeSheets.map((note, idx) => {
+    const profile = note.characterProfile ?? {};
+    const q = profile.quime ?? {};
+    const favoriteLocation: QuimeFavoriteLocation = q.localFavorito ?? 'praca_central';
+    const scope = resolveScope(favoriteLocation);
+    const waypoints = getWaypointsForScope(scope, favoriteLocation);
+    const startWp = waypoints[idx % waypoints.length] ?? { x: 40, y: 26 };
+
+    const team = (q.pokemonTeam ?? []).slice(0, 6);
+    const podeBatalhar = (q.podeBatalhar ?? team.length > 0) && team.length > 0;
+
+    let followerIdx: number | null = null;
+    if (q.followerIndex === null) {
+      followerIdx = null;
+    } else if (typeof q.followerIndex === 'number' && q.followerIndex >= 0 && q.followerIndex < team.length) {
+      followerIdx = q.followerIndex;
+    } else if (team.length > 0) {
+      followerIdx = 0;
+    }
+
+    const followerSlot = followerIdx !== null ? team[followerIdx] : undefined;
+    const followerSp = followerSlot ? getPokemonSpeciesById(followerSlot.speciesId) : undefined;
+
+    const saved = savedMemories[note.id];
+    const primaryVisual = profile.visualLinks?.find((v) => v.isPrimary)?.imageUrl;
+    const portraitUrl = note.customAvatarUrl || primaryVisual || note.coverImage;
+
+    const spawnX = startWp.x;
+    const spawnY = startWp.y;
+
     return {
-      config,
-      x: config.homeX,
-      y: config.homeY,
+      id: note.id,
+      noteId: note.id,
+      universeId: note.universeId,
+      name: (profile.fullName?.trim() || note.title.trim() || 'Personagem').slice(0, 32),
+      role: (note.properties?.papel || profile.occupation || '').trim(),
+      personality: (profile.personality || '').trim(),
+      strictCharacterContext: buildStrictCharacterContext(note),
+      portraitUrl,
+      avatar: q.aparenciaQuime ?? deriveQuimeAppearanceFromNote(note),
+      locationScope: scope,
+      favoriteLocation,
+      x: spawnX,
+      y: spawnY,
       facing: 'down',
       walkStep: 0,
+      waypoints,
+      waypointIdx: (idx + 1) % waypoints.length,
+      pauseRemainingMs: 800 + idx * 450,
       walkAnimMs: 0,
-      waypointIndex: config.waypoints.length > 1 ? 1 : 0,
-      pauseRemainingMs: 600 + idx * 350,
-      shortMemories: saved?.shortMemories ? [...saved.shortMemories] : [],
-      longSummary:
-        saved?.longSummary ??
-        `${config.name} atua como ${config.role} nas redondezas de ${config.nearbyGame}.`,
+      bubbleText: '',
+      bubbleExpiresAt: 0,
+      bubbleSource: 'offline',
+      interactionCooldownMs: 6000 + idx * 2500,
+      shortMemories: saved?.shortMemories ?? [],
+      longSummary: saved?.longSummary ?? '',
       affinity: saved?.affinity ?? 10,
-      bubble: null,
-      interactionCooldownMs: 4000 + idx * 2000,
-      nearbyPlayer: false,
-      nearbyNpcIds: [],
+      pokemonTeam: team,
+      podeBatalhar,
+      followerSpeciesId: followerSp?.id ?? null,
+      followerDexNumber: followerSp?.dexNumber ?? null,
+      trail: [{ x: spawnX, y: Math.max(1, spawnY - 1), dir: 'down' }],
     };
   });
 }
 
-function distanceBetween(ax: number, ay: number, bx: number, by: number): number {
-  const dx = ax - bx;
-  const dy = ay - by;
-  return Math.hypot(dx, dy);
-}
-
-function appendMemoryEntry(memories: string[], entry: string): string[] {
-  const next = [...memories, entry];
-  if (next.length <= MAX_SHORT_MEMORIES) {
-    return next;
+export function serializeNpcMemories(
+  npcs: QuimeNpcRuntime[]
+): Record<string, QuimeNpcMemorySave> {
+  const out: Record<string, QuimeNpcMemorySave> = {};
+  for (const n of npcs) {
+    out[n.id] = {
+      npcId: n.id,
+      shortMemories: n.shortMemories.slice(-MAX_SHORT_MEMORIES),
+      longSummary: n.longSummary,
+      affinity: n.affinity,
+    };
   }
-  return next.slice(next.length - MAX_SHORT_MEMORIES);
+  return out;
 }
 
-function computeFacingFromDelta(dx: number, dy: number, fallback: QuimeFacing): QuimeFacing {
-  if (Math.abs(dx) < 0.001 && Math.abs(dy) < 0.001) return fallback;
+export function findNearestNpc(
+  npcs: QuimeNpcRuntime[],
+  playerX: number,
+  playerY: number,
+  currentScope: 'overworld' | QuimeInteriorId,
+  maxRadius = PROXIMITY_RADIUS_TILES
+): QuimeNpcRuntime | null {
+  let best: QuimeNpcRuntime | null = null;
+  let bestDist = maxRadius;
+  for (const npc of npcs) {
+    if (npc.locationScope !== currentScope) continue;
+    const d = Math.hypot(npc.x - playerX, npc.y - playerY);
+    if (d <= bestDist) {
+      bestDist = d;
+      best = npc;
+    }
+  }
+  return best;
+}
+
+function getFacingBetween(ax: number, ay: number, bx: number, by: number): 'up' | 'down' | 'left' | 'right' {
+  const dx = bx - ax;
+  const dy = by - ay;
   if (Math.abs(dx) >= Math.abs(dy)) {
-    return dx > 0 ? 'right' : 'left';
+    return dx >= 0 ? 'right' : 'left';
   }
-  return dy > 0 ? 'down' : 'up';
+  return dy >= 0 ? 'down' : 'up';
 }
 
-function advanceNpcAlongSchedule(
-  npc: QuimeNpcRuntime,
-  isWalkableFn: (x: number, y: number) => boolean,
-  dtMs: number
-): QuimeNpcRuntime {
-  const waypoints = npc.config.waypoints;
-  if (waypoints.length === 0) return npc;
-
-  if (npc.pauseRemainingMs > 0) {
-    return {
-      ...npc,
-      pauseRemainingMs: Math.max(0, npc.pauseRemainingMs - dtMs),
-      walkStep: 0,
-    };
+function isNpcTileFree(scope: 'overworld' | QuimeInteriorId, x: number, y: number): boolean {
+  if (scope === 'overworld') {
+    return isQuimeTileWalkable(x, y);
   }
-
-  const target = waypoints[npc.waypointIndex % waypoints.length];
-  const dx = target.x - npc.x;
-  const dy = target.y - npc.y;
-  const dist = Math.hypot(dx, dy);
-  const maxStep = (NPC_MOVE_SPEED_TILES_PER_SEC * dtMs) / 1000;
-
-  if (dist <= maxStep || dist < 0.05) {
-    return {
-      ...npc,
-      x: target.x,
-      y: target.y,
-      waypointIndex: (npc.waypointIndex + 1) % waypoints.length,
-      pauseRemainingMs: WAYPOINT_PAUSE_MS,
-      walkStep: 0,
-    };
-  }
-
-  // Axis-aligned movement (prefers horizontal first, then vertical) for crisp grid navigation
-  let stepX = 0;
-  let stepY = 0;
-  if (Math.abs(dx) > 0.05) {
-    stepX = Math.sign(dx) * Math.min(maxStep, Math.abs(dx));
-  } else {
-    stepY = Math.sign(dy) * Math.min(maxStep, Math.abs(dy));
-  }
-
-  const candidateX = npc.x + stepX;
-  const candidateY = npc.y + stepY;
-  const checkTileX = Math.round(candidateX + (stepX > 0 ? 0.35 : stepX < 0 ? -0.35 : 0));
-  const checkTileY = Math.round(candidateY + (stepY > 0 ? 0.35 : stepY < 0 ? -0.35 : 0));
-
-  if (!isWalkableFn(checkTileX, checkTileY)) {
-    // Try alternate axis if blocked, otherwise skip to next waypoint
-    if (stepX !== 0 && Math.abs(dy) > 0.05) {
-      const altY = npc.y + Math.sign(dy) * Math.min(maxStep, Math.abs(dy));
-      if (isWalkableFn(Math.round(npc.x), Math.round(altY))) {
-        const nextAnimMs = npc.walkAnimMs + dtMs;
-        return {
-          ...npc,
-          y: altY,
-          facing: computeFacingFromDelta(0, dy, npc.facing),
-          walkAnimMs: nextAnimMs,
-          walkStep: Math.floor(nextAnimMs / 220) % 2 === 0 ? 0 : 1,
-        };
-      }
-    }
-    return {
-      ...npc,
-      waypointIndex: (npc.waypointIndex + 1) % waypoints.length,
-      pauseRemainingMs: 600,
-      walkStep: 0,
-    };
-  }
-
-  const nextAnimMs = npc.walkAnimMs + dtMs;
-  return {
-    ...npc,
-    x: candidateX,
-    y: candidateY,
-    facing: computeFacingFromDelta(stepX, stepY, npc.facing),
-    walkAnimMs: nextAnimMs,
-    walkStep: Math.floor(nextAnimMs / 220) % 2 === 0 ? 0 : 1,
-  };
-}
-
-function triggerAutonomousNpcBanter(
-  initiator: QuimeNpcRuntime,
-  partner: QuimeNpcRuntime,
-  onAsyncUpdate?: (npcId: string, patch: Partial<QuimeNpcRuntime>) => void
-): void {
-  const currentWaypoint = initiator.config.waypoints[initiator.waypointIndex];
-  const locationLabel = currentWaypoint?.label ?? 'Praça Central de Quimê';
-
-  void generateCityDialogue({
-    npcName: initiator.config.name,
-    npcRole: initiator.config.role,
-    personality: initiator.config.personality,
-    locationLabel,
-    shortMemories: initiator.shortMemories,
-    longSummary: initiator.longSummary,
-    partnerName: partner.config.name,
-    nearbyGame: initiator.config.nearbyGame,
-  }).then((result) => {
-    const bubble: QuimeChatBubble = {
-      text: result.text,
-      source: result.source,
-      remainingMs: BUBBLE_DURATION_MS,
-      speakerName: initiator.config.name,
-    };
-
-    const initiatorMem = `Conversou com ${partner.config.name} em ${locationLabel}: "${result.text}"`;
-    const partnerMem = `Ouviu ${initiator.config.name} dizer em ${locationLabel}: "${result.text}"`;
-
-    if (onAsyncUpdate) {
-      onAsyncUpdate(initiator.config.id, {
-        bubble,
-        shortMemories: appendMemoryEntry(initiator.shortMemories, initiatorMem),
-      });
-      onAsyncUpdate(partner.config.id, {
-        shortMemories: appendMemoryEntry(partner.shortMemories, partnerMem),
-      });
-    } else {
-      initiator.bubble = bubble;
-      initiator.shortMemories = appendMemoryEntry(initiator.shortMemories, initiatorMem);
-      partner.shortMemories = appendMemoryEntry(partner.shortMemories, partnerMem);
-    }
-  });
+  const interior = QUIME_INTERIORS[scope];
+  return interior ? isInteriorTileWalkable(interior, x, y) : false;
 }
 
 export function stepNpcsTick(
   npcs: QuimeNpcRuntime[],
-  playerPos: { x: number; y: number },
-  isWalkableFn: (x: number, y: number) => boolean,
   dtMs: number,
-  onAsyncUpdate?: (npcId: string, patch: Partial<QuimeNpcRuntime>) => void
+  nowMs: number,
+  playerX: number,
+  playerY: number,
+  currentScope: 'overworld' | QuimeInteriorId,
+  activeDialogueNpcId: string | null,
+  onAsyncUpdate: (npcId: string, patch: Partial<QuimeNpcRuntime>) => void
 ): QuimeNpcRuntime[] {
-  const clampedDt = Math.max(0, Math.min(dtMs, 250));
+  const next = npcs.map((npc) => {
+    const updated: QuimeNpcRuntime = { ...npc };
 
-  // 1. Advance movement, bubble timers, and cooldowns
-  const moved = npcs.map((npc) => {
-    const stepped = advanceNpcAlongSchedule(npc, isWalkableFn, clampedDt);
-    const nextCooldown = Math.max(0, stepped.interactionCooldownMs - clampedDt);
-
-    let nextBubble = stepped.bubble;
-    if (nextBubble) {
-      const remaining = nextBubble.remainingMs - clampedDt;
-      nextBubble = remaining > 0 ? { ...nextBubble, remainingMs: remaining } : null;
+    if (updated.bubbleText && nowMs > updated.bubbleExpiresAt) {
+      updated.bubbleText = '';
+    }
+    if (updated.interactionCooldownMs > 0) {
+      updated.interactionCooldownMs = Math.max(0, updated.interactionCooldownMs - dtMs);
     }
 
-    const nearbyPlayer =
-      distanceBetween(stepped.x, stepped.y, playerPos.x, playerPos.y) <= PROXIMITY_RADIUS_TILES;
+    // Only simulate movement for NPCs in the active scene
+    if (updated.locationScope !== currentScope) {
+      return updated;
+    }
 
-    return {
-      ...stepped,
-      interactionCooldownMs: nextCooldown,
-      bubble: nextBubble,
-      nearbyPlayer,
-      nearbyNpcIds: [] as string[],
-    };
+    if (updated.id === activeDialogueNpcId) {
+      updated.facing = getFacingBetween(updated.x, updated.y, playerX, playerY);
+      return updated;
+    }
+
+    if (updated.pauseRemainingMs > 0) {
+      updated.pauseRemainingMs = Math.max(0, updated.pauseRemainingMs - dtMs);
+      return updated;
+    }
+
+    const target = updated.waypoints[updated.waypointIdx];
+    if (!target) return updated;
+
+    const dx = target.x - updated.x;
+    const dy = target.y - updated.y;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist < 0.12) {
+      updated.x = target.x;
+      updated.y = target.y;
+      updated.waypointIdx = (updated.waypointIdx + 1) % updated.waypoints.length;
+      updated.pauseRemainingMs = WAYPOINT_PAUSE_MS;
+      return updated;
+    }
+
+    const step = (NPC_MOVE_SPEED_TILES_PER_SEC * dtMs) / 1000;
+    const nx = updated.x + (dx / dist) * Math.min(step, dist);
+    const ny = updated.y + (dy / dist) * Math.min(step, dist);
+
+    const tileX = Math.round(nx);
+    const tileY = Math.round(ny);
+    const playerDist = Math.hypot(nx - playerX, ny - playerY);
+
+    if (playerDist < 0.9 || !isNpcTileFree(updated.locationScope, tileX, tileY)) {
+      updated.pauseRemainingMs = 700;
+      return updated;
+    }
+
+    const prevTileX = Math.round(updated.x);
+    const prevTileY = Math.round(updated.y);
+    updated.facing = getFacingBetween(updated.x, updated.y, nx, ny);
+    updated.x = nx;
+    updated.y = ny;
+
+    if (tileX !== prevTileX || tileY !== prevTileY) {
+      const nextTrail = [{ x: prevTileX, y: prevTileY, dir: updated.facing }, ...updated.trail].slice(0, 6);
+      updated.trail = nextTrail;
+    }
+
+    updated.walkAnimMs += dtMs;
+    if (updated.walkAnimMs >= 240) {
+      updated.walkAnimMs = 0;
+      updated.walkStep = updated.walkStep === 0 ? 1 : 0;
+    }
+
+    return updated;
   });
 
-  // 2. Proximity perception & autonomous NPC-NPC interaction
-  for (let i = 0; i < moved.length; i++) {
-    for (let j = i + 1; j < moved.length; j++) {
-      const a = moved[i];
-      const b = moved[j];
-      const dist = distanceBetween(a.x, a.y, b.x, b.y);
+  // Autonomous OC-to-OC banter within the same scene
+  for (let i = 0; i < next.length; i++) {
+    const a = next[i];
+    if (a.locationScope !== currentScope) continue;
+    if (a.id === activeDialogueNpcId || a.interactionCooldownMs > 0) continue;
 
-      if (dist <= PROXIMITY_RADIUS_TILES) {
-        a.nearbyNpcIds.push(b.config.id);
-        b.nearbyNpcIds.push(a.config.id);
-      }
+    for (let j = i + 1; j < next.length; j++) {
+      const b = next[j];
+      if (b.locationScope !== currentScope) continue;
+      if (b.id === activeDialogueNpcId || b.interactionCooldownMs > 0) continue;
 
-      if (
-        dist <= NPC_CHAT_RADIUS_TILES &&
-        a.interactionCooldownMs <= 0 &&
-        b.interactionCooldownMs <= 0
-      ) {
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (d <= NPC_CHAT_RADIUS_TILES) {
+        a.facing = getFacingBetween(a.x, a.y, b.x, b.y);
+        b.facing = getFacingBetween(b.x, b.y, a.x, a.y);
+        a.pauseRemainingMs = 2400;
+        b.pauseRemainingMs = 2400;
         a.interactionCooldownMs = NPC_INTERACTION_COOLDOWN_MS;
         b.interactionCooldownMs = NPC_INTERACTION_COOLDOWN_MS;
-        a.pauseRemainingMs = Math.max(a.pauseRemainingMs, 2200);
-        b.pauseRemainingMs = Math.max(b.pauseRemainingMs, 2200);
-        a.facing = computeFacingFromDelta(b.x - a.x, b.y - a.y, a.facing);
-        b.facing = computeFacingFromDelta(a.x - b.x, a.y - b.y, b.facing);
-
-        triggerAutonomousNpcBanter(a, b, onAsyncUpdate);
+        void triggerAutonomousNpcBanter(a, b, onAsyncUpdate);
+        break;
       }
     }
   }
 
-  return moved;
+  return next;
+}
+
+async function triggerAutonomousNpcBanter(
+  speaker: QuimeNpcRuntime,
+  partner: QuimeNpcRuntime,
+  onAsyncUpdate: (npcId: string, patch: Partial<QuimeNpcRuntime>) => void
+): Promise<void> {
+  const loc =
+    speaker.locationScope === 'overworld'
+      ? getLocationLabelAt(Math.round(speaker.x), Math.round(speaker.y))
+      : QUIME_INTERIORS[speaker.locationScope]?.name ?? 'Quimê';
+
+  const result = await generateCityDialogue({
+    npcName: speaker.name,
+    npcRole: speaker.role,
+    personality: speaker.personality,
+    strictCharacterContext: speaker.strictCharacterContext,
+    locationLabel: loc,
+    shortMemories: speaker.shortMemories,
+    longSummary: speaker.longSummary,
+    partnerName: partner.name,
+    priority: 'autonomous',
+  });
+
+  const now = Date.now();
+  const memoryLine = `Cumprimentou ${partner.name} em ${loc}.`;
+  onAsyncUpdate(speaker.id, {
+    bubbleText: result.text,
+    bubbleExpiresAt: now + BUBBLE_DURATION_MS,
+    bubbleSource: result.source,
+    shortMemories: [...speaker.shortMemories, memoryLine].slice(-MAX_SHORT_MEMORIES),
+  });
 }
 
 export async function talkToNpc(
   npc: QuimeNpcRuntime,
-  playerName: string,
   playerMessage: string,
-  locationLabel: string,
-  dayPhase: 'manha' | 'tarde' | 'noite' = 'manha',
-  conversationHistory?: Array<{ role: 'user' | 'model'; text: string }>
-): Promise<TalkToNpcResult> {
-  const cleanMessage = playerMessage.trim() || 'Olá!';
+  conversationHistory: Array<{ role: 'user' | 'model'; text: string }>,
+  onStreamChunk?: (accumulatedText: string) => void
+): Promise<{
+  reply: string;
+  source: 'gemma' | 'offline';
+  model?: string;
+  updatedNpcPatch: Partial<QuimeNpcRuntime>;
+}> {
+  const loc =
+    npc.locationScope === 'overworld'
+      ? getLocationLabelAt(Math.round(npc.x), Math.round(npc.y))
+      : QUIME_INTERIORS[npc.locationScope]?.name ?? 'Quimê';
 
-  const dialogue = await generateCityDialogue({
-    npcName: npc.config.name,
-    npcRole: npc.config.role,
-    personality: npc.config.personality,
-    locationLabel,
+  const result = await generateCityDialogue({
+    npcName: npc.name,
+    npcRole: npc.role,
+    personality: npc.personality,
+    strictCharacterContext: npc.strictCharacterContext,
+    locationLabel: loc,
     shortMemories: npc.shortMemories,
     longSummary: npc.longSummary,
-    playerMessage: `${playerName} disse: ${cleanMessage}`,
-    nearbyGame: npc.config.nearbyGame,
-    dayPhase,
+    playerMessage,
     priority: 'player',
-    conversationHistory,
+    conversationHistory: conversationHistory.slice(-4),
+    onStreamChunk,
   });
 
-  const memoryLine = `${playerName} falou em ${locationLabel}: "${cleanMessage}" -> Respondi: "${dialogue.text}"`;
-  let nextMemories = [...npc.shortMemories, memoryLine];
-  let nextLongSummary = npc.longSummary;
+  const newShort = [
+    ...npc.shortMemories,
+    `Jogador: "${playerMessage.slice(0, 60)}" -> Respondeu: "${result.text.slice(0, 80)}"`,
+  ];
 
-  if (nextMemories.length > MAX_SHORT_MEMORIES) {
-    const overflowCount = nextMemories.length - MAX_SHORT_MEMORIES + 2;
-    const toCompress = nextMemories.slice(0, overflowCount);
-    nextMemories = nextMemories.slice(overflowCount);
-    nextLongSummary = await summarizeNpcMemories(
-      npc.config.name,
-      toCompress,
-      npc.longSummary
-    );
+  let nextShort = newShort;
+  let nextSummary = npc.longSummary;
+
+  if (newShort.length > MAX_SHORT_MEMORIES) {
+    const overflow = newShort.slice(0, newShort.length - MAX_SHORT_MEMORIES);
+    nextShort = newShort.slice(-MAX_SHORT_MEMORIES);
+    nextSummary = await summarizeNpcMemories(npc.name, overflow, npc.longSummary);
   }
 
-  const nextAffinity = Math.min(100, npc.affinity + (dialogue.source === 'gemma' ? 4 : 3));
-
-  const updatedNpc: QuimeNpcRuntime = {
-    ...npc,
-    shortMemories: nextMemories,
-    longSummary: nextLongSummary,
-    affinity: nextAffinity,
-    pauseRemainingMs: Math.max(npc.pauseRemainingMs, 3000),
-    bubble: {
-      text: dialogue.text,
-      source: dialogue.source,
-      remainingMs: BUBBLE_DURATION_MS,
-      speakerName: npc.config.name,
-    },
-  };
-
   return {
-    npc: updatedNpc,
-    reply: dialogue.text,
-    source: dialogue.source,
-    model: dialogue.model,
+    reply: result.text,
+    source: result.source,
+    model: result.model,
+    updatedNpcPatch: {
+      bubbleText: result.text,
+      bubbleExpiresAt: Date.now() + BUBBLE_DURATION_MS,
+      bubbleSource: result.source,
+      shortMemories: nextShort,
+      longSummary: nextSummary,
+      affinity: Math.min(100, npc.affinity + 2),
+    },
   };
 }

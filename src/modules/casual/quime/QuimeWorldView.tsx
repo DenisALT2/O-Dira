@@ -1,230 +1,300 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Backpack,
-  Bot,
   Compass,
-  DoorOpen,
-  HeartPulse,
-  KeyRound,
-  Map as MapIcon,
-  MessageCircle,
-  Moon,
-  Palette,
+  Globe,
+  LogOut,
+  MessageSquare,
   Send,
   Sparkles,
   Sun,
-  Sunset,
-  Wifi,
+  Swords,
+  UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import type {
   CasualGameId,
   CasualWorkspaceData,
   QuimeAvatarConfig,
-  QuimeNpcMemorySave,
+  QuimePocketMonsterSave,
   QuimePocketSave,
   QuimeSaveData,
+  VaultNote,
 } from '../../../core/types/vault';
+import { KANTO_151 } from '../../../core/data/kanto151';
 import {
-  chooseQuimeStarter,
   createInitialQuimePocketSave,
   createPocketMonster,
   healAllPartyAtCenter,
 } from '../../../shared/utils/pokeredEngine';
+import { getPokemonSpeciesById } from '../../../shared/utils/quimePokemonCatalog';
 import {
-  getGemmaStatus,
-  getLocalGemmaApiKey,
-  getPreferredGemmaModel,
-  setLocalGemmaApiKey,
-  setPreferredGemmaModel,
-  subscribeGemmaStatus,
-  testGemmaConnection,
-  type GemmaConnectionTestResult,
-  type GemmaStatusSnapshot,
-} from '../../../services/gemmaCityAi';
-import {
-  QUIME_BUILDINGS,
   QUIME_GROUND_ITEMS,
-  QUIME_SERVICE_SPOTS,
+  QUIME_MAP_HEIGHT,
+  QUIME_MAP_WIDTH,
   QUIME_SPAWN,
   QUIME_TRAINERS,
-  QUIME_WILD_ZONES,
   getBuildingAtDoor,
   getLocationLabelAt,
+  getServiceAtPos,
   getWildZoneAt,
+  getWorldEncounterNear,
   isQuimeTileWalkable,
+  type QuimeInteriorId,
+  type QuimeWorldEncounter,
 } from './quimeMapData';
-import { DEFAULT_QUIME_AVATAR, QuimeAvatarSvg } from './QuimeAvatarSvg';
-import { QuimeAvatarCustomizerModal } from './QuimeAvatarCustomizerModal';
-import { QuimeWorldRenderer, type QuimeDayPhase, type QuimeNpcRenderItem } from './QuimeWorldRenderer';
 import {
-  QuimePokeBattleModal,
-  QuimeStarterPickerModal,
-  type ActiveBattleEncounter,
-} from './QuimePokeBattleModal';
-import { QuimePokeMenuModal } from './QuimePokeMenuModal';
+  QUIME_INTERIORS,
+  getInteriorStationNear,
+  isInteriorExitTile,
+  isInteriorTileWalkable,
+} from './quimeInteriors';
 import {
-  createInitialNpcStates,
+  createOcNpcStates,
+  findNearestNpc,
+  serializeNpcMemories,
   stepNpcsTick,
   talkToNpc,
   type QuimeNpcRuntime,
+  type TrailStep,
 } from './quimeNpcEngine';
+import { DEFAULT_QUIME_AVATAR, QuimeAvatarSvg } from './QuimeAvatarSvg';
+import { QuimeAvatarCustomizerModal } from './QuimeAvatarCustomizerModal';
+import { QuimePokeMenuModal } from './QuimePokeMenuModal';
+import { QuimePokeBattleModal, type ActiveBattleEncounter } from './QuimePokeBattleModal';
+import { QuimeWorldRenderer, type QuimeDayPhase } from './QuimeWorldRenderer';
+import { QuimePhpExtremeFreeRoam } from './QuimePhpExtremeFreeRoam';
+import { PokeballIconSvg } from '../modes/games/KantoSpriteRenderer';
 import { casualSfx } from '../../../shared/utils/casualAudio';
+
+export interface QuimeGameLaunchContext {
+  worldEncounter?: QuimeWorldEncounter;
+}
 
 interface QuimeWorldViewProps {
   data: CasualWorkspaceData;
-  onUpdateCasual: (updater: (prev: CasualWorkspaceData) => CasualWorkspaceData) => void;
-  onEnterGame: (gameId: CasualGameId) => void;
+  onUpdateCasual: (patch: Partial<CasualWorkspaceData>) => void;
+  onEnterGame: (gameId: CasualGameId, ctx?: QuimeGameLaunchContext) => void;
   onNotify: (msg: string) => void;
+  highlightTarget?: { id: string; ts: number } | null;
+  onClearHighlight?: () => void;
+  allCharacterNotes?: VaultNote[];
+  activeUniverseId?: string;
+  onOpenCharacters?: () => void;
 }
 
-function buildDefaultQuimeSave(existing?: QuimeSaveData): QuimeSaveData {
-  return {
-    avatar: existing?.avatar ?? DEFAULT_QUIME_AVATAR,
-    playerX: existing?.playerX ?? QUIME_SPAWN.x,
-    playerY: existing?.playerY ?? QUIME_SPAWN.y,
-    facing: existing?.facing ?? 'down',
-    pocket: existing?.pocket ?? createInitialQuimePocketSave(),
-    npcMemories: existing?.npcMemories ?? {},
-  };
-}
-
-function getNpcQuickSuggestions(npc: QuimeNpcRuntime): string[] {
-  const id = npc.config.id;
-  if (id === 'prof_carvalho') {
-    return ['Onde encontro Pokémon raros?', 'Como está o Bosque Esmeralda?', 'Dicas para capturar?'];
-  }
-  if (id === 'chef_chica') {
-    return ['Qual o sabor de hoje?', 'Como é trabalhar até as 6AM?', 'Alguma dica na cidade?'];
-  }
-  if (id === 'mestre_kaio') {
-    return ['Qual sua estratégia favorita?', 'Vamos jogar Xadrez?', 'Como vencer no Arkanyamon?'];
-  }
-  if (id === 'dj_mel') {
-    return ['Qual a batida de hoje?', 'Dicas para o Clube FNF?', 'Conhece as Ruínas?'];
-  }
-  if (id === 'guarda_ze') {
-    return ['Algum suspeito hoje?', 'Como funciona a Portaria?', 'Tudo seguro na praça?'];
-  }
-  return ['O que acha das cores daqui?', 'Onde fica o Estúdio Visual?', 'Novidades em Quimê?'];
-}
+const STARTERS = ['bulbasaur', 'charmander', 'squirtle', 'pikachu'] as const;
+const SPECIES_BY_ID = new Map(KANTO_151.map((s) => [s.id, s]));
+const FOLLOWER_MOODS = [
+  { symbol: '♥', text: 'está super feliz andando ao seu lado!' },
+  { symbol: '♪', text: 'deu um pulinho animado!' },
+  { symbol: '✨', text: 'parece cheio de energia para explorar Quimê!' },
+];
 
 export function QuimeWorldView({
   data,
   onUpdateCasual,
   onEnterGame,
   onNotify,
+  highlightTarget,
+  onClearHighlight,
+  allCharacterNotes = [],
+  activeUniverseId,
+  onOpenCharacters,
 }: QuimeWorldViewProps) {
-  const initial = useMemo(() => buildDefaultQuimeSave(data.quime), [data.quime]);
+  const savedQuime: QuimeSaveData = useMemo(() => {
+    const base = data.quime;
+    const rawX = base?.playerX ?? QUIME_SPAWN.x;
+    const rawY = base?.playerY ?? QUIME_SPAWN.y;
+    const safeX =
+      rawX >= 2 && rawX < QUIME_MAP_WIDTH - 2 && isQuimeTileWalkable(rawX, rawY)
+        ? rawX
+        : QUIME_SPAWN.x;
+    const safeY =
+      rawY >= 2 && rawY < QUIME_MAP_HEIGHT - 2 && isQuimeTileWalkable(safeX, rawY)
+        ? rawY
+        : QUIME_SPAWN.y;
+    return {
+      avatar: base?.avatar ?? DEFAULT_QUIME_AVATAR,
+      playerX: safeX,
+      playerY: safeY,
+      facing: base?.facing ?? 'down',
+      pocket: base?.pocket ?? createInitialQuimePocketSave(),
+      npcMemories: base?.npcMemories ?? {},
+    };
+  }, [data.quime]);
 
-  const [avatar, setAvatar] = useState<QuimeAvatarConfig>(initial.avatar);
-  const [playerX, setPlayerX] = useState<number>(initial.playerX);
-  const [playerY, setPlayerY] = useState<number>(initial.playerY);
-  const [facing, setFacing] = useState<'up' | 'down' | 'left' | 'right'>(initial.facing);
+  const [playerX, setPlayerX] = useState(savedQuime.playerX);
+  const [playerY, setPlayerY] = useState(savedQuime.playerY);
+  const [facing, setFacing] = useState<'up' | 'down' | 'left' | 'right'>(savedQuime.facing);
   const [walkStep, setWalkStep] = useState<0 | 1>(0);
-  const [pocket, setPocket] = useState<QuimePocketSave>(initial.pocket);
-  const [npcs, setNpcs] = useState<QuimeNpcRuntime[]>(() =>
-    createInitialNpcStates(initial.npcMemories)
-  );
+  const [playerTrail, setPlayerTrail] = useState<TrailStep[]>([
+    { x: savedQuime.playerX, y: Math.max(1, savedQuime.playerY - 1), dir: savedQuime.facing },
+  ]);
+  const [followerEmote, setFollowerEmote] = useState<{ symbol: string; expiresAt: number } | null>(null);
 
+  const [activeInteriorId, setActiveInteriorId] = useState<QuimeInteriorId | null>(null);
+  const [overworldReturnPos, setOverworldReturnPos] = useState<{ x: number; y: number }>({
+    x: savedQuime.playerX,
+    y: savedQuime.playerY,
+  });
+  const [fadeOverlay, setFadeOverlay] = useState(false);
+
+  const [phpFreeRoamActive, setPhpFreeRoamActive] = useState(false);
+  const [includeAllSpaces, setIncludeAllSpaces] = useState(false);
   const [dayPhase, setDayPhase] = useState<QuimeDayPhase>('manha');
-
-  useEffect(() => {
-    if (!data.quime) return;
-    setPlayerX(data.quime.playerX);
-    setPlayerY(data.quime.playerY);
-    setFacing(data.quime.facing || 'down');
-  }, [data.quime?.playerX, data.quime?.playerY, data.quime?.facing]);
 
   const [showAvatarModal, setShowAvatarModal] = useState(false);
   const [pokeMenuTab, setPokeMenuTab] = useState<'party' | 'box' | 'pokedex' | 'shop' | null>(null);
-  const [showDirectory, setShowDirectory] = useState(false);
-  const [showStarterPicker, setShowStarterPicker] = useState(false);
   const [activeBattle, setActiveBattle] = useState<ActiveBattleEncounter | null>(null);
+  const [pendingWildEncounter, setPendingWildEncounter] = useState<ActiveBattleEncounter | null>(null);
+  const [showStarterModal, setShowStarterModal] = useState(false);
 
-  // Gemma live status & quick config popover
-  const [gemmaStatus, setGemmaStatus] = useState<GemmaStatusSnapshot>(() => getGemmaStatus());
-  const [showAiPopover, setShowAiPopover] = useState(false);
-  const [keyDraft, setKeyDraft] = useState(() => getLocalGemmaApiKey());
-  const [modelDraft, setModelDraft] = useState(() => getPreferredGemmaModel());
-  const [testingKey, setTestingKey] = useState(false);
-  const [testResult, setTestResult] = useState<GemmaConnectionTestResult | null>(null);
-
-  useEffect(() => subscribeGemmaStatus(setGemmaStatus), []);
-
-  // NPC RPG Dialogue Box state
-  const [chatNpcId, setChatNpcId] = useState<string | null>(null);
-  const [chatInput, setChatInput] = useState('');
-  const [chatSending, setChatSending] = useState(false);
-  const [chatHistory, setChatHistory] = useState<
-    Array<{ sender: string; text: string; source?: 'gemma' | 'offline'; model?: string }>
-  >([]);
-
-  const stepsSinceEncounterRef = useRef(0);
-  const pendingBattleAfterStarterRef = useRef(false);
-
-  const persistQuime = useCallback(
-    (
-      nextAvatar: QuimeAvatarConfig,
-      nextX: number,
-      nextY: number,
-      nextFacing: 'up' | 'down' | 'left' | 'right',
-      nextPocket: QuimePocketSave,
-      nextNpcs: QuimeNpcRuntime[]
-    ) => {
-      const npcMemories: Record<string, QuimeNpcMemorySave> = {};
-      for (const npc of nextNpcs) {
-        npcMemories[npc.config.id] = {
-          npcId: npc.config.id,
-          shortMemories: npc.shortMemories,
-          longSummary: npc.longSummary,
-          affinity: npc.affinity,
-        };
-      }
-      onUpdateCasual((prev) => ({
-        ...prev,
-        highScores: {
-          ...prev.highScores,
-          pocketDexCaught: Math.max(
-            prev.highScores.pocketDexCaught || 0,
-            nextPocket.caughtIds.length
-          ),
-        },
-        quime: {
-          avatar: nextAvatar,
-          playerX: nextX,
-          playerY: nextY,
-          facing: nextFacing,
-          pocket: nextPocket,
-          npcMemories,
-        },
-      }));
-    },
-    [onUpdateCasual]
+  // OC NPCs built 100% from Fichas de Personagem (ZERO old generic NPCs!)
+  const [npcs, setNpcs] = useState<QuimeNpcRuntime[]>(() =>
+    createOcNpcStates(allCharacterNotes, savedQuime.npcMemories, {
+      universeId: activeUniverseId,
+      includeAllSpaces: false,
+    })
   );
 
-  // Autonomous AI NPC simulation tick
+  // Rebuild OC roster when character sheets or space toggle changes
   useEffect(() => {
-    const hasModal =
-      showAvatarModal || pokeMenuTab !== null || activeBattle !== null || showStarterPicker;
-    if (hasModal) return;
+    setNpcs((prev) => {
+      const mems = { ...savedQuime.npcMemories, ...serializeNpcMemories(prev) };
+      return createOcNpcStates(allCharacterNotes, mems, {
+        universeId: activeUniverseId,
+        includeAllSpaces,
+      });
+    });
+  }, [allCharacterNotes, activeUniverseId, includeAllSpaces, savedQuime.npcMemories]);
 
-    const timer = window.setInterval(() => {
+  // Active RPG dialogue with an OC
+  const [activeNpcId, setActiveNpcId] = useState<string | null>(null);
+  const [dialogueHistory, setDialogueHistory] = useState<Array<{ role: 'user' | 'model'; text: string }>>([]);
+  const [dialogueInput, setDialogueInput] = useState('');
+  const [dialogueBusy, setDialogueBusy] = useState(false);
+  const [dialogueSource, setDialogueSource] = useState<'gemma' | 'offline'>('offline');
+  const [streamingText, setStreamingText] = useState('');
+
+  const stepsSinceEncounterRef = useRef(0);
+  const activeInterior = activeInteriorId ? QUIME_INTERIORS[activeInteriorId] : null;
+  const currentScope: 'overworld' | QuimeInteriorId = activeInteriorId ?? 'overworld';
+
+  const activeNpc = useMemo(
+    () => (activeNpcId ? npcs.find((n) => n.id === activeNpcId) ?? null : null),
+    [activeNpcId, npcs]
+  );
+
+  // Resolve player's active Pokémon follower
+  const playerFollowerMon = useMemo<QuimePocketMonsterSave | null>(() => {
+    const party = savedQuime.pocket.party;
+    if (party.length === 0) return null;
+    if (savedQuime.pocket.followerUid === null) return null;
+    if (savedQuime.pocket.followerUid) {
+      const found = party.find((m) => m.uid === savedQuime.pocket.followerUid);
+      if (found) return found;
+    }
+    return party.find((m) => m.hp > 0) ?? party[0] ?? null;
+  }, [savedQuime.pocket.party, savedQuime.pocket.followerUid]);
+
+  const playerFollowerDex = useMemo(() => {
+    if (!playerFollowerMon) return null;
+    return getPokemonSpeciesById(playerFollowerMon.speciesId)?.dexNumber ?? null;
+  }, [playerFollowerMon]);
+
+  const persistQuime = useCallback(
+    (patch: Partial<QuimeSaveData>) => {
+      const nextQuime: QuimeSaveData = {
+        ...savedQuime,
+        ...patch,
+      };
+      onUpdateCasual({
+        quime: nextQuime,
+        highScores: {
+          ...data.highScores,
+          pocketDexCaught: Math.max(
+            data.highScores.pocketDexCaught ?? 0,
+            nextQuime.pocket.caughtIds.length
+          ),
+        },
+      });
+    },
+    [data.highScores, onUpdateCasual, savedQuime]
+  );
+
+  // Fast smooth transition helper between overworld & interior
+  const transitionScene = useCallback((fn: () => void) => {
+    setFadeOverlay(true);
+    window.setTimeout(() => {
+      fn();
+      window.setTimeout(() => setFadeOverlay(false), 110);
+    }, 110);
+  }, []);
+
+  const enterInterior = useCallback(
+    (interiorId: QuimeInteriorId, returnX: number, returnY: number) => {
+      const interior = QUIME_INTERIORS[interiorId];
+      if (!interior) return;
+      setOverworldReturnPos({ x: returnX, y: returnY });
+      persistQuime({ playerX: returnX, playerY: returnY, facing: 'down' });
+      transitionScene(() => {
+        setActiveInteriorId(interiorId);
+        setPlayerX(interior.spawnX);
+        setPlayerY(interior.spawnY);
+        setFacing('up');
+        setPlayerTrail([{ x: interior.spawnX, y: Math.min(interior.height - 2, interior.spawnY + 1), dir: 'up' }]);
+      });
+    },
+    [persistQuime, transitionScene]
+  );
+
+  const exitInterior = useCallback(() => {
+    transitionScene(() => {
+      setActiveInteriorId(null);
+      setPlayerX(overworldReturnPos.x);
+      setPlayerY(overworldReturnPos.y);
+      setFacing('down');
+      setPlayerTrail([
+        { x: overworldReturnPos.x, y: Math.max(1, overworldReturnPos.y - 1), dir: 'down' },
+      ]);
+    });
+  }, [overworldReturnPos, transitionScene]);
+
+  // NPC simulation tick
+  const modalsOpen =
+    showAvatarModal ||
+    pokeMenuTab !== null ||
+    activeBattle !== null ||
+    showStarterModal ||
+    phpFreeRoamActive;
+
+  useEffect(() => {
+    if (modalsOpen) return;
+    const id = window.setInterval(() => {
+      const now = Date.now();
       setNpcs((prev) =>
-        stepNpcsTick(prev, { x: playerX, y: playerY }, isQuimeTileWalkable, 120, (npcId, patch) => {
-          setNpcs((curr) =>
-            curr.map((n) => (n.config.id === npcId ? { ...n, ...patch } : n))
-          );
-        })
+        stepNpcsTick(
+          prev,
+          120,
+          now,
+          playerX,
+          playerY,
+          currentScope,
+          activeNpcId,
+          (npcId, patch) => {
+            setNpcs((curr) => curr.map((n) => (n.id === npcId ? { ...n, ...patch } : n)));
+          }
+        )
       );
     }, 120);
+    return () => window.clearInterval(id);
+  }, [activeNpcId, currentScope, modalsOpen, playerX, playerY]);
 
-    return () => window.clearInterval(timer);
-  }, [playerX, playerY, showAvatarModal, pokeMenuTab, activeBattle, showStarterPicker]);
-
-  const startWildEncounter = useCallback(
-    (zoneId: string, currentPocket: QuimePocketSave) => {
-      const zone = QUIME_WILD_ZONES.find((z) => z.id === zoneId) || QUIME_WILD_ZONES[0];
+  // Start a wild encounter
+  const triggerWildEncounter = useCallback(
+    (zone: NonNullable<ReturnType<typeof getWildZoneAt>>) => {
       const totalWeight = zone.encounters.reduce((acc, e) => acc + e.weight, 0);
       let roll = Math.random() * totalWeight;
       let pickedId = zone.encounters[0].speciesId;
@@ -235,789 +305,708 @@ export function QuimeWorldView({
           break;
         }
       }
-      const lv =
-        zone.minLv + Math.floor(Math.random() * Math.max(1, zone.maxLv - zone.minLv + 1));
+      const level = zone.minLv + Math.floor(Math.random() * (zone.maxLv - zone.minLv + 1));
       const isShiny = Math.random() < 0.04;
-      const wildMon = createPocketMonster(pickedId, lv, isShiny);
-      casualSfx.zap();
-      setActiveBattle({
+      const wildMon = createPocketMonster(pickedId, level, isShiny);
+      const sp = SPECIES_BY_ID.get(pickedId);
+      const encounter: ActiveBattleEncounter = {
         kind: 'wild',
-        rewardCoins: lv * 6,
-        intro: `Um ${wildMon.nickname} selvagem (Nv.${lv}) apareceu em ${zone.name}!`,
+        rewardCoins: level * 14,
+        intro: `${isShiny ? '✨ SHINY! ' : ''}Um ${sp?.name ?? pickedId} selvagem apareceu em ${zone.name}!`,
         enemyParty: [wildMon],
-      });
-      if (!currentPocket.seenIds.includes(pickedId)) {
-        setPocket({
-          ...currentPocket,
-          seenIds: [...currentPocket.seenIds, pickedId],
-        });
+      };
+
+      if (!savedQuime.pocket.starterChosen || savedQuime.pocket.party.length === 0) {
+        setPendingWildEncounter(encounter);
+        setShowStarterModal(true);
+      } else {
+        setActiveBattle(encounter);
       }
     },
-    []
+    [savedQuime.pocket.party.length, savedQuime.pocket.starterChosen]
   );
 
+  // Movement handler (both overworld & interior)
   const handleMoveDir = useCallback(
     (dir: 'up' | 'down' | 'left' | 'right') => {
+      if (modalsOpen || activeNpcId) return;
       setFacing(dir);
       const dx = dir === 'left' ? -1 : dir === 'right' ? 1 : 0;
       const dy = dir === 'up' ? -1 : dir === 'down' ? 1 : 0;
       const nx = playerX + dx;
       const ny = playerY + dy;
 
-      if (!isQuimeTileWalkable(nx, ny)) return;
-
-      setPlayerX(nx);
-      setPlayerY(ny);
-      setWalkStep((prev) => (prev === 0 ? 1 : 0));
-
-      const itemOnTile = QUIME_GROUND_ITEMS.find(
-        (it) => it.x === nx && it.y === ny && !pocket.collectedPickups.includes(it.id)
-      );
-      let workingPocket = pocket;
-      if (itemOnTile) {
-        casualSfx.match?.();
-        workingPocket = {
-          ...pocket,
-          collectedPickups: [...pocket.collectedPickups, itemOnTile.id],
-          inventory: {
-            ...pocket.inventory,
-            [itemOnTile.item]: pocket.inventory[itemOnTile.item] + itemOnTile.qty,
-          },
-        };
-        setPocket(workingPocket);
-        onNotify(`Você encontrou ${itemOnTile.label}!`);
-        persistQuime(avatar, nx, ny, dir, workingPocket, npcs);
+      if (activeInterior) {
+        if (isInteriorExitTile(activeInterior, nx, ny)) {
+          exitInterior();
+          return;
+        }
+        if (!isInteriorTileWalkable(activeInterior, nx, ny)) return;
+        setPlayerTrail((prev) => [{ x: playerX, y: playerY, dir }, ...prev].slice(0, 6));
+        setPlayerX(nx);
+        setPlayerY(ny);
+        setWalkStep((s) => (s === 0 ? 1 : 0));
         return;
       }
 
+      if (!isQuimeTileWalkable(nx, ny)) return;
+      setPlayerTrail((prev) => [{ x: playerX, y: playerY, dir }, ...prev].slice(0, 6));
+      setPlayerX(nx);
+      setPlayerY(ny);
+      setWalkStep((s) => (s === 0 ? 1 : 0));
+
+      // Ground item pickup
+      const pickup = QUIME_GROUND_ITEMS.find(
+        (p) => p.x === nx && p.y === ny && !savedQuime.pocket.collectedPickups.includes(p.id)
+      );
+      if (pickup) {
+        const nextPocket: QuimePocketSave = {
+          ...savedQuime.pocket,
+          collectedPickups: [...savedQuime.pocket.collectedPickups, pickup.id],
+          inventory: {
+            ...savedQuime.pocket.inventory,
+            [pickup.item]: savedQuime.pocket.inventory[pickup.item] + pickup.qty,
+          },
+        };
+        persistQuime({ pocket: nextPocket, playerX: nx, playerY: ny, facing: dir });
+        onNotify(`Você encontrou ${pickup.label}!`);
+        casualSfx.victory();
+      }
+
+      // Wild encounter check
       const zone = getWildZoneAt(nx, ny);
       if (zone) {
         stepsSinceEncounterRef.current += 1;
-        if (stepsSinceEncounterRef.current >= 3 && Math.random() < 0.24) {
+        if (stepsSinceEncounterRef.current >= 3 && Math.random() < 0.22) {
           stepsSinceEncounterRef.current = 0;
-          if (!workingPocket.starterChosen || workingPocket.party.length === 0) {
-            pendingBattleAfterStarterRef.current = true;
-            setShowStarterPicker(true);
-          } else {
-            const hasAlive = workingPocket.party.some((m) => m.hp > 0);
-            if (!hasAlive) {
-              onNotify('Sua equipe está sem HP! Passe no Centro Poké na Praça Central.');
-            } else {
-              startWildEncounter(zone.id, workingPocket);
-            }
-          }
+          triggerWildEncounter(zone);
         }
       }
     },
-    [playerX, playerY, pocket, avatar, npcs, onNotify, persistQuime, startWildEncounter]
+    [
+      activeInterior,
+      activeNpcId,
+      exitInterior,
+      modalsOpen,
+      onNotify,
+      persistQuime,
+      playerX,
+      playerY,
+      savedQuime.pocket,
+      triggerWildEncounter,
+    ]
   );
 
-  const nearbyContext = useMemo(() => {
-    const building = getBuildingAtDoor(playerX, playerY);
-    if (building) {
-      return {
-        type: 'door' as const,
-        label: `Entrar: ${building.name}`,
-        building,
+  // Pet/interact with player's Pokémon follower
+  const handleInteractFollower = useCallback(() => {
+    if (!playerFollowerMon) return;
+    const mood = FOLLOWER_MOODS[Math.floor(Math.random() * FOLLOWER_MOODS.length)];
+    setFollowerEmote({ symbol: mood.symbol, expiresAt: Date.now() + 2200 });
+    onNotify(`${playerFollowerMon.nickname} ${mood.text}`);
+    casualSfx.click();
+  }, [onNotify, playerFollowerMon]);
+
+  // Open RPG dialogue with an OC (instant SSE streaming!)
+  const openNpcDialogue = useCallback(
+    async (npc: QuimeNpcRuntime) => {
+      setActiveNpcId(npc.id);
+      setDialogueHistory([]);
+      setDialogueInput('');
+      setDialogueBusy(true);
+      setStreamingText('');
+      const greeting = 'Oi!';
+      const res = await talkToNpc(npc, greeting, [], (chunk) => {
+        setStreamingText(chunk);
+      });
+      setStreamingText('');
+      setDialogueBusy(false);
+      setDialogueSource(res.source);
+      setDialogueHistory([{ role: 'model', text: res.reply }]);
+      const updatedNpcs = npcs.map((n) =>
+        n.id === npc.id ? { ...n, ...res.updatedNpcPatch } : n
+      );
+      setNpcs(updatedNpcs);
+      persistQuime({ npcMemories: serializeNpcMemories(updatedNpcs) });
+    },
+    [npcs, persistQuime]
+  );
+
+  const handleSendNpcMessage = useCallback(
+    async (textToSend?: string) => {
+      if (!activeNpc || dialogueBusy) return;
+      const msg = (textToSend ?? dialogueInput).trim();
+      if (!msg) return;
+      setDialogueInput('');
+      const nextHistory = [...dialogueHistory, { role: 'user' as const, text: msg }];
+      setDialogueHistory(nextHistory);
+      setDialogueBusy(true);
+      setStreamingText('');
+
+      const res = await talkToNpc(activeNpc, msg, nextHistory, (chunk) => {
+        setStreamingText(chunk);
+      });
+      setStreamingText('');
+      setDialogueBusy(false);
+      setDialogueSource(res.source);
+      setDialogueHistory([...nextHistory, { role: 'model', text: res.reply }]);
+      const updatedNpcs = npcs.map((n) =>
+        n.id === activeNpc.id ? { ...n, ...res.updatedNpcPatch } : n
+      );
+      setNpcs(updatedNpcs);
+      persistQuime({ npcMemories: serializeNpcMemories(updatedNpcs) });
+    },
+    [activeNpc, dialogueBusy, dialogueHistory, dialogueInput, npcs, persistQuime]
+  );
+
+  // Start real Poké Sabor Trainer Battle against an OC's configured Pokémon team!
+  const handleBattleOc = useCallback(
+    (npc: QuimeNpcRuntime) => {
+      if (!npc.podeBatalhar || npc.pokemonTeam.length === 0) return;
+      const enemyParty = npc.pokemonTeam.map((slot) => {
+        const mon = createPocketMonster(slot.speciesId, slot.level, false);
+        if (slot.nickname?.trim()) mon.nickname = slot.nickname.trim();
+        return mon;
+      });
+      const encounter: ActiveBattleEncounter = {
+        kind: 'trainer',
+        trainerId: `oc_${npc.id}`,
+        trainerName: npc.name,
+        trainerPortraitUrl: npc.portraitUrl,
+        rewardCoins: Math.max(120, enemyParty.reduce((s, m) => s + m.level * 12, 0)),
+        intro: `${npc.name} aceitou seu desafio de batalha Pokémon!`,
+        enemyParty,
       };
+      setActiveNpcId(null);
+      if (!savedQuime.pocket.starterChosen || savedQuime.pocket.party.length === 0) {
+        setPendingWildEncounter(encounter);
+        setShowStarterModal(true);
+      } else {
+        setActiveBattle(encounter);
+      }
+    },
+    [savedQuime.pocket.party.length, savedQuime.pocket.starterChosen]
+  );
+
+  // Compute contextual proximity interaction
+  const nearbyContext = useMemo(() => {
+    if (activeInterior) {
+      const station = getInteriorStationNear(activeInterior, playerX, playerY);
+      if (station) return { type: 'station' as const, station, label: station.action.label };
+      const npc = findNearestNpc(npcs, playerX, playerY, activeInterior.id, 2.2);
+      if (npc) return { type: 'npc' as const, npc, label: `Conversar com ${npc.name}` };
+      return null;
     }
 
-    const service = QUIME_SERVICE_SPOTS.find(
-      (s) =>
-        (s.x === playerX && s.y === playerY) ||
-        (Math.abs(s.doorX - playerX) <= 1 && Math.abs(s.doorY - playerY) <= 1)
-    );
-    if (service) {
+    const building = getBuildingAtDoor(playerX, playerY);
+    if (building) return { type: 'building' as const, building, label: `Entrar em ${building.name}` };
+
+    const service = getServiceAtPos(playerX, playerY);
+    if (service) return { type: 'service' as const, service, label: `Entrar em ${service.label}` };
+
+    const enc = getWorldEncounterNear(playerX, playerY);
+    if (enc) {
       return {
-        type: 'service' as const,
-        label: service.label,
-        service,
+        type: 'world_encounter' as const,
+        enc,
+        label:
+          enc.kind === 'fnf'
+            ? `Batalha Musical vs ${enc.name} (FNF Slá)`
+            : `Encontro: ${enc.name} (Conto de Baixo)`,
       };
     }
 
     const trainer = QUIME_TRAINERS.find(
-      (t) =>
-        Math.abs(t.x - playerX) <= 1 &&
-        Math.abs(t.y - playerY) <= 1 &&
-        !pocket.defeatedTrainers.includes(t.id)
+      (t) => Math.abs(t.x - playerX) <= 1 && Math.abs(t.y - playerY) <= 1
     );
     if (trainer) {
+      const defeated = savedQuime.pocket.defeatedTrainers.includes(trainer.id);
       return {
         type: 'trainer' as const,
-        label: `Desafiar ${trainer.name}`,
         trainer,
+        label: defeated ? `Revanche contra ${trainer.name}` : `Desafiar ${trainer.name}`,
       };
     }
 
-    const npc = npcs.find((n) => Math.hypot(n.x - playerX, n.y - playerY) <= 2.4);
-    if (npc) {
-      return {
-        type: 'npc' as const,
-        label: `Conversar com ${npc.config.name}`,
-        npc,
-      };
-    }
+    const npc = findNearestNpc(npcs, playerX, playerY, 'overworld', 2.4);
+    if (npc) return { type: 'npc' as const, npc, label: `Conversar com ${npc.name}` };
 
     return null;
-  }, [playerX, playerY, pocket.defeatedTrainers, npcs]);
-
-  const sendMessageToNpc = useCallback(
-    async (targetNpc: QuimeNpcRuntime, rawText: string) => {
-      if (chatSending) return;
-      const msg = rawText.trim() || 'Olá, como estão as coisas por aqui?';
-      const playerLabel = avatar.trainerName || 'Você';
-
-      const prevTurns = chatHistory.map((h) => ({
-        role: (h.sender === playerLabel ? 'user' : 'model') as 'user' | 'model',
-        text: h.text,
-      }));
-
-      setChatInput('');
-      setChatHistory((prev) => [...prev, { sender: playerLabel, text: msg }]);
-      setChatSending(true);
-
-      const loc = getLocationLabelAt(playerX, playerY);
-      const res = await talkToNpc(
-        targetNpc,
-        avatar.trainerName || 'Viajante',
-        msg,
-        loc,
-        dayPhase,
-        prevTurns
-      );
-
-      const updatedNpcs = npcs.map((n) => (n.config.id === res.npc.config.id ? res.npc : n));
-      setNpcs(updatedNpcs);
-      setChatHistory((prev) => [
-        ...prev,
-        { sender: res.npc.config.name, text: res.reply, source: res.source, model: res.model },
-      ]);
-      setChatSending(false);
-      persistQuime(avatar, playerX, playerY, facing, pocket, updatedNpcs);
-    },
-    [avatar, chatHistory, chatSending, dayPhase, facing, npcs, persistQuime, playerX, playerY, pocket]
-  );
+  }, [activeInterior, npcs, playerX, playerY, savedQuime.pocket.defeatedTrainers]);
 
   const handleInteract = useCallback(() => {
-    if (!nearbyContext) return;
+    if (modalsOpen || activeNpcId) return;
 
-    if (nearbyContext.type === 'door') {
-      const b = nearbyContext.building;
-      setPlayerX(b.returnX);
-      setPlayerY(b.returnY);
-      setFacing('down');
-      persistQuime(avatar, b.returnX, b.returnY, 'down', pocket, npcs);
-      onEnterGame(b.id);
-      return;
-    }
-
-    if (nearbyContext.type === 'service') {
-      const s = nearbyContext.service;
-      if (s.id === 'poke_center') {
-        const healedParty = healAllPartyAtCenter(pocket.party);
-        const nextPocket = { ...pocket, party: healedParty };
-        setPocket(nextPocket);
-        casualSfx.match?.();
-        onNotify('Centro Poké: Equipe curada 100% e PP restaurado!');
-        persistQuime(avatar, playerX, playerY, facing, nextPocket, npcs);
-      } else if (s.id === 'avatar_studio') {
-        setShowAvatarModal(true);
-      } else if (s.id === 'poke_mart') {
-        setPokeMenuTab('shop');
+    if (!nearbyContext) {
+      // Check if facing player's own follower
+      if (playerFollowerMon && playerTrail[0]) {
+        const dx = playerX - playerTrail[0].x;
+        const dy = playerY - playerTrail[0].y;
+        const facingFollower =
+          (facing === 'up' && dy > 0) ||
+          (facing === 'down' && dy < 0) ||
+          (facing === 'left' && dx > 0) ||
+          (facing === 'right' && dx < 0);
+        if (facingFollower) {
+          handleInteractFollower();
+        }
       }
       return;
     }
 
-    if (nearbyContext.type === 'trainer') {
-      if (!pocket.starterChosen || pocket.party.length === 0) {
-        setShowStarterPicker(true);
-        return;
+    switch (nearbyContext.type) {
+      case 'building':
+        enterInterior(
+          nearbyContext.building.id,
+          nearbyContext.building.returnX,
+          nearbyContext.building.returnY
+        );
+        break;
+      case 'service':
+        enterInterior(nearbyContext.service.id, nearbyContext.service.x, nearbyContext.service.y);
+        break;
+      case 'station': {
+        const act = nearbyContext.station.action;
+        if (act.type === 'php_free_roam') {
+          setPhpFreeRoamActive(true);
+        } else if (act.type === 'game') {
+          onEnterGame(act.gameId);
+        } else if (act.type === 'heal_party') {
+          const healed = healAllPartyAtCenter(savedQuime.pocket.party);
+          persistQuime({ pocket: { ...savedQuime.pocket, party: healed } });
+          onNotify('Equipe 100% restaurada no Centro Poké!');
+          casualSfx.victory();
+        } else if (act.type === 'open_avatar') {
+          setShowAvatarModal(true);
+        } else if (act.type === 'open_shop') {
+          setPokeMenuTab('shop');
+        } else if (act.type === 'open_box') {
+          setPokeMenuTab('box');
+        }
+        break;
       }
-      const hasAlive = pocket.party.some((m) => m.hp > 0);
-      if (!hasAlive) {
-        onNotify('Cure seus Pokémon no Centro Poké antes de desafiar um treinador!');
-        return;
+      case 'world_encounter':
+        persistQuime({ playerX, playerY, facing });
+        onEnterGame(nearbyContext.enc.kind, { worldEncounter: nearbyContext.enc });
+        break;
+      case 'trainer': {
+        const tr = nearbyContext.trainer;
+        const encounter: ActiveBattleEncounter = {
+          kind: 'trainer',
+          trainerId: tr.id,
+          trainerName: tr.name,
+          badgeName: tr.badgeName,
+          rewardCoins: tr.rewardCoins,
+          intro: tr.intro,
+          enemyParty: tr.party.map((p) => createPocketMonster(p.speciesId, p.level)),
+        };
+        if (!savedQuime.pocket.starterChosen || savedQuime.pocket.party.length === 0) {
+          setPendingWildEncounter(encounter);
+          setShowStarterModal(true);
+        } else {
+          setActiveBattle(encounter);
+        }
+        break;
       }
-      const tr = nearbyContext.trainer;
-      setActiveBattle({
-        kind: 'trainer',
-        trainerId: tr.id,
-        trainerName: `${tr.title} ${tr.name}`,
-        badgeName: tr.badgeName,
-        rewardCoins: tr.rewardCoins,
-        intro: tr.intro,
-        enemyParty: tr.party.map((p) => createPocketMonster(p.speciesId, p.level)),
-      });
-      return;
-    }
-
-    if (nearbyContext.type === 'npc') {
-      const target = nearbyContext.npc;
-      setChatNpcId(target.config.id);
-      setChatHistory([]);
-      setChatSending(true);
-      const loc = getLocationLabelAt(playerX, playerY);
-      void talkToNpc(
-        target,
-        avatar.trainerName || 'Viajante',
-        'Olá! Acabei de chegar por aqui.',
-        loc,
-        dayPhase
-      ).then((res) => {
-        setNpcs((curr) => curr.map((n) => (n.config.id === res.npc.config.id ? res.npc : n)));
-        setChatHistory([
-          { sender: res.npc.config.name, text: res.reply, source: res.source, model: res.model },
-        ]);
-        setChatSending(false);
-      });
+      case 'npc':
+        void openNpcDialogue(nearbyContext.npc);
+        break;
     }
   }, [
-    nearbyContext,
-    avatar,
-    pocket,
-    npcs,
-    playerX,
-    playerY,
+    activeNpcId,
+    enterInterior,
     facing,
-    dayPhase,
+    handleInteractFollower,
+    modalsOpen,
+    nearbyContext,
     onEnterGame,
     onNotify,
+    openNpcDialogue,
     persistQuime,
+    playerFollowerMon,
+    playerTrail,
+    playerX,
+    playerY,
+    savedQuime.pocket,
   ]);
 
-  const renderNpcs: QuimeNpcRenderItem[] = useMemo(
+  const visibleNpcs = useMemo(
     () =>
-      npcs.map((n) => ({
-        id: n.config.id,
-        name: n.config.name,
-        role: n.config.role,
-        x: n.x,
-        y: n.y,
-        facing: n.facing,
-        walkStep: n.walkStep,
-        avatar: n.config.avatar,
-        bubbleText: n.bubble?.text,
-        bubbleIsAi: n.bubble?.source === 'gemma',
-      })),
-    [npcs]
+      npcs
+        .filter((n) => n.locationScope === currentScope)
+        .map((n) => ({
+          id: n.id,
+          name: n.name,
+          role: n.role,
+          x: n.x,
+          y: n.y,
+          facing: n.facing,
+          walkStep: n.walkStep,
+          avatar: n.avatar,
+          bubbleText: n.bubbleText,
+          bubbleIsAi: n.bubbleSource === 'gemma',
+          followerDexNumber: n.followerDexNumber,
+          trail: n.trail,
+        })),
+    [currentScope, npcs]
   );
 
-  const activeChatNpc = useMemo(
-    () => npcs.find((n) => n.config.id === chatNpcId) || null,
-    [npcs, chatNpcId]
-  );
+  const locationLabel = activeInterior
+    ? activeInterior.name
+    : getLocationLabelAt(playerX, playerY);
 
-  const locationLabel = useMemo(() => getLocationLabelAt(playerX, playerY), [playerX, playerY]);
-
-  const statusMeta = useMemo(() => {
-    switch (gemmaStatus.state) {
-      case 'online':
-        return {
-          label: 'IA Online (Gemma)',
-          cls: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
-          dot: 'bg-emerald-400',
-          tooltip: `Conectado via ${gemmaStatus.model ?? 'gemma-4-26b-a4b-it'}`,
-        };
-      case 'idle':
-        return {
-          label: 'IA Pronta (Gemma)',
-          cls: 'border-sky-500/40 bg-sky-500/15 text-sky-300',
-          dot: 'bg-sky-400',
-          tooltip: `Chave configurada (${gemmaStatus.model ?? 'gemma-4-26b-a4b-it'})`,
-        };
-      case 'error':
-        return {
-          label: `Erro API (${gemmaStatus.lastHttpStatus || 'Rede'})`,
-          cls: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
-          dot: 'bg-rose-400',
-          tooltip: gemmaStatus.lastErrorMessage || 'Falha ao consultar a API Gemma.',
-        };
-      case 'disabled':
-        return {
-          label: 'IA Desativada',
-          cls: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
-          dot: 'bg-amber-400',
-          tooltip: 'Reative em Configurações > IA ou clique para revisar.',
-        };
-      default:
-        return {
-          label: 'Sem Chave (Modo Local)',
-          cls: 'border-slate-500/40 bg-slate-800/80 text-slate-300',
-          dot: 'bg-slate-400',
-          tooltip: 'Clique para colar sua chave gratuita da Gemini/Gemma API.',
-        };
-    }
-  }, [gemmaStatus]);
+  // Fullscreen PHP Extreme Free-Roam inside the Pizzaria!
+  if (phpFreeRoamActive) {
+    return (
+      <QuimePhpExtremeFreeRoam
+        playerAvatar={savedQuime.avatar}
+        nightsCleared={data.highScores.fnafNightsCleared ?? 0}
+        onShiftVictory={(nightNum) => {
+          onUpdateCasual({
+            highScores: {
+              ...data.highScores,
+              fnafNightsCleared: Math.max(data.highScores.fnafNightsCleared ?? 0, nightNum),
+            },
+          });
+          onNotify(`Noite ${nightNum} vencida na Pizzaria PHP Extreme!`);
+        }}
+        onExit={() => setPhpFreeRoamActive(false)}
+      />
+    );
+  }
 
   return (
-    <div className="relative flex flex-col h-full w-full overflow-hidden bg-[#142419]">
-      {/* Compact Single-Line Overworld HUD */}
-      <div className="h-11 px-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2 shrink-0 z-20">
+    <div className="relative w-full h-full flex flex-col bg-slate-950 text-slate-100 overflow-hidden">
+      {/* Compact Single-Line Top HUD */}
+      <header className="h-12 px-3 bg-slate-950/95 border-b border-white/10 flex items-center justify-between gap-2 shrink-0 z-20">
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={() => setShowAvatarModal(true)}
-            title="Customizar Avatar"
-            className="flex items-center gap-1.5 px-2 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[#EC4899]/60 cursor-pointer shrink-0"
+            className="inline-flex items-center gap-2 px-2 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 transition-colors"
+            title="Personalizar Avatar"
           >
-            <QuimeAvatarSvg avatar={avatar} size={20} />
-            <span className="text-xs font-bold text-[var(--cg-ink)] truncate max-w-[90px]">
-              {avatar.trainerName}
+            <QuimeAvatarSvg avatar={savedQuime.avatar} size={22} />
+            <span className="text-xs font-bold truncate max-w-[100px]">
+              {savedQuime.avatar.trainerName}
             </span>
           </button>
 
-          <div className="hidden sm:flex items-center gap-1.5 text-xs text-[var(--cg-ink-muted)] truncate">
-            <Compass className="w-3.5 h-3.5 text-[#EC4899] shrink-0" />
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-xs font-semibold text-emerald-200 truncate">
+            <Compass className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">{locationLabel}</span>
           </div>
+
+          {activeInterior && (
+            <button
+              type="button"
+              onClick={exitInterior}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-xs font-bold text-amber-200"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sair à Rua</span>
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {/* Live Gemma Status Pill */}
-          <button
-            type="button"
-            onClick={() => {
-              setKeyDraft(getLocalGemmaApiKey());
-              setModelDraft(getPreferredGemmaModel());
-              setTestResult(null);
-              setShowAiPopover((v) => !v);
-            }}
-            title={statusMeta.tooltip}
-            className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${statusMeta.cls}`}
-          >
-            <span className={`w-2 h-2 rounded-full ${statusMeta.dot}`} />
-            <Bot className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden md:inline">{statusMeta.label}</span>
-          </button>
+          {/* OCs Scope Toggle or Notice */}
+          {npcs.length === 0 ? (
+            <button
+              type="button"
+              onClick={() => onOpenCharacters?.()}
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-pink-500/15 hover:bg-pink-500/25 border border-pink-400/35 text-[11px] font-semibold text-pink-200"
+              title="Ative fichas na seção Quimê (Cidade) para povoar a cidade com seus personagens"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>Sem OCs em Quimê · Abrir Fichas</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIncludeAllSpaces((v) => !v)}
+              className="hidden sm:inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-[11px] text-slate-300"
+              title="Alternar entre OCs deste espaço ou de todos os espaços"
+            >
+              {includeAllSpaces ? <Globe className="w-3.5 h-3.5 text-sky-400" /> : <Users className="w-3.5 h-3.5 text-emerald-400" />}
+              <span>
+                {npcs.length} OC{npcs.length === 1 ? '' : 's'} ({includeAllSpaces ? 'Todos' : 'Espaço'})
+              </span>
+            </button>
+          )}
 
           <button
             type="button"
-            onClick={() => {
-              if (!pocket.starterChosen) setShowStarterPicker(true);
-              else setPokeMenuTab('party');
-            }}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs font-semibold text-[var(--cg-ink)] hover:border-[#EC4899]/60 cursor-pointer"
+            onClick={() => setPokeMenuTab('party')}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-semibold text-slate-100"
+            title="Equipe, PC Box, Pokédex e Loja"
           >
-            <Backpack className="w-3.5 h-3.5 text-[#EC4899]" />
-            <span className="hidden sm:inline">Poké Sabor</span>
-            <span className="font-mono text-[10px] text-[var(--cg-ink-muted)]">
-              {pocket.caughtIds.length}/151
+            <Backpack className="w-3.5 h-3.5 text-pink-400" />
+            <span className="hidden sm:inline">Poké</span>
+            <span className="font-mono text-[10px] text-amber-300">
+              {savedQuime.pocket.party.length}/6
             </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowAvatarModal(true)}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
-            title="Estúdio de Avatar"
-          >
-            <Palette className="w-3.5 h-3.5 text-[#EC4899]" />
           </button>
 
           <button
             type="button"
             onClick={() =>
-              setDayPhase((prev) =>
-                prev === 'manha' ? 'tarde' : prev === 'tarde' ? 'noite' : 'manha'
-              )
+              setDayPhase((p) => (p === 'manha' ? 'tarde' : p === 'tarde' ? 'noite' : 'manha'))
             }
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
-            title={`Ciclo atual: ${dayPhase}`}
+            aria-label="Alternar horário do dia"
+            title={`Horário: ${dayPhase}`}
+            className="p-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-amber-300"
           >
-            {dayPhase === 'manha' ? (
-              <Sun className="w-3.5 h-3.5 text-amber-400" />
-            ) : dayPhase === 'tarde' ? (
-              <Sunset className="w-3.5 h-3.5 text-orange-400" />
-            ) : (
-              <Moon className="w-3.5 h-3.5 text-sky-300" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowDirectory((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold cursor-pointer ${
-              showDirectory
-                ? 'border-[#EC4899] bg-[#EC4899] text-white'
-                : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)]'
-            }`}
-          >
-            <MapIcon className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Portas ({QUIME_BUILDINGS.length})</span>
+            <Sun className="w-3.5 h-3.5" />
           </button>
         </div>
-      </div>
+      </header>
 
-      {/* Main 2D Overworld */}
+      {/* 2D Pixel-Art Viewport */}
       <div className="relative flex-1 min-h-0">
         <QuimeWorldRenderer
           playerX={playerX}
           playerY={playerY}
           facing={facing}
           walkStep={walkStep}
-          avatar={avatar}
-          npcs={renderNpcs}
-          collectedPickups={pocket.collectedPickups}
-          defeatedTrainers={pocket.defeatedTrainers}
+          avatar={savedQuime.avatar}
+          playerTrail={playerTrail}
+          playerFollowerDex={playerFollowerDex}
+          playerFollowerEmote={followerEmote}
+          activeInterior={activeInterior}
+          npcs={visibleNpcs}
+          collectedPickups={savedQuime.pocket.collectedPickups}
+          defeatedTrainers={savedQuime.pocket.defeatedTrainers}
           dayPhase={dayPhase}
           interactionLabel={nearbyContext?.label ?? null}
-          disabledInput={
-            showAvatarModal ||
-            pokeMenuTab !== null ||
-            activeBattle !== null ||
-            showStarterPicker ||
-            chatNpcId !== null ||
-            showAiPopover
-          }
+          highlightTarget={highlightTarget}
+          onClearHighlight={onClearHighlight}
+          disabledInput={modalsOpen || Boolean(activeNpcId)}
           onMoveDir={handleMoveDir}
           onInteract={handleInteract}
+          onClickFollower={handleInteractFollower}
         />
 
-        {/* Quick Gemma Key & Diagnostic Popover */}
-        {showAiPopover && (
-          <div className="absolute top-2 right-2 z-40 w-80 max-w-[92vw] rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/95 backdrop-blur-md shadow-2xl p-3 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--cg-ink)]">
-                <KeyRound className="w-3.5 h-3.5 text-[#EC4899]" />
-                <span>Gemma API (NPCs de Quimê)</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowAiPopover(false)}
-                className="p-1 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            <p className="text-[11px] text-[var(--cg-ink-muted)] leading-snug">
-              Status: <strong className="text-[var(--cg-ink)]">{statusMeta.label}</strong>
-              {gemmaStatus.model ? ` · Modelo: ${gemmaStatus.model}` : ''}
-              {gemmaStatus.lastErrorMessage ? ` — ${gemmaStatus.lastErrorMessage}` : ''}
-            </p>
-            <input
-              type="password"
-              value={keyDraft}
-              onChange={(e) => setKeyDraft(e.target.value)}
-              placeholder="Cole sua chave Gemini/Gemma (AIza...)"
-              autoComplete="off"
-              spellCheck={false}
-              className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs text-[var(--cg-ink)] focus:outline-none focus:border-[#EC4899]"
-            />
-            <select
-              value={modelDraft}
-              onChange={(e) => {
-                const next = e.target.value;
-                setModelDraft(next);
-                setPreferredGemmaModel(next);
-              }}
-              aria-label="Selecionar modelo de IA"
-              className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs text-[var(--cg-ink)] focus:outline-none focus:border-[#EC4899]"
-            >
-              <option value="">Automático — melhor Gemma disponível</option>
-              {gemmaStatus.availableModels.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.id} {m.isGemma ? '(Gemma)' : '(Gemini)'}
-                </option>
-              ))}
-            </select>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setLocalGemmaApiKey(keyDraft);
-                  setPreferredGemmaModel(modelDraft);
-                  setTestResult(null);
-                  onNotify(keyDraft.trim() ? 'Chave Gemma salva localmente!' : 'Chave Gemma removida.');
-                }}
-                className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#EC4899] text-white text-xs font-bold hover:brightness-110 cursor-pointer"
-              >
-                Salvar Chave
-              </button>
-              <button
-                type="button"
-                disabled={testingKey || !keyDraft.trim()}
-                onClick={async () => {
-                  setLocalGemmaApiKey(keyDraft);
-                  setPreferredGemmaModel(modelDraft);
-                  setTestingKey(true);
-                  const res = await testGemmaConnection(keyDraft, modelDraft);
-                  setTestResult(res);
-                  setTestingKey(false);
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs font-semibold text-[var(--cg-ink)] disabled:opacity-50 cursor-pointer"
-              >
-                <Wifi className="w-3.5 h-3.5" />
-                {testingKey ? 'Testando...' : 'Testar'}
-              </button>
-            </div>
-            {testResult && (
-              <div
-                className={`p-2 rounded-lg text-[11px] border ${
-                  testResult.ok
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                    : 'border-rose-500/40 bg-rose-500/10 text-rose-300'
-                }`}
-              >
-                {testResult.message}
-              </div>
-            )}
-          </div>
-        )}
+        {/* Smooth Fast Fade Transition Overlay */}
+        <div
+          className={`pointer-events-none absolute inset-0 bg-black transition-opacity duration-150 z-30 ${
+            fadeOverlay ? 'opacity-100' : 'opacity-0'
+          }`}
+        />
 
-        {/* Quick Directory Drawer (12 buildings + Plaza) */}
-        {showDirectory && (
-          <div className="absolute top-2 right-2 bottom-2 w-72 max-w-[90vw] z-30 rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/95 backdrop-blur-md shadow-2xl flex flex-col overflow-hidden">
-            <div className="flex items-center justify-between px-3 py-2.5 border-b border-[var(--cg-border)]">
-              <span className="text-xs font-bold text-[var(--cg-ink)]">
-                Mapa Rápido de Quimê
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowDirectory(false)}
-                className="p-1 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--cg-ink-muted)] px-1">
-                Praça & Poké Sabor
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setPlayerX(21);
-                  setPlayerY(15);
-                  setShowDirectory(false);
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--cg-surface-soft)] hover:border-[#EC4899]/50 border border-[var(--cg-border)] text-left text-xs cursor-pointer"
-              >
-                <HeartPulse className="w-3.5 h-3.5 text-red-400 shrink-0" />
-                <span className="truncate font-semibold text-[var(--cg-ink)]">
-                  Centro Poké & Praça
-                </span>
-              </button>
-
-              <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--cg-ink-muted)] px-1 pt-1">
-                Estabelecimentos (12 Jogos)
-              </div>
-              <div className="space-y-1">
-                {QUIME_BUILDINGS.map((b) => (
-                  <div
-                    key={b.id}
-                    className="flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPlayerX(b.returnX);
-                        setPlayerY(b.returnY);
-                        setFacing('up');
-                        setShowDirectory(false);
-                      }}
-                      className="flex-1 text-left truncate font-medium text-[var(--cg-ink)] hover:text-[#EC4899] cursor-pointer"
-                      title={`Ir até a porta de ${b.name}`}
-                    >
-                      {b.name}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPlayerX(b.returnX);
-                        setPlayerY(b.returnY);
-                        persistQuime(avatar, b.returnX, b.returnY, 'down', pocket, npcs);
-                        onEnterGame(b.id);
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#EC4899]/20 text-[#F472B6] hover:bg-[#EC4899] hover:text-white text-[10px] font-bold cursor-pointer"
-                    >
-                      <DoorOpen className="w-3 h-3" />
-                      Entrar
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Modern RPG Footer Dialogue Box */}
-        {activeChatNpc && (
-          <div className="absolute bottom-3 left-3 right-3 mx-auto max-w-2xl z-40 rounded-2xl border-2 border-[#EC4899]/60 bg-slate-950/95 backdrop-blur-md shadow-2xl overflow-hidden flex flex-col">
-            <div className="flex items-center justify-between px-3.5 py-2 border-b border-white/10 bg-slate-900/90">
+        {/* RPG Dialogue Box with OC (Streaming + Battle Button) */}
+        {activeNpc && (
+          <div className="absolute bottom-3 left-3 right-3 max-w-2xl mx-auto rounded-2xl bg-slate-950/95 border-2 border-pink-500/60 shadow-2xl p-3.5 z-30 space-y-2.5">
+            <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-slate-800 border border-white/15 flex items-center justify-center shrink-0">
-                  <QuimeAvatarSvg avatar={activeChatNpc.config.avatar} size={32} />
-                </div>
+                {activeNpc.portraitUrl ? (
+                  <img
+                    src={activeNpc.portraitUrl}
+                    alt={activeNpc.name}
+                    className="w-11 h-11 rounded-xl object-cover border border-pink-400/50 shrink-0"
+                  />
+                ) : (
+                  <div className="w-11 h-11 rounded-xl bg-slate-900 border border-white/15 flex items-center justify-center shrink-0">
+                    <QuimeAvatarSvg avatar={activeNpc.avatar} size={36} />
+                  </div>
+                )}
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-white truncate">
-                    {activeChatNpc.config.name}
-                  </div>
-                  <div className="text-[10px] text-slate-300 truncate">
-                    {activeChatNpc.config.role} · Afinidade {activeChatNpc.affinity}%
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                    gemmaStatus.state === 'online' || gemmaStatus.state === 'idle'
-                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                      : 'bg-slate-800 text-slate-300 border border-white/10'
-                  }`}
-                >
-                  <Sparkles className="w-2.5 h-2.5" />
-                  {gemmaStatus.state === 'online' || gemmaStatus.state === 'idle'
-                    ? gemmaStatus.model ?? 'Gemma'
-                    : 'Modo Local'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setChatNpcId(null)}
-                  className="p-1 text-slate-400 hover:text-white cursor-pointer"
-                  aria-label="Fechar diálogo"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            <div className="max-h-40 overflow-y-auto p-3 space-y-2 text-xs">
-              {chatHistory.map((msg, i) => (
-                <div
-                  key={i}
-                  className={`px-3 py-2 rounded-xl leading-relaxed ${
-                    msg.sender === (avatar.trainerName || 'Você')
-                      ? 'bg-[#EC4899]/20 border border-[#EC4899]/35 text-pink-50 ml-8'
-                      : 'bg-slate-900 border border-white/10 text-slate-100 mr-8'
-                  }`}
-                >
-                  <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 mb-0.5">
-                    <span>{msg.sender}</span>
-                    {msg.source && (
-                      <span className="text-[9px] text-emerald-300/90">
-                        {msg.source === 'gemma' ? msg.model ?? 'Gemma' : 'Offline'}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-sm font-bold text-white truncate">{activeNpc.name}</span>
+                    {activeNpc.role && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-slate-300">
+                        {activeNpc.role}
                       </span>
                     )}
+                    <span className="text-[10px] font-mono text-pink-300">
+                      {dialogueSource === 'gemma' ? 'IA Rápida' : 'Offline'}
+                    </span>
                   </div>
-                  <div>{msg.text}</div>
+                  {/* Poké Ball team indicator + Battle Button */}
+                  {activeNpc.podeBatalhar && activeNpc.pokemonTeam.length > 0 && (
+                    <div className="flex items-center gap-2 mt-1">
+                      <div className="flex items-center gap-0.5">
+                        {activeNpc.pokemonTeam.map((slot, i) => (
+                          <PokeballIconSvg key={`${slot.speciesId}-${i}`} variant="pokeball" size={13} />
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleBattleOc(activeNpc)}
+                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold shadow"
+                      >
+                        <Swords className="w-3 h-3" />
+                        <span>Batalhar ({activeNpc.pokemonTeam.length})</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setActiveNpcId(null)}
+                aria-label="Fechar diálogo"
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Dialogue History + Live Streaming Bubble */}
+            <div className="max-h-32 overflow-y-auto space-y-1.5 text-xs pr-1">
+              {dialogueHistory.slice(-4).map((turn, idx) => (
+                <div
+                  key={idx}
+                  className={`px-2.5 py-1.5 rounded-lg ${
+                    turn.role === 'user'
+                      ? 'bg-white/10 text-slate-200 ml-8 text-right'
+                      : 'bg-pink-500/15 border border-pink-500/30 text-slate-100 mr-8'
+                  }`}
+                >
+                  {turn.text}
                 </div>
               ))}
-              {chatSending && (
-                <div className="px-3 py-1.5 rounded-xl bg-slate-900/70 border border-white/10 text-slate-400 mr-12 italic text-[11px]">
-                  {activeChatNpc.config.name} está pensando...
+              {dialogueBusy && (
+                <div className="px-2.5 py-1.5 rounded-lg bg-pink-500/15 border border-pink-500/30 text-pink-100 mr-8">
+                  {streamingText || (
+                    <span className="inline-flex items-center gap-1.5 text-pink-300">
+                      <MessageSquare className="w-3 h-3 animate-pulse" />
+                      <span>...</span>
+                    </span>
+                  )}
                 </div>
               )}
             </div>
 
-            {/* Quick Reply Chips */}
-            <div className="px-3 pb-1.5 flex flex-wrap gap-1.5">
-              {getNpcQuickSuggestions(activeChatNpc).map((sug) => (
-                <button
-                  key={sug}
-                  type="button"
-                  disabled={chatSending}
-                  onClick={() => void sendMessageToNpc(activeChatNpc, sug)}
-                  className="px-2 py-0.5 rounded-full bg-slate-800 hover:bg-[#EC4899]/30 border border-white/10 text-[10px] text-slate-200 disabled:opacity-50 cursor-pointer transition"
-                >
-                  {sug}
-                </button>
-              ))}
-            </div>
-
+            {/* Input */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                void sendMessageToNpc(activeChatNpc, chatInput);
+                void handleSendNpcMessage();
               }}
-              className="p-2 border-t border-white/10 bg-slate-900/70 flex items-center gap-2"
+              className="flex items-center gap-2"
             >
-              <MessageCircle className="w-4 h-4 text-slate-400 shrink-0 ml-1" />
               <input
                 type="text"
-                value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
-                placeholder={`Responder para ${activeChatNpc.config.name}...`}
-                className="flex-1 bg-transparent text-xs text-white placeholder:text-slate-500 focus:outline-none px-1"
+                value={dialogueInput}
+                onChange={(e) => setDialogueInput(e.target.value)}
+                placeholder={`Falar com ${activeNpc.name}...`}
+                disabled={dialogueBusy}
+                className="flex-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-xs text-white focus:outline-none focus:border-pink-400"
               />
               <button
                 type="submit"
-                disabled={chatSending}
-                className="px-3 py-1.5 rounded-xl bg-[#EC4899] text-white text-xs font-bold hover:brightness-110 disabled:opacity-50 cursor-pointer"
+                disabled={dialogueBusy || !dialogueInput.trim()}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-pink-600 hover:bg-pink-500 disabled:opacity-40 text-white text-xs font-bold"
               >
                 <Send className="w-3.5 h-3.5" />
+                <span>Enviar</span>
               </button>
             </form>
           </div>
         )}
       </div>
 
-      {/* Modals */}
+      {/* Starter Picker Modal */}
+      {showStarterModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-slate-900 border border-pink-500/40 p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center gap-2 text-base font-bold text-white">
+              <Sparkles className="w-5 h-5 text-amber-400" />
+              <span>Escolha seu Pokémon Inicial em Quimê!</span>
+            </div>
+            <p className="text-xs text-slate-300">
+              Ele vai andar atrás de você por toda a cidade e interiores, e lutar ao seu lado nas zonas selvagens!
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {STARTERS.map((id) => {
+                const sp = SPECIES_BY_ID.get(id)!;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => {
+                      const starter = createPocketMonster(id, 5);
+                      const nextPocket: QuimePocketSave = {
+                        ...savedQuime.pocket,
+                        starterChosen: true,
+                        party: [starter],
+                        followerUid: starter.uid,
+                        seenIds: Array.from(new Set([...savedQuime.pocket.seenIds, id])),
+                        caughtIds: Array.from(new Set([...savedQuime.pocket.caughtIds, id])),
+                      };
+                      persistQuime({ pocket: nextPocket });
+                      setShowStarterModal(false);
+                      onNotify(`${sp.name} entrou para sua equipe e agora te segue em Quimê!`);
+                      if (pendingWildEncounter) {
+                        setActiveBattle(pendingWildEncounter);
+                        setPendingWildEncounter(null);
+                      }
+                    }}
+                    className="p-3 rounded-xl bg-slate-950 hover:bg-pink-500/20 border border-white/10 hover:border-pink-400 flex flex-col items-center gap-2 transition-colors"
+                  >
+                    <img
+                      src={`https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${sp.dexNumber}.png`}
+                      alt={sp.name}
+                      className="w-14 h-14 object-contain"
+                      style={{ imageRendering: 'pixelated' }}
+                    />
+                    <span className="text-xs font-bold text-white">{sp.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Avatar Customizer Modal */}
       {showAvatarModal && (
         <QuimeAvatarCustomizerModal
-          initialAvatar={avatar}
-          onSave={(nextAvatar) => {
-            setAvatar(nextAvatar);
+          initialAvatar={savedQuime.avatar}
+          onSave={(nextAvatar: QuimeAvatarConfig) => {
+            persistQuime({ avatar: nextAvatar });
             setShowAvatarModal(false);
-            persistQuime(nextAvatar, playerX, playerY, facing, pocket, npcs);
-            onNotify('Avatar de Quimê salvo no cofre!');
+            onNotify('Visual do seu personagem atualizado!');
           }}
           onClose={() => setShowAvatarModal(false)}
         />
       )}
 
-      {showStarterPicker && (
-        <QuimeStarterPickerModal
-          onSelectStarter={(speciesId) => {
-            const nextPocket = chooseQuimeStarter(pocket, speciesId);
-            setPocket(nextPocket);
-            setShowStarterPicker(false);
-            casualSfx.match?.();
-            onNotify('Parceiro inicial escolhido! Explore os gramados de Quimê.');
-            persistQuime(avatar, playerX, playerY, facing, nextPocket, npcs);
-            if (pendingBattleAfterStarterRef.current) {
-              pendingBattleAfterStarterRef.current = false;
-              const zone = getWildZoneAt(playerX, playerY);
-              if (zone) startWildEncounter(zone.id, nextPocket);
-            }
-          }}
-        />
-      )}
-
+      {/* Poké Sabor Menu Modal (Party / Box / Pokédex / Shop) */}
       {pokeMenuTab && (
         <QuimePokeMenuModal
           initialTab={pokeMenuTab}
-          pocket={pocket}
-          onUpdatePocket={(nextPocket) => {
-            setPocket(nextPocket);
-            persistQuime(avatar, playerX, playerY, facing, nextPocket, npcs);
-          }}
+          pocket={savedQuime.pocket}
+          onUpdatePocket={(nextPocket) => persistQuime({ pocket: nextPocket })}
           onNotify={onNotify}
           onClose={() => setPokeMenuTab(null)}
         />
       )}
 
+      {/* Poké Sabor Battle Modal (Wild, Gym Trainers & OC Trainers!) */}
       {activeBattle && (
         <QuimePokeBattleModal
-          pocket={pocket}
+          pocket={savedQuime.pocket}
           encounter={activeBattle}
           onFinishBattle={({ pocket: nextPocket, outcome, summaryMessage }) => {
-            let finalPocket = nextPocket;
-            let nextX = playerX;
-            let nextY = playerY;
             if (outcome === 'defeat') {
-              finalPocket = {
-                ...nextPocket,
-                party: healAllPartyAtCenter(nextPocket.party),
-              };
-              nextX = 21;
-              nextY = 15;
-              setPlayerX(nextX);
-              setPlayerY(nextY);
+              const healed = healAllPartyAtCenter(nextPocket.party);
+              persistQuime({
+                pocket: { ...nextPocket, party: healed },
+                playerX: 36,
+                playerY: 21,
+                facing: 'down',
+              });
+              setActiveInteriorId(null);
+              setPlayerX(36);
+              setPlayerY(21);
+              setPlayerTrail([{ x: 36, y: 20, dir: 'down' }]);
+            } else {
+              persistQuime({ pocket: nextPocket });
             }
-            setPocket(finalPocket);
             setActiveBattle(null);
             onNotify(summaryMessage);
-            persistQuime(avatar, nextX, nextY, facing, finalPocket, npcs);
           }}
         />
       )}

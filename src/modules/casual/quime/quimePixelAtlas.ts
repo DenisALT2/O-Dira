@@ -1,9 +1,11 @@
-import type { CasualGameId, QuimeAvatarConfig } from '../../../core/types/vault';
+import type { QuimeAvatarConfig } from '../../../core/types/vault';
+import type { InteriorTileKind } from './quimeInteriors';
 import {
   QUIME_BUILDINGS,
   QUIME_SERVICE_SPOTS,
   QUIME_TILE_SIZE,
   type QuimeBuildingDef,
+  type QuimeBuildingId,
   type QuimePropKind,
   type QuimeServiceSpot,
 } from './quimeMapData';
@@ -522,7 +524,7 @@ function drawBaseBuilding(
   wallMain: string,
   trimCol: string,
   doorXLocal: number,
-  style: CasualGameId | QuimeServiceSpot['id']
+  style: QuimeBuildingId | QuimeServiceSpot['id']
 ): BuildingSpriteSet {
   const roofSplitY = 30;
   const [lower, lCtx] = makeCanvas(wPx, hPx);
@@ -659,62 +661,23 @@ function drawBaseBuilding(
       px(gCtx, dx - 7, roofSplitY + 5, '#FEF08A', 6, 7);
       break;
     }
-    case 'fnf': {
-      // Neon-pink music club + facade speakers + equalizer bars
-      px(lCtx, 5, roofSplitY + 4, '#0F172A', 10, 18);
-      px(lCtx, 7, roofSplitY + 6, '#EC4899', 6, 6);
-      px(lCtx, 7, roofSplitY + 14, '#22D3EE', 6, 6);
-      px(lCtx, wPx - 15, roofSplitY + 4, '#0F172A', 10, 18);
-      px(lCtx, wPx - 13, roofSplitY + 6, '#EC4899', 6, 6);
-      px(lCtx, wPx - 13, roofSplitY + 14, '#22D3EE', 6, 6);
-      px(gCtx, 6, roofSplitY + 5, '#F472B6', 8, 16);
-      px(gCtx, wPx - 14, roofSplitY + 5, '#F472B6', 8, 16);
-      break;
-    }
-    case 'soul_battle': {
-      // Reddish ruin cabin + golden flowers + climbing ivy
-      px(lCtx, 4, roofSplitY + 2, '#15803D', 6, 14);
-      px(lCtx, wPx - 10, roofSplitY + 2, '#15803D', 6, 12);
-      px(lCtx, 6, hPx - 5, '#FACC15', 4, 3);
-      px(lCtx, wPx - 11, hPx - 5, '#FACC15', 4, 3);
-      // Golden heart crest on roof
+    case 'casa_repouso': {
+      // Cozy warm chalet unifying Xadrez, Asilo & Alzheimer: chimney, warm glowing windows, porch & tea crest
+      px(uCtx, wPx - 14, 1, '#7C2D12', 7, 11);
+      px(uCtx, wPx - 15, 0, '#9A3412', 9, 3);
+      // Warm porch
+      px(lCtx, 4, hPx - 7, '#92400E', wPx - 8, 4);
+      px(lCtx, 4, hPx - 8, '#D97706', wPx - 8, 1);
+      // Cozy glowing windows
+      addWindow(8, roofSplitY + 5, 14, 11, '#FDE68A');
+      addWindow(wPx - 22, roofSplitY + 5, 14, 11, '#FDE68A');
+      // Tea cup & chess emblem on roof
       const cx = Math.floor(wPx / 2);
-      px(uCtx, cx - 3, 12, '#EF4444', 6, 6);
-      px(uCtx, cx - 2, 13, '#FACC15', 4, 3);
-      addWindow(12, roofSplitY + 6, 10, 9, '#FDE68A');
-      addWindow(wPx - 22, roofSplitY + 6, 10, 9, '#FDE68A');
-      break;
-    }
-    case 'xadrez': {
-      // Classic marble pavilion + checkered entrance + stylized rook on roof
-      const cx = Math.floor(wPx / 2);
-      px(uCtx, cx - 4, 1, '#94A3B8', 8, 12);
-      px(uCtx, cx - 5, 0, '#CBD5E1', 3, 3);
-      px(uCtx, cx + 2, 0, '#CBD5E1', 3, 3);
-      // Checkered floor strip
-      for (let i = 0; i < 6; i++) {
-        px(lCtx, dx - 6 + i * 4, hPx - 4, i % 2 === 0 ? '#0F172A' : '#F8FAFC', 4, 4);
-      }
-      addWindow(6, roofSplitY + 5, 10, 11, '#CBD5E1');
-      addWindow(wPx - 16, roofSplitY + 5, 10, 11, '#CBD5E1');
-      break;
-    }
-    case 'velha': {
-      // Calm-blue cottage + white picket trim + cozy bench
-      addWindow(6, roofSplitY + 6, 10, 9, '#FEF9C3');
-      addWindow(wPx - 16, roofSplitY + 6, 10, 9, '#FEF9C3');
-      px(lCtx, 4, hPx - 5, '#F8FAFC', 12, 4);
-      px(lCtx, wPx - 16, hPx - 5, '#F8FAFC', 12, 4);
-      break;
-    }
-    case 'memoria': {
-      // Indigo house + geometric stained glass diamond
-      const cx = Math.floor(wPx / 2);
-      px(uCtx, cx - 4, 10, '#C7D2FE', 8, 8);
-      px(uCtx, cx - 2, 12, '#EC4899', 4, 4);
-      px(gCtx, cx - 4, 10, '#A5B4FC', 8, 8);
-      addWindow(6, roofSplitY + 5, 10, 10, '#A5B4FC');
-      addWindow(wPx - 16, roofSplitY + 5, 10, 10, '#F472B6');
+      px(uCtx, cx - 5, 11, '#FEF3C7', 10, 7);
+      px(uCtx, cx + 5, 12, '#FEF3C7', 2, 4);
+      px(uCtx, cx - 3, 8, '#FDE68A', 2, 2);
+      px(uCtx, cx + 1, 8, '#FDE68A', 2, 2);
+      px(gCtx, cx - 6, 10, '#FDE68A', 12, 9);
       break;
     }
     case 'campo_minado': {
@@ -952,4 +915,263 @@ export function getQuimePixelAtlas(): QuimePixelAtlas {
   };
 
   return cachedAtlas;
+}
+
+// ============================================================================
+// INTERIOR PIXEL-ART TILE RENDERER & ANIMATRONIC SPRITES
+// ============================================================================
+
+export function drawInteriorTile(
+  ctx: CanvasRenderingContext2D,
+  kind: InteriorTileKind,
+  x: number,
+  y: number,
+  wallColor: string,
+  frame: number,
+  closedDoors?: { left: boolean; right: boolean }
+): void {
+  const s = QUIME_TILE_SIZE;
+  switch (kind) {
+    case 'void':
+      px(ctx, x, y, '#070910', s, s);
+      break;
+    case 'wall':
+      px(ctx, x, y, wallColor, s, s);
+      px(ctx, x, y, shadeHex(wallColor, 22), s, 3);
+      px(ctx, x, y + s - 2, shadeHex(wallColor, -28), s, 2);
+      px(ctx, x + 2, y + 6, shadeHex(wallColor, -14), 5, 2);
+      px(ctx, x + 9, y + 10, shadeHex(wallColor, -14), 5, 2);
+      break;
+    case 'floor_wood':
+      px(ctx, x, y, '#7C4D2B', s, s);
+      px(ctx, x, y + 3, '#683D20', s, 1);
+      px(ctx, x, y + 7, '#683D20', s, 1);
+      px(ctx, x, y + 11, '#683D20', s, 1);
+      px(ctx, x, y + 15, '#683D20', s, 1);
+      px(ctx, x + 8, y, '#683D20', 1, 7);
+      px(ctx, x + 4, y + 8, '#683D20', 1, 7);
+      break;
+    case 'floor_checker': {
+      const dark = '#1E1B2E';
+      const light = '#D8D4E8';
+      px(ctx, x, y, light, 8, 8);
+      px(ctx, x + 8, y, dark, 8, 8);
+      px(ctx, x, y + 8, dark, 8, 8);
+      px(ctx, x + 8, y + 8, light, 8, 8);
+      break;
+    }
+    case 'floor_stone':
+      px(ctx, x, y, '#334155', s, s);
+      px(ctx, x + 1, y + 1, '#3F4E63', 6, 6);
+      px(ctx, x + 9, y + 9, '#3F4E63', 6, 6);
+      px(ctx, x, y + 8, '#1E293B', s, 1);
+      break;
+    case 'floor_metal':
+      px(ctx, x, y, '#1E293B', s, s);
+      px(ctx, x + 1, y + 1, '#283548', s - 2, s - 2);
+      px(ctx, x + 2, y + 2, '#475569', 2, 2);
+      px(ctx, x + 12, y + 12, '#475569', 2, 2);
+      break;
+    case 'floor_carpet_red':
+      px(ctx, x, y, '#991B1B', s, s);
+      px(ctx, x + 2, y + 2, '#B91C1C', s - 4, s - 4);
+      px(ctx, x + 6, y + 6, '#F59E0B', 4, 4);
+      break;
+    case 'floor_carpet_purple':
+      px(ctx, x, y, '#4C1D95', s, s);
+      px(ctx, x + 2, y + 2, '#5B21B6', s - 4, s - 4);
+      px(ctx, x + 7, y + 7, '#C084FC', 2, 2);
+      break;
+    case 'floor_neon':
+      px(ctx, x, y, '#07151C', s, s);
+      px(ctx, x, y + s - 1, '#0E3A4A', s, 1);
+      px(ctx, x + s - 1, y, '#0E3A4A', 1, s);
+      if ((x + y) % 32 === 0) px(ctx, x + 6, y + 6, '#22C55E', 2, 2);
+      break;
+    case 'floor_lava': {
+      const f = frame % 3;
+      px(ctx, x, y, '#DC2626', s, s);
+      px(ctx, x + 2 + f, y + 3, '#F97316', 6, 4);
+      px(ctx, x + 7 - f, y + 10, '#FACC15', 5, 3);
+      break;
+    }
+    case 'floor_water': {
+      const f = frame % 3;
+      px(ctx, x, y, '#0284C7', s, s);
+      px(ctx, x + 2 + f, y + 4, '#38BDF8', 7, 2);
+      px(ctx, x + 5 - f, y + 11, '#7DD3FC', 6, 2);
+      break;
+    }
+    case 'rug_exit':
+      px(ctx, x, y, '#B91C1C', s, s);
+      px(ctx, x + 1, y + 2, '#FACC15', s - 2, s - 4);
+      px(ctx, x + 3, y + 4, '#DC2626', s - 6, s - 8);
+      px(ctx, x + 6, y + 10, '#FEF08A', 4, 2);
+      break;
+    case 'counter':
+      px(ctx, x, y, '#475569', s, s);
+      px(ctx, x, y, '#CBD5E1', s, 5);
+      px(ctx, x, y + 5, '#1E293B', s, 2);
+      px(ctx, x + 2, y + 9, '#64748B', s - 4, 5);
+      break;
+    case 'table':
+      px(ctx, x, y, '#5C3A21', s, s);
+      px(ctx, x + 1, y + 1, '#A16207', s - 2, s - 5);
+      px(ctx, x + 2, y + 2, '#CA8A04', s - 4, s - 7);
+      px(ctx, x + 2, y + s - 4, '#3F2312', 3, 4);
+      px(ctx, x + s - 5, y + s - 4, '#3F2312', 3, 4);
+      break;
+    case 'stage':
+      px(ctx, x, y, '#581C87', s, s);
+      px(ctx, x, y, '#7E22CE', s, s - 3);
+      px(ctx, x + 2, y + 4, '#FACC15', 3, 2);
+      px(ctx, x + 10, y + 8, '#FACC15', 3, 2);
+      break;
+    case 'curtain_purple':
+      px(ctx, x, y, '#581C87', s, s);
+      for (let cx = 0; cx < s; cx += 4) {
+        px(ctx, x + cx, y, '#7E22CE', 2, s);
+      }
+      px(ctx, x, y + s - 2, '#FACC15', s, 2);
+      break;
+    case 'fireplace': {
+      const f = frame % 2;
+      px(ctx, x, y, '#57534E', s, s);
+      px(ctx, x + 2, y + 4, '#1C1917', s - 4, s - 4);
+      px(ctx, x + 4, y + 8 - f, '#EF4444', s - 8, 6 + f);
+      px(ctx, x + 6, y + 10 - f, '#FACC15', s - 12, 4 + f);
+      break;
+    }
+    case 'bookshelf':
+      px(ctx, x, y, '#78350F', s, s);
+      px(ctx, x + 2, y + 2, '#EF4444', 3, 4);
+      px(ctx, x + 6, y + 2, '#3B82F6', 3, 4);
+      px(ctx, x + 10, y + 2, '#22C55E', 4, 4);
+      px(ctx, x + 2, y + 9, '#FACC15', 4, 4);
+      px(ctx, x + 7, y + 9, '#EC4899', 3, 4);
+      px(ctx, x + 11, y + 9, '#A855F7', 3, 4);
+      break;
+    case 'arcade_cab': {
+      const glow = frame % 2 === 0 ? '#4ADE80' : '#38BDF8';
+      px(ctx, x, y, '#0F172A', s, s);
+      px(ctx, x + 2, y + 1, '#1E293B', s - 4, s - 2);
+      px(ctx, x + 3, y + 3, glow, s - 6, 6);
+      px(ctx, x + 4, y + 11, '#EF4444', 2, 2);
+      px(ctx, x + 9, y + 11, '#FACC15', 2, 2);
+      break;
+    }
+    case 'fossil':
+      px(ctx, x, y, '#292524', s, s);
+      px(ctx, x + 2, y + 2, '#44403C', s - 4, s - 4);
+      px(ctx, x + 4, y + 4, '#FEF3C7', 8, 3);
+      px(ctx, x + 6, y + 7, '#FEF3C7', 4, 5);
+      break;
+    case 'radar': {
+      const ping = frame % 2 === 0 ? '#4ADE80' : '#16A34A';
+      px(ctx, x, y, '#0F172A', s, s);
+      px(ctx, x + 2, y + 2, '#052E16', s - 4, s - 4);
+      px(ctx, x + 4, y + 4, ping, s - 8, 1);
+      px(ctx, x + 7, y + 3, ping, 2, s - 6);
+      px(ctx, x + 10, y + 6, '#FACC15', 2, 2);
+      break;
+    }
+    case 'security_door_left':
+    case 'security_door_right': {
+      const isClosed =
+        kind === 'security_door_left' ? Boolean(closedDoors?.left) : Boolean(closedDoors?.right);
+      if (isClosed) {
+        px(ctx, x, y, '#475569', s, s);
+        px(ctx, x + 1, y + 2, '#94A3B8', s - 2, 3);
+        px(ctx, x + 1, y + 8, '#FACC15', s - 2, 2);
+        px(ctx, x + 1, y + 12, '#0F172A', s - 2, 2);
+      } else {
+        px(ctx, x, y, '#1E293B', s, s);
+        px(ctx, x + 6, y, '#334155', 4, s);
+      }
+      break;
+    }
+  }
+}
+
+export type AnimatronicId = 'freddy_php' | 'bonnie_sql' | 'chica_css' | 'foxy_git';
+
+const animatronicCache = new Map<string, HTMLCanvasElement>();
+
+export function getAnimatronicSprite(
+  id: AnimatronicId,
+  walkStep: 0 | 1,
+  eyesGlowing = true
+): HTMLCanvasElement {
+  const key = `${id}:${walkStep}:${eyesGlowing ? 1 : 0}`;
+  const hit = animatronicCache.get(key);
+  if (hit) return hit;
+
+  const [c, ctx] = makeCanvas(16, 24);
+  const bob = walkStep === 1 ? -1 : 0;
+
+  const palettes: Record<
+    AnimatronicId,
+    { body: string; belly: string; accent: string; eye: string; ear: 'round' | 'tall' | 'tuft' | 'fox' }
+  > = {
+    freddy_php: { body: '#78350F', belly: '#B45309', accent: '#111827', eye: '#38BDF8', ear: 'round' },
+    bonnie_sql: { body: '#4C1D95', belly: '#7C3AED', accent: '#EF4444', eye: '#F43F5E', ear: 'tall' },
+    chica_css: { body: '#CA8A04', belly: '#FEF08A', accent: '#F97316', eye: '#EC4899', ear: 'tuft' },
+    foxy_git: { body: '#991B1B', belly: '#DC2626', accent: '#111827', eye: '#FACC15', ear: 'fox' },
+  };
+
+  const p = palettes[id];
+
+  // Ground shadow
+  px(ctx, 2, 21, 'rgba(0,0,0,0.45)', 12, 3);
+
+  // Legs
+  px(ctx, 4, 17 + (walkStep === 0 ? 0 : 1), shadeHex(p.body, -20), 3, 5);
+  px(ctx, 9, 17 + (walkStep === 1 ? 0 : 1), shadeHex(p.body, -20), 3, 5);
+
+  // Torso + belly
+  px(ctx, 3, 10 + bob, OUTLINE, 10, 8);
+  px(ctx, 4, 11 + bob, p.body, 8, 6);
+  px(ctx, 5, 12 + bob, p.belly, 6, 4);
+  // Bowtie / bib
+  px(ctx, 6, 11 + bob, p.accent, 4, 2);
+
+  // Arms
+  px(ctx, 1, 11 + bob, p.body, 2, 5);
+  px(ctx, 13, 11 + bob, p.body, 2, 5);
+
+  // Head
+  px(ctx, 3, 3 + bob, OUTLINE, 10, 8);
+  px(ctx, 4, 4 + bob, p.body, 8, 6);
+
+  // Ears / Hat
+  if (p.ear === 'round') {
+    px(ctx, 2, 2 + bob, p.body, 3, 3);
+    px(ctx, 11, 2 + bob, p.body, 3, 3);
+    px(ctx, 6, 0 + bob, p.accent, 4, 3); // top hat
+  } else if (p.ear === 'tall') {
+    px(ctx, 4, 0 + bob, p.body, 2, 4);
+    px(ctx, 10, 0 + bob, p.body, 2, 4);
+  } else if (p.ear === 'fox') {
+    px(ctx, 3, 1 + bob, p.body, 2, 3);
+    px(ctx, 11, 1 + bob, p.body, 2, 3);
+    px(ctx, 9, 5 + bob, p.accent, 3, 2); // eyepatch
+  } else {
+    px(ctx, 6, 1 + bob, p.body, 4, 2);
+  }
+
+  // Eyes (eerie glow in the dark)
+  px(ctx, 5, 6 + bob, '#09090B', 2, 2);
+  px(ctx, 9, 6 + bob, '#09090B', 2, 2);
+  if (eyesGlowing) {
+    px(ctx, 5, 6 + bob, p.eye, 1, 1);
+    px(ctx, 9, 6 + bob, p.eye, 1, 1);
+  }
+
+  // Snout / Beak / Teeth
+  px(ctx, 6, 8 + bob, p.belly, 4, 2);
+  px(ctx, 6, 9 + bob, '#F8FAFC', 1, 1);
+  px(ctx, 9, 9 + bob, '#F8FAFC', 1, 1);
+
+  animatronicCache.set(key, c);
+  return c;
 }

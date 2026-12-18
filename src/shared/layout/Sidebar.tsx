@@ -63,7 +63,6 @@ import {
   type VisualSubTool,
 } from '../../core/types/vault';
 import {
-  CASUAL_GAMES_NAV,
   LITERARY_MODES,
   MUSIC_MODES,
   PONTUAL_MODES,
@@ -134,10 +133,10 @@ interface SidebarProps {
   onSelectMusicTool: (tool: MusicSubTool) => void;
   musicData?: MusicWorkspaceData;
   galleryData?: GalleryWorkspaceData;
-  activeCasualGame: CasualGameId | null;
+  activeCasualGame?: CasualGameId | null;
   casualShowHub?: boolean;
   onSelectCasualHub?: () => void;
-  onSelectCasualGame: (gameId: CasualGameId | null) => void;
+  onSelectCasualGame?: (gameId: CasualGameId | null) => void;
   calendarSection?: CalendarSection;
   onNavigateCalendar?: (section: CalendarSection) => void;
 }
@@ -145,7 +144,6 @@ interface SidebarProps {
 const VISUAL_NAV = VISUAL_MODES;
 const LITERARY_NAV = LITERARY_MODES;
 const MUSIC_NAV = MUSIC_MODES;
-const CASUAL_NAV = CASUAL_GAMES_NAV;
 const CALENDAR_NAV = PONTUAL_MODES;
 
 export function Sidebar({
@@ -191,10 +189,6 @@ export function Sidebar({
   onSelectMusicTool,
   musicData,
   galleryData,
-  activeCasualGame,
-  casualShowHub = false,
-  onSelectCasualHub,
-  onSelectCasualGame,
   calendarSection = 'cal_inicio',
   onNavigateCalendar,
 }: SidebarProps) {
@@ -720,7 +714,7 @@ export function Sidebar({
                           )}
                         </div>
 
-                        {isModActive && (
+                        {isModActive && modId !== 'casual' && (
                           <div className="pl-2 space-y-1">
                             {(() => {
                               const activeModColor = modColor;
@@ -935,78 +929,6 @@ export function Sidebar({
                               {count}
                             </span>
                           )}
-                        </button>
-                      );
-                    })}
-                  </nav>
-                )}
-
-                {modId === 'casual' && (
-                  <nav aria-label="Jogos Casuais" className="space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onNavigate('inicio');
-                        onSelectCasualHub?.();
-                        onCloseMobile();
-                      }}
-                      aria-label="Início — Sala de Jogos"
-                      title="Início — Sala de Jogos"
-                      style={subTabBtnStyle(!isChatOpen && !isSettingsOpen && casualShowHub)}
-                      className={subTabBtnClass(!isChatOpen && !isSettingsOpen && casualShowHub)}
-                    >
-                      <Home
-                        className="w-[18px] h-[18px] shrink-0"
-                        strokeWidth={!isChatOpen && !isSettingsOpen && casualShowHub ? 2 : 1.7}
-                        style={{
-                          color: !isChatOpen && !isSettingsOpen && casualShowHub ? activeModColor : undefined,
-                          opacity: !isChatOpen && !isSettingsOpen && casualShowHub ? 1 : 0.8,
-                        }}
-                      />
-                      <span className="cg-legend truncate">Início</span>
-                    </button>
-                    {CASUAL_NAV.map(({ id, label, icon: Icon }) => {
-                      const cMeta = customization?.getElementMeta(`sb_cas:${id}`, { label });
-                      if (cMeta?.hidden) return null;
-                      const active = !isChatOpen && !isSettingsOpen && !casualShowHub && activeCasualGame === id;
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => {
-                            onNavigate('inicio');
-                            onSelectCasualGame(id);
-                            onCloseMobile();
-                          }}
-                          onContextMenu={(e) =>
-                            openShortcutContextMenu(e, {
-                              customId: `sb_cas:${id}`,
-                              defaultLabel: label,
-                              defaultIcon: 'gamepad-2',
-                            })
-                          }
-                          aria-label={cMeta?.ariaTitle || label}
-                          title={cMeta?.ariaTitle || label}
-                          data-custom-id={`sb_cas:${id}`}
-                          data-custom-label={label}
-                          data-custom-icon="gamepad-2"
-                          style={subTabBtnStyle(active, cMeta?.style)}
-                          className={subTabBtnClass(active)}
-                        >
-                          {cMeta?.override?.icon ? (
-                            <DynamicIcon
-                              name={cMeta.override.icon}
-                              className="w-[18px] h-[18px] shrink-0"
-                              style={{ color: active ? activeModColor : undefined, opacity: active ? 1 : 0.8 }}
-                            />
-                          ) : (
-                            <Icon
-                              className="w-[18px] h-[18px] shrink-0"
-                              strokeWidth={active ? 2 : 1.7}
-                              style={{ color: active ? activeModColor : undefined, opacity: active ? 1 : 0.8 }}
-                            />
-                          )}
-                          <span className="cg-legend truncate">{cMeta?.label || label}</span>
                         </button>
                       );
                     })}
@@ -1245,35 +1167,6 @@ export function Sidebar({
         };
       }).filter((x): x is NonNullable<typeof x> => Boolean(x));
     }
-    if (activeArtModule === 'casual') {
-      const hubEntry = {
-        id: 'cas_inicio',
-        label: 'Início — Sala de Jogos',
-        icon: Home,
-        overrideIcon: undefined as string | undefined,
-        active: casualShowHub,
-        onClick: () => {
-          onNavigate('inicio');
-          onSelectCasualHub?.();
-        },
-      };
-      const gameEntries = CASUAL_NAV.map((item) => {
-        const cMeta = customization?.getElementMeta(`sb_cas:${item.id}`, { label: item.label });
-        if (cMeta?.hidden) return null;
-        return {
-          id: `cas_${item.id}`,
-          label: cMeta?.label || item.label,
-          icon: item.icon,
-          overrideIcon: cMeta?.override?.icon,
-          active: !casualShowHub && activeCasualGame === item.id,
-          onClick: () => {
-            onNavigate('inicio');
-            onSelectCasualGame(item.id);
-          },
-        };
-      }).filter((x): x is NonNullable<typeof x> => Boolean(x));
-      return [hubEntry, ...gameEntries];
-    }
     if (activeArtModule === 'pontual') {
       return CALENDAR_NAV.map((item) => {
         const label = CALENDAR_SECTION_LABELS[item.id];
@@ -1300,10 +1193,8 @@ export function Sidebar({
     return [];
   }, [
     activeArtModule,
-    activeCasualGame,
     activeUniverse,
     calendarSection,
-    casualShowHub,
     customization,
     isChatOpen,
     isSettingsOpen,
@@ -1312,8 +1203,6 @@ export function Sidebar({
     onNavigate,
     onNavigateCalendar,
     onSelectBook,
-    onSelectCasualGame,
-    onSelectCasualHub,
     onSelectLiteraryTool,
     onSelectMusicTool,
     onSelectVisualTool,

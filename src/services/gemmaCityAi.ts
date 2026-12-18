@@ -1,20 +1,22 @@
+import type { VaultNote } from '../core/types/vault';
+import { getPokemonSpeciesById } from '../shared/utils/quimePokemonCatalog';
+
 export const LOCAL_GEMMA_KEY_STORAGE = 'odira_gemma_api_key';
 export const LOCAL_GEMMA_MODEL_STORAGE = 'odira_gemma_model_override';
 
 const LEGACY_GEMINI_KEY_STORAGE = 'odira_gemini_api_key';
 export const GEMMA_FALLBACK_SEEDS = [
   'gemma-4-26b-a4b-it',
-  'gemma-4-31b-it',
-  'gemma-3-27b-it',
+  'gemma-3-12b-it',
+  'gemma-3-4b-it',
   'gemini-2.5-flash-lite',
 ] as const;
 const GEMMA_API_V1BETA = 'https://generativelanguage.googleapis.com/v1beta';
 
 const DEFAULT_MIN_COOLDOWN_MS = 4500;
-const PLAYER_DEBOUNCE_MS = 700;
 const WINDOW_MS = 60_000;
-const DEFAULT_MAX_CALLS_PER_WINDOW = 10;
-const REQUEST_TIMEOUT_MS = 15_000;
+const DEFAULT_MAX_CALLS_PER_WINDOW = 14;
+const REQUEST_TIMEOUT_MS = 12_000;
 const DISCOVERY_CACHE_TTL_MS = 10 * 60_000;
 
 export interface DiscoveredModelInfo {
@@ -190,6 +192,10 @@ export interface CityDialogueParams {
   dayPhase?: 'manha' | 'tarde' | 'noite';
   priority?: 'player' | 'autonomous';
   conversationHistory?: Array<{ role: 'user' | 'model'; text: string }>;
+  /** Contexto estrito serializado apenas dos campos preenchidos da ficha do OC */
+  strictCharacterContext?: string;
+  /** Callback opcional para streaming SSE token-a-token */
+  onStreamChunk?: (accumulatedText: string) => void;
 }
 
 export interface CityDialogueResult {
@@ -333,33 +339,28 @@ function scoreDiscoveredModel(id: string): number {
     return -1000;
   }
 
-  // 1st priority: Gemma models (prefer newer versions & instruction-tuned `-it`)
+  // 1st priority: Fastest low-latency Gemma & Flash-Lite models
   if (lower.includes('gemma')) {
     let score = 1000;
-    if (lower.startsWith('gemma-4')) score += 400;
-    else if (lower.startsWith('gemma-3')) score += 300;
+    if (lower.includes('gemma-4-26b-a4b')) score += 520;
+    else if (lower.startsWith('gemma-4')) score += 420;
+    else if (lower.startsWith('gemma-3') && lower.includes('12b')) score += 480;
+    else if (lower.startsWith('gemma-3') && lower.includes('4b')) score += 460;
+    else if (lower.startsWith('gemma-3')) score += 340;
     else if (lower.startsWith('gemma-2')) score += 200;
     if (lower.endsWith('-it') || lower.includes('-it')) score += 50;
-    if (lower.includes('26b')) score += 30;
-    else if (lower.includes('27b')) score += 28;
-    else if (lower.includes('31b')) score += 26;
-    else if (lower.includes('12b')) score += 20;
-    else if (lower.includes('4b')) score += 10;
     return score;
   }
 
-  // 2nd priority: Lightweight free-tier Gemini Flash-Lite & Flash models
+  // 2nd priority: Ultra-fast Gemini Flash-Lite & Flash models
   if (lower.includes('gemini')) {
-    let score = 500;
-    if (lower.includes('flash-lite')) score += 150;
-    else if (lower.includes('flash')) score += 100;
-    else if (lower.includes('pro')) score += 40;
+    let score = 950;
+    if (lower.includes('2.5-flash-lite')) score += 490;
+    else if (lower.includes('flash-lite')) score += 440;
+    else if (lower.includes('flash')) score += 220;
+    else if (lower.includes('pro')) score += 80;
 
-    if (lower.includes('2.5')) score += 30;
-    else if (lower.includes('2.0')) score += 20;
-    else if (lower.includes('1.5')) score += 10;
-
-    if (lower.includes('exp') || lower.includes('preview')) score -= 5;
+    if (lower.includes('exp') || lower.includes('preview')) score -= 10;
     return score;
   }
 
@@ -473,11 +474,11 @@ function pruneRollingWindow(now: number): void {
 
 function canAttemptNetworkCall(now: number, priority: 'player' | 'autonomous'): boolean {
   if (!runtimeConfig.enabled) return false;
+  // Player chat NEVER gets blocked by debounce or NPC-NPC cooldown
   if (priority === 'player') {
-    if (now - rateState.lastPlayerCallAt < PLAYER_DEBOUNCE_MS) {
-      return false;
-    }
-  } else if (now - rateState.lastAutonomousCallAt < runtimeConfig.minCooldownMs) {
+    return true;
+  }
+  if (now - rateState.lastAutonomousCallAt < runtimeConfig.minCooldownMs) {
     return false;
   }
   pruneRollingWindow(now);
@@ -515,7 +516,8 @@ function buildGemmaRequestBody(
   userPrompt: string,
   maxOutputTokens: number,
   allowSystemInstruction: boolean,
-  history?: Array<{ role: 'user' | 'model'; text: string }>
+  history?: Array<{ role: 'user' | 'model'; text: string }>,
+  includeThinkingBudget = true
 ): Record<string, unknown> {
   const cleanId = modelId.replace(/^models\//, '').toLowerCase();
   const supportsSystemInstruction =
@@ -524,7 +526,7 @@ function buildGemmaRequestBody(
   const contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
 
   if (history && history.length > 0) {
-    for (const turn of history.slice(-6)) {
+    for (const turn of history.slice(-4)) {
       if (!turn.text.trim()) continue;
       contents.push({
         role: turn.role,
@@ -546,12 +548,19 @@ function buildGemmaRequestBody(
     contents.push({ role: 'user', parts: [{ text: merged }] });
   }
 
+  const generationConfig: Record<string, unknown> = {
+    temperature: 0.35,
+    topP: 0.85,
+    maxOutputTokens,
+  };
+
+  if (includeThinkingBudget && (cleanId.includes('gemini-2.5') || cleanId.includes('gemma-4'))) {
+    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  }
+
   const body: Record<string, unknown> = {
     contents,
-    generationConfig: {
-      temperature: 0.85,
-      maxOutputTokens,
-    },
+    generationConfig,
   };
 
   if (supportsSystemInstruction && systemPrompt.trim()) {
@@ -564,21 +573,130 @@ function buildGemmaRequestBody(
   return body;
 }
 
+function cleanVisibleChunkText(raw: string): string {
+  return raw
+    .replace(/\*\*/g, '')
+    .replace(/^["'“”]+|["'“”]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function extractGemmaText(data: GemmaGenerateContentResponse): string | null {
   const parts = data.candidates?.[0]?.content?.parts;
   if (!Array.isArray(parts) || parts.length === 0) return null;
 
   // Ignore internal reasoning parts (`thought === true`) emitted by Gemma 4 / Gemini thinking models
-  const visibleText = parts
-    .filter((part) => part && part.thought !== true && typeof part.text === 'string')
-    .map((part) => part.text ?? '')
-    .join(' ')
-    .replace(/\*\*/g, '')
-    .replace(/^["'“”]+|["'“”]+$/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const visibleText = cleanVisibleChunkText(
+    parts
+      .filter((part) => part && part.thought !== true && typeof part.text === 'string')
+      .map((part) => part.text ?? '')
+      .join('')
+  );
 
   return visibleText || null;
+}
+
+async function fetchSingleStreamGenerateContent(
+  modelIdOrName: string,
+  apiKey: string,
+  systemPrompt: string,
+  userPrompt: string,
+  maxOutputTokens: number,
+  allowSystemInstruction: boolean,
+  includeThinkingBudget: boolean,
+  history: Array<{ role: 'user' | 'model'; text: string }> | undefined,
+  onStreamChunk: (accumulatedText: string) => void
+): Promise<FetchModelResult> {
+  const normalizedName = modelIdOrName.startsWith('models/')
+    ? modelIdOrName
+    : `models/${modelIdOrName}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+  try {
+    const url = `${GEMMA_API_V1BETA}/${normalizedName}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey.trim())}`;
+    const body = buildGemmaRequestBody(
+      normalizedName,
+      systemPrompt,
+      userPrompt,
+      maxOutputTokens,
+      allowSystemInstruction,
+      history,
+      includeThinkingBudget
+    );
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify(body),
+    });
+
+    if (!response.ok || !response.body) {
+      let apiMsg = `HTTP ${response.status}`;
+      try {
+        const errJson = (await response.json()) as GemmaGenerateContentResponse;
+        if (errJson?.error?.message) apiMsg = errJson.error.message;
+      } catch {
+        // Ignore parse error
+      }
+      return { status: response.status, text: null, errorMessage: apiMsg };
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let accumulatedRaw = '';
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() ?? '';
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) continue;
+        const jsonStr = trimmed.slice(5).trim();
+        if (!jsonStr || jsonStr === '[DONE]') continue;
+        try {
+          const parsed = JSON.parse(jsonStr) as GemmaGenerateContentResponse;
+          const parts = parsed.candidates?.[0]?.content?.parts;
+          if (!Array.isArray(parts)) continue;
+          let delta = '';
+          for (const part of parts) {
+            if (part && part.thought !== true && typeof part.text === 'string') {
+              delta += part.text;
+            }
+          }
+          if (delta) {
+            accumulatedRaw += delta;
+            const cleaned = cleanVisibleChunkText(accumulatedRaw);
+            if (cleaned) onStreamChunk(cleaned);
+          }
+        } catch {
+          // Ignore partial/non-JSON SSE lines
+        }
+      }
+    }
+
+    const finalClean = cleanVisibleChunkText(accumulatedRaw);
+    return {
+      status: response.status,
+      text: finalClean || null,
+      errorMessage: finalClean ? undefined : 'Stream SSE vazio.',
+    };
+  } catch (err) {
+    const msg =
+      err instanceof Error && err.name === 'AbortError'
+        ? 'Tempo esgotado (timeout) no stream SSE.'
+        : 'Falha de rede no stream SSE.';
+    return { status: 0, text: null, errorMessage: msg };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function fetchSingleGenerateContent(
@@ -588,7 +706,8 @@ async function fetchSingleGenerateContent(
   userPrompt: string,
   maxOutputTokens: number,
   allowSystemInstruction: boolean,
-  history?: Array<{ role: 'user' | 'model'; text: string }>
+  history?: Array<{ role: 'user' | 'model'; text: string }>,
+  includeThinkingBudget = true
 ): Promise<FetchModelResult> {
   const normalizedName = modelIdOrName.startsWith('models/')
     ? modelIdOrName
@@ -604,7 +723,8 @@ async function fetchSingleGenerateContent(
       userPrompt,
       maxOutputTokens,
       allowSystemInstruction,
-      history
+      history,
+      includeThinkingBudget
     );
 
     const response = await fetch(url, {
@@ -651,8 +771,38 @@ async function fetchModelWithSystemFallback(
   systemPrompt: string,
   userPrompt: string,
   maxOutputTokens: number,
-  history?: Array<{ role: 'user' | 'model'; text: string }>
+  history?: Array<{ role: 'user' | 'model'; text: string }>,
+  onStreamChunk?: (accumulatedText: string) => void
 ): Promise<FetchModelResult> {
+  if (onStreamChunk) {
+    const streamed = await fetchSingleStreamGenerateContent(
+      modelId,
+      apiKey,
+      systemPrompt,
+      userPrompt,
+      maxOutputTokens,
+      true,
+      true,
+      history,
+      onStreamChunk
+    );
+    if (streamed.text) return streamed;
+    if (streamed.status === 400) {
+      const streamedNoThinking = await fetchSingleStreamGenerateContent(
+        modelId,
+        apiKey,
+        systemPrompt,
+        userPrompt,
+        maxOutputTokens,
+        false,
+        false,
+        history,
+        onStreamChunk
+      );
+      if (streamedNoThinking.text) return streamedNoThinking;
+    }
+  }
+
   const first = await fetchSingleGenerateContent(
     modelId,
     apiKey,
@@ -660,23 +810,25 @@ async function fetchModelWithSystemFallback(
     userPrompt,
     maxOutputTokens,
     true,
-    history
+    history,
+    true
   );
   if (first.text) return first;
 
-  // If model rejected systemInstruction with 400 or 500, retry once injecting system into user turn
-  const cleanId = modelId.replace(/^models\//, '').toLowerCase();
-  const usedSystem = !cleanId.startsWith('gemma-3') && !cleanId.startsWith('gemma-2');
-  if (usedSystem && (first.status === 400 || first.status === 500) && systemPrompt.trim()) {
-    return fetchSingleGenerateContent(
+  // Retry once without thinkingConfig/systemInstruction if HTTP 400 or 500
+  if (first.status === 400 || first.status === 500) {
+    const retry = await fetchSingleGenerateContent(
       modelId,
       apiKey,
       systemPrompt,
       userPrompt,
       maxOutputTokens,
       false,
-      history
+      history,
+      false
     );
+    if (retry.text) return retry;
+    return retry;
   }
 
   return first;
@@ -689,7 +841,8 @@ async function callGemmaWithFallback(
   maxOutputTokens: number,
   history?: Array<{ role: 'user' | 'model'; text: string }>,
   explicitModelOverride?: string,
-  forceDiscoveryRefresh = false
+  forceDiscoveryRefresh = false,
+  onStreamChunk?: (accumulatedText: string) => void
 ): Promise<{
   text: string | null;
   model?: string;
@@ -718,7 +871,7 @@ async function callGemmaWithFallback(
   let lastStatus = cacheEntry?.httpStatus ?? 0;
   let lastError = cacheEntry?.errorMessage;
 
-  for (const modelId of candidateIds.slice(0, 6)) {
+  for (const modelId of candidateIds.slice(0, 5)) {
     lastModel = modelId;
     const res = await fetchModelWithSystemFallback(
       modelId,
@@ -726,7 +879,8 @@ async function callGemmaWithFallback(
       systemPrompt,
       userPrompt,
       maxOutputTokens,
-      history
+      history,
+      onStreamChunk
     );
     lastStatus = res.status;
     lastError = res.errorMessage;
@@ -780,7 +934,8 @@ async function callGemmaWithRateLimit(
   userPrompt: string,
   maxOutputTokens: number,
   priority: 'player' | 'autonomous' = 'autonomous',
-  history?: Array<{ role: 'user' | 'model'; text: string }>
+  history?: Array<{ role: 'user' | 'model'; text: string }>,
+  onStreamChunk?: (accumulatedText: string) => void
 ): Promise<{ text: string; model?: string } | null> {
   if (!runtimeConfig.enabled) {
     updateGemmaStatus({ state: 'disabled' });
@@ -792,6 +947,23 @@ async function callGemmaWithRateLimit(
     return null;
   }
 
+  // Player chat runs immediately without waiting in the autonomous NPC-NPC queue
+  if (priority === 'player') {
+    const now = Date.now();
+    recordNetworkAttempt(now, 'player');
+    const res = await callGemmaWithFallback(
+      apiKey,
+      systemPrompt,
+      userPrompt,
+      maxOutputTokens,
+      history,
+      undefined,
+      false,
+      onStreamChunk
+    );
+    return res.text ? { text: res.text, model: res.model } : null;
+  }
+
   return enqueueSequential(async () => {
     const now = Date.now();
     if (!canAttemptNetworkCall(now, priority)) {
@@ -799,7 +971,16 @@ async function callGemmaWithRateLimit(
     }
 
     recordNetworkAttempt(now, priority);
-    const res = await callGemmaWithFallback(apiKey, systemPrompt, userPrompt, maxOutputTokens, history);
+    const res = await callGemmaWithFallback(
+      apiKey,
+      systemPrompt,
+      userPrompt,
+      maxOutputTokens,
+      history,
+      undefined,
+      false,
+      onStreamChunk
+    );
     if (res.text) {
       return { text: res.text, model: res.model };
     }
@@ -875,211 +1056,146 @@ function pickDeterministic<T>(items: readonly T[], seedText: string): T {
   return items[hash % items.length];
 }
 
+/**
+ * Serializa APENAS campos realmente preenchidos na ficha do personagem (~1050 chars máx)
+ * para garantir fidelidade absoluta sem invenção.
+ */
+export function buildStrictCharacterContext(sheet: VaultNote): string {
+  const p = sheet.characterProfile;
+  const quime = p?.quime;
+  const syncEnabled = quime?.sincronizarCamposFicha !== false;
+  const lines: string[] = [];
+
+  const nome = (p?.fullName?.trim() || sheet.title.trim() || 'Personagem').slice(0, 80);
+  lines.push(`Nome: ${nome}`);
+
+  if (syncEnabled) {
+    const epiteto = [sheet.properties?.papel, p?.aliases, p?.occupation]
+      .map((v) => v?.trim())
+      .filter(Boolean)
+      .join(' · ');
+    if (epiteto) lines.push(`Epíteto/Papel: ${epiteto.slice(0, 120)}`);
+    if (p?.appearance?.trim()) lines.push(`Aparência: ${p.appearance.trim().slice(0, 160)}`);
+    if (p?.personality?.trim()) lines.push(`Personalidade: ${p.personality.trim().slice(0, 180)}`);
+    if (p?.voiceTone?.trim()) lines.push(`Tom de voz: ${p.voiceTone.trim().slice(0, 100)}`);
+
+    const relations = (p?.relations ?? [])
+      .map((r) => `${r.targetName} (${r.kind})`)
+      .filter(Boolean)
+      .slice(0, 5);
+    if (relations.length > 0) lines.push(`Relações: ${relations.join(', ').slice(0, 160)}`);
+
+    const summary = sheet.summary?.trim();
+    if (summary) lines.push(`Resumo: ${summary.slice(0, 220)}`);
+  }
+
+  const team = quime?.pokemonTeam ?? [];
+  if (team.length > 0) {
+    const teamLabels = team.map((slot, idx) => {
+      const sp = getPokemonSpeciesById(slot.speciesId);
+      const label = slot.nickname?.trim() || sp?.name || slot.speciesId;
+      const isFollower =
+        quime?.followerIndex === idx || (quime?.followerIndex === undefined && idx === 0);
+      return `${label} Nv.${slot.level}${isFollower ? ' [Companheiro]' : ''}`;
+    });
+    lines.push(`Time Pokémon: ${teamLabels.join(', ').slice(0, 180)}`);
+  }
+
+  if (quime?.estiloDeFala?.trim()) {
+    lines.push(`Estilo de fala: ${quime.estiloDeFala.trim().slice(0, 120)}`);
+  }
+  if (quime?.regrasExtrasQuime?.trim()) {
+    lines.push(`Regras extras: ${quime.regrasExtrasQuime.trim().slice(0, 140)}`);
+  }
+
+  const joined = lines.join('\n');
+  return joined.length > 1100 ? `${joined.slice(0, 1097)}...` : joined;
+}
+
 function buildOfflinePlayerReply(params: CityDialogueParams): string {
   const msg = (params.playerMessage ?? '').toLowerCase();
   const name = params.npcName;
   const loc = params.locationLabel || 'Quimê';
   const seed = `${name}:${msg}:${params.shortMemories.length}:${loc}`;
 
-  if (name.includes('Carvalho')) {
-    if (msg.includes('pok') || msg.includes('bosque') || msg.includes('captur')) {
-      return `No ${loc}, cada criatura reage ao ambiente — leve Poké Bolas extras e observe a grama alta com calma!`;
-    }
-    if (msg.includes('oi') || msg.includes('olá') || msg.includes('tudo bem')) {
-      return `Olá, jovem pesquisador! Estou catalogando os padrões de energia aqui em ${loc}; cada passo traz uma nova descoberta.`;
-    }
+  if (msg.includes('oi') || msg.includes('olá') || msg.includes('ola') || msg.includes('tudo bem')) {
     return pickDeterministic(
       [
-        `Fascinante! Aqui em ${loc}, os registros de campo mostram que a curiosidade vale mais que qualquer insígnia.`,
-        `Anotado no meu caderno! Se passar pelo Centro Poké, aproveite para restaurar sua equipe antes de explorar o sul.`,
-        `A ciência de Quimê nunca dorme — observe como os treinadores e as criaturas convivem em harmonia por aqui.`,
+        `Oi. Estou por aqui em ${loc}.`,
+        `Olá! Tudo tranquilo aqui em ${loc}.`,
+        `Ei, bom te ver em ${loc}.`,
       ],
       seed
     );
   }
-
-  if (name.includes('Chica')) {
-    if (msg.includes('pizza') || msg.includes('fome') || msg.includes('comida')) {
-      return `Saindo do forno agora! Massa crocante da PHP Extreme, só tome cuidado para não esbarrar nos animatrônicos na saída!`;
-    }
-    if (msg.includes('oi') || msg.includes('olá') || msg.includes('tudo bem')) {
-      return `E aí! Que bom te ver em ${loc} — o cheiro de queijo derretido hoje está atraindo a cidade inteira!`;
-    }
-    return pickDeterministic(
-      [
-        `Se bater a fome entre um fliperama e outro, a melhor fatia de ${loc} está sempre quentinha te esperando!`,
-        `Trabalho duro na cozinha, mas ver a galera sorrindo na Praça Central compensa qualquer turno até as 6AM.`,
-        `Dica de chef: nunca enfrente um desafio de estômago vazio — passe na pizzaria antes!`,
-      ],
-      seed
-    );
+  if (msg.includes('quem') || msg.includes('nome')) {
+    return params.npcRole
+      ? `Sou ${name}, ${params.npcRole}.`
+      : `Sou ${name}.`;
   }
-
-  if (name.includes('Kaio')) {
-    if (msg.includes('xadrez') || msg.includes('jogo') || msg.includes('estratégia') || msg.includes('carta')) {
-      return `Todo grande duelo se vence três jogadas antes do primeiro movimento. Quer testar seu raciocínio no Clube de Xadrez ou no Arkanyamon?`;
-    }
-    return pickDeterministic(
-      [
-        `Em ${loc}, até uma simples caminhada pode revelar um bom ângulo tático. Pense sempre no próximo turno.`,
-        `Seja no tabuleiro de Xadrez ou na arena de Arkanyamon, paciência e leitura do oponente fazem toda a diferença.`,
-        `Interessante observação! Vou guardar essa ideia para minha próxima partida contra os mestres da cidade.`,
-      ],
-      seed
-    );
+  if (msg.includes('pok') || msg.includes('batalh')) {
+    return `Se quiser testar uma batalha por aqui em ${loc}, é só falar.`;
   }
-
-  if (name.includes('Mel')) {
-    if (msg.includes('música') || msg.includes('som') || msg.includes('ritmo') || msg.includes('fnf')) {
-      return `A batida hoje está em 140 BPM! Cola lá no Palco FNF Slá quando quiser mandar um duelo de ritmo comigo!`;
-    }
-    return pickDeterministic(
-      [
-        `Ouvindo a brisa de ${loc}, já criei uma linha de baixo nova na cabeça — a cidade inteira tem groove!`,
-        `Se o clima ficar tenso nas Ruínas Conto de Baixo, lembre-se: até no bullet-hell o segredo é manter o ritmo.`,
-        `Solta o som! Cada esquina de Quimê merece uma trilha sonora à altura.`,
-      ],
-      seed
-    );
-  }
-
-  if (name.includes('Zé')) {
-    if (msg.includes('segur') || msg.includes('portaria') || msg.includes('suspeit') || msg.includes('batidinha')) {
-      return `Olho vivo! Na Portaria Três Batidinhas a gente confere até a sombra dos visitantes — nada de doppelgänger solto por ${loc}!`;
-    }
-    return pickDeterministic(
-      [
-        `Ronda tranquila por ${loc} até agora, mas sigo com a prancheta na mão conferindo cada crachá.`,
-        `Se vir alguém agindo estranho perto dos prédios, dê três batidinhas no balcão que eu assumo a inspeção na hora.`,
-        `Ordem e segurança mantêm Quimê divertida para todo mundo — pode circular tranquilo, viajante.`,
-      ],
-      seed
-    );
-  }
-
-  if (name.includes('Luna')) {
-    if (msg.includes('arte') || msg.includes('desenh') || msg.includes('cor') || msg.includes('estúdio') || msg.includes('visual')) {
-      return `As luzes de ${loc} estão com uma paleta incrível hoje! Passa lá no Estúdio Visual da Praça Central para ajustar seu visual!`;
-    }
-    return pickDeterministic(
-      [
-        `Estou estudando os contrastes de ${loc} — cada pixel dessa praça daria uma pintura maravilhosa!`,
-        `Entre uma visita ao Estúdio Visual e os desafios da Galeria Alzheimer, nunca falta inspiração por aqui.`,
-        `Adorei trocar ideia com você! Sua energia combina muito com as cores vibrantes de Quimê.`,
-      ],
-      seed
-    );
-  }
-
-  const nearbyHint = params.nearbyGame ? ` Aliás, ${params.nearbyGame} está logo ali!` : '';
-  return `Que bom conversar com você aqui em ${loc}!${nearbyHint} Aproveite cada canto de Quimê.`;
+  return pickDeterministic(
+    [
+      `Não tenho muito a dizer sobre isso agora, mas estou aqui em ${loc}.`,
+      `Prefiro não inventar nada sobre isso. O que mais você quer saber?`,
+      `Hmm, não lembro ou não sei disso — só estou passando um tempo em ${loc}.`,
+    ],
+    seed
+  );
 }
 
 function buildOfflineNpcBanter(params: CityDialogueParams): string {
-  const partner = params.partnerName ?? 'vizinho';
+  const partner = params.partnerName ?? 'ei';
   const loc = params.locationLabel || 'Quimê';
   const seed = `${params.npcName}->${partner}:${loc}:${params.shortMemories.length}`;
-
-  if (params.npcName.includes('Carvalho')) {
-    return pickDeterministic(
-      [
-        `${partner}, notei uma energia curiosa perto de ${loc} hoje — você também percebeu?`,
-        `Bom te ver, ${partner}! Estou comparando anotações sobre as criaturas daqui.`,
-      ],
-      seed
-    );
-  }
-
-  if (params.npcName.includes('Chica')) {
-    return pickDeterministic(
-      [
-        `Ei ${partner}, sobrou uma fatia especial lá na PHP Extreme se quiser passar depois!`,
-        `${partner}! O movimento em ${loc} hoje está ótimo para abrir o apetite, né?`,
-      ],
-      seed
-    );
-  }
-
-  if (params.npcName.includes('Kaio')) {
-    return pickDeterministic(
-      [
-        `${partner}, estou calculando minha próxima jogada — quer uma revanche no tabuleiro mais tarde?`,
-        `Observando ${loc} com você, ${partner}, dá para enxergar ótimas rotas pela cidade.`,
-      ],
-      seed
-    );
-  }
-
-  if (params.npcName.includes('Mel')) {
-    return pickDeterministic(
-      [
-        `Ei ${partner}, esse clima de ${loc} pede uma batida nova no Palco FNF!`,
-        `Aí ${partner}, já sentiu o groove que está rolando hoje pela Praça Central?`,
-      ],
-      seed
-    );
-  }
-
-  if (params.npcName.includes('Zé')) {
-    return pickDeterministic(
-      [
-        `Tudo em ordem desse lado de ${loc}, ${partner}? Sigo de olho na ronda!`,
-        `Bom trabalho hoje, ${partner}! Qualquer movimento suspeito é só me chamar.`,
-      ],
-      seed
-    );
-  }
-
-  if (params.npcName.includes('Luna')) {
-    return pickDeterministic(
-      [
-        `Olha essa iluminação em ${loc}, ${partner} — parece pintura em pixel art!`,
-        `${partner}, tive uma ideia genial de paleta lá no Estúdio Visual hoje!`,
-      ],
-      seed
-    );
-  }
-
-  return `Bom te encontrar por ${loc}, ${partner}!`;
+  return pickDeterministic(
+    [
+      `Oi, ${partner}. Passando por ${loc}?`,
+      `Tudo tranquilo por aqui em ${loc}, ${partner}?`,
+      `Bom te ver em ${loc}, ${partner}.`,
+    ],
+    seed
+  );
 }
 
 export async function generateCityDialogue(
   params: CityDialogueParams
 ): Promise<CityDialogueResult> {
-  const recentMemories = params.shortMemories.slice(-4).join(' | ') || 'Nenhuma memória recente.';
-  const summaryText = params.longSummary || 'Morador ativo da cidade de Quimê.';
-  const phaseLabel =
-    params.dayPhase === 'noite'
-      ? 'Noite estrelada com postes acesos'
-      : params.dayPhase === 'tarde'
-        ? 'Fim de tarde dourado'
-        : 'Manhã ensolarada';
+  const fichaBlock =
+    params.strictCharacterContext?.trim() ||
+    [
+      `Nome: ${params.npcName}`,
+      params.npcRole ? `Papel: ${params.npcRole}` : '',
+      params.personality ? `Personalidade: ${params.personality}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
 
   const systemPrompt = [
-    `Você é ${params.npcName}, ${params.npcRole} na cidade pixel-art de Quimê.`,
-    `Personalidade: ${params.personality}.`,
-    `Local atual: ${params.locationLabel} (${phaseLabel}).`,
-    params.nearbyGame ? `Atração próxima: ${params.nearbyGame}.` : '',
-    `Resumo de longo prazo: ${summaryText}`,
-    `Memórias recentes: ${recentMemories}`,
-    `Responda sempre em português brasileiro (PT-BR), com 1 a 2 frases curtas, vivas e naturais no personagem. Nunca use markdown, asteriscos ou aspas externas.`,
-  ]
-    .filter(Boolean)
-    .join('\n');
+    `Você É exatamente ${params.npcName}. Fale em primeira pessoa, em português, com no máximo 1 a 2 frases curtas, naturais e óbvias.`,
+    `REGRA ABSOLUTA: use APENAS fatos explicitamente escritos na FICHA abaixo. NUNCA invente nomes, parentes, lugares, eventos, poderes ou memórias.`,
+    `Se perguntarem algo que NÃO está na ficha, diga brevemente no tom do personagem que não sabe, não lembra ou não quer falar disso — jamais invente.`,
+    `Nunca use markdown, asteriscos ou aspas externas.`,
+    `Local atual em Quimê: ${params.locationLabel}.`,
+    `FICHA:\n${fichaBlock}`,
+  ].join('\n');
 
   const userPrompt = params.playerMessage
-    ? `O viajante disse para você: "${params.playerMessage}". Responda diretamente ao viajante de forma envolvente.`
+    ? `O jogador disse para você: "${params.playerMessage}". Responda em 1 a 2 frases curtas.`
     : params.partnerName
-      ? `Você acabou de cruzar com ${params.partnerName} em ${params.locationLabel}. Puxe uma conversa rápida e natural com ${params.partnerName}.`
-      : `Diga um comentário espontâneo sobre o momento atual em ${params.locationLabel}.`;
+      ? `Você encontrou ${params.partnerName} em ${params.locationLabel}. Diga 1 frase curta e natural.`
+      : `Diga 1 frase curta sobre estar em ${params.locationLabel}.`;
 
   try {
     const gemmaRes = await callGemmaWithRateLimit(
       systemPrompt,
       userPrompt,
-      140,
+      70,
       params.priority ?? 'autonomous',
-      params.conversationHistory
+      params.conversationHistory?.slice(-4),
+      params.onStreamChunk
     );
     if (gemmaRes?.text) {
       return { text: gemmaRes.text, source: 'gemma', model: gemmaRes.model };
@@ -1091,6 +1207,10 @@ export async function generateCityDialogue(
   const offlineText = params.playerMessage
     ? buildOfflinePlayerReply(params)
     : buildOfflineNpcBanter(params);
+
+  if (params.onStreamChunk) {
+    params.onStreamChunk(offlineText);
+  }
 
   return { text: offlineText, source: 'offline' };
 }

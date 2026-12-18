@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Heart,
   Package,
   RotateCcw,
@@ -10,14 +11,27 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import type { QuimeAvatarConfig } from '../../../../core/types/vault';
+import { DEFAULT_QUIME_AVATAR, QuimeAvatarSvg } from '../../quime/QuimeAvatarSvg';
 import { AccessibleTooltip } from '../../../../shared/ui';
 import { GameAiToggle } from '../../shared/GameAiToggle';
 import { generateAiText } from '../../../../services/aiService';
+
+export interface SoulWorldEncounter {
+  id: string;
+  name: string;
+  subtitle: string;
+  hp: number;
+  accentColor: string;
+}
 
 export interface SoulBattleGamePanelProps {
   wins: number;
   onWin: (mode: 'pacifist' | 'fighter', bossName: string) => void;
   onNotify?: (msg: string) => void;
+  playerAvatar?: QuimeAvatarConfig;
+  worldEncounter?: SoulWorldEncounter;
+  onExit?: () => void;
 }
 
 type AttackPattern = 'bones' | 'spears' | 'soundwaves' | 'lasers';
@@ -110,12 +124,77 @@ function loadCustomBoss(): BossDef | null {
   }
 }
 
-export function SoulBattleGamePanel({ wins, onWin, onNotify }: SoulBattleGamePanelProps) {
-  const [customBoss, setCustomBoss] = useState<BossDef | null>(() => loadCustomBoss());
-  const bosses = customBoss ? [...BUILTIN_BOSSES, customBoss] : BUILTIN_BOSSES;
+function buildWorldBoss(enc: SoulWorldEncounter): BossDef {
+  return {
+    id: `world_${enc.id}`,
+    name: enc.name,
+    title: enc.subtitle,
+    maxHp: Math.max(40, enc.hp),
+    color: enc.accentColor,
+    emoji: '⚔️',
+    patterns: ['bones', 'spears', 'soundwaves', 'lasers'],
+    acts: [
+      {
+        label: 'Conversar',
+        mercyGain: 35,
+        reply: `${enc.name} ouve sua voz em Quimê e hesita.`,
+      },
+      {
+        label: 'Observar Aura',
+        mercyGain: 35,
+        reply: `Você sente a determinação de ${enc.name} vibrando.`,
+      },
+      {
+        label: 'Oferecer Trégua',
+        mercyGain: 40,
+        reply: `${enc.name} abaixa a guarda diante do seu gesto.`,
+      },
+    ],
+  };
+}
 
-  const [bossId, setBossId] = useState<string>(BUILTIN_BOSSES[0].id);
-  const boss = bosses.find((b) => b.id === bossId) ?? BUILTIN_BOSSES[0];
+function drawPixelHeart(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  color: string
+): void {
+  const x = Math.round(cx) - 7;
+  const y = Math.round(cy) - 6;
+  ctx.fillStyle = color;
+  // Crisp 14x12 pixel heart (2px per pixel cell)
+  ctx.fillRect(x + 2, y, 4, 2);
+  ctx.fillRect(x + 8, y, 4, 2);
+  ctx.fillRect(x, y + 2, 14, 4);
+  ctx.fillRect(x + 2, y + 6, 10, 2);
+  ctx.fillRect(x + 4, y + 8, 6, 2);
+  ctx.fillRect(x + 6, y + 10, 2, 2);
+}
+
+export function SoulBattleGamePanel({
+  wins,
+  onWin,
+  onNotify,
+  playerAvatar,
+  worldEncounter,
+  onExit,
+}: SoulBattleGamePanelProps) {
+  const activeAvatar = playerAvatar ?? DEFAULT_QUIME_AVATAR;
+  const worldBoss = useMemo(
+    () => (worldEncounter ? buildWorldBoss(worldEncounter) : null),
+    [worldEncounter]
+  );
+
+  const [customBoss, setCustomBoss] = useState<BossDef | null>(() => loadCustomBoss());
+  const bosses = useMemo(() => {
+    const base = customBoss ? [...BUILTIN_BOSSES, customBoss] : BUILTIN_BOSSES;
+    return worldBoss ? [worldBoss, ...base] : base;
+  }, [customBoss, worldBoss]);
+
+  const [bossId, setBossId] = useState<string>(() =>
+    worldBoss ? worldBoss.id : BUILTIN_BOSSES[0].id
+  );
+  const boss = bosses.find((b) => b.id === bossId) ?? bosses[0];
 
   const [showCustomForm, setShowCustomForm] = useState(false);
   const [customName, setCustomName] = useState('');
@@ -192,9 +271,25 @@ export function SoulBattleGamePanel({ wins, onWin, onNotify }: SoulBattleGamePan
     []
   );
 
+  useEffect(() => {
+    if (worldBoss) {
+      setBossId(worldBoss.id);
+      resetBattle(worldBoss);
+    }
+  }, [resetBattle, worldBoss]);
+
+  useEffect(() => {
+    return () => {
+      if (audioCtxRef.current) {
+        void audioCtxRef.current.close().catch(() => {});
+        audioCtxRef.current = null;
+      }
+    };
+  }, []);
+
   const handleSelectBoss = (id: string) => {
     setBossId(id);
-    const next = bosses.find((b) => b.id === id) ?? BUILTIN_BOSSES[0];
+    const next = bosses.find((b) => b.id === id) ?? bosses[0];
     resetBattle(next);
   };
 
@@ -457,11 +552,12 @@ export function SoulBattleGamePanel({ wins, onWin, onNotify }: SoulBattleGamePan
         spawnBullet(elapsed);
       }
 
-      // Clear
+      // Clear (crisp pixel-art mode)
+      ctx.imageSmoothingEnabled = false;
       ctx.fillStyle = '#05070E';
       ctx.fillRect(0, 0, W, H);
       ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 4;
       ctx.strokeRect(2, 2, W - 4, H - 4);
 
       // Update & draw bullets
@@ -476,17 +572,20 @@ export function SoulBattleGamePanel({ wins, onWin, onNotify }: SoulBattleGamePan
         }
 
         const isLaserWarning = b.kind === 'lasers' && b.age < 32;
+        const bx = Math.round(b.x);
+        const by = Math.round(b.y);
         if (b.kind === 'lasers') {
           ctx.fillStyle = isLaserWarning ? 'rgba(239,68,68,0.28)' : '#EF4444';
-          ctx.fillRect(b.x, b.y, b.w, b.h);
+          ctx.fillRect(bx, by, b.w, b.h);
         } else if (b.kind === 'soundwaves') {
-          ctx.beginPath();
-          ctx.arc(b.x, b.y, b.w / 2, 0, Math.PI * 2);
           ctx.fillStyle = '#A855F7';
-          ctx.fill();
+          ctx.fillRect(bx - Math.round(b.w / 2), by - Math.round(b.h / 2), b.w, b.h);
+          ctx.strokeStyle = '#E9D5FF';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(bx - Math.round(b.w / 2), by - Math.round(b.h / 2), b.w, b.h);
         } else {
           ctx.fillStyle = b.kind === 'spears' ? '#F59E0B' : '#E2E8F0';
-          ctx.fillRect(b.x, b.y, b.w, b.h);
+          ctx.fillRect(bx, by, b.w, b.h);
         }
 
         // Collision
@@ -511,12 +610,8 @@ export function SoulBattleGamePanel({ wins, onWin, onNotify }: SoulBattleGamePan
         }
       }
 
-      // Draw soul heart
-      ctx.fillStyle = soul.invuln % 6 > 2 ? '#FCA5A5' : '#EF4444';
-      ctx.font = '16px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('❤', soul.x, soul.y);
+      // Draw crisp pixel-art soul heart
+      drawPixelHeart(ctx, soul.x, soul.y, soul.invuln % 6 > 2 ? '#FCA5A5' : '#EF4444');
 
       if (elapsed >= durationMs) {
         window.removeEventListener('keydown', onKeyDown);
@@ -537,34 +632,63 @@ export function SoulBattleGamePanel({ wins, onWin, onNotify }: SoulBattleGamePan
   }, [boss.patterns, phase, playTone, playerHp]);
 
   return (
-    <div className="h-full flex flex-col gap-2.5 p-3 max-w-4xl mx-auto">
+    <div
+      className="h-full flex flex-col gap-2.5 p-3 max-w-4xl mx-auto"
+      style={{ imageRendering: 'pixelated' }}
+    >
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]">
+      <div
+        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-2 bg-[var(--cg-surface)] shadow-[3px_3px_0_#04060c]"
+        style={{ borderColor: worldEncounter ? boss.color : 'var(--cg-border)' }}
+      >
         <div className="flex items-center gap-2 flex-wrap">
-          <Heart className="w-4 h-4 text-rose-500" />
-          <span className="text-sm font-bold text-[var(--cg-ink)]">Conto de Baixo</span>
-          <select
-            value={bossId}
-            onChange={(e) => handleSelectBoss(e.target.value)}
-            aria-label="Escolher chefe"
-            className="text-xs px-2 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink)]"
-          >
-            {bosses.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.emoji} {b.name}
-              </option>
-            ))}
-          </select>
-          <AccessibleTooltip content="Criar oponente customizado do universo O-DIRÃ" side="bottom">
+          {onExit && (
             <button
               type="button"
-              onClick={() => setShowCustomForm((s) => !s)}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] text-xs text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+              onClick={onExit}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 border-2 border-amber-400/60 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-mono font-bold cursor-pointer"
             >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>Custom</span>
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Voltar a Quimê</span>
             </button>
-          </AccessibleTooltip>
+          )}
+          <Heart className="w-4 h-4 text-rose-500" />
+          <span className="text-sm font-mono font-bold text-[var(--cg-ink)]">
+            {worldEncounter ? 'Ruínas de Quimê · Encontro' : 'Conto de Baixo'}
+          </span>
+          {worldEncounter ? (
+            <span
+              className="text-xs font-mono font-bold px-2 py-0.5 border"
+              style={{ borderColor: boss.color, color: boss.color }}
+            >
+              {boss.name}
+            </span>
+          ) : (
+            <>
+              <select
+                value={bossId}
+                onChange={(e) => handleSelectBoss(e.target.value)}
+                aria-label="Escolher chefe"
+                className="text-xs font-mono px-2 py-1 border-2 border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink)]"
+              >
+                {bosses.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.emoji} {b.name}
+                  </option>
+                ))}
+              </select>
+              <AccessibleTooltip content="Criar oponente customizado do universo O-DIRÃ" side="bottom">
+                <button
+                  type="button"
+                  onClick={() => setShowCustomForm((s) => !s)}
+                  className="inline-flex items-center gap-1 px-2 py-1 border-2 border-[var(--cg-border)] bg-[var(--cg-bg)] text-xs font-mono text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Custom</span>
+                </button>
+              </AccessibleTooltip>
+            </>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -572,12 +696,12 @@ export function SoulBattleGamePanel({ wins, onWin, onNotify }: SoulBattleGamePan
           <button
             type="button"
             onClick={() => setMuted((m) => !m)}
-            className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] cursor-pointer"
+            className="p-1.5 border-2 border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] cursor-pointer"
             aria-label="Alternar som"
           >
             {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
           </button>
-          <span className="text-xs font-mono px-2 py-1 rounded-lg bg-[var(--cg-bg)] text-amber-300">
+          <span className="text-xs font-mono px-2 py-1 border border-amber-500/30 bg-[var(--cg-bg)] text-amber-300">
             Vitórias: {wins}
           </span>
         </div>
@@ -610,12 +734,20 @@ export function SoulBattleGamePanel({ wins, onWin, onNotify }: SoulBattleGamePan
       )}
 
       {/* Battle Arena */}
-      <div className="flex-1 min-h-0 flex flex-col items-center justify-between gap-3 p-4 rounded-xl border border-[var(--cg-border)] bg-[#060811]">
+      <div
+        className="flex-1 min-h-0 flex flex-col items-center justify-between gap-3 p-4 border-2 bg-[#060811] shadow-[4px_4px_0_#020306]"
+        style={{ borderColor: worldEncounter ? boss.color : 'var(--cg-border)' }}
+      >
         {/* Boss Visual & Bars */}
         <div className="w-full max-w-md flex flex-col items-center gap-1.5">
-          <div className="text-4xl select-none animate-bounce">{boss.emoji}</div>
-          <div className="text-sm font-bold text-white">{boss.name}</div>
-          <div className="text-[11px] text-zinc-400">{boss.title}</div>
+          <div
+            className="w-16 h-16 flex items-center justify-center border-2 bg-[#0B0F1E] shadow-[3px_3px_0_#000]"
+            style={{ borderColor: boss.color }}
+          >
+            <span className="text-3xl select-none">{boss.emoji}</span>
+          </div>
+          <div className="text-sm font-mono font-bold text-white">{boss.name}</div>
+          <div className="text-[11px] font-mono text-zinc-400">{boss.title}</div>
           <div className="w-full grid grid-cols-2 gap-2 mt-1">
             <div>
               <div className="flex justify-between text-[10px] font-mono text-rose-300">
@@ -624,7 +756,7 @@ export function SoulBattleGamePanel({ wins, onWin, onNotify }: SoulBattleGamePan
                   {bossHp}/{boss.maxHp}
                 </span>
               </div>
-              <div className="h-2 rounded-full bg-zinc-800 overflow-hidden">
+              <div className="h-2.5 bg-zinc-900 border border-white/20 overflow-hidden">
                 <div
                   className="h-full bg-rose-500 transition-all"
                   style={{ width: `${(bossHp / boss.maxHp) * 100}%` }}
@@ -636,7 +768,7 @@ export function SoulBattleGamePanel({ wins, onWin, onNotify }: SoulBattleGamePan
                 <span>Piedade</span>
                 <span>{mercy}%</span>
               </div>
-              <div className="h-2 rounded-full bg-zinc-800 overflow-hidden">
+              <div className="h-2.5 bg-zinc-900 border border-white/20 overflow-hidden">
                 <div
                   className="h-full bg-amber-400 transition-all"
                   style={{ width: `${mercy}%` }}
@@ -654,18 +786,19 @@ export function SoulBattleGamePanel({ wins, onWin, onNotify }: SoulBattleGamePan
                 ref={canvasRef}
                 width={280}
                 height={180}
-                className="rounded-lg border-2 border-white bg-black"
+                className="border-2 border-white bg-black"
+                style={{ imageRendering: 'pixelated' }}
               />
-              <span className="text-[11px] text-zinc-400">
+              <span className="text-[11px] font-mono text-zinc-400">
                 Desvie com <strong>WASD</strong> ou <strong>Setas</strong>!
               </span>
             </div>
           ) : phase === 'fight_bar' ? (
-            <div className="w-full p-4 rounded-xl border-2 border-white bg-black space-y-3 text-center">
-              <div className="text-xs font-bold text-amber-300">
+            <div className="w-full p-4 border-2 border-white bg-black space-y-3 text-center">
+              <div className="text-xs font-mono font-bold text-amber-300">
                 Pressione ESPAÇO ou clique no centro para CRÍTICO!
               </div>
-              <div className="relative h-8 rounded-lg bg-gradient-to-r from-rose-900 via-emerald-500 to-rose-900 border border-white/30">
+              <div className="relative h-8 bg-gradient-to-r from-rose-900 via-emerald-500 to-rose-900 border-2 border-white/40">
                 <div
                   className="absolute top-0 bottom-0 w-2 bg-white shadow-[0_0_8px_#fff]"
                   style={{ left: `calc(${barPos}% - 4px)` }}
@@ -674,13 +807,13 @@ export function SoulBattleGamePanel({ wins, onWin, onNotify }: SoulBattleGamePan
               <button
                 type="button"
                 onClick={confirmStrike}
-                className="px-4 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold cursor-pointer"
+                className="px-4 py-1.5 border-2 border-amber-200 bg-amber-500 hover:bg-amber-400 text-black text-xs font-mono font-bold cursor-pointer"
               >
                 ATACAR AGORA!
               </button>
             </div>
           ) : phase === 'act_menu' ? (
-            <div className="w-full p-3 rounded-xl border-2 border-white bg-black space-y-2">
+            <div className="w-full p-3 border-2 border-white bg-black space-y-2">
               <div className="text-xs text-zinc-300 font-mono">* Escolha uma ação:</div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {boss.acts.map((act) => (
@@ -688,7 +821,7 @@ export function SoulBattleGamePanel({ wins, onWin, onNotify }: SoulBattleGamePan
                     key={act.label}
                     type="button"
                     onClick={() => void handleAct(act)}
-                    className="px-2.5 py-2 rounded-lg border border-amber-400/50 bg-amber-500/10 hover:bg-amber-500/20 text-xs font-bold text-amber-200 cursor-pointer"
+                    className="px-2.5 py-2 border-2 border-amber-400/60 bg-amber-500/10 hover:bg-amber-500/20 text-xs font-mono font-bold text-amber-200 cursor-pointer"
                   >
                     * {act.label}
                   </button>
@@ -697,13 +830,13 @@ export function SoulBattleGamePanel({ wins, onWin, onNotify }: SoulBattleGamePan
               <button
                 type="button"
                 onClick={() => setPhase('menu')}
-                className="text-[11px] text-zinc-400 hover:text-white cursor-pointer"
+                className="text-[11px] font-mono text-zinc-400 hover:text-white cursor-pointer"
               >
                 ← Voltar
               </button>
             </div>
           ) : phase === 'item_menu' ? (
-            <div className="w-full p-3 rounded-xl border-2 border-white bg-black space-y-2">
+            <div className="w-full p-3 border-2 border-white bg-black space-y-2">
               <div className="text-xs text-zinc-300 font-mono">* Inventário da Alma:</div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {items.map((it) => (
@@ -712,7 +845,7 @@ export function SoulBattleGamePanel({ wins, onWin, onNotify }: SoulBattleGamePan
                     type="button"
                     disabled={it.count <= 0}
                     onClick={() => handleUseItem(it)}
-                    className="px-2.5 py-2 rounded-lg border border-emerald-400/40 bg-emerald-500/10 hover:bg-emerald-500/20 disabled:opacity-40 text-xs font-bold text-emerald-200 cursor-pointer"
+                    className="px-2.5 py-2 border-2 border-emerald-400/50 bg-emerald-500/10 hover:bg-emerald-500/20 disabled:opacity-40 text-xs font-mono font-bold text-emerald-200 cursor-pointer"
                   >
                     {it.name} (x{it.count})
                   </button>
@@ -721,31 +854,42 @@ export function SoulBattleGamePanel({ wins, onWin, onNotify }: SoulBattleGamePan
               <button
                 type="button"
                 onClick={() => setPhase('menu')}
-                className="text-[11px] text-zinc-400 hover:text-white cursor-pointer"
+                className="text-[11px] font-mono text-zinc-400 hover:text-white cursor-pointer"
               >
                 ← Voltar
               </button>
             </div>
           ) : phase === 'victory' || phase === 'defeat' ? (
-            <div className="w-full p-4 rounded-xl border-2 border-white bg-black text-center space-y-3">
+            <div className="w-full p-4 border-2 border-white bg-black text-center space-y-3">
               <div
-                className={`text-base font-bold ${
+                className={`text-base font-mono font-bold ${
                   phase === 'victory' ? 'text-emerald-400' : 'text-rose-400'
                 }`}
               >
                 {phase === 'victory' ? '✨ BATALHA VENCIDA!' : '💔 SUA ALMA SE PARTIU...'}
               </div>
               <p className="text-xs text-zinc-300 font-mono">{dialogue}</p>
-              <button
-                type="button"
-                onClick={() => resetBattle(boss)}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-white text-black text-xs font-bold cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" /> Jogar Novamente
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => resetBattle(boss)}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 border-2 border-zinc-300 bg-white text-black text-xs font-mono font-bold cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" /> Jogar Novamente
+                </button>
+                {onExit && (
+                  <button
+                    type="button"
+                    onClick={onExit}
+                    className="inline-flex items-center gap-1.5 px-4 py-1.5 border-2 border-amber-400/70 bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-xs font-mono font-bold cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" /> Voltar a Quimê
+                  </button>
+                )}
+              </div>
             </div>
           ) : (
-            <div className="w-full p-4 rounded-xl border-2 border-white bg-black min-h-[120px] flex items-center">
+            <div className="w-full p-4 border-2 border-white bg-black min-h-[120px] flex items-center">
               <p className="text-sm text-white font-mono leading-relaxed">{dialogue}</p>
             </div>
           )}
@@ -754,10 +898,17 @@ export function SoulBattleGamePanel({ wins, onWin, onNotify }: SoulBattleGamePan
         {/* Player HP & 4 Action Buttons */}
         <div className="w-full max-w-md space-y-2">
           <div className="flex items-center justify-between text-xs font-mono text-white">
-            <span>ALMA LV 1</span>
+            <div className="flex items-center gap-2">
+              <div className="p-0.5 border border-white/30 bg-[#0B0F1E]">
+                <QuimeAvatarSvg avatar={activeAvatar} facing="up" size={24} />
+              </div>
+              <span>
+                {(activeAvatar.trainerName || 'ALMA').toUpperCase()} LV 1
+              </span>
+            </div>
             <div className="flex items-center gap-2">
               <span>HP</span>
-              <div className="w-28 h-3 bg-rose-950 border border-white/20 rounded-sm overflow-hidden">
+              <div className="w-28 h-3 bg-rose-950 border-2 border-white/30 overflow-hidden">
                 <div
                   className="h-full bg-amber-400 transition-all"
                   style={{ width: `${(playerHp / 20) * 100}%` }}
@@ -772,7 +923,7 @@ export function SoulBattleGamePanel({ wins, onWin, onNotify }: SoulBattleGamePan
               type="button"
               disabled={phase !== 'menu'}
               onClick={() => setPhase('fight_bar')}
-              className="inline-flex items-center justify-center gap-1 py-2 rounded-lg border-2 border-orange-500 text-orange-400 hover:bg-orange-500/20 disabled:opacity-40 text-xs font-bold cursor-pointer"
+              className="inline-flex items-center justify-center gap-1 py-2 border-2 border-orange-500 text-orange-400 hover:bg-orange-500/20 disabled:opacity-40 text-xs font-mono font-bold cursor-pointer"
             >
               <Swords className="w-3.5 h-3.5" /> LUTAR
             </button>
@@ -780,7 +931,7 @@ export function SoulBattleGamePanel({ wins, onWin, onNotify }: SoulBattleGamePan
               type="button"
               disabled={phase !== 'menu'}
               onClick={() => setPhase('act_menu')}
-              className="inline-flex items-center justify-center gap-1 py-2 rounded-lg border-2 border-sky-400 text-sky-300 hover:bg-sky-500/20 disabled:opacity-40 text-xs font-bold cursor-pointer"
+              className="inline-flex items-center justify-center gap-1 py-2 border-2 border-sky-400 text-sky-300 hover:bg-sky-500/20 disabled:opacity-40 text-xs font-mono font-bold cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5" /> AGIR
             </button>
@@ -788,7 +939,7 @@ export function SoulBattleGamePanel({ wins, onWin, onNotify }: SoulBattleGamePan
               type="button"
               disabled={phase !== 'menu'}
               onClick={() => setPhase('item_menu')}
-              className="inline-flex items-center justify-center gap-1 py-2 rounded-lg border-2 border-emerald-400 text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-40 text-xs font-bold cursor-pointer"
+              className="inline-flex items-center justify-center gap-1 py-2 border-2 border-emerald-400 text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-40 text-xs font-mono font-bold cursor-pointer"
             >
               <Package className="w-3.5 h-3.5" /> ITEM
             </button>
@@ -796,7 +947,7 @@ export function SoulBattleGamePanel({ wins, onWin, onNotify }: SoulBattleGamePan
               type="button"
               disabled={phase !== 'menu'}
               onClick={handleSpare}
-              className={`inline-flex items-center justify-center gap-1 py-2 rounded-lg border-2 text-xs font-bold cursor-pointer disabled:opacity-40 ${
+              className={`inline-flex items-center justify-center gap-1 py-2 border-2 text-xs font-mono font-bold cursor-pointer disabled:opacity-40 ${
                 mercy >= 100
                   ? 'border-amber-300 bg-amber-400/25 text-amber-200 animate-pulse'
                   : 'border-amber-500/70 text-amber-400 hover:bg-amber-500/20'
