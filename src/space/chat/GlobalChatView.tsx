@@ -24,9 +24,11 @@ import {
   sendGameInvite,
   subscribeGameInvites,
   subscribeGlobalMessages,
+  subscribeLocalQuimeInvites,
   syncChatUserProfile,
   type GlobalChatMessage,
   type GlobalGameInvite,
+  type LocalQuimeChatInvite,
 } from '../../services/chatService';
 import type {
   ArtModuleId,
@@ -127,8 +129,11 @@ export function GlobalChatView({
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteNote, setInviteNote] = useState('');
   const [chatError, setChatError] = useState<string | null>(null);
+  const [localQuimeInvites, setLocalQuimeInvites] = useState<LocalQuimeChatInvite[]>([]);
   const bottomRef = useRef<HTMLDivElement>(null);
   const localFileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => subscribeLocalQuimeInvites(setLocalQuimeInvites), []);
 
   useEffect(() => {
     const unsub = auth.onAuthStateChanged((nextUser) => {
@@ -278,16 +283,59 @@ export function GlobalChatView({
     }
   };
 
+  const renderLocalQuimeCards = () =>
+    localQuimeInvites.length > 0 ? (
+      <div className="space-y-2 w-full">
+        {localQuimeInvites.map((inv) => (
+          <div
+            key={inv.id}
+            className="rounded-xl border border-pink-500/40 bg-pink-500/10 p-3 flex flex-wrap items-center justify-between gap-2 text-left"
+          >
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-[var(--cg-ink)] truncate">
+                {inv.hostName} te convidou para explorar Quimê!
+              </div>
+              <div className="text-[11px] text-emerald-300 font-medium">
+                Online • {inv.playerCount}/4 jogadores · Sala {inv.roomCode}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                onJoinGameInvite('pocket_monsters', {
+                  id: inv.id,
+                  roomId: 'global',
+                  gameId: 'pocket_monsters',
+                  gameLabel: 'Mundo Quimê',
+                  hostId: inv.hostName,
+                  hostName: inv.hostName,
+                  guestId: '',
+                  guestName: '',
+                  status: 'open',
+                  quimeRoomCode: inv.roomCode,
+                  quimePlayerCount: inv.playerCount,
+                })
+              }
+              className="px-3 py-1.5 rounded-lg bg-[#EC4899] hover:brightness-110 text-white text-xs font-bold whitespace-nowrap cursor-pointer"
+            >
+              Entrar na Sala
+            </button>
+          </div>
+        ))}
+      </div>
+    ) : null;
+
   if (!user) {
     return (
       <div className="h-full flex items-center justify-center p-4 bg-transparent">
-        <div className="max-w-sm w-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-5 text-center space-y-3.5">
+        <div className="max-w-md w-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-5 text-center space-y-3.5">
           <div className="w-10 h-10 rounded-xl bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] mx-auto flex items-center justify-center">
             <Users className="w-5 h-5" />
           </div>
           <h2 className="font-editorial text-lg font-semibold text-[var(--cg-ink)]">
             Chat Global
           </h2>
+          {renderLocalQuimeCards()}
           <div className="flex justify-center">
             <AccessibleTooltip
               content="Entre com sua conta Google para conversar em tempo real, compartilhar obras e convidar amigos."
@@ -309,6 +357,9 @@ export function GlobalChatView({
   return (
     <div className="h-full flex flex-col bg-transparent overflow-hidden">
       <P2pFileTransferBar displayName={user.displayName || user.email || 'Usuário'} />
+      {localQuimeInvites.length > 0 && (
+        <div className="px-4 pt-2 shrink-0">{renderLocalQuimeCards()}</div>
+      )}
       {/* Barra superior do chat */}
       <div className="shrink-0 px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-2 min-w-0">
@@ -522,6 +573,8 @@ export function GlobalChatView({
                                   gameLabel: msg.inviteGameId!,
                                   hostId: msg.senderId,
                                   hostName: msg.senderName,
+                                  quimeRoomCode: msg.quimeRoomCode,
+                                  quimePlayerCount: msg.quimePlayerCount,
                                   guestId: user.uid,
                                   guestName: user.displayName || 'Jogador',
                                   status: 'open',

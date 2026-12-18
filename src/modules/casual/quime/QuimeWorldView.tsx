@@ -72,10 +72,17 @@ import { DEFAULT_QUIME_AVATAR, QuimeAvatarSvg } from './QuimeAvatarSvg';
 import { QuimeAvatarCustomizerModal } from './QuimeAvatarCustomizerModal';
 import { QuimePokeMenuModal } from './QuimePokeMenuModal';
 import { QuimePokeBattleModal, type ActiveBattleEncounter } from './QuimePokeBattleModal';
-import { QuimeWorldRenderer, type QuimeDayPhase } from './QuimeWorldRenderer';
+import { QuimeWorldRenderer, type QuimeDayPhase, type RemoteQuimePeer } from './QuimeWorldRenderer';
 import { QuimePhpExtremeFreeRoam } from './QuimePhpExtremeFreeRoam';
 import { QuimeArcadeShopModal } from './QuimeArcadeShopModal';
 import { QuimePizzeriaShopModal } from './QuimePizzeriaShopModal';
+import { QuimePvpBattleModal } from './QuimePvpBattleModal';
+import {
+  createP2pRoomCode,
+  P2pSessionRoom,
+} from '../../../services/p2pSessionService';
+import { auth } from '../../../services/firebaseClient';
+import { publishLocalQuimeInvite, sendGameInvite } from '../../../services/chatService';
 import {
   applyQuimeEconomyUpdate,
   ensureQuimeEconomy,
@@ -95,6 +102,8 @@ interface QuimeWorldViewProps {
   onNotify: (msg: string) => void;
   highlightTarget?: { id: string; ts: number } | null;
   onClearHighlight?: () => void;
+  pendingQuimeRoom?: { roomId: string; isHost: boolean } | null;
+  onConsumePendingQuimeRoom?: () => void;
   allCharacterNotes?: VaultNote[];
   activeUniverseId?: string;
   onOpenCharacters?: () => void;
@@ -115,6 +124,8 @@ export function QuimeWorldView({
   onNotify,
   highlightTarget,
   onClearHighlight,
+  pendingQuimeRoom,
+  onConsumePendingQuimeRoom,
   allCharacterNotes = [],
   activeUniverseId,
   onOpenCharacters,
@@ -172,8 +183,181 @@ export function QuimeWorldView({
   const [isShiftHeld, setIsShiftHeld] = useState(false);
   const [playerEmote, setPlayerEmote] = useState<{ symbol: string; expiresAt: number } | null>(null);
 
+  // P2P Multiplayer State
+  const p2pRoomRef = useRef<P2pSessionRoom | null>(null);
+  const [p2pRoomCode, setP2pRoomCode] = useState<string | null>(null);
+  const [remotePeersMap, setRemotePeersMap] = useState<Record<string, RemoteQuimePeer>>({});
+  const [showMpMenu, setShowMpMenu] = useState(false);
+  const [joinCodeInput, setJoinCodeInput] = useState('');
+  const [p2pChatInput, setP2pChatInput] = useState('');
+  const [selectedFriendPeer, setSelectedFriendPeer] = useState<RemoteQuimePeer | null>(null);
+  const [incomingPvp, setIncomingPvp] = useState<{
+    fromPeerId: string;
+    fromName: string;
+    party: QuimePocketMonsterSave[];
+  } | null>(null);
+  const [activePvp, setActivePvp] = useState<{
+    opponentPeerId: string;
+    opponentName: string;
+    opponentParty: QuimePocketMonsterSave[];
+  } | null>(null);
+  const [incomingPvpMove, setIncomingPvpMove] = useState<{ turn: number; moveIndex: number } | null>(null);
+
+  const remotePeersList = useMemo(() => Object.values(remotePeersMap), [remotePeersMap]);
+  const onlineCount = Math.min(4, 1 + remotePeersList.length);
+
   const economy = useMemo(() => ensureQuimeEconomy(data), [data]);
   const activeBuffs = useMemo(() => getActiveQuimeBuffs(economy), [economy]);
+
+  const disconnectP2pRoom = useCallback(() => {
+    const room = p2pRoomRef.current;
+    if (room) {
+      room.send({ type: 'quime_leave', peerId: room.peerId });
+      room.close();
+      p2pRoomRef.current = null;
+    }
+    setP2pRoomCode(null);
+    setRemotePeersMap({});
+    setSelectedFriendPeer(null);
+  }, []);
+
+  const connectP2pRoom = useCallback(
+    async (rawCode: string, isHost: boolean) => {
+      const code = rawCode.trim().toUpperCase();
+      if (!code) return;
+      disconnectP2pRoom();
+      const room = new P2pSessionRoom({
+        roomId: `QUIME_${code}`,
+        kind: 'coop',
+        isHost,
+        displayName: savedQuime.avatar.trainerName || 'Viajante',
+      });
+
+      room.onPacket((pkt) => {
+        if (pkt.type === 'quime_state') {
+          if (pkt.peerId === room.peerId) return;
+          setRemotePeersMap((prev) => {
+            if (!prev[pkt.peerId] && Object.keys(prev).length >= 3) return prev; // Max 4 players total
+            return {
+              ...prev,
+              [pkt.peerId]: {
+                ...(prev[pkt.peerId] ?? {}),
+                peerId: pkt.peerId,
+                name: pkt.name,
+                x: pkt.x,
+                y: pkt.y,
+                facing: pkt.facing,
+                state: pkt.state,
+                scene: pkt.scene,
+                avatar: pkt.avatar,
+                followerDex: pkt.followerDex,
+                lastSeenAt: Date.now(),
+              },
+            };
+          });
+        } else if (pkt.type === 'quime_chat') {
+          if (pkt.peerId === room.peerId) return;
+          setRemotePeersMap((prev) => {
+            const cur = prev[pkt.peerId];
+            if (!cur) return prev;
+            return {
+              ...prev,
+              [pkt.peerId]: {
+                ...cur,
+                bubbleText: pkt.text,
+                bubbleExpiresAt: Date.now() + 4000,
+              },
+            };
+          });
+        } else if (pkt.type === 'quime_leave') {
+          setRemotePeersMap((prev) => {
+            if (!prev[pkt.peerId]) return prev;
+            const next = { ...prev };
+            delete next[pkt.peerId];
+            return next;
+          });
+        } else if (pkt.type === 'quime_pvp_challenge' && pkt.toPeerId === room.peerId) {
+          setIncomingPvp({ fromPeerId: pkt.fromPeerId, fromName: pkt.fromName, party: pkt.party });
+        } else if (pkt.type === 'quime_pvp_accept' && pkt.toPeerId === room.peerId) {
+          setActivePvp({
+            opponentPeerId: pkt.fromPeerId,
+            opponentName: pkt.fromName,
+            opponentParty: pkt.party,
+          });
+        } else if (pkt.type === 'quime_pvp_move' && pkt.toPeerId === room.peerId) {
+          setIncomingPvpMove({ turn: pkt.turn, moveIndex: pkt.moveIndex });
+        }
+      });
+
+      await room.start();
+      p2pRoomRef.current = room;
+      setP2pRoomCode(code);
+      setShowMpMenu(false);
+      onNotify(`Conectado à sala P2P ${code} de Quimê!`);
+    },
+    [disconnectP2pRoom, onNotify, savedQuime.avatar.trainerName]
+  );
+
+  // Auto-join from Chat Invite or ?quimeRoom=XYZ
+  useEffect(() => {
+    if (!pendingQuimeRoom) return;
+    void connectP2pRoom(pendingQuimeRoom.roomId, pendingQuimeRoom.isHost);
+    onConsumePendingQuimeRoom?.();
+  }, [connectP2pRoom, onConsumePendingQuimeRoom, pendingQuimeRoom]);
+
+  // Clean leave on tab close / unmount + prune stale peers (> 2.8s without heartbeat)
+  useEffect(() => {
+    const onBeforeUnload = () => {
+      const room = p2pRoomRef.current;
+      if (room) room.send({ type: 'quime_leave', peerId: room.peerId });
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    window.addEventListener('pagehide', onBeforeUnload);
+    const pruneId = window.setInterval(() => {
+      const cutoff = Date.now() - 2800;
+      setRemotePeersMap((prev) => {
+        let changed = false;
+        const next: Record<string, RemoteQuimePeer> = {};
+        for (const [id, peer] of Object.entries(prev)) {
+          if ((peer.lastSeenAt ?? 0) >= cutoff) {
+            next[id] = peer;
+          } else {
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }, 800);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      window.removeEventListener('pagehide', onBeforeUnload);
+      window.clearInterval(pruneId);
+      disconnectP2pRoom();
+    };
+  }, [disconnectP2pRoom]);
+
+  // ~16 Hz P2P state broadcast
+  useEffect(() => {
+    if (!p2pRoomCode || !p2pRoomRef.current) return;
+    const id = window.setInterval(() => {
+      const room = p2pRoomRef.current;
+      if (!room) return;
+      room.send({
+        type: 'quime_state',
+        peerId: room.peerId,
+        name: savedQuime.avatar.trainerName || 'Viajante',
+        x: playerX,
+        y: playerY,
+        facing,
+        state: isShiftHeld ? 'run' : 'walk',
+        scene: activeInteriorId ?? 'overworld',
+        avatar: savedQuime.avatar,
+        followerDex: getPokemonSpeciesById(savedQuime.pocket.party[0]?.speciesId ?? '')?.dexNumber ?? null,
+        sentAt: Date.now(),
+      });
+    }, 65);
+    return () => window.clearInterval(id);
+  }, [activeInteriorId, facing, isShiftHeld, p2pRoomCode, playerX, playerY, savedQuime.avatar, savedQuime.pocket.party]);
 
   const handleUpdateEconomy = useCallback(
     (updater: (eco: QuimeEconomyState) => QuimeEconomyState) => {
@@ -566,6 +750,18 @@ export function QuimeWorldView({
 
   // Compute contextual proximity interaction
   const nearbyContext = useMemo(() => {
+    const curScene = activeInterior?.id ?? 'overworld';
+    const nearFriend = remotePeersList.find(
+      (p) => p.scene === curScene && Math.hypot(p.x - playerX, p.y - playerY) <= 2.2
+    );
+    if (nearFriend) {
+      return {
+        type: 'friend' as const,
+        friend: nearFriend,
+        label: `Interagir com ${nearFriend.name}`,
+      };
+    }
+
     if (activeInterior) {
       const gymTr = (activeInterior.gymTrainers ?? []).find(
         (t) => Math.abs(t.x - playerX) <= 1 && Math.abs(t.y - playerY) <= 1
@@ -739,6 +935,9 @@ export function QuimeWorldView({
       }
       case 'npc':
         void openNpcDialogue(nearbyContext.npc);
+        break;
+      case 'friend':
+        setSelectedFriendPeer(nearbyContext.friend);
         break;
     }
   }, [
@@ -970,6 +1169,30 @@ export function QuimeWorldView({
 
           <button
             type="button"
+            onClick={() => {
+              if (!p2pRoomCode) {
+                const newCode = createP2pRoomCode();
+                void connectP2pRoom(newCode, true);
+                setShowMpMenu(true);
+              } else {
+                setShowMpMenu((v) => !v);
+              }
+            }}
+            title={p2pRoomCode ? `Sala P2P ${p2pRoomCode} (${onlineCount}/4 online)` : 'Convidar para Quimê (Multiplayer P2P)'}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-xs font-semibold cursor-pointer ${
+              p2pRoomCode
+                ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/50 text-emerald-200'
+                : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/10 text-slate-200'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">
+              {p2pRoomCode ? `Online • ${onlineCount}/4` : 'Convidar'}
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setPokeMenuTab('party')}
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-semibold text-slate-100"
             title="Equipe, PC Box, Pokédex e Loja"
@@ -1008,6 +1231,7 @@ export function QuimeWorldView({
           playerFollowerEmote={followerEmote}
           activeInterior={activeInterior}
           npcs={visibleNpcs}
+          remotePeers={remotePeersList}
           collectedPickups={savedQuime.pocket.collectedPickups}
           defeatedTrainers={savedQuime.pocket.defeatedTrainers}
           dayPhase={dayPhase}
@@ -1142,7 +1366,291 @@ export function QuimeWorldView({
             </form>
           </div>
         )}
+        {/* P2P Multiplayer Popover */}
+        {showMpMenu && p2pRoomCode && (
+          <div className="absolute top-3 right-3 z-40 w-72 rounded-2xl border border-emerald-500/40 bg-slate-950/95 p-3.5 shadow-2xl space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="text-xs font-bold text-emerald-300">
+                Sala P2P · {p2pRoomCode} ({onlineCount}/4)
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowMpMenu(false)}
+                className="p-1 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                const hostName = savedQuime.avatar.trainerName || 'Viajante';
+                publishLocalQuimeInvite({
+                  id: `quime_inv_${p2pRoomCode}`,
+                  roomCode: p2pRoomCode,
+                  hostName,
+                  playerCount: onlineCount,
+                  createdAt: Date.now(),
+                });
+                const currentUser = auth.currentUser;
+                if (currentUser) {
+                  try {
+                    await sendGameInvite(
+                      currentUser,
+                      'pocket_monsters',
+                      'Mundo Quimê',
+                      `${hostName} te convidou para explorar Quimê!`,
+                      p2pRoomCode,
+                      onlineCount
+                    );
+                  } catch {
+                    // local invite already published
+                  }
+                }
+                onNotify('Convite de Quimê enviado no Chat do O-Dirã!');
+              }}
+              className="w-full py-2 rounded-xl bg-[#EC4899] hover:brightness-110 text-white text-xs font-bold cursor-pointer"
+            >
+              Enviar convite no Chat
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const url = `${window.location.origin}${window.location.pathname}?quimeRoom=${p2pRoomCode}`;
+                void navigator.clipboard?.writeText(url);
+                onNotify(`Link da sala ${p2pRoomCode} copiado!`);
+              }}
+              className="w-full py-1.5 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-slate-200 cursor-pointer"
+            >
+              Copiar código/link da sala
+            </button>
+            <div className="flex gap-1.5 pt-1 border-t border-white/10">
+              <input
+                type="text"
+                value={joinCodeInput}
+                onChange={(e) => setJoinCodeInput(e.target.value)}
+                placeholder="Entrar por código..."
+                className="flex-1 px-2.5 py-1 rounded-lg bg-slate-900 border border-white/15 text-xs text-white focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (!joinCodeInput.trim()) return;
+                  void connectP2pRoom(joinCodeInput, false);
+                  setJoinCodeInput('');
+                }}
+                className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-bold text-white cursor-pointer"
+              >
+                Ir
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                disconnectP2pRoom();
+                setShowMpMenu(false);
+                onNotify('Você saiu da sala P2P.');
+              }}
+              className="w-full py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-xs font-bold text-rose-200 cursor-pointer"
+            >
+              Sair da Sala
+            </button>
+          </div>
+        )}
+
+        {/* P2P Mini-Chat & Emote Bar */}
+        {p2pRoomCode && !activeNpc && (
+          <div className="absolute bottom-3 left-3 z-30 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-950/90 border border-white/15 shadow-lg">
+            {(['👋', '♥', '♪', '✨'] as const).map((emo) => (
+              <button
+                key={emo}
+                type="button"
+                onClick={() => {
+                  setPlayerEmote({ symbol: emo, expiresAt: Date.now() + 2500 });
+                  p2pRoomRef.current?.send({
+                    type: 'quime_chat',
+                    peerId: p2pRoomRef.current.peerId,
+                    name: savedQuime.avatar.trainerName || 'Viajante',
+                    text: emo,
+                    isEmote: true,
+                    sentAt: Date.now(),
+                  });
+                }}
+                className="w-6 h-6 rounded-lg bg-white/5 hover:bg-white/15 text-xs cursor-pointer"
+              >
+                {emo}
+              </button>
+            ))}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const txt = p2pChatInput.trim();
+                if (!txt || !p2pRoomRef.current) return;
+                p2pRoomRef.current.send({
+                  type: 'quime_chat',
+                  peerId: p2pRoomRef.current.peerId,
+                  name: savedQuime.avatar.trainerName || 'Viajante',
+                  text: txt,
+                  sentAt: Date.now(),
+                });
+                setPlayerEmote({ symbol: txt.slice(0, 12), expiresAt: Date.now() + 3000 });
+                setP2pChatInput('');
+              }}
+              className="flex items-center gap-1"
+            >
+              <input
+                type="text"
+                value={p2pChatInput}
+                onChange={(e) => setP2pChatInput(e.target.value)}
+                placeholder="Chat rápido..."
+                maxLength={40}
+                className="w-28 sm:w-36 px-2 py-1 rounded-lg bg-slate-900 border border-white/10 text-xs text-white focus:outline-none focus:border-pink-400"
+              />
+              <button
+                type="submit"
+                className="p-1.5 rounded-lg bg-pink-600 hover:bg-pink-500 text-white cursor-pointer"
+              >
+                <Send className="w-3 h-3" />
+              </button>
+            </form>
+          </div>
+        )}
       </div>
+
+      {/* Friend Interaction Modal */}
+      {selectedFriendPeer && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-3">
+          <div className="w-full max-w-xs rounded-2xl border border-sky-500/40 bg-slate-900 p-4 space-y-3 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <div className="text-sm font-bold text-white">{selectedFriendPeer.name}</div>
+              <button
+                type="button"
+                onClick={() => setSelectedFriendPeer(null)}
+                className="p-1 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setPlayerEmote({ symbol: '👋', expiresAt: Date.now() + 2500 });
+                p2pRoomRef.current?.send({
+                  type: 'quime_chat',
+                  peerId: p2pRoomRef.current.peerId,
+                  name: savedQuime.avatar.trainerName || 'Viajante',
+                  text: '👋 Oi!',
+                  isEmote: true,
+                  sentAt: Date.now(),
+                });
+                setSelectedFriendPeer(null);
+              }}
+              className="w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer"
+            >
+              Acenar / Emote 👋
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!p2pRoomRef.current || savedQuime.pocket.party.length === 0) {
+                  onNotify('Você precisa de pelo menos 1 Pokémon na equipe para batalhar PvP!');
+                  return;
+                }
+                p2pRoomRef.current.send({
+                  type: 'quime_pvp_challenge',
+                  fromPeerId: p2pRoomRef.current.peerId,
+                  fromName: savedQuime.avatar.trainerName || 'Viajante',
+                  toPeerId: selectedFriendPeer.peerId,
+                  party: savedQuime.pocket.party,
+                });
+                onNotify(`Desafio PvP enviado para ${selectedFriendPeer.name}!`);
+                setSelectedFriendPeer(null);
+              }}
+              className="w-full py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Swords className="w-3.5 h-3.5" />
+              <span>Desafiar para Batalha Pokémon PvP</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Incoming PvP Challenge Popup */}
+      {incomingPvp && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3">
+          <div className="w-full max-w-sm rounded-2xl border border-rose-500/50 bg-slate-900 p-4 space-y-3 shadow-2xl text-center">
+            <Swords className="w-8 h-8 text-rose-400 mx-auto" />
+            <div className="text-sm font-bold text-white">
+              {incomingPvp.fromName} desafiou você para uma Batalha Pokémon PvP!
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setIncomingPvp(null)}
+                className="flex-1 py-2 rounded-xl bg-white/10 text-xs font-bold text-slate-300 cursor-pointer"
+              >
+                Recusar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!p2pRoomRef.current || savedQuime.pocket.party.length === 0) {
+                    onNotify('Você precisa de pelo menos 1 Pokémon na equipe!');
+                    setIncomingPvp(null);
+                    return;
+                  }
+                  p2pRoomRef.current.send({
+                    type: 'quime_pvp_accept',
+                    fromPeerId: p2pRoomRef.current.peerId,
+                    fromName: savedQuime.avatar.trainerName || 'Viajante',
+                    toPeerId: incomingPvp.fromPeerId,
+                    party: savedQuime.pocket.party,
+                  });
+                  setActivePvp({
+                    opponentPeerId: incomingPvp.fromPeerId,
+                    opponentName: incomingPvp.fromName,
+                    opponentParty: incomingPvp.party,
+                  });
+                  setIncomingPvp(null);
+                }}
+                className="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white cursor-pointer"
+              >
+                Aceitar PvP
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* P2P Pokemon PvP Battle Modal */}
+      {activePvp && p2pRoomRef.current && (
+        <QuimePvpBattleModal
+          myPeerId={p2pRoomRef.current.peerId}
+          myName={savedQuime.avatar.trainerName || 'Viajante'}
+          myParty={savedQuime.pocket.party}
+          opponentPeerId={activePvp.opponentPeerId}
+          opponentName={activePvp.opponentName}
+          opponentParty={activePvp.opponentParty}
+          incomingMove={incomingPvpMove}
+          onSendMove={(turn, moveIndex) => {
+            p2pRoomRef.current?.send({
+              type: 'quime_pvp_move',
+              fromPeerId: p2pRoomRef.current.peerId,
+              toPeerId: activePvp.opponentPeerId,
+              turn,
+              moveIndex,
+            });
+          }}
+          onFinish={(won) => {
+            if (won) {
+              handleUpdateEconomy((eco) => ({ ...eco, coins: eco.coins + 250 }));
+              onNotify(`Vitória no PvP contra ${activePvp.opponentName}! +250 Q$!`);
+            }
+            setActivePvp(null);
+            setIncomingPvpMove(null);
+          }}
+        />
+      )}
 
       {/* Starter Picker Modal */}
       {showStarterModal && (

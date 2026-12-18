@@ -53,6 +53,21 @@ export interface QuimeNpcRenderItem {
   trail?: TrailStep[];
 }
 
+export interface RemoteQuimePeer {
+  peerId: string;
+  name: string;
+  x: number;
+  y: number;
+  facing: 'up' | 'down' | 'left' | 'right';
+  state: 'idle' | 'walk' | 'run';
+  scene: string;
+  avatar: QuimeAvatarConfig;
+  followerDex: number | null;
+  bubbleText?: string;
+  bubbleExpiresAt?: number;
+  lastSeenAt?: number;
+}
+
 export type QuimeDayPhase = 'manha' | 'tarde' | 'noite';
 
 interface QuimeWorldRendererProps {
@@ -66,6 +81,7 @@ interface QuimeWorldRendererProps {
   playerFollowerEmote?: { symbol: string; expiresAt: number } | null;
   activeInterior: QuimeInteriorMap | null;
   npcs: QuimeNpcRenderItem[];
+  remotePeers?: RemoteQuimePeer[];
   collectedPickups: string[];
   defeatedTrainers: string[];
   dayPhase: QuimeDayPhase;
@@ -76,6 +92,7 @@ interface QuimeWorldRendererProps {
   isRunning?: boolean;
   treasureDetectorActive?: boolean;
   playerEmote?: { symbol: string; expiresAt: number } | null;
+  playerBubbleText?: string | null;
   onMoveDir: (dir: 'up' | 'down' | 'left' | 'right') => void;
   onInteract: () => void;
   onClickFollower?: () => void;
@@ -280,6 +297,7 @@ export function QuimeWorldRenderer({
   playerFollowerEmote,
   activeInterior,
   npcs,
+  remotePeers = [],
   collectedPickups,
   defeatedTrainers,
   dayPhase,
@@ -290,6 +308,7 @@ export function QuimeWorldRenderer({
   isRunning = false,
   treasureDetectorActive = false,
   playerEmote = null,
+  playerBubbleText = null,
   onMoveDir,
   onInteract,
   onClickFollower,
@@ -325,6 +344,7 @@ export function QuimeWorldRenderer({
     x: playerTrail[0]?.x ?? playerX,
     y: playerTrail[0]?.y ?? playerY,
   });
+  const visualPeersRef = useRef<Record<string, { x: number; y: number }>>({});
 
   // Snap camera immediately when switching between overworld and interior
   const prevSceneIdRef = useRef<string | null>(activeInterior?.id ?? 'overworld');
@@ -407,12 +427,14 @@ export function QuimeWorldRenderer({
     playerFollowerEmote,
     activeInterior,
     npcs,
+    remotePeers,
     collectedSet,
     defeatedSet,
     dayPhase,
     isRunning,
     treasureDetectorActive,
     playerEmote,
+    playerBubbleText,
     zoom,
     viewportSize,
   });
@@ -427,12 +449,14 @@ export function QuimeWorldRenderer({
     playerFollowerEmote,
     activeInterior,
     npcs,
+    remotePeers,
     collectedSet,
     defeatedSet,
     dayPhase,
     isRunning,
     treasureDetectorActive,
     playerEmote,
+    playerBubbleText,
     zoom,
     viewportSize,
   };
@@ -623,6 +647,54 @@ export function QuimeWorldRenderer({
                 draw: () => {
                   const sp = getCharacterSprite(npc.avatar, npc.facing, npc.walkStep, true, blink, false, idleBreath);
                   ctx.drawImage(sp, Math.round(npc.x * QUIME_TILE_SIZE - 4), Math.round(npc.y * QUIME_TILE_SIZE - 16));
+                },
+              });
+            }
+
+            // Remote P2P Friends in this interior
+            const curSceneId = interior.id;
+            for (const peer of st.remotePeers) {
+              if (peer.scene !== curSceneId) continue;
+              const vpPeer = visualPeersRef.current[peer.peerId] ?? { x: peer.x, y: peer.y };
+              vpPeer.x += (peer.x - vpPeer.x) * 0.28;
+              vpPeer.y += (peer.y - vpPeer.y) * 0.28;
+              visualPeersRef.current[peer.peerId] = vpPeer;
+              const peerMoving = peer.state !== 'idle' || Math.hypot(peer.x - vpPeer.x, peer.y - vpPeer.y) > 0.05;
+              const peerWalk = (peerMoving ? Math.floor(now / 110) % 4 : 0) as 0 | 1 | 2 | 3;
+
+              if (peer.followerDex) {
+                const fx = peer.facing === 'left' ? vpPeer.x + 1 : peer.facing === 'right' ? vpPeer.x - 1 : vpPeer.x;
+                const fy = peer.facing === 'up' ? vpPeer.y + 1 : peer.facing === 'down' ? vpPeer.y - 1 : vpPeer.y;
+                drawables.push({
+                  sortY: fy - 0.05,
+                  draw: () => drawPokemonFollower(ctx, peer.followerDex!, fx, fy, peer.facing, bobPhase + 0.5),
+                });
+              }
+
+              drawables.push({
+                sortY: vpPeer.y,
+                draw: () => {
+                  const sp = getCharacterSprite(peer.avatar, peer.facing, peerWalk, peerMoving, blink, peer.state === 'run', idleBreath);
+                  ctx.drawImage(sp, Math.round(vpPeer.x * QUIME_TILE_SIZE - 4), Math.round(vpPeer.y * QUIME_TILE_SIZE - 16));
+                  // Name tag
+                  ctx.font = 'bold 5px sans-serif';
+                  ctx.textAlign = 'center';
+                  ctx.fillStyle = 'rgba(15,23,42,0.85)';
+                  const nw = ctx.measureText(peer.name).width + 6;
+                  ctx.fillRect(Math.round(vpPeer.x * 16 + 8 - nw / 2), Math.round(vpPeer.y * 16 - 24), nw, 8);
+                  ctx.fillStyle = '#38BDF8';
+                  ctx.fillText(peer.name, Math.round(vpPeer.x * 16 + 8), Math.round(vpPeer.y * 16 - 18));
+                  if (peer.bubbleText && (!peer.bubbleExpiresAt || now < peer.bubbleExpiresAt)) {
+                    const msg = peer.bubbleText.slice(0, 32);
+                    const bw = Math.min(110, ctx.measureText(msg).width + 8);
+                    ctx.fillStyle = 'rgba(15,23,42,0.95)';
+                    ctx.fillRect(Math.round(vpPeer.x * 16 + 8 - bw / 2), Math.round(vpPeer.y * 16 - 35), bw, 10);
+                    ctx.strokeStyle = '#EC4899';
+                    ctx.lineWidth = 1;
+                    ctx.strokeRect(Math.round(vpPeer.x * 16 + 8 - bw / 2), Math.round(vpPeer.y * 16 - 35), bw, 10);
+                    ctx.fillStyle = '#FFFFFF';
+                    ctx.fillText(msg, Math.round(vpPeer.x * 16 + 8), Math.round(vpPeer.y * 16 - 28));
+                  }
                 },
               });
             }
@@ -1017,6 +1089,52 @@ export function QuimeWorldRenderer({
               });
             }
 
+            // Remote P2P Friends in Overworld
+            for (const peer of st.remotePeers) {
+              if (peer.scene !== 'overworld') continue;
+              const vpPeer = visualPeersRef.current[peer.peerId] ?? { x: peer.x, y: peer.y };
+              vpPeer.x += (peer.x - vpPeer.x) * 0.28;
+              vpPeer.y += (peer.y - vpPeer.y) * 0.28;
+              visualPeersRef.current[peer.peerId] = vpPeer;
+              const peerMoving = peer.state !== 'idle' || Math.hypot(peer.x - vpPeer.x, peer.y - vpPeer.y) > 0.05;
+              const peerWalk = (peerMoving ? Math.floor(now / 110) % 4 : 0) as 0 | 1 | 2 | 3;
+
+              if (peer.followerDex) {
+                const fx = peer.facing === 'left' ? vpPeer.x + 1 : peer.facing === 'right' ? vpPeer.x - 1 : vpPeer.x;
+                const fy = peer.facing === 'up' ? vpPeer.y + 1 : peer.facing === 'down' ? vpPeer.y - 1 : vpPeer.y;
+                drawables.push({
+                  sortY: fy - 0.05,
+                  draw: () => drawPokemonFollower(ctx, peer.followerDex!, fx, fy, peer.facing, bobPhase + 0.5),
+                });
+              }
+
+              drawables.push({
+                sortY: vpPeer.y,
+                draw: () => {
+                  const sp = getCharacterSprite(peer.avatar, peer.facing, peerWalk, peerMoving, blink, peer.state === 'run', owIdleBreath);
+                  ctx.drawImage(sp, Math.round(vpPeer.x * QUIME_TILE_SIZE - 4), Math.round(vpPeer.y * QUIME_TILE_SIZE - 16));
+                  ctx.font = 'bold 5px sans-serif';
+                  ctx.textAlign = 'center';
+                  ctx.fillStyle = 'rgba(15,23,42,0.85)';
+                  const nw = ctx.measureText(peer.name).width + 6;
+                  ctx.fillRect(Math.round(vpPeer.x * 16 + 8 - nw / 2), Math.round(vpPeer.y * 16 - 24), nw, 8);
+                  ctx.fillStyle = '#38BDF8';
+                  ctx.fillText(peer.name, Math.round(vpPeer.x * 16 + 8), Math.round(vpPeer.y * 16 - 18));
+                  if (peer.bubbleText && (!peer.bubbleExpiresAt || now < peer.bubbleExpiresAt)) {
+                    const msg = peer.bubbleText.slice(0, 32);
+                    const bw = Math.min(110, ctx.measureText(msg).width + 8);
+                    ctx.fillStyle = 'rgba(15,23,42,0.95)';
+                    ctx.fillRect(Math.round(vpPeer.x * 16 + 8 - bw / 2), Math.round(vpPeer.y * 16 - 35), bw, 10);
+                    ctx.strokeStyle = '#EC4899';
+                    ctx.lineWidth = 1;
+                    ctx.strokeRect(Math.round(vpPeer.x * 16 + 8 - bw / 2), Math.round(vpPeer.y * 16 - 35), bw, 10);
+                    ctx.fillStyle = '#FFFFFF';
+                    ctx.fillText(msg, Math.round(vpPeer.x * 16 + 8), Math.round(vpPeer.y * 16 - 28));
+                  }
+                },
+              });
+            }
+
             drawables.sort((a, b) => a.sortY - b.sortY);
             for (const d of drawables) d.draw();
 
@@ -1155,6 +1273,11 @@ export function QuimeWorldRenderer({
       ctx.fillStyle = '#38BDF8';
       ctx.fillRect(Math.round(npc.x) * scale, Math.round(npc.y) * scale, 3, 3);
     }
+    // Remote P2P Friends on Minimap
+    for (const peer of remotePeers) {
+      ctx.fillStyle = '#EC4899';
+      ctx.fillRect(Math.round(peer.x) * scale - 1, Math.round(peer.y) * scale - 1, 4, 4);
+    }
     // Player
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(playerX * scale - 1, playerY * scale - 1, 4, 4);
@@ -1172,7 +1295,7 @@ export function QuimeWorldRenderer({
         resolvedHighlight.h * scale + 4
       );
     }
-  }, [showMinimap, activeInterior, npcs, playerX, playerY, resolvedHighlight]);
+  }, [showMinimap, activeInterior, npcs, remotePeers, playerX, playerY, resolvedHighlight]);
 
   return (
     <div

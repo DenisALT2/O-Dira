@@ -92,6 +92,8 @@ interface CasualGamesViewProps {
   onMajorChange?: () => void;
   quimeHighlightTarget?: { id: string; ts: number } | null;
   onClearQuimeHighlight?: () => void;
+  pendingQuimeRoom?: { roomId: string; isHost: boolean } | null;
+  onConsumePendingQuimeRoom?: () => void;
   allCharacterNotes?: VaultNote[];
   activeUniverseId?: string;
   onOpenCharacters?: () => void;
@@ -252,6 +254,8 @@ export function CasualGamesView({
   onMajorChange,
   quimeHighlightTarget,
   onClearQuimeHighlight,
+  pendingQuimeRoom,
+  onConsumePendingQuimeRoom,
   allCharacterNotes = [],
   activeUniverseId,
   onOpenCharacters,
@@ -366,6 +370,8 @@ export function CasualGamesView({
                 onNotify={onNotify}
                 highlightTarget={quimeHighlightTarget}
                 onClearHighlight={onClearQuimeHighlight}
+                pendingQuimeRoom={pendingQuimeRoom}
+                onConsumePendingQuimeRoom={onConsumePendingQuimeRoom}
                 allCharacterNotes={allCharacterNotes}
                 activeUniverseId={activeUniverseId}
                 onOpenCharacters={onOpenCharacters}

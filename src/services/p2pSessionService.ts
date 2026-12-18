@@ -6,7 +6,8 @@ import {
   setDoc,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { db, guardFirestoreWrite, isFirestoreCircuitOpen } from './firebaseClient';
+import { auth, db, guardFirestoreWrite, isFirestoreCircuitOpen } from './firebaseClient';
+import type { QuimeAvatarConfig, QuimePocketMonsterSave } from '../core/types/vault';
 
 export type P2pRoomKind = 'game' | 'coop' | 'listen' | 'transfer';
 
@@ -70,7 +71,50 @@ export type P2pPacket =
       senderName: string;
     }
   | { type: 'file_chunk'; transferId: string; index: number; dataBase64: string }
-  | { type: 'file_complete'; transferId: string };
+  | { type: 'file_complete'; transferId: string }
+  | {
+      type: 'quime_state';
+      peerId: string;
+      name: string;
+      x: number;
+      y: number;
+      facing: 'up' | 'down' | 'left' | 'right';
+      state: 'idle' | 'walk' | 'run';
+      scene: string;
+      avatar: QuimeAvatarConfig;
+      followerDex: number | null;
+      sentAt: number;
+    }
+  | {
+      type: 'quime_chat';
+      peerId: string;
+      name: string;
+      text: string;
+      isEmote?: boolean;
+      sentAt: number;
+    }
+  | {
+      type: 'quime_pvp_challenge';
+      fromPeerId: string;
+      fromName: string;
+      toPeerId: string;
+      party: QuimePocketMonsterSave[];
+    }
+  | {
+      type: 'quime_pvp_accept';
+      fromPeerId: string;
+      fromName: string;
+      toPeerId: string;
+      party: QuimePocketMonsterSave[];
+    }
+  | {
+      type: 'quime_pvp_move';
+      fromPeerId: string;
+      toPeerId: string;
+      turn: number;
+      moveIndex: number;
+    }
+  | { type: 'quime_leave'; peerId: string };
 
 const RTC_CONFIG: RTCConfiguration = {
   iceServers: [
@@ -175,7 +219,7 @@ export class P2pSessionRoom {
       }
     }
 
-    if (isFirestoreCircuitOpen()) return;
+    if (isFirestoreCircuitOpen() || !auth.currentUser) return;
 
     const signalsCol = collection(db, 'p2pRooms', this.roomId, 'signals');
 

@@ -42,6 +42,8 @@ export interface GlobalChatMessage {
   attachmentDataUrl?: string;
   inviteId?: string;
   inviteGameId?: CasualGameId;
+  quimeRoomCode?: string;
+  quimePlayerCount?: number;
   createdAt?: Timestamp | null;
 }
 
@@ -55,8 +57,18 @@ export interface GlobalGameInvite {
   guestId: string;
   guestName: string;
   status: 'open' | 'accepted' | 'cancelled';
+  quimeRoomCode?: string;
+  quimePlayerCount?: number;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
+}
+
+export interface LocalQuimeChatInvite {
+  id: string;
+  roomCode: string;
+  hostName: string;
+  playerCount: number;
+  createdAt: number;
 }
 
 const syncedChatProfileUids = new Set<string>();
@@ -290,7 +302,9 @@ export async function sendGameInvite(
   user: User,
   gameId: CasualGameId,
   gameLabel: string,
-  note?: string
+  note?: string,
+  quimeRoomCode?: string,
+  quimePlayerCount?: number
 ): Promise<string> {
   if (isFirestoreCircuitOpen()) {
     throw new Error(FIRESTORE_QUOTA_WARNING);
@@ -312,6 +326,7 @@ export async function sendGameInvite(
           guestId: '',
           guestName: '',
           status: 'open',
+          ...(quimeRoomCode ? { quimeRoomCode, quimePlayerCount: quimePlayerCount ?? 1 } : {}),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -333,6 +348,7 @@ export async function sendGameInvite(
         text: clampStr(note || `Convidou para jogar ${cleanLabel}!`, 2000),
         inviteId,
         inviteGameId: gameId,
+        ...(quimeRoomCode ? { quimeRoomCode, quimePlayerCount: quimePlayerCount ?? 1 } : {}),
         createdAt: serverTimestamp(),
       });
     },
@@ -340,6 +356,57 @@ export async function sendGameInvite(
   );
 
   return inviteId;
+}
+
+const LOCAL_QUIME_INVITES_KEY = 'odira_quime_local_invites_v1';
+
+export function publishLocalQuimeInvite(invite: LocalQuimeChatInvite): void {
+  try {
+    const raw = localStorage.getItem(LOCAL_QUIME_INVITES_KEY);
+    const list = raw ? (JSON.parse(raw) as LocalQuimeChatInvite[]) : [];
+    const filtered = list.filter((i) => i.roomCode !== invite.roomCode && Date.now() - i.createdAt < 30 * 60 * 1000);
+    const next = [invite, ...filtered].slice(0, 6);
+    localStorage.setItem(LOCAL_QUIME_INVITES_KEY, JSON.stringify(next));
+    if (typeof BroadcastChannel !== 'undefined') {
+      const bc = new BroadcastChannel('odira_quime_chat_invites');
+      bc.postMessage({ type: 'invite', invite });
+      bc.close();
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function listLocalQuimeInvites(): LocalQuimeChatInvite[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_QUIME_INVITES_KEY);
+    if (!raw) return [];
+    const list = JSON.parse(raw) as LocalQuimeChatInvite[];
+    return list.filter((i) => Date.now() - i.createdAt < 30 * 60 * 1000);
+  } catch {
+    return [];
+  }
+}
+
+export function subscribeLocalQuimeInvites(cb: (invites: LocalQuimeChatInvite[]) => void): () => void {
+  cb(listLocalQuimeInvites());
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === LOCAL_QUIME_INVITES_KEY) cb(listLocalQuimeInvites());
+  };
+  window.addEventListener('storage', onStorage);
+  let bc: BroadcastChannel | null = null;
+  if (typeof BroadcastChannel !== 'undefined') {
+    try {
+      bc = new BroadcastChannel('odira_quime_chat_invites');
+      bc.onmessage = () => cb(listLocalQuimeInvites());
+    } catch {
+      bc = null;
+    }
+  }
+  return () => {
+    window.removeEventListener('storage', onStorage);
+    bc?.close();
+  };
 }
 
 export async function acceptGameInvite(inviteId: string, user: User): Promise<void> {

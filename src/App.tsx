@@ -154,6 +154,24 @@ function ODirãShell() {
     [openModules, app.activeArtModule, app.setActiveArtModule, app.setActiveSection, handleGoHome]
   );
 
+  const [pendingQuimeRoom, setPendingQuimeRoom] = useState<{ roomId: string; isHost: boolean } | null>(() => {
+    try {
+      const code = new URLSearchParams(window.location.search).get('quimeRoom');
+      return code ? { roomId: code.trim().toUpperCase(), isHost: false } : null;
+    } catch {
+      return null;
+    }
+  });
+
+  useEffect(() => {
+    if (!pendingQuimeRoom) return;
+    setShowBaseHub(false);
+    app.ensureModuleAndOpen('casual', () => {
+      app.setActiveCasualGame('pocket_monsters');
+      app.setCasualShowHub(true);
+    });
+  }, [pendingQuimeRoom]);
+
   const isViewingBase =
     app.showEmptyHome ||
     (showBaseHub && app.activeSection !== 'chat' && app.activeSection !== 'configuracoes');
@@ -516,7 +534,18 @@ function ODirãShell() {
                   {app.activeSection === 'chat' && (
                     <GlobalChatView
                       onRequestGoogleSignIn={app.handleFirebaseSignIn}
-                      onJoinGameInvite={(gameId) => {
+                      onJoinGameInvite={(gameId, invite) => {
+                        app.setActiveSection('inicio');
+                        setShowBaseHub(false);
+                        if (invite.quimeRoomCode) {
+                          setPendingQuimeRoom({ roomId: invite.quimeRoomCode, isHost: false });
+                          app.ensureModuleAndOpen('casual', () => {
+                            app.setActiveCasualGame('pocket_monsters');
+                            app.setCasualShowHub(true);
+                          });
+                          app.showNotice(`Entrando na sala P2P ${invite.quimeRoomCode} de Quimê!`);
+                          return;
+                        }
                         app.ensureModuleAndOpen('casual', () => {
                           app.setActiveCasualGame(gameId);
                           app.setCasualShowHub(false);
@@ -753,6 +782,8 @@ function ODirãShell() {
                           onMajorChange={app.markMajorChange}
                           quimeHighlightTarget={app.quimeHighlightTarget}
                           onClearQuimeHighlight={() => app.setQuimeHighlightTarget(null)}
+                          pendingQuimeRoom={pendingQuimeRoom}
+                          onConsumePendingQuimeRoom={() => setPendingQuimeRoom(null)}
                           allCharacterNotes={app.vault.notes.filter((n) => n.type === 'personagem')}
                           activeUniverseId={app.activeSpaceId}
                           onOpenCharacters={() => {
