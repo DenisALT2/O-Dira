@@ -1,5 +1,5 @@
 import type { CasualGameId } from '../../../core/types/vault';
-import type { QuimeInteriorId } from './quimeMapData';
+import type { QuimeInteriorId, QuimeTrainerDef } from './quimeMapData';
 
 export type InteriorTileKind =
   | 'void'
@@ -70,6 +70,7 @@ export interface QuimeInteriorMap {
   stations: InteriorStation[];
   npcWaypoints: Array<{ x: number; y: number }>;
   rooms?: InteriorRoomLabel[];
+  gymTrainers?: QuimeTrainerDef[];
 }
 
 const SOLID_INTERIOR_TILES = new Set<InteriorTileKind>([
@@ -871,6 +872,59 @@ function buildPokeMartInterior(): QuimeInteriorMap {
   };
 }
 
+function buildGymInterior(cfg: {
+  id: QuimeInteriorId;
+  name: string;
+  subtitle: string;
+  floor: InteriorTileKind;
+  carpet: InteriorTileKind;
+  obstacle: InteriorTileKind;
+  ambientBg: string;
+  wallColor: string;
+  accentColor: string;
+  trainers: QuimeTrainerDef[];
+}): QuimeInteriorMap {
+  const w = 20;
+  const h = 18;
+  const grid = makeGrid(w, h, cfg.floor);
+  addRoomWalls(grid, 0, 0, w, h);
+
+  // Center path & puzzle dividers
+  paintRect(grid, 8, 3, 4, 13, cfg.carpet);
+  paintRect(grid, 2, 11, 5, 1, cfg.obstacle);
+  paintRect(grid, 13, 11, 5, 1, cfg.obstacle);
+  paintRect(grid, 3, 7, 4, 1, cfg.obstacle);
+  paintRect(grid, 13, 7, 4, 1, cfg.obstacle);
+  paintRect(grid, 7, 2, 6, 2, 'stage');
+
+  grid[16][9] = 'rug_exit';
+  grid[16][10] = 'rug_exit';
+
+  return {
+    id: cfg.id,
+    name: cfg.name,
+    subtitle: cfg.subtitle,
+    width: w,
+    height: h,
+    spawnX: 9,
+    spawnY: 15,
+    exitTiles: [
+      { x: 9, y: 16 },
+      { x: 10, y: 16 },
+    ],
+    ambientBg: cfg.ambientBg,
+    wallColor: cfg.wallColor,
+    accentColor: cfg.accentColor,
+    grid,
+    stations: [],
+    npcWaypoints: [
+      { x: 5, y: 14 },
+      { x: 14, y: 14 },
+    ],
+    gymTrainers: cfg.trainers,
+  };
+}
+
 export const QUIME_INTERIORS: Record<QuimeInteriorId, QuimeInteriorMap> = {
   fnaf1: buildPizzariaInterior(),
   casa_repouso: buildCasaRepousoInterior(),
@@ -883,6 +937,396 @@ export const QUIME_INTERIORS: Record<QuimeInteriorId, QuimeInteriorMap> = {
   poke_center: buildPokeCenterInterior(),
   avatar_studio: buildAvatarStudioInterior(),
   poke_mart: buildPokeMartInterior(),
+  gym_esmeralda: buildGymInterior({
+    id: 'gym_esmeralda',
+    name: 'Ginásio Esmeralda',
+    subtitle: 'Planta & Inseto · Insígnia Broto',
+    floor: 'floor_wood',
+    carpet: 'floor_carpet_purple',
+    obstacle: 'bookshelf',
+    ambientBg: '#062012',
+    wallColor: '#14532D',
+    accentColor: '#4ADE80',
+    trainers: [
+      {
+        id: 'gym1_t1',
+        name: 'Jardineiro Rui',
+        title: 'Discípulo Esmeralda',
+        x: 7,
+        y: 12,
+        facing: 'right',
+        shirtColor: '#22C55E',
+        hairColor: '#78350F',
+        rewardCoins: 140,
+        sightRange: 3,
+        intro: 'Antes de enfrentar Érika, passe pelas minhas plantas!',
+        party: [
+          { speciesId: 'oddish', level: 12 },
+          { speciesId: 'weepinbell', level: 13 },
+        ],
+      },
+      {
+        id: 'gym1_t2',
+        name: 'Entomóloga Bia',
+        title: 'Discípula Esmeralda',
+        x: 12,
+        y: 8,
+        facing: 'left',
+        shirtColor: '#16A34A',
+        hairColor: '#EC4899',
+        rewardCoins: 160,
+        sightRange: 3,
+        intro: 'Meus insetos cortam qualquer estratégia!',
+        party: [
+          { speciesId: 'butterfree', level: 13 },
+          { speciesId: 'scyther', level: 14 },
+        ],
+      },
+      {
+        id: 'gym1_leader',
+        name: 'Líder Érika',
+        title: 'Líder · Ginásio Esmeralda',
+        x: 9,
+        y: 4,
+        facing: 'down',
+        shirtColor: '#15803D',
+        hairColor: '#1E293B',
+        badgeName: 'Insígnia Broto',
+        rewardCoins: 450,
+        intro: 'Que jardim vibrante! Mostre a força do seu time pela Insígnia Broto!',
+        party: [
+          { speciesId: 'ivysaur', level: 14 },
+          { speciesId: 'tangela', level: 15 },
+          { speciesId: 'vileplume', level: 16 },
+        ],
+      },
+    ],
+  }),
+  gym_safira: buildGymInterior({
+    id: 'gym_safira',
+    name: 'Ginásio Safira',
+    subtitle: 'Água & Gelo · Insígnia Maré',
+    floor: 'floor_stone',
+    carpet: 'floor_checker',
+    obstacle: 'floor_water',
+    ambientBg: '#071B2E',
+    wallColor: '#0C4A6E',
+    accentColor: '#38BDF8',
+    trainers: [
+      {
+        id: 'gym2_t1',
+        name: 'Marinheiro Otto',
+        title: 'Discípulo Safira',
+        x: 7,
+        y: 12,
+        facing: 'right',
+        shirtColor: '#0284C7',
+        hairColor: '#334155',
+        rewardCoins: 200,
+        sightRange: 3,
+        intro: 'As ondas do Ginásio Safira vão te derrubar!',
+        party: [
+          { speciesId: 'wartortle', level: 20 },
+          { speciesId: 'poliwhirl', level: 21 },
+        ],
+      },
+      {
+        id: 'gym2_t2',
+        name: 'Patinadora Iris',
+        title: 'Discípula Safira',
+        x: 12,
+        y: 8,
+        facing: 'left',
+        shirtColor: '#38BDF8',
+        hairColor: '#E2E8F0',
+        rewardCoins: 220,
+        sightRange: 3,
+        intro: 'Meu gelo é impenetrável!',
+        party: [
+          { speciesId: 'cloyster', level: 22 },
+          { speciesId: 'dewgong', level: 23 },
+        ],
+      },
+      {
+        id: 'gym2_leader',
+        name: 'Líder Misty',
+        title: 'Líder · Ginásio Safira',
+        x: 9,
+        y: 4,
+        facing: 'down',
+        shirtColor: '#F59E0B',
+        hairColor: '#EA580C',
+        badgeName: 'Insígnia Maré',
+        rewardCoins: 600,
+        intro: 'Minha ofensiva de Água e Gelo não para! Lute pela Insígnia Maré!',
+        party: [
+          { speciesId: 'golduck', level: 23 },
+          { speciesId: 'lapras', level: 24 },
+          { speciesId: 'starmie', level: 25 },
+        ],
+      },
+    ],
+  }),
+  gym_rubi: buildGymInterior({
+    id: 'gym_rubi',
+    name: 'Ginásio Rubi',
+    subtitle: 'Fogo & Pedra · Insígnia Brasa',
+    floor: 'floor_stone',
+    carpet: 'floor_carpet_red',
+    obstacle: 'floor_lava',
+    ambientBg: '#230909',
+    wallColor: '#7F1D1D',
+    accentColor: '#FB923C',
+    trainers: [
+      {
+        id: 'gym3_t1',
+        name: 'Ferreiro Igor',
+        title: 'Discípulo Rubi',
+        x: 7,
+        y: 12,
+        facing: 'right',
+        shirtColor: '#DC2626',
+        hairColor: '#1E293B',
+        rewardCoins: 260,
+        sightRange: 3,
+        intro: 'Aguenta o calor da fornalha?',
+        party: [
+          { speciesId: 'charmeleon', level: 28 },
+          { speciesId: 'onix', level: 29 },
+        ],
+      },
+      {
+        id: 'gym3_t2',
+        name: 'Pirocêntrica Lara',
+        title: 'Discípula Rubi',
+        x: 12,
+        y: 8,
+        facing: 'left',
+        shirtColor: '#F97316',
+        hairColor: '#FACC15',
+        rewardCoins: 280,
+        sightRange: 3,
+        intro: 'Chamas ardentes vão testar sua defesa!',
+        party: [
+          { speciesId: 'ninetales', level: 30 },
+          { speciesId: 'rapidash', level: 31 },
+        ],
+      },
+      {
+        id: 'gym3_leader',
+        name: 'Líder Blaine',
+        title: 'Líder · Ginásio Rubi',
+        x: 9,
+        y: 4,
+        facing: 'down',
+        shirtColor: '#B91C1C',
+        hairColor: '#F8FAFC',
+        badgeName: 'Insígnia Brasa',
+        rewardCoins: 780,
+        intro: 'Hah! Espero que tenha trazido Anti-Queimadura! Pela Insígnia Brasa!',
+        party: [
+          { speciesId: 'magmar', level: 32 },
+          { speciesId: 'rhydon', level: 33 },
+          { speciesId: 'arcanine', level: 34 },
+        ],
+      },
+    ],
+  }),
+  gym_volt: buildGymInterior({
+    id: 'gym_volt',
+    name: 'Ginásio Volt',
+    subtitle: 'Elétrico & Aço · Insígnia Faísca',
+    floor: 'floor_metal',
+    carpet: 'floor_neon',
+    obstacle: 'radar',
+    ambientBg: '#091521',
+    wallColor: '#1E293B',
+    accentColor: '#FACC15',
+    trainers: [
+      {
+        id: 'gym4_t1',
+        name: 'Técnico Max',
+        title: 'Discípulo Volt',
+        x: 7,
+        y: 12,
+        facing: 'right',
+        shirtColor: '#EAB308',
+        hairColor: '#1E293B',
+        rewardCoins: 320,
+        sightRange: 3,
+        intro: 'Alta voltagem à frente! Prepare-se!',
+        party: [
+          { speciesId: 'magneton', level: 36 },
+          { speciesId: 'electrode', level: 37 },
+        ],
+      },
+      {
+        id: 'gym4_t2',
+        name: 'Engenheira Kátia',
+        title: 'Discípula Volt',
+        x: 12,
+        y: 8,
+        facing: 'left',
+        shirtColor: '#CA8A04',
+        hairColor: '#38BDF8',
+        rewardCoins: 350,
+        sightRange: 3,
+        intro: 'Velocidade elétrica pura!',
+        party: [
+          { speciesId: 'raichu', level: 38 },
+          { speciesId: 'jolteon', level: 39 },
+        ],
+      },
+      {
+        id: 'gym4_leader',
+        name: 'Líder Lt. Surge',
+        title: 'Líder · Ginásio Volt',
+        x: 9,
+        y: 4,
+        facing: 'down',
+        shirtColor: '#14532D',
+        hairColor: '#FACC15',
+        badgeName: 'Insígnia Faísca',
+        rewardCoins: 950,
+        intro: 'Ei, recruta! Meus Pokémon elétricos vão te paralisar! Pela Insígnia Faísca!',
+        party: [
+          { speciesId: 'electabuzz', level: 40 },
+          { speciesId: 'magneton', level: 41 },
+          { speciesId: 'raichu', level: 42 },
+        ],
+      },
+    ],
+  }),
+  gym_eclipse: buildGymInterior({
+    id: 'gym_eclipse',
+    name: 'Ginásio Eclipse',
+    subtitle: 'Fantasma & Psíquico · Insígnia Véu',
+    floor: 'floor_stone',
+    carpet: 'floor_carpet_purple',
+    obstacle: 'bookshelf',
+    ambientBg: '#120826',
+    wallColor: '#312E81',
+    accentColor: '#C084FC',
+    trainers: [
+      {
+        id: 'gym5_t1',
+        name: 'Ocultista Vex',
+        title: 'Discípulo Eclipse',
+        x: 7,
+        y: 12,
+        facing: 'right',
+        shirtColor: '#6D28D9',
+        hairColor: '#1E1B4B',
+        rewardCoins: 420,
+        sightRange: 3,
+        intro: 'Você ousa desafiar as sombras do Véu?',
+        party: [
+          { speciesId: 'haunter', level: 45 },
+          { speciesId: 'hypno', level: 46 },
+        ],
+      },
+      {
+        id: 'gym5_t2',
+        name: 'Clarividente Luna',
+        title: 'Discípula Eclipse',
+        x: 12,
+        y: 8,
+        facing: 'left',
+        shirtColor: '#7E22CE',
+        hairColor: '#E2E8F0',
+        rewardCoins: 450,
+        sightRange: 3,
+        intro: 'Já vi sua equipe cair antes mesmo do primeiro golpe!',
+        party: [
+          { speciesId: 'jynx', level: 47 },
+          { speciesId: 'mr_mime', level: 48 },
+        ],
+      },
+      {
+        id: 'gym5_leader',
+        name: 'Líder Sabrina',
+        title: 'Líder · Ginásio Eclipse',
+        x: 9,
+        y: 4,
+        facing: 'down',
+        shirtColor: '#4C1D95',
+        hairColor: '#1E1B4B',
+        badgeName: 'Insígnia Véu',
+        rewardCoins: 1200,
+        intro: 'Mente e espectro em perfeita harmonia. Conquiste a Insígnia Véu!',
+        party: [
+          { speciesId: 'gengar', level: 49 },
+          { speciesId: 'exeggutor', level: 50 },
+          { speciesId: 'alakazam', level: 52 },
+        ],
+      },
+    ],
+  }),
+  gym_celestial: buildGymInterior({
+    id: 'gym_celestial',
+    name: 'Ginásio Celestial',
+    subtitle: 'Dragão & Fada · Insígnia Coroa',
+    floor: 'floor_checker',
+    carpet: 'floor_carpet_red',
+    obstacle: 'table',
+    ambientBg: '#1D0B28',
+    wallColor: '#4C1D95',
+    accentColor: '#F472B6',
+    trainers: [
+      {
+        id: 'gym6_t1',
+        name: 'Cavaleiro Dário',
+        title: 'Guardião Celestial',
+        x: 7,
+        y: 12,
+        facing: 'right',
+        shirtColor: '#BE185D',
+        hairColor: '#FACC15',
+        rewardCoins: 550,
+        sightRange: 3,
+        intro: 'Apenas mestres de elite passam pelo Pico Celestial!',
+        party: [
+          { speciesId: 'clefable', level: 56 },
+          { speciesId: 'gyarados', level: 58 },
+        ],
+      },
+      {
+        id: 'gym6_t2',
+        name: 'Valquíria Clara',
+        title: 'Guardiã Celestial',
+        x: 12,
+        y: 8,
+        facing: 'left',
+        shirtColor: '#DB2777',
+        hairColor: '#F8FAFC',
+        rewardCoins: 600,
+        sightRange: 3,
+        intro: 'Sinta a fúria dos dragões antigos!',
+        party: [
+          { speciesId: 'aerodactyl', level: 59 },
+          { speciesId: 'dragonair', level: 60 },
+        ],
+      },
+      {
+        id: 'gym6_leader',
+        name: 'Líder Lance',
+        title: 'Líder Supremo · Ginásio Celestial',
+        x: 9,
+        y: 4,
+        facing: 'down',
+        shirtColor: '#9F1239',
+        hairColor: '#DC2626',
+        badgeName: 'Insígnia Coroa',
+        rewardCoins: 1800,
+        intro: 'Parabéns por chegar tão longe! Enfrente meus Dragões pela Insígnia Coroa!',
+        party: [
+          { speciesId: 'gyarados', level: 61 },
+          { speciesId: 'charizard', level: 63 },
+          { speciesId: 'dragonite', level: 65 },
+        ],
+      },
+    ],
+  }),
 };
 
 export function isInteriorTileWalkable(

@@ -1,7 +1,7 @@
 import type { CasualGameId, QuimeAvatarConfig, QuimeFavoriteLocation } from '../../../core/types/vault';
 
-export const QUIME_MAP_WIDTH = 84;
-export const QUIME_MAP_HEIGHT = 62;
+export const QUIME_MAP_WIDTH = 136;
+export const QUIME_MAP_HEIGHT = 96;
 export const QUIME_TILE_SIZE = 16;
 
 export type QuimeTileKind =
@@ -16,6 +16,8 @@ export type QuimeTileKind =
   | 'tall_grass_coast'
   | 'tall_grass_ruins'
   | 'tall_grass_volcano'
+  | 'tall_grass_neon'
+  | 'tall_grass_celestial'
   | 'plateau_dirt'
   | 'ruin_stone'
   | 'stairs'
@@ -39,7 +41,13 @@ export type QuimeBuildingId =
   | 'arkanyamon'
   | 'snake'
   | 'dino'
-  | 'campo_minado';
+  | 'campo_minado'
+  | 'gym_esmeralda'
+  | 'gym_safira'
+  | 'gym_rubi'
+  | 'gym_volt'
+  | 'gym_eclipse'
+  | 'gym_celestial';
 
 export type QuimeServiceId = 'poke_center' | 'poke_mart' | 'avatar_studio';
 
@@ -105,17 +113,49 @@ export interface QuimePropDef {
 }
 
 export interface QuimeWildZone {
-  id: 'bosque_esmeralda' | 'pradaria_dourada' | 'lagoa_safira' | 'ruinas_antigas' | 'canion_rubi';
+  id:
+    | 'bosque_esmeralda'
+    | 'pradaria_dourada'
+    | 'lagoa_safira'
+    | 'ruinas_antigas'
+    | 'canion_rubi'
+    | 'distrito_neon'
+    | 'pico_celestial';
   name: string;
   biomeTile:
     | 'tall_grass'
     | 'tall_grass_meadow'
     | 'tall_grass_coast'
     | 'tall_grass_ruins'
-    | 'tall_grass_volcano';
+    | 'tall_grass_volcano'
+    | 'tall_grass_neon'
+    | 'tall_grass_celestial';
   minLv: number;
   maxLv: number;
   encounters: Array<{ speciesId: string; weight: number }>;
+}
+
+export interface QuimeLegendaryShrine {
+  id: string;
+  speciesId: string;
+  name: string;
+  title: string;
+  x: number;
+  y: number;
+  level: number;
+  requiredBadges: number;
+  requiredResource?: { key: 'fireCrystals' | 'waterCrystals' | 'soulFragments' | 'mysteryKeys'; label: string };
+  auraColor: string;
+  rewardCoins: number;
+  intro: string;
+}
+
+export interface QuimeTeleportSpot {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  color: string;
 }
 
 export interface QuimeTrainerDef {
@@ -129,6 +169,7 @@ export interface QuimeTrainerDef {
   hairColor: string;
   badgeName?: string;
   rewardCoins: number;
+  sightRange?: number;
   intro: string;
   party: Array<{ speciesId: string; level: number }>;
 }
@@ -329,6 +370,133 @@ export const QUIME_BUILDINGS: QuimeBuildingDef[] = [
     badgeText: 'MINA',
     description: 'Bunker metálico com radar e painel tático de Menção Honrosa.',
     containedGames: ['campo_minado'],
+  },
+  // 6 GINÁSIOS POKÉ SABOR
+  {
+    id: 'gym_esmeralda',
+    styleKey: 'dino',
+    name: 'Ginásio Esmeralda',
+    shortLabel: 'Ginásio 1 · Broto',
+    category: 'destaque',
+    x: 93,
+    y: 10,
+    w: 7,
+    h: 5,
+    doorX: 96,
+    doorY: 14,
+    returnX: 96,
+    returnY: 15,
+    roofColor: '#15803D',
+    wallColor: '#14532D',
+    accentColor: '#4ADE80',
+    badgeText: 'GYM1',
+    description: 'Ginásio de Planta/Inseto · Líder Érika · Insígnia Broto (Nv. 12–16).',
+    containedGames: ['pocket_monsters'],
+  },
+  {
+    id: 'gym_safira',
+    styleKey: 'fogo_agua',
+    name: 'Ginásio Safira',
+    shortLabel: 'Ginásio 2 · Maré',
+    category: 'destaque',
+    x: 17,
+    y: 70,
+    w: 7,
+    h: 5,
+    doorX: 20,
+    doorY: 74,
+    returnX: 20,
+    returnY: 75,
+    roofColor: '#0284C7',
+    wallColor: '#0C4A6E',
+    accentColor: '#38BDF8',
+    badgeText: 'GYM2',
+    description: 'Ginásio de Água/Gelo · Líder Misty · Insígnia Maré (Nv. 20–25).',
+    containedGames: ['pocket_monsters'],
+  },
+  {
+    id: 'gym_rubi',
+    styleKey: 'arkanyamon',
+    name: 'Ginásio Rubi',
+    shortLabel: 'Ginásio 3 · Brasa',
+    category: 'destaque',
+    x: 61,
+    y: 70,
+    w: 7,
+    h: 5,
+    doorX: 64,
+    doorY: 74,
+    returnX: 64,
+    returnY: 75,
+    roofColor: '#DC2626',
+    wallColor: '#7F1D1D',
+    accentColor: '#FB923C',
+    badgeText: 'GYM3',
+    description: 'Ginásio de Fogo/Pedra · Líder Blaine · Insígnia Brasa (Nv. 28–34).',
+    containedGames: ['pocket_monsters'],
+  },
+  {
+    id: 'gym_volt',
+    styleKey: 'snake',
+    name: 'Ginásio Volt',
+    shortLabel: 'Ginásio 4 · Faísca',
+    category: 'destaque',
+    x: 113,
+    y: 38,
+    w: 7,
+    h: 5,
+    doorX: 116,
+    doorY: 42,
+    returnX: 116,
+    returnY: 43,
+    roofColor: '#CA8A04',
+    wallColor: '#1E293B',
+    accentColor: '#FACC15',
+    badgeText: 'GYM4',
+    description: 'Ginásio Elétrico/Aço · Líder Lt. Surge · Insígnia Faísca (Nv. 36–42).',
+    containedGames: ['pocket_monsters'],
+  },
+  {
+    id: 'gym_eclipse',
+    styleKey: 'fnaf1',
+    name: 'Ginásio Eclipse',
+    shortLabel: 'Ginásio 5 · Véu',
+    category: 'destaque',
+    x: 93,
+    y: 70,
+    w: 7,
+    h: 5,
+    doorX: 96,
+    doorY: 74,
+    returnX: 96,
+    returnY: 75,
+    roofColor: '#581C87',
+    wallColor: '#312E81',
+    accentColor: '#C084FC',
+    badgeText: 'GYM5',
+    description: 'Ginásio Fantasma/Psíquico · Líder Sabrina · Insígnia Véu (Nv. 45–52).',
+    containedGames: ['pocket_monsters'],
+  },
+  {
+    id: 'gym_celestial',
+    styleKey: 'casa_repouso',
+    name: 'Ginásio Celestial',
+    shortLabel: 'Ginásio 6 · Coroa',
+    category: 'destaque',
+    x: 119,
+    y: 70,
+    w: 7,
+    h: 5,
+    doorX: 122,
+    doorY: 74,
+    returnX: 122,
+    returnY: 75,
+    roofColor: '#BE185D',
+    wallColor: '#4C1D95',
+    accentColor: '#F472B6',
+    badgeText: 'GYM6',
+    description: 'Ginásio Dragão/Fada · Líder Lance · Insígnia Coroa (Nv. 56–65).',
+    containedGames: ['pocket_monsters'],
   },
 ];
 
@@ -715,12 +883,148 @@ export const QUIME_WILD_ZONES: QuimeWildZone[] = [
       { speciesId: 'magmar', weight: 4 },
       { speciesId: 'pinsir', weight: 4 },
       { speciesId: 'snorlax', weight: 4 },
-      { speciesId: 'articuno', weight: 2 },
-      { speciesId: 'zapdos', weight: 2 },
-      { speciesId: 'moltres', weight: 2 },
-      { speciesId: 'mewtwo', weight: 2 },
+      { speciesId: 'charmeleon', weight: 4 },
+      { speciesId: 'graveler', weight: 4 },
+      { speciesId: 'rapidash', weight: 3 },
     ],
   },
+  {
+    id: 'distrito_neon',
+    name: 'Distrito Neon & Usina',
+    biomeTile: 'tall_grass_neon',
+    minLv: 26,
+    maxLv: 38,
+    encounters: [
+      { speciesId: 'magnemite', weight: 14 },
+      { speciesId: 'voltorb', weight: 13 },
+      { speciesId: 'pikachu', weight: 12 },
+      { speciesId: 'electabuzz', weight: 9 },
+      { speciesId: 'magneton', weight: 8 },
+      { speciesId: 'electrode', weight: 8 },
+      { speciesId: 'raichu', weight: 7 },
+      { speciesId: 'jolteon', weight: 6 },
+      { speciesId: 'porygon', weight: 7 },
+      { speciesId: 'kadabra', weight: 6 },
+      { speciesId: 'eevee', weight: 5 },
+      { speciesId: 'snorlax', weight: 3 },
+    ],
+  },
+  {
+    id: 'pico_celestial',
+    name: 'Pico Celestial · Rota da Vitória',
+    biomeTile: 'tall_grass_celestial',
+    minLv: 40,
+    maxLv: 55,
+    encounters: [
+      { speciesId: 'dragonair', weight: 12 },
+      { speciesId: 'machoke', weight: 11 },
+      { speciesId: 'clefable', weight: 10 },
+      { speciesId: 'wigglytuff', weight: 9 },
+      { speciesId: 'gyarados', weight: 9 },
+      { speciesId: 'arcanine', weight: 8 },
+      { speciesId: 'lapras', weight: 8 },
+      { speciesId: 'alakazam', weight: 7 },
+      { speciesId: 'gengar', weight: 7 },
+      { speciesId: 'dragonite', weight: 6 },
+      { speciesId: 'aerodactyl', weight: 5 },
+      { speciesId: 'chansey', weight: 4 },
+      { speciesId: 'snorlax', weight: 4 },
+    ],
+  },
+];
+
+export const QUIME_LEGENDARY_SHRINES: QuimeLegendaryShrine[] = [
+  {
+    id: 'shrine_articuno',
+    speciesId: 'articuno',
+    name: 'Articuno',
+    title: 'Santuário Glacial · Costa Safira',
+    x: 10,
+    y: 86,
+    level: 42,
+    requiredBadges: 2,
+    requiredResource: { key: 'waterCrystals', label: '1 Cristal de Água (SharkLava)' },
+    auraColor: '#38BDF8',
+    rewardCoins: 900,
+    intro: 'O ar congela ao redor do altar! Articuno abre suas asas cristalinas!',
+  },
+  {
+    id: 'shrine_zapdos',
+    speciesId: 'zapdos',
+    name: 'Zapdos',
+    title: 'Santuário da Tempestade · Usina Neon',
+    x: 126,
+    y: 52,
+    level: 46,
+    requiredBadges: 3,
+    auraColor: '#FACC15',
+    rewardCoins: 1000,
+    intro: 'Relâmpagos cortam o céu da Usina! Zapdos desce em um estrondo!',
+  },
+  {
+    id: 'shrine_moltres',
+    speciesId: 'moltres',
+    name: 'Moltres',
+    title: 'Santuário Vulcânico · Cânion Rubi',
+    x: 76,
+    y: 86,
+    level: 48,
+    requiredBadges: 3,
+    requiredResource: { key: 'fireCrystals', label: '1 Cristal de Fogo (SharkLava)' },
+    auraColor: '#F97316',
+    rewardCoins: 1100,
+    intro: 'Chamas douradas irrompem da cratera! Moltres ruge para a batalha!',
+  },
+  {
+    id: 'shrine_dragonite',
+    speciesId: 'dragonite',
+    name: 'Dragonite Guardião',
+    title: 'Altar dos Céus · Bosque Leste',
+    x: 104,
+    y: 24,
+    level: 52,
+    requiredBadges: 4,
+    auraColor: '#F59E0B',
+    rewardCoins: 1250,
+    intro: 'O antigo Dragonite Guardião testa sua dignidade para a Rota da Vitória!',
+  },
+  {
+    id: 'shrine_mewtwo',
+    speciesId: 'mewtwo',
+    name: 'Mewtwo',
+    title: 'Santuário Sombrio · Ruínas Eclipse',
+    x: 96,
+    y: 87,
+    level: 62,
+    requiredBadges: 5,
+    requiredResource: { key: 'soulFragments', label: '1 Fragmento de Alma (Conto de Baixo)' },
+    auraColor: '#A855F7',
+    rewardCoins: 1800,
+    intro: 'Uma pressão psíquica esmagadora ecoa nas ruínas... Mewtwo encara você!',
+  },
+  {
+    id: 'shrine_mew',
+    speciesId: 'mew',
+    name: 'Mew',
+    title: 'Altar Místico · Pico Celestial',
+    x: 122,
+    y: 87,
+    level: 60,
+    requiredBadges: 6,
+    auraColor: '#F472B6',
+    rewardCoins: 2000,
+    intro: 'Com todas as 6 Insígnias reunidas, Mew surge brincalhão no Pico Celestial!',
+  },
+];
+
+export const QUIME_TELEPORT_SPOTS: QuimeTeleportSpot[] = [
+  { id: 'tp_praca', label: 'Praça Central', x: 42, y: 27, color: '#EC4899' },
+  { id: 'tp_esmeralda', label: 'Bosque & Ginásio 1', x: 96, y: 16, color: '#4ADE80' },
+  { id: 'tp_safira', label: 'Costa Safira & Ginásio 2', x: 20, y: 76, color: '#38BDF8' },
+  { id: 'tp_rubi', label: 'Cânion Rubi & Ginásio 3', x: 64, y: 76, color: '#FB923C' },
+  { id: 'tp_neon', label: 'Distrito Neon & Ginásio 4', x: 116, y: 44, color: '#FACC15' },
+  { id: 'tp_eclipse', label: 'Ruínas Eclipse & Ginásio 5', x: 96, y: 76, color: '#C084FC' },
+  { id: 'tp_celestial', label: 'Pico Celestial & Ginásio 6', x: 122, y: 76, color: '#F472B6' },
 ];
 
 export const QUIME_TRAINERS: QuimeTrainerDef[] = [
@@ -784,13 +1088,185 @@ export const QUIME_TRAINERS: QuimeTrainerDef[] = [
     facing: 'left',
     shirtColor: '#DC2626',
     hairColor: '#111827',
-    badgeName: 'Coroa de Quimê',
     rewardCoins: 850,
+    sightRange: 3,
     intro: '...!',
     party: [
       { speciesId: 'pikachu', level: 24 },
       { speciesId: 'charizard', level: 26 },
       { speciesId: 'snorlax', level: 27 },
+    ],
+  },
+  // TREINADORES DE ROTA & BIOMAS (ZERO IA — DESAFIO INSTANTÂNEO)
+  {
+    id: 'route_bug_1',
+    name: 'Caçador Léo',
+    title: 'Caçador de Insetos',
+    x: 86,
+    y: 12,
+    facing: 'left',
+    shirtColor: '#22C55E',
+    hairColor: '#78350F',
+    rewardCoins: 110,
+    sightRange: 3,
+    intro: 'Meus insetos do Bosque Leste não perdem pra ninguém!',
+    party: [
+      { speciesId: 'butterfree', level: 9 },
+      { speciesId: 'beedrill', level: 10 },
+    ],
+  },
+  {
+    id: 'route_lass_1',
+    name: 'Júlia',
+    title: 'Treinadora de Rota',
+    x: 92,
+    y: 22,
+    facing: 'up',
+    shirtColor: '#EC4899',
+    hairColor: '#D97706',
+    rewardCoins: 130,
+    sightRange: 3,
+    intro: 'Nossos olhares se cruzaram! Hora da batalha!',
+    party: [
+      { speciesId: 'clefairy', level: 11 },
+      { speciesId: 'pikachu', level: 12 },
+    ],
+  },
+  {
+    id: 'route_fisher_1',
+    name: 'Pescador Tito',
+    title: 'Pescador da Costa',
+    x: 15,
+    y: 66,
+    facing: 'right',
+    shirtColor: '#0284C7',
+    hairColor: '#334155',
+    rewardCoins: 160,
+    sightRange: 3,
+    intro: 'Pesquei um cardume inteiro na Costa Safira! Veja só!',
+    party: [
+      { speciesId: 'gyarados', level: 18 },
+      { speciesId: 'poliwag', level: 16 },
+    ],
+  },
+  {
+    id: 'route_swimmer_1',
+    name: 'Marina',
+    title: 'Nadadora',
+    x: 34,
+    y: 78,
+    facing: 'left',
+    shirtColor: '#38BDF8',
+    hairColor: '#FACC15',
+    rewardCoins: 180,
+    sightRange: 3,
+    intro: 'A água está gelada hoje, mas minha equipe está fervendo!',
+    party: [
+      { speciesId: 'seadra', level: 20 },
+      { speciesId: 'dewgong', level: 21 },
+    ],
+  },
+  {
+    id: 'route_hiker_1',
+    name: 'Montanhista Raul',
+    title: 'Montanhista',
+    x: 52,
+    y: 68,
+    facing: 'down',
+    shirtColor: '#B45309',
+    hairColor: '#451A03',
+    rewardCoins: 220,
+    sightRange: 3,
+    intro: 'Subir o Cânion Rubi exige força bruta e rocha sólida!',
+    party: [
+      { speciesId: 'graveler', level: 24 },
+      { speciesId: 'rhyhorn', level: 25 },
+    ],
+  },
+  {
+    id: 'route_firebreather_1',
+    name: 'Pyro Bruno',
+    title: 'Domador de Chamas',
+    x: 70,
+    y: 80,
+    facing: 'left',
+    shirtColor: '#EA580C',
+    hairColor: '#DC2626',
+    rewardCoins: 260,
+    sightRange: 3,
+    intro: 'Cuidado com o calor do vulcão! Sinta minhas chamas!',
+    party: [
+      { speciesId: 'magmar', level: 27 },
+      { speciesId: 'arcanine', level: 29 },
+    ],
+  },
+  {
+    id: 'route_punk_1',
+    name: 'Punk Sid',
+    title: 'Punk do Distrito Neon',
+    x: 96,
+    y: 44,
+    facing: 'left',
+    shirtColor: '#EAB308',
+    hairColor: '#EC4899',
+    rewardCoins: 290,
+    sightRange: 3,
+    intro: 'A voltagem aqui no Distrito Neon vai te dar um choque!',
+    party: [
+      { speciesId: 'electrode', level: 32 },
+      { speciesId: 'electabuzz', level: 34 },
+    ],
+  },
+  {
+    id: 'route_scientist_1',
+    name: 'Cientista Ada',
+    title: 'Engenheira da Usina',
+    x: 110,
+    y: 52,
+    facing: 'up',
+    shirtColor: '#F8FAFC',
+    hairColor: '#0EA5E9',
+    rewardCoins: 320,
+    sightRange: 3,
+    intro: 'Meus magnetos estão calibrados em 100%. Teste seu time!',
+    party: [
+      { speciesId: 'magneton', level: 35 },
+      { speciesId: 'porygon', level: 36 },
+    ],
+  },
+  {
+    id: 'route_hex_1',
+    name: 'Mística Selena',
+    title: 'Medium das Ruínas',
+    x: 90,
+    y: 68,
+    facing: 'right',
+    shirtColor: '#6D28D9',
+    hairColor: '#C084FC',
+    rewardCoins: 380,
+    sightRange: 3,
+    intro: 'As sombras da Floresta Sombria sussurram sua derrota...',
+    party: [
+      { speciesId: 'gengar', level: 42 },
+      { speciesId: 'hypno', level: 43 },
+    ],
+  },
+  {
+    id: 'route_ace_1',
+    name: 'Ás Vitor',
+    title: 'Treinador Ás Celestial',
+    x: 116,
+    y: 66,
+    facing: 'left',
+    shirtColor: '#BE185D',
+    hairColor: '#1E293B',
+    rewardCoins: 520,
+    sightRange: 3,
+    intro: 'Poucos chegam ao Pico Celestial. Mostre que merece o Ginásio 6!',
+    party: [
+      { speciesId: 'alakazam', level: 50 },
+      { speciesId: 'dragonair', level: 52 },
+      { speciesId: 'gyarados', level: 53 },
     ],
   },
 ];
@@ -929,6 +1405,54 @@ function buildQuimeGrid(): QuimeTileKind[][] {
   fillRect(71, 44, 8, 2, 'plateau_dirt');
   fillRect(74, 46, 3, 11, 'plateau_dirt');
 
+  // --- EXPANSÃO ONDA 3 (136x96) ---
+  // Pontes/Estradas conectando Cidade Central -> Leste (x: 78..133) e Sul (y: 56..93)
+  fillRect(76, 11, 22, 3, 'stone_path');
+  fillRect(76, 22, 22, 3, 'stone_path');
+  fillRect(95, 14, 3, 78, 'stone_path');
+  fillRect(11, 56, 3, 22, 'dirt_path');
+  fillRect(46, 56, 3, 22, 'dirt_path');
+  fillRect(74, 56, 3, 22, 'dirt_path');
+  fillRect(10, 75, 116, 3, 'stone_path');
+  fillRect(95, 43, 30, 3, 'stone_path');
+
+  // --- ZONA 6: ROTA 1 & BOSQUE ESMERALDA LESTE (x: 84..112, y: 4..32) ---
+  fillRect(85, 5, 25, 26, 'tall_grass');
+  fillRect(85, 11, 14, 3, 'dirt_path');
+  fillRect(94, 15, 4, 16, 'dirt_path');
+  fillRect(98, 22, 10, 4, 'plaza'); // Altar Dragonite
+
+  // --- ZONA 7: DISTRITO NEON & USINA (x: 84..133, y: 33..61) ---
+  fillRect(85, 34, 47, 26, 'tall_grass_neon');
+  fillRect(85, 43, 44, 3, 'stone_path');
+  fillRect(114, 43, 5, 16, 'stone_path');
+  fillRect(124, 50, 5, 5, 'plaza'); // Santuário Zapdos
+
+  // --- ZONA 8: COSTA SAFIRA & LAGOA AZUL SUL (x: 4..42, y: 62..93) ---
+  fillRect(4, 63, 37, 29, 'tall_grass_coast');
+  fillRect(6, 78, 14, 12, 'water');
+  fillRect(8, 84, 5, 5, 'plaza'); // Ilha Santuário Articuno
+  fillRect(12, 85, 9, 2, 'bridge');
+  fillRect(18, 74, 4, 15, 'stone_path');
+
+  // --- ZONA 9: CÂNION RUBI & VULCÃO SUL (x: 43..83, y: 62..93) ---
+  fillRect(43, 63, 39, 29, 'plateau_dirt');
+  fillRect(45, 65, 35, 25, 'tall_grass_volcano');
+  fillRect(44, 75, 26, 3, 'plateau_dirt');
+  fillRect(62, 74, 5, 16, 'stone_path');
+  fillRect(74, 84, 5, 5, 'ruin_stone'); // Santuário Moltres
+
+  // --- ZONA 10: RUÍNAS ECLIPSE & FLORESTA SOMBRIA (x: 84..110, y: 62..93) ---
+  fillRect(84, 63, 25, 29, 'tall_grass_ruins');
+  fillRect(94, 74, 5, 16, 'ruin_stone');
+  fillRect(94, 85, 5, 5, 'plaza'); // Santuário Mewtwo
+
+  // --- ZONA 11: PICO CELESTIAL / ROTA DA VITÓRIA (x: 111..133, y: 62..93) ---
+  fillRect(111, 63, 22, 29, 'tall_grass_celestial');
+  fillRect(120, 74, 5, 16, 'plaza');
+  fillRect(120, 85, 5, 5, 'golden_flower'); // Santuário Mew
+  grid[87][122] = 'plaza';
+
   // Flores decorativas nos bairros urbanos
   const flowerSpots: Array<[number, number]> = [
     [6, 15], [7, 15], [16, 15], [27, 15], [35, 29], [48, 29],
@@ -1000,6 +1524,11 @@ function buildQuimeGrid(): QuimeTileKind[][] {
       grid[tr.y][tr.x] = 'dirt_path';
     }
   }
+  for (const sh of QUIME_LEGENDARY_SHRINES) {
+    if (SOLID_TILES.has(grid[sh.y][sh.x])) {
+      grid[sh.y][sh.x] = 'plaza';
+    }
+  }
 
   return grid;
 }
@@ -1013,6 +1542,10 @@ export function isQuimeTileWalkable(x: number, y: number): boolean {
 
   for (const tr of QUIME_TRAINERS) {
     if (tr.x === x && tr.y === y) return false;
+  }
+
+  for (const sh of QUIME_LEGENDARY_SHRINES) {
+    if (sh.x === x && sh.y === y) return false;
   }
 
   for (const prop of QUIME_PROPS) {
@@ -1060,15 +1593,48 @@ export function getWildZoneAt(x: number, y: number): QuimeWildZone | null {
   return QUIME_WILD_ZONES.find((z) => z.biomeTile === tile) ?? null;
 }
 
+export function getLegendaryShrineNear(x: number, y: number): QuimeLegendaryShrine | null {
+  return (
+    QUIME_LEGENDARY_SHRINES.find((s) => Math.abs(s.x - x) <= 1 && Math.abs(s.y - y) <= 1) ?? null
+  );
+}
+
+export function getTrainerInSight(
+  x: number,
+  y: number,
+  defeatedIds: Set<string>
+): QuimeTrainerDef | null {
+  for (const tr of QUIME_TRAINERS) {
+    if (defeatedIds.has(tr.id)) continue;
+    const range = tr.sightRange ?? 0;
+    if (range <= 0) continue;
+    const dx = x - tr.x;
+    const dy = y - tr.y;
+    if (tr.facing === 'up' && dx === 0 && dy < 0 && dy >= -range) return tr;
+    if (tr.facing === 'down' && dx === 0 && dy > 0 && dy <= range) return tr;
+    if (tr.facing === 'left' && dy === 0 && dx < 0 && dx >= -range) return tr;
+    if (tr.facing === 'right' && dy === 0 && dx > 0 && dx <= range) return tr;
+  }
+  return null;
+}
+
 export function getLocationLabelAt(x: number, y: number): string {
   const b = getBuildingAtDoor(x, y);
   if (b) return `Entrada: ${b.name}`;
   const svc = getServiceAtPos(x, y);
   if (svc) return svc.label;
+  const sh = getLegendaryShrineNear(x, y);
+  if (sh) return sh.title;
   const enc = getWorldEncounterNear(x, y);
   if (enc) return enc.locationLabel;
   const z = getWildZoneAt(x, y);
   if (z) return z.name;
+  if (x >= 111 && y >= 62) return 'Pico Celestial · Rota da Vitória';
+  if (x >= 84 && y >= 62) return 'Ruínas Eclipse & Floresta Sombria';
+  if (x >= 84 && y >= 33 && y < 62) return 'Distrito Neon & Usina';
+  if (x >= 84 && y < 33) return 'Rota 1 & Bosque Esmeralda';
+  if (x < 43 && y >= 62) return 'Costa Safira & Lagoa Azul';
+  if (x >= 43 && x < 84 && y >= 62) return 'Cânion Rubi & Vulcão';
   if (x >= 33 && x <= 51 && y >= 21 && y <= 31) return 'Praça Central';
   if (y < 15) return 'Avenida Norte';
   if (x < 30 && y < 32) return 'Bairro Oeste';

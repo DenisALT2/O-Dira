@@ -16,6 +16,7 @@ import { getPokemonOfficialSpriteUrl } from '../../../shared/utils/quimePokemonC
 import {
   QUIME_BUILDINGS,
   QUIME_GROUND_ITEMS,
+  QUIME_LEGENDARY_SHRINES,
   QUIME_MAP_GRID,
   QUIME_MAP_HEIGHT,
   QUIME_MAP_WIDTH,
@@ -246,6 +247,16 @@ function drawGroundTile(
       break;
     case 'tall_grass_volcano':
       ctx.drawImage(atlas.tallGrass.volcano[(animFrame + (isRustled ? 1 : 0)) % 3], px, py);
+      break;
+    case 'tall_grass_neon':
+      ctx.drawImage(atlas.tallGrass.coast[(animFrame + (isRustled ? 1 : 0)) % 3], px, py);
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.24)';
+      ctx.fillRect(px, py, 16, 16);
+      break;
+    case 'tall_grass_celestial':
+      ctx.drawImage(atlas.tallGrass.bosque[(animFrame + (isRustled ? 1 : 0)) % 3], px, py);
+      ctx.fillStyle = 'rgba(244, 114, 182, 0.25)';
+      ctx.fillRect(px, py, 16, 16);
       break;
     case 'door':
     case 'wall':
@@ -616,6 +627,44 @@ export function QuimeWorldRenderer({
               });
             }
 
+            // Gym Trainers (ZERO IA)
+            for (const tr of interior.gymTrainers ?? []) {
+              const defeated = st.defeatedSet.has(tr.id);
+              drawables.push({
+                sortY: tr.y,
+                draw: () => {
+                  const sp = getCharacterSprite(
+                    {
+                      skinTone: '#F4C29F',
+                      hairStyle: 'spiky',
+                      hairColor: tr.hairColor,
+                      shirtColor: tr.shirtColor,
+                      pantsColor: '#1E293B',
+                      accentColor: tr.badgeName ? '#FACC15' : '#FFFFFF',
+                      outfitStyle: tr.badgeName ? 'coat' : 'jacket',
+                      hatStyle: tr.badgeName ? 'crown' : 'none',
+                    },
+                    tr.facing,
+                    0,
+                    false,
+                    false,
+                    false,
+                    idleBreath
+                  );
+                  ctx.drawImage(sp, Math.round(tr.x * QUIME_TILE_SIZE - 4), Math.round(tr.y * QUIME_TILE_SIZE - 16));
+                  if (!defeated) {
+                    const hop = Math.sin(now / 220) * 1.5;
+                    ctx.fillStyle = tr.badgeName ? '#F59E0B' : '#EF4444';
+                    ctx.fillRect(tr.x * 16 + 5, tr.y * 16 - 24 + hop, 6, 8);
+                    ctx.fillStyle = '#FFFFFF';
+                    ctx.font = 'bold 7px monospace';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('!', tr.x * 16 + 8, tr.y * 16 - 18 + hop);
+                  }
+                },
+              });
+            }
+
             drawables.sort((a, b) => a.sortY - b.sortY);
             for (const d of drawables) d.draw();
 
@@ -810,6 +859,46 @@ export function QuimeWorldRenderer({
                     ctx.font = 'bold 7px monospace';
                     ctx.textAlign = 'center';
                     ctx.fillText('!', tr.x * 16 + 8, tr.y * 16 - 11 + hop);
+                  }
+                },
+              });
+            }
+
+            // Legendary Shrines (Static overworld sprites with glowing aura!)
+            const LEGEND_DEX: Record<string, number> = {
+              articuno: 144,
+              zapdos: 145,
+              moltres: 146,
+              dragonite: 149,
+              mewtwo: 150,
+              mew: 151,
+            };
+            for (const sh of QUIME_LEGENDARY_SHRINES) {
+              if (sh.x < minTx - 3 || sh.x > maxTx + 3 || sh.y < minTy - 3 || sh.y > maxTy + 3) continue;
+              drawables.push({
+                sortY: sh.y + 0.1,
+                draw: () => {
+                  const sx = sh.x * QUIME_TILE_SIZE + 8;
+                  const sy = sh.y * QUIME_TILE_SIZE + 8;
+                  const pulse = 10 + Math.sin(now / 260) * 3;
+                  ctx.save();
+                  ctx.globalCompositeOperation = 'lighter';
+                  const grad = ctx.createRadialGradient(sx, sy, 2, sx, sy, pulse);
+                  grad.addColorStop(0, `${sh.auraColor}88`);
+                  grad.addColorStop(1, `${sh.auraColor}00`);
+                  ctx.fillStyle = grad;
+                  ctx.beginPath();
+                  ctx.arc(sx, sy, pulse, 0, Math.PI * 2);
+                  ctx.fill();
+                  ctx.restore();
+
+                  const dex = LEGEND_DEX[sh.speciesId] ?? 150;
+                  const img = getFollowerImage(dex);
+                  if (img) {
+                    ctx.drawImage(img, sh.x * 16 - 4, sh.y * 16 - 10 + Math.sin(now / 320) * 1.5, 24, 24);
+                  } else {
+                    ctx.fillStyle = sh.auraColor;
+                    ctx.fillRect(sh.x * 16 + 3, sh.y * 16 + 2, 10, 10);
                   }
                 },
               });

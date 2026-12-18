@@ -23,6 +23,31 @@ interface QuimePokeMenuModalProps {
 
 const SPECIES_MAP = new Map(KANTO_151.map((s) => [s.id, s]));
 
+const GYM_BADGE_SLOTS = [
+  { name: 'Insígnia Broto', label: 'Broto', color: '#4ADE80' },
+  { name: 'Insígnia Maré', label: 'Maré', color: '#38BDF8' },
+  { name: 'Insígnia Brasa', label: 'Brasa', color: '#FB923C' },
+  { name: 'Insígnia Faísca', label: 'Faísca', color: '#FACC15' },
+  { name: 'Insígnia Véu', label: 'Véu', color: '#C084FC' },
+  { name: 'Insígnia Coroa', label: 'Coroa', color: '#F472B6' },
+] as const;
+
+const MART_BADGE_REQUIREMENTS: Record<string, number> = {
+  superball: 1,
+  super_potion: 1,
+  ultraball: 2,
+  revive: 2,
+  hyper_potion: 3,
+  stone_fire: 3,
+  stone_water: 3,
+  stone_thunder: 3,
+  stone_leaf: 3,
+  tm_flamethrower: 4,
+  tm_surf: 4,
+  tm_psychic: 4,
+  masterball: 5,
+};
+
 export function QuimePokeMenuModal({
   initialTab = 'party',
   pocket,
@@ -275,7 +300,34 @@ export function QuimePokeMenuModal({
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4">
           {tab === 'party' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-3">
+              {/* Porta-Insígnias */}
+              <div className="p-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-[var(--cg-ink)]">
+                  Porta-Insígnias ({pocket.badges}/6)
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {GYM_BADGE_SLOTS.map((b) => {
+                    const earned = pocket.badgeNames.includes(b.name);
+                    return (
+                      <span
+                        key={b.name}
+                        title={earned ? `${b.name} (Conquistada)` : `${b.name} (Bloqueada)`}
+                        className="px-2 py-0.5 rounded-full text-[10px] font-bold border transition"
+                        style={{
+                          borderColor: earned ? b.color : 'rgba(148,163,184,0.25)',
+                          backgroundColor: earned ? `${b.color}26` : 'transparent',
+                          color: earned ? b.color : '#64748B',
+                        }}
+                      >
+                        {earned ? `★ ${b.label}` : b.label}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {pocket.party.length === 0 ? (
                 <div className="col-span-full text-xs text-[var(--cg-ink-muted)] text-center py-8">
                   Nenhum Pokémon na equipe ainda. Entre no gramado para escolher seu inicial!
@@ -395,6 +447,7 @@ export function QuimePokeMenuModal({
                   );
                 })
               )}
+              </div>
             </div>
           )}
 
@@ -623,6 +676,8 @@ export function QuimePokeMenuModal({
                     const isMaxed =
                       (item.upgradeKey === 'turboSneakers' && Boolean(economy?.upgrades.turboSneakers)) ||
                       (item.upgradeKey === 'treasureDetector' && Boolean(economy?.upgrades.treasureDetector));
+                    const reqBadges = MART_BADGE_REQUIREMENTS[item.id] ?? 0;
+                    const badgeLocked = pocket.badges < reqBadges;
 
                     return (
                       <div
@@ -640,15 +695,17 @@ export function QuimePokeMenuModal({
                         </div>
                         <button
                           type="button"
-                          disabled={isMaxed}
+                          disabled={isMaxed || badgeLocked}
                           onClick={() => handleBuyExtendedItem(item)}
                           className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 ${
                             isMaxed
                               ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 cursor-default'
-                              : 'bg-[#EC4899] text-white hover:brightness-110 cursor-pointer'
+                              : badgeLocked
+                                ? 'bg-slate-800 text-slate-400 border border-slate-700 cursor-not-allowed'
+                                : 'bg-[#EC4899] text-white hover:brightness-110 cursor-pointer'
                           }`}
                         >
-                          {isMaxed ? 'Adquirido' : `${item.priceQ} Q$`}
+                          {isMaxed ? 'Adquirido' : badgeLocked ? `${reqBadges}★ Insíg.` : `${item.priceQ} Q$`}
                         </button>
                       </div>
                     );

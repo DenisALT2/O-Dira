@@ -6,6 +6,7 @@ import {
   Globe,
   LogOut,
   MessageSquare,
+  Plane,
   Send,
   Shield,
   Sparkles,
@@ -39,10 +40,13 @@ import {
   QUIME_MAP_HEIGHT,
   QUIME_MAP_WIDTH,
   QUIME_SPAWN,
+  QUIME_TELEPORT_SPOTS,
   QUIME_TRAINERS,
   getBuildingAtDoor,
+  getLegendaryShrineNear,
   getLocationLabelAt,
   getServiceAtPos,
+  getTrainerInSight,
   getWildZoneAt,
   getWorldEncounterNear,
   isQuimeTileWalkable,
@@ -160,6 +164,7 @@ export function QuimeWorldView({
   const [showAvatarModal, setShowAvatarModal] = useState(false);
   const [showArcadeShop, setShowArcadeShop] = useState(false);
   const [showPizzeriaShop, setShowPizzeriaShop] = useState(false);
+  const [showTeleportModal, setShowTeleportModal] = useState(false);
   const [pokeMenuTab, setPokeMenuTab] = useState<'party' | 'box' | 'pokedex' | 'shop' | null>(null);
   const [activeBattle, setActiveBattle] = useState<ActiveBattleEncounter | null>(null);
   const [pendingWildEncounter, setPendingWildEncounter] = useState<ActiveBattleEncounter | null>(null);
@@ -313,6 +318,7 @@ export function QuimeWorldView({
     showAvatarModal ||
     showArcadeShop ||
     showPizzeriaShop ||
+    showTeleportModal ||
     pokeMenuTab !== null ||
     activeBattle !== null ||
     showStarterModal ||
@@ -389,6 +395,7 @@ export function QuimeWorldView({
           exitInterior();
           return;
         }
+        if ((activeInterior.gymTrainers ?? []).some((t) => t.x === nx && t.y === ny)) return;
         if (!isInteriorTileWalkable(activeInterior, nx, ny)) return;
         setPlayerTrail((prev) => [{ x: playerX, y: playerY, dir }, ...prev].slice(0, 6));
         setPlayerX(nx);
@@ -402,6 +409,28 @@ export function QuimeWorldView({
       setPlayerX(nx);
       setPlayerY(ny);
       setWalkStep((s) => (s === 0 ? 1 : 0));
+
+      // Trainer Line-of-Sight instant challenge (ZERO IA!)
+      const spottedBy = getTrainerInSight(nx, ny, new Set(savedQuime.pocket.defeatedTrainers));
+      if (spottedBy) {
+        setPlayerEmote({ symbol: '!', expiresAt: Date.now() + 1800 });
+        const encounter: ActiveBattleEncounter = {
+          kind: 'trainer',
+          trainerId: spottedBy.id,
+          trainerName: spottedBy.name,
+          badgeName: spottedBy.badgeName,
+          rewardCoins: spottedBy.rewardCoins,
+          intro: spottedBy.intro,
+          enemyParty: spottedBy.party.map((p) => createPocketMonster(p.speciesId, p.level)),
+        };
+        if (!savedQuime.pocket.starterChosen || savedQuime.pocket.party.length === 0) {
+          setPendingWildEncounter(encounter);
+          setShowStarterModal(true);
+        } else {
+          setActiveBattle(encounter);
+        }
+        return;
+      }
 
       // Ground item pickup
       const pickup = QUIME_GROUND_ITEMS.find(
@@ -538,11 +567,31 @@ export function QuimeWorldView({
   // Compute contextual proximity interaction
   const nearbyContext = useMemo(() => {
     if (activeInterior) {
+      const gymTr = (activeInterior.gymTrainers ?? []).find(
+        (t) => Math.abs(t.x - playerX) <= 1 && Math.abs(t.y - playerY) <= 1
+      );
+      if (gymTr) {
+        const defeated = savedQuime.pocket.defeatedTrainers.includes(gymTr.id);
+        return {
+          type: 'trainer' as const,
+          trainer: gymTr,
+          label: defeated ? `Revanche: ${gymTr.name}` : `Desafiar ${gymTr.name}`,
+        };
+      }
       const station = getInteriorStationNear(activeInterior, playerX, playerY);
       if (station) return { type: 'station' as const, station, label: station.action.label };
       const npc = findNearestNpc(npcs, playerX, playerY, activeInterior.id, 2.2);
       if (npc) return { type: 'npc' as const, npc, label: `Conversar com ${npc.name}` };
       return null;
+    }
+
+    const shrine = getLegendaryShrineNear(playerX, playerY);
+    if (shrine) {
+      return {
+        type: 'shrine' as const,
+        shrine,
+        label: `Inspecionar Altar: ${shrine.name}`,
+      };
     }
 
     const building = getBuildingAtDoor(playerX, playerY);
@@ -643,6 +692,7 @@ export function QuimeWorldView({
         break;
       case 'trainer': {
         const tr = nearbyContext.trainer;
+        setPlayerEmote({ symbol: '!', expiresAt: Date.now() + 1800 });
         const encounter: ActiveBattleEncounter = {
           kind: 'trainer',
           trainerId: tr.id,
@@ -651,6 +701,33 @@ export function QuimeWorldView({
           rewardCoins: tr.rewardCoins,
           intro: tr.intro,
           enemyParty: tr.party.map((p) => createPocketMonster(p.speciesId, p.level)),
+        };
+        if (!savedQuime.pocket.starterChosen || savedQuime.pocket.party.length === 0) {
+          setPendingWildEncounter(encounter);
+          setShowStarterModal(true);
+        } else {
+          setActiveBattle(encounter);
+        }
+        break;
+      }
+      case 'shrine': {
+        const sh = nearbyContext.shrine;
+        if (savedQuime.pocket.badges < sh.requiredBadges) {
+          onNotify(`Selo fechado! Requer ${sh.requiredBadges} Insígnia(s) de Ginásio para invocar ${sh.name}.`);
+          break;
+        }
+        if (sh.requiredResource && economy.resources[sh.requiredResource.key] <= 0) {
+          onNotify(`Altar de ${sh.name} exige ${sh.requiredResource.label}!`);
+          break;
+        }
+        const bossMon = createPocketMonster(sh.speciesId, sh.level, false);
+        const encounter: ActiveBattleEncounter = {
+          kind: 'wild',
+          isLegendary: true,
+          auraColor: sh.auraColor,
+          rewardCoins: sh.rewardCoins,
+          intro: sh.intro,
+          enemyParty: [bossMon],
         };
         if (!savedQuime.pocket.starterChosen || savedQuime.pocket.party.length === 0) {
           setPendingWildEncounter(encounter);
@@ -706,6 +783,17 @@ export function QuimeWorldView({
   const locationLabel = activeInterior
     ? activeInterior.name
     : getLocationLabelAt(playerX, playerY);
+
+  const lastZoneToastRef = useRef<string>(locationLabel);
+  useEffect(() => {
+    if (activeInterior) return;
+    if (locationLabel !== lastZoneToastRef.current) {
+      lastZoneToastRef.current = locationLabel;
+      if (!locationLabel.startsWith('Entrada:') && locationLabel !== 'Ruas de Quimê') {
+        onNotify(`Área: ${locationLabel}`);
+      }
+    }
+  }, [activeInterior, locationLabel, onNotify]);
 
   // Fullscreen PHP Extreme Free-Roam + Day Pizzeria Sim + Night UCN!
   if (phpFreeRoamActive) {
@@ -782,9 +870,9 @@ export function QuimeWorldView({
             <button
               type="button"
               onClick={exitInterior}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-xs font-bold text-amber-200"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-xs font-bold text-amber-200 whitespace-nowrap shrink-0"
             >
-              <LogOut className="w-3.5 h-3.5" />
+              <LogOut className="w-3.5 h-3.5 shrink-0" />
               <span>Sair à Rua</span>
             </button>
           )}
@@ -855,6 +943,30 @@ export function QuimeWorldView({
               <span className="hidden md:inline">{b.label}</span>
             </div>
           ))}
+
+          <button
+            type="button"
+            onClick={() => {
+              if (savedQuime.pocket.badges < 2) {
+                onNotify('Teleporte (Voo) desbloqueia após conquistar 2 Insígnias de Ginásio!');
+                return;
+              }
+              setShowTeleportModal(true);
+            }}
+            title={
+              savedQuime.pocket.badges >= 2
+                ? 'Viagem Rápida (Voo) entre biomas e ginásios'
+                : 'Conquiste 2 Insígnias para desbloquear Viagem Rápida (Voo)'
+            }
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-xs font-semibold cursor-pointer ${
+              savedQuime.pocket.badges >= 2
+                ? 'bg-sky-500/15 hover:bg-sky-500/25 border-sky-400/40 text-sky-200'
+                : 'bg-white/[0.04] border-white/10 text-slate-400'
+            }`}
+          >
+            <Plane className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">Voo</span>
+          </button>
 
           <button
             type="button"
@@ -1080,6 +1192,50 @@ export function QuimeWorldView({
                   </button>
                 );
               })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Fast Travel / Voo Modal */}
+      {showTeleportModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3">
+          <div className="w-full max-w-md rounded-2xl border border-sky-500/40 bg-slate-900 shadow-2xl overflow-hidden flex flex-col">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 bg-slate-950">
+              <div className="flex items-center gap-2 text-sm font-bold text-sky-200">
+                <Plane className="w-4 h-4 text-sky-400" />
+                <span>Viagem Rápida · Voo de Quimê</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTeleportModal(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 space-y-2">
+              {QUIME_TELEPORT_SPOTS.map((tp) => (
+                <button
+                  key={tp.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveInteriorId(null);
+                    setPlayerX(tp.x);
+                    setPlayerY(tp.y);
+                    setPlayerTrail([{ x: tp.x, y: tp.y + 1, dir: 'down' }]);
+                    persistQuime({ playerX: tp.x, playerY: tp.y, facing: 'down' });
+                    setShowTeleportModal(false);
+                    onNotify(`Voou para ${tp.label}!`);
+                  }}
+                  className="w-full p-2.5 rounded-xl border border-white/10 bg-slate-950 hover:border-sky-400/60 flex items-center justify-between text-xs font-bold text-white cursor-pointer"
+                >
+                  <span>{tp.label}</span>
+                  <span className="px-2 py-0.5 rounded-full text-[10px]" style={{ backgroundColor: `${tp.color}28`, color: tp.color }}>
+                    Ir
+                  </span>
+                </button>
+              ))}
             </div>
           </div>
         </div>

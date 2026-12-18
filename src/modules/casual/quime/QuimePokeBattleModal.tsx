@@ -23,6 +23,8 @@ export interface ActiveBattleEncounter {
   trainerName?: string;
   trainerPortraitUrl?: string;
   badgeName?: string;
+  isLegendary?: boolean;
+  auraColor?: string;
   rewardCoins: number;
   intro: string;
   enemyParty: QuimePocketMonsterSave[];
