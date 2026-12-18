@@ -38,6 +38,7 @@ interface MinesweeperRecords {
 interface MinesweeperGameProps {
   records: MinesweeperRecords;
   onNewRecord: (preset: DifficultyRecordKey, seconds: number) => void;
+  onWin?: (preset: DifficultyRecordKey, seconds: number) => void;
   onExit?: () => void;
 }
 
@@ -179,7 +180,7 @@ function loadLocalRecords(propRecs: MinesweeperRecords): MinesweeperRecords {
   }
 }
 
-export function MinesweeperGame({ records, onNewRecord, onExit }: MinesweeperGameProps) {
+export function MinesweeperGame({ records, onNewRecord, onWin, onExit }: MinesweeperGameProps) {
   const [preset, setPreset] = useState<MinesweeperPresetId>('iniciante');
   const [customRows, setCustomRows] = useState(12);
   const [customCols, setCustomCols] = useState(14);
@@ -402,6 +403,7 @@ export function MinesweeperGame({ records, onNewRecord, onExit }: MinesweeperGam
         playMineAudio('win');
         if (preset !== 'personalizado') {
           const finalSec = Math.max(1, elapsedSec);
+          onWin?.(preset, finalSec);
           const cur = effectiveRecords[preset];
           if (cur === null || finalSec < cur) {
             setJustSetRecord(true);
@@ -422,7 +424,7 @@ export function MinesweeperGame({ records, onNewRecord, onExit }: MinesweeperGam
         triggerChainExplosion(next);
       }
     },
-    [effectiveRecords, elapsedSec, onNewRecord, playMineAudio, preset, triggerChainExplosion]
+    [effectiveRecords, elapsedSec, onNewRecord, onWin, playMineAudio, preset, triggerChainExplosion]
   );
 
   const maybeGrantDungeonLoot = useCallback((r: number, c: number) => {

@@ -1,10 +1,14 @@
 import { useState } from 'react';
-import { Check, Palette, Sparkles, X } from 'lucide-react';
-import type { QuimeAvatarConfig } from '../../../core/types/vault';
+import { Check, Coins, Lock, Palette, Sparkles, X } from 'lucide-react';
+import type { QuimeAvatarConfig, QuimeEconomyState } from '../../../core/types/vault';
+import { QUIME_AVATAR_COSMETICS, type QuimeCosmeticShopItem } from '../../../shared/utils/quimeEconomy';
 import { QuimeAvatarSvg } from './QuimeAvatarSvg';
 
 interface QuimeAvatarCustomizerModalProps {
   initialAvatar: QuimeAvatarConfig;
+  economy?: QuimeEconomyState;
+  onUpdateEconomy?: (updater: (eco: QuimeEconomyState) => QuimeEconomyState) => void;
+  onNotify?: (msg: string) => void;
   onSave: (avatar: QuimeAvatarConfig) => void;
   onClose: () => void;
 }
@@ -23,13 +27,42 @@ const HAIR_STYLES: Array<{ id: QuimeAvatarConfig['hairStyle']; label: string }> 
   { id: 'ponytail', label: 'Rabo' },
 ];
 
+const SHOE_COLORS = ['#1E293B', '#7C2D12', '#DC2626', '#2563EB', '#FACC15', '#F8FAFC'];
+
 export function QuimeAvatarCustomizerModal({
   initialAvatar,
+  economy,
+  onUpdateEconomy,
+  onNotify,
   onSave,
   onClose,
 }: QuimeAvatarCustomizerModalProps) {
   const [draft, setDraft] = useState<QuimeAvatarConfig>(initialAvatar);
   const [previewFacing, setPreviewFacing] = useState<'down' | 'left' | 'right' | 'up'>('down');
+
+  const isCosmeticUnlocked = (item: QuimeCosmeticShopItem) => {
+    if (item.freeByDefault || !economy) return true;
+    return economy.unlockedCosmetics.includes(item.id);
+  };
+
+  const handleSelectOrBuyCosmetic = (item: QuimeCosmeticShopItem) => {
+    if (isCosmeticUnlocked(item)) {
+      setDraft((prev) => ({ ...prev, [item.slot]: item.value }));
+      return;
+    }
+    if (!economy || !onUpdateEconomy) return;
+    if (economy.coins < item.priceQ) {
+      onNotify?.(`Q$ insuficientes! ${item.name} custa ${item.priceQ} Q$.`);
+      return;
+    }
+    onUpdateEconomy((eco) => ({
+      ...eco,
+      coins: eco.coins - item.priceQ,
+      unlockedCosmetics: Array.from(new Set([...eco.unlockedCosmetics, item.id])),
+    }));
+    setDraft((prev) => ({ ...prev, [item.slot]: item.value }));
+    onNotify?.(`Comprou e equipou: ${item.name}!`);
+  };
 
   const renderSwatchRow = (
     label: string,
@@ -67,6 +100,12 @@ export function QuimeAvatarCustomizerModal({
           <div className="flex items-center gap-2 text-sm font-semibold text-[var(--cg-ink)]">
             <Palette className="w-4 h-4 text-[#EC4899]" />
             <span>Estúdio Visual · Avatar de Quimê</span>
+            {economy && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-xs font-mono">
+                <Coins className="w-3 h-3" />
+                {economy.coins} Q$
+              </span>
+            )}
           </div>
           <button
             type="button"
@@ -175,6 +214,54 @@ export function QuimeAvatarCustomizerModal({
           {renderSwatchRow('Detalhe / Boné', ACCENT_COLORS, draft.accentColor, (c) =>
             setDraft((prev) => ({ ...prev, accentColor: c }))
           )}
+          {renderSwatchRow('Botas / Tênis', SHOE_COLORS, draft.shoeColor ?? '#1E293B', (c) =>
+            setDraft((prev) => ({ ...prev, shoeColor: c }))
+          )}
+
+          {/* Cosméticos Exclusivos do Estúdio Visual (compráveis com Q$) */}
+          {(
+            [
+              { slot: 'outfitStyle', title: 'Roupas & Casacos' },
+              { slot: 'hatStyle', title: 'Chapéus & Acessórios de Cabeça' },
+              { slot: 'glassesStyle', title: 'Óculos & Visores' },
+            ] as const
+          ).map((group) => (
+            <div key={group.slot} className="space-y-1.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                {group.title}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {QUIME_AVATAR_COSMETICS.filter((c) => c.slot === group.slot).map((item) => {
+                  const unlocked = isCosmeticUnlocked(item);
+                  const currentVal =
+                    draft[group.slot] ??
+                    (group.slot === 'outfitStyle' ? 'casual' : 'none');
+                  const active = currentVal === item.value;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      title={item.description}
+                      onClick={() => handleSelectOrBuyCosmetic(item)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-medium cursor-pointer transition ${
+                        active
+                          ? 'border-[#EC4899] bg-[#EC4899] text-white'
+                          : unlocked
+                            ? 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                            : 'border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
+                      }`}
+                    >
+                      {!unlocked && <Lock className="w-3 h-3 text-amber-400" />}
+                      <span>{item.name}</span>
+                      {!unlocked && (
+                        <span className="text-[10px] font-mono text-amber-300">{item.priceQ}Q$</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
 
         <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-[var(--cg-border)] bg-[var(--cg-surface-soft)]">

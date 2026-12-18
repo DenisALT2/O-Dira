@@ -97,6 +97,7 @@ interface ArkanyamonArenaProps {
   onImportOfficials: () => void;
   onQuickAutoDeck: (accountId: string) => void;
   onNotify: (msg: string) => void;
+  onMatchVictory?: () => void;
 }
 
 const EMPTY_FX: SideFx = { anim: '', floating: null, aura: '', supportImg: null, burst: null };
@@ -109,6 +110,7 @@ export function ArkanyamonArena({
   onImportOfficials,
   onQuickAutoDeck,
   onNotify,
+  onMatchVictory,
 }: ArkanyamonArenaProps) {
   const audioEnabled = data.audioEnabled !== false;
   const audioVolume = typeof data.audioVolume === 'number' ? data.audioVolume : 0.7;
@@ -734,6 +736,7 @@ export function ArkanyamonArena({
         playSound(ARK_SOUNDS.vitoria);
         showBanner(`${res.nomeGolpe} (-${res.dano}) — VITÓRIA!`);
         setVictoryModalOpen(true);
+        onMatchVictory?.();
       } else if (res.abate) {
         playSound(ARK_SOUNDS.morte);
         showBanner(`${res.nomeGolpe} (-${res.dano}) — ESPECIALISTA ABATIDO!`);

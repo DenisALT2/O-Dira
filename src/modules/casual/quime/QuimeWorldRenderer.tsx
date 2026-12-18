@@ -72,6 +72,9 @@ interface QuimeWorldRendererProps {
   highlightTarget?: { id: string; ts: number } | null;
   onClearHighlight?: () => void;
   disabledInput?: boolean;
+  isRunning?: boolean;
+  treasureDetectorActive?: boolean;
+  playerEmote?: { symbol: string; expiresAt: number } | null;
   onMoveDir: (dir: 'up' | 'down' | 'left' | 'right') => void;
   onInteract: () => void;
   onClickFollower?: () => void;
@@ -273,6 +276,9 @@ export function QuimeWorldRenderer({
   highlightTarget,
   onClearHighlight,
   disabledInput = false,
+  isRunning = false,
+  treasureDetectorActive = false,
+  playerEmote = null,
   onMoveDir,
   onInteract,
   onClickFollower,
@@ -393,6 +399,9 @@ export function QuimeWorldRenderer({
     collectedSet,
     defeatedSet,
     dayPhase,
+    isRunning,
+    treasureDetectorActive,
+    playerEmote,
     zoom,
     viewportSize,
   });
@@ -410,6 +419,9 @@ export function QuimeWorldRenderer({
     collectedSet,
     defeatedSet,
     dayPhase,
+    isRunning,
+    treasureDetectorActive,
+    playerEmote,
     zoom,
     viewportSize,
   };
@@ -517,7 +529,7 @@ export function QuimeWorldRenderer({
               ctx.fillStyle = '#FEF08A';
               ctx.font = 'bold 5px monospace';
               ctx.textAlign = 'center';
-              ctx.fillText('SAÍDA', (firstExit.x + 1) * QUIME_TILE_SIZE, firstExit.y * QUIME_TILE_SIZE - 2);
+              ctx.fillText('SAÍDA', (firstExit.x + 1) * QUIME_TILE_SIZE, firstExit.y * QUIME_TILE_SIZE + 14);
             }
 
             // Y-sorted actors (Player + Player Follower + Interior OCs + OC Followers)
@@ -543,11 +555,46 @@ export function QuimeWorldRenderer({
               });
             }
 
+            const isPlayerMoving = Math.abs(vp.x - st.playerX) > 0.03 || Math.abs(vp.y - st.playerY) > 0.03;
+            const walkFrame4 = (isPlayerMoving
+              ? Math.floor(now / (st.isRunning ? 75 : 115)) % 4
+              : 0) as 0 | 1 | 2 | 3;
+            const idleBreath = !isPlayerMoving && Math.floor(now / 650) % 2 === 1;
+
             drawables.push({
               sortY: vp.y,
               draw: () => {
-                const sprite = getCharacterSprite(st.avatar, st.facing, st.walkStep, true, blink);
-                ctx.drawImage(sprite, Math.round(vp.x * QUIME_TILE_SIZE), Math.round(vp.y * QUIME_TILE_SIZE - 8));
+                // Running dust puffs
+                if (st.isRunning && isPlayerMoving) {
+                  const dustPhase = (now % 260) / 260;
+                  ctx.fillStyle = `rgba(226, 232, 240, ${(1 - dustPhase) * 0.55})`;
+                  const dx = st.facing === 'left' ? 14 : st.facing === 'right' ? -4 : 5;
+                  ctx.fillRect(
+                    Math.round(vp.x * QUIME_TILE_SIZE + dx - dustPhase * 3),
+                    Math.round(vp.y * QUIME_TILE_SIZE + 12 - dustPhase * 3),
+                    3,
+                    2
+                  );
+                }
+                const sprite = getCharacterSprite(
+                  st.avatar,
+                  st.facing,
+                  walkFrame4,
+                  isPlayerMoving,
+                  blink,
+                  st.isRunning,
+                  idleBreath
+                );
+                ctx.drawImage(sprite, Math.round(vp.x * QUIME_TILE_SIZE - 4), Math.round(vp.y * QUIME_TILE_SIZE - 16));
+                if (st.playerEmote && now < st.playerEmote.expiresAt) {
+                  const hop = Math.sin(now / 150) * 1.5;
+                  ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+                  ctx.fillRect(Math.round(vp.x * 16 + 2), Math.round(vp.y * 16 - 26 + hop), 12, 10);
+                  ctx.fillStyle = '#FACC15';
+                  ctx.font = 'bold 7px monospace';
+                  ctx.textAlign = 'center';
+                  ctx.fillText(st.playerEmote.symbol, Math.round(vp.x * 16 + 8), Math.round(vp.y * 16 - 18 + hop));
+                }
               },
             });
 
@@ -563,8 +610,8 @@ export function QuimeWorldRenderer({
               drawables.push({
                 sortY: npc.y,
                 draw: () => {
-                  const sp = getCharacterSprite(npc.avatar, npc.facing, npc.walkStep, true, blink);
-                  ctx.drawImage(sp, Math.round(npc.x * QUIME_TILE_SIZE), Math.round(npc.y * QUIME_TILE_SIZE - 8));
+                  const sp = getCharacterSprite(npc.avatar, npc.facing, npc.walkStep, true, blink, false, idleBreath);
+                  ctx.drawImage(sp, Math.round(npc.x * QUIME_TILE_SIZE - 4), Math.round(npc.y * QUIME_TILE_SIZE - 16));
                 },
               });
             }
@@ -572,11 +619,32 @@ export function QuimeWorldRenderer({
             drawables.sort((a, b) => a.sortY - b.sortY);
             for (const d of drawables) d.draw();
 
+            // Diagonal window light beams + warm interior glow
+            if (st.dayPhase !== 'noite') {
+              ctx.save();
+              ctx.globalCompositeOperation = 'lighter';
+              for (let tx = 2; tx < interior.width - 2; tx += 5) {
+                const wx = tx * QUIME_TILE_SIZE + 4;
+                const grad = ctx.createLinearGradient(wx, 12, wx + 28, 76);
+                grad.addColorStop(0, st.dayPhase === 'tarde' ? 'rgba(251, 146, 60, 0.16)' : 'rgba(186, 230, 253, 0.16)');
+                grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.moveTo(wx, 12);
+                ctx.lineTo(wx + 10, 12);
+                ctx.lineTo(wx + 36, 76);
+                ctx.lineTo(wx + 18, 76);
+                ctx.closePath();
+                ctx.fill();
+              }
+              ctx.restore();
+            }
+
             // Speech bubbles in interior
             for (const npc of st.npcs) {
               if (!npc.bubbleText) continue;
               const bx = Math.round(npc.x * QUIME_TILE_SIZE + 8);
-              const by = Math.round(npc.y * QUIME_TILE_SIZE - 16);
+              const by = Math.round(npc.y * QUIME_TILE_SIZE - 22);
               const text = npc.bubbleText.slice(0, 44);
               ctx.font = 'bold 6px sans-serif';
               const tw = Math.min(130, ctx.measureText(text).width + 10);
@@ -605,11 +673,17 @@ export function QuimeWorldRenderer({
               }
             }
 
-            // Ground items (uncollected Poké Balls)
+            // Ground items (uncollected Poké Balls + Treasure Detector sparkles)
             for (const item of QUIME_GROUND_ITEMS) {
               if (st.collectedSet.has(item.id)) continue;
               if (item.x < minTx || item.x > maxTx || item.y < minTy || item.y > maxTy) continue;
               ctx.drawImage(atlas.props.pokeball, item.x * QUIME_TILE_SIZE, item.y * QUIME_TILE_SIZE);
+              if (st.treasureDetectorActive) {
+                const pulse = 0.4 + Math.abs(Math.sin(now / 260 + item.x)) * 0.6;
+                ctx.fillStyle = `rgba(250, 204, 21, ${pulse})`;
+                ctx.fillRect(item.x * 16 + 2, item.y * 16 - 2, 2, 2);
+                ctx.fillRect(item.x * 16 + 12, item.y * 16 + 1, 2, 2);
+              }
             }
 
             // Layer 2: Y-sorted entities (buildings lower, props, trees, trainers, world encounters, OCs, followers, player)
@@ -621,8 +695,15 @@ export function QuimeWorldRenderer({
               drawables.push({
                 sortY: b.y + b.h - 0.1,
                 draw: () => {
+                  // Projected ground shadow (shifts by dayPhase)
+                  const shadowDx = st.dayPhase === 'manha' ? -4 : st.dayPhase === 'tarde' ? 5 : 2;
+                  ctx.fillStyle = st.dayPhase === 'noite' ? 'rgba(6, 10, 28, 0.35)' : 'rgba(15, 23, 42, 0.24)';
+                  ctx.fillRect(b.x * 16 + shadowDx, (b.y + b.h) * 16 - 3, b.w * 16, 6);
                   ctx.drawImage(sprite.lower, b.x * QUIME_TILE_SIZE, b.y * QUIME_TILE_SIZE);
                   ctx.drawImage(sprite.upper, b.x * QUIME_TILE_SIZE, b.y * QUIME_TILE_SIZE);
+                  if (st.dayPhase === 'noite') {
+                    ctx.drawImage(sprite.nightGlow, b.x * QUIME_TILE_SIZE, b.y * QUIME_TILE_SIZE);
+                  }
                   // Building nameplate
                   ctx.fillStyle = 'rgba(15,23,42,0.85)';
                   const labelW = Math.min(b.w * 16 + 12, b.shortLabel.length * 4.6 + 8);
@@ -665,6 +746,12 @@ export function QuimeWorldRenderer({
                   drawables.push({
                     sortY: ty + 0.4,
                     draw: () => {
+                      // Projected tree shadow
+                      const sdx = st.dayPhase === 'manha' ? -3 : st.dayPhase === 'tarde' ? 4 : 1;
+                      ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+                      ctx.beginPath();
+                      ctx.ellipse(tx * 16 + 8 + sdx, ty * 16 + 13, 7, 3, 0, 0, Math.PI * 2);
+                      ctx.fill();
                       ctx.drawImage(tSet.trunk, tx * QUIME_TILE_SIZE, ty * QUIME_TILE_SIZE);
                       ctx.drawImage(
                         tSet.canopy,
@@ -709,10 +796,12 @@ export function QuimeWorldRenderer({
                     },
                     tr.facing,
                     0,
-                    true,
-                    false
+                    false,
+                    false,
+                    false,
+                    Math.floor(now / 700 + tr.x) % 2 === 1
                   );
-                  ctx.drawImage(sp, tr.x * QUIME_TILE_SIZE, tr.y * QUIME_TILE_SIZE - 8);
+                  ctx.drawImage(sp, tr.x * QUIME_TILE_SIZE - 4, tr.y * QUIME_TILE_SIZE - 16);
                   if (!defeated) {
                     const hop = Math.sin(now / 220) * 1.5;
                     ctx.fillStyle = '#EF4444';
@@ -739,11 +828,11 @@ export function QuimeWorldRenderer({
                   const sp = getCharacterSprite(
                     enc.avatar,
                     enc.facing,
-                    Math.floor(now / 420) % 2 === 0 ? 0 : 1,
+                    (Math.floor(now / 360) % 4) as 0 | 1 | 2 | 3,
                     true,
                     false
                   );
-                  ctx.drawImage(sp, enc.x * QUIME_TILE_SIZE, enc.y * QUIME_TILE_SIZE - 8);
+                  ctx.drawImage(sp, enc.x * QUIME_TILE_SIZE - 4, enc.y * QUIME_TILE_SIZE - 16);
 
                   const hop = Math.sin(now / 250 + enc.x) * 1.5;
                   ctx.fillStyle = 'rgba(15,23,42,0.9)';
@@ -778,11 +867,45 @@ export function QuimeWorldRenderer({
             }
 
             // Player
+            const isOverworldMoving = Math.abs(vp.x - st.playerX) > 0.03 || Math.abs(vp.y - st.playerY) > 0.03;
+            const owWalkFrame = (isOverworldMoving
+              ? Math.floor(now / (st.isRunning ? 75 : 115)) % 4
+              : 0) as 0 | 1 | 2 | 3;
+            const owIdleBreath = !isOverworldMoving && Math.floor(now / 650) % 2 === 1;
+
             drawables.push({
               sortY: vp.y,
               draw: () => {
-                const sprite = getCharacterSprite(st.avatar, st.facing, st.walkStep, true, blink);
-                ctx.drawImage(sprite, Math.round(vp.x * QUIME_TILE_SIZE), Math.round(vp.y * QUIME_TILE_SIZE - 8));
+                if (st.isRunning && isOverworldMoving) {
+                  const dustPhase = (now % 260) / 260;
+                  ctx.fillStyle = `rgba(241, 245, 249, ${(1 - dustPhase) * 0.6})`;
+                  const dx = st.facing === 'left' ? 14 : st.facing === 'right' ? -4 : 5;
+                  ctx.fillRect(
+                    Math.round(vp.x * QUIME_TILE_SIZE + dx - dustPhase * 3),
+                    Math.round(vp.y * QUIME_TILE_SIZE + 12 - dustPhase * 3),
+                    3,
+                    2
+                  );
+                }
+                const sprite = getCharacterSprite(
+                  st.avatar,
+                  st.facing,
+                  owWalkFrame,
+                  isOverworldMoving,
+                  blink,
+                  st.isRunning,
+                  owIdleBreath
+                );
+                ctx.drawImage(sprite, Math.round(vp.x * QUIME_TILE_SIZE - 4), Math.round(vp.y * QUIME_TILE_SIZE - 16));
+                if (st.playerEmote && now < st.playerEmote.expiresAt) {
+                  const hop = Math.sin(now / 150) * 1.5;
+                  ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+                  ctx.fillRect(Math.round(vp.x * 16 + 2), Math.round(vp.y * 16 - 26 + hop), 12, 10);
+                  ctx.fillStyle = '#FACC15';
+                  ctx.font = 'bold 7px monospace';
+                  ctx.textAlign = 'center';
+                  ctx.fillText(st.playerEmote.symbol, Math.round(vp.x * 16 + 8), Math.round(vp.y * 16 - 18 + hop));
+                }
               },
             });
 
@@ -799,14 +922,59 @@ export function QuimeWorldRenderer({
               drawables.push({
                 sortY: npc.y,
                 draw: () => {
-                  const sp = getCharacterSprite(npc.avatar, npc.facing, npc.walkStep, true, blink);
-                  ctx.drawImage(sp, Math.round(npc.x * QUIME_TILE_SIZE), Math.round(npc.y * QUIME_TILE_SIZE - 8));
+                  const sp = getCharacterSprite(npc.avatar, npc.facing, npc.walkStep, true, blink, false, owIdleBreath);
+                  ctx.drawImage(sp, Math.round(npc.x * QUIME_TILE_SIZE - 4), Math.round(npc.y * QUIME_TILE_SIZE - 16));
                 },
               });
             }
 
             drawables.sort((a, b) => a.sortY - b.sortY);
             for (const d of drawables) d.draw();
+
+            // Streetlamp warm halos (tarde/noite) & ambient particles (leaves/butterflies/fireflies)
+            if (st.dayPhase === 'tarde' || st.dayPhase === 'noite') {
+              ctx.save();
+              ctx.globalCompositeOperation = 'lighter';
+              for (const prop of QUIME_PROPS) {
+                if (prop.kind !== 'lamp' && prop.kind !== 'autumn_lantern') continue;
+                if (prop.x < minTx - 3 || prop.x > maxTx + 3 || prop.y < minTy - 3 || prop.y > maxTy + 3) continue;
+                const lx = prop.x * QUIME_TILE_SIZE + 8;
+                const ly = prop.y * QUIME_TILE_SIZE + 2;
+                const radius = st.dayPhase === 'noite' ? 32 : 20;
+                const grad = ctx.createRadialGradient(lx, ly, 2, lx, ly, radius);
+                grad.addColorStop(0, st.dayPhase === 'noite' ? 'rgba(253, 224, 71, 0.42)' : 'rgba(251, 191, 36, 0.22)');
+                grad.addColorStop(1, 'rgba(253, 224, 71, 0)');
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.arc(lx, ly, radius, 0, Math.PI * 2);
+                ctx.fill();
+              }
+              ctx.restore();
+            }
+
+            // Ambient particles in world space
+            for (let pIdx = 0; pIdx < 16; pIdx++) {
+              const seedX = ((pIdx * 173) % QUIME_MAP_WIDTH) * 16;
+              const seedY = ((pIdx * 97) % QUIME_MAP_HEIGHT) * 16;
+              const pxPos = seedX + Math.sin(now / 1200 + pIdx * 1.7) * 18 + (st.dayPhase !== 'noite' ? ((now / 60 + pIdx * 23) % 48) : 0);
+              const pyPos = seedY + Math.cos(now / 1400 + pIdx * 2.3) * 12;
+              if (pxPos < camLeft - 16 || pxPos > camLeft + visibleW + 16 || pyPos < camTop - 16 || pyPos > camTop + visibleH + 16) continue;
+              if (st.dayPhase === 'noite') {
+                // Glowing fireflies
+                const alpha = 0.35 + Math.abs(Math.sin(now / 380 + pIdx)) * 0.65;
+                ctx.fillStyle = `rgba(190, 242, 100, ${alpha})`;
+                ctx.fillRect(Math.round(pxPos), Math.round(pyPos), 2, 2);
+              } else if (pIdx % 3 === 0) {
+                // Butterflies
+                const wing = Math.floor(now / 140 + pIdx) % 2;
+                ctx.fillStyle = pIdx % 2 === 0 ? '#F472B6' : '#FACC15';
+                ctx.fillRect(Math.round(pxPos), Math.round(pyPos), 2 + wing, 2);
+              } else {
+                // Drifting leaves
+                ctx.fillStyle = pIdx % 4 === 1 ? '#FB923C' : '#86EFAC';
+                ctx.fillRect(Math.round(pxPos), Math.round(pyPos), 2, 1);
+              }
+            }
 
             // Speech bubbles
             for (const npc of st.npcs) {

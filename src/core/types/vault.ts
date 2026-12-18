@@ -1306,6 +1306,10 @@ export interface QuimeAvatarConfig {
   shirtColor: string;
   pantsColor: string;
   accentColor: string;
+  outfitStyle?: 'casual' | 'jacket' | 'coat' | 'hoodie' | 'vest';
+  hatStyle?: 'none' | 'cap' | 'beanie' | 'headband' | 'crown' | 'cat_ears';
+  glassesStyle?: 'none' | 'round' | 'shades' | 'visor';
+  shoeColor?: string;
 }
 
 export interface QuimeNpcMemorySave {
@@ -1395,6 +1399,45 @@ export interface QuimePocketSave {
   };
 }
 
+export interface QuimeEconomyResources {
+  fireCrystals: number;
+  waterCrystals: number;
+  soulFragments: number;
+  fossils: number;
+  pizzaSnacks: number;
+  mysteryKeys: number;
+  tacticalRelics: number;
+  trophies: number;
+}
+
+export interface QuimeEconomyUpgrades {
+  turboSneakers: boolean;
+  treasureDetector: boolean;
+  repelSteps: number;
+  musicalPopularity: number;
+}
+
+export interface QuimeEconomyBuffs {
+  /** Timestamp ms: +25% XP em batalhas Pokémon e -15% consumo de energia no PHP Extreme */
+  menteAfiadaUntil: number;
+  /** Timestamp ms: reduz velocidade/stress dos animatrônicos na UCN */
+  nervosDeAcoUntil: number;
+  /** Timestamp ms: +15% HP/defesa em batalhas */
+  soulGuardUntil: number;
+}
+
+export interface QuimeEconomyState {
+  coins: number;
+  arcadeTokens: number;
+  resources: QuimeEconomyResources;
+  upgrades: QuimeEconomyUpgrades;
+  buffs: QuimeEconomyBuffs;
+  unlockedCosmetics: string[];
+  unlockedArcadeItems: string[];
+  unlockedTracks: string[];
+  extraItems: Record<string, number>;
+}
+
 export interface QuimeSaveData {
   avatar: QuimeAvatarConfig;
   playerX: number;
@@ -1402,6 +1445,7 @@ export interface QuimeSaveData {
   facing: 'up' | 'down' | 'left' | 'right';
   pocket: QuimePocketSave;
   npcMemories: Record<string, QuimeNpcMemorySave>;
+  economy?: QuimeEconomyState;
 }
 
 // --- WordCraft document comments ---

@@ -1,14 +1,22 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeftRight, BookOpen, Coins, HardDrive, Heart, ShoppingBag, Sparkles, X } from 'lucide-react';
+import { ArrowLeftRight, BookOpen, Coins, Compass, Flame, HardDrive, Heart, Pizza, ShoppingBag, Sparkles, X, Zap } from 'lucide-react';
 import { KANTO_151, TYPE_COLORS } from '../../../core/data/kanto151';
-import type { QuimePocketSave } from '../../../core/types/vault';
-import { SHOP_ITEMS, usePocketItemOnMonster, type PocketBagItemId } from '../../../shared/utils/pokeredEngine';
+import type { QuimeEconomyState, QuimePocketSave } from '../../../core/types/vault';
+import { createPocketMonster, usePocketItemOnMonster, type PocketBagItemId } from '../../../shared/utils/pokeredEngine';
+import {
+  applyPizzaSnackToMonster,
+  FOSSIL_EXCHANGE_SPECIES,
+  QUIME_MART_EXTENDED_ITEMS,
+  type QuimeMartExtendedItem,
+} from '../../../shared/utils/quimeEconomy';
 import { KantoSpriteRenderer } from '../modes/games/KantoSpriteRenderer';
 
 interface QuimePokeMenuModalProps {
   initialTab?: 'party' | 'box' | 'pokedex' | 'shop';
   pocket: QuimePocketSave;
+  economy?: QuimeEconomyState;
   onUpdatePocket: (next: QuimePocketSave) => void;
+  onUpdateEconomy?: (updater: (eco: QuimeEconomyState) => QuimeEconomyState) => void;
   onNotify: (msg: string) => void;
   onClose: () => void;
 }
@@ -18,11 +26,14 @@ const SPECIES_MAP = new Map(KANTO_151.map((s) => [s.id, s]));
 export function QuimePokeMenuModal({
   initialTab = 'party',
   pocket,
+  economy,
   onUpdatePocket,
+  onUpdateEconomy,
   onNotify,
   onClose,
 }: QuimePokeMenuModalProps) {
   const [tab, setTab] = useState<'party' | 'box' | 'pokedex' | 'shop'>(initialTab);
+  const [shopCategory, setShopCategory] = useState<QuimeMartExtendedItem['category'] | 'exchange'>('pokeballs');
   const [dexFilter, setDexFilter] = useState<'all' | 'caught'>('all');
 
   const seenSet = useMemo(() => new Set(pocket.seenIds), [pocket.seenIds]);
@@ -83,20 +94,131 @@ export function QuimePokeMenuModal({
     onNotify(res.message);
   };
 
-  const handleBuyItem = (itemId: PocketBagItemId, price: number, label: string) => {
-    if (pocket.inventory.coins < price) {
-      onNotify('Moedas insuficientes!');
+  const handleUsePizzaSnack = (partyIdx: number) => {
+    if (!economy || economy.resources.pizzaSnacks <= 0 || !onUpdateEconomy) return;
+    const mon = pocket.party[partyIdx];
+    if (!mon) return;
+    const res = applyPizzaSnackToMonster(mon);
+    if (!res.applied) {
+      onNotify(res.message);
       return;
     }
+    const nextParty = [...pocket.party];
+    nextParty[partyIdx] = res.monster;
+    onUpdatePocket({ ...pocket, party: nextParty });
+    onUpdateEconomy((eco) => ({
+      ...eco,
+      resources: { ...eco.resources, pizzaSnacks: Math.max(0, eco.resources.pizzaSnacks - 1) },
+    }));
+    onNotify(res.message);
+  };
+
+  const handleUseExtraBoost = (partyIdx: number, extraKey: string, label: string) => {
+    if (!economy || !onUpdateEconomy || (economy.extraItems[extraKey] ?? 0) <= 0) return;
+    const mon = pocket.party[partyIdx];
+    if (!mon) return;
+    const nextParty = [...pocket.party];
+    if (extraKey.startsWith('stone_')) {
+      nextParty[partyIdx] = {
+        ...mon,
+        level: Math.min(100, mon.level + 2),
+        maxHp: mon.maxHp + 8,
+        hp: mon.hp + 8,
+        atk: mon.atk + 3,
+        def: mon.def + 3,
+        spd: mon.spd + 2,
+      };
+    } else if (extraKey === 'tm_flamethrower') {
+      nextParty[partyIdx] = { ...mon, atk: mon.atk + 3 };
+    } else if (extraKey === 'tm_surf') {
+      nextParty[partyIdx] = { ...mon, spd: mon.spd + 3 };
+    } else if (extraKey === 'tm_psychic') {
+      nextParty[partyIdx] = { ...mon, def: mon.def + 3, maxHp: mon.maxHp + 6, hp: mon.hp + 6 };
+    } else if (extraKey === 'tm_thunderbolt') {
+      nextParty[partyIdx] = { ...mon, atk: mon.atk + 4, spd: mon.spd + 4 };
+    }
+    onUpdatePocket({ ...pocket, party: nextParty });
+    onUpdateEconomy((eco) => ({
+      ...eco,
+      extraItems: {
+        ...eco.extraItems,
+        [extraKey]: Math.max(0, (eco.extraItems[extraKey] ?? 0) - 1),
+      },
+    }));
+    onNotify(`${mon.nickname} recebeu ${label}!`);
+  };
+
+  const handleBuyExtendedItem = (item: QuimeMartExtendedItem) => {
+    const coins = pocket.inventory.coins;
+    if (coins < item.priceQ) {
+      onNotify(`Q$ insuficientes! Precisa de ${item.priceQ} Q$.`);
+      return;
+    }
+    if (item.upgradeKey === 'turboSneakers' && economy?.upgrades.turboSneakers) {
+      onNotify('Você já possui o Tênis Turbo!');
+      return;
+    }
+    if (item.upgradeKey === 'treasureDetector' && economy?.upgrades.treasureDetector) {
+      onNotify('Você já possui o Detector de Tesouros!');
+      return;
+    }
+
+    if (item.pocketKey) {
+      onUpdatePocket({
+        ...pocket,
+        inventory: {
+          ...pocket.inventory,
+          coins: coins - item.priceQ,
+          [item.pocketKey]: pocket.inventory[item.pocketKey] + 1,
+        },
+      });
+    } else if (onUpdateEconomy) {
+      onUpdateEconomy((eco) => {
+        if (item.upgradeKey === 'turboSneakers') {
+          return { ...eco, coins: coins - item.priceQ, upgrades: { ...eco.upgrades, turboSneakers: true } };
+        }
+        if (item.upgradeKey === 'treasureDetector') {
+          return { ...eco, coins: coins - item.priceQ, upgrades: { ...eco.upgrades, treasureDetector: true } };
+        }
+        if (item.upgradeKey === 'repelSteps') {
+          return { ...eco, coins: coins - item.priceQ, upgrades: { ...eco.upgrades, repelSteps: eco.upgrades.repelSteps + 40 } };
+        }
+        if (item.extraKey) {
+          return {
+            ...eco,
+            coins: coins - item.priceQ,
+            extraItems: {
+              ...eco.extraItems,
+              [item.extraKey]: (eco.extraItems[item.extraKey] ?? 0) + 1,
+            },
+          };
+        }
+        return { ...eco, coins: coins - item.priceQ };
+      });
+    }
+    onNotify(`Comprou 1x ${item.name}!`);
+  };
+
+  const handleExchangeFossil = (speciesId: (typeof FOSSIL_EXCHANGE_SPECIES)[number]) => {
+    if (!economy || !onUpdateEconomy || economy.resources.fossils <= 0) {
+      onNotify('Você precisa de 1 Fóssil (dropado em Jurassir: Projeto Verão)!');
+      return;
+    }
+    const sp = SPECIES_MAP.get(speciesId) ?? KANTO_151[0];
+    const mon = createPocketMonster(sp.id, 18);
+    const inParty = pocket.party.length < 6;
     onUpdatePocket({
       ...pocket,
-      inventory: {
-        ...pocket.inventory,
-        coins: pocket.inventory.coins - price,
-        [itemId]: pocket.inventory[itemId] + 1,
-      },
+      party: inParty ? [...pocket.party, mon] : pocket.party,
+      storage: inParty ? pocket.storage : [...pocket.storage, mon],
+      seenIds: Array.from(new Set([...pocket.seenIds, sp.id])),
+      caughtIds: Array.from(new Set([...pocket.caughtIds, sp.id])),
     });
-    onNotify(`Comprou 1x ${label}!`);
+    onUpdateEconomy((eco) => ({
+      ...eco,
+      resources: { ...eco.resources, fossils: Math.max(0, eco.resources.fossils - 1) },
+    }));
+    onNotify(`Fóssil restaurado! ${sp.name} entrou para ${inParty ? 'sua equipe' : 'a Box'}!`);
   };
 
   return (
@@ -228,6 +350,37 @@ export function QuimePokeMenuModal({
                               Reviver ({pocket.inventory.revive})
                             </button>
                           )}
+                          {economy && economy.resources.pizzaSnacks > 0 && mon.hp > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => handleUsePizzaSnack(idx)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-orange-600/30 border border-orange-500/40 text-[10px] text-orange-200 cursor-pointer"
+                            >
+                              <Pizza className="w-2.5 h-2.5" />
+                              <span>Pizza ({economy.resources.pizzaSnacks})</span>
+                            </button>
+                          )}
+                          {economy &&
+                            (['stone_fire', 'stone_water', 'stone_thunder', 'stone_leaf', 'tm_flamethrower', 'tm_surf', 'tm_psychic', 'tm_thunderbolt'] as const).map(
+                              (extraKey) => {
+                                const qty = economy.extraItems[extraKey] ?? 0;
+                                if (qty <= 0) return null;
+                                const shortLabel = extraKey.startsWith('stone_')
+                                  ? `Pedra (${qty})`
+                                  : `TM (${qty})`;
+                                return (
+                                  <button
+                                    key={extraKey}
+                                    type="button"
+                                    onClick={() => handleUseExtraBoost(idx, extraKey, shortLabel)}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-violet-600/30 border border-violet-500/40 text-[10px] text-violet-200 cursor-pointer"
+                                  >
+                                    <Zap className="w-2.5 h-2.5" />
+                                    <span>{shortLabel}</span>
+                                  </button>
+                                );
+                              }
+                            )}
                           <button
                             type="button"
                             onClick={() => handleMoveToBox(idx)}
@@ -346,30 +499,162 @@ export function QuimePokeMenuModal({
           )}
 
           {tab === 'shop' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {SHOP_ITEMS.map((item) => (
-                <div
-                  key={item.id}
-                  className="p-3 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-[var(--cg-ink)]">
-                      {item.name}{' '}
-                      <span className="text-[10px] font-mono text-[var(--cg-ink-muted)]">
-                        (Possui: {pocket.inventory[item.id]})
+            <div className="space-y-3">
+              {/* Sub-abas da Loja */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'pokeballs', label: 'Poké Bolas' },
+                    { id: 'medicine', label: 'Poções & Revives' },
+                    { id: 'stones', label: 'Pedras Evolutivas' },
+                    { id: 'tms', label: 'TMs' },
+                    { id: 'map', label: 'Itens de Mapa' },
+                    { id: 'exchange', label: 'Fósseis & Cristais' },
+                  ] as const
+                ).map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setShopCategory(cat.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition ${
+                      shopCategory === cat.id
+                        ? 'bg-[#EC4899] text-white'
+                        : 'bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-[var(--cg-border)]'
+                    }`}
+                  >
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
+
+              {shopCategory === 'exchange' ? (
+                <div className="space-y-3">
+                  <div className="p-3 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] space-y-2">
+                    <div className="flex items-center justify-between text-xs font-bold text-[var(--cg-ink)]">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Compass className="w-3.5 h-3.5 text-amber-400" />
+                        Restaurar Fósseis (Jurassir: Projeto Verão)
+                      </span>
+                      <span className="font-mono text-amber-300">
+                        Fósseis: {economy?.resources.fossils ?? 0}
                       </span>
                     </div>
-                    <div className="text-[11px] text-[var(--cg-ink-muted)]">{item.description}</div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {FOSSIL_EXCHANGE_SPECIES.map((spId) => {
+                        const sp = SPECIES_MAP.get(spId);
+                        if (!sp) return null;
+                        return (
+                          <button
+                            key={spId}
+                            type="button"
+                            onClick={() => handleExchangeFossil(spId)}
+                            className="p-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-amber-400/60 flex flex-col items-center gap-1 cursor-pointer"
+                          >
+                            <KantoSpriteRenderer species={sp} size={42} />
+                            <span className="text-[11px] font-bold text-[var(--cg-ink)]">{sp.name}</span>
+                            <span className="text-[10px] text-amber-300 font-semibold">1 Fóssil</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleBuyItem(item.id, item.price, item.name)}
-                    className="px-3 py-1.5 rounded-xl bg-[#EC4899] text-white text-xs font-bold hover:brightness-110 shrink-0 cursor-pointer"
-                  >
-                    {item.price} 🪙
-                  </button>
+
+                  <div className="p-3 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-bold text-[var(--cg-ink)] flex items-center gap-1.5">
+                        <Flame className="w-3.5 h-3.5 text-orange-400" />
+                        Cristais Elementais (SharkLava e BoyGirl)
+                      </div>
+                      <div className="text-[11px] text-[var(--cg-ink-muted)]">
+                        Fogo: {economy?.resources.fireCrystals ?? 0} · Água: {economy?.resources.waterCrystals ?? 0} · Fragmentos de Alma: {economy?.resources.soulFragments ?? 0}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!economy || !onUpdateEconomy || !pocket.party[0]) return;
+                        if (economy.resources.fireCrystals < 1 && economy.resources.waterCrystals < 1) {
+                          onNotify('Jogue SharkLava e BoyGirl para obter Cristais Elementais!');
+                          return;
+                        }
+                        const useFire = economy.resources.fireCrystals > 0;
+                        const nextParty = [...pocket.party];
+                        nextParty[0] = {
+                          ...nextParty[0],
+                          atk: nextParty[0].atk + (useFire ? 4 : 1),
+                          def: nextParty[0].def + (useFire ? 1 : 4),
+                          maxHp: nextParty[0].maxHp + 6,
+                          hp: nextParty[0].hp + 6,
+                        };
+                        onUpdatePocket({ ...pocket, party: nextParty });
+                        onUpdateEconomy((eco) => ({
+                          ...eco,
+                          resources: {
+                            ...eco.resources,
+                            fireCrystals: useFire ? eco.resources.fireCrystals - 1 : eco.resources.fireCrystals,
+                            waterCrystals: !useFire ? eco.resources.waterCrystals - 1 : eco.resources.waterCrystals,
+                          },
+                        }));
+                        onNotify(`${nextParty[0].nickname} absorveu 1 Cristal ${useFire ? 'de Fogo' : 'de Água'}!`);
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-200 text-xs font-bold hover:bg-amber-500/30 cursor-pointer shrink-0"
+                    >
+                      Fundir no Líder
+                    </button>
+                  </div>
                 </div>
-              ))}
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {QUIME_MART_EXTENDED_ITEMS.filter((it) => it.category === shopCategory).map((item) => {
+                    const ownedCount = item.pocketKey
+                      ? pocket.inventory[item.pocketKey]
+                      : item.extraKey
+                        ? economy?.extraItems[item.extraKey] ?? 0
+                        : item.upgradeKey === 'turboSneakers'
+                          ? economy?.upgrades.turboSneakers
+                            ? 1
+                            : 0
+                          : item.upgradeKey === 'treasureDetector'
+                            ? economy?.upgrades.treasureDetector
+                              ? 1
+                              : 0
+                            : economy?.upgrades.repelSteps ?? 0;
+
+                    const isMaxed =
+                      (item.upgradeKey === 'turboSneakers' && Boolean(economy?.upgrades.turboSneakers)) ||
+                      (item.upgradeKey === 'treasureDetector' && Boolean(economy?.upgrades.treasureDetector));
+
+                    return (
+                      <div
+                        key={item.id}
+                        className="p-3 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[var(--cg-ink)]">
+                            {item.name}{' '}
+                            <span className="text-[10px] font-mono text-[var(--cg-ink-muted)]">
+                              ({item.upgradeKey === 'repelSteps' ? `Passos: ${ownedCount}` : `Possui: ${ownedCount}`})
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-[var(--cg-ink-muted)]">{item.description}</div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isMaxed}
+                          onClick={() => handleBuyExtendedItem(item)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 ${
+                            isMaxed
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 cursor-default'
+                              : 'bg-[#EC4899] text-white hover:brightness-110 cursor-pointer'
+                          }`}
+                        >
+                          {isMaxed ? 'Adquirido' : `${item.priceQ} Q$`}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>

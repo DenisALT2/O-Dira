@@ -1,22 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Backpack,
+  Coins,
   Compass,
   Globe,
   LogOut,
   MessageSquare,
   Send,
+  Shield,
   Sparkles,
   Sun,
   Swords,
+  Ticket,
   UserPlus,
   Users,
   X,
+  Zap,
 } from 'lucide-react';
 import type {
   CasualGameId,
   CasualWorkspaceData,
   QuimeAvatarConfig,
+  QuimeEconomyState,
   QuimePocketMonsterSave,
   QuimePocketSave,
   QuimeSaveData,
@@ -65,6 +70,13 @@ import { QuimePokeMenuModal } from './QuimePokeMenuModal';
 import { QuimePokeBattleModal, type ActiveBattleEncounter } from './QuimePokeBattleModal';
 import { QuimeWorldRenderer, type QuimeDayPhase } from './QuimeWorldRenderer';
 import { QuimePhpExtremeFreeRoam } from './QuimePhpExtremeFreeRoam';
+import { QuimeArcadeShopModal } from './QuimeArcadeShopModal';
+import { QuimePizzeriaShopModal } from './QuimePizzeriaShopModal';
+import {
+  applyQuimeEconomyUpdate,
+  ensureQuimeEconomy,
+  getActiveQuimeBuffs,
+} from '../../../shared/utils/quimeEconomy';
 import { PokeballIconSvg } from '../modes/games/KantoSpriteRenderer';
 import { casualSfx } from '../../../shared/utils/casualAudio';
 
@@ -146,10 +158,40 @@ export function QuimeWorldView({
   const [dayPhase, setDayPhase] = useState<QuimeDayPhase>('manha');
 
   const [showAvatarModal, setShowAvatarModal] = useState(false);
+  const [showArcadeShop, setShowArcadeShop] = useState(false);
+  const [showPizzeriaShop, setShowPizzeriaShop] = useState(false);
   const [pokeMenuTab, setPokeMenuTab] = useState<'party' | 'box' | 'pokedex' | 'shop' | null>(null);
   const [activeBattle, setActiveBattle] = useState<ActiveBattleEncounter | null>(null);
   const [pendingWildEncounter, setPendingWildEncounter] = useState<ActiveBattleEncounter | null>(null);
   const [showStarterModal, setShowStarterModal] = useState(false);
+  const [isShiftHeld, setIsShiftHeld] = useState(false);
+  const [playerEmote, setPlayerEmote] = useState<{ symbol: string; expiresAt: number } | null>(null);
+
+  const economy = useMemo(() => ensureQuimeEconomy(data), [data]);
+  const activeBuffs = useMemo(() => getActiveQuimeBuffs(economy), [economy]);
+
+  const handleUpdateEconomy = useCallback(
+    (updater: (eco: QuimeEconomyState) => QuimeEconomyState) => {
+      const nextCasual = applyQuimeEconomyUpdate(data, (eco) => updater(eco));
+      onUpdateCasual(nextCasual);
+    },
+    [data, onUpdateCasual]
+  );
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Shift') setIsShiftHeld(true);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'Shift') setIsShiftHeld(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, []);
 
   // OC NPCs built 100% from Fichas de Personagem (ZERO old generic NPCs!)
   const [npcs, setNpcs] = useState<QuimeNpcRuntime[]>(() =>
@@ -206,9 +248,13 @@ export function QuimeWorldView({
 
   const persistQuime = useCallback(
     (patch: Partial<QuimeSaveData>) => {
+      const syncedEconomy = patch.pocket
+        ? { ...economy, coins: patch.pocket.inventory.coins }
+        : economy;
       const nextQuime: QuimeSaveData = {
         ...savedQuime,
         ...patch,
+        economy: patch.economy ?? syncedEconomy,
       };
       onUpdateCasual({
         quime: nextQuime,
@@ -221,7 +267,7 @@ export function QuimeWorldView({
         },
       });
     },
-    [data.highScores, onUpdateCasual, savedQuime]
+    [data.highScores, economy, onUpdateCasual, savedQuime]
   );
 
   // Fast smooth transition helper between overworld & interior
@@ -265,6 +311,8 @@ export function QuimeWorldView({
   // NPC simulation tick
   const modalsOpen =
     showAvatarModal ||
+    showArcadeShop ||
+    showPizzeriaShop ||
     pokeMenuTab !== null ||
     activeBattle !== null ||
     showStarterModal ||
@@ -573,6 +621,7 @@ export function QuimeWorldView({
         } else if (act.type === 'heal_party') {
           const healed = healAllPartyAtCenter(savedQuime.pocket.party);
           persistQuime({ pocket: { ...savedQuime.pocket, party: healed } });
+          setPlayerEmote({ symbol: '♥', expiresAt: Date.now() + 2000 });
           onNotify('Equipe 100% restaurada no Centro Poké!');
           casualSfx.victory();
         } else if (act.type === 'open_avatar') {
@@ -581,6 +630,10 @@ export function QuimeWorldView({
           setPokeMenuTab('shop');
         } else if (act.type === 'open_box') {
           setPokeMenuTab('box');
+        } else if (act.type === 'open_arcade_shop') {
+          setShowArcadeShop(true);
+        } else if (act.type === 'open_pizzeria_shop') {
+          setShowPizzeriaShop(true);
         }
         break;
       }
@@ -736,6 +789,46 @@ export function QuimeWorldView({
 
           <button
             type="button"
+            onClick={() => setPokeMenuTab('shop')}
+            title="Quimê Coins (Q$) — Clique para abrir a Loja"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-xs font-mono font-bold text-amber-300 cursor-pointer"
+          >
+            <Coins className="w-3.5 h-3.5" />
+            <span>{economy.coins} Q$</span>
+          </button>
+
+          <div
+            title="Fichas Arcade (ganhas em Lúcia, A Cobra e trocáveis no Fliperama)"
+            className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-xs font-mono font-bold text-emerald-300"
+          >
+            <Ticket className="w-3.5 h-3.5" />
+            <span>{economy.arcadeTokens}</span>
+          </div>
+
+          {activeBuffs.map((b) => (
+            <div
+              key={b.id}
+              title={`${b.label}: ${b.tooltip} (${Math.ceil(b.remainingSec / 60)}m)`}
+              className="inline-flex items-center gap-1 px-1.5 py-1 rounded-lg border text-[10px] font-bold"
+              style={{
+                borderColor: `${b.color}66`,
+                backgroundColor: `${b.color}22`,
+                color: b.color,
+              }}
+            >
+              {b.id === 'mente_afiada' ? (
+                <Zap className="w-3 h-3" />
+              ) : b.id === 'nervos_de_aco' ? (
+                <Shield className="w-3 h-3" />
+              ) : (
+                <Sparkles className="w-3 h-3" />
+              )}
+              <span className="hidden md:inline">{b.label}</span>
+            </div>
+          ))}
+
+          <button
+            type="button"
             onClick={() => setPokeMenuTab('party')}
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-semibold text-slate-100"
             title="Equipe, PC Box, Pokédex e Loja"
@@ -781,6 +874,9 @@ export function QuimeWorldView({
           highlightTarget={highlightTarget}
           onClearHighlight={onClearHighlight}
           disabledInput={modalsOpen || Boolean(activeNpcId)}
+          isRunning={isShiftHeld}
+          treasureDetectorActive={economy.upgrades.treasureDetector}
+          playerEmote={playerEmote}
           onMoveDir={handleMoveDir}
           onInteract={handleInteract}
           onClickFollower={handleInteractFollower}
@@ -964,12 +1060,36 @@ export function QuimeWorldView({
       {showAvatarModal && (
         <QuimeAvatarCustomizerModal
           initialAvatar={savedQuime.avatar}
+          economy={economy}
+          onUpdateEconomy={handleUpdateEconomy}
+          onNotify={onNotify}
           onSave={(nextAvatar: QuimeAvatarConfig) => {
             persistQuime({ avatar: nextAvatar });
             setShowAvatarModal(false);
+            setPlayerEmote({ symbol: '✨', expiresAt: Date.now() + 2000 });
             onNotify('Visual do seu personagem atualizado!');
           }}
           onClose={() => setShowAvatarModal(false)}
+        />
+      )}
+
+      {/* Arcade Prize Shop Modal */}
+      {showArcadeShop && (
+        <QuimeArcadeShopModal
+          economy={economy}
+          onUpdateEconomy={handleUpdateEconomy}
+          onNotify={onNotify}
+          onClose={() => setShowArcadeShop(false)}
+        />
+      )}
+
+      {/* Pizzeria Cantina Shop Modal */}
+      {showPizzeriaShop && (
+        <QuimePizzeriaShopModal
+          economy={economy}
+          onUpdateEconomy={handleUpdateEconomy}
+          onNotify={onNotify}
+          onClose={() => setShowPizzeriaShop(false)}
         />
       )}
 
@@ -978,7 +1098,9 @@ export function QuimeWorldView({
         <QuimePokeMenuModal
           initialTab={pokeMenuTab}
           pocket={savedQuime.pocket}
+          economy={economy}
           onUpdatePocket={(nextPocket) => persistQuime({ pocket: nextPocket })}
+          onUpdateEconomy={handleUpdateEconomy}
           onNotify={onNotify}
           onClose={() => setPokeMenuTab(null)}
         />

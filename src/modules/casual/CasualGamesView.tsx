@@ -28,6 +28,7 @@ import type {
   VaultNote,
 } from '../../core/types/vault';
 import { resolveUnlockedDinoSkins } from '../../shared/utils/casualGamesLogic';
+import { applyQuimeEconomyUpdate, BUFF_DURATION_MS } from '../../shared/utils/quimeEconomy';
 import { AccessibleTooltip } from '../../shared/ui';
 import { ModuleErrorBoundary } from '../../shared/components/ModuleErrorBoundary';
 
@@ -395,6 +396,19 @@ export function CasualGamesView({
                 onNotify={onNotify}
                 onRequestGoogleSignIn={onRequestGoogleSignIn}
                 onMajorChange={onMajorChange}
+                onMatchVictory={() => {
+                  onUpdateCasual((prev) =>
+                    applyQuimeEconomyUpdate(prev, (eco) => ({
+                      ...eco,
+                      coins: eco.coins + 140,
+                      resources: {
+                        ...eco.resources,
+                        tacticalRelics: eco.resources.tacticalRelics + 1,
+                      },
+                    }))
+                  );
+                  onNotify('Vitória em Arkanyamon! +140 Q$ e +1 Relíquia Tática!');
+                }}
               />
             )}
             {activeGame === 'fogo_agua' && (
@@ -403,17 +417,30 @@ export function CasualGamesView({
                 playerAvatar={playerAvatar}
                 guestOptions={fireWaterGuestOptions}
                 onRecordLevelCleared={(cleared) => {
-                  onUpdateCasual((prev) => ({
-                    ...prev,
-                    highScores: {
-                      ...prev.highScores,
-                      fireWaterLevelsCleared: Math.max(
-                        prev.highScores.fireWaterLevelsCleared || 0,
-                        cleared
-                      ),
-                    },
-                  }));
-                  onNotify(`Fase ${cleared} de SharkLava e BoyGirl concluída!`);
+                  onUpdateCasual((prev) =>
+                    applyQuimeEconomyUpdate(
+                      {
+                        ...prev,
+                        highScores: {
+                          ...prev.highScores,
+                          fireWaterLevelsCleared: Math.max(
+                            prev.highScores.fireWaterLevelsCleared || 0,
+                            cleared
+                          ),
+                        },
+                      },
+                      (eco) => ({
+                        ...eco,
+                        coins: eco.coins + 120,
+                        resources: {
+                          ...eco.resources,
+                          fireCrystals: eco.resources.fireCrystals + 1,
+                          waterCrystals: eco.resources.waterCrystals + 1,
+                        },
+                      })
+                    )
+                  );
+                  onNotify(`Fase ${cleared} concluída! +120 Q$, +1 Cristal de Fogo e +1 Cristal de Água!`);
                 }}
                 onExit={() => setShowHub(true)}
               />
@@ -425,17 +452,33 @@ export function CasualGamesView({
                 inWorld
                 onExit={() => setShowHub(true)}
                 onShiftCleared={(shiftNum) => {
-                  onUpdateCasual((prev) => ({
-                    ...prev,
-                    highScores: {
-                      ...prev.highScores,
-                      neighborShiftsCleared: Math.max(
-                        prev.highScores.neighborShiftsCleared || 0,
-                        shiftNum
-                      ),
-                    },
-                  }));
-                  onNotify(`Turno ${shiftNum} de Três Batidinhas Na Porta concluído!`);
+                  onUpdateCasual((prev) =>
+                    applyQuimeEconomyUpdate(
+                      {
+                        ...prev,
+                        highScores: {
+                          ...prev.highScores,
+                          neighborShiftsCleared: Math.max(
+                            prev.highScores.neighborShiftsCleared || 0,
+                            shiftNum
+                          ),
+                        },
+                      },
+                      (eco) => ({
+                        ...eco,
+                        coins: eco.coins + 150,
+                        resources: {
+                          ...eco.resources,
+                          mysteryKeys: eco.resources.mysteryKeys + 1,
+                        },
+                        buffs: {
+                          ...eco.buffs,
+                          nervosDeAcoUntil: Date.now() + BUFF_DURATION_MS,
+                        },
+                      })
+                    )
+                  );
+                  onNotify(`Turno ${shiftNum} concluído! +150 Q$, +1 Chave Misteriosa e Buff Nervos de Aço!`);
                 }}
               />
             )}
@@ -443,12 +486,22 @@ export function CasualGamesView({
               <ChessGamePanel
                 wins={data.highScores.chessWins}
                 onExit={() => setShowHub(true)}
-                onWin={() =>
-                  onUpdateCasual((prev) => ({
-                    ...prev,
-                    highScores: { ...prev.highScores, chessWins: prev.highScores.chessWins + 1 },
-                  }))
-                }
+                onWin={() => {
+                  onUpdateCasual((prev) =>
+                    applyQuimeEconomyUpdate(
+                      {
+                        ...prev,
+                        highScores: { ...prev.highScores, chessWins: prev.highScores.chessWins + 1 },
+                      },
+                      (eco) => ({
+                        ...eco,
+                        coins: eco.coins + 180,
+                        buffs: { ...eco.buffs, menteAfiadaUntil: Date.now() + BUFF_DURATION_MS },
+                      })
+                    )
+                  );
+                  onNotify('Vitória no Xadrez! +180 Q$ e Buff Mente Afiada (+25% XP / -15% Energia)!');
+                }}
               />
             )}
             {activeGame === 'snake' && (
@@ -463,6 +516,19 @@ export function CasualGamesView({
                       highScores: { ...prev.highScores, snake: s },
                     }));
                   }
+                }}
+                onGameOver={(s) => {
+                  if (s <= 0) return;
+                  const rewardQ = Math.min(240, 25 + Math.floor(s / 4));
+                  const tokens = Math.max(2, Math.min(40, Math.floor(s / 15) + 2));
+                  onUpdateCasual((prev) =>
+                    applyQuimeEconomyUpdate(prev, (eco) => ({
+                      ...eco,
+                      coins: eco.coins + rewardQ,
+                      arcadeTokens: eco.arcadeTokens + tokens,
+                    }))
+                  );
+                  onNotify(`Lúcia, A Cobra: +${rewardQ} Q$ e +${tokens} Fichas Arcade!`);
                 }}
               />
             )}
@@ -481,11 +547,33 @@ export function CasualGamesView({
                   const unlocked = Array.from(
                     new Set([...data.unlockedDinoSkins, ...resolveUnlockedDinoSkins(best)])
                   );
-                  onUpdateCasual((prev) => ({
-                    ...prev,
-                    highScores: { ...prev.highScores, dino: best },
-                    unlockedDinoSkins: unlocked,
-                  }));
+                  const rewardQ = Math.min(250, 20 + Math.floor(s / 12));
+                  const droppedFossil = s >= 250 ? 1 : 0;
+                  const unlockedTurbo = s >= 500;
+                  onUpdateCasual((prev) =>
+                    applyQuimeEconomyUpdate(
+                      {
+                        ...prev,
+                        highScores: { ...prev.highScores, dino: best },
+                        unlockedDinoSkins: unlocked,
+                      },
+                      (eco) => ({
+                        ...eco,
+                        coins: eco.coins + rewardQ,
+                        resources: {
+                          ...eco.resources,
+                          fossils: eco.resources.fossils + droppedFossil,
+                        },
+                        upgrades: {
+                          ...eco.upgrades,
+                          turboSneakers: eco.upgrades.turboSneakers || unlockedTurbo,
+                        },
+                      })
+                    )
+                  );
+                  onNotify(
+                    `Jurassir: +${rewardQ} Q$${droppedFossil ? ' +1 Fóssil' : ''}${unlockedTurbo ? ' · Tênis Turbo desbloqueado!' : ''}!`
+                  );
                 }}
               />
             )}
@@ -493,30 +581,50 @@ export function CasualGamesView({
               <TicTacToePanel
                 wins={data.highScores.tttWins}
                 onExit={() => setShowHub(true)}
-                onWin={() =>
-                  onUpdateCasual((prev) => ({
-                    ...prev,
-                    highScores: { ...prev.highScores, tttWins: prev.highScores.tttWins + 1 },
-                  }))
-                }
+                onWin={() => {
+                  onUpdateCasual((prev) =>
+                    applyQuimeEconomyUpdate(
+                      {
+                        ...prev,
+                        highScores: { ...prev.highScores, tttWins: prev.highScores.tttWins + 1 },
+                      },
+                      (eco) => ({
+                        ...eco,
+                        coins: eco.coins + 90,
+                        buffs: { ...eco.buffs, menteAfiadaUntil: Date.now() + BUFF_DURATION_MS },
+                      })
+                    )
+                  );
+                  onNotify('Vitória no Asilo! +90 Q$ e Buff Mente Afiada!');
+                }}
               />
             )}
             {activeGame === 'memoria' && (
               <MemoryGamePanel
                 bestMoves={data.highScores.memoryBestMoves}
                 onExit={() => setShowHub(true)}
-                onComplete={(moves) =>
-                  onUpdateCasual((prev) => ({
-                    ...prev,
-                    highScores: {
-                      ...prev.highScores,
-                      memoryBestMoves:
-                        prev.highScores.memoryBestMoves === 0
-                          ? moves
-                          : Math.min(prev.highScores.memoryBestMoves, moves),
-                    },
-                  }))
-                }
+                onComplete={(moves) => {
+                  onUpdateCasual((prev) =>
+                    applyQuimeEconomyUpdate(
+                      {
+                        ...prev,
+                        highScores: {
+                          ...prev.highScores,
+                          memoryBestMoves:
+                            prev.highScores.memoryBestMoves === 0
+                              ? moves
+                              : Math.min(prev.highScores.memoryBestMoves, moves),
+                        },
+                      },
+                      (eco) => ({
+                        ...eco,
+                        coins: eco.coins + 110,
+                        buffs: { ...eco.buffs, menteAfiadaUntil: Date.now() + BUFF_DURATION_MS },
+                      })
+                    )
+                  );
+                  onNotify('Alzheimer concluído! +110 Q$ e Buff Mente Afiada!');
+                }}
               />
             )}
             {activeGame === 'fnaf1' && (
@@ -524,21 +632,34 @@ export function CasualGamesView({
                 nightsCleared={data.highScores.fnafNightsCleared || 0}
                 bestCustomTotal={data.highScores.fnafBestCustomTotal || 0}
                 onShiftVictory={(nightNum, aiTotal) => {
-                  onUpdateCasual((prev) => ({
-                    ...prev,
-                    highScores: {
-                      ...prev.highScores,
-                      fnafNightsCleared: Math.max(
-                        prev.highScores.fnafNightsCleared || 0,
-                        nightNum
-                      ),
-                      fnafBestCustomTotal: Math.max(
-                        prev.highScores.fnafBestCustomTotal || 0,
-                        aiTotal
-                      ),
-                    },
-                  }));
-                  onNotify(`Você sobreviveu até as 6:00 AM na Noite ${nightNum}!`);
+                  onUpdateCasual((prev) =>
+                    applyQuimeEconomyUpdate(
+                      {
+                        ...prev,
+                        highScores: {
+                          ...prev.highScores,
+                          fnafNightsCleared: Math.max(
+                            prev.highScores.fnafNightsCleared || 0,
+                            nightNum
+                          ),
+                          fnafBestCustomTotal: Math.max(
+                            prev.highScores.fnafBestCustomTotal || 0,
+                            aiTotal
+                          ),
+                        },
+                      },
+                      (eco) => ({
+                        ...eco,
+                        coins: eco.coins + 220,
+                        resources: {
+                          ...eco.resources,
+                          pizzaSnacks: eco.resources.pizzaSnacks + 2,
+                          trophies: eco.resources.trophies + 1,
+                        },
+                      })
+                    )
+                  );
+                  onNotify(`Noite ${nightNum} vencida! +220 Q$, +2 Pizzas e +1 Troféu!`);
                 }}
                 onExit={() => setShowHub(true)}
               />
@@ -550,6 +671,16 @@ export function CasualGamesView({
                   iniciante: data.highScores.minesweeperIniciante ?? null,
                   intermediario: data.highScores.minesweeperIntermediario ?? null,
                   experiente: data.highScores.minesweeperExperiente ?? null,
+                }}
+                onWin={(presetKey, seconds) => {
+                  onUpdateCasual((prev) =>
+                    applyQuimeEconomyUpdate(prev, (eco) => ({
+                      ...eco,
+                      coins: eco.coins + 140,
+                      upgrades: { ...eco.upgrades, treasureDetector: true },
+                    }))
+                  );
+                  onNotify(`Menção Honrosa (${presetKey}, ${seconds}s): +140 Q$ e Detector de Tesouros ativo!`);
                 }}
                 onNewRecord={(presetKey, seconds) => {
                   onUpdateCasual((prev) => ({
@@ -591,15 +722,28 @@ export function CasualGamesView({
                     : undefined
                 }
                 onExit={() => setShowHub(true)}
-                onSaveBest={(s) =>
-                  onUpdateCasual((prev) => ({
-                    ...prev,
-                    highScores: {
-                      ...prev.highScores,
-                      fnfBestScore: Math.max(prev.highScores.fnfBestScore || 0, s),
-                    },
-                  }))
-                }
+                onSaveBest={(s) => {
+                  onUpdateCasual((prev) =>
+                    applyQuimeEconomyUpdate(
+                      {
+                        ...prev,
+                        highScores: {
+                          ...prev.highScores,
+                          fnfBestScore: Math.max(prev.highScores.fnfBestScore || 0, s),
+                        },
+                      },
+                      (eco) => ({
+                        ...eco,
+                        coins: eco.coins + 130,
+                        upgrades: {
+                          ...eco.upgrades,
+                          musicalPopularity: eco.upgrades.musicalPopularity + 1,
+                        },
+                      })
+                    )
+                  );
+                  onNotify('Show em Five Night Fucking Slá! +130 Q$ e +1 Popularidade Musical!');
+                }}
                 onNotify={onNotify}
               />
             )}
@@ -619,15 +763,32 @@ export function CasualGamesView({
                     : undefined
                 }
                 onExit={() => setShowHub(true)}
-                onWin={() =>
-                  onUpdateCasual((prev) => ({
-                    ...prev,
-                    highScores: {
-                      ...prev.highScores,
-                      soulBattleWins: (prev.highScores.soulBattleWins || 0) + 1,
-                    },
-                  }))
-                }
+                onWin={() => {
+                  onUpdateCasual((prev) =>
+                    applyQuimeEconomyUpdate(
+                      {
+                        ...prev,
+                        highScores: {
+                          ...prev.highScores,
+                          soulBattleWins: (prev.highScores.soulBattleWins || 0) + 1,
+                        },
+                      },
+                      (eco) => ({
+                        ...eco,
+                        coins: eco.coins + 160,
+                        resources: {
+                          ...eco.resources,
+                          soulFragments: eco.resources.soulFragments + 1,
+                        },
+                        buffs: {
+                          ...eco.buffs,
+                          soulGuardUntil: Date.now() + BUFF_DURATION_MS,
+                        },
+                      })
+                    )
+                  );
+                  onNotify('Vitória em Conto de Baixo! +160 Q$, +1 Fragmento de Alma e Guarda da Alma!');
+                }}
                 onNotify={onNotify}
               />
             )}

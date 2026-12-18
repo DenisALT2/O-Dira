@@ -91,6 +91,7 @@ interface ArkanyamonViewProps {
   onNotify: (msg: string) => void;
   onRequestGoogleSignIn?: () => void;
   onMajorChange?: () => void;
+  onMatchVictory?: () => void;
 }
 
 const AVATAR_SWATCHES = [
@@ -298,6 +299,7 @@ export function ArkanyamonView({
   onNotify,
   onRequestGoogleSignIn,
   onMajorChange,
+  onMatchVictory,
 }: ArkanyamonViewProps) {
   const [internalTab, setInternalTab] = useState<ArkTab>('cartas');
   const tab = controlledTab ?? internalTab;
@@ -1739,6 +1741,7 @@ export function ArkanyamonView({
             onOpenDecks={() => setTab('baralhos')}
             onOpenAccounts={() => setTab('contas')}
             onImportOfficials={handleImportOfficials}
+            onMatchVictory={onMatchVictory}
             onQuickAutoDeck={handleQuickAutoDeck}
             onNotify={onNotify}
           />

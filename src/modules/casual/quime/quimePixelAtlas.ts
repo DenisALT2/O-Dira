@@ -12,7 +12,16 @@ import {
 
 export type AvatarAppearance = Pick<
   QuimeAvatarConfig,
-  'skinTone' | 'hairStyle' | 'hairColor' | 'shirtColor' | 'pantsColor' | 'accentColor'
+  | 'skinTone'
+  | 'hairStyle'
+  | 'hairColor'
+  | 'shirtColor'
+  | 'pantsColor'
+  | 'accentColor'
+  | 'outfitStyle'
+  | 'hatStyle'
+  | 'glassesStyle'
+  | 'shoeColor'
 >;
 
 export interface BuildingSpriteSet {
@@ -80,36 +89,51 @@ function shadeHex(hex: string, amount: number): string {
 
 function buildGrassTile(variant: number): HTMLCanvasElement {
   const [c, ctx] = makeCanvas(16, 16);
-  px(ctx, 0, 0, '#4E9A51', 16, 16);
-  // Subtle dithered midtone patches
+  // 4-tone lush grass palette (HGSS / Stardew inspired)
+  const gBase = '#4E9A51';
+  const gDark = '#387A3E';
+  const gMid = '#5CA85D';
+  const gLight = '#7BD476';
+  px(ctx, 0, 0, gBase, 16, 16);
+
+  // Organic dithered 4-tone patches
   const patches: Array<[number, number, string]> = [
-    [2, 3, '#58A85A'], [3, 3, '#58A85A'], [10, 11, '#58A85A'], [11, 12, '#58A85A'],
-    [12, 2, '#438847'], [5, 13, '#438847'],
+    [1, 2, gMid], [2, 2, gMid], [9, 10, gMid], [10, 11, gMid],
+    [13, 3, gDark], [4, 13, gDark], [7, 6, gMid], [14, 12, gDark],
   ];
   for (const [x, y, col] of patches) {
     px(ctx, (x + variant * 3) % 15, (y + variant * 5) % 15, col);
   }
   if (variant === 1 || variant === 4) {
-    // Grass tuft
-    px(ctx, 5, 8, '#3B7B40');
-    px(ctx, 6, 7, '#70C16B');
-    px(ctx, 8, 8, '#70C16B');
-    px(ctx, 7, 9, '#3B7B40');
+    // Layered grass tuft with shadow
+    px(ctx, 4, 10, gDark, 4, 1);
+    px(ctx, 5, 8, gDark);
+    px(ctx, 5, 7, gLight);
+    px(ctx, 6, 8, gMid);
+    px(ctx, 7, 7, gLight);
+    px(ctx, 8, 9, gDark);
   } else if (variant === 2) {
-    // Tiny clover
-    px(ctx, 10, 5, '#7AD173');
-    px(ctx, 11, 4, '#8CE082');
-    px(ctx, 11, 6, '#3B7B40');
+    // Clover + tiny pebble
+    px(ctx, 10, 5, gMid);
+    px(ctx, 11, 4, gLight);
+    px(ctx, 11, 6, gDark);
+    px(ctx, 3, 12, '#94A3B8', 2, 1);
+    px(ctx, 3, 13, gDark, 2, 1);
   } else if (variant === 3) {
-    // Tiny wildflower
-    px(ctx, 4, 11, '#3B7B40');
+    // Wildflower with shadow
+    px(ctx, 4, 12, gDark);
+    px(ctx, 4, 11, gDark);
     px(ctx, 4, 10, '#FDE047');
     px(ctx, 3, 10, '#FEF9C3');
+    px(ctx, 5, 10, '#FACC15');
   } else if (variant === 5) {
-    // Soft blue-white wildflower
-    px(ctx, 11, 9, '#3B7B40');
+    // Blue-white wildflower + tuft
+    px(ctx, 11, 10, gDark);
+    px(ctx, 11, 9, gDark);
     px(ctx, 11, 8, '#BAE6FD');
     px(ctx, 12, 8, '#F8FAFC');
+    px(ctx, 2, 5, gLight);
+    px(ctx, 2, 6, gDark);
   }
   return c;
 }
@@ -164,18 +188,25 @@ function buildAutotilePath(
   }
 
   if (isStone) {
-    // Cobblestone pavers
-    px(ctx, 4, 4, highlight, 4, 3);
-    px(ctx, 9, 4, shadeHex(base, 10), 4, 3);
-    px(ctx, 3, 8, shadeHex(base, 12), 5, 3);
+    // 4-tone cobblestone pavers + subtle sidewalk cracks
+    px(ctx, 3, 3, highlight, 5, 3);
+    px(ctx, 3, 6, shadow, 5, 1);
+    px(ctx, 9, 3, shadeHex(base, 12), 4, 4);
+    px(ctx, 3, 8, shadeHex(base, 14), 5, 3);
     px(ctx, 9, 8, highlight, 4, 3);
-    px(ctx, 5, 12, highlight, 5, 2);
+    px(ctx, 9, 11, shadow, 4, 1);
+    px(ctx, 5, 12, highlight, 6, 2);
+    // Subtle crack
+    px(ctx, 7, 4, shadeHex(shadow, -10), 1, 2);
+    px(ctx, 8, 6, shadeHex(shadow, -10), 1, 2);
   } else {
-    // Warm dirt speckles
-    px(ctx, 5, 5, highlight, 2, 1);
-    px(ctx, 10, 7, shadow, 2, 1);
+    // Warm dirt speckles + loose pebbles
+    px(ctx, 4, 4, highlight, 2, 1);
+    px(ctx, 10, 6, shadow, 2, 1);
     px(ctx, 6, 11, highlight, 2, 1);
     px(ctx, 11, 11, shadow, 1, 1);
+    px(ctx, 3, 9, '#A8A29E', 2, 1);
+    px(ctx, 12, 4, '#D6D3D1', 1, 1);
   }
   return c;
 }
@@ -194,28 +225,34 @@ function buildWaterAutotile(mask: number, frame: number): HTMLCanvasElement {
   const left = hasW ? 0 : 2;
   const right = hasE ? 16 : 14;
 
-  // Sandy/mossy shore rim
+  // Sandy/mossy shore rim + shallow turquoise edge
   px(ctx, left, top, '#84A98C', right - left, bottom - top);
-  // Deep water body
   const wTop = hasN ? 0 : 3;
   const wBot = hasS ? 16 : 13;
   const wLeft = hasW ? 0 : 3;
   const wRight = hasE ? 16 : 13;
-  px(ctx, wLeft, wTop, '#2B6CB0', wRight - wLeft, wBot - wTop);
+  px(ctx, wLeft, wTop, '#0EA5E9', wRight - wLeft, wBot - wTop);
+  // Deep water core
+  px(ctx, wLeft + (hasW ? 0 : 1), wTop + (hasN ? 0 : 1), '#1D6FA5', Math.max(2, wRight - wLeft - (hasW ? 0 : 1) - (hasE ? 0 : 1)), Math.max(2, wBot - wTop - (hasN ? 0 : 1) - (hasS ? 0 : 1)));
 
   // Animated foam along non-water edges
-  const foamCol = frame === 1 ? '#E0F2FE' : '#BAE6FD';
+  const foamCol = frame === 1 ? '#F0F9FF' : '#BAE6FD';
   if (!hasN) px(ctx, wLeft + 1, wTop, foamCol, Math.max(2, wRight - wLeft - 2), 1);
   if (!hasS) px(ctx, wLeft + 1, wBot - 1, '#1E4E8C', Math.max(2, wRight - wLeft - 2), 1);
   if (!hasW) px(ctx, wLeft, wTop + 1, foamCol, 1, Math.max(2, wBot - wTop - 2));
   if (!hasE) px(ctx, wRight - 1, wTop + 1, '#1E4E8C', 1, Math.max(2, wBot - wTop - 2));
 
-  // Animated water ripples
+  // Animated water ripples & specular sun glints
   const shift = frame * 3;
-  px(ctx, 4 + (shift % 6), 6, '#60A5FA', 4, 1);
-  px(ctx, 6 + ((shift + 2) % 5), 10, '#93C5FD', 3, 1);
-  if (frame === 2) {
-    px(ctx, 11, 5, '#E0F2FE', 1, 1);
+  px(ctx, 3 + (shift % 6), 5, '#38BDF8', 5, 1);
+  px(ctx, 5 + ((shift + 2) % 5), 10, '#7DD3FC', 4, 1);
+  if (frame === 0) {
+    px(ctx, 4, 4, '#E0F2FE', 2, 1);
+  } else if (frame === 1) {
+    px(ctx, 10, 7, '#FFFFFF', 1, 1);
+    px(ctx, 11, 7, '#BAE6FD', 1, 1);
+  } else {
+    px(ctx, 6, 12, '#E0F2FE', 2, 1);
   }
   return c;
 }
@@ -376,15 +413,19 @@ function buildTreeSprite(
         ? { dark: '#9A3412', mid: '#EA580C', light: '#FDBA74' }
         : { dark: '#1E5631', mid: '#3A8E44', light: '#74C365' };
 
-  // Rounded lush crown
+  // Rounded lush crown with 4-tone dappled foliage
   px(cCtx, 4, 4, OUTLINE, 20, 18);
   px(cCtx, 6, 2, OUTLINE, 16, 21);
   px(cCtx, 5, 4, palette.dark, 18, 17);
   px(cCtx, 7, 3, palette.dark, 14, 18);
   px(cCtx, 6, 4, palette.mid, 15, 13);
   px(cCtx, 8, 3, palette.mid, 11, 12);
-  px(cCtx, 8, 4, palette.light, 8, 6);
-  px(cCtx, 10, 5, '#FFFBEB', 3, 2);
+  // Dappled leaf clusters
+  px(cCtx, 7, 5, palette.light, 7, 5);
+  px(cCtx, 15, 7, palette.light, 4, 4);
+  px(cCtx, 9, 12, palette.dark, 4, 3);
+  px(cCtx, 10, 4, '#FFFBEB', 3, 2);
+  px(cCtx, 16, 8, '#FFFBEB', 2, 1);
 
   return { trunk, canopy, canopyOffsetX: -6, canopyOffsetY: -13 };
 }
@@ -755,111 +796,350 @@ function buildAllBuildings(): Record<string, BuildingSpriteSet> {
 
 const charCache = new Map<string, HTMLCanvasElement>();
 
+/**
+ * Renders a crisp 24x32 pixel-art character sprite with 4-direction 4-frame walk cycle,
+ * harmonic colored outlines, 4-tone shading, idle breathing, layered hair, and visible outfits/accessories.
+ */
 export function getCharacterSprite(
   avatar: AvatarAppearance,
   facing: 'up' | 'down' | 'left' | 'right',
-  walkStep: 0 | 1,
+  walkStep: 0 | 1 | 2 | 3,
   isMoving: boolean,
-  blink: boolean
+  blink: boolean,
+  isRunning = false,
+  idleBreath = false
 ): HTMLCanvasElement {
   const stepKey = isMoving ? walkStep : 0;
-  const key = `${avatar.skinTone}|${avatar.hairStyle}|${avatar.hairColor}|${avatar.shirtColor}|${avatar.pantsColor}|${avatar.accentColor}|${facing}|${stepKey}|${blink ? 1 : 0}`;
+  const outfit = avatar.outfitStyle ?? 'casual';
+  const hat = avatar.hatStyle ?? (avatar.hairStyle === 'cap' ? 'cap' : 'none');
+  const glasses = avatar.glassesStyle ?? 'none';
+  const shoes = avatar.shoeColor ?? '#28223A';
+  const breathOffset = !isMoving && idleBreath ? 1 : 0;
+
+  const key = [
+    avatar.skinTone,
+    avatar.hairStyle,
+    avatar.hairColor,
+    avatar.shirtColor,
+    avatar.pantsColor,
+    avatar.accentColor,
+    outfit,
+    hat,
+    glasses,
+    shoes,
+    facing,
+    stepKey,
+    blink ? 1 : 0,
+    isRunning ? 1 : 0,
+    breathOffset,
+  ].join('|');
+
   const cached = charCache.get(key);
   if (cached) return cached;
 
-  const [c, ctx] = makeCanvas(16, 24);
-  const bob = isMoving && stepKey === 1 ? -1 : 0;
-  const skinDark = shadeHex(avatar.skinTone, -24);
-  const shirtDark = shadeHex(avatar.shirtColor, -24);
-  const hairLight = shadeHex(avatar.hairColor, 22);
+  const [c, ctx] = makeCanvas(24, 32);
 
-  // Soft oval foot shadow
-  ctx.fillStyle = 'rgba(22, 24, 42, 0.36)';
-  ctx.fillRect(3, 21, 10, 2);
-  ctx.fillRect(4, 20, 8, 1);
+  // Harmonic colored outlines (never pure #000000)
+  const skinOutline = shadeHex(avatar.skinTone, -72);
+  const skinShadow = shadeHex(avatar.skinTone, -26);
+  const skinLight = shadeHex(avatar.skinTone, 18);
 
-  // Legs (animated walk)
-  const leftLegY = isMoving ? (stepKey === 0 ? 18 : 17) : 18;
-  const rightLegY = isMoving ? (stepKey === 1 ? 18 : 17) : 18;
-  px(ctx, 5, leftLegY, avatar.pantsColor, 3, 4);
-  px(ctx, 8, rightLegY, shadeHex(avatar.pantsColor, -15), 3, 4);
-  px(ctx, 5, leftLegY + 3, OUTLINE, 3, 1);
-  px(ctx, 8, rightLegY + 3, OUTLINE, 3, 1);
+  const shirtOutline = shadeHex(avatar.shirtColor, -75);
+  const shirtDark = shadeHex(avatar.shirtColor, -28);
+  const shirtLight = shadeHex(avatar.shirtColor, 22);
 
-  // Torso & arms
-  px(ctx, 4, 12 + bob, OUTLINE, 8, 7);
-  px(ctx, 5, 13 + bob, avatar.shirtColor, 6, 5);
-  px(ctx, 5, 16 + bob, shirtDark, 6, 2);
-  px(ctx, 7, 13 + bob, avatar.accentColor, 2, 4);
-  // Arms
-  const armSwing = isMoving ? (stepKey === 0 ? 1 : -1) : 0;
-  px(ctx, 3, 13 + bob + armSwing, avatar.shirtColor, 2, 3);
-  px(ctx, 3, 16 + bob + armSwing, avatar.skinTone, 2, 1);
-  px(ctx, 11, 13 + bob - armSwing, avatar.shirtColor, 2, 3);
-  px(ctx, 11, 16 + bob - armSwing, avatar.skinTone, 2, 1);
+  const pantsOutline = shadeHex(avatar.pantsColor, -65);
+  const pantsDark = shadeHex(avatar.pantsColor, -22);
 
-  // Head
-  px(ctx, 3, 4 + bob, OUTLINE, 10, 9);
-  px(ctx, 4, 5 + bob, avatar.skinTone, 8, 7);
-  px(ctx, 4, 11 + bob, skinDark, 8, 1);
+  const hairOutline = shadeHex(avatar.hairColor, -70);
+  const hairDark = shadeHex(avatar.hairColor, -24);
+  const hairLight = shadeHex(avatar.hairColor, 26);
 
-  // Eyes (unless facing up)
+  const accentDark = shadeHex(avatar.accentColor, -28);
+  const accentLight = shadeHex(avatar.accentColor, 24);
+  const shoeOutline = shadeHex(shoes, -55);
+
+  // 4-frame walk bob & stride offsets
+  const walkBob = isMoving ? (stepKey === 1 || stepKey === 3 ? -1 : 0) : breathOffset;
+  const hairSway = isMoving ? (stepKey === 0 ? -1 : stepKey === 2 ? 1 : 0) : 0;
+
+  // Soft elliptical ground shadow
+  ctx.fillStyle = 'rgba(20, 18, 38, 0.34)';
+  ctx.fillRect(6, 29, 12, 2);
+  ctx.fillRect(8, 28, 8, 1);
+  ctx.fillRect(8, 31, 8, 1);
+
+  // ---- LEGS & SHOES (4-frame stride) ----
+  let leftLegY = 23;
+  let rightLegY = 23;
+  let leftLegX = 8;
+  let rightLegX = 12;
+
+  if (isMoving) {
+    if (facing === 'left' || facing === 'right') {
+      if (stepKey === 0) {
+        leftLegX = 7;
+        rightLegX = 13;
+        leftLegY = 22;
+      } else if (stepKey === 2) {
+        leftLegX = 13;
+        rightLegX = 7;
+        rightLegY = 22;
+      } else {
+        leftLegX = 10;
+        rightLegX = 11;
+      }
+    } else {
+      if (stepKey === 0) {
+        leftLegY = 22;
+        rightLegY = 24;
+      } else if (stepKey === 2) {
+        leftLegY = 24;
+        rightLegY = 22;
+      }
+    }
+  }
+
+  // Left leg
+  px(ctx, leftLegX, leftLegY, pantsOutline, 4, 6);
+  px(ctx, leftLegX + 1, leftLegY, avatar.pantsColor, 2, 4);
+  px(ctx, leftLegX, leftLegY + 4, shoeOutline, 4, 3);
+  px(ctx, leftLegX + 1, leftLegY + 4, shoes, 2, 2);
+
+  // Right leg
+  px(ctx, rightLegX, rightLegY, pantsOutline, 4, 6);
+  px(ctx, rightLegX + 1, rightLegY, pantsDark, 2, 4);
+  px(ctx, rightLegX, rightLegY + 4, shoeOutline, 4, 3);
+  px(ctx, rightLegX + 1, rightLegY + 4, shoes, 2, 2);
+
+  // ---- TORSO & ARMS ----
+  const torsoY = 15 + walkBob;
+  const armSwingL = isMoving ? (stepKey === 0 ? 2 : stepKey === 2 ? -1 : 0) : 0;
+  const armSwingR = isMoving ? (stepKey === 0 ? -1 : stepKey === 2 ? 2 : 0) : 0;
+
+  // Coat tails if coat outfit
+  if (outfit === 'coat') {
+    px(ctx, 6, torsoY + 6, shirtOutline, 12, 4);
+    px(ctx, 7, torsoY + 6, shirtDark, 10, 3);
+  }
+
+  // Left Arm
+  if (facing !== 'right') {
+    px(ctx, 5, torsoY + 1 + armSwingL, shirtOutline, 3, 6);
+    px(ctx, 6, torsoY + 1 + armSwingL, outfit === 'vest' ? avatar.skinTone : avatar.shirtColor, 1, 4);
+    px(ctx, 6, torsoY + 5 + armSwingL, avatar.skinTone, 1, 2);
+  }
+  // Right Arm
+  if (facing !== 'left') {
+    px(ctx, 16, torsoY + 1 + armSwingR, shirtOutline, 3, 6);
+    px(ctx, 17, torsoY + 1 + armSwingR, outfit === 'vest' ? avatar.skinTone : shirtDark, 1, 4);
+    px(ctx, 17, torsoY + 5 + armSwingR, skinShadow, 1, 2);
+  }
+
+  // Torso base
+  px(ctx, 7, torsoY, shirtOutline, 10, 9);
+  px(ctx, 8, torsoY + 1, avatar.shirtColor, 8, 7);
+  px(ctx, 8, torsoY + 1, shirtLight, 6, 2);
+  px(ctx, 8, torsoY + 6, shirtDark, 8, 2);
+
+  // Outfit details
+  if (outfit === 'jacket') {
+    px(ctx, 11, torsoY + 1, avatar.accentColor, 2, 7);
+    px(ctx, 9, torsoY + 1, shirtDark, 1, 6);
+    px(ctx, 14, torsoY + 1, shirtDark, 1, 6);
+  } else if (outfit === 'hoodie') {
+    px(ctx, 9, torsoY + 1, accentLight, 6, 1);
+    px(ctx, 10, torsoY + 5, shirtDark, 4, 2);
+    px(ctx, 10, torsoY + 2, avatar.accentColor, 1, 2);
+    px(ctx, 13, torsoY + 2, avatar.accentColor, 1, 2);
+  } else if (outfit === 'coat') {
+    px(ctx, 10, torsoY + 1, avatar.accentColor, 4, 6);
+    px(ctx, 11, torsoY + 2, accentDark, 2, 4);
+  } else if (outfit === 'vest') {
+    px(ctx, 9, torsoY + 1, avatar.accentColor, 6, 6);
+    px(ctx, 11, torsoY + 1, shirtLight, 2, 6);
+  } else {
+    // Casual collar & emblem
+    px(ctx, 10, torsoY + 1, avatar.accentColor, 4, 2);
+    px(ctx, 11, torsoY + 3, accentLight, 2, 2);
+  }
+
+  // ---- HEAD (Expressive 24x32 proportions) ----
+  const headY = 4 + walkBob;
+  // Back hair layer (behind head for long/ponytail)
+  if (avatar.hairStyle === 'long' && facing !== 'up') {
+    px(ctx, 5, headY + 3, hairOutline, 14, 11);
+    px(ctx, 6 + hairSway, headY + 4, hairDark, 12, 9);
+  }
+
+  // Head silhouette with rounded corners
+  px(ctx, 6, headY + 1, skinOutline, 12, 11);
+  px(ctx, 7, headY, skinOutline, 10, 13);
+  // Face fill + 4-tone shading
+  px(ctx, 7, headY + 2, avatar.skinTone, 10, 9);
+  px(ctx, 8, headY + 1, avatar.skinTone, 8, 10);
+  px(ctx, 7, headY + 10, skinShadow, 10, 1);
+  px(ctx, 8, headY + 3, skinLight, 3, 2);
+
+  // Ears on front/back
+  if (facing === 'down' || facing === 'up') {
+    px(ctx, 6, headY + 6, skinShadow, 1, 3);
+    px(ctx, 17, headY + 6, skinShadow, 1, 3);
+  }
+
+  // ---- EYES, BROWS & BLINK ----
   if (facing !== 'up') {
-    const eyeY = 8 + bob;
+    const eyeY = headY + 6;
     if (blink) {
       if (facing === 'down') {
-        px(ctx, 5, eyeY + 1, OUTLINE, 2, 1);
-        px(ctx, 9, eyeY + 1, OUTLINE, 2, 1);
+        px(ctx, 8, eyeY + 1, skinOutline, 3, 1);
+        px(ctx, 13, eyeY + 1, skinOutline, 3, 1);
       } else if (facing === 'left') {
-        px(ctx, 5, eyeY + 1, OUTLINE, 2, 1);
+        px(ctx, 8, eyeY + 1, skinOutline, 3, 1);
       } else {
-        px(ctx, 9, eyeY + 1, OUTLINE, 2, 1);
+        px(ctx, 13, eyeY + 1, skinOutline, 3, 1);
       }
     } else if (facing === 'down') {
-      px(ctx, 5, eyeY, '#FFFFFF', 2, 2);
-      px(ctx, 6, eyeY, OUTLINE, 1, 2);
-      px(ctx, 9, eyeY, '#FFFFFF', 2, 2);
-      px(ctx, 9, eyeY, OUTLINE, 1, 2);
+      // Eyebrows
+      px(ctx, 8, eyeY - 1, hairDark, 3, 1);
+      px(ctx, 13, eyeY - 1, hairDark, 3, 1);
+      // Left eye: sclera + dark iris + 1px catchlight
+      px(ctx, 8, eyeY, '#FFFFFF', 3, 3);
+      px(ctx, 9, eyeY, '#2A2344', 2, 3);
+      px(ctx, 9, eyeY, '#FFFFFF', 1, 1);
+      // Right eye
+      px(ctx, 13, eyeY, '#FFFFFF', 3, 3);
+      px(ctx, 13, eyeY, '#2A2344', 2, 3);
+      px(ctx, 13, eyeY, '#FFFFFF', 1, 1);
+      // Soft blush
+      px(ctx, 7, eyeY + 3, '#F472B6', 2, 1);
+      px(ctx, 15, eyeY + 3, '#F472B6', 2, 1);
     } else if (facing === 'left') {
-      px(ctx, 5, eyeY, '#FFFFFF', 2, 2);
-      px(ctx, 5, eyeY, OUTLINE, 1, 2);
+      px(ctx, 8, eyeY - 1, hairDark, 3, 1);
+      px(ctx, 8, eyeY, '#FFFFFF', 3, 3);
+      px(ctx, 8, eyeY, '#2A2344', 2, 3);
+      px(ctx, 8, eyeY, '#FFFFFF', 1, 1);
     } else {
-      px(ctx, 9, eyeY, '#FFFFFF', 2, 2);
-      px(ctx, 10, eyeY, OUTLINE, 1, 2);
+      px(ctx, 13, eyeY - 1, hairDark, 3, 1);
+      px(ctx, 13, eyeY, '#FFFFFF', 3, 3);
+      px(ctx, 14, eyeY, '#2A2344', 2, 3);
+      px(ctx, 14, eyeY, '#FFFFFF', 1, 1);
+    }
+
+    // Glasses / Visor
+    if (glasses === 'round') {
+      const gy = eyeY;
+      if (facing === 'down') {
+        px(ctx, 7, gy, '#334155', 4, 1);
+        px(ctx, 13, gy, '#334155', 4, 1);
+        px(ctx, 11, gy + 1, '#334155', 2, 1);
+        px(ctx, 8, gy + 3, '#334155', 2, 1);
+        px(ctx, 14, gy + 3, '#334155', 2, 1);
+      } else {
+        const gx = facing === 'left' ? 7 : 13;
+        px(ctx, gx, gy, '#334155', 4, 1);
+        px(ctx, gx, gy + 3, '#334155', 4, 1);
+      }
+    } else if (glasses === 'shades') {
+      if (facing === 'down') {
+        px(ctx, 7, eyeY, '#1E1B2E', 4, 2);
+        px(ctx, 13, eyeY, '#1E1B2E', 4, 2);
+        px(ctx, 11, eyeY, '#475569', 2, 1);
+        px(ctx, 8, eyeY, '#94A3B8', 1, 1);
+        px(ctx, 14, eyeY, '#94A3B8', 1, 1);
+      } else {
+        const gx = facing === 'left' ? 7 : 13;
+        px(ctx, gx, eyeY, '#1E1B2E', 4, 2);
+        px(ctx, gx + 1, eyeY, '#94A3B8', 1, 1);
+      }
+    } else if (glasses === 'visor') {
+      if (facing === 'down') {
+        px(ctx, 7, eyeY, '#0F172A', 10, 3);
+        px(ctx, 8, eyeY + 1, '#38BDF8', 8, 1);
+        px(ctx, 9, eyeY + 1, '#BAE6FD', 3, 1);
+      } else {
+        const gx = facing === 'left' ? 7 : 12;
+        px(ctx, gx, eyeY, '#0F172A', 5, 3);
+        px(ctx, gx + 1, eyeY + 1, '#38BDF8', 3, 1);
+      }
     }
   }
 
-  // Hair styles
-  if (avatar.hairStyle === 'cap') {
-    px(ctx, 3, 2 + bob, avatar.accentColor, 10, 4);
-    px(ctx, 4, 3 + bob, shadeHex(avatar.accentColor, 24), 8, 2);
-    px(ctx, facing === 'left' ? 1 : facing === 'right' ? 9 : 4, 5 + bob, OUTLINE, 6, 1);
-    if (facing === 'up') {
-      px(ctx, 4, 6 + bob, avatar.hairColor, 8, 5);
+  // ---- MULTI-LAYERED HAIR ----
+  if (facing === 'up') {
+    // Full back hair
+    px(ctx, 6, headY, hairOutline, 12, 11);
+    px(ctx, 7, headY + 1, avatar.hairColor, 10, 9);
+    px(ctx, 8, headY + 2, hairLight, 8, 2);
+    px(ctx, 7, headY + 8, hairDark, 10, 2);
+    if (avatar.hairStyle === 'long') {
+      px(ctx, 6, headY + 8, hairOutline, 12, 6);
+      px(ctx, 7 + hairSway, headY + 8, avatar.hairColor, 10, 5);
+    } else if (avatar.hairStyle === 'ponytail') {
+      px(ctx, 10, headY + 6, avatar.accentColor, 4, 2);
+      px(ctx, 9 + hairSway, headY + 8, avatar.hairColor, 6, 7);
+      px(ctx, 10 + hairSway, headY + 13, hairDark, 4, 2);
     }
   } else {
-    px(ctx, 3, 3 + bob, avatar.hairColor, 10, 3);
-    px(ctx, 5, 3 + bob, hairLight, 5, 1);
-    if (facing === 'up') {
-      px(ctx, 4, 5 + bob, avatar.hairColor, 8, 6);
-    } else if (avatar.hairStyle === 'spiky') {
-      px(ctx, 4, 2 + bob, avatar.hairColor, 2, 2);
-      px(ctx, 7, 1 + bob, avatar.hairColor, 2, 3);
-      px(ctx, 10, 2 + bob, avatar.hairColor, 2, 2);
+    // Crown & bangs (franja)
+    px(ctx, 6, headY - 1, hairOutline, 12, 5);
+    px(ctx, 7, headY, avatar.hairColor, 10, 4);
+    px(ctx, 8, headY + 1, hairLight, 7, 1);
+    // Bangs
+    px(ctx, 7, headY + 3, avatar.hairColor, 3, 2);
+    px(ctx, 11, headY + 3, avatar.hairColor, 2, 2);
+    px(ctx, 14, headY + 3, avatar.hairColor, 3, 2);
+
+    if (avatar.hairStyle === 'spiky') {
+      px(ctx, 7, headY - 2, avatar.hairColor, 2, 2);
+      px(ctx, 11, headY - 3, avatar.hairColor, 3, 3);
+      px(ctx, 15, headY - 2, avatar.hairColor, 2, 2);
+      px(ctx, 11, headY - 3, hairLight, 2, 1);
+    } else if (avatar.hairStyle === 'bob') {
+      px(ctx, 5, headY + 3, avatar.hairColor, 2, 7);
+      px(ctx, 17, headY + 3, avatar.hairColor, 2, 7);
+      px(ctx, 5, headY + 8, hairDark, 2, 2);
+      px(ctx, 17, headY + 8, hairDark, 2, 2);
     } else if (avatar.hairStyle === 'long') {
-      px(ctx, 3, 5 + bob, avatar.hairColor, 2, 8);
-      px(ctx, 11, 5 + bob, avatar.hairColor, 2, 8);
+      px(ctx, 5, headY + 3, avatar.hairColor, 2, 11);
+      px(ctx, 17, headY + 3, avatar.hairColor, 2, 11);
     } else if (avatar.hairStyle === 'ponytail') {
-      px(ctx, 11, 5 + bob, avatar.hairColor, 2, 6);
-      px(ctx, 10, 5 + bob, avatar.accentColor, 1, 2);
-    } else {
-      // bob
-      px(ctx, 3, 5 + bob, avatar.hairColor, 2, 5);
-      px(ctx, 11, 5 + bob, avatar.hairColor, 2, 5);
+      const tailX = facing === 'left' ? 16 : 5;
+      px(ctx, tailX + hairSway, headY + 4, avatar.hairColor, 3, 8);
+      px(ctx, tailX, headY + 3, avatar.accentColor, 2, 2);
     }
   }
 
-  if (charCache.size > 600) {
+  // ---- HATS & HEAD ACCESSORIES ----
+  if (hat === 'cap') {
+    px(ctx, 6, headY - 1, accentDark, 12, 5);
+    px(ctx, 7, headY - 1, avatar.accentColor, 10, 4);
+    px(ctx, 8, headY, accentLight, 6, 1);
+    const brimX = facing === 'left' ? 3 : facing === 'right' ? 11 : 7;
+    px(ctx, brimX, headY + 3, accentDark, 10, 2);
+  } else if (hat === 'beanie') {
+    px(ctx, 6, headY - 2, accentDark, 12, 5);
+    px(ctx, 7, headY - 1, avatar.accentColor, 10, 4);
+    px(ctx, 10, headY - 3, accentLight, 4, 2);
+    px(ctx, 6, headY + 2, accentLight, 12, 1);
+  } else if (hat === 'headband') {
+    px(ctx, 6, headY + 2, avatar.accentColor, 12, 2);
+    px(ctx, 10, headY + 2, accentLight, 4, 1);
+  } else if (hat === 'crown') {
+    px(ctx, 7, headY - 3, '#B45309', 10, 4);
+    px(ctx, 8, headY - 4, '#FACC15', 2, 3);
+    px(ctx, 11, headY - 5, '#FACC15', 2, 4);
+    px(ctx, 14, headY - 4, '#FACC15', 2, 3);
+    px(ctx, 8, headY - 1, '#FEF08A', 8, 1);
+    px(ctx, 11, headY - 2, '#EC4899', 2, 1);
+  } else if (hat === 'cat_ears') {
+    px(ctx, 6, headY - 3, hairOutline, 3, 3);
+    px(ctx, 15, headY - 3, hairOutline, 3, 3);
+    px(ctx, 7, headY - 2, avatar.accentColor, 1, 2);
+    px(ctx, 16, headY - 2, avatar.accentColor, 1, 2);
+  }
+
+  if (charCache.size > 900) {
     charCache.clear();
   }
   charCache.set(key, c);
@@ -931,119 +1211,182 @@ export function drawInteriorTile(
   closedDoors?: { left: boolean; right: boolean }
 ): void {
   const s = QUIME_TILE_SIZE;
+  const tx = Math.round(x / s);
+  const ty = Math.round(y / s);
+  const wallLight = shadeHex(wallColor, 26);
+  const wallMid = shadeHex(wallColor, -12);
+  const wallDark = shadeHex(wallColor, -34);
+
   switch (kind) {
     case 'void':
       px(ctx, x, y, '#070910', s, s);
       break;
-    case 'wall':
+    case 'wall': {
       px(ctx, x, y, wallColor, s, s);
-      px(ctx, x, y, shadeHex(wallColor, 22), s, 3);
-      px(ctx, x, y + s - 2, shadeHex(wallColor, -28), s, 2);
-      px(ctx, x + 2, y + 6, shadeHex(wallColor, -14), 5, 2);
-      px(ctx, x + 9, y + 10, shadeHex(wallColor, -14), 5, 2);
+      // Top cornice
+      px(ctx, x, y, wallLight, s, 2);
+      px(ctx, x, y + 2, wallMid, s, 1);
+      // Subtle brick/panel texture
+      px(ctx, x + 2, y + 5, wallMid, 5, 2);
+      px(ctx, x + 9, y + 8, wallMid, 5, 2);
+      // Baseboard (rodapé) at bottom
+      px(ctx, x, y + s - 4, wallDark, s, 1);
+      px(ctx, x, y + s - 3, shadeHex(wallColor, -48), s, 3);
+      // Deterministic wall decor (windows / framed posters / plants)
+      if (ty === 0 && tx % 5 === 2) {
+        // Window letting light in
+        px(ctx, x + 3, y + 3, wallDark, 10, 8);
+        px(ctx, x + 4, y + 4, '#7DD3FC', 8, 6);
+        px(ctx, x + 7, y + 4, wallDark, 2, 6);
+        px(ctx, x + 4, y + 7, wallDark, 8, 1);
+        px(ctx, x + 5, y + 5, '#E0F2FE', 2, 1);
+      } else if (ty === 0 && tx % 7 === 4) {
+        // Pixel art framed poster
+        px(ctx, x + 4, y + 4, '#451A03', 8, 7);
+        px(ctx, x + 5, y + 5, '#FACC15', 6, 5);
+        px(ctx, x + 6, y + 6, '#EC4899', 4, 3);
+      }
       break;
+    }
     case 'floor_wood':
-      px(ctx, x, y, '#7C4D2B', s, s);
+      px(ctx, x, y, '#85532F', s, s);
+      px(ctx, x, y + 1, '#96613A', s, 2);
       px(ctx, x, y + 3, '#683D20', s, 1);
       px(ctx, x, y + 7, '#683D20', s, 1);
+      px(ctx, x, y + 9, '#96613A', s, 2);
       px(ctx, x, y + 11, '#683D20', s, 1);
-      px(ctx, x, y + 15, '#683D20', s, 1);
+      px(ctx, x, y + 15, '#593319', s, 1);
       px(ctx, x + 8, y, '#683D20', 1, 7);
       px(ctx, x + 4, y + 8, '#683D20', 1, 7);
+      px(ctx, x + 2, y + 2, '#593319', 1, 1);
+      px(ctx, x + 12, y + 10, '#593319', 1, 1);
       break;
     case 'floor_checker': {
       const dark = '#1E1B2E';
+      const darkHi = '#2B2742';
       const light = '#D8D4E8';
+      const lightHi = '#EDEAF6';
       px(ctx, x, y, light, 8, 8);
+      px(ctx, x, y, lightHi, 7, 1);
       px(ctx, x + 8, y, dark, 8, 8);
+      px(ctx, x + 8, y, darkHi, 7, 1);
       px(ctx, x, y + 8, dark, 8, 8);
+      px(ctx, x, y + 8, darkHi, 7, 1);
       px(ctx, x + 8, y + 8, light, 8, 8);
+      px(ctx, x + 8, y + 8, lightHi, 7, 1);
       break;
     }
     case 'floor_stone':
       px(ctx, x, y, '#334155', s, s);
-      px(ctx, x + 1, y + 1, '#3F4E63', 6, 6);
-      px(ctx, x + 9, y + 9, '#3F4E63', 6, 6);
+      px(ctx, x + 1, y + 1, '#475569', 6, 6);
+      px(ctx, x + 1, y + 1, '#64748B', 5, 1);
+      px(ctx, x + 9, y + 9, '#475569', 6, 6);
+      px(ctx, x + 9, y + 9, '#64748B', 5, 1);
       px(ctx, x, y + 8, '#1E293B', s, 1);
+      px(ctx, x + 8, y, '#1E293B', 1, s);
       break;
     case 'floor_metal':
       px(ctx, x, y, '#1E293B', s, s);
       px(ctx, x + 1, y + 1, '#283548', s - 2, s - 2);
-      px(ctx, x + 2, y + 2, '#475569', 2, 2);
-      px(ctx, x + 12, y + 12, '#475569', 2, 2);
+      px(ctx, x + 1, y + 1, '#3B4D66', s - 2, 1);
+      px(ctx, x + 2, y + 2, '#64748B', 2, 2);
+      px(ctx, x + 12, y + 12, '#64748B', 2, 2);
       break;
     case 'floor_carpet_red':
-      px(ctx, x, y, '#991B1B', s, s);
+      px(ctx, x, y, '#7F1D1D', s, s);
+      px(ctx, x + 1, y + 1, '#991B1B', s - 2, s - 2);
       px(ctx, x + 2, y + 2, '#B91C1C', s - 4, s - 4);
       px(ctx, x + 6, y + 6, '#F59E0B', 4, 4);
+      px(ctx, x + 7, y + 7, '#FDE047', 2, 2);
       break;
     case 'floor_carpet_purple':
-      px(ctx, x, y, '#4C1D95', s, s);
+      px(ctx, x, y, '#3B0764', s, s);
+      px(ctx, x + 1, y + 1, '#4C1D95', s - 2, s - 2);
       px(ctx, x + 2, y + 2, '#5B21B6', s - 4, s - 4);
-      px(ctx, x + 7, y + 7, '#C084FC', 2, 2);
+      px(ctx, x + 6, y + 6, '#C084FC', 4, 4);
+      px(ctx, x + 7, y + 7, '#F3E8FF', 2, 2);
       break;
     case 'floor_neon':
       px(ctx, x, y, '#07151C', s, s);
       px(ctx, x, y + s - 1, '#0E3A4A', s, 1);
       px(ctx, x + s - 1, y, '#0E3A4A', 1, s);
-      if ((x + y) % 32 === 0) px(ctx, x + 6, y + 6, '#22C55E', 2, 2);
+      if ((x + y) % 32 === 0) px(ctx, x + 6, y + 6, frame % 2 === 0 ? '#22C55E' : '#38BDF8', 2, 2);
       break;
     case 'floor_lava': {
       const f = frame % 3;
-      px(ctx, x, y, '#DC2626', s, s);
+      px(ctx, x, y, '#B91C1C', s, s);
+      px(ctx, x + 1, y + 1, '#DC2626', s - 2, s - 2);
       px(ctx, x + 2 + f, y + 3, '#F97316', 6, 4);
       px(ctx, x + 7 - f, y + 10, '#FACC15', 5, 3);
+      px(ctx, x + 3 + f, y + 4, '#FEF08A', 2, 1);
       break;
     }
     case 'floor_water': {
       const f = frame % 3;
-      px(ctx, x, y, '#0284C7', s, s);
+      px(ctx, x, y, '#0369A1', s, s);
+      px(ctx, x + 1, y + 1, '#0284C7', s - 2, s - 2);
       px(ctx, x + 2 + f, y + 4, '#38BDF8', 7, 2);
       px(ctx, x + 5 - f, y + 11, '#7DD3FC', 6, 2);
       break;
     }
     case 'rug_exit':
-      px(ctx, x, y, '#B91C1C', s, s);
+      px(ctx, x, y, '#991B1B', s, s);
       px(ctx, x + 1, y + 2, '#FACC15', s - 2, s - 4);
       px(ctx, x + 3, y + 4, '#DC2626', s - 6, s - 8);
       px(ctx, x + 6, y + 10, '#FEF08A', 4, 2);
       break;
     case 'counter':
-      px(ctx, x, y, '#475569', s, s);
-      px(ctx, x, y, '#CBD5E1', s, 5);
+      // Contact shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.fillRect(x, y + s - 2, s, 2);
+      px(ctx, x, y, '#334155', s, s - 1);
+      px(ctx, x, y, '#E2E8F0', s, 5);
+      px(ctx, x, y, '#F8FAFC', s, 1);
       px(ctx, x, y + 5, '#1E293B', s, 2);
-      px(ctx, x + 2, y + 9, '#64748B', s - 4, 5);
+      px(ctx, x + 2, y + 8, '#64748B', s - 4, 5);
       break;
     case 'table':
-      px(ctx, x, y, '#5C3A21', s, s);
-      px(ctx, x + 1, y + 1, '#A16207', s - 2, s - 5);
-      px(ctx, x + 2, y + 2, '#CA8A04', s - 4, s - 7);
-      px(ctx, x + 2, y + s - 4, '#3F2312', 3, 4);
-      px(ctx, x + s - 5, y + s - 4, '#3F2312', 3, 4);
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.fillRect(x + 1, y + s - 2, s - 2, 2);
+      px(ctx, x, y, '#5C3A21', s, s - 1);
+      px(ctx, x + 1, y + 1, '#B45309', s - 2, s - 5);
+      px(ctx, x + 2, y + 2, '#D97706', s - 4, s - 7);
+      px(ctx, x + 3, y + 3, '#FDE68A', 4, 2);
+      px(ctx, x + 2, y + s - 4, '#3F2312', 3, 3);
+      px(ctx, x + s - 5, y + s - 4, '#3F2312', 3, 3);
       break;
-    case 'stage':
-      px(ctx, x, y, '#581C87', s, s);
+    case 'stage': {
+      const glow = frame % 2 === 0 ? '#FACC15' : '#F472B6';
+      px(ctx, x, y, '#4C1D95', s, s);
       px(ctx, x, y, '#7E22CE', s, s - 3);
-      px(ctx, x + 2, y + 4, '#FACC15', 3, 2);
-      px(ctx, x + 10, y + 8, '#FACC15', 3, 2);
+      px(ctx, x + 2, y + 4, glow, 3, 2);
+      px(ctx, x + 10, y + 8, glow, 3, 2);
       break;
+    }
     case 'curtain_purple':
-      px(ctx, x, y, '#581C87', s, s);
+      px(ctx, x, y, '#4C1D95', s, s);
       for (let cx = 0; cx < s; cx += 4) {
         px(ctx, x + cx, y, '#7E22CE', 2, s);
+        px(ctx, x + cx + 1, y, '#A855F7', 1, s - 2);
       }
       px(ctx, x, y + s - 2, '#FACC15', s, 2);
       break;
     case 'fireplace': {
       const f = frame % 2;
-      px(ctx, x, y, '#57534E', s, s);
-      px(ctx, x + 2, y + 4, '#1C1917', s - 4, s - 4);
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.fillRect(x + 1, y + s - 2, s - 2, 2);
+      px(ctx, x, y, '#57534E', s, s - 1);
+      px(ctx, x + 1, y + 1, '#78716C', s - 2, 3);
+      px(ctx, x + 2, y + 4, '#1C1917', s - 4, s - 5);
       px(ctx, x + 4, y + 8 - f, '#EF4444', s - 8, 6 + f);
       px(ctx, x + 6, y + 10 - f, '#FACC15', s - 12, 4 + f);
       break;
     }
     case 'bookshelf':
-      px(ctx, x, y, '#78350F', s, s);
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.fillRect(x, y + s - 2, s, 2);
+      px(ctx, x, y, '#78350F', s, s - 1);
+      px(ctx, x + 1, y + 1, '#92400E', s - 2, 1);
       px(ctx, x + 2, y + 2, '#EF4444', 3, 4);
       px(ctx, x + 6, y + 2, '#3B82F6', 3, 4);
       px(ctx, x + 10, y + 2, '#22C55E', 4, 4);
@@ -1053,25 +1396,32 @@ export function drawInteriorTile(
       break;
     case 'arcade_cab': {
       const glow = frame % 2 === 0 ? '#4ADE80' : '#38BDF8';
-      px(ctx, x, y, '#0F172A', s, s);
-      px(ctx, x + 2, y + 1, '#1E293B', s - 4, s - 2);
+      ctx.fillStyle = 'rgba(0,0,0,0.34)';
+      ctx.fillRect(x + 1, y + s - 2, s - 2, 2);
+      px(ctx, x, y, '#0F172A', s, s - 1);
+      px(ctx, x + 2, y + 1, '#1E293B', s - 4, s - 3);
       px(ctx, x + 3, y + 3, glow, s - 6, 6);
+      px(ctx, x + 4, y + 4, '#FFFFFF', 2, 1);
       px(ctx, x + 4, y + 11, '#EF4444', 2, 2);
       px(ctx, x + 9, y + 11, '#FACC15', 2, 2);
       break;
     }
     case 'fossil':
-      px(ctx, x, y, '#292524', s, s);
-      px(ctx, x + 2, y + 2, '#44403C', s - 4, s - 4);
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.fillRect(x + 1, y + s - 2, s - 2, 2);
+      px(ctx, x, y, '#292524', s, s - 1);
+      px(ctx, x + 2, y + 2, '#44403C', s - 4, s - 5);
       px(ctx, x + 4, y + 4, '#FEF3C7', 8, 3);
       px(ctx, x + 6, y + 7, '#FEF3C7', 4, 5);
       break;
     case 'radar': {
       const ping = frame % 2 === 0 ? '#4ADE80' : '#16A34A';
-      px(ctx, x, y, '#0F172A', s, s);
-      px(ctx, x + 2, y + 2, '#052E16', s - 4, s - 4);
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.fillRect(x + 1, y + s - 2, s - 2, 2);
+      px(ctx, x, y, '#0F172A', s, s - 1);
+      px(ctx, x + 2, y + 2, '#052E16', s - 4, s - 5);
       px(ctx, x + 4, y + 4, ping, s - 8, 1);
-      px(ctx, x + 7, y + 3, ping, 2, s - 6);
+      px(ctx, x + 7, y + 3, ping, 2, s - 7);
       px(ctx, x + 10, y + 6, '#FACC15', 2, 2);
       break;
     }

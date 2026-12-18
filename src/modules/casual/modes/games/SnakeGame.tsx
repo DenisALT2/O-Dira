@@ -91,11 +91,13 @@ const SNAKE_MODES: Array<{ id: SnakeMode; label: string; desc: string }> = [
 export function SnakeGamePanel({
   bestScore,
   onSaveBest,
+  onGameOver,
   playerAvatar,
   onExit,
 }: {
   bestScore: number;
   onSaveBest: (score: number) => void;
+  onGameOver?: (score: number) => void;
   playerAvatar?: QuimeAvatarConfig;
   onExit?: () => void;
 }) {
@@ -112,6 +114,7 @@ export function SnakeGamePanel({
   const modeRef = useRef(mode);
   const bestRef = useRef(bestScore);
   const onSaveBestRef = useRef(onSaveBest);
+  const onGameOverRef = useRef(onGameOver);
   const avatarRef = useRef<QuimeAvatarConfig>(playerAvatar ?? DEFAULT_QUIME_AVATAR);
   const restartRef = useRef<(() => void) | null>(null);
 
@@ -137,7 +140,8 @@ export function SnakeGamePanel({
 
   useEffect(() => {
     onSaveBestRef.current = onSaveBest;
-  }, [onSaveBest]);
+    onGameOverRef.current = onGameOver;
+  }, [onSaveBest, onGameOver]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -391,6 +395,7 @@ export function SnakeGamePanel({
             shake = 9;
             casualSfx.defeat();
             if (curScore > bestRef.current) onSaveBestRef.current(curScore);
+            onGameOverRef.current?.(curScore);
             setPhase('gameover');
             break;
           }
@@ -401,6 +406,7 @@ export function SnakeGamePanel({
             shake = 9;
             casualSfx.defeat();
             if (curScore > bestRef.current) onSaveBestRef.current(curScore);
+            onGameOverRef.current?.(curScore);
             setPhase('gameover');
             break;
           }

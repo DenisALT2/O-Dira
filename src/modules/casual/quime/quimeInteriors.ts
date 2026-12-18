@@ -32,7 +32,9 @@ export type InteriorStationAction =
   | { type: 'heal_party'; label: string; description: string }
   | { type: 'open_avatar'; label: string; description: string }
   | { type: 'open_shop'; label: string; description: string }
-  | { type: 'open_box'; label: string; description: string };
+  | { type: 'open_box'; label: string; description: string }
+  | { type: 'open_arcade_shop'; label: string; description: string }
+  | { type: 'open_pizzeria_shop'; label: string; description: string };
 
 export interface InteriorStation {
   id: string;
@@ -211,6 +213,20 @@ function buildPizzariaInterior(): QuimeInteriorMap {
           type: 'php_free_roam',
           label: 'Iniciar Turno Noturno (PHP Extreme)',
           description: 'Ativa o survival free-roam real dentro desta pizzaria com lanterna, animatrônicos e câmeras!',
+        },
+      },
+      {
+        id: 'balcao_cantina_pizza',
+        x: 4,
+        y: 6,
+        w: 2,
+        h: 1,
+        accentColor: '#FB923C',
+        iconLabel: 'PIZZA',
+        action: {
+          type: 'open_pizzeria_shop',
+          label: 'Cantina & Caixa da Pizzaria',
+          description: 'Compre Pizzas/Lanches (curam HP e PP de Pokémon) e receba o caixa da Popularidade Musical!',
         },
       },
     ],
@@ -525,6 +541,8 @@ function buildFliperamaInterior(): QuimeInteriorMap {
 
   // Máquina central da Lúcia
   paintRect(grid, 8, 3, 4, 2, 'stage');
+  // Balcão de Prêmios do Fliperama
+  paintRect(grid, 13, 10, 3, 1, 'counter');
   grid[13][9] = 'rug_exit';
   grid[13][10] = 'rug_exit';
 
@@ -557,6 +575,19 @@ function buildFliperamaInterior(): QuimeInteriorMap {
           gameId: 'snake',
           label: 'Máquina de Lúcia, A Cobra',
           description: 'Transforme seu personagem em Lúcia, A Cobra em pixel art!',
+        },
+      },
+      {
+        id: 'balcao_premios_arcade',
+        x: 14,
+        y: 11,
+        w: 2,
+        accentColor: '#38BDF8',
+        iconLabel: 'PRÊMIOS',
+        action: {
+          type: 'open_arcade_shop',
+          label: 'Balcão de Prêmios Arcade',
+          description: 'Troque Fichas Arcade por TMs raros, skins exclusivas, peças da Pizzaria e relíquias!',
         },
       },
     ],
