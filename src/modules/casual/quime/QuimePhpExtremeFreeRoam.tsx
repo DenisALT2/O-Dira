@@ -1,55 +1,30 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Award,
-  BatteryCharging,
-  Camera,
-  Coins,
-  DoorClosed,
-  Fan,
-  Flame,
-  Flashlight,
-  Lock,
-  LogOut,
-  Moon,
-  Music,
-  Pizza,
-  Play,
-  RotateCcw,
-  Shield,
-  ShieldAlert,
-  ShoppingBag,
-  Sparkles,
-  Star,
-  Sun,
-  Thermometer,
-  Volume2,
-  VolumeX,
-  Wind,
-  X,
-  Zap,
-} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { QuimeAvatarConfig, QuimeEconomyState } from '../../../core/types/vault';
-import { QUIME_INTERIORS, isInteriorTileWalkable } from './quimeInteriors';
+import { AccessibleTooltip } from '../../../shared/ui/AccessibleTooltip';
+import { casualSfx } from '../../../shared/utils/casualAudio';
+import { createInitialPizzeriaSim } from '../../../shared/utils/quimeEconomy';
+import { QUIME_INTERIORS } from './quimeInteriors';
 import { QUIME_TILE_SIZE } from './quimeMapData';
+import { getAnimatronicSprite } from './quimePixelAtlas';
 import {
-  drawInteriorTile,
-  getAnimatronicSprite,
-  getCharacterSprite,
-  type AnimatronicId,
-} from './quimePixelAtlas';
-import {
-  DAY_STAGE_TRACKS,
-  PIZZERIA_UPGRADES_CATALOG,
   UCN_ANIMATRONICS,
   UCN_ANIMATRONIC_MAP,
   UCN_PRESETS,
   calculateUcnRewardQ,
   calculateUcnTargetScore,
   type UcnAnimatronicId,
+  type UcnPresetDef,
 } from './quimePizzeriaUcnEngine';
-import { casualSfx } from '../../../shared/utils/casualAudio';
+import {
+  PhpExtremeNightController,
+  bakeStaticPizzeriaMap,
+  patchPizzeriaSecurityDoors,
+  renderNightLightingLayer,
+  type NightMoveInput,
+  type PhpExtremeHudSnapshot,
+} from './quimePhpExtremeRuntime';
 
-interface QuimePhpExtremeFreeRoamProps {
+export interface QuimePhpExtremeFreeRoamProps {
   playerAvatar: QuimeAvatarConfig;
   nightsCleared: number;
   economy: QuimeEconomyState;
@@ -59,78 +34,1392 @@ interface QuimePhpExtremeFreeRoamProps {
   onExit: () => void;
 }
 
-interface UcnEntityRuntime {
-  id: UcnAnimatronicId;
-  name: string;
-  level: number;
-  x: number;
-  y: number;
-  routeIdx: number;
-  progress: number;
-  walkStep: 0 | 1;
-  color: string;
-  inOfficeTimer: number;
-}
+type ScreenMode = 'ucn_setup' | 'night' | 'jumpscare' | 'gameover' | 'victory';
+type UcnLevelsMap = Record<UcnAnimatronicId, number>;
 
-interface DayCustomer {
-  id: string;
-  tableX: number;
-  tableY: number;
-  avatar: Pick<
-    QuimeAvatarConfig,
-    'skinTone' | 'hairStyle' | 'hairColor' | 'shirtColor' | 'pantsColor' | 'accentColor'
-  >;
-  request: 'pizza' | 'clean' | null;
-  patience: number;
+interface HudRenderState {
+  snapshot: PhpExtremeHudSnapshot;
+  camEntities: Record<string, UcnAnimatronicId[]>;
 }
 
 const PIZZARIA = QUIME_INTERIORS.fnaf1;
-const HOUR_DURATION_MS = 13_000; // 6 hours = 78 seconds
+const WORLD_W = PIZZARIA.width * QUIME_TILE_SIZE;
+const WORLD_H = PIZZARIA.height * QUIME_TILE_SIZE;
+const CAMERA_ZOOM = 2.2;
+const HUD_THROTTLE_MS = 250;
+const JUMPSCARE_DURATION_MS = 1350;
+const BULK_LEVELS: readonly number[] = [0, 1, 5, 10, 20];
+const CAM_ROOMS = (PIZZARIA.rooms ?? []).filter((room) => room.id !== 'office');
 
-const TABLE_SPOTS = [
-  { x: 11, y: 8 },
-  { x: 22, y: 8 },
-  { x: 11, y: 12 },
-  { x: 22, y: 12 },
-];
+const DEFAULT_CAM_ENTITIES: Record<string, UcnAnimatronicId[]> = {
+  cam_stage: [],
+  cam_dining: [],
+  cam_kitchen: [],
+  cam_backstage: [],
+  cam_west: [],
+  cam_east: [],
+  office: [],
+};
 
-const CUSTOMER_LOOKS: DayCustomer['avatar'][] = [
-  { skinTone: '#F4C29F', hairStyle: 'bob', hairColor: '#7C2D12', shirtColor: '#3B82F6', pantsColor: '#1E293B', accentColor: '#FACC15' },
-  { skinTone: '#D99B66', hairStyle: 'ponytail', hairColor: '#1E293B', shirtColor: '#EC4899', pantsColor: '#334155', accentColor: '#38BDF8' },
-  { skinTone: '#FCE7D6', hairStyle: 'spiky', hairColor: '#D97706', shirtColor: '#10B981', pantsColor: '#0F172A', accentColor: '#FFFFFF' },
-  { skinTone: '#A66E43', hairStyle: 'long', hairColor: '#1E293B', shirtColor: '#8B5CF6', pantsColor: '#1E3A8A', accentColor: '#F472B6' },
-];
+function clampAiLevel(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(20, Math.round(value)));
+}
 
-function AnimatronicCanvasIcon({
-  id,
-  performInstrument,
-  size = 44,
+function normalizeUcnLevels(raw?: Record<string, number>): UcnLevelsMap {
+  const result = {} as UcnLevelsMap;
+  for (const def of UCN_ANIMATRONICS) {
+    result[def.id] = clampAiLevel(raw?.[def.id] ?? 0);
+  }
+  return result;
+}
+
+function formatNightHour(hour: number): string {
+  return hour <= 0 ? '12 AM' : `${String(hour).padStart(2, '0')} AM`;
+}
+
+function buildHudRenderState(ctrl: PhpExtremeNightController): HudRenderState {
+  const camEntities: Record<string, UcnAnimatronicId[]> = {
+    cam_stage: [],
+    cam_dining: [],
+    cam_kitchen: [],
+    cam_backstage: [],
+    cam_west: [],
+    cam_east: [],
+    office: [],
+  };
+  for (let i = 0; i < ctrl.entities.length; i++) {
+    const entity = ctrl.entities[i];
+    if (!entity.visible) continue;
+    if (!camEntities[entity.currentCamId]) {
+      camEntities[entity.currentCamId] = [];
+    }
+    camEntities[entity.currentCamId].push(entity.id);
+  }
+  return {
+    snapshot: ctrl.getHudSnapshot(),
+    camEntities,
+  };
+}
+
+function createInitialHudSnapshot(): PhpExtremeHudSnapshot {
+  return {
+    status: 'running',
+    jumpscareBy: null,
+    hour: 0,
+    power: 100,
+    temperature: 22,
+    noiseLevel: 1,
+    musicBox: 100,
+    leftDoorClosed: false,
+    rightDoorClosed: false,
+    ventClosed: false,
+    hallLightsOn: false,
+    flashlightOn: true,
+    maskOn: false,
+    camsOpen: false,
+    activeCam: 'cam_stage',
+    fanOn: true,
+    acOn: false,
+    silentVentOn: false,
+    generatorOn: false,
+    lureCamId: null,
+    blackoutApplied: false,
+    camRadarCounts: {
+      cam_stage: 0,
+      cam_dining: 0,
+      cam_kitchen: 0,
+      cam_backstage: 0,
+      cam_west: 0,
+      cam_east: 0,
+      office: 0,
+    },
+    activeAnimatronicCount: 0,
+  };
+}
+
+// ============================================================================
+// INLINE SVG ICONS (ZERO EXTERNAL ICON DEPS)
+// ============================================================================
+
+function IconSvg({
+  children,
+  size = 15,
 }: {
-  id: AnimatronicId;
-  performInstrument?: string | null;
-  size?: number;
+  children: ReactNode;
+  size?: 15 | 18;
 }) {
-  const ref = useRef<HTMLCanvasElement | null>(null);
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {children}
+    </svg>
+  );
+}
+
+const Icons = {
+  play: (size: 15 | 18 = 15) => (
+    <IconSvg size={size}>
+      <polygon points="6 4 20 12 6 20 6 4" />
+    </IconSvg>
+  ),
+  exit: (size: 15 | 18 = 15) => (
+    <IconSvg size={size}>
+      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+      <polyline points="16 17 21 12 16 7" />
+      <line x1="21" y1="12" x2="9" y2="12" />
+    </IconSvg>
+  ),
+  minus: (size: 15 | 18 = 15) => (
+    <IconSvg size={size}>
+      <line x1="5" y1="12" x2="19" y2="12" />
+    </IconSvg>
+  ),
+  plus: (size: 15 | 18 = 15) => (
+    <IconSvg size={size}>
+      <line x1="12" y1="5" x2="12" y2="19" />
+      <line x1="5" y1="12" x2="19" y2="12" />
+    </IconSvg>
+  ),
+  close: (size: 15 | 18 = 15) => (
+    <IconSvg size={size}>
+      <line x1="18" y1="6" x2="6" y2="18" />
+      <line x1="6" y1="6" x2="18" y2="18" />
+    </IconSvg>
+  ),
+  doorLeft: (size: 15 | 18 = 15) => (
+    <IconSvg size={size}>
+      <rect x="4" y="3" width="12" height="18" rx="1.5" />
+      <path d="M16 12h5" />
+      <polyline points="19 9 22 12 19 15" />
+      <circle cx="13" cy="12" r="1" />
+    </IconSvg>
+  ),
+  doorRight: (size: 15 | 18 = 15) => (
+    <IconSvg size={size}>
+      <rect x="8" y="3" width="12" height="18" rx="1.5" />
+      <path d="M8 12H3" />
+      <polyline points="5 9 2 12 5 15" />
+      <circle cx="11" cy="12" r="1" />
+    </IconSvg>
+  ),
+  vent: (size: 15 | 18 = 15) => (
+    <IconSvg size={size}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <line x1="7" y1="9" x2="17" y2="9" />
+      <line x1="7" y1="12" x2="17" y2="12" />
+      <line x1="7" y1="15" x2="17" y2="15" />
+    </IconSvg>
+  ),
+  flashlight: (size: 15 | 18 = 15) => (
+    <IconSvg size={size}>
+      <path d="M18 6c0 2-2 2-2 4v10a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V10c0-2-2-2-2-4V2h12z" />
+      <line x1="6" y1="6" x2="18" y2="6" />
+      <line x1="12" y1="12" x2="12" y2="14" />
+    </IconSvg>
+  ),
+  bulb: (size: 15 | 18 = 15) => (
+    <IconSvg size={size}>
+      <path d="M9 18h6" />
+      <path d="M10 22h4" />
+      <path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14" />
+    </IconSvg>
+  ),
+  mask: (size: 15 | 18 = 15) => (
+    <IconSvg size={size}>
+      <path d="M4 9c0-3 3.5-5 8-5s8 2 8 5v4c0 4.5-3.5 7-8 7s-8-2.5-8-7V9z" />
+      <circle cx="9" cy="11" r="1.25" />
+      <circle cx="15" cy="11" r="1.25" />
+      <path d="M9.5 15.5h5" />
+    </IconSvg>
+  ),
+  camera: (size: 15 | 18 = 15) => (
+    <IconSvg size={size}>
+      <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+      <circle cx="12" cy="13" r="3" />
+    </IconSvg>
+  ),
+  fan: (size: 15 | 18 = 15) => (
+    <IconSvg size={size}>
+      <path d="M10.827 16.379a6.082 6.082 0 0 1-8.618-7.002l5.412 1.45a6.082 6.082 0 0 1 7.002-8.618l-1.45 5.412a6.082 6.082 0 0 1 8.618 7.002l-5.412-1.45a6.082 6.082 0 0 1-7.002 8.618z" />
+      <circle cx="12" cy="12" r="1.5" />
+    </IconSvg>
+  ),
+  ac: (size: 15 | 18 = 15) => (
+    <IconSvg size={size}>
+      <line x1="12" y1="2" x2="12" y2="22" />
+      <line x1="2" y1="12" x2="22" y2="12" />
+      <path d="M4.93 4.93l14.14 14.14" />
+      <path d="M19.07 4.93L4.93 19.07" />
+    </IconSvg>
+  ),
+  silentVent: (size: 15 | 18 = 15) => (
+    <IconSvg size={size}>
+      <path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2" />
+      <path d="M9.6 4.6A2 2 0 1 1 11 8H2" />
+      <path d="M12.6 19.4A2 2 0 1 0 14 16H2" />
+    </IconSvg>
+  ),
+  generator: (size: 15 | 18 = 15) => (
+    <IconSvg size={size}>
+      <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+    </IconSvg>
+  ),
+  audioLure: (size: 15 | 18 = 15) => (
+    <IconSvg size={size}>
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+      <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+      <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+    </IconSvg>
+  ),
+  musicBox: (size: 15 | 18 = 15) => (
+    <IconSvg size={size}>
+      <path d="M9 18V5l12-2v13" />
+      <circle cx="6" cy="18" r="3" />
+      <circle cx="18" cy="16" r="3" />
+    </IconSvg>
+  ),
+  retry: (size: 15 | 18 = 15) => (
+    <IconSvg size={size}>
+      <polyline points="1 4 1 10 7 10" />
+      <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+    </IconSvg>
+  ),
+  sliders: (size: 15 | 18 = 15) => (
+    <IconSvg size={size}>
+      <line x1="4" y1="21" x2="4" y2="14" />
+      <line x1="4" y1="10" x2="4" y2="3" />
+      <line x1="12" y1="21" x2="12" y2="12" />
+      <line x1="12" y1="8" x2="12" y2="3" />
+      <line x1="20" y1="21" x2="20" y2="16" />
+      <line x1="20" y1="12" x2="20" y2="3" />
+      <line x1="1" y1="14" x2="7" y2="14" />
+      <line x1="9" y1="8" x2="15" y2="8" />
+      <line x1="17" y1="16" x2="23" y2="16" />
+    </IconSvg>
+  ),
+  info: (size: 15 | 18 = 15) => (
+    <IconSvg size={size}>
+      <circle cx="12" cy="12" r="10" />
+      <line x1="12" y1="16" x2="12" y2="12" />
+      <line x1="12" y1="8" x2="12.01" y2="8" />
+    </IconSvg>
+  ),
+};
+
+// ============================================================================
+// SUBCOMPONENT: ANIMATRONIC SPRITE PREVIEW (30x40 CRISP PIXEL CANVAS)
+// ============================================================================
+
+interface AnimatronicSpritePreviewProps {
+  id: UcnAnimatronicId;
+  active?: boolean;
+  walkStep?: 0 | 1;
+  width?: number;
+  height?: number;
+  className?: string;
+}
+
+function AnimatronicSpritePreview({
+  id,
+  active = true,
+  walkStep = 0,
+  width = 45,
+  height = 60,
+  className = '',
+}: AnimatronicSpritePreviewProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
   useEffect(() => {
-    const c = ref.current;
-    if (!c) return;
-    const ctx = c.getContext('2d');
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
     if (!ctx) return;
+
     ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, c.width, c.height);
-    const sp = getAnimatronicSprite(id, 0, true, performInstrument);
-    ctx.drawImage(sp, 0, 0, c.width, c.height);
-  }, [id, performInstrument]);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const sprite = getAnimatronicSprite(id, walkStep, active);
+    ctx.drawImage(sprite, 0, 0, canvas.width, canvas.height);
+  }, [id, active, walkStep]);
+
   return (
     <canvas
-      ref={ref}
-      width={40}
-      height={52}
-      style={{ width: size, height: Math.round((size * 52) / 40), imageRendering: 'pixelated' }}
-      className="shrink-0"
+      ref={canvasRef}
+      width={30}
+      height={40}
+      aria-hidden="true"
+      className={className}
+      style={{
+        width,
+        height,
+        imageRendering: 'pixelated',
+      }}
     />
   );
 }
+
+// ============================================================================
+// SUBCOMPONENT: UCN SETUP VIEW
+// ============================================================================
+
+interface UcnSetupViewProps {
+  levels: UcnLevelsMap;
+  targetScore: number;
+  rewardQ: number;
+  bestUcnScore: number;
+  onSetLevel: (id: UcnAnimatronicId, level: number) => void;
+  onApplyPreset: (preset: UcnPresetDef) => void;
+  onBulkSet: (level: number) => void;
+  onStartNight: () => void;
+  onExit: () => void;
+}
+
+function UcnSetupView({
+  levels,
+  targetScore,
+  rewardQ,
+  bestUcnScore,
+  onSetLevel,
+  onApplyPreset,
+  onBulkSet,
+  onStartNight,
+  onExit,
+}: UcnSetupViewProps) {
+  const activeCount = useMemo(
+    () => UCN_ANIMATRONICS.reduce((acc, def) => acc + (levels[def.id] > 0 ? 1 : 0), 0),
+    [levels]
+  );
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex flex-col overflow-hidden select-none"
+      style={{
+        backgroundColor: 'var(--bg-app)',
+        color: 'var(--text-primary)',
+      }}
+    >
+      {/* Compact Header (48px) */}
+      <header
+        className="flex h-12 shrink-0 items-center justify-between gap-3 border-b px-3 sm:px-4"
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          borderColor: 'var(--border-subtle)',
+        }}
+      >
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border text-xs font-bold"
+            style={{
+              backgroundColor: 'var(--bg-surface-elevated)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--accent-primary)',
+            }}
+          >
+            UCN
+          </span>
+          <h1 className="truncate text-sm font-semibold tracking-tight sm:text-base">
+            PHP Extreme
+          </h1>
+          <span
+            className="hidden text-xs sm:inline tabular-nums"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            {activeCount}/12 ativos
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-1.5 text-xs tabular-nums">
+            <span
+              className="rounded-md border px-2 py-1 font-medium"
+              style={{
+                backgroundColor: 'var(--bg-surface-elevated)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            >
+              Alvo: {targetScore} pts
+            </span>
+            <span
+              className="rounded-md border px-2 py-1 font-medium"
+              style={{
+                backgroundColor: 'var(--bg-surface-elevated)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--accent-primary)',
+              }}
+            >
+              +{rewardQ} Q$
+            </span>
+            <span
+              className="hidden rounded-md border px-2 py-1 font-medium md:inline-block"
+              style={{
+                backgroundColor: 'var(--bg-surface-elevated)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              Recorde: {bestUcnScore}
+            </span>
+          </div>
+
+          <AccessibleTooltip title="Iniciar Turno UCN" content="Entra na pizzaria até as 06:00 AM" side="bottom">
+            <button
+              type="button"
+              onClick={onStartNight}
+              aria-label="Iniciar Turno UCN"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-transform active:scale-95 motion-reduce:transition-none"
+              style={{
+                backgroundColor: 'var(--accent-primary)',
+                color: 'var(--accent-contrast)',
+              }}
+            >
+              {Icons.play(15)}
+              <span>Iniciar</span>
+            </button>
+          </AccessibleTooltip>
+
+          <AccessibleTooltip title="Sair para Quimê" side="bottom">
+            <button
+              type="button"
+              onClick={onExit}
+              aria-label="Sair para Quimê"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition-transform active:scale-95 motion-reduce:transition-none"
+              style={{
+                backgroundColor: 'var(--bg-surface-elevated)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              {Icons.exit(15)}
+            </button>
+          </AccessibleTooltip>
+        </div>
+      </header>
+
+      {/* Preset & Bulk Controls Bar */}
+      <div
+        className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2 sm:px-4"
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          borderColor: 'var(--border-subtle)',
+        }}
+      >
+        <div className="flex flex-wrap items-center gap-1.5">
+          {UCN_PRESETS.map((preset) => (
+            <AccessibleTooltip
+              key={preset.id}
+              title={preset.label}
+              content={preset.desc}
+              side="bottom"
+            >
+              <button
+                type="button"
+                onClick={() => onApplyPreset(preset)}
+                aria-label={`Aplicar preset ${preset.label}`}
+                className="h-7 rounded-md border px-2.5 text-xs font-medium transition-transform active:scale-95 motion-reduce:transition-none"
+                style={{
+                  backgroundColor: 'var(--bg-surface-elevated)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                {preset.label}
+              </button>
+            </AccessibleTooltip>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-1">
+          <span className="mr-1 text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+            Todos:
+          </span>
+          {BULK_LEVELS.map((lv) => (
+            <AccessibleTooltip
+              key={lv}
+              title={`Definir todos para ${lv}`}
+              content={`Ajusta os 12 animatrônicos para nível ${lv}`}
+              side="bottom"
+            >
+              <button
+                type="button"
+                onClick={() => onBulkSet(lv)}
+                aria-label={`Definir todos os animatrônicos para nível ${lv}`}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md border text-xs font-semibold tabular-nums transition-transform active:scale-95 motion-reduce:transition-none"
+                style={{
+                  backgroundColor: 'var(--bg-surface-elevated)',
+                  borderColor: 'var(--border-subtle)',
+                  color: lv === 20 ? 'var(--accent-primary)' : 'var(--text-primary)',
+                }}
+              >
+                {lv}
+              </button>
+            </AccessibleTooltip>
+          ))}
+        </div>
+      </div>
+
+      {/* 12 Animatronics Grid */}
+      <main className="flex-1 overflow-y-auto p-3 sm:p-4">
+        <div className="mx-auto grid max-w-6xl grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {UCN_ANIMATRONICS.map((def) => {
+            const lv = levels[def.id] ?? 0;
+            const isActive = lv > 0;
+            return (
+              <section
+                key={def.id}
+                aria-label={def.name}
+                className="flex flex-col gap-2.5 rounded-lg border p-3 transition-opacity motion-reduce:transition-none"
+                style={{
+                  backgroundColor: isActive ? 'var(--bg-surface-elevated)' : 'var(--bg-surface)',
+                  borderColor: isActive ? def.color : 'var(--border-subtle)',
+                  opacity: isActive ? 1 : 0.78,
+                }}
+              >
+                <div className="flex items-start gap-3">
+                  <div
+                    className="flex h-[68px] w-[54px] shrink-0 items-center justify-center rounded-md border"
+                    style={{
+                      backgroundColor: 'var(--bg-app)',
+                      borderColor: 'var(--border-subtle)',
+                    }}
+                  >
+                    <AnimatronicSpritePreview
+                      id={def.id}
+                      active={isActive}
+                      width={45}
+                      height={60}
+                    />
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <h2 className="truncate text-sm font-semibold">{def.name}</h2>
+                      <AccessibleTooltip
+                        title={def.name}
+                        content={`${def.mechanicSummary} Contra-ataque: ${def.counterHint}`}
+                        side="top"
+                      >
+                        <button
+                          type="button"
+                          aria-label={`Mecânica de ${def.name}`}
+                          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition-transform active:scale-95 motion-reduce:transition-none"
+                          style={{
+                            backgroundColor: 'var(--bg-app)',
+                            borderColor: 'var(--border-subtle)',
+                            color: 'var(--text-secondary)',
+                          }}
+                        >
+                          {Icons.info(15)}
+                        </button>
+                      </AccessibleTooltip>
+                    </div>
+                    <p
+                      className="mt-0.5 truncate text-[11px]"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      {def.role}
+                    </p>
+                    <div className="mt-2 flex items-center justify-between text-xs">
+                      <span style={{ color: 'var(--text-secondary)' }}>Nível IA</span>
+                      <span
+                        className="rounded px-1.5 py-0.5 font-bold tabular-nums"
+                        style={{
+                          backgroundColor: isActive ? def.color : 'var(--bg-app)',
+                          color: isActive ? '#09090B' : 'var(--text-secondary)',
+                        }}
+                      >
+                        {lv}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* AI Level Slider + - / + Controls */}
+                <div className="flex items-center gap-2">
+                  <AccessibleTooltip title={`Diminuir ${def.name}`} side="bottom">
+                    <button
+                      type="button"
+                      onClick={() => onSetLevel(def.id, lv - 1)}
+                      disabled={lv <= 0}
+                      aria-label={`Diminuir nível de ${def.name}`}
+                      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition-transform active:scale-95 disabled:opacity-40 motion-reduce:transition-none"
+                      style={{
+                        backgroundColor: 'var(--bg-app)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
+                    >
+                      {Icons.minus(15)}
+                    </button>
+                  </AccessibleTooltip>
+
+                  <input
+                    type="range"
+                    min={0}
+                    max={20}
+                    step={1}
+                    value={lv}
+                    onChange={(e) => onSetLevel(def.id, Number(e.target.value))}
+                    aria-label={`Nível de inteligência de ${def.name}`}
+                    className="h-2 flex-1 cursor-pointer"
+                  />
+
+                  <AccessibleTooltip title={`Aumentar ${def.name}`} side="bottom">
+                    <button
+                      type="button"
+                      onClick={() => onSetLevel(def.id, lv + 1)}
+                      disabled={lv >= 20}
+                      aria-label={`Aumentar nível de ${def.name}`}
+                      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition-transform active:scale-95 disabled:opacity-40 motion-reduce:transition-none"
+                      style={{
+                        backgroundColor: 'var(--bg-app)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
+                    >
+                      {Icons.plus(15)}
+                    </button>
+                  </AccessibleTooltip>
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+// ============================================================================
+// SUBCOMPONENT: NIGHT TOP HUD
+// ============================================================================
+
+interface NightTopHudProps {
+  hud: PhpExtremeHudSnapshot;
+  targetScore: number;
+  puppetActive: boolean;
+  onExit: () => void;
+}
+
+function NightTopHud({ hud, targetScore, puppetActive, onExit }: NightTopHudProps) {
+  const highTemp = hud.temperature > 30;
+  const lowPower = hud.power <= 20;
+  const lowBox = puppetActive && hud.musicBox <= 35;
+
+  return (
+    <header
+      className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-3 sm:px-4"
+      style={{
+        backgroundColor: 'var(--bg-surface)',
+        borderColor: 'var(--border-subtle)',
+      }}
+    >
+      <div className="flex items-center gap-2 sm:gap-3">
+        <span
+          className="rounded-md border px-2 py-1 text-xs font-bold tabular-nums sm:text-sm"
+          style={{
+            backgroundColor: 'var(--bg-surface-elevated)',
+            borderColor: 'var(--border-subtle)',
+            color: 'var(--accent-primary)',
+          }}
+        >
+          {formatNightHour(hud.hour)}
+        </span>
+        <span
+          className="hidden text-xs tabular-nums sm:inline"
+          style={{ color: 'var(--text-secondary)' }}
+        >
+          {targetScore} pts · {hud.activeAnimatronicCount} ativos
+        </span>
+        {hud.blackoutApplied && (
+          <span
+            className="rounded px-1.5 py-0.5 text-[11px] font-bold"
+            style={{ backgroundColor: '#EF4444', color: '#FFFFFF' }}
+          >
+            BLACKOUT
+          </span>
+        )}
+      </div>
+
+      <div className="flex items-center gap-1.5 text-xs font-semibold tabular-nums sm:gap-2">
+        <span
+          className="rounded-md border px-2 py-1"
+          style={{
+            backgroundColor: 'var(--bg-surface-elevated)',
+            borderColor: lowPower ? '#EF4444' : 'var(--border-subtle)',
+            color: lowPower ? '#FCA5A5' : 'var(--text-primary)',
+          }}
+        >
+          {hud.power}%
+        </span>
+        <span
+          className="rounded-md border px-2 py-1"
+          style={{
+            backgroundColor: 'var(--bg-surface-elevated)',
+            borderColor: highTemp ? '#F97316' : 'var(--border-subtle)',
+            color: highTemp ? '#FDBA74' : 'var(--text-primary)',
+          }}
+        >
+          {hud.temperature}°C
+        </span>
+        <span
+          className="hidden rounded-md border px-2 py-1 sm:inline-block"
+          style={{
+            backgroundColor: 'var(--bg-surface-elevated)',
+            borderColor: hud.noiseLevel >= 3 ? '#38BDF8' : 'var(--border-subtle)',
+            color: hud.noiseLevel >= 3 ? '#7DD3FC' : 'var(--text-secondary)',
+          }}
+        >
+          Ruído {hud.noiseLevel}/5
+        </span>
+        {puppetActive && (
+          <span
+            className="rounded-md border px-2 py-1"
+            style={{
+              backgroundColor: 'var(--bg-surface-elevated)',
+              borderColor: lowBox ? '#EF4444' : 'var(--border-subtle)',
+              color: lowBox ? '#FCA5A5' : '#A5B4FC',
+            }}
+          >
+            Caixa {hud.musicBox}%
+          </span>
+        )}
+
+        <AccessibleTooltip title="Encerrar Turno" content="Voltar para Quimê" side="bottom">
+          <button
+            type="button"
+            onClick={onExit}
+            aria-label="Encerrar turno e sair"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition-transform active:scale-95 motion-reduce:transition-none"
+            style={{
+              backgroundColor: 'var(--bg-surface-elevated)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            {Icons.exit(15)}
+          </button>
+        </AccessibleTooltip>
+      </div>
+    </header>
+  );
+}
+
+// ============================================================================
+// SUBCOMPONENT: NIGHT CONTROLS BAR (ICON-FIRST SQUARE TOOLBAR)
+// ============================================================================
+
+interface NightControlsBarProps {
+  hud: PhpExtremeHudSnapshot;
+  onAction: (
+    action:
+      | 'leftDoor'
+      | 'rightDoor'
+      | 'vent'
+      | 'flashlight'
+      | 'hallLights'
+      | 'mask'
+      | 'cams'
+      | 'fan'
+      | 'ac'
+      | 'silentVent'
+      | 'generator'
+  ) => void;
+}
+
+interface ControlButtonDef {
+  id:
+    | 'leftDoor'
+    | 'rightDoor'
+    | 'vent'
+    | 'flashlight'
+    | 'hallLights'
+    | 'mask'
+    | 'cams'
+    | 'fan'
+    | 'ac'
+    | 'silentVent'
+    | 'generator';
+  label: string;
+  shortcut: string;
+  active: boolean;
+  disabled: boolean;
+  icon: ReactNode;
+  dividerBefore?: boolean;
+}
+
+function NightControlsBar({ hud, onAction }: NightControlsBarProps) {
+  const noPower = hud.power <= 0;
+
+  const buttons: ControlButtonDef[] = [
+    {
+      id: 'leftDoor',
+      label: 'Porta Esquerda',
+      shortcut: 'Q',
+      active: hud.leftDoorClosed,
+      disabled: noPower,
+      icon: Icons.doorLeft(18),
+    },
+    {
+      id: 'rightDoor',
+      label: 'Porta Direita',
+      shortcut: 'E',
+      active: hud.rightDoorClosed,
+      disabled: noPower,
+      icon: Icons.doorRight(18),
+    },
+    {
+      id: 'vent',
+      label: 'Comporta do Duto',
+      shortcut: 'V',
+      active: hud.ventClosed,
+      disabled: noPower,
+      icon: Icons.vent(18),
+    },
+    {
+      id: 'flashlight',
+      label: 'Lanterna',
+      shortcut: 'F',
+      active: hud.flashlightOn,
+      disabled: noPower,
+      icon: Icons.flashlight(18),
+    },
+    {
+      id: 'hallLights',
+      label: 'Luzes do Salão',
+      shortcut: 'L',
+      active: hud.hallLightsOn,
+      disabled: noPower,
+      icon: Icons.bulb(18),
+    },
+    {
+      id: 'mask',
+      label: 'Máscara',
+      shortcut: 'M',
+      active: hud.maskOn,
+      disabled: false,
+      icon: Icons.mask(18),
+    },
+    {
+      id: 'cams',
+      label: 'Câmeras',
+      shortcut: 'C',
+      active: hud.camsOpen,
+      disabled: noPower,
+      icon: Icons.camera(18),
+    },
+    {
+      id: 'fan',
+      label: 'Ventilador',
+      shortcut: '1',
+      active: hud.fanOn,
+      disabled: noPower,
+      icon: Icons.fan(18),
+      dividerBefore: true,
+    },
+    {
+      id: 'ac',
+      label: 'Ar-Condicionado',
+      shortcut: '2',
+      active: hud.acOn,
+      disabled: noPower,
+      icon: Icons.ac(18),
+    },
+    {
+      id: 'silentVent',
+      label: 'Ventilação Silenciosa',
+      shortcut: '3',
+      active: hud.silentVentOn,
+      disabled: noPower,
+      icon: Icons.silentVent(18),
+    },
+    {
+      id: 'generator',
+      label: 'Gerador de Energia',
+      shortcut: '4',
+      active: hud.generatorOn,
+      disabled: noPower,
+      icon: Icons.generator(18),
+    },
+  ];
+
+  return (
+    <footer
+      className="flex shrink-0 items-center justify-center gap-1.5 overflow-x-auto border-t px-3 py-2"
+      style={{
+        backgroundColor: 'var(--bg-surface)',
+        borderColor: 'var(--border-subtle)',
+      }}
+    >
+      {buttons.map((btn) => (
+        <div key={btn.id} className="flex items-center gap-1.5">
+          {btn.dividerBefore && (
+            <div
+              className="mx-0.5 h-6 w-px shrink-0"
+              style={{ backgroundColor: 'var(--border-subtle)' }}
+              aria-hidden="true"
+            />
+          )}
+          <AccessibleTooltip
+            title={btn.label}
+            content={btn.active ? 'Ligado / Fechado' : 'Desligado / Aberto'}
+            shortcut={btn.shortcut}
+            side="top"
+          >
+            <button
+              type="button"
+              onClick={() => onAction(btn.id)}
+              disabled={btn.disabled}
+              aria-label={`${btn.label} (${btn.shortcut})`}
+              aria-pressed={btn.active}
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border transition-transform active:scale-95 disabled:opacity-40 motion-reduce:transition-none"
+              style={{
+                backgroundColor: btn.active
+                  ? 'var(--accent-primary)'
+                  : 'var(--bg-surface-elevated)',
+                borderColor: btn.active ? 'var(--accent-primary)' : 'var(--border-subtle)',
+                color: btn.active ? 'var(--accent-contrast)' : 'var(--text-primary)',
+              }}
+            >
+              {btn.icon}
+            </button>
+          </AccessibleTooltip>
+        </div>
+      ))}
+    </footer>
+  );
+}
+
+// ============================================================================
+// SUBCOMPONENT: CAMERA RADAR OVERLAY
+// ============================================================================
+
+interface NightCameraModalProps {
+  hud: PhpExtremeHudSnapshot;
+  camEntities: Record<string, UcnAnimatronicId[]>;
+  onSelectCam: (camId: string) => void;
+  onTriggerLure: (camId: string) => void;
+  onWindMusicBox: () => void;
+  onClose: () => void;
+}
+
+function NightCameraModal({
+  hud,
+  camEntities,
+  onSelectCam,
+  onTriggerLure,
+  onWindMusicBox,
+  onClose,
+}: NightCameraModalProps) {
+  const activeRoom = CAM_ROOMS.find((room) => room.id === hud.activeCam) ?? CAM_ROOMS[0];
+  const activeIds = activeRoom ? camEntities[activeRoom.id] ?? [] : [];
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Monitor de Câmeras"
+      className="absolute inset-0 z-30 flex items-center justify-center p-3 sm:p-5"
+      style={{ backgroundColor: 'rgba(2, 4, 12, 0.78)' }}
+    >
+      <div
+        className="flex w-full max-w-2xl flex-col gap-3 rounded-xl border p-3.5 shadow-2xl sm:p-4"
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          borderColor: 'var(--border-subtle)',
+          color: 'var(--text-primary)',
+        }}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span
+              className="inline-block h-2 w-2 rounded-full"
+              style={{ backgroundColor: '#EF4444' }}
+              aria-hidden="true"
+            />
+            <h2 className="text-sm font-semibold">
+              {activeRoom?.name ?? 'Câmera'}
+            </h2>
+            {hud.lureCamId === hud.activeCam && (
+              <span
+                className="rounded px-1.5 py-0.5 text-[11px] font-semibold"
+                style={{
+                  backgroundColor: 'var(--accent-primary)',
+                  color: 'var(--accent-contrast)',
+                }}
+              >
+                Isca Ativa
+              </span>
+            )}
+          </div>
+
+          <AccessibleTooltip title="Fechar Câmeras" shortcut="Esc" side="left">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fechar monitor de câmeras"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md border transition-transform active:scale-95 motion-reduce:transition-none"
+              style={{
+                backgroundColor: 'var(--bg-surface-elevated)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            >
+              {Icons.close(15)}
+            </button>
+          </AccessibleTooltip>
+        </div>
+
+        {/* 6 Rooms Radar Grid */}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {CAM_ROOMS.map((room) => {
+            const selected = hud.activeCam === room.id;
+            const lureHere = hud.lureCamId === room.id;
+            const ids = camEntities[room.id] ?? [];
+
+            return (
+              <button
+                key={room.id}
+                type="button"
+                onClick={() => onSelectCam(room.id)}
+                aria-label={`Selecionar ${room.name}`}
+                aria-pressed={selected}
+                className="flex min-h-[94px] flex-col justify-between gap-2 rounded-lg border p-2.5 text-left transition-transform active:scale-[0.98] motion-reduce:transition-none"
+                style={{
+                  backgroundColor: selected ? 'var(--bg-surface-elevated)' : 'var(--bg-app)',
+                  borderColor: selected ? 'var(--accent-primary)' : 'var(--border-subtle)',
+                }}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="truncate text-xs font-semibold">{room.name}</span>
+                  {lureHere && (
+                    <span
+                      className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded"
+                      style={{
+                        backgroundColor: 'var(--accent-primary)',
+                        color: 'var(--accent-contrast)',
+                      }}
+                    >
+                      {Icons.audioLure(15)}
+                    </span>
+                  )}
+                </div>
+
+                {ids.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {ids.map((animId) => {
+                      const def = UCN_ANIMATRONIC_MAP.get(animId);
+                      return (
+                        <div
+                          key={animId}
+                          className="flex items-center gap-1 rounded border px-1 py-0.5"
+                          style={{
+                            backgroundColor: 'var(--bg-surface)',
+                            borderColor: def?.color ?? 'var(--border-subtle)',
+                          }}
+                        >
+                          <AnimatronicSpritePreview
+                            id={animId}
+                            active
+                            width={24}
+                            height={32}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                    Sem sinal
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Active Room Feed + Actions */}
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2"
+          style={{
+            backgroundColor: 'var(--bg-app)',
+            borderColor: 'var(--border-subtle)',
+          }}
+        >
+          <div className="flex items-center gap-2 text-xs">
+            <span style={{ color: 'var(--text-secondary)' }}>Detectados aqui:</span>
+            <span className="font-semibold tabular-nums">
+              {activeIds.length > 0
+                ? activeIds.map((id) => UCN_ANIMATRONIC_MAP.get(id)?.name ?? id).join(', ')
+                : 'Nenhum'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <AccessibleTooltip
+              title="Isca Sonora"
+              content={`Atrai animatrônicos sensíveis ao som para ${activeRoom?.name ?? 'esta sala'}`}
+              side="top"
+            >
+              <button
+                type="button"
+                onClick={() => onTriggerLure(hud.activeCam)}
+                aria-label="Ativar isca sonora nesta câmera"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold transition-transform active:scale-95 motion-reduce:transition-none"
+                style={{
+                  backgroundColor: 'var(--bg-surface-elevated)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                {Icons.audioLure(15)}
+                <span>Isca Sonora</span>
+              </button>
+            </AccessibleTooltip>
+
+            <AccessibleTooltip
+              title="Dar Corda na Caixa"
+              content="Recarrega +35% da Caixa de Música"
+              side="top"
+            >
+              <button
+                type="button"
+                onClick={onWindMusicBox}
+                aria-label="Dar corda na Caixa de Música (+35%)"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold tabular-nums transition-transform active:scale-95 motion-reduce:transition-none"
+                style={{
+                  backgroundColor: 'var(--accent-primary)',
+                  color: 'var(--accent-contrast)',
+                }}
+              >
+                {Icons.musicBox(15)}
+                <span>Caixa ({hud.musicBox}%)</span>
+              </button>
+            </AccessibleTooltip>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// SUBCOMPONENT: JUMPSCARE / GAMEOVER / VICTORY MODAL
+// ============================================================================
+
+interface NightEndModalProps {
+  mode: 'jumpscare' | 'gameover' | 'victory';
+  jumpscareBy: UcnAnimatronicId;
+  hourReached: number;
+  targetScore: number;
+  rewardQ: number;
+  onRematch: () => void;
+  onBackToSetup: () => void;
+  onExit: () => void;
+}
+
+function NightEndModal({
+  mode,
+  jumpscareBy,
+  hourReached,
+  targetScore,
+  rewardQ,
+  onRematch,
+  onBackToSetup,
+  onExit,
+}: NightEndModalProps) {
+  const attacker = UCN_ANIMATRONIC_MAP.get(jumpscareBy);
+
+  if (mode === 'jumpscare') {
+    return (
+      <div
+        role="alert"
+        aria-live="assertive"
+        className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 select-none"
+        style={{ backgroundColor: 'rgba(10, 2, 4, 0.96)', color: '#FFFFFF' }}
+      >
+        <style>{`
+          @keyframes ucnJumpscareShake {
+            0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+            20% { transform: translate3d(-10px, 6px, 0) scale(1.08); }
+            40% { transform: translate3d(10px, -8px, 0) scale(1.12); }
+            60% { transform: translate3d(-8px, -6px, 0) scale(1.07); }
+            80% { transform: translate3d(8px, 8px, 0) scale(1.11); }
+          }
+        `}</style>
+        <div
+          className="motion-reduce:transform-none"
+          style={{
+            animation: 'ucnJumpscareShake 180ms linear infinite',
+            willChange: 'transform, opacity',
+          }}
+        >
+          <AnimatronicSpritePreview id={jumpscareBy} active width={180} height={240} />
+        </div>
+        <p className="text-xl font-black tracking-wider uppercase text-red-400">
+          {attacker?.name ?? jumpscareBy}
+        </p>
+      </div>
+    );
+  }
+
+  const isVictory = mode === 'victory';
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={isVictory ? 'Vitória 06:00 AM' : 'Fim de Turno'}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 select-none"
+      style={{
+        backgroundColor: 'var(--bg-app)',
+        color: 'var(--text-primary)',
+      }}
+    >
+      <div
+        className="flex w-full max-w-md flex-col items-center gap-4 rounded-xl border p-6 text-center shadow-2xl"
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          borderColor: isVictory ? 'var(--accent-primary)' : 'var(--border-subtle)',
+        }}
+      >
+        {isVictory ? (
+          <>
+            <span
+              className="rounded-md border px-3 py-1 text-xs font-bold tracking-widest uppercase tabular-nums"
+              style={{
+                backgroundColor: 'var(--bg-surface-elevated)',
+                borderColor: 'var(--accent-primary)',
+                color: 'var(--accent-primary)',
+              }}
+            >
+              Turno Concluído
+            </span>
+            <h2 className="text-4xl font-black tracking-tight tabular-nums">06:00 AM</h2>
+            <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-semibold tabular-nums">
+              <span
+                className="rounded-md border px-2.5 py-1"
+                style={{
+                  backgroundColor: 'var(--bg-surface-elevated)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                {targetScore} pts
+              </span>
+              <span
+                className="rounded-md border px-2.5 py-1"
+                style={{
+                  backgroundColor: 'var(--bg-surface-elevated)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--accent-primary)',
+                }}
+              >
+                +{rewardQ} Q$
+              </span>
+              <span
+                className="rounded-md border px-2.5 py-1"
+                style={{
+                  backgroundColor: 'var(--bg-surface-elevated)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                +2 Pizzas · +1 Troféu
+              </span>
+            </div>
+          </>
+        ) : (
+          <>
+            <div
+              className="flex h-24 w-20 items-center justify-center rounded-lg border"
+              style={{
+                backgroundColor: 'var(--bg-app)',
+                borderColor: '#EF4444',
+              }}
+            >
+              <AnimatronicSpritePreview id={jumpscareBy} active width={60} height={80} />
+            </div>
+            <div>
+              <h2 className="text-xl font-bold text-red-400">
+                {attacker?.name ?? jumpscareBy} te pegou
+              </h2>
+              <p className="mt-1 text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                Horário alcançado: {formatNightHour(hourReached)}
+              </p>
+            </div>
+            {attacker && (
+              <div
+                className="w-full rounded-lg border p-3 text-left text-xs"
+                style={{
+                  backgroundColor: 'var(--bg-surface-elevated)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <p className="font-semibold">{attacker.counterHint}</p>
+              </div>
+            )}
+          </>
+        )}
+
+        <div className="flex w-full items-center justify-center gap-2 pt-1">
+          <AccessibleTooltip title="Tentar Novamente" side="top">
+            <button
+              type="button"
+              onClick={onRematch}
+              aria-label="Jogar novamente com a mesma configuração"
+              className="inline-flex h-9 items-center gap-1.5 rounded-md px-3.5 text-xs font-semibold transition-transform active:scale-95 motion-reduce:transition-none"
+              style={{
+                backgroundColor: 'var(--accent-primary)',
+                color: 'var(--accent-contrast)',
+              }}
+            >
+              {Icons.retry(15)}
+              <span>Revanche</span>
+            </button>
+          </AccessibleTooltip>
+
+          <AccessibleTooltip title="Configurar UCN" side="top">
+            <button
+              type="button"
+              onClick={onBackToSetup}
+              aria-label="Voltar para configuração da UCN"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-md border transition-transform active:scale-95 motion-reduce:transition-none"
+              style={{
+                backgroundColor: 'var(--bg-surface-elevated)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            >
+              {Icons.sliders(15)}
+            </button>
+          </AccessibleTooltip>
+
+          <AccessibleTooltip title="Sair para Quimê" side="top">
+            <button
+              type="button"
+              onClick={onExit}
+              aria-label="Sair para Quimê"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-md border transition-transform active:scale-95 motion-reduce:transition-none"
+              style={{
+                backgroundColor: 'var(--bg-surface-elevated)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            >
+              {Icons.exit(15)}
+            </button>
+          </AccessibleTooltip>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// MAIN COMPONENT: QuimePhpExtremeFreeRoam
+// ============================================================================
 
 export function QuimePhpExtremeFreeRoam({
   playerAvatar,
@@ -141,1381 +1430,637 @@ export function QuimePhpExtremeFreeRoam({
   onNotify,
   onExit,
 }: QuimePhpExtremeFreeRoamProps) {
-  const sim = economy.pizzeriaSim!;
-  const nightNumber = Math.max(1, nightsCleared + 1);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [mode, setMode] = useState<ScreenMode>('ucn_setup');
+  const [localLevels, setLocalLevels] = useState<UcnLevelsMap>(() =>
+    normalizeUcnLevels(economy.pizzeriaSim?.ucnLevels)
+  );
+  const [hudState, setHudState] = useState<HudRenderState>(() => ({
+    snapshot: createInitialHudSnapshot(),
+    camEntities: DEFAULT_CAM_ENTITIES,
+  }));
+  const [jumpscareAnimId, setJumpscareAnimId] = useState<UcnAnimatronicId>('freddy_php');
 
-  const [mode, setMode] = useState<'day' | 'ucn_setup' | 'night'>('day');
-  const [showCatalogModal, setShowCatalogModal] = useState(false);
-  const [selectedTrackId, setSelectedTrackId] = useState<string>('php_classic');
-  const [holdingPizza, setHoldingPizza] = useState(false);
-  const holdingPizzaRef = useRef(false);
-  useEffect(() => {
-    holdingPizzaRef.current = holdingPizza;
-  }, [holdingPizza]);
+  // Mutable refs for 60 FPS loop & single-subscription effects
+  const playerAvatarRef = useRef(playerAvatar);
+  playerAvatarRef.current = playerAvatar;
 
-  const staticPizzariaBg = useMemo(() => {
-    const c = document.createElement('canvas');
-    c.width = PIZZARIA.width * QUIME_TILE_SIZE;
-    c.height = PIZZARIA.height * QUIME_TILE_SIZE;
-    const ctx = c.getContext('2d');
-    if (ctx) {
-      ctx.imageSmoothingEnabled = false;
-      for (let ty = 0; ty < PIZZARIA.height; ty++) {
-        for (let tx = 0; tx < PIZZARIA.width; tx++) {
-          drawInteriorTile(
-            ctx,
-            PIZZARIA.grid[ty][tx],
-            tx * QUIME_TILE_SIZE,
-            ty * QUIME_TILE_SIZE,
-            PIZZARIA.wallColor,
-            0,
-            { left: false, right: false }
-          );
-        }
+  const economyRef = useRef(economy);
+  economyRef.current = economy;
+
+  const nightsClearedRef = useRef(nightsCleared);
+  nightsClearedRef.current = nightsCleared;
+
+  const onShiftVictoryRef = useRef(onShiftVictory);
+  onShiftVictoryRef.current = onShiftVictory;
+
+  const onNotifyRef = useRef(onNotify);
+  onNotifyRef.current = onNotify;
+
+  const levelsRef = useRef(localLevels);
+  levelsRef.current = localLevels;
+
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const worldStageRef = useRef<HTMLDivElement | null>(null);
+  const mapCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const entitiesCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const lightingCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const viewSizeRef = useRef<{ width: number; height: number }>({ width: 800, height: 600 });
+  const controllerRef = useRef<PhpExtremeNightController | null>(null);
+  const keysRef = useRef<NightMoveInput>({
+    up: false,
+    down: false,
+    left: false,
+    right: false,
+  });
+  const endHandledRef = useRef(false);
+
+  const persistLevels = useCallback(
+    (nextLevels: UcnLevelsMap) => {
+      setLocalLevels(nextLevels);
+      levelsRef.current = nextLevels;
+      onUpdateEconomy((eco) => {
+        const simPrev = eco.pizzeriaSim ?? createInitialPizzeriaSim();
+        return {
+          ...eco,
+          pizzeriaSim: {
+            ...simPrev,
+            ucnLevels: { ...nextLevels },
+          },
+        };
+      });
+    },
+    [onUpdateEconomy]
+  );
+
+  const handleSetLevel = useCallback(
+    (id: UcnAnimatronicId, rawLevel: number) => {
+      const clamped = clampAiLevel(rawLevel);
+      const next: UcnLevelsMap = {
+        ...levelsRef.current,
+        [id]: clamped,
+      };
+      persistLevels(next);
+    },
+    [persistLevels]
+  );
+
+  const handleApplyPreset = useCallback(
+    (preset: UcnPresetDef) => {
+      casualSfx.click();
+      const next = {} as UcnLevelsMap;
+      for (const def of UCN_ANIMATRONICS) {
+        next[def.id] = clampAiLevel(preset.levels[def.id] ?? 0);
       }
-    }
-    return c;
+      persistLevels(next);
+    },
+    [persistLevels]
+  );
+
+  const handleBulkSet = useCallback(
+    (level: number) => {
+      casualSfx.click();
+      const clamped = clampAiLevel(level);
+      const next = {} as UcnLevelsMap;
+      for (const def of UCN_ANIMATRONICS) {
+        next[def.id] = clamped;
+      }
+      persistLevels(next);
+    },
+    [persistLevels]
+  );
+
+  const syncHudSnapshot = useCallback((ctrl: PhpExtremeNightController) => {
+    setHudState(buildHudRenderState(ctrl));
   }, []);
 
-  const lastHudRef = useRef({ hour: -1, power: -1, temp: -1, noise: -1, musicBox: -1 });
-  const [dayServedCount, setDayServedCount] = useState(0);
-  const [dayEarnedQ, setDayEarnedQ] = useState(0);
+  const startNight = useCallback(() => {
+    casualSfx.click();
+    endHandledRef.current = false;
+    setMode('night');
+  }, []);
 
-  // Night UCN states
-  const [nightStatus, setNightStatus] = useState<'playing' | 'jumpscare' | 'gameover' | 'victory'>('playing');
-  const [killerId, setKillerId] = useState<UcnAnimatronicId>('freddy_php');
-  const [killerName, setKillerName] = useState('');
-  const [hour, setHour] = useState(0);
-  const [power, setPower] = useState(100);
-  const [temperature, setTemperature] = useState(22);
-  const [noiseLevel, setNoiseLevel] = useState(1);
-  const [musicBox, setMusicBox] = useState(100);
-  const [leftDoorClosed, setLeftDoorClosed] = useState(false);
-  const [rightDoorClosed, setRightDoorClosed] = useState(false);
-  const [ventClosed, setVentClosed] = useState(false);
-  const [hallLightsOn, setHallLightsOn] = useState(false);
-  const [flashlightOn, setFlashlightOn] = useState(true);
-  const [maskOn, setMaskOn] = useState(false);
-  const [fanOn, setFanOn] = useState(true);
-  const [acOn, setAcOn] = useState(false);
-  const [silentVentOn, setSilentVentOn] = useState(false);
-  const [generatorOn, setGeneratorOn] = useState(false);
-  const [camsOpen, setCamsOpen] = useState(false);
-  const [selectedCamIdx, setSelectedCamIdx] = useState(0);
-  const [lureCamId, setLureCamId] = useState<string | null>(null);
-
-  const menteAfiadaActive = economy.buffs.menteAfiadaUntil > Date.now();
-  const nervosDeAcoActive = economy.buffs.nervosDeAcoUntil > Date.now();
-
-  // Active stage cast: animatronics with UCN level > 0, or first 4 unlocked
-  const activeStageCast = useMemo(() => {
-    const withLevel = sim.unlockedAnimatronics.filter((id) => (sim.ucnLevels[id] ?? 0) > 0);
-    const list = withLevel.length > 0 ? withLevel : sim.unlockedAnimatronics.slice(0, 4);
-    return list.slice(0, 6) as UcnAnimatronicId[];
-  }, [sim.ucnLevels, sim.unlockedAnimatronics]);
-
-  const ucnTargetScore = useMemo(() => calculateUcnTargetScore(sim.ucnLevels), [sim.ucnLevels]);
-  const ucnRewardQ = useMemo(() => calculateUcnRewardQ(ucnTargetScore), [ucnTargetScore]);
-
-  // Simulation refs
-  const playerRef = useRef<{
-    x: number;
-    y: number;
-    facing: 'up' | 'down' | 'left' | 'right';
-    walkStep: 0 | 1;
-    stepAccum: number;
-  }>({ x: 16, y: 12, facing: 'up', walkStep: 0, stepAccum: 0 });
-
-  const keysRef = useRef<Set<string>>(new Set());
-  const customersRef = useRef<DayCustomer[]>(
-    TABLE_SPOTS.map((t, idx) => ({
-      id: `cust_${idx}`,
-      tableX: t.x,
-      tableY: t.y,
-      avatar: CUSTOMER_LOOKS[idx % CUSTOMER_LOOKS.length],
-      request: idx % 2 === 0 ? 'pizza' : null,
-      patience: 100,
-    }))
-  );
-  const animsRef = useRef<UcnEntityRuntime[]>([]);
-  const nightStateRef = useRef({
-    leftDoorClosed: false,
-    rightDoorClosed: false,
-    ventClosed: false,
-    hallLightsOn: false,
-    flashlightOn: true,
-    maskOn: false,
-    fanOn: true,
-    acOn: false,
-    silentVentOn: false,
-    generatorOn: false,
-    camsOpen: false,
-    selectedCamIdx: 0,
-    lureCamId: null as string | null,
-    power: 100,
-    temperature: 22,
-    noiseLevel: 1,
-    musicBox: 100,
-    elapsed: 0,
-    status: 'playing' as 'playing' | 'jumpscare' | 'gameover' | 'victory',
-  });
-  const jumpscareTimerRef = useRef<number | null>(null);
-
+  // Viewport ResizeObserver (writes to ref without causing React re-renders)
   useEffect(() => {
-    nightStateRef.current.leftDoorClosed = leftDoorClosed;
-    nightStateRef.current.rightDoorClosed = rightDoorClosed;
-    nightStateRef.current.ventClosed = ventClosed;
-    nightStateRef.current.hallLightsOn = hallLightsOn;
-    nightStateRef.current.flashlightOn = flashlightOn;
-    nightStateRef.current.maskOn = maskOn;
-    nightStateRef.current.fanOn = fanOn;
-    nightStateRef.current.acOn = acOn;
-    nightStateRef.current.silentVentOn = silentVentOn;
-    nightStateRef.current.generatorOn = generatorOn;
-    nightStateRef.current.camsOpen = camsOpen;
-    nightStateRef.current.selectedCamIdx = selectedCamIdx;
-    nightStateRef.current.lureCamId = lureCamId;
-  }, [
-    acOn,
-    camsOpen,
-    fanOn,
-    flashlightOn,
-    generatorOn,
-    hallLightsOn,
-    leftDoorClosed,
-    lureCamId,
-    maskOn,
-    rightDoorClosed,
-    selectedCamIdx,
-    silentVentOn,
-    ventClosed,
-  ]);
+    if (mode !== 'night') return;
+    const viewportEl = viewportRef.current;
+    if (!viewportEl) return;
 
-  // Day customer serving action
-  const handleServeOrPickupDay = useCallback(() => {
-    if (mode !== 'day') return;
-    const p = playerRef.current;
-    // Near kitchen counter?
-    if (p.x <= 10 && p.y <= 9) {
-      if (!holdingPizza) {
-        setHoldingPizza(true);
-        casualSfx.click();
-        onNotify('Pegou uma Pizza quentinha da cozinha! Leve até uma mesa com pedido.');
+    const updateSize = () => {
+      const rect = viewportEl.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        viewSizeRef.current = { width: rect.width, height: rect.height };
       }
-      return;
-    }
-    // Near any customer table?
-    const nearCust = customersRef.current.find(
-      (c) => c.request !== null && Math.hypot(c.tableX - p.x, c.tableY - p.y) <= 2.6
-    );
-    if (!nearCust) return;
-    if (nearCust.request === 'pizza' && !holdingPizza) {
-      onNotify('Passe na Cozinha (Oeste) para pegar uma Pizza antes de servir!');
-      return;
-    }
+    };
 
-    if (nearCust.request === 'pizza') setHoldingPizza(false);
-    nearCust.request = null;
+    updateSize();
+    const observer = new ResizeObserver(updateSize);
+    observer.observe(viewportEl);
+    return () => observer.disconnect();
+  }, [mode]);
 
-    const earned =
-      20 +
-      sim.upgrades.stageLevel * 8 +
-      sim.upgrades.kitchenLevel * 8 +
-      activeStageCast.length * 3 +
-      economy.upgrades.musicalPopularity * 5;
-    const nextServed = dayServedCount + 1;
-    const bonusPizza = nextServed % 3 === 0 ? 1 : 0;
-
-    setDayServedCount(nextServed);
-    setDayEarnedQ((q) => q + earned);
-    casualSfx.victory();
-    onUpdateEconomy((eco) => ({
-      ...eco,
-      coins: eco.coins + earned,
-      resources: {
-        ...eco.resources,
-        pizzaSnacks: eco.resources.pizzaSnacks + bonusPizza,
-      },
-      pizzeriaSim: {
-        ...eco.pizzeriaSim!,
-        reputationStars: Math.min(5, Number((eco.pizzeriaSim!.reputationStars + 0.1).toFixed(1))),
-        pizzasProducedTotal: eco.pizzeriaSim!.pizzasProducedTotal + 1,
-      },
-    }));
-    onNotify(
-      `Pedido atendido! +${earned} Q$${bonusPizza ? ' e +1 Pizza Especial na mochila!' : '!'}`
-    );
-  }, [
-    activeStageCast.length,
-    dayServedCount,
-    economy.upgrades.musicalPopularity,
-    holdingPizza,
-    mode,
-    onNotify,
-    onUpdateEconomy,
-    sim.upgrades.kitchenLevel,
-    sim.upgrades.stageLevel,
-  ]);
-
-  // Day customer spawn/request & autoStaff interval
+  // Decoupled 3-layer RAF simulation loop (depends ONLY on [mode])
   useEffect(() => {
-    if (mode !== 'day') return;
-    const interval = window.setInterval(() => {
-      const custs = customersRef.current;
-      const idle = custs.filter((c) => c.request === null);
-      if (idle.length > 0 && Math.random() < 0.45) {
-        const pick = idle[Math.floor(Math.random() * idle.length)];
-        pick.request = Math.random() < 0.78 ? 'pizza' : 'clean';
-      }
-      if (sim.upgrades.autoStaff) {
-        const pending = custs.find((c) => c.request !== null);
-        if (pending) {
-          pending.request = null;
-          const autoQ = 16 + sim.upgrades.stageLevel * 6 + sim.upgrades.kitchenLevel * 6;
-          setDayEarnedQ((q) => q + autoQ);
-          onUpdateEconomy((eco) => ({
-            ...eco,
-            coins: eco.coins + autoQ,
-          }));
-        }
-      }
-    }, 3200);
-    return () => window.clearInterval(interval);
-  }, [mode, onUpdateEconomy, sim.upgrades.autoStaff, sim.upgrades.kitchenLevel, sim.upgrades.stageLevel]);
+    if (mode !== 'night') return;
 
-  // Start Night UCN
-  const startNightShift = useCallback(() => {
-    const activeIds = sim.unlockedAnimatronics.filter((id) => (sim.ucnLevels[id] ?? 0) > 0);
-    const roster = activeIds.length > 0 ? activeIds : ['freddy_php', 'bonnie_sql'];
-
-    animsRef.current = roster.map((rawId) => {
-      const id = rawId as UcnAnimatronicId;
-      const def = UCN_ANIMATRONIC_MAP.get(id)!;
-      const startPt = def.route[0];
-      return {
-        id,
-        name: def.name,
-        level: Math.max(1, Math.min(20, sim.ucnLevels[id] ?? 5)),
-        x: startPt.x,
-        y: startPt.y,
-        routeIdx: 0,
-        progress: 0,
-        walkStep: 0,
-        color: def.color,
-        inOfficeTimer: 0,
-      };
+    const eco = economyRef.current;
+    const nowEpoch = Date.now();
+    const ctrl = new PhpExtremeNightController({
+      levels: levelsRef.current,
+      map: PIZZARIA,
+      securityLevel: eco.pizzeriaSim?.upgrades.securityLevel ?? 1,
+      menteAfiadaActive: (eco.buffs.menteAfiadaUntil ?? 0) > nowEpoch,
+      nervosDeAcoActive: (eco.buffs.nervosDeAcoUntil ?? 0) > nowEpoch,
     });
 
-    playerRef.current = { x: 16, y: 20, facing: 'up', walkStep: 0, stepAccum: 0 };
-    nightStateRef.current = {
-      leftDoorClosed: false,
-      rightDoorClosed: false,
-      ventClosed: false,
-      hallLightsOn: false,
-      flashlightOn: true,
-      maskOn: false,
-      fanOn: true,
-      acOn: false,
-      silentVentOn: false,
-      generatorOn: false,
-      camsOpen: false,
-      selectedCamIdx: 0,
-      lureCamId: null,
-      power: 100,
-      temperature: 22,
-      noiseLevel: 1,
-      musicBox: 100,
-      elapsed: 0,
-      status: 'playing',
-    };
-    setLeftDoorClosed(false);
-    setRightDoorClosed(false);
-    setVentClosed(false);
-    setHallLightsOn(false);
-    setFlashlightOn(true);
-    setMaskOn(false);
-    setFanOn(true);
-    setAcOn(false);
-    setSilentVentOn(false);
-    setGeneratorOn(false);
-    setCamsOpen(false);
-    setLureCamId(null);
-    setPower(100);
-    setTemperature(22);
-    setNoiseLevel(1);
-    setMusicBox(100);
-    setHour(0);
-    setNightStatus('playing');
-    setMode('night');
-  }, [sim.ucnLevels, sim.unlockedAnimatronics]);
+    controllerRef.current = ctrl;
+    endHandledRef.current = false;
+    setHudState(buildHudRenderState(ctrl));
 
-  // Keyboard bindings
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const k = e.key.toLowerCase();
-      keysRef.current.add(k);
-      if (mode === 'day') {
-        if (k === 'e' || k === ' ') {
-          e.preventDefault();
-          handleServeOrPickupDay();
-        }
-        return;
-      }
-      if (mode !== 'night' || nightStateRef.current.status !== 'playing') return;
-      if (k === 'a' && !keysRef.current.has('arrowleft')) return;
-      if (k === 'q') setLeftDoorClosed((v) => !v);
-      else if (k === 'e') setRightDoorClosed((v) => !v);
-      else if (k === 'v') setVentClosed((v) => !v);
-      else if (k === 'l') setHallLightsOn((v) => !v);
-      else if (k === 'f') setFlashlightOn((v) => !v);
-      else if (k === 'm') setMaskOn((v) => !v);
-      else if (k === 'c') setCamsOpen((v) => !v);
-      else if (k === '1') setFanOn((v) => !v);
-      else if (k === '2') setAcOn((v) => !v);
-      else if (k === '3') setSilentVentOn((v) => !v);
-      else if (k === '4') setGeneratorOn((v) => !v);
-    };
-    const onKeyUp = (e: KeyboardEvent) => {
-      keysRef.current.delete(e.key.toLowerCase());
-    };
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-      if (jumpscareTimerRef.current) window.clearTimeout(jumpscareTimerRef.current);
-    };
-  }, [handleServeOrPickupDay, mode]);
+    // Bake static pizzeria map ONCE at night start
+    if (mapCanvasRef.current) {
+      bakeStaticPizzeriaMap(
+        mapCanvasRef.current,
+        PIZZARIA,
+        ctrl.leftDoorClosed,
+        ctrl.rightDoorClosed
+      );
+    }
 
-  // Main 60fps simulation & canvas render loop (for Day & Night)
-  useEffect(() => {
-    if (mode === 'ucn_setup') return;
+    const entitiesCtx = entitiesCanvasRef.current?.getContext('2d') ?? null;
+    const lightingCtx = lightingCanvasRef.current?.getContext('2d') ?? null;
+
+    let lastLeftDoor = ctrl.leftDoorClosed;
+    let lastRightDoor = ctrl.rightDoorClosed;
+    let lastTime = performance.now();
+    let lastHudSync = lastTime;
     let rafId = 0;
-    let lastTs = performance.now();
 
-    const triggerJumpscare = (id: UcnAnimatronicId, name: string) => {
-      if (nightStateRef.current.status !== 'playing') return;
-      nightStateRef.current.status = 'jumpscare';
-      setKillerId(id);
-      setKillerName(name);
-      setNightStatus('jumpscare');
-      casualSfx.jumpscare();
-      jumpscareTimerRef.current = window.setTimeout(() => {
-        nightStateRef.current.status = 'gameover';
-        setNightStatus('gameover');
-      }, 1500);
+    const applyCameraTransform = () => {
+      const stage = worldStageRef.current;
+      if (!stage) return;
+      const { width: vw, height: vh } = viewSizeRef.current;
+      const scaledW = WORLD_W * CAMERA_ZOOM;
+      const scaledH = WORLD_H * CAMERA_ZOOM;
+      const rawTx = vw / 2 - ctrl.player.x * QUIME_TILE_SIZE * CAMERA_ZOOM;
+      const rawTy = vh / 2 - ctrl.player.y * QUIME_TILE_SIZE * CAMERA_ZOOM;
+
+      const tx =
+        scaledW <= vw ? (vw - scaledW) / 2 : Math.max(vw - scaledW, Math.min(0, rawTx));
+      const ty =
+        scaledH <= vh ? (vh - scaledH) / 2 : Math.max(vh - scaledH, Math.min(0, rawTy));
+
+      stage.style.transform = `translate3d(${Math.round(tx)}px, ${Math.round(ty)}px, 0) scale(${CAMERA_ZOOM})`;
     };
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - lastTs) / 1000);
-      lastTs = now;
+      const dtSec = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
 
-      // 1. Player movement (both Day & Night!)
-      let isPlayerMoving = false;
-      const canMove = mode === 'day' || (mode === 'night' && nightStateRef.current.status === 'playing' && !nightStateRef.current.camsOpen);
-      if (canMove) {
-        let vx = 0;
-        let vy = 0;
-        const keys = keysRef.current;
-        if (keys.has('arrowup') || keys.has('w')) vy -= 1;
-        if (keys.has('arrowdown') || keys.has('s')) vy += 1;
-        if (keys.has('arrowleft') || (mode === 'day' && keys.has('a'))) vx -= 1;
-        if (keys.has('arrowright') || (mode === 'day' && keys.has('d'))) vx += 1;
+      ctrl.step(dtSec, now, keysRef.current);
 
-        if (vx !== 0 || vy !== 0) {
-          isPlayerMoving = true;
-          const len = Math.hypot(vx, vy);
-          const speed = 5.4;
-          const nx = playerRef.current.x + (vx / len) * speed * dt;
-          const ny = playerRef.current.y + (vy / len) * speed * dt;
-
-          if (Math.abs(vx) >= Math.abs(vy)) {
-            playerRef.current.facing = vx < 0 ? 'left' : 'right';
-          } else {
-            playerRef.current.facing = vy < 0 ? 'up' : 'down';
-          }
-
-          const closedDoors = mode === 'night' ? { left: nightStateRef.current.leftDoorClosed, right: nightStateRef.current.rightDoorClosed } : { left: false, right: false };
-          if (isInteriorTileWalkable(PIZZARIA, Math.round(nx), Math.round(playerRef.current.y), closedDoors)) {
-            playerRef.current.x = nx;
-          }
-          if (isInteriorTileWalkable(PIZZARIA, Math.round(playerRef.current.x), Math.round(ny), closedDoors)) {
-            playerRef.current.y = ny;
-          }
-          playerRef.current.stepAccum += dt;
-          if (playerRef.current.stepAccum > 0.14) {
-            playerRef.current.stepAccum = 0;
-            playerRef.current.walkStep = playerRef.current.walkStep === 0 ? 1 : 0;
-          }
-        }
-      }
-
-      // 2. Night UCN Simulation
-      if (mode === 'night' && nightStateRef.current.status === 'playing') {
-        const ns = nightStateRef.current;
-        ns.elapsed += dt * 1000;
-        const curHour = Math.min(6, Math.floor(ns.elapsed / HOUR_DURATION_MS));
-        if (lastHudRef.current.hour !== curHour) {
-          lastHudRef.current.hour = curHour;
-          setHour(curHour);
-        }
-
-        if (curHour >= 6) {
-          ns.status = 'victory';
-          setNightStatus('victory');
-          casualSfx.victory();
-          onShiftVictory(nightNumber, ucnTargetScore, ucnRewardQ);
-          return;
-        }
-
-        // Power, Temperature & Noise
-        const secReduction = Math.max(0.55, 1 - (sim.upgrades.securityLevel - 1) * 0.12 - (menteAfiadaActive ? 0.15 : 0));
-        let drain = 0.28;
-        if (ns.leftDoorClosed) drain += 0.65;
-        if (ns.rightDoorClosed) drain += 0.65;
-        if (ns.ventClosed) drain += 0.45;
-        if (ns.hallLightsOn) drain += 0.35;
-        if (ns.camsOpen) drain += 0.45;
-        if (ns.fanOn) drain += 0.25;
-        if (ns.acOn) drain += 0.55;
-        if (ns.silentVentOn) drain += 0.3;
-        if (ns.generatorOn) drain -= 0.75; // Recharges power!
-
-        ns.power = Math.max(0, Math.min(100, ns.power - drain * secReduction * dt));
-        const nextPowerInt = Math.ceil(ns.power);
-        if (lastHudRef.current.power !== nextPowerInt) {
-          lastHudRef.current.power = nextPowerInt;
-          setPower(nextPowerInt);
-        }
-
-        if (ns.power <= 0) {
-          setLeftDoorClosed(false);
-          setRightDoorClosed(false);
-          setVentClosed(false);
-          setHallLightsOn(false);
-          setCamsOpen(false);
-          setFanOn(false);
-          setAcOn(false);
-          setGeneratorOn(false);
-        }
-
-        // Temperature
-        let tempDelta = 0.35;
-        if (ns.generatorOn) tempDelta += 1.4;
-        if (ns.leftDoorClosed || ns.rightDoorClosed) tempDelta += 0.35;
-        if (ns.fanOn) tempDelta -= 0.65;
-        if (ns.acOn) tempDelta -= 1.45;
-        ns.temperature = Math.max(18, Math.min(44, ns.temperature + tempDelta * dt));
-        const nextTempInt = Math.round(ns.temperature);
-        if (lastHudRef.current.temp !== nextTempInt) {
-          lastHudRef.current.temp = nextTempInt;
-          setTemperature(nextTempInt);
-        }
-
-        // Noise
-        let noise = 1;
-        if (ns.leftDoorClosed) noise += 1;
-        if (ns.rightDoorClosed) noise += 1;
-        if (ns.generatorOn) noise += 2;
-        if (ns.acOn) noise += 1;
-        if (ns.fanOn && !ns.silentVentOn) noise += 1;
-        if (ns.silentVentOn) noise = Math.max(1, noise - 2);
-        ns.noiseLevel = Math.min(5, noise);
-        if (lastHudRef.current.noise !== ns.noiseLevel) {
-          lastHudRef.current.noise = ns.noiseLevel;
-          setNoiseLevel(ns.noiseLevel);
-        }
-
-        // Music Box (Puppet Async)
-        const hasPuppet = animsRef.current.some((a) => a.id === 'puppet_async');
-        if (hasPuppet) {
-          ns.musicBox = Math.max(0, ns.musicBox - dt * 2.9);
-          const nextMbInt = Math.round(ns.musicBox);
-          if (lastHudRef.current.musicBox !== nextMbInt) {
-            lastHudRef.current.musicBox = nextMbInt;
-            setMusicBox(nextMbInt);
-          }
-          if (ns.musicBox <= 0) {
-            triggerJumpscare('puppet_async', 'Puppet Async');
-          }
-        }
-
-        // AI Tick for each active animatronic
-        const buffSlow = nervosDeAcoActive ? 0.72 : 1;
-        const activeCam = PIZZARIA.rooms?.[ns.selectedCamIdx]?.id ?? '';
-
-        for (const anim of animsRef.current) {
-          const def = UCN_ANIMATRONIC_MAP.get(anim.id)!;
-          const baseRate = (0.045 + anim.level * 0.011) * buffSlow;
-
-          // Archetype-specific AI!
-          if (def.archetype === 'music_box') continue;
-
-          if (def.archetype === 'mask_invader') {
-            if (anim.inOfficeTimer > 0) {
-              if (ns.maskOn) {
-                anim.inOfficeTimer = 0;
-              } else {
-                anim.inOfficeTimer -= dt;
-                if (anim.inOfficeTimer <= 0) triggerJumpscare(anim.id, anim.name);
-              }
-            } else if (Math.random() < baseRate * dt * 0.7) {
-              anim.inOfficeTimer = 3.6;
-            }
-            continue;
-          }
-
-          if (def.archetype === 'flashlight_invader') {
-            if (anim.inOfficeTimer > 0) {
-              if (ns.flashlightOn) {
-                anim.inOfficeTimer = 0;
-              } else {
-                anim.inOfficeTimer -= dt;
-                if (anim.inOfficeTimer <= 0) triggerJumpscare(anim.id, anim.name);
-              }
-            } else if (Math.random() < baseRate * dt * 0.65) {
-              anim.inOfficeTimer = 3.8;
-            }
-            continue;
-          }
-
-          let mult = 1;
-          const curCamId = def.route[anim.routeIdx]?.camId;
-          if (def.archetype === 'corridor_right' && ns.camsOpen && activeCam === curCamId) mult = 0.2;
-          if (def.archetype === 'camera_shy' && ns.camsOpen && activeCam === curCamId) mult = 0.1;
-          if (def.archetype === 'thermal_stalker' && ns.temperature > 30) mult = 2.6;
-          if (def.archetype === 'noise_stalker' && ns.noiseLevel >= 4) mult = 2.4;
-          if (def.archetype === 'sprinter_left') mult = 1.45;
-          if ((def.archetype === 'vent_lure' || def.archetype === 'camera_shy') && ns.lureCamId && ns.lureCamId !== 'office') {
-            if (anim.routeIdx > 0 && Math.random() < 0.35 * dt) {
-              anim.routeIdx = Math.max(0, anim.routeIdx - 1);
-            }
-          }
-
-          anim.progress += baseRate * mult * dt;
-          if (anim.progress >= 1) {
-            anim.progress = 0;
-            anim.walkStep = anim.walkStep === 0 ? 1 : 0;
-            if (anim.routeIdx < def.route.length - 1) {
-              anim.routeIdx += 1;
-              const nextPt = def.route[anim.routeIdx];
-              anim.x = nextPt.x;
-              anim.y = nextPt.y;
-            } else {
-              // At office door / vent!
-              const blocked =
-                (def.archetype === 'corridor_left' || def.archetype === 'sprinter_left' || def.archetype === 'thermal_stalker')
-                  ? ns.leftDoorClosed
-                  : (def.archetype === 'corridor_right' || def.archetype === 'noise_stalker' || def.archetype === 'camera_shy')
-                    ? ns.rightDoorClosed
-                    : ns.ventClosed;
-
-              if (blocked) {
-                anim.routeIdx = 0;
-                anim.x = def.route[0].x;
-                anim.y = def.route[0].y;
-                casualSfx.click();
-              } else {
-                triggerJumpscare(anim.id, anim.name);
-              }
-            }
-          }
-        }
-      }
-
-      // 3. Render Canvas (Day Show OR Night Survival!)
-      const canvas = canvasRef.current;
-      if (canvas) {
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.imageSmoothingEnabled = false;
-          const animFrame = Math.floor(now / 320) % 3;
-          const closedDoors = mode === 'night' ? { left: nightStateRef.current.leftDoorClosed, right: nightStateRef.current.rightDoorClosed } : { left: false, right: false };
-
-          ctx.fillStyle = mode === 'day' ? '#1A1128' : '#05060C';
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-          const zoom = 2.1;
-          const viewW = canvas.width / zoom;
-          const viewH = canvas.height / zoom;
-          const camX = Math.max(0, Math.min(PIZZARIA.width * 16 - viewW, playerRef.current.x * 16 + 8 - viewW / 2));
-          const camY = Math.max(0, Math.min(PIZZARIA.height * 16 - viewH, playerRef.current.y * 16 + 8 - viewH / 2));
-
-          ctx.save();
-          ctx.scale(zoom, zoom);
-          ctx.translate(-Math.round(camX), -Math.round(camY));
-
-          // Single blit of pre-rendered static 34x24 Pizzaria background!
-          ctx.drawImage(staticPizzariaBg, 0, 0);
-
-          // Redraw only animated / stateful tiles (stage & security doors)
-          for (let ty = 0; ty < PIZZARIA.height; ty++) {
-            for (let tx = 0; tx < PIZZARIA.width; tx++) {
-              const kind = PIZZARIA.grid[ty][tx];
-              if (kind === 'stage' || kind === 'security_door_left' || kind === 'security_door_right') {
-                drawInteriorTile(
-                  ctx,
-                  kind,
-                  tx * QUIME_TILE_SIZE,
-                  ty * QUIME_TILE_SIZE,
-                  PIZZARIA.wallColor,
-                  animFrame,
-                  closedDoors
-                );
-              }
-            }
-          }
-
-          if (mode === 'day') {
-            // Stage spotlights & animated performing animatronics!
-            const track = DAY_STAGE_TRACKS.find((t) => t.id === selectedTrackId) ?? DAY_STAGE_TRACKS[0];
-            const beatStep = Math.floor((now * track.bpm) / 30000) % 2 === 0 ? 0 : 1;
-            const spotColors = ['rgba(236,72,153,0.22)', 'rgba(56,189,248,0.22)', 'rgba(250,204,21,0.22)'];
-
-            activeStageCast.forEach((id, idx) => {
-              const def = UCN_ANIMATRONIC_MAP.get(id)!;
-              const sx = 12 + idx * 1.8;
-              const sy = 2.4;
-              // Stage spotlight cone
-              ctx.fillStyle = spotColors[(idx + beatStep) % spotColors.length];
-              ctx.beginPath();
-              ctx.moveTo(sx * 16 + 8, sy * 16 - 10);
-              ctx.lineTo(sx * 16 - 6, sy * 16 + 22);
-              ctx.lineTo(sx * 16 + 22, sy * 16 + 22);
-              ctx.closePath();
-              ctx.fill();
-
-              const sp = getAnimatronicSprite(id, (beatStep + (idx % 2)) % 2 as 0 | 1, true, def.instrument);
-              ctx.drawImage(sp, Math.round(sx * 16 - 2), Math.round(sy * 16 - 10));
-
-              // Floating music note
-              if ((idx + beatStep) % 2 === 0) {
-                const ny = sy * 16 - 14 - Math.abs(Math.sin(now / 260 + idx)) * 4;
-                ctx.fillStyle = '#FACC15';
-                ctx.font = 'bold 7px monospace';
-                ctx.fillText('♪', sx * 16 + 8, ny);
-              }
-            });
-
-            // Day customers & order bubbles
-            for (const c of customersRef.current) {
-              const sp = getCharacterSprite(c.avatar, 'up', 0, false, false, false, Math.floor(now / 700) % 2 === 1);
-              ctx.drawImage(sp, Math.round(c.tableX * 16 - 4), Math.round(c.tableY * 16 - 10));
-              if (c.request) {
-                const hop = Math.sin(now / 220) * 1.5;
-                ctx.fillStyle = 'rgba(15,23,42,0.92)';
-                ctx.fillRect(c.tableX * 16 - 1, c.tableY * 16 - 24 + hop, 18, 12);
-                ctx.strokeStyle = c.request === 'pizza' ? '#FB923C' : '#38BDF8';
-                ctx.lineWidth = 1;
-                ctx.strokeRect(c.tableX * 16 - 1, c.tableY * 16 - 24 + hop, 18, 12);
-                ctx.fillStyle = '#FFFFFF';
-                ctx.font = 'bold 7px sans-serif';
-                ctx.textAlign = 'center';
-                ctx.fillText(c.request === 'pizza' ? '🍕' : '🧹', c.tableX * 16 + 8, c.tableY * 16 - 15 + hop);
-              }
-            }
-          } else {
-            // Night Animatronics
-            for (const anim of animsRef.current) {
-              const sp = getAnimatronicSprite(anim.id, anim.walkStep, true);
-              ctx.drawImage(sp, Math.round(anim.x * 16 - 2), Math.round(anim.y * 16 - 10));
-              if (anim.inOfficeTimer > 0) {
-                ctx.fillStyle = 'rgba(239,68,68,0.85)';
-                ctx.fillRect(anim.x * 16 - 4, anim.y * 16 - 18, 24, 8);
-                ctx.fillStyle = '#FFFFFF';
-                ctx.font = 'bold 5px monospace';
-                ctx.textAlign = 'center';
-                ctx.fillText(anim.id === 'golden_pdo' ? 'MÁSCARA!' : 'LANTERNA!', anim.x * 16 + 8, anim.y * 16 - 12);
-              }
-            }
-          }
-
-          // Player 24x32 sprite
-          const p = playerRef.current;
-          const pSprite = getCharacterSprite(
-            playerAvatar,
-            p.facing,
-            p.walkStep,
-            isPlayerMoving,
-            false,
-            false,
-            !isPlayerMoving && Math.floor(now / 650) % 2 === 1
+      // Patch ONLY the security doors when their state changes
+      if (ctrl.leftDoorClosed !== lastLeftDoor || ctrl.rightDoorClosed !== lastRightDoor) {
+        lastLeftDoor = ctrl.leftDoorClosed;
+        lastRightDoor = ctrl.rightDoorClosed;
+        if (mapCanvasRef.current) {
+          patchPizzeriaSecurityDoors(
+            mapCanvasRef.current,
+            PIZZARIA,
+            ctrl.leftDoorClosed,
+            ctrl.rightDoorClosed
           );
-          ctx.drawImage(pSprite, Math.round(p.x * 16 - 4), Math.round(p.y * 16 - 16));
-
-          if (mode === 'day' && holdingPizzaRef.current) {
-            ctx.fillStyle = '#FB923C';
-            ctx.font = 'bold 8px sans-serif';
-            ctx.fillText('🍕', Math.round(p.x * 16 + 8), Math.round(p.y * 16 - 18));
-          }
-
-          // Night directional flashlight & darkness mask
-          if (mode === 'night') {
-            ctx.fillStyle = nightStateRef.current.hallLightsOn ? 'rgba(4,5,14,0.48)' : 'rgba(2,3,10,0.84)';
-            ctx.fillRect(0, 0, PIZZARIA.width * 16, PIZZARIA.height * 16);
-
-            if (nightStateRef.current.flashlightOn && nightStateRef.current.power > 0) {
-              ctx.save();
-              ctx.globalCompositeOperation = 'lighter';
-              const px = p.x * 16 + 8;
-              const py = p.y * 16 + 4;
-              const grad = ctx.createRadialGradient(px, py, 4, px, py, 64);
-              grad.addColorStop(0, 'rgba(254, 240, 138, 0.34)');
-              grad.addColorStop(1, 'rgba(254, 240, 138, 0)');
-              ctx.fillStyle = grad;
-              ctx.beginPath();
-              ctx.arc(px, py, 64, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.restore();
-            }
-          }
-
-          ctx.restore();
         }
+      }
+
+      if (entitiesCtx) {
+        ctrl.renderEntitiesLayer(entitiesCtx, now, playerAvatarRef.current);
+      }
+
+      if (lightingCtx) {
+        renderNightLightingLayer(
+          lightingCtx,
+          WORLD_W,
+          WORLD_H,
+          ctrl.player.x,
+          ctrl.player.y,
+          ctrl.hallLightsOn,
+          ctrl.flashlightOn,
+          ctrl.power,
+          ctrl.flickerAlpha
+        );
+      }
+
+      applyCameraTransform();
+
+      if (ctrl.status === 'victory' && !endHandledRef.current) {
+        endHandledRef.current = true;
+        const nightNum = nightsClearedRef.current + 1;
+        const score = calculateUcnTargetScore(levelsRef.current);
+        const rewardQ = calculateUcnRewardQ(score);
+        setHudState(buildHudRenderState(ctrl));
+        casualSfx.victory();
+        onShiftVictoryRef.current(nightNum, score, rewardQ);
+        setMode('victory');
+        return;
+      }
+
+      if (ctrl.status === 'jumpscare' && !endHandledRef.current) {
+        endHandledRef.current = true;
+        const killer = ctrl.jumpscareBy ?? 'freddy_php';
+        setHudState(buildHudRenderState(ctrl));
+        setJumpscareAnimId(killer);
+        casualSfx.jumpscare();
+        setMode('jumpscare');
+        return;
+      }
+
+      if (now - lastHudSync >= HUD_THROTTLE_MS) {
+        lastHudSync = now;
+        setHudState(buildHudRenderState(ctrl));
       }
 
       rafId = window.requestAnimationFrame(tick);
     };
 
+    applyCameraTransform();
     rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [
-    activeStageCast,
-    menteAfiadaActive,
-    mode,
-    nervosDeAcoActive,
-    nightNumber,
-    onShiftVictory,
-    selectedTrackId,
-    sim.upgrades.securityLevel,
-    staticPizzariaBg,
-    ucnRewardQ,
-    ucnTargetScore,
-    playerAvatar,
-  ]);
 
-  const handleBuyAnimatronic = (id: UcnAnimatronicId, priceQ: number, name: string) => {
-    if (economy.coins < priceQ) {
-      onNotify(`Q$ insuficientes! ${name} custa ${priceQ} Q$.`);
-      return;
-    }
-    onUpdateEconomy((eco) => ({
-      ...eco,
-      coins: eco.coins - priceQ,
-      pizzeriaSim: {
-        ...eco.pizzeriaSim!,
-        unlockedAnimatronics: Array.from(new Set([...eco.pizzeriaSim!.unlockedAnimatronics, id])),
-        ucnLevels: { ...eco.pizzeriaSim!.ucnLevels, [id]: 5 },
-      },
-    }));
-    onNotify(`${name} contratado! Agora ele performa no palco de dia e aparece na UCN!`);
-  };
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      controllerRef.current = null;
+    };
+  }, [mode]);
 
-  const handleBuyUpgrade = (key: keyof typeof sim.upgrades, priceQ: number, name: string) => {
-    if (economy.coins < priceQ) {
-      onNotify(`Q$ insuficientes! ${name} custa ${priceQ} Q$.`);
-      return;
-    }
-    onUpdateEconomy((eco) => {
-      const cur = eco.pizzeriaSim!.upgrades;
-      return {
-        ...eco,
-        coins: eco.coins - priceQ,
-        pizzeriaSim: {
-          ...eco.pizzeriaSim!,
-          upgrades: {
-            ...cur,
-            [key]: key === 'autoStaff' ? true : (cur[key] as number) + 1,
-          },
-        },
-      };
-    });
-    onNotify(`Upgrade adquirido: ${name}!`);
-  };
+  // Single-subscription keyboard listeners during 'night' (depends ONLY on [mode])
+  useEffect(() => {
+    if (mode !== 'night') return;
 
-  const setUcnLevel = (id: string, val: number) => {
-    const clamped = Math.max(0, Math.min(20, val));
-    onUpdateEconomy((eco) => ({
-      ...eco,
-      pizzeriaSim: {
-        ...eco.pizzeriaSim!,
-        ucnLevels: { ...eco.pizzeriaSim!.ucnLevels, [id]: clamped },
-      },
-    }));
-  };
+    keysRef.current = { up: false, down: false, left: false, right: false };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+        return;
+      }
+
+      const code = e.code;
+      if (code === 'KeyW' || code === 'ArrowUp') {
+        e.preventDefault();
+        keysRef.current.up = true;
+        return;
+      }
+      if (code === 'KeyS' || code === 'ArrowDown') {
+        e.preventDefault();
+        keysRef.current.down = true;
+        return;
+      }
+      if (code === 'KeyA' || code === 'ArrowLeft') {
+        e.preventDefault();
+        keysRef.current.left = true;
+        return;
+      }
+      if (code === 'KeyD' || code === 'ArrowRight') {
+        e.preventDefault();
+        keysRef.current.right = true;
+        return;
+      }
+
+      if (e.repeat) return;
+      const ctrl = controllerRef.current;
+      if (!ctrl || ctrl.status !== 'running') return;
+
+      switch (code) {
+        case 'KeyQ':
+          ctrl.toggleLeftDoor();
+          casualSfx.click();
+          syncHudSnapshot(ctrl);
+          break;
+        case 'KeyE':
+          ctrl.toggleRightDoor();
+          casualSfx.click();
+          syncHudSnapshot(ctrl);
+          break;
+        case 'KeyV':
+          ctrl.toggleVent();
+          casualSfx.click();
+          syncHudSnapshot(ctrl);
+          break;
+        case 'KeyF':
+          ctrl.toggleFlashlight();
+          casualSfx.switch();
+          syncHudSnapshot(ctrl);
+          break;
+        case 'KeyL':
+          ctrl.toggleHallLights();
+          casualSfx.switch();
+          syncHudSnapshot(ctrl);
+          break;
+        case 'KeyM':
+          ctrl.toggleMask();
+          casualSfx.flip();
+          syncHudSnapshot(ctrl);
+          break;
+        case 'KeyC':
+          ctrl.toggleCams();
+          casualSfx.flip();
+          syncHudSnapshot(ctrl);
+          break;
+        case 'Digit1':
+        case 'Numpad1':
+          ctrl.toggleFan();
+          casualSfx.switch();
+          syncHudSnapshot(ctrl);
+          break;
+        case 'Digit2':
+        case 'Numpad2':
+          ctrl.toggleAc();
+          casualSfx.switch();
+          syncHudSnapshot(ctrl);
+          break;
+        case 'Digit3':
+        case 'Numpad3':
+          ctrl.toggleSilentVent();
+          casualSfx.switch();
+          syncHudSnapshot(ctrl);
+          break;
+        case 'Digit4':
+        case 'Numpad4':
+          ctrl.toggleGenerator();
+          casualSfx.switch();
+          syncHudSnapshot(ctrl);
+          break;
+        case 'Escape':
+          if (ctrl.camsOpen) {
+            ctrl.setCamsOpen(false);
+            casualSfx.flip();
+            syncHudSnapshot(ctrl);
+          }
+          break;
+        default:
+          break;
+      }
+    };
+
+    const handleKeyUp = (e: KeyboardEvent) => {
+      const code = e.code;
+      if (code === 'KeyW' || code === 'ArrowUp') keysRef.current.up = false;
+      else if (code === 'KeyS' || code === 'ArrowDown') keysRef.current.down = false;
+      else if (code === 'KeyA' || code === 'ArrowLeft') keysRef.current.left = false;
+      else if (code === 'KeyD' || code === 'ArrowRight') keysRef.current.right = false;
+    };
+
+    const handleBlur = () => {
+      keysRef.current.up = false;
+      keysRef.current.down = false;
+      keysRef.current.left = false;
+      keysRef.current.right = false;
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleBlur);
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleBlur);
+    };
+  }, [mode, syncHudSnapshot]);
+
+  // Jumpscare -> Game Over transition after 1350ms
+  useEffect(() => {
+    if (mode !== 'jumpscare') return;
+    const timer = window.setTimeout(() => {
+      casualSfx.defeat();
+      setMode('gameover');
+    }, JUMPSCARE_DURATION_MS);
+    return () => window.clearTimeout(timer);
+  }, [mode]);
+
+  const handleControlAction = useCallback(
+    (
+      action:
+        | 'leftDoor'
+        | 'rightDoor'
+        | 'vent'
+        | 'flashlight'
+        | 'hallLights'
+        | 'mask'
+        | 'cams'
+        | 'fan'
+        | 'ac'
+        | 'silentVent'
+        | 'generator'
+    ) => {
+      const ctrl = controllerRef.current;
+      if (!ctrl || ctrl.status !== 'running') return;
+
+      switch (action) {
+        case 'leftDoor':
+          ctrl.toggleLeftDoor();
+          casualSfx.click();
+          break;
+        case 'rightDoor':
+          ctrl.toggleRightDoor();
+          casualSfx.click();
+          break;
+        case 'vent':
+          ctrl.toggleVent();
+          casualSfx.click();
+          break;
+        case 'flashlight':
+          ctrl.toggleFlashlight();
+          casualSfx.switch();
+          break;
+        case 'hallLights':
+          ctrl.toggleHallLights();
+          casualSfx.switch();
+          break;
+        case 'mask':
+          ctrl.toggleMask();
+          casualSfx.flip();
+          break;
+        case 'cams':
+          ctrl.toggleCams();
+          casualSfx.flip();
+          break;
+        case 'fan':
+          ctrl.toggleFan();
+          casualSfx.switch();
+          break;
+        case 'ac':
+          ctrl.toggleAc();
+          casualSfx.switch();
+          break;
+        case 'silentVent':
+          ctrl.toggleSilentVent();
+          casualSfx.switch();
+          break;
+        case 'generator':
+          ctrl.toggleGenerator();
+          casualSfx.switch();
+          break;
+      }
+
+      syncHudSnapshot(ctrl);
+    },
+    [syncHudSnapshot]
+  );
+
+  const handleSelectCam = useCallback(
+    (camId: string) => {
+      const ctrl = controllerRef.current;
+      if (!ctrl) return;
+      ctrl.selectCam(camId);
+      casualSfx.click();
+      syncHudSnapshot(ctrl);
+    },
+    [syncHudSnapshot]
+  );
+
+  const handleTriggerLure = useCallback(
+    (camId: string) => {
+      const ctrl = controllerRef.current;
+      if (!ctrl) return;
+      ctrl.triggerAudioLure(camId, performance.now());
+      casualSfx.check();
+      onNotifyRef.current('Isca Sonora ativada!');
+      syncHudSnapshot(ctrl);
+    },
+    [syncHudSnapshot]
+  );
+
+  const handleWindMusicBox = useCallback(() => {
+    const ctrl = controllerRef.current;
+    if (!ctrl) return;
+    ctrl.windMusicBox(35 / 34);
+    casualSfx.gem();
+    syncHudSnapshot(ctrl);
+  }, [syncHudSnapshot]);
+
+  const handleCloseCams = useCallback(() => {
+    const ctrl = controllerRef.current;
+    if (!ctrl) return;
+    ctrl.setCamsOpen(false);
+    casualSfx.flip();
+    syncHudSnapshot(ctrl);
+  }, [syncHudSnapshot]);
+
+  const targetScore = useMemo(() => calculateUcnTargetScore(localLevels), [localLevels]);
+  const rewardQ = useMemo(() => calculateUcnRewardQ(targetScore), [targetScore]);
+  const bestUcnScore = economy.pizzeriaSim?.bestUcnScore ?? 0;
+  const puppetActive = (localLevels.puppet_async ?? 0) > 0;
+
+  if (mode === 'ucn_setup') {
+    return (
+      <UcnSetupView
+        levels={localLevels}
+        targetScore={targetScore}
+        rewardQ={rewardQ}
+        bestUcnScore={bestUcnScore}
+        onSetLevel={handleSetLevel}
+        onApplyPreset={handleApplyPreset}
+        onBulkSet={handleBulkSet}
+        onStartNight={startNight}
+        onExit={onExit}
+      />
+    );
+  }
+
+  if (mode === 'jumpscare' || mode === 'gameover' || mode === 'victory') {
+    return (
+      <NightEndModal
+        mode={mode}
+        jumpscareBy={jumpscareAnimId}
+        hourReached={hudState.snapshot.hour}
+        targetScore={targetScore}
+        rewardQ={rewardQ}
+        onRematch={startNight}
+        onBackToSetup={() => setMode('ucn_setup')}
+        onExit={onExit}
+      />
+    );
+  }
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-slate-950 text-slate-100 select-none">
-      {/* Top Bar */}
-      <header className="h-12 px-3 bg-slate-950/95 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          {mode === 'day' ? (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/40 text-xs font-bold text-amber-300">
-              <Sun className="w-3.5 h-3.5" />
-              <span>Simulador Diurno · Show no Palco</span>
-            </span>
-          ) : mode === 'ucn_setup' ? (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-500/20 border border-purple-400/40 text-xs font-bold text-purple-200">
-              <Moon className="w-3.5 h-3.5" />
-              <span>PHP Extreme · Ultimate Custom Night (0–20)</span>
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/20 border border-rose-400/40 text-xs font-bold text-rose-200">
-              <Moon className="w-3.5 h-3.5" />
-              <span>UCN · 0{hour}:00 AM</span>
-            </span>
-          )}
+    <div
+      className="fixed inset-0 z-50 flex flex-col overflow-hidden select-none"
+      style={{
+        backgroundColor: 'var(--bg-app)',
+        color: 'var(--text-primary)',
+      }}
+    >
+      <NightTopHud
+        hud={hudState.snapshot}
+        targetScore={targetScore}
+        puppetActive={puppetActive}
+        onExit={() => setMode('ucn_setup')}
+      />
 
-          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500/15 border border-amber-400/30 text-xs font-mono font-bold text-amber-300">
-            <Coins className="w-3.5 h-3.5" />
-            {economy.coins} Q$
-          </span>
-
-          {mode === 'day' && (
-            <>
-              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/5 border border-white/10 text-xs text-amber-300">
-                <Star className="w-3.5 h-3.5 fill-amber-400" />
-                {sim.reputationStars.toFixed(1)}
-              </span>
-              <span className="hidden md:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-orange-500/15 border border-orange-400/30 text-xs text-orange-200">
-                <Pizza className="w-3.5 h-3.5" />
-                {economy.resources.pizzaSnacks} Pizzas
-              </span>
-            </>
-          )}
-
-          {mode === 'night' && (
-            <div className="flex items-center gap-2 text-xs font-mono">
-              <span className={`px-2 py-0.5 rounded border ${power <= 20 ? 'border-rose-500 bg-rose-500/20 text-rose-300' : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'}`}>
-                ⚡ {power}%
-              </span>
-              <span className={`px-2 py-0.5 rounded border ${temperature >= 30 ? 'border-orange-500 bg-orange-500/20 text-orange-300' : 'border-sky-500/40 bg-sky-500/15 text-sky-200'}`}>
-                <Thermometer className="w-3 h-3 inline mr-0.5" />
-                {temperature}°C
-              </span>
-              <span className={`hidden sm:inline px-2 py-0.5 rounded border ${noiseLevel >= 4 ? 'border-rose-500 bg-rose-500/20 text-rose-300' : 'border-white/15 bg-white/5 text-slate-300'}`}>
-                Ruído: {'▮'.repeat(noiseLevel)}{'▯'.repeat(5 - noiseLevel)}
-              </span>
-            </div>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          {mode === 'day' && (
-            <>
-              <button
-                type="button"
-                onClick={() => setShowCatalogModal(true)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-pink-600/25 hover:bg-pink-600/40 border border-pink-400/40 text-xs font-bold text-pink-200 cursor-pointer"
-              >
-                <ShoppingBag className="w-3.5 h-3.5" />
-                <span>Catálogo & Upgrades</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode('ucn_setup')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-xs font-bold text-white cursor-pointer"
-              >
-                <Moon className="w-3.5 h-3.5" />
-                <span>Iniciar Turno Noturno (UCN)</span>
-              </button>
-            </>
-          )}
-          {mode === 'ucn_setup' && (
-            <button
-              type="button"
-              onClick={() => setMode('day')}
-              className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold cursor-pointer"
-            >
-              Voltar ao Dia
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onExit}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Sair</span>
-          </button>
-        </div>
-      </header>
-
-      {/* Main Content */}
-      {mode === 'ucn_setup' ? (
-        <div className="flex-1 overflow-y-auto p-4 max-w-6xl w-full mx-auto space-y-4">
-          {/* Presets + Score Summary */}
-          <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-slate-900 border border-purple-500/30">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {UCN_PRESETS.map((pr) => (
-                <button
-                  key={pr.id}
-                  type="button"
-                  title={pr.desc}
-                  onClick={() => {
-                    onUpdateEconomy((eco) => {
-                      const next: Record<string, number> = {};
-                      for (const id of eco.pizzeriaSim!.unlockedAnimatronics) {
-                        next[id] = pr.levels[id as UcnAnimatronicId] ?? 0;
-                      }
-                      return { ...eco, pizzeriaSim: { ...eco.pizzeriaSim!, ucnLevels: next } };
-                    });
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-purple-500/15 hover:bg-purple-500/30 border border-purple-400/30 text-xs font-semibold text-purple-200 cursor-pointer"
-                >
-                  {pr.label}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() =>
-                  onUpdateEconomy((eco) => ({
-                    ...eco,
-                    pizzeriaSim: { ...eco.pizzeriaSim!, ucnLevels: {} },
-                  }))
-                }
-                className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-slate-300 cursor-pointer"
-              >
-                Zerar Todos
-              </button>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <div className="text-right">
-                <div className="text-xs font-bold text-amber-300">
-                  Pontuação Alvo: {ucnTargetScore} pts · Prêmio: +{ucnRewardQ} Q$
-                </div>
-                <div className="text-[11px] text-slate-400">
-                  Recorde: {sim.bestUcnScore} pts · {menteAfiadaActive ? '⚡ Mente Afiada (-15% Energia)' : ''} {nervosDeAcoActive ? '🛡️ Nervos de Aço (IA Lenta)' : ''}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={startNightShift}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow-lg cursor-pointer"
-              >
-                <Play className="w-4 h-4" />
-                <span>Começar Turno</span>
-              </button>
-            </div>
-          </div>
-
-          {/* 12 Animatronics Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {UCN_ANIMATRONICS.map((def) => {
-              const unlocked = sim.unlockedAnimatronics.includes(def.id);
-              const lv = sim.ucnLevels[def.id] ?? 0;
-              return (
-                <div
-                  key={def.id}
-                  title={`${def.mechanicSummary} — ${def.counterHint}`}
-                  className={`p-3 rounded-xl border flex flex-col justify-between gap-2.5 ${
-                    !unlocked
-                      ? 'border-white/10 bg-slate-900/60 opacity-85'
-                      : lv > 0
-                        ? 'border-purple-400/60 bg-purple-950/25'
-                        : 'border-white/10 bg-slate-900'
-                  }`}
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="p-1.5 rounded-xl bg-slate-950 border border-white/10">
-                      <AnimatronicCanvasIcon id={def.id} performInstrument={def.instrument} size={42} />
-                    </div>
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-white truncate">{def.name}</span>
-                        {unlocked && (
-                          <span className="text-xs font-mono font-bold text-purple-300">Nv. {lv}</span>
-                        )}
-                      </div>
-                      <div className="text-[10px] font-semibold" style={{ color: def.color }}>
-                        {def.role}
-                      </div>
-                      <p className="text-[11px] text-slate-300 leading-snug">{def.mechanicSummary}</p>
-                      <p className="text-[10px] text-emerald-300/90">{def.counterHint}</p>
-                    </div>
-                  </div>
-
-                  {unlocked ? (
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setUcnLevel(def.id, lv - 1)}
-                        className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold cursor-pointer"
-                      >
-                        -
-                      </button>
-                      <input
-                        type="range"
-                        min={0}
-                        max={20}
-                        value={lv}
-                        onChange={(e) => setUcnLevel(def.id, Number(e.target.value))}
-                        className="flex-1 accent-purple-500 cursor-pointer"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setUcnLevel(def.id, lv + 1)}
-                        className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold cursor-pointer"
-                      >
-                        +
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => handleBuyAnimatronic(def.id, def.unlockPriceQ, def.name)}
-                      className="w-full py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Lock className="w-3.5 h-3.5" />
-                      <span>Contratar ({def.unlockPriceQ} Q$)</span>
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      ) : (
-        <div className="relative flex-1 min-h-0 flex flex-col">
+      {/* Responsive World Viewport */}
+      <div
+        ref={viewportRef}
+        className="relative flex-1 overflow-hidden"
+        style={{ backgroundColor: PIZZARIA.ambientBg }}
+      >
+        <div
+          ref={worldStageRef}
+          style={{
+            width: WORLD_W,
+            height: WORLD_H,
+            transformOrigin: '0 0',
+            willChange: 'transform',
+          }}
+        >
           <canvas
-            ref={canvasRef}
-            width={960}
-            height={540}
-            className="w-full h-full object-contain bg-slate-950"
+            ref={mapCanvasRef}
+            width={WORLD_W}
+            height={WORLD_H}
+            className="absolute inset-0 block"
+            style={{ imageRendering: 'pixelated' }}
           />
-
-          {/* Day Mode Bottom Controls */}
-          {mode === 'day' && (
-            <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-              <div className="pointer-events-auto flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-950/90 border border-white/15 text-xs">
-                <Music className="w-3.5 h-3.5 text-pink-400" />
-                <select
-                  value={selectedTrackId}
-                  onChange={(e) => setSelectedTrackId(e.target.value)}
-                  className="bg-transparent text-xs text-white focus:outline-none cursor-pointer"
-                >
-                  {DAY_STAGE_TRACKS.map((t) => {
-                    const locked = economy.upgrades.musicalPopularity < t.minPopularity;
-                    return (
-                      <option key={t.id} value={t.id} disabled={locked} className="bg-slate-900">
-                        {t.title} {locked ? `(Requer Popularidade ${t.minPopularity})` : ''}
-                      </option>
-                    );
-                  })}
-                </select>
-              </div>
-
-              <div className="pointer-events-auto flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleServeOrPickupDay}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-500 hover:bg-orange-400 text-slate-950 text-xs font-bold shadow-lg cursor-pointer"
-                >
-                  <Pizza className="w-4 h-4" />
-                  <span>{holdingPizza ? 'Servir Mesa (E)' : 'Pegar Pizza na Cozinha / Servir (E)'}</span>
-                </button>
-                <div className="hidden sm:block px-3 py-2 rounded-xl bg-slate-950/90 border border-white/15 text-xs text-slate-300">
-                  Turno: {dayServedCount} atendidos (+{dayEarnedQ} Q$)
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Night UCN Tactical HUD */}
-          {mode === 'night' && nightStatus === 'playing' && (
-            <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setLeftDoorClosed((v) => !v)}
-                className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
-                  leftDoorClosed ? 'bg-rose-600 border-rose-400 text-white' : 'bg-slate-900/90 border-white/15 text-slate-200'
-                }`}
-              >
-                <DoorClosed className="w-3.5 h-3.5" />
-                <span>Porta E (Q)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setRightDoorClosed((v) => !v)}
-                className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
-                  rightDoorClosed ? 'bg-rose-600 border-rose-400 text-white' : 'bg-slate-900/90 border-white/15 text-slate-200'
-                }`}
-              >
-                <DoorClosed className="w-3.5 h-3.5" />
-                <span>Porta D (E)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setVentClosed((v) => !v)}
-                className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
-                  ventClosed ? 'bg-amber-600 border-amber-400 text-white' : 'bg-slate-900/90 border-white/15 text-slate-200'
-                }`}
-              >
-                <Wind className="w-3.5 h-3.5" />
-                <span>Duto (V)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setMaskOn((v) => !v)}
-                className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
-                  maskOn ? 'bg-yellow-500 border-yellow-300 text-slate-950' : 'bg-slate-900/90 border-white/15 text-slate-200'
-                }`}
-              >
-                <Shield className="w-3.5 h-3.5" />
-                <span>Máscara (M)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setFlashlightOn((v) => !v)}
-                className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
-                  flashlightOn ? 'bg-amber-400/25 border-amber-400 text-amber-200' : 'bg-slate-900/90 border-white/15 text-slate-400'
-                }`}
-              >
-                <Flashlight className="w-3.5 h-3.5" />
-                <span>Lanterna (F)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCamsOpen((v) => !v)}
-                className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
-                  camsOpen ? 'bg-emerald-600 border-emerald-400 text-white' : 'bg-slate-900/90 border-white/15 text-slate-200'
-                }`}
-              >
-                <Camera className="w-3.5 h-3.5" />
-                <span>Câmeras (C)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setFanOn((v) => !v)}
-                className={`px-2 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
-                  fanOn ? 'bg-sky-500/25 border-sky-400 text-sky-200' : 'bg-slate-900/90 border-white/15 text-slate-400'
-                }`}
-              >
-                <Fan className="w-3.5 h-3.5 inline mr-1" />1
-              </button>
-              <button
-                type="button"
-                onClick={() => setAcOn((v) => !v)}
-                className={`px-2 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
-                  acOn ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200' : 'bg-slate-900/90 border-white/15 text-slate-400'
-                }`}
-              >
-                AC 2
-              </button>
-              <button
-                type="button"
-                onClick={() => setSilentVentOn((v) => !v)}
-                className={`px-2 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
-                  silentVentOn ? 'bg-indigo-500/25 border-indigo-400 text-indigo-200' : 'bg-slate-900/90 border-white/15 text-slate-400'
-                }`}
-              >
-                <VolumeX className="w-3.5 h-3.5 inline mr-1" />3
-              </button>
-              <button
-                type="button"
-                onClick={() => setGeneratorOn((v) => !v)}
-                className={`px-2 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
-                  generatorOn ? 'bg-amber-500/25 border-amber-400 text-amber-200' : 'bg-slate-900/90 border-white/15 text-slate-400'
-                }`}
-              >
-                <BatteryCharging className="w-3.5 h-3.5 inline mr-1" />4
-              </button>
-            </div>
-          )}
-
-          {/* Camera Monitor Overlay */}
-          {mode === 'night' && camsOpen && nightStatus === 'playing' && (
-            <div className="absolute inset-4 rounded-2xl bg-slate-950/95 border-2 border-emerald-500/60 p-4 flex flex-col justify-between z-20">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-sm font-bold text-emerald-300">
-                  <Camera className="w-4 h-4" />
-                  <span>MONITOR DE CÂMERAS & RADAR DO DUTO</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setCamsOpen(false)}
-                  className="px-2.5 py-1 rounded-lg bg-white/10 text-xs font-bold cursor-pointer"
-                >
-                  Fechar (C)
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 my-3">
-                {(PIZZARIA.rooms ?? []).slice(0, 6).map((room, idx) => {
-                  const inRoom = animsRef.current.filter(
-                    (a) => UCN_ANIMATRONIC_MAP.get(a.id)?.route[a.routeIdx]?.camId === room.id
-                  );
-                  const active = selectedCamIdx === idx;
-                  return (
-                    <button
-                      key={room.id}
-                      type="button"
-                      onClick={() => setSelectedCamIdx(idx)}
-                      className={`p-3 rounded-xl border text-left cursor-pointer ${
-                        active ? 'border-emerald-400 bg-emerald-500/15' : 'border-white/15 bg-slate-900'
-                      }`}
-                    >
-                      <div className="text-xs font-bold text-white">{room.name}</div>
-                      <div className="text-[11px] text-emerald-300 mt-1">
-                        {inRoom.length === 0 ? 'Vazio' : inRoom.map((a) => a.name).join(', ')}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const roomId = PIZZARIA.rooms?.[selectedCamIdx]?.id ?? 'cam_dining';
-                      setLureCamId(roomId);
-                      casualSfx.click();
-                      onNotify(`Isca Sonora tocada em ${PIZZARIA.rooms?.[selectedCamIdx]?.name}!`);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-bold text-white cursor-pointer"
-                  >
-                    <Volume2 className="w-3.5 h-3.5" />
-                    <span>Tocar Isca Sonora nesta Câmera</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      nightStateRef.current.musicBox = Math.min(100, nightStateRef.current.musicBox + 35);
-                      setMusicBox(Math.round(nightStateRef.current.musicBox));
-                      casualSfx.click();
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white cursor-pointer"
-                  >
-                    <Music className="w-3.5 h-3.5" />
-                    <span>Dar Corda Caixa ({musicBox}%)</span>
-                  </button>
-                </div>
-
-                <div className="text-xs font-mono text-amber-300">
-                  Duto: {animsRef.current.filter((a) => {
-                    const arch = UCN_ANIMATRONIC_MAP.get(a.id)?.archetype;
-                    return (arch === 'vent_crawler' || arch === 'vent_lure') && a.routeIdx >= 1;
-                  }).map((a) => a.name).join(', ') || 'Limpo'}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Jumpscare / Game Over / Victory Overlays */}
-          {mode === 'night' && nightStatus === 'jumpscare' && (
-            <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-rose-950/90 animate-pulse">
-              <AnimatronicCanvasIcon id={killerId} size={130} />
-              <div className="text-2xl font-black text-rose-200 mt-3">{killerName.toUpperCase()}!</div>
-            </div>
-          )}
-
-          {mode === 'night' && nightStatus === 'gameover' && (
-            <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/90 p-6 text-center space-y-4">
-              <ShieldAlert className="w-12 h-12 text-rose-500" />
-              <h2 className="text-xl font-black text-white">Turno Encerrado por {killerName}</h2>
-              <p className="text-xs text-slate-300 max-w-sm">
-                Ajuste as dificuldades na UCN ou cheque as dicas de cada animatrônico para sobreviver até as 06:00 AM.
-              </p>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={startNightShift}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Tentar Novamente</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMode('day')}
-                  className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold cursor-pointer"
-                >
-                  Voltar ao Dia
-                </button>
-              </div>
-            </div>
-          )}
-
-          {mode === 'night' && nightStatus === 'victory' && (
-            <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-slate-950/95 p-6 text-center space-y-4">
-              <Award className="w-14 h-14 text-amber-400" />
-              <h2 className="text-2xl font-black text-amber-300">06:00 AM — TURNO VENCIDO!</h2>
-              <p className="text-sm text-slate-200">
-                Pontuação UCN: <strong>{ucnTargetScore} pts</strong> · Recompensa: <strong className="text-amber-300">+{ucnRewardQ} Q$</strong> e <strong>+2 Pizzas Especiais</strong>!
-              </p>
-              <button
-                type="button"
-                onClick={() => setMode('day')}
-                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold cursor-pointer"
-              >
-                <Sun className="w-4 h-4" />
-                <span>Voltar ao Simulador Diurno</span>
-              </button>
-            </div>
-          )}
+          <canvas
+            ref={entitiesCanvasRef}
+            width={WORLD_W}
+            height={WORLD_H}
+            className="absolute inset-0 block"
+            style={{ imageRendering: 'pixelated' }}
+          />
+          <canvas
+            ref={lightingCanvasRef}
+            width={WORLD_W}
+            height={WORLD_H}
+            className="absolute inset-0 block"
+            style={{ imageRendering: 'pixelated' }}
+          />
         </div>
-      )}
 
-      {/* Pizzeria Upgrades & Catalog Modal */}
-      {showCatalogModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3">
-          <div className="w-full max-w-xl rounded-2xl border border-white/15 bg-slate-900 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
-            <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 bg-slate-950">
-              <div className="flex items-center gap-2 text-sm font-bold text-white">
-                <Sparkles className="w-4 h-4 text-pink-400" />
-                <span>Catálogo & Upgrades da Pizzaria</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowCatalogModal(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-4 space-y-2.5 overflow-y-auto">
-              {PIZZERIA_UPGRADES_CATALOG.map((up) => {
-                const curLv = up.key === 'autoStaff' ? (sim.upgrades.autoStaff ? 1 : 0) : (sim.upgrades[up.key] as number);
-                const maxed = curLv >= up.maxLevel;
-                const price = up.basePriceQ + curLv * up.stepPriceQ;
-                return (
-                  <div
-                    key={up.key}
-                    className="p-3 rounded-xl border border-white/10 bg-slate-950 flex items-center justify-between gap-3"
-                  >
-                    <div>
-                      <div className="text-xs font-bold text-white">
-                        {up.name}{' '}
-                        <span className="text-[10px] font-mono text-amber-300">
-                          (Nível {curLv}/{up.maxLevel})
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-slate-400">{up.desc}</div>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={maxed}
-                      onClick={() => handleBuyUpgrade(up.key, price, up.name)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 ${
-                        maxed
-                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                          : 'bg-pink-600 hover:bg-pink-500 text-white cursor-pointer'
-                      }`}
-                    >
-                      {maxed ? 'Máximo' : `${price} Q$`}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
+        {/* Mask Visual Overlay */}
+        {hudState.snapshot.maskOn && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-20 border-[14px] transition-opacity motion-reduce:transition-none"
+            style={{
+              borderColor: 'rgba(15, 23, 42, 0.85)',
+              boxShadow: 'inset 0 0 80px rgba(0, 0, 0, 0.78)',
+            }}
+          />
+        )}
+
+        {/* Camera Monitor Modal */}
+        {hudState.snapshot.camsOpen && (
+          <NightCameraModal
+            hud={hudState.snapshot}
+            camEntities={hudState.camEntities}
+            onSelectCam={handleSelectCam}
+            onTriggerLure={handleTriggerLure}
+            onWindMusicBox={handleWindMusicBox}
+            onClose={handleCloseCams}
+          />
+        )}
+      </div>
+
+      <NightControlsBar hud={hudState.snapshot} onAction={handleControlAction} />
     </div>
   );
 }

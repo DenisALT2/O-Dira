@@ -1092,6 +1092,49 @@ export function QuimeWorldView({
     }
   }, [activeInterior, locationLabel, onNotify]);
 
+  const handlePhpShiftVictory = useCallback(
+    (nightNum: number, ucnScore: number, rewardQ: number) => {
+      const nextCasual = applyQuimeEconomyUpdate(
+        {
+          ...data,
+          highScores: {
+            ...data.highScores,
+            fnafNightsCleared: Math.max(data.highScores.fnafNightsCleared ?? 0, nightNum),
+            fnafBestCustomTotal: Math.max(data.highScores.fnafBestCustomTotal ?? 0, ucnScore),
+          },
+        },
+        (eco) => {
+          const simPrev = eco.pizzeriaSim!;
+          const newTrophies = [...simPrev.unlockedTrophies];
+          if (ucnScore >= 100 && !newTrophies.includes('ucn_100')) newTrophies.push('ucn_100');
+          if (ucnScore >= 500 && !newTrophies.includes('ucn_500')) newTrophies.push('ucn_500');
+          if (ucnScore >= 1000 && !newTrophies.includes('ucn_1000')) newTrophies.push('ucn_1000');
+          return {
+            ...eco,
+            coins: eco.coins + rewardQ,
+            resources: {
+              ...eco.resources,
+              pizzaSnacks: eco.resources.pizzaSnacks + 2,
+              trophies: eco.resources.trophies + 1,
+            },
+            pizzeriaSim: {
+              ...simPrev,
+              bestUcnScore: Math.max(simPrev.bestUcnScore, ucnScore),
+              unlockedTrophies: newTrophies,
+            },
+          };
+        }
+      );
+      onUpdateCasual(nextCasual);
+      onNotify(`06:00 AM na UCN (${ucnScore} pts)! +${rewardQ} Q$, +2 Pizzas Especiais e +1 Troféu!`);
+    },
+    [data, onUpdateCasual, onNotify]
+  );
+
+  const handlePhpExit = useCallback(() => {
+    setPhpFreeRoamActive(false);
+  }, []);
+
   // Fullscreen PHP Extreme Free-Roam + Day Pizzeria Sim + Night UCN!
   if (phpFreeRoamActive) {
     return (
@@ -1100,43 +1143,9 @@ export function QuimeWorldView({
         nightsCleared={data.highScores.fnafNightsCleared ?? 0}
         economy={economy}
         onUpdateEconomy={handleUpdateEconomy}
-        onShiftVictory={(nightNum, ucnScore, rewardQ) => {
-          const nextCasual = applyQuimeEconomyUpdate(
-            {
-              ...data,
-              highScores: {
-                ...data.highScores,
-                fnafNightsCleared: Math.max(data.highScores.fnafNightsCleared ?? 0, nightNum),
-                fnafBestCustomTotal: Math.max(data.highScores.fnafBestCustomTotal ?? 0, ucnScore),
-              },
-            },
-            (eco) => {
-              const simPrev = eco.pizzeriaSim!;
-              const newTrophies = [...simPrev.unlockedTrophies];
-              if (ucnScore >= 100 && !newTrophies.includes('ucn_100')) newTrophies.push('ucn_100');
-              if (ucnScore >= 500 && !newTrophies.includes('ucn_500')) newTrophies.push('ucn_500');
-              if (ucnScore >= 1000 && !newTrophies.includes('ucn_1000')) newTrophies.push('ucn_1000');
-              return {
-                ...eco,
-                coins: eco.coins + rewardQ,
-                resources: {
-                  ...eco.resources,
-                  pizzaSnacks: eco.resources.pizzaSnacks + 2,
-                  trophies: eco.resources.trophies + 1,
-                },
-                pizzeriaSim: {
-                  ...simPrev,
-                  bestUcnScore: Math.max(simPrev.bestUcnScore, ucnScore),
-                  unlockedTrophies: newTrophies,
-                },
-              };
-            }
-          );
-          onUpdateCasual(nextCasual);
-          onNotify(`06:00 AM na UCN (${ucnScore} pts)! +${rewardQ} Q$, +2 Pizzas Especiais e +1 Troféu!`);
-        }}
+        onShiftVictory={handlePhpShiftVictory}
         onNotify={onNotify}
-        onExit={() => setPhpFreeRoamActive(false)}
+        onExit={handlePhpExit}
       />
     );
   }

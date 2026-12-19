@@ -212,8 +212,8 @@ function buildPizzariaInterior(): QuimeInteriorMap {
         iconLabel: 'TURNO',
         action: {
           type: 'php_free_roam',
-          label: 'Iniciar Turno Noturno (PHP Extreme)',
-          description: 'Ativa o survival free-roam real dentro desta pizzaria com lanterna, animatrônicos e câmeras!',
+          label: 'PHP Extreme · Custom Night (UCN)',
+          description: 'Configure a dificuldade (0–20) dos 12 animatrônicos e sobreviva até as 06:00 AM em free-roam!',
         },
       },
       {
@@ -226,8 +226,8 @@ function buildPizzariaInterior(): QuimeInteriorMap {
         iconLabel: 'PIZZA',
         action: {
           type: 'open_pizzeria_shop',
-          label: 'Cantina & Caixa da Pizzaria',
-          description: 'Compre Pizzas/Lanches (curam HP e PP de Pokémon) e receba o caixa da Popularidade Musical!',
+          label: 'Cantina de Pizzas',
+          description: 'Compre Pizzas e Lanches especiais para recuperar HP, PP e status da sua equipe Pokémon.',
         },
       },
     ],

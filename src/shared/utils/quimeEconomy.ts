@@ -51,9 +51,24 @@ export interface QuimeCosmeticShopItem {
 
 export const BUFF_DURATION_MS = 10 * 60 * 1000; // 10 minutos
 
+export const ALL_PIZZERIA_ANIMATRONICS = [
+  'freddy_php',
+  'bonnie_sql',
+  'chica_css',
+  'foxy_git',
+  'mangle_react',
+  'spring_ts',
+  'puppet_async',
+  'golden_pdo',
+  'phantom_dom',
+  'scrap_rust',
+  'music_docker',
+  'endo_jwt',
+] as const;
+
 export function createInitialPizzeriaSim(): QuimePizzeriaSimState {
   return {
-    unlockedAnimatronics: ['freddy_php', 'bonnie_sql', 'chica_css', 'foxy_git'],
+    unlockedAnimatronics: [...ALL_PIZZERIA_ANIMATRONICS],
     ucnLevels: {
       freddy_php: 5,
       bonnie_sql: 5,
@@ -129,6 +144,12 @@ export function ensureQuimeEconomy(data: CasualWorkspaceData): QuimeEconomyState
       ? {
           ...baseSim,
           ...existing.pizzeriaSim,
+          unlockedAnimatronics: Array.from(
+            new Set([
+              ...ALL_PIZZERIA_ANIMATRONICS,
+              ...(existing.pizzeriaSim.unlockedAnimatronics ?? []),
+            ])
+          ),
           upgrades: { ...baseSim.upgrades, ...(existing.pizzeriaSim.upgrades ?? {}) },
         }
       : baseSim,

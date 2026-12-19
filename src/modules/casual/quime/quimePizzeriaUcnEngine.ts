@@ -1,3 +1,5 @@
+import type { InteriorTileKind, QuimeInteriorMap } from './quimeInteriors';
+
 export type UcnAnimatronicId =
   | 'freddy_php'
   | 'bonnie_sql'
@@ -12,6 +14,21 @@ export type UcnAnimatronicId =
   | 'music_docker'
   | 'endo_jwt';
 
+export const ALL_UCN_ANIMATRONIC_IDS: readonly UcnAnimatronicId[] = [
+  'freddy_php',
+  'bonnie_sql',
+  'chica_css',
+  'foxy_git',
+  'mangle_react',
+  'spring_ts',
+  'puppet_async',
+  'golden_pdo',
+  'phantom_dom',
+  'scrap_rust',
+  'music_docker',
+  'endo_jwt',
+] as const;
+
 export type UcnAiArchetype =
   | 'corridor_right'
   | 'corridor_left'
@@ -25,30 +42,18 @@ export type UcnAiArchetype =
   | 'noise_stalker'
   | 'camera_shy';
 
-export type StageInstrument =
-  | 'mic'
-  | 'guitar'
-  | 'keyboard'
-  | 'drums'
-  | 'keytar'
-  | 'synth'
-  | 'musicbox'
-  | 'dj'
-  | 'sax'
-  | 'bass';
-
 export interface UcnAnimatronicDef {
   id: UcnAnimatronicId;
   name: string;
   role: string;
   archetype: UcnAiArchetype;
-  instrument: StageInstrument;
   color: string;
-  unlockPriceQ: number;
-  dayBonusQ: number;
+  baseSpeed: number;
+  spawnX: number;
+  spawnY: number;
+  spawnCamId: string;
   mechanicSummary: string;
   counterHint: string;
-  route: Array<{ x: number; y: number; camId: string }>;
 }
 
 export const UCN_ANIMATRONICS: UcnAnimatronicDef[] = [
@@ -57,208 +62,161 @@ export const UCN_ANIMATRONICS: UcnAnimatronicDef[] = [
     name: 'Freddy PHP',
     role: 'Vocalista · Corredor Direito',
     archetype: 'corridor_right',
-    instrument: 'mic',
     color: '#D97706',
-    unlockPriceQ: 0,
-    dayBonusQ: 12,
+    baseSpeed: 2.35,
+    spawnX: 16,
+    spawnY: 5,
+    spawnCamId: 'cam_stage',
     mechanicSummary: 'Avança pelo Corredor Leste até a porta direita. Olhá-lo na câmera atrasa seu avanço.',
     counterHint: 'Feche a Porta Direita (E) ou vigie nas câmeras.',
-    route: [
-      { x: 16, y: 3, camId: 'cam_stage' },
-      { x: 17, y: 10, camId: 'cam_dining' },
-      { x: 28, y: 13, camId: 'cam_east' },
-      { x: 28, y: 19, camId: 'cam_east' },
-      { x: 18, y: 19, camId: 'office' },
-    ],
   },
   {
     id: 'bonnie_sql',
     name: 'Bonnie SQL',
     role: 'Guitarrista · Corredor Esquerdo',
     archetype: 'corridor_left',
-    instrument: 'guitar',
     color: '#A855F7',
-    unlockPriceQ: 0,
-    dayBonusQ: 12,
-    mechanicSummary: 'Avança sala a sala pelo Corredor Oeste até a porta esquerda.',
+    baseSpeed: 2.45,
+    spawnX: 13,
+    spawnY: 5,
+    spawnCamId: 'cam_stage',
+    mechanicSummary: 'Avança pelo Salão e Corredor Oeste até a porta esquerda.',
     counterHint: 'Cheque com a Luz (L) e feche a Porta Esquerda (Q).',
-    route: [
-      { x: 13, y: 3, camId: 'cam_stage' },
-      { x: 12, y: 10, camId: 'cam_dining' },
-      { x: 5, y: 13, camId: 'cam_west' },
-      { x: 5, y: 19, camId: 'cam_west' },
-      { x: 14, y: 19, camId: 'office' },
-    ],
   },
   {
     id: 'chica_css',
     name: 'Chica CSS',
-    role: 'Tecladista · Cozinha & Leste',
+    role: 'Cozinha & Corredor Leste',
     archetype: 'corridor_right',
-    instrument: 'keyboard',
     color: '#FACC15',
-    unlockPriceQ: 0,
-    dayBonusQ: 12,
-    mechanicSummary: 'Passa pela Cozinha antes de descer pelo Corredor Leste até a porta direita.',
+    baseSpeed: 2.35,
+    spawnX: 6,
+    spawnY: 4,
+    spawnCamId: 'cam_kitchen',
+    mechanicSummary: 'Sai da Cozinha e desce pelo Corredor Leste até a porta direita.',
     counterHint: 'Feche a Porta Direita (E) quando aparecer no corredor.',
-    route: [
-      { x: 20, y: 3, camId: 'cam_stage' },
-      { x: 5, y: 6, camId: 'cam_kitchen' },
-      { x: 21, y: 11, camId: 'cam_dining' },
-      { x: 28, y: 18, camId: 'cam_east' },
-      { x: 18, y: 19, camId: 'office' },
-    ],
   },
   {
     id: 'foxy_git',
     name: 'Foxy Git',
-    role: 'Baterista · Sprint Oeste',
+    role: 'Corredor Rápido · Sprint',
     archetype: 'sprinter_left',
-    instrument: 'drums',
     color: '#EF4444',
-    unlockPriceQ: 0,
-    dayBonusQ: 14,
-    mechanicSummary: 'Corredor Rápido! Dispara pelo Corredor Oeste em alta velocidade quando sai dos bastidores.',
-    counterHint: 'Reflexo rápido na Porta Esquerda (Q) ao ouvir passos!',
-    route: [
-      { x: 28, y: 5, camId: 'cam_backstage' },
-      { x: 10, y: 8, camId: 'cam_dining' },
-      { x: 5, y: 16, camId: 'cam_west' },
-      { x: 14, y: 19, camId: 'office' },
-    ],
+    baseSpeed: 2.85,
+    spawnX: 28,
+    spawnY: 5,
+    spawnCamId: 'cam_backstage',
+    mechanicSummary: 'Dispara em alta velocidade quando ganha linha de visão direta!',
+    counterHint: 'Reflexo rápido na Porta Esquerda (Q) ou Direita (E) ao avistar!',
   },
   {
     id: 'mangle_react',
     name: 'Mangle React',
-    role: 'Keytar · Duto de Ventilação',
+    role: 'Infiltração · Duto de Ventilação',
     archetype: 'vent_crawler',
-    instrument: 'keytar',
     color: '#EC4899',
-    unlockPriceQ: 220,
-    dayBonusQ: 18,
-    mechanicSummary: 'Rasteja silenciosamente pelo sistema de dutos até o escritório.',
-    counterHint: 'Acompanhe no Radar do Duto e feche a Comporta do Duto (V).',
-    route: [
-      { x: 28, y: 5, camId: 'cam_backstage' },
-      { x: 22, y: 12, camId: 'cam_dining' },
-      { x: 16, y: 16, camId: 'office' },
-    ],
+    baseSpeed: 2.3,
+    spawnX: 26,
+    spawnY: 6,
+    spawnCamId: 'cam_backstage',
+    mechanicSummary: 'Rasteja silenciosamente rumo ao escritório pelos dutos sul.',
+    counterHint: 'Feche a Comporta do Duto (V) quando cruzar o salão.',
   },
   {
     id: 'spring_ts',
     name: 'Spring TS',
-    role: 'Sintetizador · Duto + Isca Sonora',
+    role: 'Duto + Isca Sonora',
     archetype: 'vent_lure',
-    instrument: 'synth',
     color: '#22C55E',
-    unlockPriceQ: 280,
-    dayBonusQ: 20,
+    baseSpeed: 2.4,
+    spawnX: 5,
+    spawnY: 8,
+    spawnCamId: 'cam_kitchen',
     mechanicSummary: 'Avança pelos dutos, mas é atraído para longe pela Isca Sonora nas câmeras.',
     counterHint: 'Use a Isca Sonora nas câmeras ou feche a Comporta do Duto (V).',
-    route: [
-      { x: 5, y: 6, camId: 'cam_kitchen' },
-      { x: 12, y: 14, camId: 'cam_dining' },
-      { x: 16, y: 16, camId: 'office' },
-    ],
   },
   {
     id: 'puppet_async',
     name: 'Puppet Async',
     role: 'Caixa Musical · Salão',
     archetype: 'music_box',
-    instrument: 'musicbox',
     color: '#6366F1',
-    unlockPriceQ: 320,
-    dayBonusQ: 22,
-    mechanicSummary: 'Fica contido pela Caixa de Música na CAM 1B. Se a corda acabar, ataca direto!',
-    counterHint: 'Abra as Câmeras (C) e segure/clique em Dar Corda na Caixa.',
-    route: [
-      { x: 16, y: 9, camId: 'cam_dining' },
-      { x: 16, y: 18, camId: 'office' },
-    ],
+    baseSpeed: 4.6,
+    spawnX: 16,
+    spawnY: 9,
+    spawnCamId: 'cam_dining',
+    mechanicSummary: 'Fica contido pela Caixa de Música na CAM 1B. Se a corda acabar, caça em alta velocidade!',
+    counterHint: 'Abra as Câmeras (C) e dê corda na Caixa de Música.',
   },
   {
     id: 'golden_pdo',
     name: 'Golden PDO',
-    role: 'Vocalista Dourado · Invasor',
+    role: 'Aparição Dourada · Invasor',
     archetype: 'mask_invader',
-    instrument: 'mic',
     color: '#FDE047',
-    unlockPriceQ: 360,
-    dayBonusQ: 24,
-    mechanicSummary: 'Teleporta-se direto para dentro do escritório piscando as luzes!',
+    baseSpeed: 0,
+    spawnX: 15,
+    spawnY: 20,
+    spawnCamId: 'office',
+    mechanicSummary: 'Materializa-se perto do jogador piscando as luzes do escritório!',
     counterHint: 'Coloque a Máscara (M) rapidamente até ele desaparecer.',
-    route: [{ x: 16, y: 19, camId: 'office' }],
   },
   {
     id: 'phantom_dom',
     name: 'Phantom DOM',
-    role: 'Baixista · Lanterna',
+    role: 'Sombra · Lanterna',
     archetype: 'flashlight_invader',
-    instrument: 'bass',
     color: '#10B981',
-    unlockPriceQ: 300,
-    dayBonusQ: 18,
-    mechanicSummary: 'Surge nas sombras do escritório drenando bateria e causando estática.',
-    counterHint: 'Mire/ligue a Lanterna (F) para dissipá-lo.',
-    route: [{ x: 15, y: 20, camId: 'office' }],
+    baseSpeed: 2.6,
+    spawnX: 18,
+    spawnY: 20,
+    spawnCamId: 'office',
+    mechanicSummary: 'Surge nas sombras drenando bateria e avançando sobre o jogador.',
+    counterHint: 'Mantenha a Lanterna (F) ligada para dissipá-lo.',
   },
   {
     id: 'scrap_rust',
     name: 'Scrap Rust',
-    role: 'Percussão · Sensível ao Calor',
+    role: 'Sensível ao Calor',
     archetype: 'thermal_stalker',
-    instrument: 'drums',
     color: '#F97316',
-    unlockPriceQ: 340,
-    dayBonusQ: 22,
-    mechanicSummary: 'Fica 3x mais rápido quando a temperatura do escritório passa de 30°C!',
+    baseSpeed: 2.25,
+    spawnX: 5,
+    spawnY: 7,
+    spawnCamId: 'cam_kitchen',
+    mechanicSummary: 'Acelera drasticamente quando a temperatura do escritório passa de 30°C!',
     counterHint: 'Ligue o Ventilador (1) ou AC (2) para manter o escritório frio.',
-    route: [
-      { x: 5, y: 6, camId: 'cam_kitchen' },
-      { x: 5, y: 18, camId: 'cam_west' },
-      { x: 14, y: 19, camId: 'office' },
-    ],
   },
   {
     id: 'music_docker',
     name: 'DJ Docker',
-    role: 'DJ · Sensível a Ruído',
+    role: 'Sensível a Ruído',
     archetype: 'noise_stalker',
-    instrument: 'dj',
     color: '#38BDF8',
-    unlockPriceQ: 380,
-    dayBonusQ: 25,
+    baseSpeed: 2.25,
+    spawnX: 27,
+    spawnY: 5,
+    spawnCamId: 'cam_backstage',
     mechanicSummary: 'Irrita-se quando o medidor de Ruído sobe (portas, gerador ou ventilador forte).',
-    counterHint: 'Ative a Ventilação Silenciosa (3) e evite deixar portas fechadas sem necessidade.',
-    route: [
-      { x: 28, y: 5, camId: 'cam_backstage' },
-      { x: 28, y: 18, camId: 'cam_east' },
-      { x: 18, y: 19, camId: 'office' },
-    ],
+    counterHint: 'Ative a Ventilação Silenciosa (3) e evite ruído excessivo.',
   },
   {
     id: 'endo_jwt',
     name: 'Endo JWT',
-    role: 'Saxofonista · Tímido de Câmera',
+    role: 'Tímido de Câmera',
     archetype: 'camera_shy',
-    instrument: 'sax',
     color: '#94A3B8',
-    unlockPriceQ: 420,
-    dayBonusQ: 26,
-    mechanicSummary: 'Avança quando NÃO é observado e recua ao ouvir a Isca Sonora.',
-    counterHint: 'Vigie nas câmeras ou use Isca Sonora + Porta.',
-    route: [
-      { x: 16, y: 3, camId: 'cam_stage' },
-      { x: 16, y: 11, camId: 'cam_dining' },
-      { x: 28, y: 16, camId: 'cam_east' },
-      { x: 18, y: 19, camId: 'office' },
-    ],
+    baseSpeed: 2.45,
+    spawnX: 19,
+    spawnY: 5,
+    spawnCamId: 'cam_stage',
+    mechanicSummary: 'Congela quando observado na câmera ativa e recua com a Isca Sonora.',
+    counterHint: 'Vigie nas câmeras ou use Isca Sonora + Portas.',
   },
 ];
 
 export const UCN_ANIMATRONIC_MAP = new Map<UcnAnimatronicId, UcnAnimatronicDef>(
-  UCN_ANIMATRONICS.map((a) => [a.id, a])
+  UCN_ANIMATRONICS.map((item) => [item.id, item])
 );
 
 export interface UcnPresetDef {
@@ -274,6 +232,12 @@ export const UCN_PRESETS: UcnPresetDef[] = [
     label: 'Noite Clássica',
     desc: 'Os 4 clássicos no nível 5.',
     levels: { freddy_php: 5, bonnie_sql: 5, chica_css: 5, foxy_git: 5 },
+  },
+  {
+    id: 'corredores',
+    label: 'Cerco nos Corredores',
+    desc: 'Perseguição intensa pelos dois corredores.',
+    levels: { freddy_php: 10, bonnie_sql: 10, chica_css: 10, foxy_git: 12, endo_jwt: 8 },
   },
   {
     id: 'dutos',
@@ -298,8 +262,8 @@ export const UCN_PRESETS: UcnPresetDef[] = [
   },
   {
     id: 'pesadelo_20',
-    label: 'Pesadelo Tudo no 20',
-    desc: 'Todos os animatrônicos desbloqueados na dificuldade máxima (20)!',
+    label: 'Pesadelo 12/20',
+    desc: 'Todos os 12 animatrônicos na dificuldade máxima (20)!',
     levels: {
       freddy_php: 20,
       bonnie_sql: 20,
@@ -317,72 +281,6 @@ export const UCN_PRESETS: UcnPresetDef[] = [
   },
 ];
 
-export interface PizzeriaUpgradeCatalogItem {
-  key: 'stageLevel' | 'tablesLevel' | 'kitchenLevel' | 'securityLevel' | 'autoStaff';
-  name: string;
-  desc: string;
-  maxLevel: number;
-  basePriceQ: number;
-  stepPriceQ: number;
-}
-
-export const PIZZERIA_UPGRADES_CATALOG: PizzeriaUpgradeCatalogItem[] = [
-  {
-    key: 'stageLevel',
-    name: 'Palco Neon & Áudio',
-    desc: 'Aumenta a receita diurna do show (+30% Q$ por cliente) e luzes sincronizadas.',
-    maxLevel: 3,
-    basePriceQ: 240,
-    stepPriceQ: 260,
-  },
-  {
-    key: 'tablesLevel',
-    name: 'Salão & Mesas VIP',
-    desc: 'Atrai mais clientes simultâneos e acelera estrelas de reputação.',
-    maxLevel: 3,
-    basePriceQ: 220,
-    stepPriceQ: 240,
-  },
-  {
-    key: 'kitchenLevel',
-    name: 'Forno Turbo & Cardápio',
-    desc: 'Aumenta o valor das pizzas e gera mais Pizzas Especiais para seus Pokémon!',
-    maxLevel: 3,
-    basePriceQ: 260,
-    stepPriceQ: 280,
-  },
-  {
-    key: 'securityLevel',
-    name: 'Gerador & Portas Econômicas',
-    desc: 'Reduz o consumo de bateria na UCN noturna (-12% por nível).',
-    maxLevel: 3,
-    basePriceQ: 300,
-    stepPriceQ: 320,
-  },
-  {
-    key: 'autoStaff',
-    name: 'Garçom Automático',
-    desc: 'Atende pedidos nas mesas automaticamente durante o modo diurno!',
-    maxLevel: 1,
-    basePriceQ: 550,
-    stepPriceQ: 0,
-  },
-];
-
-export interface DayStageTrack {
-  id: string;
-  title: string;
-  bpm: number;
-  minPopularity: number;
-}
-
-export const DAY_STAGE_TRACKS: DayStageTrack[] = [
-  { id: 'php_classic', title: 'PHP Extreme Showtime', bpm: 118, minPopularity: 0 },
-  { id: 'quime_groove', title: 'Quimê Synthwave', bpm: 128, minPopularity: 0 },
-  { id: 'fnf_encore', title: 'Batalha FNF Encore (FNF Slá)', bpm: 142, minPopularity: 1 },
-  { id: 'fnf_boss', title: 'Overdrive Neon (FNF Slá Lv.3)', bpm: 156, minPopularity: 3 },
-];
-
 export function calculateUcnTargetScore(levels: Record<string, number>): number {
   let sum = 0;
   for (const def of UCN_ANIMATRONICS) {
@@ -395,4 +293,264 @@ export function calculateUcnTargetScore(levels: Record<string, number>): number 
 export function calculateUcnRewardQ(targetScore: number): number {
   if (targetScore <= 0) return 60;
   return Math.round(90 + targetScore * 0.65);
+}
+
+// ============================================================================
+// ZERO-ALLOCATION GRID COLLISION & BFS FLOW-FIELD PATHFINDER
+// ============================================================================
+
+export const UNREACHABLE_DIST = 32767;
+
+const CARDINAL_DIRS: readonly (readonly [number, number])[] = [
+  [0, -1],
+  [1, 0],
+  [0, 1],
+  [-1, 0],
+];
+
+const DIAGONAL_DIRS: readonly (readonly [number, number])[] = [
+  [-1, -1],
+  [1, -1],
+  [-1, 1],
+  [1, 1],
+];
+
+export function isPizzeriaTileWalkable(
+  kind: InteriorTileKind,
+  leftDoorClosed: boolean,
+  rightDoorClosed: boolean
+): boolean {
+  if (
+    kind === 'floor_checker' ||
+    kind === 'floor_stone' ||
+    kind === 'floor_metal' ||
+    kind === 'rug_exit'
+  ) {
+    return true;
+  }
+  if (kind === 'security_door_left') return !leftDoorClosed;
+  if (kind === 'security_door_right') return !rightDoorClosed;
+  return false;
+}
+
+export function populateWalkableGrid(
+  map: QuimeInteriorMap,
+  leftDoorClosed: boolean,
+  rightDoorClosed: boolean,
+  outWalkable: Uint8Array
+): void {
+  const cols = map.width;
+  const rows = map.height;
+  for (let row = 0; row < rows; row++) {
+    const gridRow = map.grid[row];
+    const rowOffset = row * cols;
+    for (let col = 0; col < cols; col++) {
+      outWalkable[rowOffset + col] = isPizzeriaTileWalkable(
+        gridRow[col],
+        leftDoorClosed,
+        rightDoorClosed
+      )
+        ? 1
+        : 0;
+    }
+  }
+}
+
+export function computeBfsFlowField(
+  cols: number,
+  rows: number,
+  walkable: Uint8Array,
+  seeds: ReadonlyArray<{ col: number; row: number }>,
+  outDist: Int16Array,
+  scratchQueue: Int16Array
+): void {
+  outDist.fill(UNREACHABLE_DIST);
+  if (cols <= 0 || rows <= 0 || seeds.length === 0) return;
+
+  let head = 0;
+  let tail = 0;
+
+  for (let i = 0; i < seeds.length; i++) {
+    const sc = seeds[i].col;
+    const sr = seeds[i].row;
+    if (sc < 0 || sc >= cols || sr < 0 || sr >= rows) continue;
+
+    const sIdx = sr * cols + sc;
+    if (walkable[sIdx] === 1) {
+      if (outDist[sIdx] === UNREACHABLE_DIST) {
+        outDist[sIdx] = 0;
+        scratchQueue[tail++] = sIdx;
+      }
+      continue;
+    }
+
+    // Fallback: seed tile itself is non-walkable -> seed any walkable cardinal neighbor
+    for (let d = 0; d < 4; d++) {
+      const nc = sc + CARDINAL_DIRS[d][0];
+      const nr = sr + CARDINAL_DIRS[d][1];
+      if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
+      const nIdx = nr * cols + nc;
+      if (walkable[nIdx] === 1 && outDist[nIdx] === UNREACHABLE_DIST) {
+        outDist[nIdx] = 0;
+        scratchQueue[tail++] = nIdx;
+      }
+    }
+  }
+
+  while (head < tail) {
+    const curr = scratchQueue[head++];
+    const nextD = outDist[curr] + 1;
+    const r = (curr / cols) | 0;
+    const c = curr - r * cols;
+
+    if (r > 0) {
+      const upIdx = curr - cols;
+      if (walkable[upIdx] === 1 && outDist[upIdx] > nextD) {
+        outDist[upIdx] = nextD;
+        scratchQueue[tail++] = upIdx;
+      }
+    }
+    if (r + 1 < rows) {
+      const downIdx = curr + cols;
+      if (walkable[downIdx] === 1 && outDist[downIdx] > nextD) {
+        outDist[downIdx] = nextD;
+        scratchQueue[tail++] = downIdx;
+      }
+    }
+    if (c > 0) {
+      const leftIdx = curr - 1;
+      if (walkable[leftIdx] === 1 && outDist[leftIdx] > nextD) {
+        outDist[leftIdx] = nextD;
+        scratchQueue[tail++] = leftIdx;
+      }
+    }
+    if (c + 1 < cols) {
+      const rightIdx = curr + 1;
+      if (walkable[rightIdx] === 1 && outDist[rightIdx] > nextD) {
+        outDist[rightIdx] = nextD;
+        scratchQueue[tail++] = rightIdx;
+      }
+    }
+  }
+}
+
+export function chooseNextFlowStep(
+  col: number,
+  row: number,
+  cols: number,
+  rows: number,
+  walkable: Uint8Array,
+  dist: Int16Array
+): { nextCol: number; nextRow: number; reachable: boolean } {
+  if (col < 0 || col >= cols || row < 0 || row >= rows) {
+    return { nextCol: col, nextRow: row, reachable: false };
+  }
+
+  const curIdx = row * cols + col;
+  if (dist[curIdx] === 0 && walkable[curIdx] === 1) {
+    return { nextCol: col, nextRow: row, reachable: true };
+  }
+
+  let bestDist = UNREACHABLE_DIST;
+  let bestCol = col;
+  let bestRow = row;
+  let found = false;
+
+  // 4 cardinal neighbors evaluated first (cardinal wins ties over diagonal)
+  for (let d = 0; d < 4; d++) {
+    const nc = col + CARDINAL_DIRS[d][0];
+    const nr = row + CARDINAL_DIRS[d][1];
+    if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
+    const nIdx = nr * cols + nc;
+    if (walkable[nIdx] !== 1) continue;
+    const nDist = dist[nIdx];
+    if (nDist < bestDist) {
+      bestDist = nDist;
+      bestCol = nc;
+      bestRow = nr;
+      found = true;
+    }
+  }
+
+  // 4 diagonal neighbors allowed ONLY when BOTH orthogonal adjacents are walkable
+  for (let d = 0; d < 4; d++) {
+    const dc = DIAGONAL_DIRS[d][0];
+    const dr = DIAGONAL_DIRS[d][1];
+    const nc = col + dc;
+    const nr = row + dr;
+    if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
+    const nIdx = nr * cols + nc;
+    if (walkable[nIdx] !== 1) continue;
+
+    const orthoXIdx = row * cols + nc;
+    const orthoYIdx = nr * cols + col;
+    if (walkable[orthoXIdx] !== 1 || walkable[orthoYIdx] !== 1) continue;
+
+    const nDist = dist[nIdx];
+    if (nDist < bestDist) {
+      bestDist = nDist;
+      bestCol = nc;
+      bestRow = nr;
+      found = true;
+    }
+  }
+
+  return { nextCol: bestCol, nextRow: bestRow, reachable: found };
+}
+
+export function hasTileLineOfSight(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  cols: number,
+  rows: number,
+  walkable: Uint8Array
+): boolean {
+  const startCol = Math.floor(x0);
+  const startRow = Math.floor(y0);
+  const endCol = Math.floor(x1);
+  const endRow = Math.floor(y1);
+  if (
+    startCol < 0 ||
+    startCol >= cols ||
+    startRow < 0 ||
+    startRow >= rows ||
+    endCol < 0 ||
+    endCol >= cols ||
+    endRow < 0 ||
+    endRow >= rows
+  ) {
+    return false;
+  }
+
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const length = Math.hypot(dx, dy);
+  if (length < 1e-6) {
+    return walkable[startRow * cols + startCol] === 1;
+  }
+
+  const steps = Math.max(1, Math.ceil(length * 6));
+  let prevCol = startCol;
+  let prevRow = startRow;
+
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const c = Math.floor(x0 + dx * t);
+    const r = Math.floor(y0 + dy * t);
+    if (c < 0 || c >= cols || r < 0 || r >= rows) return false;
+    if (walkable[r * cols + c] !== 1) return false;
+
+    // Prevent diagonal corner peeking when crossing both tile axes simultaneously
+    if (c !== prevCol && r !== prevRow) {
+      if (walkable[prevRow * cols + c] !== 1 || walkable[r * cols + prevCol] !== 1) {
+        return false;
+      }
+    }
+    prevCol = c;
+    prevRow = r;
+  }
+
+  return true;
 }

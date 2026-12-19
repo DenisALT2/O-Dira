@@ -30,7 +30,7 @@ import {
 } from './quimeMapData';
 import type { QuimeInteriorMap } from './quimeInteriors';
 import {
-  drawInteriorTile,
+  getCachedInteriorTileCanvas,
   getCharacterSprite,
   getQuimePixelAtlas,
   type AvatarAppearance,
@@ -285,6 +285,46 @@ function drawGroundTile(
       ctx.drawImage(atlas.grass[hash], px, py);
       break;
   }
+}
+
+interface CachedInteriorBg {
+  canvas: HTMLCanvasElement;
+  stageTiles: Array<{ tx: number; ty: number }>;
+}
+
+const interiorBgCache = new Map<string, CachedInteriorBg>();
+
+function getOrBuildInteriorBg(interior: QuimeInteriorMap): CachedInteriorBg {
+  const key = `${interior.id}|${interior.wallColor}`;
+  const hit = interiorBgCache.get(key);
+  if (hit) return hit;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = interior.width * QUIME_TILE_SIZE;
+  canvas.height = interior.height * QUIME_TILE_SIZE;
+  const offCtx = canvas.getContext('2d')!;
+  offCtx.imageSmoothingEnabled = false;
+
+  const stageTiles: Array<{ tx: number; ty: number }> = [];
+  for (let ty = 0; ty < interior.height; ty++) {
+    for (let tx = 0; tx < interior.width; tx++) {
+      const kind = interior.grid[ty][tx];
+      if (kind === 'stage') {
+        stageTiles.push({ tx, ty });
+        continue;
+      }
+      const tileCanvas = getCachedInteriorTileCanvas(kind, interior.wallColor, 0);
+      offCtx.drawImage(tileCanvas, tx * QUIME_TILE_SIZE, ty * QUIME_TILE_SIZE);
+    }
+  }
+
+  const entry: CachedInteriorBg = { canvas, stageTiles };
+  if (interiorBgCache.size >= 32) {
+    const oldest = interiorBgCache.keys().next().value;
+    if (oldest !== undefined) interiorBgCache.delete(oldest);
+  }
+  interiorBgCache.set(key, entry);
+  return entry;
 }
 
 export function QuimeWorldRenderer({
@@ -549,16 +589,16 @@ export function QuimeWorldRenderer({
           if (st.activeInterior) {
             // ================= INTERIOR 2D RENDER =================
             const interior = st.activeInterior;
-            for (let ty = 0; ty < interior.height; ty++) {
-              for (let tx = 0; tx < interior.width; tx++) {
-                drawInteriorTile(
-                  ctx,
-                  interior.grid[ty][tx],
-                  tx * QUIME_TILE_SIZE,
-                  ty * QUIME_TILE_SIZE,
-                  interior.wallColor,
-                  animFrame
-                );
+            const cachedBg = getOrBuildInteriorBg(interior);
+            ctx.drawImage(cachedBg.canvas, 0, 0);
+            if (cachedBg.stageTiles.length > 0) {
+              const stageTile = getCachedInteriorTileCanvas(
+                'stage',
+                interior.wallColor,
+                animFrame % 8
+              );
+              for (const { tx, ty } of cachedBg.stageTiles) {
+                ctx.drawImage(stageTile, tx * QUIME_TILE_SIZE, ty * QUIME_TILE_SIZE);
               }
             }
 
